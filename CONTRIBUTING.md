@@ -35,7 +35,7 @@ npx --yes --ignore-scripts markdownlint-cli2@0.18.1 \
   README.md CONTRIBUTING.md docs/product-foundation.md
 ```
 
-## Using No Mistakes later
+## Using No Mistakes safely
 
 The [official workflow](https://github.com/kunchenguid/no-mistakes) can automate
 the gate. This repository does not enforce it on GitHub. Confirm a trusted
@@ -44,13 +44,42 @@ authenticated GitHub access with push, PR and checks permissions, and an
 approved runnable agent. Review agent data access, cost, telemetry and automatic
 repair settings first. Keep private material out of agent inputs.
 
-With setup authorized, run `no-mistakes init --skip-user-skill` once.
-Inspect the gate remote and destination. This flag avoids installing user skills.
-Only after
-publication is authorized, run `git push no-mistakes <branch>` from the feature
-branch and inspect findings with `no-mistakes`. This can forward commits and
-open a PR automatically. Never use it as a dry run. Local manual checks alone do
-not establish that the automated gate ran.
+Use a dedicated, private `NM_HOME` outside the checkout for every command.
+Before initialization, set these [intent controls][privacy] in its
+`config.yaml` and select only an authorized agent. This example uses Codex.
+
+```yaml
+agent: codex
+intent:
+  enabled: false
+  publish_intent: false
+```
+
+Both upstream settings default to true in v1.106.1. The first switch disables
+discovery of intent from local agent transcripts. The second omits the
+generated Intent section from the PR. Explicit intent bypasses discovery but
+still reaches validation agents. Omission cannot redact the diff, commit
+messages or other PR content. Keep all inputs synthetic and inspect the PR.
+
+With setup authorized, set `NO_MISTAKES_TELEMETRY=0` before daemon startup.
+Run `no-mistakes init --skip-user-skill` once. This avoids installing user
+skills but may register a background service. Verify the isolated config,
+gate remote, destination and runner with `git remote -v` and
+`no-mistakes doctor`. Refresh the isolated daemon after config changes.
+
+Only after publication is authorized, replace the example intent with the
+complete synthetic scope and run from the committed feature branch.
+
+```sh
+no-mistakes axi run --base-branch main --no-publish-intent \
+  --intent 'Document the candidate journey for a fictional job opening.'
+```
+
+Inspect findings with `no-mistakes axi status`. The gate can forward commits
+and open a PR automatically. Never use it as a dry run. Local manual checks
+alone do not establish that the automated gate ran.
+
+[privacy]: https://kunchenguid.github.io/no-mistakes/reference/global-config/#intent
 
 ## After publication
 
