@@ -63,9 +63,11 @@ messages or other PR content. Keep all inputs synthetic and inspect the PR.
 
 With setup authorized, set `NO_MISTAKES_TELEMETRY=0` before daemon startup.
 Run `no-mistakes init --skip-user-skill` once. This avoids installing user
-skills but may register a background service. Verify the isolated config,
-gate remote, destination and runner with `git remote -v` and
-`no-mistakes doctor`. Refresh the isolated daemon after config changes.
+skills but may register a background service. Inspect `"$NM_HOME/config.yaml"`
+directly to confirm `intent.enabled` and `intent.publish_intent` are both false.
+Run `git remote -v` to check the gate remote and destination. Use
+`no-mistakes doctor` to check the data directory and runner health.
+Refresh the isolated daemon after config changes.
 
 Only after publication is authorized, replace the example intent with the
 complete synthetic scope and run from the committed feature branch.
