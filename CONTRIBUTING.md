@@ -36,9 +36,9 @@ npx --yes --ignore-scripts markdownlint-cli2@0.24.2 '**/*.md'
 ```
 
 The [Documentation workflow](.github/workflows/docs.yml) runs on pull
-requests and branch pushes. It checks whitespace in all Markdown files and
-the workflow itself against an empty tree, so even a new branch with a
-shallow checkout gets full coverage. It also lints Markdown. The job has
+requests and branch pushes. It lints tracked files with the lowercase
+`*.md` extension. It checks those files and the workflow itself for whitespace
+errors against an empty tree, even in a shallow checkout. The job has
 read-only access and pins actions to commit hashes. Keep the local lint
 version aligned with the version bundled in the action.
 
