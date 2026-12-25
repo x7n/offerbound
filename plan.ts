@@ -87,11 +87,23 @@ function read() {
   }
 }
 
+export function subscribeExternalPlan(refresh: () => void) {
+  function changed(event: StorageEvent) {
+    if (
+      event.storageArea === localStorage &&
+      (event.key === key || event.key === null)
+    )
+      refresh();
+  }
+  window.addEventListener("storage", changed);
+  return () => window.removeEventListener("storage", changed);
+}
+
 function subscribe(refresh: () => void) {
-  window.addEventListener("storage", refresh);
+  const unsubscribe = subscribeExternalPlan(refresh);
   window.addEventListener("planchange", refresh);
   return () => {
-    window.removeEventListener("storage", refresh);
+    unsubscribe();
     window.removeEventListener("planchange", refresh);
   };
 }

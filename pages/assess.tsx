@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Connections,
   Feedback,
@@ -9,7 +9,7 @@ import {
   useAgent,
 } from "../AgentControls";
 import { providers, type Provider, type Assessment } from "../agents";
-import { questions, type Workspace } from "../plan";
+import { questions, subscribeExternalPlan, type Workspace } from "../plan";
 
 export default function Assess({ plan, save }: Workspace) {
   const router = useRouter();
@@ -27,6 +27,7 @@ export default function Assess({ plan, save }: Workspace) {
     setEngine("");
     setReview(false);
   }
+  useEffect(() => subscribeExternalPlan(() => selectProvider("")), []);
   if (provider && !plan.connections.includes(provider)) {
     selectProvider("");
     return null;

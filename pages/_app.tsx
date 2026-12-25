@@ -1,9 +1,9 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
+import { ExternalLink, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { usePlan } from "../plan";
+import { questions, usePlan } from "../plan";
 import "../styles.css";
 
 const sections = {
@@ -36,6 +36,11 @@ export default function App({ Component, router }: AppProps) {
   }, [router.events]);
   const section = sections[router.pathname as keyof typeof sections]?.label;
   const ready = typeof workspace !== "string" && router.isReady;
+  const editing =
+    router.pathname === "/targets" ||
+    router.pathname === "/assess" ||
+    (router.pathname === "/practice" &&
+      questions.some((q) => q.id === router.query.question));
   const previousPath = useRef(router.asPath);
   useEffect(() => {
     if (ready && previousPath.current !== router.asPath)
@@ -65,8 +70,13 @@ export default function App({ Component, router }: AppProps) {
             <span aria-hidden="true" />
             Offerbound
           </Link>
-          <Link href="/agents">
-            <Settings size={18} />
+          <Link
+            href="/agents"
+            target={editing ? "_blank" : undefined}
+            rel={editing ? "noopener" : undefined}
+            aria-label={editing ? "Agents (opens in a new tab)" : undefined}
+          >
+            {editing ? <ExternalLink size={18} /> : <Settings size={18} />}
             Agents
           </Link>
         </div>

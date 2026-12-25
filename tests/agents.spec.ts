@@ -358,6 +358,19 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
   await button("Connect Claude Code").click();
   await button("Connect Codex").click();
   await expect(button("Remove Codex")).toBeVisible();
+  await page.addInitScript(() => {
+    const queued: StorageEvent[] = [];
+    function delayUntilReconnected(event: StorageEvent) {
+      if (event.key !== "offerbound.plan.v1") return;
+      event.stopImmediatePropagation();
+      queued.push(new StorageEvent("storage", event));
+      if (queued.length === 2) {
+        window.removeEventListener("storage", delayUntilReconnected, true);
+        for (const change of queued) window.dispatchEvent(change);
+      }
+    }
+    window.addEventListener("storage", delayUntilReconnected, true);
+  });
   await page.goto("/practice?question=incident");
   await page.getByLabel("Your response").fill("Pause.");
   await page.getByText("Save attempt").click();
@@ -368,6 +381,17 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
   const engine = page.getByRole("combobox", { name: "Engine" });
   const approve = page.getByText("Approve and send");
   await draft.fill("Check queued orders.");
+  await connection.selectOption("codex");
+  await engine.selectOption("gpt-6.2-sol");
+  await page.getByText("Select answer and review sharing").click();
+  await expect(approve).toBeVisible();
+  await button("Remove Codex").click();
+  await button("Connect Codex").click();
+  await expect(page.locator("details .receipt")).toHaveCount(3);
+  await expect(connection).toHaveValue("");
+  await expect(engine).toHaveValue("");
+  await expect(approve).toHaveCount(0);
+  await expect(draft).toHaveValue("Check queued orders.");
   for (const [name, id, model] of [
     ["Codex", "codex", "gpt-6.2-sol"],
     ["Claude Code", "claude", "claude-sonnet-5-6"],
@@ -384,6 +408,40 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
     await expect(engine).toHaveValue("");
     await expect(approve).toHaveCount(0);
     await expect(draft).toHaveValue("Check queued orders.");
-    if (id === "codex") await button("Remove Codex").click();
+    if (id === "codex") {
+      await button("Remove Codex").click();
+      await expect(connection.locator('option[value="codex"]')).toHaveCount(0);
+    }
   }
+});
+
+test("Agents opens separately from editors and preserves unsaved work", async ({
+  page,
+  context,
+}) => {
+  test.skip(live, "Local editor navigation");
+  async function visitAgents(label: string, draft: string) {
+    const field = page.getByLabel(label);
+    await field.fill(draft);
+    const link = page.getByRole("link", { name: "Agents (opens in a new tab)" });
+    await expect(link.locator("svg")).toBeVisible();
+    const opened = context.waitForEvent("page");
+    await link.click();
+    const agents = await opened;
+    await expect(agents.getByRole("heading", { name: "Personal agents" })).toBeVisible();
+    expect(await agents.evaluate(() => window.opener === null)).toBe(true);
+    await agents.close();
+    await expect(field).toHaveValue(draft);
+  }
+  await page.goto("/targets");
+  await visitAgents("Company name", "Cedar Harbor");
+  await page.goto("/practice");
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await page.goto("/practice?question=incident");
+  await visitAgents("Your response", "Pause the rollout.");
+  await page.getByText("Save attempt").click();
+  await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
+  await page.getByText("Assess this attempt").click();
+  await visitAgents("Answer for assessment", "Check queued orders.");
 });
