@@ -13,7 +13,13 @@ import type { Plan, Workspace } from "./plan";
 
 type Pending =
   | { assessment: Assessment; attemptId: string }
-  | { test: Receipt; connect: boolean; previous?: string };
+  | { test: Receipt; connect: boolean; previousSuccess?: string };
+
+function lastSuccessfulTest(plan: Plan, provider: Provider) {
+  return plan.tests.find(
+    (test) => test.provider === provider && test.outcome === "Completed",
+  )?.id;
+}
 
 export function useAgent({ plan, save }: Workspace) {
   const [pending, setPending] = useState<Pending>();
@@ -39,7 +45,7 @@ export function useAgent({ plan, save }: Workspace) {
       if (
         entry.connect &&
         !plan.connections.includes(id) &&
-        plan.tests.find((test) => test.provider === id)?.id === entry.previous
+        lastSuccessfulTest(plan, id) === entry.previousSuccess
       )
         next.connections = [...plan.connections, id];
     }
@@ -52,7 +58,12 @@ export function useAgent({ plan, save }: Workspace) {
       if (entry.assessment.feedback)
         setMessage("Assessment saved. Review the feedback below.");
     } else if (entry.test.outcome === "Completed") {
-      setMessage(providers[entry.test.provider].name + " test passed.");
+      const name = providers[entry.test.provider].name;
+      setMessage(
+        next.connections.includes(entry.test.provider)
+          ? name + " test passed."
+          : name + " remains disconnected. Successful test receipt saved.",
+      );
     }
   }
   function cancel() {
@@ -252,7 +263,7 @@ export function Connections({
                     agent.store({
                       test: test.receipt,
                       connect: !!test.feedback && !connected,
-                      previous: last?.id,
+                      previousSuccess: lastSuccessfulTest(plan, id),
                     });
                   }}
                 >

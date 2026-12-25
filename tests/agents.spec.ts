@@ -445,3 +445,58 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
   await page.getByText("Assess this attempt").click();
   await visitAgents("Answer for assessment", "Check queued orders.");
 });
+
+test("recovering a successful connection ignores a busy probe but respects removal", async ({
+  page,
+  context,
+}) => {
+  test.skip(live, "Simulated concurrent connection attempts");
+  const other = await context.newPage();
+  const success = {
+    feedback: { finding: "Sample", exercise: "Explain." },
+    usage: { input: 12 },
+  };
+  let requests = 0;
+  let release!: () => void;
+  await page.route("**/local-assessment", async (route) => {
+    requests++;
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await route.fulfill({ json: success });
+  });
+  await other.route("**/local-assessment", (route) =>
+    route.request().postDataJSON().provider === "codex"
+      ? route.fulfill({ status: 429 })
+      : route.fulfill({ json: success }),
+  );
+  await page.goto("/agents");
+  await other.goto("/agents");
+  for (const name of ["Codex", "Claude Code"]) {
+    const connect = "Connect " + name;
+    await page.getByText(connect, { exact: true }).click();
+    await expect.poll(() => requests).toBe(name === "Codex" ? 1 : 2);
+    await other.getByText(connect, { exact: true }).click();
+    if (name === "Codex") {
+      await expect(page.getByText("Last test · gpt-6.2-sol · Failed")).toBeVisible();
+    } else {
+      await expect(page.getByText("Remove Claude Code")).toBeVisible();
+      await other.getByText("Remove Claude Code").click();
+      await expect(page.getByText(connect, { exact: true })).toBeVisible();
+    }
+    release();
+    await page.getByText("Retry saving").click();
+    if (name === "Codex") {
+      await expect(page.getByText("Remove Codex")).toBeVisible();
+    } else {
+      await expect(page.getByText(/remains disconnected/)).toBeVisible();
+    }
+  }
+  await page.reload();
+  await expect(page.getByText("Remove Codex")).toBeVisible();
+  await expect(page.getByText("Connect Claude Code", { exact: true })).toBeVisible();
+  await page.getByText("Connection test receipts").click();
+  await expect(page.getByText("Connection test · Completed")).toHaveCount(3);
+  await expect(page.getByText("Connection test · Failed")).toHaveCount(1);
+  expect(requests).toBe(2);
+});

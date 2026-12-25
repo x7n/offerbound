@@ -104,7 +104,6 @@ test("CLIs receive only approved evidence or a probe and return only usage on fa
     type: "result",
     subtype: "success",
     is_error: false,
-    modelUsage: { "claude-sonnet-5-6": {} },
     structured_output: feedback,
     usage: { input_tokens: 16, output_tokens: 3 },
     total_cost_usd: 0.04,
@@ -121,21 +120,6 @@ test("CLIs receive only approved evidence or a probe and return only usage on fa
       usage: { input_tokens: 21, cached_input_tokens: 5, output_tokens: 8 },
     },
   ];
-  for (const [provider, records] of Object.entries({ claude: [claude], codex })) {
-    const stdout = records.map((record) => JSON.stringify(record)).join("\n");
-    await writeFile(
-      join(bin, provider),
-      `#!/bin/sh
-cat >"$HOME/${provider}.stdin"
-echo 'Private synthetic error' >&2
-cat <<'RESULT'
-${stdout}
-RESULT
-exit 1
-`,
-      { mode: 0o700 },
-    );
-  }
   const port = String(13920 + info.workerIndex);
   const origin = "http://127.0.0.1:" + port;
   const server = spawn(
@@ -167,15 +151,15 @@ exit 1
       answer: "Pause the rollout.",
       rubric: "Explain a safety check.",
     };
-    for (const { provider, engine, usage } of [
+    for (const { provider, engines, usage } of [
       {
         provider: "claude",
-        engine: "claude-sonnet-5-6",
+        engines: ["claude-sonnet-5-6", "claude-haiku-5-5"],
         usage: { input: 16, output: 3, cost: 0.04 },
       },
       {
         provider: "codex",
-        engine: "gpt-6.2-sol",
+        engines: ["gpt-6.2-sol", "gpt-6.2-astra"],
         usage: { input: 21, cacheRead: 5, output: 8 },
       },
     ]) {
@@ -184,19 +168,71 @@ exit 1
         answer: "Check pending orders.\nVerify the " + provider + " sample.",
         rubric: "Describe a duplicate prevention check.",
       };
-      for (const { data, expected } of [
-        { data: { provider, engine, evidence: approved }, expected: approved },
-        { data: { provider, engine }, expected: probe },
-      ]) {
-        const response = await request.post(origin + "/local-assessment", {
-          headers: { origin, "sec-fetch-site": "same-origin" },
-          data,
-          maxRedirects: 0,
-        });
-        expect(response.status()).toBe(502);
-        expect(await response.json()).toEqual({ usage });
-        const stdin = await readFile(join(home, provider + ".stdin"), "utf8");
-        expect(stdin).toBe(instructions + "\n" + JSON.stringify(expected));
+      for (const engine of engines) {
+        const records = provider === "claude"
+          ? [{ ...claude, modelUsage: { [engine]: {} } }]
+          : codex;
+        const stdout = records.map((record) => JSON.stringify(record)).join("\n");
+        await writeFile(
+          join(bin, provider),
+          `#!/bin/sh
+printf '%s\\0' "$@" >"$HOME/${provider}.argv"
+cat >"$HOME/${provider}.stdin"
+echo 'Private synthetic error' >&2
+cat <<'RESULT'
+${stdout}
+RESULT
+exit 1
+`,
+          { mode: 0o700 },
+        );
+        const expectedArgs = provider === "claude"
+          ? [
+              "-p", "--restricted", "--safe-mode", "--tools", "",
+              "--strict-mcp-config", "--disable-slash-commands",
+              "--permission-mode", "dontAsk", "--no-session-persistence",
+              "--system-prompt", instructions, "--model", engine,
+              "--output-format", "json", "--json-schema",
+              JSON.stringify({
+                type: "object",
+                additionalProperties: false,
+                required: ["finding", "exercise"],
+                properties: { finding: { type: "string" }, exercise: { type: "string" } },
+              }),
+            ]
+          : [
+              "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+              "--skip-git-repo-check", "--sandbox", "read-only",
+              "--disable", "shell_tool", "--disable", "unified_exec",
+              "--disable", "view_image", "--disable", "apps",
+              "--disable", "hooks", "--disable", "plugins",
+              "--disable", "multi_agent", "--disable", "image_generation",
+              "--disable", "computer_use", "--disable", "browser_use",
+              "--disable", "in_app_local_automation", "--disable", "code_mode",
+              "--enable", "skip_host_skill_discovery",
+              "-c", "suppress_unstable_features_warning=true",
+              "-c", 'web_search="disabled"',
+              "-c", 'approval_policy="never"',
+              "-c", "project_doc_max_bytes=0",
+              "-c", "agents.max_depth=0",
+              "--model", engine, "--json", "--output-schema", "schema.json", "-",
+            ];
+        for (const { data, expected } of [
+          { data: { provider, engine, evidence: approved }, expected: approved },
+          { data: { provider, engine }, expected: probe },
+        ]) {
+          const response = await request.post(origin + "/local-assessment", {
+            headers: { origin, "sec-fetch-site": "same-origin" },
+            data,
+            maxRedirects: 0,
+          });
+          expect(response.status()).toBe(502);
+          expect(await response.json()).toEqual({ usage });
+          const args = await readFile(join(home, provider + ".argv"), "utf8");
+          expect(args.split("\0")).toEqual([...expectedArgs, ""]);
+          const stdin = await readFile(join(home, provider + ".stdin"), "utf8");
+          expect(stdin).toBe(instructions + "\n" + JSON.stringify(expected));
+        }
       }
     }
   } finally {
