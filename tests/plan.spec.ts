@@ -366,18 +366,33 @@ test("a deleted target requires explicit draft reassignment", async ({
 
 test("Today supports pausing the orbit and reduced motion", async ({ page }) => {
   await page.goto("/");
+  const canvas = page.locator("canvas");
+  const orbitMoves = () =>
+    canvas.evaluate(async (element: HTMLCanvasElement) => {
+      const nextFrame = () => new Promise<number>(requestAnimationFrame);
+      await nextFrame();
+      const start = await nextFrame();
+      const initial = element.toDataURL();
+      let time = start;
+      while (time - start < 250) time = await nextFrame();
+      return element.toDataURL() !== initial;
+    });
   const pause = page.getByRole("button", { name: "Pause orbit" });
+  await expect.poll(orbitMoves).toBe(true);
   await pause.press("Enter");
   const play = page.getByRole("button", { name: "Play orbit" });
   await expect(play).toBeFocused();
+  expect(await orbitMoves()).toBe(false);
   await play.press("Enter");
   await expect(pause).toBeVisible();
+  await expect.poll(orbitMoves).toBe(true);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(pause).toBeHidden();
+  expect(await orbitMoves()).toBe(false);
   const start = page.getByRole("link", { name: "Start practice" });
   await start.focus();
   await expect(start.locator("svg")).toHaveCSS("animation-name", "none");
   await start.press("Enter");
   await expect(page.getByText("Infrastructure starter questions")).toBeVisible();
-  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(canvas).toHaveCount(0);
 });
