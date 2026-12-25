@@ -337,3 +337,53 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   ]);
   expect(requests).toBe(3);
 });
+
+test("disconnecting in another tab invalidates sharing without losing the draft", async ({
+  page,
+  context,
+}) => {
+  test.skip(live, "Simulated connections in two tabs");
+  await context.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: {
+        feedback: { finding: "Sample", exercise: "Explain." },
+        usage: {},
+      },
+    }),
+  );
+  const other = await context.newPage();
+  const button = (name: string) =>
+    other.getByRole("button", { name, exact: true });
+  await other.goto("/agents");
+  await button("Connect Claude Code").click();
+  await button("Connect Codex").click();
+  await expect(button("Remove Codex")).toBeVisible();
+  await page.goto("/practice?question=incident");
+  await page.getByLabel("Your response").fill("Pause.");
+  await page.getByText("Save attempt").click();
+  await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
+  await page.getByText("Assess this attempt").click();
+  const draft = page.getByLabel("Answer for assessment");
+  const connection = page.getByRole("combobox", { name: "Connection" });
+  const engine = page.getByRole("combobox", { name: "Engine" });
+  const approve = page.getByText("Approve and send");
+  await draft.fill("Check queued orders.");
+  for (const [name, id, model] of [
+    ["Codex", "codex", "gpt-6.2-sol"],
+    ["Claude Code", "claude", "claude-sonnet-5-6"],
+  ]) {
+    await connection.selectOption(id);
+    await engine.selectOption(model);
+    await page.getByText("Select answer and review sharing").click();
+    await expect(approve).toBeVisible();
+    await button("Remove " + name).click();
+    await expect(approve).toHaveCount(0);
+    await button("Connect " + name).click();
+    await expect(connection.locator(`option[value="${id}"]`)).toHaveCount(1);
+    await expect(connection).toHaveValue("");
+    await expect(engine).toHaveValue("");
+    await expect(approve).toHaveCount(0);
+    await expect(draft).toHaveValue("Check queued orders.");
+    if (id === "codex") await button("Remove Codex").click();
+  }
+});

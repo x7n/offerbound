@@ -22,8 +22,15 @@ export default function Assess({ plan, save }: Workspace) {
   const [engine, setEngine] = useState("");
   const [review, setReview] = useState(false);
   const agent = useAgent({ plan, save });
-  const destination =
-    provider && plan.connections.includes(provider) ? provider : "";
+  function selectProvider(next: Provider | "") {
+    setProvider(next);
+    setEngine("");
+    setReview(false);
+  }
+  if (provider && !plan.connections.includes(provider)) {
+    selectProvider("");
+    return null;
+  }
   if (!attempt || !question)
     return (
       <>
@@ -38,9 +45,9 @@ export default function Assess({ plan, save }: Workspace) {
     rubric: question.rubric,
   };
   async function submit() {
-    if (!attempt || !question || !destination || !review || !engine) return;
+    if (!attempt || !question || !provider || !review || !engine) return;
     setReview(false);
-    const run = await agent.send({ provider: destination, engine, evidence });
+    const run = await agent.send({ provider, engine, evidence });
     if (!run) return;
     const record: Assessment = {
       ...run.receipt,
@@ -93,31 +100,16 @@ export default function Assess({ plan, save }: Workspace) {
           }}
         >
           <summary>Manage connections</summary>
-          <Connections
-            plan={plan}
-            save={save}
-            agent={agent}
-            onRemove={(id) => {
-              if (id === provider) {
-                setProvider("");
-                setEngine("");
-                setReview(false);
-              }
-            }}
-          />
+          <Connections plan={plan} save={save} agent={agent} />
         </details>
         {plan.connections.length > 0 && (
           <div className="grid">
             <label>
               Connection
               <select
-                value={destination}
+                value={provider}
                 disabled={!!agent.running}
-                onChange={(e) => {
-                  setProvider(e.target.value as Provider);
-                  setEngine("");
-                  setReview(false);
-                }}
+                onChange={(e) => selectProvider(e.target.value as Provider | "")}
               >
                 <option value="">Choose a connection</option>
                 {plan.connections.map((p) => (
@@ -130,16 +122,16 @@ export default function Assess({ plan, save }: Workspace) {
             <label>
               Engine
               <select
-                value={destination ? engine : ""}
-                disabled={!destination || !!agent.running}
+                value={engine}
+                disabled={!provider || !!agent.running}
                 onChange={(e) => {
                   setEngine(e.target.value);
                   setReview(false);
                 }}
               >
                 <option value="">Choose an engine</option>
-                {destination &&
-                  providers[destination].engines.map((m) => (
+                {provider &&
+                  providers[provider].engines.map((m) => (
                     <option key={m}>{m}</option>
                   ))}
               </select>
@@ -149,10 +141,10 @@ export default function Assess({ plan, save }: Workspace) {
         {answer.length > 8000 && (
           <p role="alert">Shorten the shared answer to 8,000 characters.</p>
         )}
-        {agent.running || agent.pending ? null : review && destination ? (
+        {agent.running || agent.pending ? null : review && provider ? (
           <section className="share">
             <h2>
-              Share with {providers[destination].name} · {engine}
+              Share with {providers[provider].name} · {engine}
             </h2>
             <p>
               Only these three items go to the provider through your current CLI
@@ -176,7 +168,7 @@ export default function Assess({ plan, save }: Workspace) {
         ) : (
           <button
             disabled={
-              !destination || !engine || !answer.trim() || answer.length > 8000
+              !provider || !engine || !answer.trim() || answer.length > 8000
             }
             onClick={() => {
               agent.setMessage("");

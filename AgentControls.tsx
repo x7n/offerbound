@@ -197,8 +197,7 @@ export function Connections({
   plan,
   save,
   agent,
-  onRemove,
-}: Workspace & { agent: Agent; onRemove?: (id: Provider) => void }) {
+}: Workspace & { agent: Agent }) {
   const [selected, setSelected] = useState<Partial<Record<Provider, string>>>(
     {},
   );
@@ -269,7 +268,6 @@ export function Connections({
                         ...plan,
                         connections: plan.connections.filter((c) => c !== id),
                       });
-                      if (removed) onRemove?.(id);
                       agent.setMessage(
                         removed
                           ? name + " removed. History and CLI login kept."
