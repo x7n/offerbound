@@ -14,13 +14,17 @@ export default function Targets({
 }: Workspace & { onSaved: (message: string) => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   function select(selected: string | null, companies = plan.companies) {
     if (!save({ ...plan, selected, companies })) {
       setError("Could not save. Check browser storage and try again.");
       return false;
     }
     setError("");
-    void router.push("/practice").catch(() => setError("Could not open Practice."));
+    void router.push("/practice").catch(() => {
+      setSaving(false);
+      setError("Could not open Practice.");
+    });
     return true;
   }
 
@@ -32,6 +36,7 @@ export default function Targets({
           className="panel"
           onSubmit={(event) => {
             event.preventDefault();
+            if (saving) return;
             const name = normalizeName(
               String(new FormData(event.currentTarget).get("company")),
             );
@@ -45,8 +50,10 @@ export default function Targets({
                 "Already on your list. Choose the saved company.",
               );
             const company = { name, id: crypto.randomUUID() };
-            if (select(company.id, [...plan.companies, company]))
+            if (select(company.id, [...plan.companies, company])) {
+              setSaving(true);
               onSaved(`Saved target ${name}.`);
+            }
           }}
         >
           <h2>Add a target</h2>
@@ -58,13 +65,14 @@ export default function Targets({
             Company name
             <input
               name="company"
+              readOnly={saving}
               required
               maxLength={100}
               autoComplete="off"
               placeholder="Cedar Harbor"
             />
           </label>
-          <button>
+          <button disabled={saving}>
             <Plus />
             Save and practice
           </button>

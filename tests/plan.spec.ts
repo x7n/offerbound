@@ -22,12 +22,21 @@ for (const kind of ["target", "attempt"]) {
     const status = page.getByRole("status");
     const message = target ? "Saved target Cedar Harbor." : "Attempt saved.";
     try {
-      await page.getByLabel(target ? "Company name" : "Your response")
-        .fill(target ? "Cedar Harbor" : "Pause rollout.");
-      await page.getByRole("button", { name: /Save/ }).click();
+      const field = page.getByLabel(target ? "Company name" : "Your response");
+      const value = target ? "Cedar Harbor" : "Pause rollout.";
+      const save = page.getByRole("button", { name: /Save/ });
+      await field.fill(value);
+      await save.click();
       await expect(status).toHaveText(message);
+      await expect(field).toBeEnabled();
+      await expect(field).not.toBeEditable();
+      await expect(save).toBeDisabled();
       if (target) await page.getByRole("button", { name: /Cedar Harbor/ }).click();
       else await page.getByRole("link", { name: "Today" }).click();
+      await field.press("End");
+      await field.pressSequentially(" correction");
+      await expect(field).toHaveValue(value);
+      await expect(save).toBeDisabled();
     } finally {
       resolve();
     }
@@ -192,12 +201,15 @@ test("a failed write retains the draft and grants no coverage", async ({
   const saveError = page.getByRole("alert").filter({ hasText: "Could not save" });
   await expect(saveError).toBeVisible();
   await expect(page.getByRole("status")).toBeEmpty();
+  await expect(page.getByLabel("Company name")).toBeEditable();
+  await expect(page.getByText("Save and practice")).toBeEnabled();
   await page.goto("/practice?question=recovery");
   const response = page.getByLabel("Your response");
   await response.fill("Compare write logs.");
   await page.getByText("Save attempt").click();
   await expect(saveError).toBeVisible();
   await expect(response).toHaveValue("Compare write logs.");
+  await expect(response).toBeEditable();
   await expect(page.getByText("Save attempt")).toBeEnabled();
   await page.getByRole("link", { name: "Today" }).click();
   await expect(page.getByText(/0 of 3/)).toBeVisible();

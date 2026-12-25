@@ -86,7 +86,7 @@ export default function Practice({
           <p>{question.prompt}</p>
           <label>
             Your response
-            <textarea name="response" required rows={7} />
+            <textarea name="response" required rows={7} readOnly={saving} />
           </label>
           {missing && (
             <>
