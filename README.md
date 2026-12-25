@@ -10,6 +10,10 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 
 - **Today** shows the next exercise, planned coverage and expandable attempts.
 - **Targets** lets you save a company by name or switch plans.
+  Choose **Save and practice** to open the question list. If navigation
+  stops and you stay on Targets, the save confirmation remains visible.
+  Editing or resubmitting the name clears it. A duplicate name or a failed
+  save or plan switch shows only the new error.
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
   suggestions, not claims about a company's interviews.
