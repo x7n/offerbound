@@ -3,6 +3,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { ExternalLink, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AgentStatus, useAgent } from "../AgentControls";
 import { questions, usePlan } from "../plan";
 import "../styles.css";
 
@@ -14,13 +15,18 @@ const sections = {
 
 export default function App({ Component, router }: AppProps) {
   const workspace = usePlan();
+  const agent = useAgent(workspace);
+  const { setMessage } = agent;
   const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<{
     message: string;
     pendingNavigation: boolean;
   } | null>(null);
   useEffect(() => {
-    const clearError = () => setSaveError("");
+    const clearError = () => {
+      setSaveError("");
+      setMessage("");
+    };
     const navigated = () =>
       setStatus((current) =>
         current?.pendingNavigation
@@ -33,9 +39,10 @@ export default function App({ Component, router }: AppProps) {
       router.events.off("routeChangeStart", clearError);
       router.events.off("routeChangeComplete", navigated);
     };
-  }, [router.events]);
+  }, [router.events, setMessage]);
   const section = sections[router.pathname as keyof typeof sections]?.label;
   const ready = typeof workspace !== "string" && router.isReady;
+  const agentPage = ready && (router.pathname === "/agents" || router.pathname === "/assess");
   const editing =
     router.pathname === "/targets" ||
     router.pathname === "/assess" ||
@@ -103,6 +110,9 @@ export default function App({ Component, router }: AppProps) {
           )}
         </div>
         {saveError && <p role="alert">{saveError}</p>}
+        {!agentPage && (agent.running || agent.pending) && (
+          <AgentStatus agent={agent} />
+        )}
         {workspace === "unavailable" ? (
           <p role="alert">
             Could not read this browser’s plan. Check site storage and reload.
@@ -112,6 +122,7 @@ export default function App({ Component, router }: AppProps) {
           <Component
             key={router.asPath}
             {...workspace}
+            agent={agentPage ? agent : undefined}
             clearStatus={() => {
               setStatus(null);
               setSaveError("");

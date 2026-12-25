@@ -9,7 +9,7 @@ import {
   type Receipt,
   type Provider,
 } from "./agents";
-import type { Plan, Workspace } from "./plan";
+import type { Plan, usePlan, Workspace } from "./plan";
 
 type Pending =
   | { assessment: Assessment; attemptId: string }
@@ -21,7 +21,7 @@ function lastSuccessfulTest(plan: Plan, provider: Provider) {
   )?.id;
 }
 
-export function useAgent({ plan, save }: Workspace) {
+export function useAgent(workspace: ReturnType<typeof usePlan>) {
   const [pending, setPending] = useState<Pending>();
   const current = useRef<AbortController | null>(null);
   const [running, setRunning] = useState<{
@@ -30,6 +30,8 @@ export function useAgent({ plan, save }: Workspace) {
   }>();
   const [message, setMessage] = useState("");
   function store(entry: Pending) {
+    if (typeof workspace === "string") return;
+    const { plan, save } = workspace;
     const next: Plan = { ...plan };
     if ("assessment" in entry) {
       const attempt = plan.attempts.find((a) => a.id === entry.attemptId);
@@ -56,7 +58,7 @@ export function useAgent({ plan, save }: Workspace) {
     setPending(undefined);
     if ("assessment" in entry) {
       if (entry.assessment.feedback)
-        setMessage("Assessment saved. Review the feedback below.");
+        setMessage("Assessment saved.");
     } else if (entry.test.outcome === "Completed") {
       const name = providers[entry.test.provider].name;
       setMessage(
@@ -158,7 +160,7 @@ export function ReceiptView({ entry, task }: { entry: Receipt; task: string }) {
   );
 }
 
-type Agent = ReturnType<typeof useAgent>;
+export type Agent = ReturnType<typeof useAgent>;
 
 export function Feedback({ feedback }: Pick<Assessment, "feedback">) {
   return feedback && (
@@ -171,7 +173,13 @@ export function Feedback({ feedback }: Pick<Assessment, "feedback">) {
   );
 }
 
-export function AgentStatus({ agent }: { agent: Agent }) {
+export function AgentStatus({
+  agent,
+  attemptId,
+}: {
+  agent: Agent;
+  attemptId?: string;
+}) {
   const { pending } = agent;
   return (
     <>
@@ -184,13 +192,15 @@ export function AgentStatus({ agent }: { agent: Agent }) {
       {pending && (
         <section className="panel">
           <p role="alert">
-            Unsaved result. Check browser storage and retry before leaving this
-            page. Saving again will not contact the provider.
+            Unsaved result. Check browser storage and retry before closing or
+            reloading this tab. Saving again will not contact the provider.
           </p>
           {"assessment" in pending ? (
             <>
               <ReceiptView entry={pending.assessment} task="Assessment" />
-              <Feedback feedback={pending.assessment.feedback} />
+              {attemptId === pending.attemptId && (
+                <Feedback feedback={pending.assessment.feedback} />
+              )}
             </>
           ) : (
             <ReceiptView entry={pending.test} task="Connection test" />
@@ -208,7 +218,7 @@ export function Connections({
   plan,
   save,
   agent,
-}: Workspace & { agent: Agent }) {
+}: Pick<Workspace, "plan" | "save"> & { agent: Agent }) {
   const [selected, setSelected] = useState<Partial<Record<Provider, string>>>(
     {},
   );

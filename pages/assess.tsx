@@ -6,12 +6,17 @@ import {
   Feedback,
   AgentStatus,
   ReceiptView,
-  useAgent,
+  type Agent,
 } from "../AgentControls";
 import { providers, type Provider, type Assessment } from "../agents";
 import { questions, subscribeExternalPlan, type Workspace } from "../plan";
 
-export default function Assess({ plan, save }: Workspace) {
+export default function Assess({
+  plan,
+  save,
+  isCurrent,
+  agent,
+}: Workspace & { agent: Agent }) {
   const router = useRouter();
   const attempt = plan.attempts.find((a) => a.id === router.query.id);
   const question = questions.find((q) => q.id === attempt?.question);
@@ -20,12 +25,13 @@ export default function Assess({ plan, save }: Workspace) {
   const [assistance, setAssistance] = useState("Unspecified");
   const [provider, setProvider] = useState<Provider | "">("");
   const [engine, setEngine] = useState("");
-  const [review, setReview] = useState(false);
-  const agent = useAgent({ plan, save });
+  const [review, setReview] = useState<Pick<Workspace, "isCurrent">>();
+  const [stale, setStale] = useState(false);
   function selectProvider(next: Provider | "") {
+    setStale(false);
     setProvider(next);
     setEngine("");
-    setReview(false);
+    setReview(undefined);
   }
   useEffect(() => subscribeExternalPlan(() => selectProvider("")), []);
   if (provider && !plan.connections.includes(provider)) {
@@ -47,7 +53,12 @@ export default function Assess({ plan, save }: Workspace) {
   };
   async function submit() {
     if (!attempt || !question || !provider || !review || !engine) return;
-    setReview(false);
+    setReview(undefined);
+    if (!review.isCurrent()) {
+      selectProvider("");
+      setStale(true);
+      return;
+    }
     const run = await agent.send({ provider, engine, evidence });
     if (!run) return;
     const record: Assessment = {
@@ -74,7 +85,7 @@ export default function Assess({ plan, save }: Workspace) {
             value={answer}
             disabled={!!agent.running}
             onChange={(e) => {
-              setReview(false);
+              setReview(undefined);
               setAnswer(e.target.value);
             }}
           />
@@ -85,7 +96,7 @@ export default function Assess({ plan, save }: Workspace) {
             value={assistance}
             disabled={!!agent.running}
             onChange={(e) => {
-              setReview(false);
+              setReview(undefined);
               setAssistance(e.target.value);
             }}
           >
@@ -97,7 +108,7 @@ export default function Assess({ plan, save }: Workspace) {
         <details
           open={!plan.connections.length}
           onToggle={(e) => {
-            if (e.currentTarget.open) setReview(false);
+            if (e.currentTarget.open) setReview(undefined);
           }}
         >
           <summary>Manage connections</summary>
@@ -127,7 +138,7 @@ export default function Assess({ plan, save }: Workspace) {
                 disabled={!provider || !!agent.running}
                 onChange={(e) => {
                   setEngine(e.target.value);
-                  setReview(false);
+                  setReview(undefined);
                 }}
               >
                 <option value="">Choose an engine</option>
@@ -161,7 +172,7 @@ export default function Assess({ plan, save }: Workspace) {
             ))}
             <div className="actions">
               <button onClick={submit}>Approve and send</button>
-              <button className="quiet" onClick={() => setReview(false)}>
+              <button className="quiet" onClick={() => setReview(undefined)}>
                 Cancel sharing
               </button>
             </div>
@@ -173,13 +184,18 @@ export default function Assess({ plan, save }: Workspace) {
             }
             onClick={() => {
               agent.setMessage("");
-              setReview(true);
+              setReview({ isCurrent });
             }}
           >
             Select answer and review sharing
           </button>
         )}
-        <AgentStatus agent={agent} />
+        {stale && (
+          <p role="alert">
+            Nothing sent. Check your saved plan and review sharing again.
+          </p>
+        )}
+        <AgentStatus agent={agent} attemptId={attempt.id} />
         <Link href="/">Return to Today</Link>
       </section>
       {attempt.assessments.map((a) => (
@@ -197,7 +213,7 @@ export default function Assess({ plan, save }: Workspace) {
               onClick={() => {
                 setAnswer(a.evidence.answer);
                 setAssistance(a.assistance);
-                setReview(false);
+                setReview(undefined);
                 document.querySelector("textarea")?.focus();
               }}
             >

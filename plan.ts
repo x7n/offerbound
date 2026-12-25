@@ -76,7 +76,11 @@ const schema = z
     );
   });
 export type Plan = z.infer<typeof schema>;
-export type Workspace = { plan: Plan; save: (next: Plan) => boolean };
+export type Workspace = {
+  plan: Plan;
+  isCurrent: () => boolean;
+  save: (next: Plan) => boolean;
+};
 
 const key = "offerbound.plan.v1";
 function read() {
@@ -118,12 +122,14 @@ export function usePlan(): Workspace | "loading" | "unavailable" {
         ? { companies: [], selected: null, attempts: [] }
         : JSON.parse(raw),
     );
+    const isCurrent = () => read() === raw;
     return {
       plan,
+      isCurrent,
       save(next) {
         try {
           const parsed = schema.safeParse(next);
-          if (!parsed.success || read() !== raw) return false;
+          if (!parsed.success || !isCurrent()) return false;
           localStorage.setItem(key, JSON.stringify(parsed.data));
           window.dispatchEvent(new Event("planchange"));
           return true;
