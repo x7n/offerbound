@@ -8,7 +8,9 @@ slice runs locally with Next.js and TypeScript.
 Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 [Offerbound](http://127.0.0.1:3000). No credentials are required.
 
-- **Today** shows the next exercise, planned coverage and expandable attempts.
+- **Today** starts with an invitation to practice. Saving a company selects
+  its infrastructure starter set. Independent practice shows coverage
+  after the first saved response. Browsing questions starts no plan.
 - **Targets** lets you save a company by name or switch plans.
   Choose **Save and practice** to open the question list. If navigation
   stops and you stay on Targets, the save confirmation remains visible.
@@ -43,9 +45,11 @@ Run `npm run lint`, `npm run typecheck`, `npm run build`,
 production build on port 3920 in fresh desktop and mobile contexts.
 Find empty and reloaded screenshots under `test-results/`.
 
-1. Start with an empty profile. Expect 0 of 3 areas attempted.
+1. Start with an empty profile. Expect **Start practice** without coverage
+   or a task list. Open a starter question and return without saving.
+   Reload Today and expect the same invitation.
 2. Add Cedar Harbor and open A stalled rollout. Return to Today without
-   saving. Expect 0 of 3.
+   saving. Expect 0 of 3 for the selected company starter set.
 3. Open Incident leadership, enter “Pause rollout.” and save. Reload Today.
    Expect 1 of 3, two uncovered areas and the response under Attempts.
 4. Retry with a different response. Expect two attempts and 1 of 3.

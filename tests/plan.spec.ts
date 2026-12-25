@@ -183,12 +183,47 @@ test("switching plans does not announce a new target", async ({ page }) => {
   }
 });
 
+test("independent coverage starts with a saved response, not browsing", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const start = page.getByRole("link", { name: "Start practice" });
+  const today = page.getByRole("link", { name: "Today" });
+  const question = page.getByRole("link", { name: /A stalled rollout/ });
+  async function openFirstQuestion() {
+    await expect(start).toBeVisible();
+    await expect(page.getByText(/coverage|areas attempted|To do/i)).toHaveCount(0);
+    await expect(page.locator("summary")).toHaveCount(0);
+    await start.focus();
+    await expect(start).toBeFocused();
+    await start.press("Enter");
+    await expect(page.getByText("Infrastructure starter questions")).toBeVisible();
+    await question.press("Enter");
+    await expect(page.getByLabel("Your response")).toBeVisible();
+  }
+
+  await openFirstQuestion();
+  await today.press("Enter");
+  await expect(start).toBeVisible();
+  await page.reload();
+  await openFirstQuestion();
+  await page.getByLabel("Your response").fill("Check in-flight orders.");
+  await page.getByRole("button", { name: "Save attempt" }).press("Enter");
+  await expect(page.getByText("Starter set coverage")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Independent practice · 1 of 3 areas attempted")).toBeVisible();
+  await expect(page.getByText("To do")).toHaveCount(2);
+  await page.locator("summary").press("Enter");
+  await expect(page.getByText("Check in-flight orders.")).toBeVisible();
+});
+
 test("a company plan counts distinct areas and preserves responses", async ({
   page,
 }, info) => {
   await page.goto("/");
   const coverage = page.getByText(/of 3 areas attempted/);
-  await expect(coverage).toContainText("0 of 3");
+  await expect(page.getByRole("link", { name: "Start practice" })).toBeVisible();
+  await expect(coverage).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("empty.png"), fullPage: true });
   await page.getByText("Add a target").click();
   await page.getByLabel("Company name").fill("Cedar Harbor");
@@ -282,7 +317,8 @@ test("a failed write retains the draft and grants no coverage", async ({
   await expect(response).toBeEditable();
   await expect(page.getByText("Save attempt")).toBeEnabled();
   await page.getByRole("link", { name: "Today" }).click();
-  await expect(page.getByText(/0 of 3/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Start practice" })).toBeVisible();
+  await expect(page.getByText(/areas attempted/)).toHaveCount(0);
 });
 
 test("double-clicking save records one attempt and announces success", async ({

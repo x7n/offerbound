@@ -115,8 +115,8 @@ export default function Practice({
         </form>
       ) : (
         <section className="panel">
-          <h2>Infrastructure practice</h2>
-          <p>One exercise per planned area. Choose any to start.</p>
+          <h2>Infrastructure starter questions</h2>
+          <p>Choose any question. Each covers one area of the starter set.</p>
           {questions.map((q) => (
             <Link
               className="row"

@@ -69,8 +69,7 @@ export default function Targets({
         >
           <h2>Add a target</h2>
           <p>
-            Start with just a company. You can practice before an opening
-            appears.
+            Save a company to use the infrastructure starter set for that target. No open role needed.
           </p>
           <label>
             Company name

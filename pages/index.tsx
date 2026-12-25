@@ -27,12 +27,12 @@ export default function Today({ plan }: Workspace) {
             ? "Getting started"
             : next
               ? "Up next · " + next.minutes + " min"
-              : "Plan complete"}
+              : "Starter set complete"}
         </span>
         <h2>
           {empty ? (
             <>
-              Where do you want to <em>work?</em>
+              Ready to <em>practice?</em>
             </>
           ) : (
             (next?.title ?? "Every area attempted")
@@ -40,7 +40,7 @@ export default function Today({ plan }: Workspace) {
         </h2>
         <p>
           {empty
-            ? "Pick a company to build your infrastructure practice plan. No open role needed."
+            ? "Choose a starter question. Save your first response to see your progress here."
             : next
               ? "Try " + next.area.toLowerCase() + " to cover a new area."
               : "Revisit a question and try a different approach."}
@@ -49,69 +49,71 @@ export default function Today({ plan }: Workspace) {
           <Link
             className="primary"
             href={
-              empty
-                ? "/targets"
-                : next
-                  ? "/practice?question=" + next.id
-                  : "/practice"
+              !empty && next ? "/practice?question=" + next.id : "/practice"
             }
           >
-            {empty
-              ? "Add a target"
-              : next
-                ? "Start practice"
-                : "Practice again"}
+            {empty || next ? "Start practice" : "Practice again"}
             <ArrowRight />
           </Link>
-          <Link href={empty || next ? "/practice" : "/targets"}>
-            {empty ? "Start practice" : next ? "All questions" : "Targets"}
+          <Link href={!empty && next ? "/practice" : "/targets"}>
+            {empty
+              ? plan.companies.length
+                ? "Switch target"
+                : "Add a target"
+              : next
+                ? "All questions"
+                : "Targets"}
           </Link>
         </div>
       </section>
-      <div className="grid">
-        <section className="panel">
-          <h2>
-            <Layers />
-            Planned coverage
-          </h2>
-          <p>
-            {target?.name ?? "Independent practice"} ·{" "}
-            {questions.length - remaining.length} of {questions.length} areas
-            attempted
-          </p>
-          {questions.map((q) => (
-            <Link
-              key={q.id}
-              className="row"
-              href={"/practice?question=" + q.id}
-            >
-              {tried.has(q.id) ? <CircleCheck /> : <Circle />}
-              {q.area}
-              <small>{tried.has(q.id) ? "Attempted" : "To do"}</small>
-            </Link>
-          ))}
-        </section>
-        <section className="panel">
-          <h2>
-            <History />
-            Attempts
-          </h2>
-          {!history.length && (
-            <p>No attempts yet. Save a response in Practice to see it here.</p>
-          )}
-          {history.map((a) => (
-            <details key={a.id}>
-              <summary>
-                {questions.find((q) => q.id === a.question)?.title}
-                <small>{new Date(a.date).toLocaleString()}</small>
-              </summary>
-              <p>{a.prompt}</p>
-              <div className="response">{a.response}</div>
-            </details>
-          ))}
-          <small>Proficiency unassessed · Retention unknown</small>
-        </section>
-      </div>
+      {!empty && (
+        <div className="grid">
+          <section className="panel">
+            <h2>
+              <Layers />
+              Starter set coverage
+            </h2>
+            <p>
+              {target?.name ?? "Independent practice"} ·{" "}
+              {questions.length - remaining.length} of {questions.length} areas
+              attempted
+            </p>
+            {questions.map((q) => (
+              <Link
+                key={q.id}
+                className="row"
+                href={"/practice?question=" + q.id}
+              >
+                {tried.has(q.id) ? <CircleCheck /> : <Circle />}
+                {q.area}
+                <small>{tried.has(q.id) ? "Attempted" : "To do"}</small>
+              </Link>
+            ))}
+          </section>
+          <section className="panel">
+            <h2>
+              <History />
+              Attempts
+            </h2>
+            {!history.length && (
+              <p>
+                No attempts yet. Save a response in Practice to see it here.
+              </p>
+            )}
+            {history.map((a) => (
+              <details key={a.id}>
+                <summary>
+                  {questions.find((q) => q.id === a.question)?.title}
+                  <small>{new Date(a.date).toLocaleString()}</small>
+                </summary>
+                <p>{a.prompt}</p>
+                <div className="response">{a.response}</div>
+              </details>
+            ))}
+            <small>Proficiency unassessed · Retention unknown</small>
+          </section>
+        </div>
+      )}
     </>
   );
 }
