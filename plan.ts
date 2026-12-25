@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
+import { assessment, provider, receipt } from "./agents";
 import { z } from "zod";
 
 export const questions = [
   {
     id: "incident",
+    rubric: "Explain how you would check in-flight order safety before rollback.",
     area: "Incident leadership",
     title: "A stalled rollout",
     action: "Manage",
@@ -14,6 +16,7 @@ export const questions = [
   },
   {
     id: "capacity",
+    rubric: "Quantify the backlog and explain a queue limit and duplicate prevention.",
     area: "Capacity planning",
     title: "A sudden surge",
     action: "Plan for",
@@ -24,6 +27,7 @@ export const questions = [
   },
   {
     id: "recovery",
+    rubric: "Explain how to reconcile conflicting writes and verify the repaired data.",
     area: "Data recovery",
     title: "The missing writes",
     action: "Recover",
@@ -41,12 +45,15 @@ const attempt = z.object({
   prompt: z.string(),
   response: z.string(),
   date: z.iso.datetime(),
+  assessments: z.array(assessment).default([]),
 });
 const schema = z
   .object({
     companies: z.array(z.object({ id: z.uuid(), name: z.string() })),
     selected: z.uuid().nullable(),
     attempts: z.array(attempt),
+    connections: z.array(provider).default([]),
+    tests: z.array(receipt).default([]),
   })
   .refine(({ companies, selected, attempts }) => {
     const ids = new Set(companies.map((c) => c.id));

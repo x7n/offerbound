@@ -10,7 +10,8 @@
     "start": "next start -H 127.0.0.1",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "playwright test"
+    "test": "playwright test",
+    "local": "node --experimental-strip-types local/server.ts"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

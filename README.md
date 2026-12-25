@@ -28,12 +28,49 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 A saved response counts once per area for the selected company. Repeating
 a question keeps both attempts. Viewing a question gives no credit.
 Independent practice has its own history. Proficiency stays unassessed
-and retention unknown. Applications, feeds and agent features are deferred.
+and retention unknown. Applications and feeds are deferred.
+
+## Optional local agents
+
+Use Node 24 on macOS. Run `npm run build`, then `npm run local` and open
+[the local workspace](http://127.0.0.1:3921). This separate origin starts
+empty. Only this command loads the local runtime. Keep it on a trusted
+personal machine, never behind a proxy, tunnel or port forward. Anyone
+with access to this local service could consume CLI usage.
+
+Install the CLIs you want at `~/.local/bin/codex` or `~/.local/bin/claude`.
+Sign in outside Offerbound with `codex login` or `claude auth login`.
+The connection is to that CLI's current login, so check the active account
+before sending. No credentials go into Offerbound. Verified interfaces are
+[Codex exec](https://developers.openai.com/codex/noninteractive) 0.167.2
+and [Claude Code print mode](https://code.claude.com/docs/en/headless)
+2.1.358. Access to individual models varies by account.
+
+1. In **Agents**, connect either or both tools. Connect and Test run a
+   fixed synthetic rollout example on the first listed model. Remove
+   forgets the choice here and keeps the CLI signed in and history intact.
+2. Save “Pause the rollout.” on A stalled rollout. Expand the saved
+   attempt on Today and choose **Assess this attempt**. Edit the copy
+   if needed. Choose a connection and engine and review the exact text.
+   Changing the engine or answer closes the review. Cancel or approve.
+3. Compare the finding and next exercise. Try another model on the same
+   or edited answer. Results stay separate from coverage and proficiency.
+   Cancel stops local processing but cannot recall a sent request. A failed
+   run leaves the draft editable. Return to Today for manual practice.
+
+Approved text goes to the selected provider over the network, with fixed
+assessment instructions and the CLI's own system context. Provider data
+policies and usage limits apply. The local server accepts one run at a time
+for up to 90 seconds. It uses an empty temporary directory with an output
+schema, restricted tool settings and no saved CLI session. See
+[the adapters](local/runtime.ts) for exact flags. Reported cost is a CLI
+estimate, not a bill. Remaining allowance is unavailable.
 
 ## Storage limits
 
 Use a private browser profile and synthetic data. Names, prompts, responses,
-timestamps and the selected plan live in localStorage on this browser origin
+timestamps, connection choices, assessment copies, receipts and the selected
+plan live in localStorage on this browser origin
 only. Anyone with access to the profile can read them. Clearing site data
 erases them. Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
@@ -49,6 +86,11 @@ Run `npm run lint`, `npm run typecheck`, `npm run build`,
 `npx playwright install chromium` and `npm test`. Playwright starts the
 production build on port 3920 in fresh desktop and mobile contexts.
 Find empty and reloaded screenshots under `test-results/`.
+CI simulates provider replies, cancellation timing and failure. With the
+local server running and both CLIs signed in, run
+`OFFERBOUND_LIVE=1 npx playwright test tests/agents.spec.ts --workers=1`
+for real synthetic requests in fresh browser profiles. The final error
+response is simulated even in this mode.
 
 1. Start with an empty profile. Expect **Start practice** without coverage
    or a task list. Open a starter question and return without saving.

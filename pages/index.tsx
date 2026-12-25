@@ -79,6 +79,11 @@ export default function Today({ plan }: Workspace) {
                 : "Targets"}
           </Link>
         </div>
+        {empty && (
+          <Link className="connect" href="/agents">
+            Connect a personal agent
+          </Link>
+        )}
         <Orbit />
       </section>
       {!empty && (
@@ -123,6 +128,11 @@ export default function Today({ plan }: Workspace) {
                 </summary>
                 <p>{a.prompt}</p>
                 <div className="response">{a.response}</div>
+                <Link href={"/assess?id=" + a.id}>
+                  {a.assessments.length
+                    ? "Review assessments (" + a.assessments.length + ")"
+                    : "Assess this attempt"}
+                </Link>
               </details>
             ))}
             <small>Proficiency unassessed · Retention unknown</small>

@@ -1,7 +1,7 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { Monitor, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
+import { Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { usePlan } from "../plan";
 import "../styles.css";
@@ -46,7 +46,15 @@ export default function App({ Component, router }: AppProps) {
   return (
     <>
       <Head>
-        <title>{section ?? "Page unavailable"} | Offerbound</title>
+        <title>
+          {section ??
+            (router.pathname === "/agents"
+              ? "Agents"
+              : router.pathname === "/assess"
+                ? "Assessment"
+                : "Page unavailable")}{" "}
+          | Offerbound
+        </title>
       </Head>
       <a href="#main" className="skip">
         Skip to content
@@ -57,10 +65,10 @@ export default function App({ Component, router }: AppProps) {
             <span aria-hidden="true" />
             Offerbound
           </Link>
-          <small>
-            <Monitor size={16} />
-            This browser only
-          </small>
+          <Link href="/agents">
+            <Settings size={18} />
+            Agents
+          </Link>
         </div>
         <nav aria-label="Sections">
           {Object.entries(sections).map(([path, { label, icon: Icon }]) => (

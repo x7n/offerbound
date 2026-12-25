@@ -1,0 +1,59 @@
+import { z } from "zod";
+
+export const providers = {
+  codex: { name: "Codex", engines: ["gpt-6.2-sol", "gpt-6.2-astra"] },
+  claude: {
+    name: "Claude Code",
+    engines: ["claude-sonnet-5-6", "claude-haiku-5-5"],
+  },
+};
+export const provider = z.enum(["codex", "claude"]);
+export type Provider = z.infer<typeof provider>;
+export const ids = provider.options;
+
+export const payload = z.strictObject({
+  question: z.string().min(1).max(2000),
+  answer: z
+    .string()
+    .max(8000)
+    .refine((s) => !!s.trim()),
+  rubric: z.string().min(1).max(1000),
+});
+export const request = z
+  .strictObject({
+    provider,
+    engine: z.string(),
+    evidence: payload.optional(),
+  })
+  .refine((r) => providers[r.provider].engines.includes(r.engine));
+export type AgentRequest = z.infer<typeof request>;
+
+const count = z.number().int().nonnegative().optional();
+export const usage = z.object({
+  input: count,
+  output: count,
+  cost: z.number().nonnegative().optional(),
+  cacheRead: count,
+  cacheWrite: count,
+});
+export const feedback = z.strictObject({
+  finding: z.string().trim().min(1).max(3000),
+  exercise: z.string().trim().min(1).max(1500),
+});
+export const result = z.object({ feedback, usage });
+export const receipt = z.object({
+  id: z.uuid(),
+  date: z.iso.datetime(),
+  provider,
+  engine: z.string(),
+  outcome: z.enum(["Completed", "Failed", "Canceled"]),
+  usage,
+});
+export const assessment = receipt.extend({
+  evidence: payload,
+  feedback: feedback.optional(),
+  assistance: z.string(),
+  version: z.string(),
+});
+export type Receipt = z.infer<typeof receipt>;
+export type Assessment = z.infer<typeof assessment>;
