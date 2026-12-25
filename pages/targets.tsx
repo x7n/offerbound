@@ -1,0 +1,81 @@
+import { useState } from "react";
+import { useRouter } from "next/router";
+import { ArrowRight, Plus } from "lucide-react";
+import type { Workspace } from "../plan";
+
+export default function Targets({ plan, save }: Workspace) {
+  const router = useRouter();
+  const [error, setError] = useState("");
+  function select(selected: string | null, companies = plan.companies) {
+    if (save({ ...plan, selected, companies })) void router.push("/practice");
+    else setError("Could not save. Check browser storage and try again.");
+  }
+
+  return (
+    <>
+      <h1 tabIndex={-1}>Targets</h1>
+      <div className="grid">
+        <form
+          className="panel"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const name = String(
+              new FormData(event.currentTarget).get("company"),
+            ).trim();
+            if (!name) return setError("Enter a company name.");
+            if (
+              plan.companies.some(
+                (c) => c.name.toLowerCase() === name.toLowerCase(),
+              )
+            )
+              return setError(
+                "Already on your list. Choose the saved company.",
+              );
+            const company = { name, id: crypto.randomUUID() };
+            select(company.id, [...plan.companies, company]);
+          }}
+        >
+          <h2>Add a target</h2>
+          <p>
+            Start with just a company. You can practice before an opening
+            appears.
+          </p>
+          <label>
+            Company name
+            <input
+              name="company"
+              required
+              maxLength={100}
+              autoComplete="off"
+              placeholder="Cedar Harbor"
+            />
+          </label>
+          <button>
+            <Plus />
+            Save and practice
+          </button>
+          {error && <p role="alert">{error}</p>}
+        </form>
+        <section className="panel">
+          <h2>My companies</h2>
+          {!plan.companies.length && <p>No targets yet.</p>}
+          {plan.companies.map((c) => (
+            <button className="row" key={c.id} onClick={() => select(c.id)}>
+              <span>
+                {c.name}
+                {plan.selected === c.id && <small>Selected</small>}
+              </span>
+              <ArrowRight />
+            </button>
+          ))}
+          {plan.companies.length > 0 && (
+            <button className="row" onClick={() => select(null)}>
+              Independent practice
+              <ArrowRight />
+            </button>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
