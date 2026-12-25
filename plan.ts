@@ -6,6 +6,8 @@ export const questions = [
     id: "incident",
     area: "Incident leadership",
     title: "A stalled rollout",
+    action: "Manage",
+    preview: "Checkout latency has doubled. Would you roll back if it could strand orders?",
     prompt:
       "A routing change doubles checkout latency in one region. Rollback could strand orders in flight. How would you lead the first ten minutes, and what would make you roll back?",
     minutes: 10,
@@ -14,6 +16,8 @@ export const questions = [
     id: "capacity",
     area: "Capacity planning",
     title: "A sudden surge",
+    action: "Plan for",
+    preview: "Ticket requests are outpacing your workers. How would you keep the queue under control?",
     prompt:
       "A ticket release brings 40,000 requests per second for five minutes. Your workers process 25,000 per second. How would you bound the queue and protect customers from duplicate orders?",
     minutes: 15,
@@ -22,6 +26,8 @@ export const questions = [
     id: "recovery",
     area: "Data recovery",
     title: "The missing writes",
+    action: "Recover",
+    preview: "Two replicas accepted edits during a network split. How would you reconcile them?",
     prompt:
       "A replica promoted during a network split is missing seven minutes of writes. Both sides accepted edits. How would you reconcile the records and verify the repair?",
     minutes: 15,

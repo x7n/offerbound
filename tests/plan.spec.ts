@@ -363,3 +363,21 @@ test("a deleted target requires explicit draft reassignment", async ({
   await page.locator("summary").click();
   await expect(page.getByText("Pause rollout.")).toBeVisible();
 });
+
+test("Today supports pausing the orbit and reduced motion", async ({ page }) => {
+  await page.goto("/");
+  const pause = page.getByRole("button", { name: "Pause orbit" });
+  await pause.press("Enter");
+  const play = page.getByRole("button", { name: "Play orbit" });
+  await expect(play).toBeFocused();
+  await play.press("Enter");
+  await expect(pause).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(pause).toBeHidden();
+  const start = page.getByRole("link", { name: "Start practice" });
+  await start.focus();
+  await expect(start.locator("svg")).toHaveCSS("animation-name", "none");
+  await start.press("Enter");
+  await expect(page.getByText("Infrastructure starter questions")).toBeVisible();
+  await expect(page.locator("canvas")).toHaveCount(0);
+});

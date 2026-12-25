@@ -1,5 +1,14 @@
+import Orbit from "../Orbit";
 import Link from "next/link";
-import { ArrowRight, Circle, CircleCheck, History, Layers } from "lucide-react";
+import {
+  ArrowRight,
+  Circle,
+  CircleCheck,
+  History,
+  Layers,
+  Target,
+  BookOpen,
+} from "lucide-react";
 import { questions, type Workspace } from "../plan";
 
 export default function Today({ plan }: Workspace) {
@@ -17,32 +26,33 @@ export default function Today({ plan }: Workspace) {
         {target && <Link href="/targets">{target.name} · Switch</Link>}
       </div>
       <section className="hero">
-        <div aria-hidden="true" className="art">
-          <i />
-          <i />
-          <i />
-        </div>
         <span className="caption">
           {empty
             ? "Getting started"
             : next
-              ? "Up next · " + next.minutes + " min"
+              ? "Up next  /  " + next.area + "  /  " + next.minutes + " min"
               : "Starter set complete"}
         </span>
         <h2>
           {empty ? (
             <>
-              Ready to <em>practice?</em>
+              Choose your first <em>practice question.</em>
+            </>
+          ) : next ? (
+            <>
+              {next.action} <em>{next.title.toLowerCase()}.</em>
             </>
           ) : (
-            (next?.title ?? "Every area attempted")
+            <>
+              You’ve tried <em>every area.</em>
+            </>
           )}
         </h2>
         <p>
           {empty
-            ? "Choose a starter question. Save your first response to see your progress here."
+            ? "Explore the starter set. Save your first response to see your progress here."
             : next
-              ? "Try " + next.area.toLowerCase() + " to cover a new area."
+              ? next.preview
               : "Revisit a question and try a different approach."}
         </p>
         <div className="actions">
@@ -55,7 +65,11 @@ export default function Today({ plan }: Workspace) {
             {empty || next ? "Start practice" : "Practice again"}
             <ArrowRight />
           </Link>
-          <Link href={!empty && next ? "/practice" : "/targets"}>
+          <Link
+            className="secondary"
+            href={!empty && next ? "/practice" : "/targets"}
+          >
+            {!empty && next ? <BookOpen /> : <Target />}
             {empty
               ? plan.companies.length
                 ? "Switch target"
@@ -65,6 +79,7 @@ export default function Today({ plan }: Workspace) {
                 : "Targets"}
           </Link>
         </div>
+        <Orbit />
       </section>
       {!empty && (
         <div className="grid">

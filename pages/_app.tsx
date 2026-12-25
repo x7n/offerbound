@@ -1,15 +1,15 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { Monitor } from "lucide-react";
+import { Monitor, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { usePlan } from "../plan";
 import "../styles.css";
 
 const sections = {
-  "/": "Today",
-  "/targets": "Targets",
-  "/practice": "Practice",
+  "/": { label: "Today", icon: Orbit },
+  "/targets": { label: "Targets", icon: Target },
+  "/practice": { label: "Practice", icon: BookOpen },
 };
 
 export default function App({ Component, router }: AppProps) {
@@ -21,12 +21,14 @@ export default function App({ Component, router }: AppProps) {
   useEffect(() => {
     const navigated = () =>
       setStatus((current) =>
-        current?.pendingNavigation ? { ...current, pendingNavigation: false } : null,
+        current?.pendingNavigation
+          ? { ...current, pendingNavigation: false }
+          : null,
       );
     router.events.on("routeChangeComplete", navigated);
     return () => router.events.off("routeChangeComplete", navigated);
   }, [router.events]);
-  const section = sections[router.pathname as keyof typeof sections];
+  const section = sections[router.pathname as keyof typeof sections]?.label;
   const ready = typeof workspace !== "string" && router.isReady;
   const previousPath = useRef(router.asPath);
   useEffect(() => {
@@ -55,12 +57,13 @@ export default function App({ Component, router }: AppProps) {
           </small>
         </div>
         <nav aria-label="Sections">
-          {Object.entries(sections).map(([path, label]) => (
+          {Object.entries(sections).map(([path, { label, icon: Icon }]) => (
             <Link
               key={path}
               href={path}
               aria-current={section === label ? "page" : undefined}
             >
+              <Icon aria-hidden="true" />
               {label}
             </Link>
           ))}
@@ -68,7 +71,12 @@ export default function App({ Component, router }: AppProps) {
       </header>
       <main id="main">
         <div role="status" aria-live="polite">
-          {status?.message}
+          {status && (
+            <>
+              <CircleCheck aria-hidden="true" />
+              {status.message}
+            </>
+          )}
         </div>
         {workspace === "unavailable" ? (
           <p role="alert">
