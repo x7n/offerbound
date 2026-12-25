@@ -56,7 +56,8 @@ test("a company plan counts distinct areas and preserves responses", async ({
   await expect(page.getByLabel("Your response")).toBeVisible();
   await page.getByRole("link", { name: "Today" }).click();
   await expect(coverage).toContainText("Cedar Harbor · 0 of 3");
-  for (const response of ["Pause rollout.", "Check orders before rollback."]) {
+  const responses = ["Pause rollout.", "Check orders before rollback."];
+  for (const response of responses) {
     await page.getByRole("link", { name: /Incident leadership/ }).click();
     await page.getByLabel("Your response").fill(response);
     await page.getByText("Save attempt").click();
@@ -68,8 +69,32 @@ test("a company plan counts distinct areas and preserves responses", async ({
   }
   await expect(page.locator("summary")).toHaveCount(2);
   await expect(
-    page.getByRole("link", { name: "Capacity planning To do" }),
+    page.getByRole("link", { name: "Incident leadership Attempted" }),
   ).toBeVisible();
+  const capacity = page.getByRole("link", { name: "Capacity planning To do" });
+  const recovery = page.getByRole("link", { name: "Data recovery To do" });
+  await expect(capacity).toBeVisible();
+  await expect(recovery).toBeVisible();
+  await capacity.click();
+  const capacityResponse = "Limit admission to the worker throughput.";
+  await page.getByLabel("Your response").fill(capacityResponse);
+  await page.getByText("Save attempt").click();
+  await expect(coverage).toContainText("Cedar Harbor · 2 of 3");
+  await page.reload();
+  await expect(coverage).toContainText("Cedar Harbor · 2 of 3");
+  await expect(
+    page.getByRole("link", { name: "Incident leadership Attempted" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Capacity planning Attempted" }),
+  ).toBeVisible();
+  await expect(recovery).toBeVisible();
+  await expect(page.locator("summary")).toHaveCount(3);
+  for (const response of [...responses, capacityResponse]) {
+    const attempt = page.locator("details").filter({ hasText: response });
+    await attempt.locator("summary").click();
+    await expect(attempt.getByText(response)).toBeVisible();
+  }
   await expect(
     page.getByText("Proficiency unassessed · Retention unknown"),
   ).toBeVisible();
