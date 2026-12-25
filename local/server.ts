@@ -66,7 +66,9 @@ const server = createServer(async (req, res) => {
     );
     const result = await active;
     res
-      .writeHead(200, { "Content-Type": "application/json" })
+      .writeHead("feedback" in result ? 200 : 502, {
+        "Content-Type": "application/json",
+      })
       .end(JSON.stringify(result));
   } catch {
     res.writeHead(502).end();

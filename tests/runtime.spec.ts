@@ -14,14 +14,33 @@ test("Claude requires a successful result for exactly the requested engine", () 
   const parse = (changes: object) =>
     adapters.claude.parse(JSON.stringify({ ...data, ...changes }), engine);
   expect(parse({})).toMatchObject({ feedback });
+  const metered = {
+    usage: { input_tokens: 12, output_tokens: 0, cache_read_input_tokens: -1 },
+    total_cost_usd: 0.02,
+  };
+  const failed = { usage: { input: 12, output: 0, cost: 0.02 } };
+  expect(parse({
+    ...metered,
+    structured_output: { finding: " ", exercise: "Private excerpt." },
+  })).toEqual(failed);
+  expect(parse({
+    ...metered,
+    subtype: "error_during_execution",
+    is_error: true,
+    structured_output: undefined,
+    result: "Private error.",
+  })).toEqual(failed);
   for (const changes of [
+    { modelUsage: { [engine]: {}, other: {} } },
+    { model: "other" },
+    { subtype: "error_during_execution", is_error: true },
     { type: "other" },
     { subtype: "error" },
     { is_error: undefined },
     { is_error: true },
     { modelUsage: { other: {} } },
   ])
-    expect(() => parse(changes)).toThrow();
+    expect(() => parse({ ...metered, ...changes })).toThrow();
 });
 
 test("Codex requires one clean turn and retains cache usage", () => {
@@ -44,11 +63,27 @@ test("Codex requires one clean turn and retains cache usage", () => {
     feedback,
     usage: { input: 10, cacheRead: 4, output: 6 },
   });
+  const invalid = {
+    type: "item.completed",
+    item: { type: "agent_message", text: "Private malformed text." },
+  };
+  for (const messages of [[], [invalid]]) {
+    expect(parse([thread, start, ...messages, end])).toEqual({
+      usage: { input: 10, cacheRead: 4, output: 6 },
+    });
+  }
+  expect(parse([thread, start, { ...end, type: "turn.failed" }])).toEqual({
+    usage: { input: 10, cacheRead: 4, output: 6 },
+  });
   for (const events of [
+    [thread, start, message, { ...end, type: "turn.failed" }],
+    [thread, start, invalid, { ...end, model: "other" }],
+    [thread, start, { ...invalid, usage: end.usage }, end],
+    [thread, start, invalid, message, end],
+    [thread, start, { type: "item.completed", item: { type: "command_execution" } }, end],
     [thread, start, message, end, start, end],
     [thread, start, { type: "error" }, message, end],
     [thread, start, message, message, end],
-    [thread, start, end],
     [thread, start, message, { type: "turn.failed" }],
   ])
     expect(() => parse(events)).toThrow();

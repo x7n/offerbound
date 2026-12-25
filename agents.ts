@@ -29,25 +29,29 @@ export const request = z
 export type AgentRequest = z.infer<typeof request>;
 
 const count = z.number().int().nonnegative().optional();
-export const usage = z.object({
+const storedUsage = z.object({
   input: count,
   output: count,
   cost: z.number().nonnegative().optional(),
   cacheRead: count,
   cacheWrite: count,
 });
+export const usage = storedUsage.strict().extend({
+  cost: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+});
 export const feedback = z.strictObject({
   finding: z.string().trim().min(1).max(3000),
   exercise: z.string().trim().min(1).max(1500),
 });
-export const result = z.object({ feedback, usage });
+export const result = z.strictObject({ feedback, usage });
+export const failedResult = z.strictObject({ usage });
 export const receipt = z.object({
   id: z.uuid(),
   date: z.iso.datetime(),
   provider,
   engine: z.string(),
   outcome: z.enum(["Completed", "Failed", "Canceled"]),
-  usage,
+  usage: storedUsage,
 });
 export const assessment = receipt.extend({
   evidence: payload,

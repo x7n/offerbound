@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { useState } from "react";
 import {
   Connections,
+  Feedback,
   AgentStatus,
   ReceiptView,
   useAgent,
@@ -20,13 +21,14 @@ export default function Assess({ plan, save }: Workspace) {
   const [provider, setProvider] = useState<Provider | "">("");
   const [engine, setEngine] = useState("");
   const [review, setReview] = useState(false);
-  const agent = useAgent();
+  const agent = useAgent({ plan, save });
   const destination =
     provider && plan.connections.includes(provider) ? provider : "";
   if (!attempt || !question)
     return (
       <>
         <h1 tabIndex={-1}>Attempt unavailable</h1>
+        <AgentStatus agent={agent} />
         <Link href="/">Today</Link>
       </>
     );
@@ -36,7 +38,7 @@ export default function Assess({ plan, save }: Workspace) {
     rubric: question.rubric,
   };
   async function submit() {
-    if (!attempt || !destination || !review || !engine) return;
+    if (!attempt || !question || !destination || !review || !engine) return;
     setReview(false);
     const run = await agent.send({ provider: destination, engine, evidence });
     if (!run) return;
@@ -45,19 +47,9 @@ export default function Assess({ plan, save }: Workspace) {
       evidence,
       assistance,
       feedback: run.feedback,
-      version: "1",
+      version: question.version,
     };
-    const attempts = plan.attempts.map((a) =>
-      a.id === attempt.id
-        ? { ...a, assessments: [record, ...a.assessments] }
-        : a,
-    );
-    if (!save({ ...plan, attempts }))
-      agent.setMessage(
-        "Could not save this result. Check browser storage. Your draft is still here.",
-      );
-    else if (run.feedback)
-      agent.setMessage("Assessment saved. Review the feedback below.");
+    agent.store({ assessment: record, attemptId: attempt.id });
   }
   return (
     <>
@@ -157,7 +149,7 @@ export default function Assess({ plan, save }: Workspace) {
         {answer.length > 8000 && (
           <p role="alert">Shorten the shared answer to 8,000 characters.</p>
         )}
-        {agent.running ? null : review && destination ? (
+        {agent.running || agent.pending ? null : review && destination ? (
           <section className="share">
             <h2>
               Share with {providers[destination].name} · {engine}
@@ -200,14 +192,7 @@ export default function Assess({ plan, save }: Workspace) {
       {attempt.assessments.map((a) => (
         <article className="panel run" key={a.id}>
           <ReceiptView entry={a} task="Assessment" />
-          {a.feedback && (
-            <>
-              <h2>Agent feedback</h2>
-              <p>{a.feedback.finding}</p>
-              <strong>Next exercise</strong>
-              <p>{a.feedback.exercise}</p>
-            </>
-          )}
+          <Feedback feedback={a.feedback} />
           <details>
             <summary>Submitted work · {a.assistance}</summary>
             <small>Prompt, competency and rubric v{a.version}</small>

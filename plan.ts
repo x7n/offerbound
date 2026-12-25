@@ -5,6 +5,7 @@ import { z } from "zod";
 export const questions = [
   {
     id: "incident",
+    version: "1",
     rubric: "Explain how you would check in-flight order safety before rollback.",
     area: "Incident leadership",
     title: "A stalled rollout",
@@ -16,6 +17,7 @@ export const questions = [
   },
   {
     id: "capacity",
+    version: "1",
     rubric: "Quantify the backlog and explain a queue limit and duplicate prevention.",
     area: "Capacity planning",
     title: "A sudden surge",
@@ -27,6 +29,7 @@ export const questions = [
   },
   {
     id: "recovery",
+    version: "1",
     rubric: "Explain how to reconcile conflicting writes and verify the repaired data.",
     area: "Data recovery",
     title: "The missing writes",

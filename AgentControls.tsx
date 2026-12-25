@@ -1,27 +1,66 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  failedResult,
   ids,
   providers,
   result,
   type AgentRequest,
+  type Assessment,
   type Receipt,
   type Provider,
 } from "./agents";
-import type { Workspace } from "./plan";
+import type { Plan, Workspace } from "./plan";
 
-export function useAgent() {
+type Pending =
+  | { assessment: Assessment; attemptId: string }
+  | { test: Receipt; connect: boolean; previous?: string };
+
+export function useAgent({ plan, save }: Workspace) {
+  const [pending, setPending] = useState<Pending>();
   const current = useRef<AbortController | null>(null);
   const [running, setRunning] = useState<{
     task: "test" | "assessment";
     label: string;
   }>();
   const [message, setMessage] = useState("");
+  function store(entry: Pending) {
+    const next: Plan = { ...plan };
+    if ("assessment" in entry) {
+      const attempt = plan.attempts.find((a) => a.id === entry.attemptId);
+      if (!attempt) return;
+      next.attempts = plan.attempts.map((a) =>
+        a === attempt
+          ? { ...a, assessments: [entry.assessment, ...a.assessments] }
+          : a,
+      );
+    } else {
+      next.tests = [entry.test, ...plan.tests];
+      const id = entry.test.provider;
+      if (
+        entry.connect &&
+        !plan.connections.includes(id) &&
+        plan.tests.find((test) => test.provider === id)?.id === entry.previous
+      )
+        next.connections = [...plan.connections, id];
+    }
+    if (!save(next)) {
+      setPending(entry);
+      return;
+    }
+    setPending(undefined);
+    if ("assessment" in entry) {
+      if (entry.assessment.feedback)
+        setMessage("Assessment saved. Review the feedback below.");
+    } else if (entry.test.outcome === "Completed") {
+      setMessage(providers[entry.test.provider].name + " test passed.");
+    }
+  }
   function cancel() {
     current.current?.abort();
   }
   useEffect(() => cancel, []);
   async function send(input: AgentRequest) {
-    if (current.current) return;
+    if (current.current || pending) return;
     const controller = new AbortController();
     current.current = controller;
     const { provider, engine } = input;
@@ -36,6 +75,7 @@ export function useAgent() {
       provider,
       engine,
     };
+    let usage: Receipt["usage"] = {};
     try {
       if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
         throw Error();
@@ -47,6 +87,8 @@ export function useAgent() {
         redirect: "error",
         credentials: "omit",
       });
+      if (response.status === 502)
+        usage = failedResult.parse(await response.json()).usage;
       if (!response.ok) throw Error();
       const data = result.parse(await response.json());
       controller.signal.throwIfAborted();
@@ -64,7 +106,7 @@ export function useAgent() {
       return {
         receipt: {
           ...base,
-          usage: {},
+          usage,
           outcome: canceled ? ("Canceled" as const) : ("Failed" as const),
         },
       };
@@ -73,7 +115,7 @@ export function useAgent() {
       setRunning(undefined);
     }
   }
-  return { running, cancel, send, message, setMessage };
+  return { running, cancel, send, message, setMessage, pending, store };
 }
 
 export function ReceiptView({ entry, task }: { entry: Receipt; task: string }) {
@@ -107,7 +149,19 @@ export function ReceiptView({ entry, task }: { entry: Receipt; task: string }) {
 
 type Agent = ReturnType<typeof useAgent>;
 
+export function Feedback({ feedback }: Pick<Assessment, "feedback">) {
+  return feedback && (
+    <>
+      <h2>Agent feedback</h2>
+      <p>{feedback.finding}</p>
+      <strong>Next exercise</strong>
+      <p>{feedback.exercise}</p>
+    </>
+  );
+}
+
 export function AgentStatus({ agent }: { agent: Agent }) {
+  const { pending } = agent;
   return (
     <>
       {agent.running && (
@@ -116,6 +170,25 @@ export function AgentStatus({ agent }: { agent: Agent }) {
         </button>
       )}
       <p aria-live="polite">{agent.message}</p>
+      {pending && (
+        <section className="panel">
+          <p role="alert">
+            Unsaved result. Check browser storage and retry before leaving this
+            page. Saving again will not contact the provider.
+          </p>
+          {"assessment" in pending ? (
+            <>
+              <ReceiptView entry={pending.assessment} task="Assessment" />
+              <Feedback feedback={pending.assessment.feedback} />
+            </>
+          ) : (
+            <ReceiptView entry={pending.test} task="Connection test" />
+          )}
+          <button type="button" onClick={() => agent.store(pending)}>
+            Retry saving
+          </button>
+        </section>
+      )}
     </>
   );
 }
@@ -170,29 +243,18 @@ export function Connections({
               <div className="actions">
                 <button
                   type="button"
-                  disabled={!!agent.running}
+                  disabled={!!agent.running || !!agent.pending}
                   onClick={async () => {
                     const test = await agent.send({
                       provider: id,
                       engine,
                     });
                     if (!test) return;
-                    const connections =
-                      test.feedback && !connected
-                        ? [...plan.connections, id]
-                        : plan.connections;
-                    if (
-                      !save({
-                        ...plan,
-                        connections,
-                        tests: [test.receipt, ...plan.tests],
-                      })
-                    )
-                      agent.setMessage(
-                        "Could not save the connection test. Check browser storage.",
-                      );
-                    else if (test.feedback)
-                      agent.setMessage(name + " test passed.");
+                    agent.store({
+                      test: test.receipt,
+                      connect: !!test.feedback && !connected,
+                      previous: last?.id,
+                    });
                   }}
                 >
                   {connected ? "Test" : "Connect"} {name}

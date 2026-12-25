@@ -32,6 +32,10 @@ test("review, cancel, retry, reassess and disconnect", async ({
     await text("Connect " + name).click();
     await expect(text(name + " test passed.")).toBeVisible({ timeout: 100000 });
   }
+  expect(requests).toEqual([
+    { provider: "codex", engine: "gpt-6.2-sol" },
+    { provider: "claude", engine: "claude-sonnet-5-6" },
+  ]);
   await page.goto(origin + "/practice?question=incident");
   const answer = "Pause the rollout.";
   await page.getByLabel("Your response").fill(answer);
@@ -57,16 +61,31 @@ test("review, cancel, retry, reassess and disconnect", async ({
   await expect(text("Assessment · Canceled")).toBeVisible();
   const draft = page.getByLabel("Answer for assessment");
   await expect(draft).toHaveValue(answer);
-  for (const [id, model] of [
-    ["codex", "gpt-6.2-sol"],
-    ["claude", "claude-haiku-5-5"],
+  for (const [id, model, sharedAnswer] of [
+    ["codex", "gpt-6.2-sol", answer],
+    ["claude", "claude-haiku-5-5", "Check pending orders before rollback."],
   ]) {
     await connection.selectOption(id);
     await engine.selectOption(model);
-    if (id === "claude")
-      await draft.fill("Check pending orders before rollback.");
+    if (id === "claude") await draft.fill(sharedAnswer);
+    const evidence = {
+      question:
+        "A routing change doubles checkout latency in one region. Rollback could strand orders in flight. How would you lead the first ten minutes, and what would make you roll back?",
+      answer: sharedAnswer,
+      rubric: "Explain how you would check in-flight order safety before rollback.",
+    };
     await review.click();
-    await expect(page.locator(".share")).toContainText(model);
+    await expect(page.locator(".share h2")).toHaveText(
+      "Share with " + (id === "claude" ? "Claude Code" : "Codex") + " · " + model,
+    );
+    for (const [key, value] of Object.entries(evidence)) {
+      const field = page
+        .locator(".share > div")
+        .filter({ has: text(key) })
+        .locator(".response");
+      await expect(field).toBeVisible();
+      expect(await field.textContent()).toBe(value);
+    }
     await page.screenshot({
       path: info.outputPath("review.png"),
       fullPage: true,
@@ -81,11 +100,7 @@ test("review, cancel, retry, reassess and disconnect", async ({
     expect(requests.at(-1)).toEqual({
       provider: id,
       engine: model,
-      evidence: {
-        question: expect.any(String),
-        answer: await draft.inputValue(),
-        rubric: expect.any(String),
-      },
+      evidence,
     });
   }
   if (!live)
@@ -93,7 +108,7 @@ test("review, cancel, retry, reassess and disconnect", async ({
       "Input 0 · Output Unreported",
     );
   await page.route("**/local-assessment", (route) =>
-    route.fulfill({ status: 502 }),
+    route.fulfill({ status: 502, json: { usage: { input: 13, cost: 0.01 } } }),
   );
   await review.click();
   await send.click();
@@ -103,9 +118,14 @@ test("review, cancel, retry, reassess and disconnect", async ({
   await expect(draft).toHaveValue("Check pending orders before rollback.");
   await page.reload();
   await expect(text("Assessment · Completed")).toHaveCount(2);
+  await expect(page.locator("article").first()).toContainText("Input 13 · Output Unreported");
+  await expect(page.locator("article").first()).toContainText("Cost $0.01");
   await expect(connection.locator("option")).toHaveCount(2);
   await expect(draft).toHaveValue(answer);
   await page.locator("article").nth(2).locator("summary").click();
+  await expect(
+    page.locator("article").nth(2).getByText("Prompt, competency and rubric v1"),
+  ).toBeVisible();
   await expect(page.locator("article").nth(2).locator(".response")).toHaveText(
     answer,
   );
@@ -161,7 +181,10 @@ test("inline model tests exclude assessments and reconnect clears the destinatio
   let retest = false;
   await page.route("**/local-assessment", async (route) => {
     const input = route.request().postDataJSON();
-    if (retest && !input.evidence) await pending;
+    if (!input.evidence) {
+      expect(input).toEqual({ provider: "codex", engine: model });
+      if (retest) await pending;
+    }
     if (input.engine !== model || retest) return route.fulfill({ status: 502 });
     return route.fulfill({
       json: {
@@ -201,4 +224,82 @@ test("inline model tests exclude assessments and reconnect clears the destinatio
   await expect(connection).toHaveValue("");
   await expect(engine).toHaveValue("");
   await expect(text("Assessment · Completed")).toBeVisible();
+});
+
+test("storage retries keep receipts, feedback and concurrent disconnections without resending", async ({
+  page,
+  context,
+}) => {
+  test.skip(live, "Simulated storage and provider failures");
+  const text = (name: string) => page.getByText(name, { exact: true });
+  let requests = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/local-assessment", async (route) => {
+    requests++;
+    if (requests === 3) {
+      await pending;
+      return route.fulfill({ status: 502, json: { usage: { output: 7 } } });
+    }
+    return route.fulfill({
+      json: {
+        feedback: { finding: "Check queued orders.", exercise: "Name a signal." },
+        usage: { input: 17 },
+      },
+    });
+  });
+  await page.goto("/practice?question=incident");
+  await page.getByLabel("Your response").fill("Pause.");
+  await text("Save attempt").click();
+  await page.locator("summary").click();
+  await text("Assess this attempt").click();
+  const blockStorage = () =>
+    page.evaluateHandle(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = () => {
+        throw Error("Storage full");
+      };
+      return () => {
+        Storage.prototype.setItem = original;
+      };
+    });
+  const retry = text("Retry saving");
+  const restoreTest = await blockStorage();
+  await text("Connect Codex").click();
+  await expect(retry).toBeVisible();
+  await expect(page.getByText(/Input 17/)).toBeVisible();
+  await restoreTest.evaluate((restore) => restore());
+  await retry.click();
+  await page.getByRole("combobox", { name: "Connection" }).selectOption("codex");
+  await page.getByRole("combobox", { name: "Engine" }).selectOption("gpt-6.2-sol");
+  await page.getByLabel("Answer for assessment").fill("Check the queue.");
+  await text("Select answer and review sharing").click();
+  const restoreAssessment = await blockStorage();
+  await text("Approve and send").click();
+  await expect(text("Check queued orders.")).toBeVisible();
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(retry).toBeVisible();
+  await restoreAssessment.evaluate((restore) => restore());
+  await retry.click();
+  await expect(page.locator("article")).toContainText("Input 17");
+  await text("Manage connections").click();
+  await text("Test Codex").click();
+  await expect.poll(() => requests).toBe(3);
+  const other = await context.newPage();
+  await other.goto("/agents");
+  await other.getByText("Remove Codex", { exact: true }).click();
+  await expect(text("Connect Codex")).toBeVisible();
+  release();
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await page.reload();
+  await expect(text("Connect Codex")).toBeVisible();
+  await text("Connection test receipts").click();
+  await expect(page.getByText(/Output 7 tokens/)).toBeVisible();
+  await expect(text("Check queued orders.")).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(1);
+  expect(requests).toBe(3);
 });

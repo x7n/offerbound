@@ -3,7 +3,7 @@ import { Connections, AgentStatus, useAgent } from "../AgentControls";
 import type { Workspace } from "../plan";
 
 export default function Agents(workspace: Workspace) {
-  const agent = useAgent();
+  const agent = useAgent(workspace);
   return (
     <>
       <span className="caption">Settings</span>

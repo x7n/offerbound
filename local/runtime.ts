@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { result, type AgentRequest, type Provider } from "../agents.ts";
+import { feedback, usage, type AgentRequest, type Provider } from "../agents.ts";
 
 const schema = JSON.stringify({
   type: "object",
@@ -18,9 +18,26 @@ const probe = {
   rubric: "Explain a safety check.",
 };
 
+function validated(
+  value: unknown,
+  fields: Record<keyof typeof usage.shape, unknown>,
+) {
+  const counts = {
+    input: usage.shape.input.safeParse(fields.input).data,
+    output: usage.shape.output.safeParse(fields.output).data,
+    cacheRead: usage.shape.cacheRead.safeParse(fields.cacheRead).data,
+    cacheWrite: usage.shape.cacheWrite.safeParse(fields.cacheWrite).data,
+    cost: usage.shape.cost.safeParse(fields.cost).data,
+  };
+  const parsed = feedback.safeParse(value);
+  return parsed.success
+    ? { feedback: parsed.data, usage: counts }
+    : { usage: counts };
+}
+
 interface Adapter {
   args(engine: string): string[];
-  parse(stdout: string, engine: string): unknown;
+  parse(stdout: string, engine: string): ReturnType<typeof validated>;
 }
 
 export const adapters: Record<Provider, Adapter> = {
@@ -47,23 +64,34 @@ export const adapters: Record<Provider, Adapter> = {
     ],
     parse(stdout, engine) {
       const data = JSON.parse(stdout);
+      const success = data.subtype === "success" && data.is_error === false;
+      const failure =
+        data.is_error === true &&
+        [
+          "error_during_execution",
+          "error_max_turns",
+          "error_max_budget_usd",
+          "error_max_structured_output_retries",
+        ].includes(data.subtype) &&
+        data.structured_output === undefined;
       if (
         data.type !== "result" ||
-        data.subtype !== "success" ||
-        data.is_error !== false ||
-        Object.keys(data.modelUsage).join() !== engine
+        (!success && !failure) ||
+        Object.keys(data.modelUsage).length !== 1 ||
+        !Object.hasOwn(data.modelUsage, engine) ||
+        (data.model !== undefined && data.model !== engine) ||
+        !data.modelUsage[engine] ||
+        typeof data.modelUsage[engine] !== "object" ||
+        Array.isArray(data.modelUsage[engine])
       )
         throw Error();
-      return {
-        feedback: data.structured_output,
-        usage: {
-          input: data.usage?.input_tokens,
-          output: data.usage?.output_tokens,
-          cost: data.total_cost_usd,
-          cacheRead: data.usage?.cache_read_input_tokens,
-          cacheWrite: data.usage?.cache_creation_input_tokens,
-        },
-      };
+      return validated(data.structured_output, {
+        input: data.usage?.input_tokens,
+        output: data.usage?.output_tokens,
+        cost: data.total_cost_usd,
+        cacheRead: data.usage?.cache_read_input_tokens,
+        cacheWrite: data.usage?.cache_creation_input_tokens,
+      });
     },
   },
   codex: {
@@ -108,38 +136,48 @@ export const adapters: Record<Provider, Adapter> = {
       "schema.json",
       "-",
     ],
-    parse(stdout) {
+    parse(stdout, engine) {
       const events = stdout
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
       const end = events.at(-1);
-      const message = events.at(-2);
+      const items = events.slice(2, -1);
+      const message =
+        items.at(-1)?.item?.type === "agent_message" ? items.pop() : undefined;
       if (
-        events.length < 4 ||
-        events[0].type !== "thread.started" ||
-        events[1].type !== "turn.started" ||
-        events
-          .slice(2, -2)
-          .some(
-            (event) =>
-              event.type !== "item.completed" ||
-              event.item?.type !== "reasoning",
-          ) ||
-        message.type !== "item.completed" ||
-        message.item?.type !== "agent_message" ||
-        end.type !== "turn.completed"
+        events.length < 3 ||
+        events[0]?.type !== "thread.started" ||
+        events[1]?.type !== "turn.started" ||
+        events.some(
+          (event) =>
+            (event !== end && event.usage !== undefined) ||
+            (event.model !== undefined && event.model !== engine),
+        ) ||
+        items.some(
+          (event) =>
+            event.type !== "item.completed" ||
+            event.item?.type !== "reasoning",
+        ) ||
+        (message && message.type !== "item.completed") ||
+        (end.type !== "turn.completed" &&
+          !(end.type === "turn.failed" && !message && end.usage))
       )
         throw Error();
-      return {
-        feedback: JSON.parse(message.item.text),
-        usage: {
-          input: end.usage?.input_tokens,
-          cacheRead: end.usage?.cached_input_tokens,
-          cacheWrite: end.usage?.cache_write_input_tokens,
-          output: end.usage?.output_tokens,
-        },
-      };
+      let value: unknown;
+      if (typeof message?.item.text === "string") {
+        try {
+          value = JSON.parse(message.item.text);
+        } catch {
+          value = undefined;
+        }
+      }
+      return validated(value, {
+        input: end.usage?.input_tokens,
+        cacheRead: end.usage?.cached_input_tokens,
+        cacheWrite: end.usage?.cache_write_input_tokens,
+        output: end.usage?.output_tokens,
+      });
     },
   },
 };
@@ -153,7 +191,10 @@ export async function run(
   try {
     await writeFile(join(cwd, "schema.json"), schema);
     signal.throwIfAborted();
-    const stdout = await new Promise<string>((resolve, reject) => {
+    const { stdout, code } = await new Promise<{
+      stdout: string;
+      code: number;
+    }>((resolve, reject) => {
       const child = spawn(
         join(homedir(), ".local", "bin", provider),
         adapter.args(engine),
@@ -189,13 +230,14 @@ export async function run(
       child.once("error", reject);
       child.once("close", (code) => {
         signal.removeEventListener("abort", stop);
-        if (code === 0 && !stopped) resolve(output);
+        if (code !== null && !stopped) resolve({ stdout: output, code });
         else reject(Error());
       });
       child.stdin.on("error", stop);
       child.stdin.end(instructions + "\n" + JSON.stringify(evidence ?? probe));
     });
-    return result.parse(adapter.parse(stdout, engine));
+    const parsed = adapter.parse(stdout, engine);
+    return code === 0 ? parsed : { usage: parsed.usage };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
