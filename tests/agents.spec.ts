@@ -36,11 +36,15 @@ test("review, cancel, retry, reassess and disconnect", async ({
     { provider: "codex", engine: "gpt-6.2-sol" },
     { provider: "claude", engine: "claude-sonnet-5-6" },
   ]);
+  await page.goto(origin + "/");
+  await expect(text("Start practice")).toBeVisible();
+  await expect(text("Connect a personal agent")).toHaveCount(0);
+  await expect(text("Agents")).toBeVisible();
   await page.goto(origin + "/practice?question=incident");
   const answer = "Pause the rollout.";
   await page.getByLabel("Your response").fill(answer);
   await text("Save attempt").click();
-  await page.locator("summary").click();
+  await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await text("Assess this attempt").click();
   const connection = page.getByRole("combobox", { name: "Connection" });
   const engine = page.getByRole("combobox", { name: "Engine" });
@@ -58,6 +62,10 @@ test("review, cancel, retry, reassess and disconnect", async ({
   await send.click();
   await expect(connection).toBeDisabled();
   await page.getByText(/Cancel assessment/).click();
+  await expect(text("Assessment · Canceled")).toBeVisible();
+  await text("Return to Today").click();
+  await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
+  await text("Review assessment requests (1)").click();
   await expect(text("Assessment · Canceled")).toBeVisible();
   const draft = page.getByLabel("Answer for assessment");
   await expect(draft).toHaveValue(answer);
@@ -196,7 +204,7 @@ test("inline model tests exclude assessments and reconnect clears the destinatio
   await page.goto("/practice?question=incident");
   await page.getByLabel("Your response").fill("Pause.");
   await text("Save attempt").click();
-  await page.locator("summary").click();
+  await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await text("Assess this attempt").click();
   await page.getByLabel("Codex test model").selectOption(model);
   await text("Connect Codex").click();
@@ -253,7 +261,7 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await page.goto("/practice?question=incident");
   await page.getByLabel("Your response").fill("Pause.");
   await text("Save attempt").click();
-  await page.locator("summary").click();
+  await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await text("Assess this attempt").click();
   const blockStorage = () =>
     page.evaluateHandle(() => {
@@ -270,6 +278,20 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await text("Connect Codex").click();
   await expect(retry).toBeVisible();
   await expect(page.getByText(/Input 17/)).toBeVisible();
+  const other = await context.newPage();
+  await other.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: {
+        feedback: { finding: "Newer finding.", exercise: "Explain." },
+        usage: { input: 23 },
+      },
+    }),
+  );
+  await other.goto("/agents");
+  await other.getByLabel("Codex test model").selectOption("gpt-6.2-astra");
+  await other.getByText("Connect Codex", { exact: true }).click();
+  const latest = "Last test · gpt-6.2-astra · Completed";
+  await expect(other.getByText(latest)).toBeVisible();
   await restoreTest.evaluate((restore) => restore());
   await retry.click();
   await page.getByRole("combobox", { name: "Connection" }).selectOption("codex");
@@ -282,13 +304,19 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await expect(retry).toBeVisible();
   await retry.click();
   await expect(retry).toBeVisible();
+  await other.goto(page.url());
+  await other.getByRole("combobox", { name: "Connection" }).selectOption("codex");
+  await other.getByRole("combobox", { name: "Engine" }).selectOption("gpt-6.2-astra");
+  await other.getByText("Select answer and review sharing").click();
+  await other.getByText("Approve and send").click();
+  await expect(text("Newer finding.")).toBeVisible();
   await restoreAssessment.evaluate((restore) => restore());
   await retry.click();
-  await expect(page.locator("article")).toContainText("Input 17");
+  await expect(page.locator("article")).toContainText(["Input 23", "Input 17"]);
   await text("Manage connections").click();
+  await expect(text(latest)).toBeVisible();
   await text("Test Codex").click();
   await expect.poll(() => requests).toBe(3);
-  const other = await context.newPage();
   await other.goto("/agents");
   await other.getByText("Remove Codex", { exact: true }).click();
   await expect(text("Connect Codex")).toBeVisible();
@@ -300,6 +328,12 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await text("Connection test receipts").click();
   await expect(page.getByText(/Output 7 tokens/)).toBeVisible();
   await expect(text("Check queued orders.")).toBeVisible();
-  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.locator("article")).toHaveCount(2);
+  await expect(page.locator("article").first()).toContainText("Newer finding.");
+  await expect(page.locator("details .receipt")).toContainText([
+    "Output 7 tokens",
+    "Input 23",
+    "Input 17",
+  ]);
   expect(requests).toBe(3);
 });

@@ -41,6 +41,10 @@ export const questions = [
   },
 ];
 
+function newestFirst(a: { date: string }, b: { date: string }) {
+  return Date.parse(b.date) - Date.parse(a.date);
+}
+
 const attempt = z.object({
   id: z.uuid(),
   company: z.uuid().nullable(),
@@ -48,7 +52,10 @@ const attempt = z.object({
   prompt: z.string(),
   response: z.string(),
   date: z.iso.datetime(),
-  assessments: z.array(assessment).default([]),
+  assessments: z
+    .array(assessment)
+    .default([])
+    .transform((records) => records.sort(newestFirst)),
 });
 const schema = z
   .object({
@@ -56,7 +63,10 @@ const schema = z
     selected: z.uuid().nullable(),
     attempts: z.array(attempt),
     connections: z.array(provider).default([]),
-    tests: z.array(receipt).default([]),
+    tests: z
+      .array(receipt)
+      .default([])
+      .transform((records) => records.sort(newestFirst)),
   })
   .refine(({ companies, selected, attempts }) => {
     const ids = new Set(companies.map((c) => c.id));
@@ -100,8 +110,9 @@ export function usePlan(): Workspace | "loading" | "unavailable" {
       plan,
       save(next) {
         try {
-          if (!schema.safeParse(next).success || read() !== raw) return false;
-          localStorage.setItem(key, JSON.stringify(next));
+          const parsed = schema.safeParse(next);
+          if (!parsed.success || read() !== raw) return false;
+          localStorage.setItem(key, JSON.stringify(parsed.data));
           window.dispatchEvent(new Event("planchange"));
           return true;
         } catch {

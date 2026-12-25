@@ -1,3 +1,8 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import { adapters } from "../local/runtime";
 
@@ -87,4 +92,98 @@ test("Codex requires one clean turn and retains cache usage", () => {
     [thread, start, message, { type: "turn.failed" }],
   ])
     expect(() => parse(events)).toThrow();
+});
+
+test("nonzero CLI exits return only metered usage through the local server", async ({
+  request,
+}, info) => {
+  const home = info.outputPath("home");
+  const bin = join(home, ".local", "bin");
+  await mkdir(bin, { recursive: true });
+  const claude = {
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    modelUsage: { "claude-sonnet-5-6": {} },
+    structured_output: feedback,
+    usage: { input_tokens: 16, output_tokens: 3 },
+    total_cost_usd: 0.04,
+  };
+  const codex = [
+    { type: "thread.started", thread_id: "synthetic" },
+    { type: "turn.started" },
+    {
+      type: "item.completed",
+      item: { type: "agent_message", text: JSON.stringify(feedback) },
+    },
+    {
+      type: "turn.completed",
+      usage: { input_tokens: 21, cached_input_tokens: 5, output_tokens: 8 },
+    },
+  ];
+  for (const [provider, records] of Object.entries({ claude: [claude], codex })) {
+    const stdout = records.map((record) => JSON.stringify(record)).join("\n");
+    await writeFile(
+      join(bin, provider),
+      `#!/bin/sh
+cat >/dev/null
+echo 'Private synthetic error' >&2
+cat <<'RESULT'
+${stdout}
+RESULT
+exit 1
+`,
+      { mode: 0o700 },
+    );
+  }
+  const port = String(13920 + info.workerIndex);
+  const origin = "http://127.0.0.1:" + port;
+  const server = spawn(
+    process.execPath,
+    ["--experimental-strip-types", "local/server.ts"],
+    {
+      env: {
+        HOME: home,
+        PORT: port,
+        NODE_ENV: "production",
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
+  const closed = once(server, "close");
+  try {
+    const lines = createInterface({ input: server.stdout });
+    let ready = false;
+    for await (const line of lines) {
+      ready = line === "Offerbound local agents at " + origin;
+      if (ready) break;
+    }
+    expect(ready).toBe(true);
+    for (const { data, usage } of [
+      {
+        data: { provider: "claude", engine: "claude-sonnet-5-6" },
+        usage: { input: 16, output: 3, cost: 0.04 },
+      },
+      {
+        data: {
+          provider: "codex",
+          engine: "gpt-6.2-sol",
+          evidence: { question: "Roll back?", answer: "Pause.", rubric: "Explain." },
+        },
+        usage: { input: 21, cacheRead: 5, output: 8 },
+      },
+    ]) {
+      const response = await request.post(origin + "/local-assessment", {
+        headers: { origin, "sec-fetch-site": "same-origin" },
+        data,
+        maxRedirects: 0,
+      });
+      expect(response.status()).toBe(502);
+      expect(await response.json()).toEqual({ usage });
+    }
+  } finally {
+    server.kill();
+    await closed;
+  }
 });

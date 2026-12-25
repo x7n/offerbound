@@ -20,7 +20,7 @@ const probe = {
 
 function validated(
   value: unknown,
-  fields: Record<keyof typeof usage.shape, unknown>,
+  fields: Partial<Record<keyof typeof usage.shape, unknown>>,
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
