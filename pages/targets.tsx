@@ -11,8 +11,13 @@ export default function Targets({
   plan,
   save,
   onSaved,
+  onSaveError,
   clearStatus,
-}: Workspace & { onSaved: (message: string) => void; clearStatus: () => void }) {
+}: Workspace & {
+  onSaved: (message: string) => void;
+  onSaveError: (message: string) => void;
+  clearStatus: () => void;
+}) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -25,12 +30,11 @@ export default function Targets({
   }, [router.asPath, router.events]);
 
   function select(selected: string | null, companies = plan.companies) {
+    setError("");
     if (!save({ ...plan, selected, companies })) {
-      clearStatus();
-      setError("Could not save. Check browser storage and try again.");
+      onSaveError("Could not save. Check browser storage and try again.");
       return false;
     }
-    setError("");
     void router.push("/practice").catch(() => {
       setSaving(false);
       setError("Could not open Practice.");

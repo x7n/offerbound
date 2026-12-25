@@ -79,6 +79,37 @@ test("a failed plan switch replaces target confirmation and allows retry", async
   await expect(page.getByRole("status")).toBeEmpty();
 });
 
+test("a failed switch stays visible when pending Practice navigation completes", async ({
+  page,
+}) => {
+  const release = await delayPageLoad(page, "/practice");
+  const error = page.getByRole("alert").filter({ hasText: "Could not save" });
+  const status = page.getByRole("status");
+  try {
+    await page.goto("/targets", { waitUntil: "domcontentloaded" });
+    await page.getByLabel("Company name").fill("Cedar Harbor");
+    await page.getByText("Save and practice").click();
+    await expect(status).toHaveText("Saved target Cedar Harbor.");
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new Error("Storage full");
+      };
+    });
+    await page.getByRole("button", { name: "Independent practice" }).click();
+    await expect(error).toBeVisible();
+    await expect(status).toBeEmpty();
+  } finally {
+    release();
+  }
+  await expect(page.getByText("Choose a question")).toBeVisible();
+  await expect(page.getByText("Cedar Harbor", { exact: true })).toBeVisible();
+  await expect(error).toBeVisible();
+  await expect(status).toBeEmpty();
+  await page.getByRole("link", { name: "Targets" }).click();
+  await expect(page).toHaveURL("/targets");
+  await expect(error).toHaveCount(0);
+});
+
 for (const kind of ["target", "attempt"]) {
   test(`a saved ${kind} stays announced through overlapping navigation`, async ({
     page,

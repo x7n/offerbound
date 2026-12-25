@@ -14,19 +14,25 @@ const sections = {
 
 export default function App({ Component, router }: AppProps) {
   const workspace = usePlan();
+  const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<{
     message: string;
     pendingNavigation: boolean;
   } | null>(null);
   useEffect(() => {
+    const clearError = () => setSaveError("");
     const navigated = () =>
       setStatus((current) =>
         current?.pendingNavigation
           ? { ...current, pendingNavigation: false }
           : null,
       );
+    router.events.on("routeChangeStart", clearError);
     router.events.on("routeChangeComplete", navigated);
-    return () => router.events.off("routeChangeComplete", navigated);
+    return () => {
+      router.events.off("routeChangeStart", clearError);
+      router.events.off("routeChangeComplete", navigated);
+    };
   }, [router.events]);
   const section = sections[router.pathname as keyof typeof sections]?.label;
   const ready = typeof workspace !== "string" && router.isReady;
@@ -78,6 +84,7 @@ export default function App({ Component, router }: AppProps) {
             </>
           )}
         </div>
+        {saveError && <p role="alert">{saveError}</p>}
         {workspace === "unavailable" ? (
           <p role="alert">
             Could not read this browser’s plan. Check site storage and reload.
@@ -87,7 +94,14 @@ export default function App({ Component, router }: AppProps) {
           <Component
             key={router.asPath}
             {...workspace}
-            clearStatus={() => setStatus(null)}
+            clearStatus={() => {
+              setStatus(null);
+              setSaveError("");
+            }}
+            onSaveError={(message: string) => {
+              setStatus(null);
+              setSaveError(message);
+            }}
             onSaved={(message: string) =>
               setStatus({ message, pendingNavigation: true })
             }
