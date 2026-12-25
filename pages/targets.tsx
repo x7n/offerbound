@@ -26,6 +26,7 @@ export default function Targets({
 
   function select(selected: string | null, companies = plan.companies) {
     if (!save({ ...plan, selected, companies })) {
+      clearStatus();
       setError("Could not save. Check browser storage and try again.");
       return false;
     }

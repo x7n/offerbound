@@ -14,7 +14,7 @@ async function delayPageLoad(page: Page, destination: string) {
   return resolve;
 }
 
-test("staying on Targets after saving allows another company", async ({ page }) => {
+async function saveAndStayOnTargets(page: Page) {
   const release = await delayPageLoad(page, "/practice");
   const field = page.getByLabel("Company name");
   const save = page.getByRole("button", { name: "Save and practice" });
@@ -27,17 +27,56 @@ test("staying on Targets after saving allows another company", async ({ page }) 
     await expect(field).toBeEditable();
     await expect(save).toBeEnabled();
     await expect(page.getByRole("status")).toHaveText("Saved target Cedar Harbor.");
-    await save.click();
-    await expect(page.getByText(/Already on your list/)).toBeVisible();
-    await expect(page.getByRole("status")).toBeEmpty();
-    await field.fill("Lakefield");
-    await expect(page.getByText(/Already on your list/)).toHaveCount(0);
-    await save.click();
   } finally {
     release();
   }
+}
+
+test("resubmitting on Targets replaces confirmation with the duplicate error", async ({
+  page,
+}) => {
+  await saveAndStayOnTargets(page);
+  await page.getByRole("button", { name: "Save and practice" }).click();
+  await expect(page.getByText(/Already on your list/)).toBeVisible();
+  await expect(page.getByRole("status")).toBeEmpty();
+  await page.getByLabel("Company name").fill("Lakefield");
+  await expect(page.getByText(/Already on your list/)).toHaveCount(0);
+});
+
+test("editing on Targets clears confirmation before saving another company", async ({
+  page,
+}) => {
+  await saveAndStayOnTargets(page);
+  await page.getByLabel("Company name").fill("Lakefield");
+  await expect(page.getByRole("status")).toBeEmpty();
+  await page.getByRole("button", { name: "Save and practice" }).click();
   await expect(page).toHaveURL("/practice");
   await expect(page.getByRole("status")).toHaveText("Saved target Lakefield.");
+});
+
+test("a failed plan switch replaces target confirmation and allows retry", async ({
+  page,
+}) => {
+  await saveAndStayOnTargets(page);
+  const independent = page.getByRole("button", { name: "Independent practice" });
+  const restore = await page.evaluateHandle(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw new Error("Storage full");
+    };
+    return () => {
+      Storage.prototype.setItem = original;
+    };
+  });
+  await independent.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not save" })).toBeVisible();
+  await expect(page.getByRole("status")).toBeEmpty();
+  await expect(page.getByRole("button", { name: /Cedar Harbor/ })).toContainText("Selected");
+  await restore.evaluate((restoreStorage) => restoreStorage());
+  await independent.click();
+  await expect(page).toHaveURL("/practice");
+  await expect(page.getByText(/Independent attempts stay separate/)).toBeVisible();
+  await expect(page.getByRole("status")).toBeEmpty();
 });
 
 for (const kind of ["target", "attempt"]) {
