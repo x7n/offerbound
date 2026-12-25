@@ -94,7 +94,8 @@ alone do not establish that the automated gate ran.
 
 The author owns the PR until merge readiness. Check the published diff,
 conflicts and unresolved reviews. Confirm on GitHub that the Documentation
-workflow passed for both the branch push and the PR at the latest revision.
+and [Application](.github/workflows/app.yml) workflows passed for both the
+branch push and the PR at the latest revision.
 Treat a missing run as unverified, even if local checks passed.
 Investigate failures, review repairs and repeat relevant validation against the
 new head. Confirm the final head is mergeable with all required checks and

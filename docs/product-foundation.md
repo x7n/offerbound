@@ -162,9 +162,10 @@ job remains open after export. Only the candidate records applying.
 
 ## Proposed MVP and sequencing
 
-The established build order is tracker, resume tailoring, fit checks, question
-bank, then board watching. Evaluate tailoring and fit early with consented
-resumes in a private setting. Keep repository fixtures synthetic.
+The [local preparation workflow](../README.md) precedes the broader MVP.
+The established build order for the MVP is tracker, resume tailoring, fit checks,
+question bank expansion, then board watching. Evaluate tailoring and fit early
+with consented resumes in a private setting. Keep repository fixtures synthetic.
 
 For the first usable release, propose a thin path through all five areas. Start
 with one goal, multiple targets, manual jobs and a Today list. Add a fact-backed

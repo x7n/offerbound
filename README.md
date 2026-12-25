@@ -26,7 +26,11 @@ timestamps and the selected plan live in localStorage on this browser origin
 only. Anyone with access to the profile can read them. Clearing site data
 erases them. Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
-Supabase authentication and private storage remain planned.
+
+Drafts last only while the editor is open. Choose **Save attempt** and
+wait for “Attempt saved.” before leaving or reloading. If the company
+disappears while you write, choose **Move draft to independent practice**
+and then **Save attempt** to keep the answer in your independent history.
 
 ## Verify the journey
 
@@ -41,8 +45,10 @@ Find empty and reloaded screenshots under `test-results/`.
 3. Open Incident leadership, enter “Pause rollout.” and save. Reload Today.
    Expect 1 of 3, two uncovered areas and the response under Attempts.
 4. Retry with a different response. Expect two attempts and 1 of 3.
-   Add Lakefield and check Today for 0 of 3.
-5. The suite also simulates a failed storage write. The draft should remain
+5. Save a Capacity planning response and reload Today. Expect three attempts,
+   2 of 3 areas attempted and only Data recovery marked “To do.”
+6. Add Lakefield and check Today for 0 of 3.
+7. The suite also simulates a failed storage write. The draft should remain
    editable and coverage should stay unchanged.
 
 See the [product foundation](docs/product-foundation.md),
