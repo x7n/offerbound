@@ -1,5 +1,40 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+
+async function delayPageLoad(page: Page, destination: string) {
+  const { pages } = JSON.parse(readFileSync(".next/build-manifest.json", "utf8"));
+  const chunk = pages[destination].find(
+    (file: string) => file.endsWith(".js") && !pages["/_app"].includes(file),
+  );
+  const { promise, resolve } = Promise.withResolvers<void>();
+  await page.route("**/" + chunk, async (route) => {
+    await promise;
+    await route.continue();
+  });
+  return resolve;
+}
+
+test("staying on Targets after saving allows another company", async ({ page }) => {
+  const release = await delayPageLoad(page, "/practice");
+  const field = page.getByLabel("Company name");
+  const save = page.getByRole("button", { name: "Save and practice" });
+  try {
+    await page.goto("/targets", { waitUntil: "domcontentloaded" });
+    await field.fill("Cedar Harbor");
+    await save.click();
+    await expect(save).toBeDisabled();
+    await page.getByRole("link", { name: "Targets" }).click();
+    await expect(field).toBeEditable();
+    await expect(save).toBeEnabled();
+    await expect(page.getByRole("status")).toHaveText("Saved target Cedar Harbor.");
+    await field.fill("Lakefield");
+    await save.click();
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL("/practice");
+  await expect(page.getByRole("status")).toHaveText("Saved target Lakefield.");
+});
 
 for (const kind of ["target", "attempt"]) {
   test(`a saved ${kind} stays announced through overlapping navigation`, async ({
@@ -7,15 +42,7 @@ for (const kind of ["target", "attempt"]) {
   }) => {
     const target = kind === "target";
     const destination = target ? "/practice" : "/";
-    const { pages } = JSON.parse(readFileSync(".next/build-manifest.json", "utf8"));
-    const chunk = pages[destination].find(
-      (file: string) => file.endsWith(".js") && !pages["/_app"].includes(file),
-    );
-    const { promise, resolve } = Promise.withResolvers<void>();
-    await page.route("**/" + chunk, async (route) => {
-      await promise;
-      await route.continue();
-    });
+    const release = await delayPageLoad(page, destination);
     await page.goto(target ? "/targets" : "/practice?question=incident", {
       waitUntil: "domcontentloaded",
     });
@@ -38,7 +65,7 @@ for (const kind of ["target", "attempt"]) {
       await expect(field).toHaveValue(value);
       await expect(save).toBeDisabled();
     } finally {
-      resolve();
+      release();
     }
     await expect(page).toHaveURL(destination);
     await expect(status).toHaveText(message);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { ArrowRight, Plus } from "lucide-react";
 import type { Workspace } from "../plan";
@@ -15,6 +15,14 @@ export default function Targets({
   const router = useRouter();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    const onComplete = (url: string) => {
+      if (url === router.asPath) setSaving(false);
+    };
+    router.events.on("routeChangeComplete", onComplete);
+    return () => router.events.off("routeChangeComplete", onComplete);
+  }, [router.asPath, router.events]);
+
   function select(selected: string | null, companies = plan.companies) {
     if (!save({ ...plan, selected, companies })) {
       setError("Could not save. Check browser storage and try again.");
