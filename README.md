@@ -8,14 +8,19 @@ slice runs locally with Next.js and TypeScript.
 Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 [Offerbound](http://127.0.0.1:3000). No credentials are required.
 
-- **Today** starts with an invitation to practice. Saving a company selects
-  its infrastructure starter set. Independent practice shows coverage
-  after the first saved response. Browsing questions starts no plan.
+- **Today** offers **Start practice** on your first visit. Browse questions
+  freely. Independent practice shows coverage after your first saved answer.
+  You can pause or resume the orbit. With reduced motion enabled, the orbit
+  stays still and the playback control is hidden.
 - **Targets** lets you save a company by name or switch plans.
-  Choose **Save and practice** to open the question list. If navigation
-  stops and you stay on Targets, the save confirmation remains visible.
-  Editing or resubmitting the name clears it. A duplicate name or a failed
-  save or plan switch shows only the new error.
+  Choose **Save and practice** to select the company and open its question
+  list. Each new company starts at 0 of 3 areas attempted. Selecting a saved
+  company restores its own coverage and attempts. If you stay on Targets
+  after saving, the confirmation remains visible until you edit or resubmit
+  the name. A duplicate name or a failed
+  save or plan switch shows only the new error. If a switch fails while
+  Practice is opening, the error stays visible there. Check the company
+  above the question list before answering.
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
   suggestions, not claims about a company's interviews.
