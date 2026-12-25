@@ -14,11 +14,17 @@ const sections = {
 
 export default function App({ Component, router }: AppProps) {
   const workspace = usePlan();
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState<{
+    message: string;
+    pendingNavigation: boolean;
+  } | null>(null);
   useEffect(() => {
-    const reset = () => setStatus("");
-    router.events.on("routeChangeStart", reset);
-    return () => router.events.off("routeChangeStart", reset);
+    const navigated = () =>
+      setStatus((current) =>
+        current?.pendingNavigation ? { ...current, pendingNavigation: false } : null,
+      );
+    router.events.on("routeChangeComplete", navigated);
+    return () => router.events.off("routeChangeComplete", navigated);
   }, [router.events]);
   const section = sections[router.pathname as keyof typeof sections];
   const ready = typeof workspace !== "string" && router.isReady;
@@ -62,7 +68,7 @@ export default function App({ Component, router }: AppProps) {
       </header>
       <main id="main">
         <div role="status" aria-live="polite">
-          {status}
+          {status?.message}
         </div>
         {workspace === "unavailable" ? (
           <p role="alert">
@@ -73,7 +79,9 @@ export default function App({ Component, router }: AppProps) {
           <Component
             key={router.asPath}
             {...workspace}
-            onSaved={setStatus}
+            onSaved={(message: string) =>
+              setStatus({ message, pendingNavigation: true })
+            }
           />
         ) : (
           <p role="status">Loading plan…</p>

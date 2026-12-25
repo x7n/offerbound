@@ -68,13 +68,9 @@ export default function Practice({
                 attempts: [attempt, ...plan.attempts],
               })
             ) {
-              void router
-                .push("/")
-                .then((moved) => {
-                  if (moved) onSaved("Attempt saved.");
-                  else setError("Attempt saved. Open Today to see it.");
-                })
-                .catch(() => setError("Attempt saved. Open Today to see it."));
+              setError("");
+              onSaved("Attempt saved.");
+              void router.push("/").catch(() => setError("Could not open Today."));
               return;
             }
             pending.current = false;

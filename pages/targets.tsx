@@ -14,12 +14,14 @@ export default function Targets({
 }: Workspace & { onSaved: (message: string) => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
-  async function select(selected: string | null, companies = plan.companies) {
+  function select(selected: string | null, companies = plan.companies) {
     if (!save({ ...plan, selected, companies })) {
       setError("Could not save. Check browser storage and try again.");
       return false;
     }
-    return router.push("/practice");
+    setError("");
+    void router.push("/practice").catch(() => setError("Could not open Practice."));
+    return true;
   }
 
   return (
@@ -28,7 +30,7 @@ export default function Targets({
       <div className="grid">
         <form
           className="panel"
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
             const name = normalizeName(
               String(new FormData(event.currentTarget).get("company")),
@@ -43,7 +45,7 @@ export default function Targets({
                 "Already on your list. Choose the saved company.",
               );
             const company = { name, id: crypto.randomUUID() };
-            if (await select(company.id, [...plan.companies, company]))
+            if (select(company.id, [...plan.companies, company]))
               onSaved(`Saved target ${name}.`);
           }}
         >

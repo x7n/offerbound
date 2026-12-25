@@ -1,4 +1,43 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+for (const kind of ["target", "attempt"]) {
+  test(`a saved ${kind} stays announced through overlapping navigation`, async ({
+    page,
+  }) => {
+    const target = kind === "target";
+    const destination = target ? "/practice" : "/";
+    const { pages } = JSON.parse(readFileSync(".next/build-manifest.json", "utf8"));
+    const chunk = pages[destination].find(
+      (file: string) => file.endsWith(".js") && !pages["/_app"].includes(file),
+    );
+    const { promise, resolve } = Promise.withResolvers<void>();
+    await page.route("**/" + chunk, async (route) => {
+      await promise;
+      await route.continue();
+    });
+    await page.goto(target ? "/targets" : "/practice?question=incident", {
+      waitUntil: "domcontentloaded",
+    });
+    const status = page.getByRole("status");
+    const message = target ? "Saved target Cedar Harbor." : "Attempt saved.";
+    try {
+      await page.getByLabel(target ? "Company name" : "Your response")
+        .fill(target ? "Cedar Harbor" : "Pause rollout.");
+      await page.getByRole("button", { name: /Save/ }).click();
+      await expect(status).toHaveText(message);
+      if (target) await page.getByRole("button", { name: /Cedar Harbor/ }).click();
+      else await page.getByRole("link", { name: "Today" }).click();
+    } finally {
+      resolve();
+    }
+    await expect(page).toHaveURL(destination);
+    await expect(status).toHaveText(message);
+    await page.getByRole("link", { name: "Targets" }).click();
+    await expect(page).toHaveURL("/targets");
+    await expect(status).toBeEmpty();
+  });
+}
 
 test("independent practice offers target setup only before editing", async ({
   page,
@@ -55,6 +94,7 @@ test("switching plans does not announce a new target", async ({ page }) => {
   await page.getByText("Save and practice").click();
   const status = page.getByRole("status");
   await expect(status).toHaveText("Saved target Cedar Harbor.");
+  await expect(page.getByText("Choose a question")).toBeVisible();
   for (const name of ["Independent practice", "Cedar Harbor"]) {
     await page.getByRole("link", { name: "Targets" }).click();
     await page.getByRole("button", { name }).click();
