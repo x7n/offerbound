@@ -22,18 +22,25 @@ executable changes, demonstrate the behavior end to end and run relevant tests
 and builds.
 4. Check terminology, decisions, proposals, links and entry points across
 affected documents. Preview Markdown and check heading hierarchy, lists and
-tables. Run the checks below from the repository root for this foundation
-change, substituting the fetched base when available.
+tables. Run the checks below from the repository root.
 5. Hold publication until the checks and independent review pass. Record skipped
 checks and blockers explicitly. Review the final commit range again if the base
 or head changes.
 
 ```sh
-git diff --check main...HEAD
-git diff --name-status main...HEAD
-npx --yes --ignore-scripts markdownlint-cli2@0.18.1 \
-  README.md CONTRIBUTING.md docs/product-foundation.md
+git diff --check origin/main...HEAD
+git diff --name-status origin/main...HEAD
+empty_tree=$(git hash-object -t tree /dev/null)
+git diff --check "$empty_tree" HEAD -- '*.md' .github/workflows/docs.yml
+npx --yes --ignore-scripts markdownlint-cli2@0.24.2 '**/*.md'
 ```
+
+The [Documentation workflow](.github/workflows/docs.yml) runs on pull
+requests and branch pushes. It checks whitespace in all Markdown files and
+the workflow itself against an empty tree, so even a new branch with a
+shallow checkout gets full coverage. It also lints Markdown. The job has
+read-only access and pins actions to commit hashes. Keep the local lint
+version aligned with the version bundled in the action.
 
 ## Using No Mistakes safely
 
