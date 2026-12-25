@@ -37,7 +37,7 @@ export default function Practice({
       {company === null && (
         <p>
           Independent attempts stay separate from company plans.{" "}
-          <Link href="/targets">Add a target</Link>
+          {!question && <Link href="/targets">Add a target</Link>}
         </p>
       )}
       {question ? (

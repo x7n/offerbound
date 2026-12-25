@@ -1,5 +1,47 @@
 import { expect, test } from "@playwright/test";
 
+test("independent practice offers target setup only before editing", async ({
+  page,
+}) => {
+  await page.goto("/practice");
+  const add = page.getByRole("link", { name: "Add a target" });
+  await expect(add).toHaveAttribute("href", "/targets");
+  await page.getByText("A stalled rollout").click();
+  await page.getByLabel("Your response").fill("Pause rollout.");
+  await expect(add).toHaveCount(0);
+  await expect(page.getByText(/Independent attempts stay separate/)).toBeVisible();
+});
+
+test("company names save with single spaces and reject equivalent names", async ({
+  page,
+}) => {
+  await page.goto("/targets");
+  const name = page.getByLabel("Company name");
+  const save = page.getByRole("button", { name: "Save and practice" });
+  await name.fill("  Cedar   Harbor  ");
+  await save.click();
+  await expect(page.getByText("Choose a question")).toBeVisible();
+  const companies = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("offerbound.plan.v1")!).companies,
+  );
+  expect(companies).toMatchObject([{ name: "Cedar Harbor" }]);
+  await page.getByRole("link", { name: "Targets" }).click();
+  await name.fill("cedar  HARBOR");
+  await save.click();
+  await expect(page.getByText(/Already on your list/)).toBeVisible();
+
+  await page.evaluate(() => {
+    const key = "offerbound.plan.v1";
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].name = "Cedar   Harbor";
+    localStorage.setItem(key, JSON.stringify(plan));
+  });
+  await page.reload();
+  await name.fill("Cedar Harbor");
+  await save.click();
+  await expect(page.getByText(/Already on your list/)).toBeVisible();
+});
+
 test("a company plan counts distinct areas and preserves responses", async ({
   page,
 }, info) => {
@@ -103,6 +145,7 @@ test("a deleted target requires explicit draft reassignment", async ({
   await expect(draft).toHaveValue("Pause rollout.");
   await page.getByText("Move draft to independent practice").click();
   await expect(draft).toHaveValue("Pause rollout.");
+  await expect(page.getByRole("link", { name: "Add a target" })).toHaveCount(0);
   await save.click();
   await expect(
     page.getByText("Independent practice · 1 of 3 areas attempted"),

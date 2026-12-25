@@ -3,6 +3,10 @@ import { useRouter } from "next/router";
 import { ArrowRight, Plus } from "lucide-react";
 import type { Workspace } from "../plan";
 
+function normalizeName(name: string) {
+  return name.trim().replace(/\s+/g, " ");
+}
+
 export default function Targets({ plan, save }: Workspace) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -19,13 +23,13 @@ export default function Targets({ plan, save }: Workspace) {
           className="panel"
           onSubmit={(event) => {
             event.preventDefault();
-            const name = String(
-              new FormData(event.currentTarget).get("company"),
-            ).trim();
+            const name = normalizeName(
+              String(new FormData(event.currentTarget).get("company")),
+            );
             if (!name) return setError("Enter a company name.");
             if (
               plan.companies.some(
-                (c) => c.name.toLowerCase() === name.toLowerCase(),
+                (c) => normalizeName(c.name).toLowerCase() === name.toLowerCase(),
               )
             )
               return setError(
