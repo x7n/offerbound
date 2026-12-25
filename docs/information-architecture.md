@@ -34,7 +34,8 @@ people edit there. A summary elsewhere links to the same record.
   interviews and remaining work. On an empty day offer Add a target and
   Start practice. Neither requires connecting an agent.
 - **Readiness** summarizes Practice by goal and skill. Show the latest
-  assessment date, evidence count and a link to the underlying sessions.
+  assessment date, count of assessed attempts for the selected goal and
+  skill, and a link to those sessions. Use the same filters as Practice.
   Use “No evidence yet” for an unassessed skill. Never infer a low score
   from missing data.
 - Moving a rehearsal to tomorrow changes the daily plan. Rescheduling a
@@ -73,9 +74,16 @@ people edit there. A summary elsewhere links to the same record.
   Open a session to resume it or inspect its Assessment. Keep a self-review
   distinct from agent feedback. Record criterion, evidence, source, date
   and next exercise. Allow saving an attempt without an assessment.
+  When logging external practice or editing an attempt, select a goal
+  and a skill explicitly. If either is missing, keep the attempt and any
+  assessment in History under Unassigned until both are chosen.
 - **Readiness** owns the skill breakdown and assessment history. Drill
   into supporting attempts and schedule a follow-up. Show the selected
-  goal and date range on both this view and its Today summary.
+  goal, skill and date range on both this view and its Today summary.
+  Count each assessed attempt once for its confirmed goal and skill.
+  Exclude unassigned and unassessed attempts. Never infer attribution
+  from question links, company, role or agent feedback. Reassigning an
+  attempt moves its contribution between summaries without duplicating it.
 
 ### Jobs
 
@@ -107,7 +115,8 @@ people edit there. A summary elsewhere links to the same record.
 ## Shell and wayfinding
 
 **Desktop.** Place the brand, task agent and account control above the
-five persistent text links. Underline the active section. Follow with
+five persistent text links. Give the active section a bold label and a
+solid 3 px underline on a flat Canvas background. Follow with
 local links, then the page heading and primary action. On detail pages
 show the parent trail, for example Targets / Northstar / Roles / Staff
 Infrastructure. Keep sibling views close to their record.
@@ -174,12 +183,14 @@ Use the study's base palette consistently across the five sections.
 | Canvas | `#f4f5ff` | `#0a0b17` | Page background |
 | Panel | `#ffffff` | `#121525` | Work surfaces |
 | Foreground | `#191d36` | `#f2f2ff` | Primary copy |
-| Accent | `#5543bc` | `#c2b1ff` | Primary action fill |
+| Accent | `#5543bc` | `#c2b1ff` | Primary fill and active marker |
 | On accent | `#ffffff` | `#19142d` | Primary action text |
 | Secondary | `#56bef5` | `#50d2ff` | Decorative light |
 
+The proposed solid Accent underline measures 6.64:1 against Canvas in
+Light and 10.28:1 in Dark. Keep gradients outside the marker area.
 Reserve the 110-degree spectrum from `#75eaff` through `#ad97ff` at 47%
-to `#ffaddd` for the 2 px active underline and prism artwork. Use system
+to `#ffaddd` for decorative prism artwork only. Use system
 sans for controls and reading, monospace for short captions and italic
 Georgia for occasional headline emphasis. The study uses 16-28 px shell
 padding, a 14 px column gap, 17 px card corners and 20 px hero corners.
@@ -202,6 +213,8 @@ Keep refraction behind the Today headline and away from dense work.
 
 - Provide a skip link, named navigation landmarks, one page heading and
   a visible current link with `aria-current`. Pair color with text or shape.
+  Verify the bold label and underline still identify the current section
+  with all gradients disabled and in forced colors.
 - Support keyboard operation, visible focus and 44 px touch targets.
   Announce disclosure state. Escape closes and returns focus to the opener.
   On navigation move focus to the new heading. Provide a stage menu for
@@ -217,16 +230,22 @@ Keep refraction behind the Today headline and away from dense work.
 
 These synthetic checks describe expected behavior for design review.
 
-1. **Before an opening.** Save Northstar in Targets with no role. Add
-   Staff Infrastructure later, record an expected design round and link
-   a generic failover question also used at Lakefield. Schedule it for
-   Today. Expect one question, two links and an empty Jobs pipeline.
+1. **Before an opening.** Save Northstar and link a reliability goal to
+   it before adding any role. Answer a standalone failover question.
+   Add a Staff Infrastructure role and expected design round later.
+   Link the question to that round and Lakefield, then unlink Lakefield.
+   Check History after each change. The original attempt and response
+   remain intact. Schedule the same question for Today. Expect one
+   question, one remaining link and an empty Jobs pipeline.
 2. **External rehearsal.** Practice the question in a separate editor.
-   In Practice / History log the attempt and select one paragraph for
-   assessment. Cancel the transfer and verify the attempt remains. Retry
-   with that paragraph only. Trace the resulting assessment from Today
-   through Practice to the session. A reported zero output and an
-   unreported input remain distinguishable in Usage.
+   In Practice / History log the attempt without a goal or skill. Select
+   one paragraph for assessment. Cancel the transfer and verify the
+   attempt remains. Retry with that paragraph only. Find the assessed
+   attempt in Unassigned. Select the Northstar reliability goal alone
+   and verify readiness is unchanged. Add the failover skill. Trace one
+   new assessed attempt from Today through Practice to the session.
+   A separate Lakefield goal stays unchanged. Usage distinguishes a
+   reported zero output from an unreported input.
 3. **Fit and application.** Save a Northstar opening in Jobs. Compare
    the posting with two selected facts. Leave an unsupported requirement
    as a gap. Review the tailored draft in Experience, approve and export.
