@@ -10,8 +10,9 @@ const host = hostname + ":" + port;
 const app = next({ hostname, port, dev: false });
 await app.prepare();
 const handle = app.getRequestHandler();
-let busy = false;
-createServer(async (req, res) => {
+const shutdown = new AbortController();
+let active: ReturnType<typeof run> | undefined;
+const server = createServer(async (req, res) => {
   const headers = req.headers;
   if (
     headers.host !== host ||
@@ -49,24 +50,42 @@ createServer(async (req, res) => {
     res.writeHead(400).end();
     return;
   }
-  if (busy) return res.writeHead(429).end();
+  if (shutdown.signal.aborted) return res.writeHead(503).end();
+  if (active) return res.writeHead(429).end();
   if (res.destroyed) return;
-  busy = true;
   const controller = new AbortController();
   res.once("close", () => controller.abort());
   try {
-    const result = await run(
+    active = run(
       input,
-      AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]),
+      AbortSignal.any([
+        shutdown.signal,
+        controller.signal,
+        AbortSignal.timeout(90000),
+      ]),
     );
+    const result = await active;
     res
       .writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify(result));
   } catch {
     res.writeHead(502).end();
   } finally {
-    busy = false;
+    active = undefined;
   }
 }).listen(port, hostname, () =>
   console.log("Offerbound local agents at http://" + host),
 );
+
+async function stop() {
+  if (shutdown.signal.aborted) return;
+  server.close();
+  shutdown.abort();
+  server.closeAllConnections();
+  // run settles only after the child closes and its temporary directory is removed.
+  await active?.catch(() => undefined);
+  await app.close();
+  process.exit(0);
+}
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);

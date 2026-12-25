@@ -5,12 +5,16 @@ import {
   result,
   type AgentRequest,
   type Receipt,
+  type Provider,
 } from "./agents";
 import type { Workspace } from "./plan";
 
 export function useAgent() {
   const current = useRef<AbortController | null>(null);
-  const [running, setRunning] = useState("");
+  const [running, setRunning] = useState<{
+    task: "test" | "assessment";
+    label: string;
+  }>();
   const [message, setMessage] = useState("");
   function cancel() {
     current.current?.abort();
@@ -21,7 +25,10 @@ export function useAgent() {
     const controller = new AbortController();
     current.current = controller;
     const { provider, engine } = input;
-    setRunning(providers[provider].name + " · " + engine);
+    setRunning({
+      task: input.evidence ? "assessment" : "test",
+      label: providers[provider].name + " · " + engine,
+    });
     setMessage("");
     const base = {
       id: crypto.randomUUID(),
@@ -63,7 +70,7 @@ export function useAgent() {
       };
     } finally {
       current.current = null;
-      setRunning("");
+      setRunning(undefined);
     }
   }
   return { running, cancel, send, message, setMessage };
@@ -77,7 +84,7 @@ export function ReceiptView({ entry, task }: { entry: Receipt; task: string }) {
         {task} · {entry.outcome}
       </strong>
       <small>
-        {providers[entry.provider].name} · {entry.engine} ·{" "}
+        {providers[entry.provider].name} · Requested {entry.engine} ·{" "}
         {new Date(entry.date).toLocaleString()} · {entry.id.slice(0, 8)}
       </small>
       <small>
@@ -98,8 +105,30 @@ export function ReceiptView({ entry, task }: { entry: Receipt; task: string }) {
   );
 }
 
-export function Connections({ plan, save }: Workspace) {
-  const agent = useAgent();
+type Agent = ReturnType<typeof useAgent>;
+
+export function AgentStatus({ agent }: { agent: Agent }) {
+  return (
+    <>
+      {agent.running && (
+        <button type="button" onClick={agent.cancel}>
+          Cancel {agent.running.task} · {agent.running.label}
+        </button>
+      )}
+      <p aria-live="polite">{agent.message}</p>
+    </>
+  );
+}
+
+export function Connections({
+  plan,
+  save,
+  agent,
+  onRemove,
+}: Workspace & { agent: Agent; onRemove?: (id: Provider) => void }) {
+  const [selected, setSelected] = useState<Partial<Record<Provider, string>>>(
+    {},
+  );
   return (
     <>
       <p>
@@ -111,13 +140,33 @@ export function Connections({ plan, save }: Workspace) {
         {ids.map((id) => {
           const connected = plan.connections.includes(id);
           const { name, engines } = providers[id];
+          const engine = selected[id] ?? engines[0];
+          const last = plan.tests.find((t) => t.provider === id);
           return (
             <section className="panel" key={id}>
               <h2>{name}</h2>
               <p>
-                {connected ? "Connected" : "Not connected"} ·{" "}
-                {engines.join(" / ")}
+                {connected ? "Saved connection" : "Not connected"}
+                {last && (
+                  <small>
+                    Last test · {last.engine} · {last.outcome}
+                  </small>
+                )}
               </p>
+              <label>
+                {name} test model
+                <select
+                  value={engine}
+                  disabled={!!agent.running}
+                  onChange={(e) =>
+                    setSelected({ ...selected, [id]: e.target.value })
+                  }
+                >
+                  {engines.map((model) => (
+                    <option key={model}>{model}</option>
+                  ))}
+                </select>
+              </label>
               <div className="actions">
                 <button
                   type="button"
@@ -125,7 +174,7 @@ export function Connections({ plan, save }: Workspace) {
                   onClick={async () => {
                     const test = await agent.send({
                       provider: id,
-                      engine: engines[0],
+                      engine,
                     });
                     if (!test) return;
                     const connections =
@@ -154,11 +203,13 @@ export function Connections({ plan, save }: Workspace) {
                     className="quiet"
                     disabled={!!agent.running}
                     onClick={() => {
+                      const removed = save({
+                        ...plan,
+                        connections: plan.connections.filter((c) => c !== id),
+                      });
+                      if (removed) onRemove?.(id);
                       agent.setMessage(
-                        save({
-                          ...plan,
-                          connections: plan.connections.filter((c) => c !== id),
-                        })
+                        removed
                           ? name + " removed. History and CLI login kept."
                           : "Could not remove connection.",
                       );
@@ -172,12 +223,6 @@ export function Connections({ plan, save }: Workspace) {
           );
         })}
       </div>
-      {agent.running && (
-        <button type="button" onClick={agent.cancel}>
-          Cancel test · {agent.running}
-        </button>
-      )}
-      <p aria-live="polite">{agent.message}</p>
       <small>
         Removing a connection stops future sharing from this plan. Your CLI
         stays signed in.

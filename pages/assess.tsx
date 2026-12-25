@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useState } from "react";
-import { Connections, ReceiptView, useAgent } from "../AgentControls";
+import {
+  Connections,
+  AgentStatus,
+  ReceiptView,
+  useAgent,
+} from "../AgentControls";
 import { providers, type Provider, type Assessment } from "../agents";
 import { questions, type Workspace } from "../plan";
 
@@ -89,17 +94,26 @@ export default function Assess({ plan, save }: Workspace) {
             ))}
           </select>
         </label>
-        {!agent.running && (
-          <details
-            open={!plan.connections.length}
-            onToggle={(e) => {
-              if (e.currentTarget.open) setReview(false);
+        <details
+          open={!plan.connections.length}
+          onToggle={(e) => {
+            if (e.currentTarget.open) setReview(false);
+          }}
+        >
+          <summary>Manage connections</summary>
+          <Connections
+            plan={plan}
+            save={save}
+            agent={agent}
+            onRemove={(id) => {
+              if (id === provider) {
+                setProvider("");
+                setEngine("");
+                setReview(false);
+              }
             }}
-          >
-            <summary>Manage connections</summary>
-            <Connections plan={plan} save={save} />
-          </details>
-        )}
+          />
+        </details>
         {plan.connections.length > 0 && (
           <div className="grid">
             <label>
@@ -143,11 +157,7 @@ export default function Assess({ plan, save }: Workspace) {
         {answer.length > 8000 && (
           <p role="alert">Shorten the shared answer to 8,000 characters.</p>
         )}
-        {agent.running ? (
-          <button onClick={agent.cancel}>
-            Cancel assessment · {agent.running}
-          </button>
-        ) : review && destination ? (
+        {agent.running ? null : review && destination ? (
           <section className="share">
             <h2>
               Share with {providers[destination].name} · {engine}
@@ -184,7 +194,7 @@ export default function Assess({ plan, save }: Workspace) {
             Select answer and review sharing
           </button>
         )}
-        <p aria-live="polite">{agent.message}</p>
+        <AgentStatus agent={agent} />
         <Link href="/">Return to Today</Link>
       </section>
       {attempt.assessments.map((a) => (

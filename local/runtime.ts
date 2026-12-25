@@ -23,7 +23,7 @@ interface Adapter {
   parse(stdout: string, engine: string): unknown;
 }
 
-const adapters: Record<Provider, Adapter> = {
+export const adapters: Record<Provider, Adapter> = {
   claude: {
     args: (engine) => [
       "-p",
@@ -47,7 +47,12 @@ const adapters: Record<Provider, Adapter> = {
     ],
     parse(stdout, engine) {
       const data = JSON.parse(stdout);
-      if (data.is_error || Object.keys(data.modelUsage).join() !== engine)
+      if (
+        data.type !== "result" ||
+        data.subtype !== "success" ||
+        data.is_error !== false ||
+        Object.keys(data.modelUsage).join() !== engine
+      )
         throw Error();
       return {
         feedback: data.structured_output,
@@ -109,21 +114,29 @@ const adapters: Record<Provider, Adapter> = {
         .split("\n")
         .map((line) => JSON.parse(line));
       const end = events.at(-1);
-      const message = events.findLast(
-        (e) => e.type === "item.completed" && e.item.type === "agent_message",
-      );
+      const message = events.at(-2);
       if (
-        end.type !== "turn.completed" ||
-        events.some(
-          (e) =>
-            e.item && !["agent_message", "reasoning"].includes(e.item.type),
-        )
+        events.length < 4 ||
+        events[0].type !== "thread.started" ||
+        events[1].type !== "turn.started" ||
+        events
+          .slice(2, -2)
+          .some(
+            (event) =>
+              event.type !== "item.completed" ||
+              event.item?.type !== "reasoning",
+          ) ||
+        message.type !== "item.completed" ||
+        message.item?.type !== "agent_message" ||
+        end.type !== "turn.completed"
       )
         throw Error();
       return {
         feedback: JSON.parse(message.item.text),
         usage: {
           input: end.usage?.input_tokens,
+          cacheRead: end.usage?.cached_input_tokens,
+          cacheWrite: end.usage?.cache_write_input_tokens,
           output: end.usage?.output_tokens,
         },
       };

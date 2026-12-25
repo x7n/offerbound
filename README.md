@@ -47,7 +47,7 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
 1. In **Agents**, connect either or both tools. Connect and Test run a
-   fixed synthetic rollout example on the first listed model. Remove
+   fixed synthetic rollout example on the selected test model. Remove
    forgets the choice here and keeps the CLI signed in and history intact.
 2. Save “Pause the rollout.” on A stalled rollout. Expand the saved
    attempt on Today and choose **Assess this attempt**. Edit the copy
@@ -64,7 +64,9 @@ policies and usage limits apply. The local server accepts one run at a time
 for up to 90 seconds. It uses an empty temporary directory with an output
 schema, restricted tool settings and no saved CLI session. See
 [the adapters](local/runtime.ts) for exact flags. Reported cost is a CLI
-estimate, not a bill. Remaining allowance is unavailable.
+estimate. Remaining allowance is unavailable. Receipts show the requested
+engine. Claude model usage must match it. Codex does not report the served
+model in its JSON events.
 
 ## Storage limits
 

@@ -147,3 +147,58 @@ test("the local boundary rejects other origins and unexpected request fields", a
     ).toBe(live ? 400 : 404);
   }
 });
+
+test("inline model tests exclude assessments and reconnect clears the destination", async ({
+  page,
+}) => {
+  test.skip(live, "Simulated engine availability and response timing");
+  const text = (name: string) => page.getByText(name, { exact: true });
+  const model = "gpt-6.2-astra";
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let retest = false;
+  await page.route("**/local-assessment", async (route) => {
+    const input = route.request().postDataJSON();
+    if (retest && !input.evidence) await pending;
+    if (input.engine !== model || retest) return route.fulfill({ status: 502 });
+    return route.fulfill({
+      json: {
+        feedback: { finding: "Sample", exercise: "Explain." },
+        usage: {},
+      },
+    });
+  });
+  await page.goto("/practice?question=incident");
+  await page.getByLabel("Your response").fill("Pause.");
+  await text("Save attempt").click();
+  await page.locator("summary").click();
+  await text("Assess this attempt").click();
+  await page.getByLabel("Codex test model").selectOption(model);
+  await text("Connect Codex").click();
+  const connection = page.getByRole("combobox", {
+    name: "Connection",
+    exact: true,
+  });
+  const engine = page.getByRole("combobox", { name: "Engine", exact: true });
+  await connection.selectOption("codex");
+  await engine.selectOption(model);
+  await text("Manage connections").click();
+  retest = true;
+  await text("Test Codex").click();
+  await expect(connection).toBeDisabled();
+  await expect(text("Select answer and review sharing")).toHaveCount(0);
+  await expect(text("Remove Codex")).toBeDisabled();
+  release();
+  await expect(text("Last test · " + model + " · Failed")).toBeVisible();
+  retest = false;
+  await text("Select answer and review sharing").click();
+  await text("Approve and send").click();
+  await expect(text("Assessment · Completed")).toBeVisible();
+  await text("Remove Codex").click();
+  await text("Connect Codex").click();
+  await expect(connection).toHaveValue("");
+  await expect(engine).toHaveValue("");
+  await expect(text("Assessment · Completed")).toBeVisible();
+});

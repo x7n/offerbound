@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { Connections } from "../AgentControls";
+import { Connections, AgentStatus, useAgent } from "../AgentControls";
 import type { Workspace } from "../plan";
 
 export default function Agents(workspace: Workspace) {
+  const agent = useAgent();
   return (
     <>
       <span className="caption">Settings</span>
@@ -12,7 +13,8 @@ export default function Agents(workspace: Workspace) {
         Offerbound. Sign in separately with <code>codex login</code> or{" "}
         <code>claude auth login</code>. Never paste credentials here.
       </p>
-      <Connections {...workspace} />
+      <Connections {...workspace} agent={agent} />
+      <AgentStatus agent={agent} />
       <Link href="/practice">Explore practice without sharing</Link>
     </>
   );
