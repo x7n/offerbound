@@ -1,15 +1,22 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { questions, type Workspace } from "../plan";
 
-export default function Practice({ plan, save }: Workspace) {
+export default function Practice({
+  plan,
+  save,
+  onSaved,
+}: Workspace & { onSaved: () => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
-  const [initialCompany] = useState(plan.selected);
+  const pending = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [initialCompany, setCompany] = useState(plan.selected);
   const company = router.query.question ? initialCompany : plan.selected;
   const target = plan.companies.find((c) => c.id === company);
+  const missing = company !== null && !target;
   const question = questions.find((q) => q.id === router.query.question);
   if (router.query.question !== undefined && !question)
     return (
@@ -21,9 +28,13 @@ export default function Practice({ plan, save }: Workspace) {
 
   return (
     <>
-      <span className="caption">{target?.name ?? "Independent practice"}</span>
+      <span className="caption">
+        {missing
+          ? "Target unavailable"
+          : (target?.name ?? "Independent practice")}
+      </span>
       <h1 tabIndex={-1}>{question?.title ?? "Choose a question"}</h1>
-      {!target && (
+      {company === null && (
         <p>
           Independent attempts stay separate from company plans.{" "}
           <Link href="/targets">Add a target</Link>
@@ -34,6 +45,7 @@ export default function Practice({ plan, save }: Workspace) {
           className="panel editor"
           onSubmit={(event) => {
             event.preventDefault();
+            if (pending.current || missing) return;
             const response = String(
               new FormData(event.currentTarget).get("response"),
             ).trim();
@@ -47,18 +59,29 @@ export default function Practice({ plan, save }: Workspace) {
               response,
               date: new Date().toISOString(),
             };
+            pending.current = true;
+            setSaving(true);
             if (
               save({
                 ...plan,
                 selected: company,
                 attempts: [attempt, ...plan.attempts],
               })
-            )
-              void router.push("/");
-            else
-              setError(
-                "Could not save. Copy your response, check browser storage and try again.",
-              );
+            ) {
+              void router
+                .push("/")
+                .then((moved) => {
+                  if (moved) onSaved();
+                  else setError("Attempt saved. Open Today to see it.");
+                })
+                .catch(() => setError("Attempt saved. Open Today to see it."));
+              return;
+            }
+            pending.current = false;
+            setSaving(false);
+            setError(
+              "Could not save. Copy your response, check browser storage and try again.",
+            );
           }}
         >
           <small>
@@ -69,8 +92,24 @@ export default function Practice({ plan, save }: Workspace) {
             Your response
             <textarea name="response" required rows={7} />
           </label>
+          {missing && (
+            <>
+              <p role="alert">
+                This company is no longer saved. Your response is still here.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCompany(null);
+                  setError("");
+                }}
+              >
+                Move draft to independent practice
+              </button>
+            </>
+          )}
           <div className="actions">
-            <button>
+            <button disabled={saving || missing}>
               <Check />
               Save attempt
             </button>

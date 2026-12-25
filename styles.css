@@ -323,3 +323,14 @@ p a {
     border-bottom: 3px solid LinkText;
   }
 }
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.editor button[type="button"] {
+  margin-bottom: 1rem;
+}
+main > [role="status"]:not(:empty) {
+  color: var(--accent);
+  margin-bottom: 0.75rem;
+}

@@ -36,11 +36,19 @@ const attempt = z.object({
   response: z.string(),
   date: z.iso.datetime(),
 });
-const schema = z.object({
-  companies: z.array(z.object({ id: z.uuid(), name: z.string() })),
-  selected: z.uuid().nullable(),
-  attempts: z.array(attempt),
-});
+const schema = z
+  .object({
+    companies: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    selected: z.uuid().nullable(),
+    attempts: z.array(attempt),
+  })
+  .refine(({ companies, selected, attempts }) => {
+    const ids = new Set(companies.map((c) => c.id));
+    return (
+      (selected === null || ids.has(selected)) &&
+      attempts.every((a) => a.company === null || ids.has(a.company))
+    );
+  });
 export type Plan = z.infer<typeof schema>;
 export type Workspace = { plan: Plan; save: (next: Plan) => boolean };
 
@@ -76,7 +84,7 @@ export function usePlan(): Workspace | "loading" | "unavailable" {
       plan,
       save(next) {
         try {
-          if (read() !== raw) return false;
+          if (!schema.safeParse(next).success || read() !== raw) return false;
           localStorage.setItem(key, JSON.stringify(next));
           window.dispatchEvent(new Event("planchange"));
           return true;

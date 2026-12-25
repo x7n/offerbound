@@ -2,7 +2,7 @@ import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
 import { Monitor } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePlan } from "../plan";
 import "../styles.css";
 
@@ -14,6 +14,12 @@ const sections = {
 
 export default function App({ Component, router }: AppProps) {
   const workspace = usePlan();
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    const reset = () => setSaved(false);
+    router.events.on("routeChangeStart", reset);
+    return () => router.events.off("routeChangeStart", reset);
+  }, [router.events]);
   const section = sections[router.pathname as keyof typeof sections];
   const ready = typeof workspace !== "string" && router.isReady;
   const previousPath = useRef(router.asPath);
@@ -55,13 +61,20 @@ export default function App({ Component, router }: AppProps) {
         </nav>
       </header>
       <main id="main">
+        <div role="status" aria-live="polite">
+          {saved && router.pathname === "/" && "Attempt saved."}
+        </div>
         {workspace === "unavailable" ? (
           <p role="alert">
             Could not read this browser’s plan. Check site storage and reload.
             Nothing was overwritten.
           </p>
         ) : ready ? (
-          <Component key={router.asPath} {...workspace} />
+          <Component
+            key={router.asPath}
+            {...workspace}
+            onSaved={() => setSaved(true)}
+          />
         ) : (
           <p role="status">Loading plan…</p>
         )}
