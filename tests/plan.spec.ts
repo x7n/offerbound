@@ -21,6 +21,12 @@ test("company names save with single spaces and reject equivalent names", async 
   await name.fill("  Cedar   Harbor  ");
   await save.click();
   await expect(page.getByText("Choose a question")).toBeVisible();
+  const status = page.getByRole("status");
+  await expect(status).toHaveAttribute("aria-live", "polite");
+  await expect(status).toHaveText("Saved target Cedar Harbor.");
+  await page.reload();
+  await expect(page.getByText("Choose a question")).toBeVisible();
+  await expect(status).toBeEmpty();
   const companies = await page.evaluate(
     () => JSON.parse(localStorage.getItem("offerbound.plan.v1")!).companies,
   );
@@ -29,6 +35,7 @@ test("company names save with single spaces and reject equivalent names", async 
   await name.fill("cedar  HARBOR");
   await save.click();
   await expect(page.getByText(/Already on your list/)).toBeVisible();
+  await expect(status).toBeEmpty();
 
   await page.evaluate(() => {
     const key = "offerbound.plan.v1";
@@ -40,6 +47,21 @@ test("company names save with single spaces and reject equivalent names", async 
   await name.fill("Cedar Harbor");
   await save.click();
   await expect(page.getByText(/Already on your list/)).toBeVisible();
+});
+
+test("switching plans does not announce a new target", async ({ page }) => {
+  await page.goto("/targets");
+  await page.getByLabel("Company name").fill("Cedar Harbor");
+  await page.getByText("Save and practice").click();
+  const status = page.getByRole("status");
+  await expect(status).toHaveText("Saved target Cedar Harbor.");
+  for (const name of ["Independent practice", "Cedar Harbor"]) {
+    await page.getByRole("link", { name: "Targets" }).click();
+    await page.getByRole("button", { name }).click();
+    await expect(page.getByText("Choose a question")).toBeVisible();
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await expect(status).toBeEmpty();
+  }
 });
 
 test("a company plan counts distinct areas and preserves responses", async ({
@@ -124,13 +146,17 @@ test("a failed write retains the draft and grants no coverage", async ({
       throw new Error("Storage full");
     };
   });
+  await page.goto("/targets");
+  await page.getByLabel("Company name").fill("Cedar Harbor");
+  await page.getByText("Save and practice").click();
+  const saveError = page.getByRole("alert").filter({ hasText: "Could not save" });
+  await expect(saveError).toBeVisible();
+  await expect(page.getByRole("status")).toBeEmpty();
   await page.goto("/practice?question=recovery");
   const response = page.getByLabel("Your response");
   await response.fill("Compare write logs.");
   await page.getByText("Save attempt").click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Could not save" }),
-  ).toBeVisible();
+  await expect(saveError).toBeVisible();
   await expect(response).toHaveValue("Compare write logs.");
   await expect(page.getByText("Save attempt")).toBeEnabled();
   await page.getByRole("link", { name: "Today" }).click();

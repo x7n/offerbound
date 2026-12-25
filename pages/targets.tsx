@@ -7,12 +7,19 @@ function normalizeName(name: string) {
   return name.trim().replace(/\s+/g, " ");
 }
 
-export default function Targets({ plan, save }: Workspace) {
+export default function Targets({
+  plan,
+  save,
+  onSaved,
+}: Workspace & { onSaved: (message: string) => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
-  function select(selected: string | null, companies = plan.companies) {
-    if (save({ ...plan, selected, companies })) void router.push("/practice");
-    else setError("Could not save. Check browser storage and try again.");
+  async function select(selected: string | null, companies = plan.companies) {
+    if (!save({ ...plan, selected, companies })) {
+      setError("Could not save. Check browser storage and try again.");
+      return false;
+    }
+    return router.push("/practice");
   }
 
   return (
@@ -21,7 +28,7 @@ export default function Targets({ plan, save }: Workspace) {
       <div className="grid">
         <form
           className="panel"
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
             const name = normalizeName(
               String(new FormData(event.currentTarget).get("company")),
@@ -36,7 +43,8 @@ export default function Targets({ plan, save }: Workspace) {
                 "Already on your list. Choose the saved company.",
               );
             const company = { name, id: crypto.randomUUID() };
-            select(company.id, [...plan.companies, company]);
+            if (await select(company.id, [...plan.companies, company]))
+              onSaved(`Saved target ${name}.`);
           }}
         >
           <h2>Add a target</h2>

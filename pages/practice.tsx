@@ -8,7 +8,7 @@ export default function Practice({
   plan,
   save,
   onSaved,
-}: Workspace & { onSaved: () => void }) {
+}: Workspace & { onSaved: (message: string) => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -71,7 +71,7 @@ export default function Practice({
               void router
                 .push("/")
                 .then((moved) => {
-                  if (moved) onSaved();
+                  if (moved) onSaved("Attempt saved.");
                   else setError("Attempt saved. Open Today to see it.");
                 })
                 .catch(() => setError("Attempt saved. Open Today to see it."));

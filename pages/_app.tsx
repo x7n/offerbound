@@ -14,9 +14,9 @@ const sections = {
 
 export default function App({ Component, router }: AppProps) {
   const workspace = usePlan();
-  const [saved, setSaved] = useState(false);
+  const [status, setStatus] = useState("");
   useEffect(() => {
-    const reset = () => setSaved(false);
+    const reset = () => setStatus("");
     router.events.on("routeChangeStart", reset);
     return () => router.events.off("routeChangeStart", reset);
   }, [router.events]);
@@ -62,7 +62,7 @@ export default function App({ Component, router }: AppProps) {
       </header>
       <main id="main">
         <div role="status" aria-live="polite">
-          {saved && router.pathname === "/" && "Attempt saved."}
+          {status}
         </div>
         {workspace === "unavailable" ? (
           <p role="alert">
@@ -73,7 +73,7 @@ export default function App({ Component, router }: AppProps) {
           <Component
             key={router.asPath}
             {...workspace}
-            onSaved={() => setSaved(true)}
+            onSaved={setStatus}
           />
         ) : (
           <p role="status">Loading plan…</p>
