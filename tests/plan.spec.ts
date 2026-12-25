@@ -27,7 +27,11 @@ test("staying on Targets after saving allows another company", async ({ page }) 
     await expect(field).toBeEditable();
     await expect(save).toBeEnabled();
     await expect(page.getByRole("status")).toHaveText("Saved target Cedar Harbor.");
+    await save.click();
+    await expect(page.getByText(/Already on your list/)).toBeVisible();
+    await expect(page.getByRole("status")).toBeEmpty();
     await field.fill("Lakefield");
+    await expect(page.getByText(/Already on your list/)).toHaveCount(0);
     await save.click();
   } finally {
     release();

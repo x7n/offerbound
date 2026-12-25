@@ -11,7 +11,8 @@ export default function Targets({
   plan,
   save,
   onSaved,
-}: Workspace & { onSaved: (message: string) => void }) {
+  clearStatus,
+}: Workspace & { onSaved: (message: string) => void; clearStatus: () => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -45,6 +46,7 @@ export default function Targets({
           onSubmit={(event) => {
             event.preventDefault();
             if (saving) return;
+            clearStatus();
             const name = normalizeName(
               String(new FormData(event.currentTarget).get("company")),
             );
@@ -73,6 +75,10 @@ export default function Targets({
             Company name
             <input
               name="company"
+              onChange={() => {
+                clearStatus();
+                setError("");
+              }}
               readOnly={saving}
               required
               maxLength={100}

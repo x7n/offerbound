@@ -79,6 +79,7 @@ export default function App({ Component, router }: AppProps) {
           <Component
             key={router.asPath}
             {...workspace}
+            clearStatus={() => setStatus(null)}
             onSaved={(message: string) =>
               setStatus({ message, pendingNavigation: true })
             }
