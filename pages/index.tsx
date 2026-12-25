@@ -83,7 +83,7 @@ export default function Today({ plan }: Workspace) {
       </section>
       {!empty && (
         <div className="grid">
-          <section className="panel">
+          <section className="panel coverage">
             <h2>
               <Layers />
               Starter set coverage

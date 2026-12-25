@@ -308,6 +308,20 @@ details {
   margin-left: auto;
   flex-shrink: 0;
 }
+.coverage {
+  container-type: inline-size;
+}
+@container (max-width: 18rem) {
+  .coverage .row {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .coverage .row > small {
+    grid-column: 2;
+    margin-left: 0;
+  }
+}
 .panel > small:last-child,
 h2 + button,
 h2 + details {
