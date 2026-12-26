@@ -24,6 +24,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
   suggestions, not claims about a company's interviews.
+- **Experience** opens the [resume studio](#resume-studio) to organize
+  work stories and export approved wording.
 
 A saved response counts once per area for the selected company. Repeating
 a question keeps both attempts. Viewing a question gives no credit.
@@ -33,9 +35,10 @@ and retention unknown. Applications and feeds are deferred.
 ## Optional local agents
 
 Use Node 24 on macOS. Run `npm run build`, then `npm run local` and open
-[the local workspace](http://127.0.0.1:3921). Save your practice attempts
-there. Attempts on port 3000 stay on that separate origin. Only
-`npm run local` loads the local runtime. Keep it on a trusted
+[the local workspace](http://127.0.0.1:3921). For agent help, save practice
+attempts and import resumes there. Work saved on port 3000 stays on that
+separate origin. Only `npm run local` loads the local runtime.
+Keep it on a trusted
 personal machine, never behind a proxy, tunnel or port forward. Anyone
 with access to this local service could consume CLI usage.
 
@@ -72,10 +75,10 @@ If a result is unsaved, check browser storage
 and choose **Retry saving** before closing or reloading the tab. This saves
 the result without sending another request.
 
-Approved text goes to the selected provider over the network, with fixed
-assessment instructions and the CLI's own system context. Provider data
-policies and usage limits apply. The local server accepts one run at a time
-for up to 90 seconds. It uses an empty temporary directory with an output
+Approved text goes to the selected provider over the network, with
+task-specific instructions and the CLI's own system context. Provider data
+policies and usage limits apply. The local server accepts one call at a time
+for up to 90 seconds per call. It uses an empty temporary directory with an output
 schema, restricted tool settings and no saved CLI session. See
 [the adapters](local/runtime.ts) for exact flags. Reported cost is a CLI
 estimate. **Unreported** means Offerbound received no usable value for that
@@ -85,11 +88,12 @@ model in its JSON events.
 
 ## Storage limits
 
-Use a private browser profile and synthetic data. Names, prompts, responses,
-timestamps, connection choices, assessment copies, receipts and the selected
-plan live in localStorage on this browser origin
-only. Anyone with access to the profile can read them. Clearing site data
-erases them. Changing host, port, device or profile opens separate storage.
+Use a private browser profile and synthetic data. For practice and
+assessments, localStorage holds names, prompts, responses, timestamps,
+connection choices, assessment copies, receipts and the selected plan.
+See [Resume studio](#resume-studio) for Experience storage. Anyone with
+access to the profile can read this data. Clearing site data erases it.
+Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
 
 Practice drafts last only while the editor is open. Choose **Save attempt** and
@@ -146,16 +150,23 @@ one editing tab and synthetic material. Wait for **Saved in this browser**.
    wording. Unknown outcomes can stay empty. Confirm the evidence and
    approve the wording. Export TXT or copy it into the original layout.
    Editing the role or story reopens approval and keeps prior exports.
-2. With a connected agent on the local server, choose the destination and
-   select experience excerpts. Suggestions use English headings and blank
-   lines. Paste an exact excerpt when boundaries are unclear. Inspect every
-   call before approving. Contact fields stay local, but filters can miss
+2. With a connected agent on the local server, choose a destination.
+   No excerpts are preselected. Suggestions use English headings and blank
+   lines. Choose or paste an exact excerpt with
+   a role heading on its own line followed by one contribution line or a
+   bulleted list. Include complete quantities. If the layout prevents
+   selection, use **Add company** to enter stories manually.
+   Choose **Preview requests** and check the model and every call before
+   **Approve and send**. Contact fields stay local, but filters can miss
    private details in selected text. Review costs and provider terms first.
 3. Each excerpt makes one call. Both CLIs return validated results only at
    call completion. Open a company while another call runs and edit a story.
    Cancel or trigger an invalid result. Earlier cards and edits remain.
-   Check the excerpt and wording yourself. Matching source text and numeric
-   checks cannot establish that every claim is true.
+   Check the excerpt and wording yourself. Keep imported proposals tied to
+   their original company, role, team, dates and source block. Add a new
+   story for a different claim. Numbers in the wording need support from
+   the context, contribution or outcome. These checks cannot establish
+   that every claim is true.
 4. Choose **Evaluate with runbook**, set role and level, and select stories.
    Review v1 makes three calls over the same selection for scope, impact and
    overall structure. Findings retain the reviewed snapshot. Each request
