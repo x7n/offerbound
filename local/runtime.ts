@@ -222,9 +222,10 @@ export async function run(
 ) {
   const { provider, engine } = input;
   const task = "task" in input ? input.task : undefined;
-  const message = "task" in input
-    ? prompt(input.task)
-    : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
+  const message =
+    "task" in input
+      ? prompt(input.task)
+      : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
   const format = task
     ? JSON.stringify(
         z.toJSONSchema(task.kind === "import" ? section : finding, {
@@ -238,30 +239,30 @@ export async function run(
     await writeFile(join(cwd, "schema.json"), format);
     signal.throwIfAborted();
     const notify = send && "task" in input ? observe(input, send) : undefined;
-    const args = adapter.args(engine, task ? instructionsFor(task) : instructions, format);
+    const args = adapter.args(
+      engine,
+      task ? instructionsFor(task) : instructions,
+      format,
+    );
     if (notify && provider === "claude") {
-      args[args.indexOf("--output-format")+1] = "stream-json";
+      args[args.indexOf("--output-format") + 1] = "stream-json";
       args.push("--verbose", "--include-partial-messages");
     }
     const { stdout, code } = await new Promise<{
       stdout: string;
       code: number;
     }>((resolve, reject) => {
-      const child = spawn(
-        join(homedir(), ".local", "bin", provider),
-        args,
-        {
-          cwd,
-          detached: true,
-          stdio: ["pipe", "pipe", "ignore"],
-          env: {
-            NODE_ENV: "production",
-            HOME: homedir(),
-            USER: userInfo().username,
-            PATH: "/usr/bin:/bin",
-          },
+      const child = spawn(join(homedir(), ".local", "bin", provider), args, {
+        cwd,
+        detached: true,
+        stdio: ["pipe", "pipe", "ignore"],
+        env: {
+          NODE_ENV: "production",
+          HOME: homedir(),
+          USER: userInfo().username,
+          PATH: "/usr/bin:/bin",
         },
-      );
+      });
       let output = "";
       let stopped = false;
       function stop() {
@@ -279,7 +280,11 @@ export async function run(
         if (!stopped) output += chunk;
         if (output.length > 256000) return stop();
         if (!stopped) {
-          try { notify?.(chunk); } catch { stop(); }
+          try {
+            notify?.(chunk);
+          } catch {
+            stop();
+          }
         }
       });
       child.once("error", reject);
@@ -293,7 +298,10 @@ export async function run(
     });
     let envelope = stdout;
     if (notify && provider === "claude") {
-      const results = stdout.trim().split("\n").filter(line => JSON.parse(line).type === "result");
+      const results = stdout
+        .trim()
+        .split("\n")
+        .filter((line) => JSON.parse(line).type === "result");
       if (results.length !== 1) throw Error();
       envelope = results[0];
     }

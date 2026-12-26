@@ -1,0 +1,107 @@
+// Keep offsets implicit by returning exact contiguous source blocks. Do not
+// synthesize a heading for a promotion or borrow facts from another role.
+const title =
+  /\b(?:engineer|developer|manager|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)(?:\s+(?:i{1,3}|iv|[1-5]))?$/i;
+const period =
+  /\b(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?)\s*(?:[-–]|to)\s*(?:present|now|current|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?)\b/i;
+const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
+export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
+const privateLine =
+  /@|https?:|(?:\d[ ().+-]*){10}|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+export function clean(line: string) {
+  return line
+    .trim()
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/^\*\*(.+)\*\*$/, "$1")
+    .trim();
+}
+function parts(line: string) {
+  return clean(line)
+    .split(/\s*(?:[|·•]|\t)\s*|\s+(?:[-–]|at)\s+|\s{2,}/i)
+    .map(clean)
+    .filter(Boolean);
+}
+function isName(s: string) {
+  return (
+    !!s &&
+    s.length <= 90 &&
+    !bullet.test(s) &&
+    !privateLine.test(s) &&
+    !/[!?;:]/.test(s) &&
+    !/\.$/.test(s.replace(/\b(?:Inc|Corp|Ltd)\.$/i, "")) &&
+    !/^(?:built|led|managed|designed|developed|created|implemented|delivered|improved|worked|responsible|i |we )\b/i.test(
+      s,
+    )
+  );
+}
+export function hasRole(s: string) {
+  return (
+    s.length < 240 &&
+    !bullet.test(s) &&
+    parts(s.replace(period, "")).some((v) => title.test(v) && isName(v))
+  );
+}
+export function metadata(s: string) {
+  return (
+    !!s &&
+    (period.test(s) ||
+      place.test(clean(s)) ||
+      /^(?:location|dates|team)\s*:/i.test(s))
+  );
+}
+export function describe(lines: string[]) {
+  const head = lines[0] ?? "";
+  const second = lines[1] ?? "";
+  let count = 1;
+  if (!hasRole(head) && isName(clean(head)) && hasRole(second)) count++;
+  else if (
+    hasRole(head) &&
+    parts(head).length === 1 &&
+    isName(clean(second)) &&
+    !hasRole(second) &&
+    !metadata(second) &&
+    metadata(lines[2] ?? "")
+  )
+    count++;
+  while (
+    count < lines.length - 1 &&
+    count < 5 &&
+    metadata(lines[count]) &&
+    !bullet.test(lines[count]) &&
+    !hasRole(lines[count]) &&
+    !privateLine.test(lines[count]) &&
+    !/[.!?]$/.test(lines[count])
+  )
+    count++;
+  let employer = "",
+    job = "",
+    dates = "",
+    location = "",
+    team = "";
+  for (const row of lines.slice(0, count)) {
+    const date = row.match(period)?.[0];
+    if (date) dates = date;
+    for (const part of parts(date ? row.replace(date, "") : row)) {
+      if (/^team:\s*/i.test(part)) team = part.replace(/^team:\s*/i, "");
+      else if (/^location:\s*/i.test(part))
+        location = part.replace(/^location:\s*/i, "");
+      else if (place.test(part)) location = part;
+      else if (title.test(part) && isName(part)) job = part;
+      else if (!employer && isName(part) && !metadata(row) && !/^\d/.test(part))
+        employer = part;
+      else if (!employer && isName(part) && hasRole(row) && !/^\d/.test(part))
+        employer = part;
+    }
+  }
+  return { employer, title: job, dates, location, team, count };
+}
+export function safeLine(line: string) {
+  return !privateLine.test(clean(line).replace(bullet, ""));
+}
+export function narrative(value: string) {
+  return (
+    /^(?:I |We |Built |Led |Managed |Designed |Developed |Created |Implemented |Delivered |Improved |Worked |Owned |Reduced |Increased |Launched |Migrated |Shipped |Grew |Maintained |Supported |Responsible for )/i.test(
+      value,
+    ) || /[.!?]$/.test(value)
+  );
+}

@@ -1,3 +1,4 @@
+import { pageText } from "./pdfText";
 // Keep parsing away from the editor so a slow import can be terminated.
 async function extract(file: File) {
   const bytes = await file.arrayBuffer();
@@ -21,11 +22,10 @@ async function extract(file: File) {
   for (let n = 1; n <= document.numPages; n++) {
     const page = await document.getPage(n);
     const content = await page.getTextContent();
-    const text = content.items
-      .map((item) =>
-        "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "",
-      )
-      .join("");
+    const text = pageText(
+      content.items.filter((item) => "str" in item),
+      page.getViewport({ scale: 1 }).width,
+    );
     if (!text.trim()) throw new Error();
     pages.push(text);
   }

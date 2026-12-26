@@ -1,7 +1,14 @@
 import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
 
-import { template, emptyTemplate, readTemplate } from "./template";
+import { bullet, describe } from "./roles";
+import { clearRole } from "./protocol";
+import {
+  template,
+  emptyTemplate,
+  readTemplate,
+  experienceBlocks,
+} from "./template";
 import { receipt } from "../agents";
 import {
   citedEvidence,
@@ -23,6 +30,7 @@ const story = z.object({
   excerpt: z.string(),
   wording: z.string(),
   approved: z.boolean(),
+  detected: z.boolean().optional(),
   proposal: z.string(),
   origin: z
     .object({
@@ -40,6 +48,7 @@ const role = z.object({
   team: z.string(),
   dates: z.string(),
   location: z.string().optional(),
+  sourceBlock: z.string().optional(),
   period: z
     .object({ start: z.string(), end: z.string(), present: z.boolean() })
     .optional(),
@@ -205,11 +214,61 @@ export async function library() {
   }
 }
 
+function localCompanies(text: string) {
+  const groups: Company[] = [];
+  let previous: Company | undefined;
+  for (const block of experienceBlocks(text).slice(0, 100)) {
+    const lines = block.split("\n");
+    const { employer, title, dates, team, location, count } = describe(lines);
+    if (!title || !clearRole(block)) {
+      previous = undefined;
+      continue;
+    }
+    const bodies = lines.slice(count);
+    if (bodies.length > 80) continue;
+    // A second title immediately below the first role can be a promotion.
+    // Only carry the company inside the same uninterrupted source group.
+    const prior = previous?.roles.at(-1)?.sourceBlock;
+    const shared = previous && prior && text.includes(prior + "\n" + block);
+    const company = employer
+      ? groups.find((c) => c.employer === employer)
+      : shared
+        ? previous
+        : undefined;
+    const group: Company = company ?? {
+      id: crypto.randomUUID(),
+      employer,
+      roles: [],
+    };
+    if (!company) groups.push(group);
+    group.roles.push({
+      ...newRole(),
+      title,
+      dates,
+      team,
+      location,
+      sourceBlock: block,
+      stories: bodies.map((line) => {
+        const contribution = line.replace(bullet, "").trim();
+        return {
+          ...newStory(),
+          detected: true,
+          contribution,
+          excerpt: line.trim(),
+          wording: contribution,
+        };
+      }),
+    });
+    previous = group;
+  }
+  return groups;
+}
+
 export async function create(source: Original) {
   const id = Date.now() + "-" + crypto.randomUUID();
   const initial: Draft = {
     revision: 0,
-    companies: [],
+    companies: localCompanies(source.text),
     template: readTemplate(source.text),
     receipts: [],
     findings: [],
@@ -286,27 +345,44 @@ export function appendSection(
       draft.companies.push(group);
     }
     const [heading] = roleLines(block);
-    let job = group.roles.find(
-      (r) =>
-        !r.location &&
-        r.title === title &&
-        r.team === team &&
-        r.dates === dates &&
-        r.stories.every(
-          (s) => !s.origin || roleLines(s.origin.block)[0] === heading,
-        ),
-    );
+    const local = draft.companies
+      .flatMap((c) => c.roles)
+      .find((r) => r.sourceBlock === block);
+    let job =
+      local &&
+      group.roles.includes(local) &&
+      local.title === title &&
+      local.dates === dates &&
+      local.team === team
+        ? local
+        : group.roles.find(
+            (r) =>
+              !r.sourceBlock &&
+              !r.location &&
+              r.title === title &&
+              r.team === team &&
+              r.dates === dates &&
+              r.stories.every(
+                (s) => !s.origin || roleLines(s.origin.block)[0] === heading,
+              ),
+          );
     if (!job) {
       job = { id: crypto.randomUUID(), title, team, dates, stories: [] };
       group.roles.push(job);
     }
-    job.stories.push({
+    const detected = job.stories.find(
+      (s) => s.detected && s.contribution === item.contribution,
+    );
+    const proposal = {
       ...item,
       id: crypto.randomUUID(),
       origin: { block, ...association },
       proposal: item.wording,
       approved: false,
-    });
+    };
+    if (detected)
+      Object.assign(detected, proposal, { id: detected.id, detected: false });
+    else job.stories.push(proposal);
   }
 }
 

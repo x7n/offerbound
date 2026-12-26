@@ -990,12 +990,12 @@ test("read text PDF and Word paragraphs locally without replacing the original",
   doc.file(
     "word/document.xml",
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
-      ["EXPERIENCE", "NORTHWIND", "Built tests."]
+      ["EXPERIENCE", "NORTHWIND", "Staff Engineer", "Jan 2023 - Present | Seattle, WA", "◆ Built tests.", "Led the delivery.", "Engineer", "2020 - 2023", "▪ Improved testing."]
         .map((s) => "<w:p><w:r><w:t>" + s + "</w:t></w:r></w:p>")
         .join("") +
       "</w:body></w:document>",
   );
-  const content = "BT /F1 12 Tf 20 100 Td (Built tests.) Tj ET";
+const content=["EXPERIENCE","Harbor Labs","Senior Engineer","2020 - 2024","Built tests."].map((s,i)=>"BT /F1 10 Tf 20 "+(260-15*i)+" Td ("+s+") Tj ET BT /F1 10 Tf 210 "+(260-15*i)+" Td ("+["SKILLS","Java","EDUCATION","Coast College",""][i]+") Tj ET").join("\n");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -1028,9 +1028,20 @@ test("read text PDF and Word paragraphs locally without replacing the original",
     await expect(page.locator(".source")).toContainText("Built tests.");
     if (name.endsWith(".docx"))
       expect(await page.locator(".source").textContent()).toContain(
-        "NORTHWIND\nBuilt tests.",
+        "NORTHWIND\nStaff Engineer",
       );
     await page.getByText("Review input").click();
+    await expect(page.locator(".company-head")).toHaveCount(1);
+    await page.locator(".company-head").click();
+    if(name.endsWith(".docx")) {
+      await expect(page.getByText("Edit role")).toHaveCount(2);
+      await expect(page.getByText("Edit story")).toHaveCount(3);
+      await expect(page.getByRole("heading",{name:/Seattle/})).toBeVisible();
+    } else {
+      await expect(page.locator(".company-head")).toContainText("Harbor Labs");
+      await page.getByText("Skills",{exact:true}).first().click();
+      await expect(page.getByText("Java",{exact:true})).toBeVisible();
+    }
     await page.getByText(/Show original resume/).click();
     const file = page.waitForEvent("download");
     await page.getByText("Download original").click();
@@ -1086,7 +1097,8 @@ test("dropped Markdown fills the local template, blank uses the same fields", as
   for (const [name, value] of [
     ["Summary", "Service operations"],
     ["Skills", "Java"],
-    ["Education and other sections", "North University"],
+    ["Education", "North University"],
+    ["Other sections", "Built a library."],
   ]) {
     await text(name).first().click();
     await expect(text(value)).toBeVisible();
@@ -1257,4 +1269,63 @@ test("delete affects one resume across tabs and preserves settings after reload"
     await expect(tab.getByLabel("Destination")).toBeVisible();
     await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
   }
+});
+
+test("headed and unheaded roles stay full width with long stories and original source", async ({page},info)=>{
+  const long="Moved 12 services to a shared deployment platform. Worked with service owners to plan migration batches, validate rollbacks and document how each team could revert independently. Held weekly office hours for questions and wrote a field guide for each migration.";
+  await page.goto("/experience");
+  for(const [index,header] of ["# Sam Rivera\nsam@example.test | +1 555 555 0101\n## Career History\n### Staff Engineer at Harbor Labs\nRemote | Jan 2023 - Present","Harbor Labs | Staff Engineer | 2023 - Present"].entries()){
+    const markdown=[header,"+ "+long,"Led testing.","## Education","Coast College","## Skills","SQL"].join("\n");
+    await page.locator("input[type=file]").setInputFiles({name:"synthetic.md",mimeType:"text/markdown",buffer:Buffer.from(markdown)});
+    await page.getByText("Review input").click();
+    const panels=page.locator(".component > summary strong");
+    await expect(panels).toHaveText(["Profile","Skills","Experience","Education","Summary","Other sections"]);
+    await page.locator(".company-head").click();
+    await expect(page.getByText("Edit story")).toHaveCount(2);
+    await expect(page.locator(".folder-body")).toContainText(long);
+    if(!index) {
+      await expect(page.getByText("sam@example.test",{exact:true})).toBeVisible();
+      await expect(page.getByText("+1 555 555 0101",{exact:true})).toBeVisible();
+    }
+    await expect(page.locator("[data-folding]")).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+    await page.screenshot({path:info.outputPath("long-"+index+".png"),fullPage:true});
+    await page.getByText(/Show original resume/).click();
+    await expect(page.locator(".intro .source")).toHaveText(markdown);
+    if(!index) await page.getByText("Import another resume").click();
+  }
+});
+
+test("delete cancels a running request and clears the matching source, draft and saved copies",async({page})=>{
+  await start(page,true);
+  await page.locator(".company-head").click();
+  await page.getByLabel(/verified the facts/).check();
+  const download=page.waitForEvent("download");
+  await page.getByText("Export TXT").click();
+  await download;
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>release=resolve);
+  await page.route("**/local-resume",async route=>{await gate;await route.fulfill({json:{usage:{},feedback:{stories:[story]}}}).catch(()=>{});});
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Choose experience excerpts").click();
+  await page.locator(".requests").getByRole("checkbox").first().check();
+  await page.getByText("Preview requests").click();
+  const pending=page.waitForRequest("**/local-resume");
+  await page.getByText("Approve and send").click();
+  await pending;
+  page.once("dialog",dialog=>dialog.accept());
+  await page.getByText("Delete resume").click();
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
+  release();
+  await page.reload();
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
+  expect(await page.evaluate(async()=>{
+    const req=indexedDB.open("offerbound-resumes");
+    return new Promise<number[]>(resolve=>{req.onsuccess=()=>{
+      const db=req.result, names=["originals","drafts","copies"];
+      const tx=db.transaction(names);
+      const rows=names.map(n=>tx.objectStore(n).count());
+      tx.oncomplete=()=>{db.close();resolve(rows.map(r=>r.result));};
+    }});
+  })).toEqual([0,0,0]);
 });

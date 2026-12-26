@@ -49,9 +49,11 @@ function StoryCard({
         Story {index + 1} ·{" "}
         {story.approved && eligible
           ? "Approved"
-          : story.proposal
-            ? "Proposal"
-            : "Draft"}
+          : story.detected
+            ? "From original"
+            : story.proposal
+              ? "Proposal"
+              : "Draft"}
       </span>
       <Edit
         label="story"
@@ -122,102 +124,111 @@ function StoryCard({
   );
 }
 
-export function Editor({ record, change, scan }: { scan?:Scan; record: Resume; change: Change }) {
+export function Editor({
+  record,
+  change,
+  scan,
+}: {
+  scan?: Scan;
+  record: Resume;
+  change: Change;
+}) {
   const { draft, source } = record;
   return (
     <div className="columns">
       <Details data={draft.template} change={change}>
-      <details className="section component" open>
-        <summary>
-          <strong>Experience</strong>
-          <small>Companies, roles and stories</small>
-        </summary>
-        <div className="actions">
-          <button
-            onClick={() =>
-              change((d) =>
-                d.companies.push({
-                  id: crypto.randomUUID(),
-                  employer: "",
-                  roles: [newRole()],
-                }),
-              )
-            }
-          >
-            Add company
-          </button>
-        </div>
-        <p>
-          Group your roles and teams by company. Leave gaps blank. Verify each
-          contribution and the wording it supports before approving.
-        </p>
-        <div className="experience">
-          {draft.companies.map(({ id, employer, roles }, i) => (
-            <Folder
-              key={id}
-              name={employer}
-              description={[roles[0]?.title, roles[0]?.dates]
-                .filter(Boolean)
-                .join(" · ")}
-              count={roles.reduce((n, r) => n + r.stories.length, 0)}
-              initial={!employer && !roles[0]?.stories[0]?.proposal}
+        <details className="section component" open>
+          <summary>
+            <strong>Experience</strong>
+            <small>Companies, roles and stories</small>
+          </summary>
+          <div className="actions">
+            <button
+              onClick={() =>
+                change((d) =>
+                  d.companies.push({
+                    id: crypto.randomUUID(),
+                    employer: "",
+                    roles: [newRole()],
+                  }),
+                )
+              }
             >
-              {roles.map((role, j) => {
-                function updateRole(edit: (role: Role) => void) {
-                  change((d) => edit(d.companies[i].roles[j]));
-                }
-                return (
-                  <RoleSheets
-                    key={role.id}
-                    {...{ role, source, updateRole }}
-                    number={j + 1}
-                    remove={() => {
-                      if (
-                        confirm(
-                          roles.length === 1
-                            ? "Remove this company and all its stories?"
-                            : "Remove this role and all its stories?",
-                        )
-                      )
-                        change((d) => {
-                          if (roles.length === 1) d.companies.splice(i, 1);
-                          else d.companies[i].roles.splice(j, 1);
-                        });
-                    }}
-                    only={roles.length === 1}
-                    employer={employer}
-                    rename={(name) =>
-                      change((d) => {
-                        const group = d.companies[i];
-                        group.employer = name;
-                        group.roles.forEach((r) =>
-                          r.stories.forEach((s) => (s.approved = false)),
-                        );
-                      })
-                    }
-                  />
-                );
-              })}
-              <Sheet>
-                <button
-                  onClick={() =>
-                    change((d) => d.companies[i].roles.push(newRole()))
+              Add company
+            </button>
+          </div>
+          <p>
+            Group your roles and teams by company. Leave gaps blank. Verify each
+            contribution and the wording it supports before approving.
+          </p>
+          <div className="experience">
+            {draft.companies.map(({ id, employer, roles }, i) => (
+              <Folder
+                key={id}
+                name={employer}
+                description={[roles[0]?.title, roles[0]?.dates]
+                  .filter(Boolean)
+                  .join(" · ")}
+                count={roles.reduce((n, r) => n + r.stories.length, 0)}
+                initial={!employer && !roles[0]?.stories[0]?.proposal}
+              >
+                {roles.map((role, j) => {
+                  function updateRole(edit: (role: Role) => void) {
+                    change((d) => edit(d.companies[i].roles[j]));
                   }
-                >
-                  Add role or team
-                </button>
-              </Sheet>
-            </Folder>
-          ))}
-        </div>
-        {scan?.importing && <Live scan={scan} />}
-      </details>
+                  return (
+                    <RoleSheets
+                      key={role.id}
+                      {...{ role, source, updateRole }}
+                      number={j + 1}
+                      remove={() => {
+                        if (
+                          confirm(
+                            roles.length === 1
+                              ? "Remove this company and all its stories?"
+                              : "Remove this role and all its stories?",
+                          )
+                        )
+                          change((d) => {
+                            if (roles.length === 1) d.companies.splice(i, 1);
+                            else d.companies[i].roles.splice(j, 1);
+                          });
+                      }}
+                      only={roles.length === 1}
+                      employer={employer}
+                      rename={(name) =>
+                        change((d) => {
+                          const group = d.companies[i];
+                          group.employer = name;
+                          group.roles.forEach((r) =>
+                            r.stories.forEach((s) => (s.approved = false)),
+                          );
+                        })
+                      }
+                    />
+                  );
+                })}
+                <Sheet>
+                  <button
+                    onClick={() =>
+                      change((d) => d.companies[i].roles.push(newRole()))
+                    }
+                  >
+                    Add role or team
+                  </button>
+                </Sheet>
+              </Folder>
+            ))}
+          </div>
+          {scan?.importing && <Live scan={scan} />}
+        </details>
       </Details>
     </div>
   );
 }
 
-const month = /jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?/;
+const month =
+  /jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?/;
 const endpoint = String.raw`(?:(?:${month.source})\.?\s+\d{4}|\d{4}(?:-\d{2})?)`;
 const dateRange = new RegExp(
   String.raw`^(${endpoint})\s*[-–]\s*(${endpoint}|present)$`,
@@ -276,6 +287,12 @@ function RoleSheets({
         <span className="cap">
           Role {number} · {role.team || "Team unknown"}
         </span>
+        {role.sourceBlock && (
+          <details>
+            <summary>Review detected role</summary>
+            <div className="source">{role.sourceBlock}</div>
+          </details>
+        )}
         <Edit
           label="role"
           view={
@@ -363,7 +380,9 @@ function RoleSheets({
           story={story}
           source={source}
           update={(patch) =>
-            updateRole((r) => Object.assign(r.stories[k], patch))
+            updateRole((r) =>
+              Object.assign(r.stories[k], patch, { detected: false }),
+            )
           }
         />
       ))}

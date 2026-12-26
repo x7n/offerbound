@@ -1,3 +1,4 @@
+import { bullet, describe, hasRole, metadata, narrative } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -84,12 +85,16 @@ const metric = new RegExp(
 
 type ImportedStory = z.infer<typeof section>["stories"][number];
 type Evidence = Pick<ImportedStory, "context" | "contribution" | "outcome">;
-export type Association = Pick<ImportedStory, "employer" | "title" | "team" | "dates">;
+export type Association = Pick<
+  ImportedStory,
+  "employer" | "title" | "team" | "dates"
+>;
 
 export function supportedNumbers(item: Evidence & { wording: string }) {
   const numbers = (text: string) =>
     text.match(metric)?.map((n) =>
-      n.toLowerCase()
+      n
+        .toLowerCase()
         .replace(/[\s'’]/gu, "")
         .replace(/(?<=\p{Nd})[-‐‑](?=[a-z])/gu, "")
         .replace(/percentage[-‐‑]?points?\b/g, "percentagepoint")
@@ -104,13 +109,18 @@ export function supportedNumbers(item: Evidence & { wording: string }) {
 function factIndex(source: string, quote: string, metrics = source) {
   if (!quote) return 0;
   // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
-  const endsInUnit = /[a-z]$/iu.test(quote) &&
+  const endsInUnit =
+    /[a-z]$/iu.test(quote) &&
     Array.from(quote.matchAll(metric)).some(
       (match) => match.index + match[0].length === quote.length,
     );
   function nextMatch(from: number) {
     let at = source.indexOf(quote, from);
-    while (at >= 0 && endsInUnit && /\w/iu.test(source.charAt(at + quote.length)))
+    while (
+      at >= 0 &&
+      endsInUnit &&
+      /\w/iu.test(source.charAt(at + quote.length))
+    )
       at = source.indexOf(quote, at + 1);
     return at;
   }
@@ -160,7 +170,9 @@ export function matchingBlock(
     const [header, ...lines] = roleLines(block);
     const body = lines.join("\n");
     return (
-      [employer, title, team, dates].every((value) => containsFact(header, value)) &&
+      [employer, title, team, dates].every((value) =>
+        containsFact(header, value),
+      ) &&
       containsFact(body, item.contribution.trim()) &&
       [item.context, item.outcome].every(
         (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim()),
@@ -172,23 +184,39 @@ export function matchingBlock(
 }
 
 export function roleBlocks(text: string) {
-  return text.split(/\r?\n[ \t]*\r?\n+|\r?\n(?=[^\n|]+\|[^\n]+)/);
+  return text.split(/\r?\n[ \t]*\r?\n+/).flatMap((group) => {
+    const blocks: string[] = [];
+    let start = 0;
+    for (const match of group.matchAll(/\r?\n([^\n|]+\|[^\n]+)/g)) {
+      if (metadata(match[1]) && !hasRole(match[1])) continue;
+      blocks.push(group.slice(start, match.index));
+      start = match.index + (match[0].startsWith("\r") ? 2 : 1);
+    }
+    blocks.push(group.slice(start));
+    return blocks;
+  });
 }
 
 export function roleLines(block: string) {
-  return block.trim().split(/\r?\n/);
+  const rows = block.trim().split(/\r?\n/);
+  const { count } = describe(rows);
+  return [rows.slice(0, count).join("\n"), ...rows.slice(count)];
 }
 
 export function clearRole(block: string) {
   const [header, ...body] = roleLines(block);
   if (!header.trim() || !body.length || !body[0].trim()) return false;
-  const bullet = /^\s*[-*•]\s+/;
+  const structured = header.split("\n").some(hasRole);
   return (
     !bullet.test(header) &&
-    !/[:：]\s*\S/.test(header) &&
-    body.every((line) =>
-      (body.length === 1 || bullet.test(line)) &&
-      !/[:：]|\s[-–]\s/.test(line.replace(bullet, "")),
+    !/[:：]\s*\S/.test(header.replace(/^(?:Team|Location|Dates):/gim, "")) &&
+    body.every(
+      (line) =>
+        !hasRole(line) &&
+        (body.length === 1 ||
+          bullet.test(line) ||
+          (structured && narrative(line))) &&
+        !/[:：]|\s[-–]\s/.test(line.replace(bullet, "")),
     )
   );
 }

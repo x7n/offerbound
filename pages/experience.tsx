@@ -1,3 +1,4 @@
+import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
 import { useEffect, useState, useRef } from "react";
 import type { Workspace } from "../plan";
@@ -35,7 +36,7 @@ export default function Experience(workspace: Workspace) {
   function remove(id: string) {
     pending.delete(id);
     setRecords((rows) => rows?.filter((row) => row.id !== id));
-    setSelected((active) => active === id ? undefined : active);
+    setSelected((active) => (active === id ? undefined : active));
   }
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -56,8 +57,10 @@ export default function Experience(workspace: Workspace) {
       .catch(() => setError(true));
     return () => channel.close();
   }, []);
-  const current = selected === "" ? undefined :
-    records?.find((item) => item.id === selected) ?? records?.[0];
+  const current =
+    selected === ""
+      ? undefined
+      : (records?.find((item) => item.id === selected) ?? records?.[0]);
   const ready = !!records;
   useEffect(() => {
     if (ready)
@@ -76,15 +79,15 @@ export default function Experience(workspace: Workspace) {
   if (!current)
     return (
       <>
-      {notice && <p role="status">{notice}</p>}
-      <Import
-        onCancel={records.length ? () => setSelected(undefined) : undefined}
-        onCreate={(r) => {
-          setRecords((rows) => [r, ...(rows ?? [])]);
-          setSelected(r.id);
-          setNotice("");
-        }}
-      />
+        {notice && <p role="status">{notice}</p>}
+        <Import
+          onCancel={records.length ? () => setSelected(undefined) : undefined}
+          onCreate={(r) => {
+            setRecords((rows) => [r, ...(rows ?? [])]);
+            setSelected(r.id);
+            setNotice("");
+          }}
+        />
       </>
     );
   return (
@@ -93,7 +96,10 @@ export default function Experience(workspace: Workspace) {
       initial={current}
       workspace={workspace}
       records={records}
-      select={(i) => { setSelected(records[i]?.id ?? ""); setNotice(""); }}
+      select={(i) => {
+        setSelected(records[i]?.id ?? "");
+        setNotice("");
+      }}
       notice={notice}
       onDeleted={() => {
         remove(current.id);
@@ -115,7 +121,8 @@ function Studio({
   records,
   select,
   onSaved,
-  onDeleted, notice,
+  onDeleted,
+  notice,
 }: {
   onDeleted: () => void;
   notice: string;
@@ -130,7 +137,9 @@ function Studio({
   const [deleting, setDeleting] = useState(false);
   useEffect(() => {
     retired.current = false;
-    return () => { retired.current = true; request.current?.abort(); };
+    return () => {
+      retired.current = true;
+    };
   }, []);
   const [recovery] = useState(() => pending.get(initial.id));
   const [record, setRecord] = useState(recovery?.record ?? initial);
@@ -195,9 +204,18 @@ function Studio({
   const { draft, source } = record;
   const approved = approvedText(record);
   async function discard() {
-    if (state !== "Saved" || deleting || !confirm(
-      "Delete “" + source.name + "” (resume " + (records.findIndex((r) => r.id === record.id) + 1) + ")? This cancels active requests and permanently removes its original, edits, findings, receipts and export history from this browser, including other tabs. Unsaved edits in those tabs will be lost. Downloads and sent requests cannot be recalled.",
-    )) return;
+    if (
+      state !== "Saved" ||
+      deleting ||
+      !confirm(
+        "Delete “" +
+          source.name +
+          "” (resume " +
+          (records.findIndex((r) => r.id === record.id) + 1) +
+          ")? This cancels active requests and permanently removes its original, edits, findings, receipts and export history from this browser, including other tabs. Unsaved edits in those tabs will be lost. Downloads and sent requests cannot be recalled.",
+      )
+    )
+      return;
     retired.current = true;
     request.current?.abort();
     setDeleting(true);
@@ -207,7 +225,9 @@ function Studio({
     } catch {
       retired.current = false;
       setDeleting(false);
-      setMessage("Could not delete. Check other tabs and reload to review the latest version.");
+      setMessage(
+        "Could not delete. Check other tabs and reload to review the latest version.",
+      );
     }
   }
   async function exportText(copy: boolean) {
@@ -233,11 +253,36 @@ function Studio({
     <div className="studio">
       {notice && <p role="status">{notice}</p>}
       <div className="intro">
-        <span className="cap">Experience · Resume studio</span>
+        <span className="cap">
+          {scan ? "Resume scan" : "Experience · Resume studio"}
+        </span>
         <h1 tabIndex={-1}>
-          Your <em>resume</em>
+          {scan ? (
+            <>
+              Watch your resume <em>take shape.</em>
+            </>
+          ) : (
+            <>
+              Your <em>resume</em>
+            </>
+          )}
         </h1>
-        <p>Review your profile and experience in one draft.</p>
+        {scan ? (
+          <div className="section running actions">
+            <span className="orb3" aria-hidden="true" />
+            <div>
+              <small>Scan activity</small>
+              <strong>{scan.label}</strong>
+            </div>
+            <button onClick={() => request.current?.abort()}>Stop scan</button>
+          </div>
+        ) : (
+          <p>
+            {source.blank
+              ? "Review your profile and experience in one draft."
+              : "Original preserved · Check the detected fields and any unassigned text before sharing."}
+          </p>
+        )}
         <div className="actions">
           <button
             disabled={deleting || busy || state !== "Saved"}
@@ -245,7 +290,9 @@ function Studio({
           >
             Import another resume
           </button>
-          <button disabled={deleting || state !== "Saved"} onClick={discard}>Delete resume</button>
+          <button disabled={deleting || state !== "Saved"} onClick={discard}>
+            Delete resume
+          </button>
           <small role="status">{state} in this browser</small>
         </div>
         {state === "Unsaved" && (
@@ -270,6 +317,7 @@ function Studio({
             </select>
           </label>
         )}
+        {!source.blank && <SourceReview record={record} change={change} />}
         {source.blank ? (
           <span className="pill">Blank draft</span>
         ) : (
@@ -292,70 +340,85 @@ function Studio({
           </details>
         )}
       </div>
-      {deleting ? <p role="status">Deleting resume…</p> : <>
-      <Editor {...{ record, change, scan }} />
-      <Requests {...{ record, change, workspace, busy, setBusy, active: request, scan, setScan }} />
-      {!!draft.findings.length && (
-        <section className="section">
-          <h2>Whole-resume findings</h2>
-          {draft.findings.map((item) => (
-            <article key={item.requestId} className="card">
-              <span className="cap">{item.target}</span>
-              <h3>{item.criterion}</h3>
-              <p>{item.finding}</p>
+      {deleting ? (
+        <p role="status">Deleting resume…</p>
+      ) : (
+        <>
+          <Editor {...{ record, change, scan }} />
+          <Requests
+            {...{
+              record,
+              change,
+              workspace,
+              busy,
+              setBusy,
+              activeRef: request,
+              scan,
+              setScan,
+            }}
+          />
+          {!!draft.findings.length && (
+            <section className="section">
+              <h2>Whole-resume findings</h2>
+              {draft.findings.map((item) => (
+                <article key={item.requestId} className="card">
+                  <span className="cap">{item.target}</span>
+                  <h3>{item.criterion}</h3>
+                  <p>{item.finding}</p>
+                  <details>
+                    <summary>Evidence at review time</summary>
+                    <q>{item.excerpt}</q>
+                    <p className="response">{item.selection}</p>
+                  </details>
+                </article>
+              ))}
+            </section>
+          )}
+          <section className="section">
+            <h2>Approved wording</h2>
+            <p>
+              Copy these stories into your own layout. Only approved wording is
+              included. Changing a fact reopens approval.
+            </p>
+            {approved && <div className="source">{approved}</div>}
+            <div className="actions">
+              <button
+                className="main"
+                disabled={!approved || state !== "Saved"}
+                onClick={() => exportText(true)}
+              >
+                Copy approved text
+              </button>
+              <button
+                disabled={!approved || state !== "Saved"}
+                onClick={() => exportText(false)}
+              >
+                Export TXT
+              </button>
+            </div>
+            <p role="status">{message}</p>
+            {!!copies.length && (
               <details>
-                <summary>Evidence at review time</summary>
-                <q>{item.excerpt}</q>
-                <p className="response">{item.selection}</p>
+                <summary>Saved versions ({copies.length})</summary>
+                {copies.map((entry, i) => (
+                  <div key={i}>
+                    <small>{entry.date.toLocaleString()}</small>
+                    <div className="source">{entry.text}</div>
+                  </div>
+                ))}
               </details>
-            </article>
-          ))}
-        </section>
+            )}
+          </section>
+          {!!draft.receipts.length && (
+            <details>
+              <summary>Agent receipts ({draft.receipts.length})</summary>
+              {draft.receipts.map((entry) => (
+                <ReceiptView key={entry.id} entry={entry} task={entry.task} />
+              ))}
+            </details>
+          )}
+        </>
       )}
-      <section className="section">
-        <h2>Approved wording</h2>
-        <p>
-          Copy these stories into your own layout. Only approved wording is
-          included. Changing a fact reopens approval.
-        </p>
-        {approved && <div className="source">{approved}</div>}
-        <div className="actions">
-          <button
-            className="main"
-            disabled={!approved || state !== "Saved"}
-            onClick={() => exportText(true)}
-          >
-            Copy approved text
-          </button>
-          <button
-            disabled={!approved || state !== "Saved"}
-            onClick={() => exportText(false)}
-          >
-            Export TXT
-          </button>
-        </div>
-        <p role="status">{message}</p>
-        {!!copies.length && (
-          <details>
-            <summary>Saved versions ({copies.length})</summary>
-            {copies.map((entry, i) => (
-              <div key={i}>
-                <small>{entry.date.toLocaleString()}</small>
-                <div className="source">{entry.text}</div>
-              </div>
-            ))}
-          </details>
-        )}
-      </section>
-      {!!draft.receipts.length && (
-        <details>
-          <summary>Agent receipts ({draft.receipts.length})</summary>
-          {draft.receipts.map((entry) => (
-            <ReceiptView key={entry.id} entry={entry} task={entry.task} />
-          ))}
-        </details>
-      )}
-      </>}
     </div>
   );
 }

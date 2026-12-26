@@ -21,26 +21,8 @@ import {
   type ResumeRequest,
   type Task,
 } from "./protocol";
-import { heading } from "./template";
+import { experienceBlocks } from "./template";
 import { appendSection, type Resume, type Change } from "./store";
-
-// Only suggest sections beneath a recognizable heading. Every selection starts empty.
-function experienceBlocks(source: string) {
-  const lines = source.split(/\r?\n/);
-  const start = lines.findIndex((s) => heading(s) === "experience");
-  if (start < 0) return [];
-  const body = lines.slice(start + 1);
-  const end = body.findIndex((s) => !!heading(s));
-  return body
-    .slice(0, end < 0 ? undefined : end)
-    .join("\n")
-    .split(/\n\s*\n/)
-    .map((s) => s.trim())
-    .filter(
-      (s) =>
-        s && !/@|https?:|(?:\d[ ().+-]*){10}/i.test(s) && source.includes(s),
-    );
-}
 
 const requestBatch = resumeRequest.array().min(1).max(12);
 
@@ -50,11 +32,13 @@ export function Requests({
   workspace,
   busy,
   setBusy,
-  active, scan, setScan,
+  activeRef,
+  scan,
+  setScan,
 }: {
   scan?: Scan;
   setScan: (scan?: Scan) => void;
-  active: RefObject<AbortController | null>;
+  activeRef: RefObject<AbortController | null>;
   record: Resume;
   change: Change;
   workspace: Workspace;
@@ -71,7 +55,7 @@ export function Requests({
   const [destination, setDestination] = useState("");
   const [preview, setPreview] = useState<ResumeRequest[]>();
   const [status, setStatus] = useState("");
-  useEffect(() => () => active.current?.abort(), [active]);
+  useEffect(() => () => activeRef.current?.abort(), [activeRef]);
   const { plan } = workspace;
   const { source, draft } = record;
   const importing = mode === "import";
@@ -134,9 +118,9 @@ export function Requests({
     setStatus("");
   }
   async function send() {
-    if (!confirmed || active.current) return;
+    if (!confirmed || activeRef.current) return;
     const controller = new AbortController();
-    active.current = controller;
+    activeRef.current = controller;
     setBusy(true);
     reset();
     let completed = 0;
@@ -162,21 +146,28 @@ export function Requests({
             " · " +
             providers[provider].name,
         );
-        const view: Scan = {label, importing, started:false, streaming:provider==="claude", cards:[]};
+        const view: Scan = {
+          label,
+          importing,
+          started: false,
+          streaming: provider === "claude",
+          cards: [],
+        };
         function show(event: Progress) {
-          if(controller.signal.aborted || !workspace.isCurrent()) return;
-          if(event.type==="started") {
-            view.started=true;
-            view.cards=[];
+          if (controller.signal.aborted || !workspace.isCurrent()) return;
+          if (event.type === "started") {
+            view.started = true;
+            view.cards = [];
           } else {
-            if((event.type==="story")!==importing || provider!=="claude") throw Error();
-            const i=event.type==="story"?event.index:0;
-            view.cards=[...view.cards];
-            view.cards[i]=event;
+            if ((event.type === "story") !== importing || provider !== "claude")
+              throw Error();
+            const i = event.type === "story" ? event.index : 0;
+            view.cards = [...view.cards];
+            view.cards[i] = event;
           }
-          setScan({...view});
+          setScan({ ...view });
         }
-        setScan({...view});
+        setScan({ ...view });
         const receipt: Receipt = {
           id: crypto.randomUUID(),
           date: new Date().toISOString(),
@@ -193,7 +184,10 @@ export function Requests({
             throw Error();
           const res = await fetch("/local-resume", {
             method: "POST",
-            headers: { "Content-Type": "application/json", Accept:"application/x-ndjson" },
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/x-ndjson",
+            },
             body: JSON.stringify(input),
             signal: controller.signal,
             redirect: "error",
@@ -202,7 +196,7 @@ export function Requests({
           if (res.status === 502)
             receipt.usage = failedResult.parse(await res.json()).usage;
           if (!res.ok) throw Error();
-          const data = await readResult(res,show);
+          const data = await readResult(res, show);
           receipt.usage = data.usage;
           controller.signal.throwIfAborted();
           if (!workspace.isCurrent()) throw Error();
@@ -241,7 +235,7 @@ export function Requests({
       );
     } finally {
       setScan();
-      active.current = null;
+      activeRef.current = null;
       setBusy(false);
     }
   }
@@ -251,7 +245,7 @@ export function Requests({
         {busy && <span className="orb3" aria-hidden="true" />}
         <h2>{importing ? "Import experience" : "Whole-resume review"}</h2>
         {busy && (
-          <button onClick={() => active.current?.abort()}>
+          <button onClick={() => activeRef.current?.abort()}>
             Cancel request
           </button>
         )}
@@ -362,9 +356,9 @@ export function Requests({
                 </p>
                 {importing && (
                   <p>
-                    Choose a role heading on its own line followed by one
-                    contribution line or a bulleted list. For other layouts, use
-                    Add company above to enter stories manually.
+                    Select a role and its contributions. Check the source
+                    matches above for any unassigned text. Use a narrower
+                    excerpt for ambiguous roles.
                   </p>
                 )}
                 {choices.map((text, i) => (
@@ -417,10 +411,13 @@ export function Requests({
                     · {preview.length} calls
                   </h3>
                   <p>
-                    {provider==="claude"?"Claude may preview unverified fields as they arrive.":"Codex returns text at request completion."} Only validated results are saved. The CLI
-                    adds its own system context and output schema. Editing
-                    during the run leaves the approved requests unchanged.
-                    Provider usage may incur charges.
+                    {provider === "claude"
+                      ? "Claude may preview unverified fields as they arrive."
+                      : "Codex returns text at request completion."}{" "}
+                    Only validated results are saved. The CLI adds its own
+                    system context and output schema. Editing during the run
+                    leaves the approved requests unchanged. Provider usage may
+                    incur charges.
                   </p>
                   {preview.map((r, i) => (
                     <div key={i}>

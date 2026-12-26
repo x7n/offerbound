@@ -113,7 +113,15 @@ function Panel({
   );
 }
 
-export function Details({ data, change, children }: { children: ReactNode; data: Template; change: Change }) {
+export function Details({
+  data,
+  change,
+  children,
+}: {
+  children: ReactNode;
+  data: Template;
+  change: Change;
+}) {
   const pairs = (key: Group) => (
     <Pairs group={key} data={data} change={change} />
   );
@@ -184,13 +192,12 @@ export function Details({ data, change, children }: { children: ReactNode; data:
       </Panel>
       {children}
       <Panel
-        title="Education and other sections"
-        hint="Education, projects, certifications and custom sections"
-        edit="sections"
+        title="Education"
+        hint="Schools, degrees and training"
+        edit="education"
         view={
           <>
             <p className="response">{data.education}</p>
-            <dl>{rows("sections")}</dl>
           </>
         }
       >
@@ -206,7 +213,6 @@ export function Details({ data, change, children }: { children: ReactNode; data:
             }
           />
         </label>
-        {pairs("sections")}
       </Panel>
       <Panel
         title="Summary"
@@ -226,6 +232,14 @@ export function Details({ data, change, children }: { children: ReactNode; data:
             }
           />
         </label>
+      </Panel>
+      <Panel
+        title="Other sections"
+        hint="Projects, certifications and custom sections"
+        edit="sections"
+        view={<dl>{rows("sections")}</dl>}
+      >
+        {pairs("sections")}
       </Panel>
     </div>
   );

@@ -1,3 +1,4 @@
+import { bullet, clean, hasRole, metadata, narrative, safeLine } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -17,13 +18,26 @@ export const template = z.object({
 export type Template = z.infer<typeof template>;
 
 export const experienceHeading =
-  /^(?:(?:work|professional|relevant) )?(?:experience|employment|work history)$/i;
+  /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
 export function heading(line: string) {
-  const title = line
-    .trim()
+  const title = clean(line)
     .replace(/^#{1,6}\s+/, "")
     .replace(/:$/, "")
     .trim();
+  if (/^(?:about me|career summary|executive summary|overview)$/i.test(title))
+    return "Summary";
+  if (
+    /^(?:competencies|core competencies|core skills|tools & technologies|technologies|skills & tools)$/i.test(
+      title,
+    )
+  )
+    return "Skills";
+  if (
+    /^(?:academic background|education & training|academic qualifications)$/i.test(
+      title,
+    )
+  )
+    return "Education";
   if (experienceHeading.test(title)) return "experience";
   if (/^(?:personal |professional )?(?:references?|referees?)\b/i.test(title))
     return "References";
@@ -69,6 +83,7 @@ const profileKeys = new Map<
 // Only copy explicit values. Unrecognized text stays in the immutable source.
 export function readTemplate(text: string) {
   const result = emptyTemplate();
+  const firstBlock = experienceBlocks(text)[0];
   let section = "profile";
   let content: string[] = [];
   function flush() {
@@ -93,6 +108,15 @@ export function readTemplate(text: string) {
     const line = raw.trim();
     const title = heading(line);
     if (
+      (index === 0 && firstBlock?.startsWith(line + "\n") && !title) ||
+      (hasRole(line) &&
+        (section === "experience" || section === "profile") &&
+        !line.startsWith("# "))
+    ) {
+      section = "experience";
+      continue;
+    }
+    if (
       index === 0 &&
       /^# (?:[\p{L}.'-]+ ){1,4}[\p{L}.'-]+$/u.test(line) &&
       !experienceHeading.test(title ?? "") &&
@@ -113,6 +137,23 @@ export function readTemplate(text: string) {
       continue;
     }
     if (!line) continue;
+    if (/^(?:profile|contact)$/i.test(section) && !/^\w[^:]*:/.test(line)) {
+      const email = line.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i)?.[0];
+      const phone = line.match(
+        /\+?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/,
+      )?.[0];
+      if (email && !result.email) result.email = email;
+      if (phone && !result.phone) result.phone = phone;
+      if (email || phone) {
+        for (const bit of line.split(/\s*[|·•]\s*/)) {
+          if (/^https?:\/\//i.test(bit))
+            result.links.push({ label: "Website", value: bit });
+          if (!result.location && /^[\p{L} .'-]+,\s*[A-Z]{2}$/u.test(bit))
+            result.location = bit;
+        }
+        continue;
+      }
+    }
     const fieldLine = line.replace(/^[-*]\s+/, "");
     const link = fieldLine.match(/^\[([^\]]+)\]\((https?:\/\/.+)\)$/i);
     if (link || /^https?:\/\//i.test(fieldLine)) {
@@ -142,4 +183,71 @@ export function readTemplate(text: string) {
   }
   flush();
   return result;
+}
+
+// Segment on explicit section boundaries and repeated role headings. Preserve
+// the exact selected text for preview, validation and source inspection.
+export function experienceBlocks(source: string) {
+  const lines = source.split("\n");
+  let section = "",
+    current: string[] = [];
+  const blocks: string[] = [];
+  function flush() {
+    const text = current.join("\n").trim();
+    current = [];
+    if (text && text.includes("\n") && text.split("\n").every(safeLine))
+      blocks.push(text);
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i],
+      line = raw.trim(),
+      next = lines[i + 1]?.trim() ?? "";
+    const h = heading(line);
+    const job = hasRole(line);
+    const employer =
+      !!line &&
+      !/^# /.test(line) &&
+      !/[:@]/.test(line) &&
+      !/[|]|\sat\s/i.test(next) &&
+      !job &&
+      !metadata(line) &&
+      !bullet.test(line) &&
+      !narrative(line) &&
+      safeLine(line) &&
+      hasRole(next);
+    if (
+      h &&
+      !(
+        section === "experience" &&
+        (job || (employer && h === clean(line) && line.startsWith("### ")))
+      )
+    ) {
+      flush();
+      section = h;
+      continue;
+    }
+    if (!line || !safeLine(line)) {
+      flush();
+      continue;
+    }
+    if (
+      (!section ||
+        /^(?:profile|contact|summary|professional summary|skills|education)$/i.test(
+          section,
+        )) &&
+      (job || (employer && i > 0))
+    )
+      section = "experience";
+    if (section !== "experience") continue;
+    if (
+      current.length &&
+      (employer ||
+        (job &&
+          (current.length > 1 || hasRole(current[0]) || line.includes("|"))))
+    )
+      flush();
+    current.push(raw);
+  }
+  flush();
+  return blocks;
 }
