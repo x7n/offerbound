@@ -1,7 +1,7 @@
 // Keep parsing away from the editor so a slow import can be terminated.
 async function extract(file: File) {
   const bytes = await file.arrayBuffer();
-  if (/\.txt$/i.test(file.name))
+  if (/\.(txt|md|markdown)$/i.test(file.name))
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   if (/\.docx$/i.test(file.name)) {
     const mammoth = await import("mammoth");

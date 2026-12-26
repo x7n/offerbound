@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { FileUp } from "lucide-react";
 import { create, type Resume } from "./store";
 
 export default function Import({
@@ -14,6 +15,8 @@ export default function Import({
   const [file, setFile] = useState<File>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
+  const [drag, setDrag] = useState(false);
   const active = useRef<Worker | null>(null);
   useEffect(() => () => active.current?.terminate(), []);
   function cancel() {
@@ -21,14 +24,24 @@ export default function Import({
     active.current = null;
     setStatus("");
   }
-  function extract(input: File) {
+  function extract(files: FileList | null) {
+    if (!files?.length || status) return;
+    if (files.length !== 1) {
+      setError("Choose one resume at a time.");
+      return;
+    }
+    if (file || paste.trim()) {
+      setError("Clear the current input before dropping another file.");
+      return;
+    }
+    const input = files[0];
     setError("");
     if (
-      !/\.(pdf|docx|txt)$/i.test(input.name) ||
+      !/\.(pdf|docx|txt|md|markdown)$/i.test(input.name) ||
       input.size > 5 * 1024 * 1024
     ) {
       setError(
-        "Choose a PDF, DOCX or UTF-8 TXT under 5 MB, or paste text instead.",
+        "Choose a PDF, DOCX, Markdown or TXT up to 5 MB, or paste text instead. Legacy .doc files are unsupported.",
       );
       return;
     }
@@ -61,12 +74,16 @@ export default function Import({
       fail();
     }
   }
-  async function start() {
+  async function start(blank = false) {
     setStatus("Saving original");
     setError("");
     try {
       onCreate(
-        await create({ name: file?.name ?? "Pasted resume", file, text }),
+        await create(
+          blank
+            ? { blank: true, name: "Blank draft", text: "" }
+            : { name: file?.name ?? "Pasted resume", file, text },
+        ),
       );
     } catch {
       setStatus("");
@@ -77,109 +94,139 @@ export default function Import({
   }
   return (
     <div className="studio">
-      <div className="intro">
-        <span className="cap">Resume workspace</span>
+      <div className="intake-wrap">
+        <span className="cap">Resume studio</span>
         <h1 tabIndex={-1}>
-          See your experience <em>take shape.</em>
+          Bring your <em>resume.</em>
         </h1>
-        <p>
-          Keep the original, build stories by company and review the wording you
-          want to reuse.
-        </p>
-      </div>
-      <section className={status ? "section running" : "section"}>
-        <h2>Import a resume</h2>
-        <p>
-          Use a private browser profile. Originals and drafts stay in this
-          profile until you clear site data. Anyone using it can read them.
-          Nothing goes to an agent without approval.
-        </p>
-        {!text && !file && (
-          <label>
-            Choose a local file
-            <input
-              disabled={!!status}
-              type="file"
-              accept=".pdf,.docx,.txt"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) extract(f);
-              }}
-            />
-          </label>
-        )}
-        <small>
-          Text PDF up to 50 pages, DOCX or UTF-8 TXT · 5 MB · 100,000
-          characters. Scans need pasted text. Check extraction for missing
-          sections or reading order errors.
-        </small>
-        {file && (
-          <>
-            <p>
-              {file.name} · {text.length} characters
-            </p>
-            {extracted && (
-              <details>
-                <summary>Check extracted text</summary>
-                <div className="source">{text}</div>
-              </details>
-            )}
-            <button
-              disabled={!!status}
-              onClick={() => {
-                setFile(undefined);
-                setExtracted("");
-                setError("");
-              }}
-            >
-              {extracted ? "Choose another source" : "Remove attachment"}
-            </button>
-          </>
-        )}
-        {!extracted && (
-          <label>
-            Paste resume
+        <p>Import the version you already use, or start a new draft.</p>
+        <input
+          hidden
+          ref={picker}
+          type="file"
+          accept=".pdf,.docx,.md,.markdown,.txt"
+          disabled={!!status}
+          onChange={(e) => {
+            extract(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <section
+          aria-label="Resume input"
+          className={
+            "section drop" + (drag ? " drag" : "") + (status ? " running" : "")
+          }
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("Files")) {
+              e.preventDefault();
+              setDrag(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (
+              !(e.relatedTarget instanceof Node) ||
+              !e.currentTarget.contains(e.relatedTarget)
+            )
+              setDrag(false);
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            setDrag(false);
+            extract(e.dataTransfer.files);
+          }}
+        >
+          {status ? (
+            <span className="orb3" aria-hidden="true" />
+          ) : (
+            <span className="symbol">
+              <FileUp aria-hidden="true" />
+            </span>
+          )}
+          {file && (
+            <>
+              <p>
+                <strong>{file.name}</strong> · {text.length} characters
+              </p>
+              {extracted && (
+                <details>
+                  <summary>Check extracted text</summary>
+                  <div className="source">{text}</div>
+                </details>
+              )}
+              <button
+                className="link"
+                disabled={!!status}
+                onClick={() => {
+                  setFile(undefined);
+                  setExtracted("");
+                  setError("");
+                }}
+              >
+                {extracted ? "Change source" : "Remove attachment"}
+              </button>
+            </>
+          )}
+          {!extracted && (
             <textarea
+              aria-label="Paste resume"
+              spellCheck={false}
+              placeholder="Drop a file here or paste your resume"
+              rows={paste ? 6 : 2}
+              className="intake"
               disabled={!!status}
-              rows={7}
-              value={text}
+              value={paste}
               onChange={(e) => {
                 setPaste(e.target.value);
                 setError("");
               }}
             />
-          </label>
-        )}
-        {text.length > 100000 && (
-          <p role="alert">This resume exceeds 100,000 characters.</p>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {status && (
-          <p role="status">
-            <span className="orb3 mini" />
-            {status}
-          </p>
-        )}
-        <div className="actions">
-          <button
-            className="main"
-            disabled={!!status || !text.trim() || text.length > 100000}
-            onClick={start}
-          >
-            Save original and continue
-          </button>
+          )}
+          {!file && (
+            <small>PDF, Word (.docx), Markdown or TXT · Up to 5 MB</small>
+          )}
+          {text.length > 100000 && (
+            <p role="alert">This resume exceeds 100,000 characters.</p>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {status && <p role="status">{status}</p>}
           {status === "Reading on this device" ? (
             <button onClick={cancel}>Cancel import</button>
           ) : (
-            onCancel && (
-              <button disabled={!!status} onClick={onCancel}>
-                Back to library
-              </button>
-            )
+            <button
+              className="main"
+              disabled={
+                !!status || text.length > 100000 || (!!file && !text.trim())
+              }
+              onClick={() => (text.trim() ? start() : picker.current?.click())}
+            >
+              {text.trim() || file ? "Review input" : "Choose file"}
+            </button>
           )}
-        </div>
-      </section>
+        </section>
+        {!text.trim() && !file && !status && (
+          <button className="link" onClick={() => start(true)}>
+            Start a blank resume
+          </button>
+        )}
+        {onCancel && (
+          <button className="link" disabled={!!status} onClick={onCancel}>
+            Back to library
+          </button>
+        )}
+        <small>
+          Original stays intact. Sharing with an agent is a separate step.
+        </small>
+        <details>
+          <summary>File limits and privacy</summary>
+          <small>
+            Text PDFs up to 50 pages, DOCX and UTF-8 text up to 100,000
+            characters. Paste text for scans and check extraction for missing
+            content. Use a private profile. Anyone with access to it can read
+            local originals and drafts until site data is cleared.
+          </small>
+        </details>
+      </div>
     </div>
   );
 }

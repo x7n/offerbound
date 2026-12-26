@@ -133,8 +133,11 @@ See the [product foundation](docs/product-foundation.md),
 
 ## Resume studio
 
-In **Experience**, paste a synthetic resume or choose a UTF-8 TXT, text
-PDF (up to 50 pages) or DOCX file, up to 5 MB and 100,000 characters.
+In **Experience**, drop or choose a text PDF (up to 50 pages), Word DOCX,
+UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
+Choose **Review input** or **Start a blank resume** to use the same editor.
+Files are limited to 5 MB and text to 100,000 characters. Paste text for
+legacy .doc files.
 Extraction uses PDF.js or Mammoth in a local worker. Check the extracted
 text. Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
@@ -143,6 +146,13 @@ as entered in the browser. Each import creates a separate IndexedDB record
 on this browser origin. Site data includes unencrypted originals, drafts,
 review snapshots, receipts and exported text history. Use a private profile,
 one editing tab and synthetic material. Wait for **Saved in this browser**.
+
+Profile, Summary, Skills, Education and custom sections are editable locally.
+Check the fields copied from recognizable headers and labeled text. Only
+explicit work authorization wording is copied. Profile fields stay outside
+evaluation. Existing free-form contact notes appear under custom fields.
+Add role locations and dates or mark a role **Present**. Editing a role
+reopens approval for its stories. Export includes only approved wording.
 
 1. Import a fictional work history with an EXPERIENCE heading, an employer
    and “Built tests.” Keep a custom section in the original. Choose **Add

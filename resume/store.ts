@@ -1,6 +1,7 @@
 import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
 
+import { template, emptyTemplate, readTemplate } from "./template";
 import { receipt } from "../agents";
 import {
   citedEvidence,
@@ -13,6 +14,8 @@ import {
 } from "./protocol";
 
 const story = z.object({
+  id: z.string().optional(),
+  title: z.string().optional(),
   context: z.string(),
   contribution: z.string(),
   outcome: z.string(),
@@ -20,25 +23,37 @@ const story = z.object({
   wording: z.string(),
   approved: z.boolean(),
   proposal: z.string(),
-  origin: z.object({
-    block: z.string(),
-    employer: z.string(),
-    title: z.string(),
-    team: z.string(),
-    dates: z.string(),
-  }).optional(),
+  origin: z
+    .object({
+      block: z.string(),
+      employer: z.string(),
+      title: z.string(),
+      team: z.string(),
+      dates: z.string(),
+    })
+    .optional(),
 });
 const role = z.object({
+  id: z.string().optional(),
   title: z.string(),
   team: z.string(),
   dates: z.string(),
+  location: z.string().optional(),
+  period: z
+    .object({ start: z.string(), end: z.string(), present: z.boolean() })
+    .optional(),
   stories: z.array(story),
 });
-const company = z.object({ employer: z.string(), roles: z.array(role) });
+const company = z.object({
+  id: z.string().optional(),
+  employer: z.string(),
+  roles: z.array(role),
+});
 const draft = z.object({
   revision: z.number().int().nonnegative(),
   companies: z.array(company),
-  contact: z.string(),
+  contact: z.string().optional(),
+  template: template.optional(),
   receipts: z.array(receipt.extend({ task: z.string() })),
   findings: z.array(
     finding.extend({
@@ -51,19 +66,46 @@ const draft = z.object({
 });
 const original = z.object({
   name: z.string(),
-  text: z.string().min(1),
+  text: z.string(),
+  blank: z.boolean().optional(),
   file: z.instanceof(File).optional(),
 });
 
 export type Story = z.infer<typeof story>;
 export type Company = z.infer<typeof company>;
 export type Role = z.infer<typeof role>;
-export type Draft = z.infer<typeof draft>;
+export type Draft = z.infer<typeof draft> & {
+  template: z.infer<typeof template>;
+};
 export type Original = z.infer<typeof original>;
 export type Resume = { id: string; source: Original; draft: Draft };
 
+function restoreDraft(value: unknown) {
+  const saved = draft.parse(value);
+  for (const company of saved.companies) {
+    company.id ??= crypto.randomUUID();
+    for (const role of company.roles) {
+      role.id ??= crypto.randomUUID();
+      for (const story of role.stories) story.id ??= crypto.randomUUID();
+    }
+  }
+  if (!saved.template) {
+    const fields = emptyTemplate();
+    if (saved.contact) {
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(saved.contact))
+        fields.email = saved.contact;
+      else
+        fields.custom.push({ label: "Contact details", value: saved.contact });
+    }
+    saved.template = fields;
+    delete saved.contact;
+  }
+  return { ...saved, template: saved.template };
+}
+
 export function newStory(): Story {
   return {
+    id: crypto.randomUUID(),
     context: "",
     contribution: "",
     outcome: "",
@@ -75,23 +117,34 @@ export function newStory(): Story {
 }
 
 export function newRole(): Role {
-  return { title: "", team: "", dates: "", stories: [newStory()] };
+  return {
+    id: crypto.randomUUID(),
+    title: "",
+    team: "",
+    dates: "",
+    stories: [newStory()],
+  };
 }
 
 export function supported(source: Original, item: Story, role: Association) {
-  if (!item.contribution.trim() || !item.wording.trim() || !supportedNumbers(item))
+  if (
+    !item.contribution.trim() ||
+    !item.wording.trim() ||
+    !supportedNumbers(item)
+  )
     return false;
-  if (!item.proposal)
-    return !item.excerpt || citedEvidence(source.text, item);
+  if (!item.proposal) return !item.excerpt || citedEvidence(source.text, item);
 
   const { origin } = item;
-  return !!origin &&
+  return (
+    !!origin &&
     role.employer === origin.employer &&
     role.title === origin.title &&
     role.team === origin.team &&
     role.dates === origin.dates &&
     containsFact(source.text, origin.block) &&
-    !!matchingBlock(origin.block, item, role);
+    !!matchingBlock(origin.block, item, role)
+  );
 }
 
 export function approvedText({ source, draft }: Resume) {
@@ -99,7 +152,10 @@ export function approvedText({ source, draft }: Resume) {
     .flatMap(({ employer, roles }) =>
       roles.flatMap(({ stories, ...role }) =>
         stories
-          .filter((item) => item.approved && supported(source, item, { employer, ...role }))
+          .filter(
+            (item) =>
+              item.approved && supported(source, item, { employer, ...role }),
+          )
           .map((item) => item.wording),
       ),
     )
@@ -138,7 +194,7 @@ export async function library() {
       ids.map(async (id) => ({
         id,
         source: original.parse(await tx.objectStore("originals").get(id)),
-        draft: draft.parse(await tx.objectStore("drafts").get(id)),
+        draft: restoreDraft(await tx.objectStore("drafts").get(id)),
       })),
     );
     await tx.done;
@@ -150,19 +206,10 @@ export async function library() {
 
 export async function create(source: Original) {
   const id = Date.now() + "-" + crypto.randomUUID();
-  const [first, second] = source.text.trimStart().split(/\r?\n/, 2);
-  const header =
-    /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(first.trim()) &&
-    !/\b(?:references?|referees?|experience|employment|education|skills|summary|projects?|history)\b/i.test(first)
-      ? second
-      : first;
-  const email = header?.trim().match(
-    /^(?:email:\s*)?([\w.+-]+@[\w.-]+\.[a-z]+)$/i,
-  )?.[1] ?? "";
   const initial: Draft = {
     revision: 0,
     companies: [],
-    contact: email,
+    template: readTemplate(source.text),
     receipts: [],
     findings: [],
   };
@@ -234,18 +281,19 @@ export function appendSection(
       ? draft.companies.find((c) => c.employer === employer)
       : undefined;
     if (!group) {
-      group = { employer, roles: [] };
+      group = { id: crypto.randomUUID(), employer, roles: [] };
       draft.companies.push(group);
     }
     let job = group.roles.find(
       (r) => r.title === title && r.team === team && r.dates === dates,
     );
     if (!job) {
-      job = { title, team, dates, stories: [] };
+      job = { id: crypto.randomUUID(), title, team, dates, stories: [] };
       group.roles.push(job);
     }
     job.stories.push({
       ...item,
+      id: crypto.randomUUID(),
       origin: { block, ...association },
       proposal: item.wording,
       approved: false,

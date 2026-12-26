@@ -1,3 +1,4 @@
+import { emptyTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
 import { appendSection, approvedText, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
@@ -100,7 +101,7 @@ test("imported bullet evidence stays bound to the original role", () => {
   const selection = block + "\n\nContoso\nSaved 60%.";
   const record: Resume = {
     id: "test", source: { name: "Synthetic", text: selection },
-    draft: { contact: "", revision: 0, receipts: [], findings: [], companies: [] },
+    draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
   };
   const item = {
     ...story, employer: "Northwind", team: "Platform", excerpt,
@@ -184,7 +185,7 @@ test("paragraph breaks keep role quantities and citations independent", () => {
   if (!output || !("stories" in output)) throw Error("Valid roles rejected");
   const record: Resume = {
     id: "test", source: { name: "Synthetic", text: selection },
-    draft: { contact: "", revision: 0, receipts: [], findings: [], companies: [] },
+    draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
   };
   appendSection(record.draft, output, selection);
   for (const company of record.draft.companies)
@@ -209,7 +210,7 @@ test("a date range cannot separate an inline role from its contribution", () => 
     expect(approvedText({
       id: "test", source: original,
       draft: {
-        contact: "", revision: 0, receipts: [], findings: [],
+        template: emptyTemplate(), revision: 0, receipts: [], findings: [],
         companies: [{ employer: role.employer, roles: [{ ...role, stories: [saved] }] }],
       },
     })).toBe("");
@@ -228,7 +229,7 @@ test("a role date cannot supply a contribution, context or outcome metric", () =
     const item = { ...story, dates, excerpt: text };
     const record: Resume = {
       id: "test", source: { name: "Synthetic", text },
-      draft: { contact: "", revision: 0, receipts: [], findings: [], companies: [] },
+      draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
     };
     appendSection(record.draft, { stories: [item] }, text);
     const proposal = record.draft.companies[0].roles[0].stories[0];
@@ -302,7 +303,7 @@ test("editing a proposal cannot combine evidence from separate roles", () => {
     expect(approvedText({
       id: "test", source: original,
       draft: {
-        contact: "", revision: 0, receipts: [], findings: [],
+        template: emptyTemplate(), revision: 0, receipts: [], findings: [],
         companies: [{ employer: story.employer, roles: [{ ...story, stories: [edited] }] }],
       },
     })).toBe("");
@@ -346,7 +347,7 @@ test("only complete source metrics support imports, approvals and exports", () =
       expect(approvedText({
         id: "test", source: original,
         draft: {
-          contact: "", revision: 0, receipts: [], findings: [],
+          template: emptyTemplate(), revision: 0, receipts: [], findings: [],
           companies: [{ employer: story.employer, roles: [{ ...story, stories: [draftStory] }] }],
         },
       })).toBe("");
@@ -369,20 +370,20 @@ async function start(page: Page, connected = false, original = source) {
     );
   await page.goto("/experience");
   await page.getByLabel("Paste resume").fill(original);
-  await page.getByText("Save original and continue").press("Enter");
+  await page.getByText("Review input").press("Enter");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 }
 test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await page.goto("/");
   const today = page.getByRole("heading", { name: "Today" });
   const enter = page.getByRole("link", { name: "Experience" });
-  const importer = page.getByRole("heading", { name: /See your experience/ });
+  const importer = page.getByRole("heading", { name: /Bring your/ });
   const studio = page.getByRole("heading", { name: "Your resume" });
   await expect(today).toBeVisible();
   await enter.press("Enter");
   await expect(importer).toBeFocused();
   await page.getByLabel("Paste resume").fill(source);
-  await page.getByText("Save original and continue").press("Enter");
+  await page.getByText("Review input").press("Enter");
   await expect(studio).toBeFocused();
   await page.getByText("Import another resume").press("Enter");
   await expect(importer).toBeFocused();
@@ -392,8 +393,8 @@ test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await expect(today).toBeVisible();
   await enter.press("Enter");
   await expect(studio).toBeFocused();
-  await page.getByText("Edit contact").press("Enter");
-  const contact = page.getByLabel("Contact details");
+  await page.getByText("Edit profile").press("Enter");
+  const contact = page.getByLabel("Email");
   await contact.fill("Local note");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await expect(contact).toBeFocused();
@@ -409,7 +410,7 @@ test("both Agents links keep Experience open", async ({ page }) => {
   await expect(agents).toHaveURL(/\/agents$/);
   await agents.close();
   await expect(paste).toHaveValue(source);
-  await page.getByText("Save original and continue").click();
+  await page.getByText("Review input").click();
   const connection = page.waitForEvent("popup");
   await page.getByRole("link", { name: /Connect a personal agent/ }).click();
   const setup = await connection;
@@ -442,7 +443,7 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
     mimeType: "text/plain",
     buffer: original,
   });
-  await page.getByText("Save original and continue").click();
+  await page.getByText("Review input").click();
   await expect(
     page.getByText("Show original resume", { exact: false }),
   ).toBeVisible();
@@ -463,13 +464,13 @@ test("paste fallback retains the scanned file and excludes reference contact", a
   await expect(page.getByText(/scan\.pdf/)).toBeVisible();
   const paste = "Sam Rivera\nReferences\nref@example.test";
   await page.getByLabel("Paste resume").fill(paste);
-  await page.getByText("Save original and continue").click();
+  await page.getByText("Review input").click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
   await page.getByText(/Show original resume · scan\.pdf/).click();
   await expect(page.locator(".source").first()).toHaveText(paste);
-  await page.getByText("Edit contact").click();
-  await expect(page.getByLabel("Contact details")).toHaveValue("");
+  await page.getByText("Edit profile").click();
+  await expect(page.getByLabel("Email")).toHaveValue("");
   const file = page.waitForEvent("download");
   await page.getByText("Download original").click();
   expect(await readFile(await (await file).path())).toEqual(buffer);
@@ -636,7 +637,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   const dest = page.getByLabel("Destination");
   await dest.selectOption("codex/gpt-6.2-sol");
   await text("Choose experience excerpts").click();
-  const checks = page.locator(".section").first().getByRole("checkbox");
+  const checks = page.locator(".requests").getByRole("checkbox");
   await expect(checks).toHaveCount(2);
   await expect(checks.first()).not.toBeChecked();
   await checks.first().check();
@@ -727,10 +728,10 @@ test("concurrent tabs preserve the unsaved draft through navigation", async ({
   await start(page);
   const other = await context.newPage();
   await other.goto("/experience");
-  await other.getByText("Edit contact").click();
+  await other.getByText("Edit profile").click();
   await page.getByText("Add company").click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
-  await other.getByLabel("Contact details").fill("Private local note");
+  await other.getByLabel("Email").fill("Private local note");
   await expect(other.locator("main [role=alert]")).toContainText("Save failed");
   await other.getByRole("link", { name: "Today" }).click();
   await other.getByRole("link", { name: "Experience" }).click();
@@ -788,11 +789,186 @@ test("read text PDF and Word paragraphs locally without replacing the original",
       expect(await page.locator(".source").textContent()).toContain(
         "NORTHWIND\nBuilt tests.",
       );
-    await page.getByText("Save original and continue").click();
+    await page.getByText("Review input").click();
     await page.getByText(/Show original resume/).click();
     const file = page.waitForEvent("download");
     await page.getByText("Download original").click();
     expect(await readFile(await (await file).path())).toEqual(buffer);
     await page.getByText("Import another resume").click();
   }
+});
+
+test("dropped Markdown fills the local template, blank uses the same fields", async ({
+  page,
+}, info) => {
+  await page.goto("/experience");
+  const text = (s: string) => page.getByText(s, { exact: true });
+  const markdown = [
+    "# Sam Rivera",
+    "Email: sam@example.test",
+    "Phone: +1 555 555 0101",
+    "Location: Lake City",
+    "Work authorization: Candidate wording only.",
+    "Portfolio: https://example.test",
+    "Pronouns: they/them",
+    "## Summary",
+    "Service operations",
+    "## Skills",
+    "Languages: Java",
+    "## Education",
+    "North University",
+    "## Projects",
+    "Built a library.",
+    "## Experience",
+    "Northwind",
+    "Built tests.",
+    "## Volunteering",
+    "Local mentoring.",
+  ].join("\n");
+  await expect(text("Choose file")).toBeVisible();
+  await expect(text("Start a blank resume")).toHaveCount(1);
+  await page.screenshot({
+    path: info.outputPath("intake.png"),
+    fullPage: true,
+  });
+  const dataTransfer = await page.evaluateHandle((value) => {
+    const data = new DataTransfer();
+    data.items.add(new File([value], "resume.md", { type: "text/markdown" }));
+    return data;
+  }, markdown);
+  await page.locator(".drop").dispatchEvent("drop", { dataTransfer });
+  await text("Review input").click();
+  await expect(text("Sam Rivera")).toBeVisible();
+  await expect(text("Candidate wording only.")).toBeVisible();
+  await expect(text("they/them")).toBeVisible();
+  await expect(text("https://example.test")).toBeVisible();
+  for (const [name, value] of [
+    ["Summary", "Service operations"],
+    ["Skills", "Java"],
+    ["Education and other sections", "North University"],
+  ]) {
+    await text(name).first().click();
+    await expect(text(value)).toBeVisible();
+  }
+  await expect(text("Built a library.")).toBeVisible();
+  await page.getByText(/Show original resume/).click();
+  expect(await page.locator(".intro .source").textContent()).toBe(markdown);
+  await text("Import another resume").click();
+  await text("Start a blank resume").press("Enter");
+  await expect(page.getByText(/Show original resume/)).toHaveCount(0);
+  await text("Edit profile").press("Enter");
+  await expect(page.getByLabel("Full name")).toBeFocused();
+  await page.getByLabel("Full name").fill("River Quinn");
+  await page.getByLabel("Location", { exact: true }).fill("Lake City");
+  await expect(page.getByLabel(/Work authorization/)).toHaveValue("");
+  for (const url of ["https://one.example.test", "https://two.example.test"]) {
+    await text("Add link").click();
+    await page.getByLabel("Link label").last().fill("Site");
+    await page.getByLabel("URL").last().fill(url);
+  }
+  await text("Done editing").click();
+  await text("Add company").click();
+  await text("Edit role").click();
+  await page.getByLabel("Company", { exact: true }).fill("Harbor Labs");
+  await page.getByLabel("Role title").fill("Engineer");
+  await page.getByLabel("Role location").fill("Remote");
+  await page.getByLabel("Start date").fill("2023");
+  await page.getByLabel("Present", { exact: true }).check();
+  await expect(page.getByLabel("End date")).toBeDisabled();
+  await text("Done editing").click();
+  await text("Add story").click();
+  await text("Add role or team").click();
+  await expect(text("Edit story")).toHaveCount(3);
+  await expect(text("Edit role")).toHaveCount(2);
+  await expect(text("Saved in this browser")).toBeVisible();
+  await page.reload();
+  await expect(text("River Quinn")).toBeVisible();
+  await expect(text("https://two.example.test")).toBeVisible();
+  await expect(page.locator(".company-head")).toContainText("2023 - Present");
+  await page.screenshot({
+    path: info.outputPath("template.png"),
+    fullPage: true,
+  });
+  await page.getByLabel("Resume library").selectOption("1");
+  await expect(text("Sam Rivera")).toBeVisible();
+});
+
+test("old free-form contact and companies survive a template edit", async ({
+  page,
+}) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const req = indexedDB.open("offerbound-resumes");
+    await new Promise<void>((resolve, reject) => {
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction("drafts", "readwrite");
+        const store = tx.objectStore("drafts");
+        const keys = store.getAllKeys();
+        keys.onsuccess = () =>
+          store.put(
+            {
+              revision: 0,
+              contact: "Line one\nLine two",
+              findings: [],
+              receipts: [],
+              companies: [
+                {
+                  employer: "Older Company",
+                  roles: [
+                    {
+                      title: "Engineer",
+                      team: "Platform",
+                      dates: "2020-01 - 2022-06",
+                      stories: [
+                        {
+                          context: "",
+                          contribution: "Built tests.",
+                          outcome: "",
+                          excerpt: "",
+                          proposal: "",
+                          wording: "Built tests.",
+                          approved: true,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            keys.result[0],
+          );
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  });
+  await page.reload();
+  await expect(page.locator("dd")).toHaveText("Line one\nLine two");
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("Updated Name");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Updated Name")).toBeVisible();
+  await expect(page.getByText("Line one Line two")).toBeVisible();
+  await expect(page.locator(".company-head")).toContainText("Older Company");
+  await page.locator(".company-head").click();
+  await page.getByText("Edit role").click();
+  await expect(page.getByLabel("Start date")).toHaveValue("2020-01");
+  await expect(page.getByLabel("End date")).toHaveValue("2022-06");
+  await expect(page.getByText("Export TXT")).toBeEnabled();
+});
+
+test("separate references and contact information from candidate fields and experience", async ({page})=>{
+  await start(page,true,"Sam Rivera\nVisa: Tourist\nProfessional References\nEmail: ref@example.test\nEXPERIENCE\nHarbor Labs\nBuilt tests.\n\nContact Information\n123 Main Street");
+  await page.getByText("Edit profile").click();
+  await expect(page.getByLabel("Email")).toHaveValue("");
+  await expect(page.getByLabel("Work authorization")).toHaveValue("");
+  await expect(page.getByRole("textbox",{name:"Value",exact:true})).toHaveValue("Tourist");
+  await page.getByText("Choose experience excerpts").click();
+  await expect(page.locator(".requests .choice")).toHaveText(["Harbor Labs Built tests."]);
 });

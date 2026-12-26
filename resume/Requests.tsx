@@ -20,23 +20,16 @@ import {
   type ResumeRequest,
   type Task,
 } from "./protocol";
+import { heading } from "./template";
 import { appendSection, type Resume, type Change } from "./store";
 
 // Only suggest sections beneath a recognizable heading. Every selection starts empty.
 function experienceBlocks(source: string) {
   const lines = source.split(/\r?\n/);
-  const start = lines.findIndex((s) =>
-    /^\s*(?:(?:work|professional|relevant) )?(?:experience|employment|work history)\s*:?\s*$/i.test(
-      s,
-    ),
-  );
+  const start = lines.findIndex((s) => heading(s) === "experience");
   if (start < 0) return [];
   const body = lines.slice(start + 1);
-  const end = body.findIndex((s) =>
-    /^\s*(?:summary|skills|projects|education|certifications|awards|languages|interests|community|references|volunteering|contact|profile|custom)\b/i.test(
-      s,
-    ),
-  );
+  const end = body.findIndex((s) => !!heading(s));
   return body
     .slice(0, end < 0 ? undefined : end)
     .join("\n")
@@ -63,7 +56,9 @@ export function Requests({
   busy: boolean;
   setBusy: (value: boolean) => void;
 }) {
-  const [mode, setMode] = useState<"import" | "review">("import");
+  const [mode, setMode] = useState<"import" | "review">(
+    record.source.blank ? "review" : "import",
+  );
   const [selection, setSelection] = useState<string[]>([]);
   const [custom, setCustom] = useState("");
   const [role, setRole] = useState("");
@@ -84,9 +79,10 @@ export function Requests({
             .filter((s) => s.contribution.trim())
             .map((s) =>
               [
-                [c.employer, r.title, r.team, r.dates]
+                [c.employer, r.title, r.team, r.location, r.dates]
                   .filter(Boolean)
                   .join(" · "),
+                s.title && "Story: " + s.title,
                 s.context && "Context: " + s.context,
                 "Contribution: " + s.contribution,
                 s.outcome && "Outcome: " + s.outcome,
@@ -119,9 +115,11 @@ export function Requests({
   ).data;
   const valid =
     connected &&
-    requests?.every(({ task }) =>
-      task.kind === "review" ||
-      (containsFact(source.text, task.text) && roleBlocks(task.text).every(clearRole)),
+    requests?.every(
+      ({ task }) =>
+        task.kind === "review" ||
+        (containsFact(source.text, task.text) &&
+          roleBlocks(task.text).every(clearRole)),
     );
   const confirmed =
     valid && preview && JSON.stringify(preview) === JSON.stringify(requests);
@@ -227,7 +225,7 @@ export function Requests({
     }
   }
   return (
-    <section className={busy ? "section running" : "section"}>
+    <section className={busy ? "section requests running" : "section requests"}>
       <div className="actions">
         {busy && <span className="orb3" aria-hidden="true" />}
         <h2>{importing ? "Import experience" : "Whole-resume review"}</h2>
@@ -238,18 +236,27 @@ export function Requests({
         )}
       </div>
       <p role="status">{status}</p>
+      {busy && (
+        <small>
+          Each completed request adds its verified{" "}
+          {importing ? "section" : "finding"} immediately. You can keep editing
+          above.
+        </small>
+      )}
       {!busy && (
         <>
           <div className="actions">
-            <button
-              aria-pressed={importing}
-              onClick={() => {
-                reset();
-                setMode("import");
-              }}
-            >
-              Extract stories
-            </button>
+            {!source.blank && (
+              <button
+                aria-pressed={importing}
+                onClick={() => {
+                  reset();
+                  setMode("import");
+                }}
+              >
+                Extract stories
+              </button>
+            )}
             <button
               aria-pressed={!importing}
               onClick={() => {
@@ -300,7 +307,7 @@ export function Requests({
               <Link href="/agents" target="_blank" rel="noopener">
                 Connect a personal agent (opens in a new tab)
               </Link>{" "}
-              for optional help, or edit manually below.
+              for optional help, or edit manually above.
             </p>
           ) : (
             <>
@@ -334,8 +341,8 @@ export function Requests({
                 {importing && (
                   <p>
                     Choose a role heading on its own line followed by one
-                    contribution line or a bulleted list. For other layouts,
-                    use Add company below to enter stories manually.
+                    contribution line or a bulleted list. For other layouts, use
+                    Add company above to enter stories manually.
                   </p>
                 )}
                 {choices.map((text, i) => (
@@ -377,15 +384,15 @@ export function Requests({
                   {importing
                     ? "Keep the heading and contribution on separate lines and include complete numbers."
                     : "Enter the target role and level."}{" "}
-                  Select up to 12 sections of
-                  8,000 characters each or 14,000 characters total for review.
+                  Select up to 12 sections of 8,000 characters each or 14,000
+                  characters total for review.
                 </p>
               )}
               {confirmed ? (
                 <>
                   <h3>
-                    {providers[preview[0].provider].name} · {preview[0].engine} · {preview.length}{" "}
-                    calls
+                    {providers[preview[0].provider].name} · {preview[0].engine}{" "}
+                    · {preview.length} calls
                   </h3>
                   <p>
                     Both agents return only completed results per call. The CLI

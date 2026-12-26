@@ -45,7 +45,9 @@ export default function Experience(workspace: Workspace) {
   const ready = !!records;
   useEffect(() => {
     if (ready)
-      document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
+      document
+        .querySelector<HTMLElement>("main h1")
+        ?.focus({ preventScroll: true });
   }, [ready, current?.id]);
   if (error)
     return (
@@ -175,7 +177,10 @@ function Studio({
     <div className="studio">
       <div className="intro">
         <span className="cap">Experience · Resume studio</span>
-        <h1 tabIndex={-1}>Your resume</h1>
+        <h1 tabIndex={-1}>
+          Your <em>resume</em>
+        </h1>
+        <p>Review your profile and experience in one draft.</p>
         <div className="actions">
           <button
             disabled={busy || state !== "Saved"}
@@ -207,25 +212,30 @@ function Studio({
             </select>
           </label>
         )}
-        <details>
-          <summary>Show original resume · {source.name}</summary>
-          <div className="source" tabIndex={0}>
-            {source.text}
-          </div>
-          <button
-            onClick={() =>
-              download(
-                source.file ?? new Blob([source.text], { type: "text/plain" }),
-                source.file?.name ?? "original.txt",
-              )
-            }
-          >
-            Download original
-          </button>
-        </details>
+        {source.blank ? (
+          <span className="pill">Blank draft</span>
+        ) : (
+          <details>
+            <summary>Show original resume · {source.name}</summary>
+            <div className="source" tabIndex={0}>
+              {source.text}
+            </div>
+            <button
+              onClick={() =>
+                download(
+                  source.file ??
+                    new Blob([source.text], { type: "text/plain" }),
+                  source.file?.name ?? "original.txt",
+                )
+              }
+            >
+              Download original
+            </button>
+          </details>
+        )}
       </div>
-      <Requests {...{ record, change, workspace, busy, setBusy }} />
       <Editor {...{ record, change }} />
+      <Requests {...{ record, change, workspace, busy, setBusy }} />
       {!!draft.findings.length && (
         <section className="section">
           <h2>Whole-resume findings</h2>

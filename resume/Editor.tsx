@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from "react";
+import { Edit } from "./Edit";
+import { Details } from "./Details";
 import type { Association } from "./protocol";
 import { Folder, Sheet } from "./Folder";
 import {
@@ -11,49 +12,20 @@ import {
   type Story,
 } from "./store";
 
-function Edit({
-  label,
-  children,
-  view,
-}: {
-  label: string;
-  children: ReactNode;
-  view: ReactNode;
-}) {
-  const form = useRef<HTMLDivElement>(null);
-  const [editing, setEditing] = useState(false);
-  return (
-    <>
-      {editing ? <div ref={form}>{children}</div> : view}
-      <button
-        onClick={() => {
-          setEditing(!editing);
-          if (!editing)
-            requestAnimationFrame(() =>
-              form.current
-                ?.querySelector<HTMLElement>("input,textarea")
-                ?.focus(),
-            );
-        }}
-      >
-        {editing ? "Done editing" : "Edit " + label}
-      </button>
-    </>
-  );
-}
-
 function StoryCard({
   association,
   story,
   source,
   update,
   index,
+  remove,
 }: {
   association: Association;
   story: Story;
   source: Resume["source"];
   update: (patch: Partial<Story>) => void;
   index: number;
+  remove: () => void;
 }) {
   const fields = [
     "context",
@@ -74,12 +46,17 @@ function StoryCard({
     <Sheet>
       <span className="cap">
         Story {index + 1} ·{" "}
-        {story.approved && eligible ? "Approved" : story.proposal ? "Proposal" : "Draft"}
+        {story.approved && eligible
+          ? "Approved"
+          : story.proposal
+            ? "Proposal"
+            : "Draft"}
       </span>
       <Edit
         label="story"
         view={
           <>
+            {story.title && <h3>{story.title}</h3>}
             {fields.slice(0, 3).map((k) => (
               <p key={k}>
                 <strong>{labels[k]}</strong> · {story[k].trim() || "Unknown"}
@@ -104,6 +81,13 @@ function StoryCard({
           </>
         }
       >
+        <label>
+          Story title
+          <input
+            value={story.title ?? ""}
+            onChange={(e) => update({ title: e.target.value, approved: false })}
+          />
+        </label>
         {fields.map((k) => (
           <label key={k}>
             {labels[k]}
@@ -114,13 +98,14 @@ function StoryCard({
             />
           </label>
         ))}
+        <button onClick={remove}>Remove story</button>
       </Edit>
       {!eligible && story.wording && (
         <p role="alert">
           Include a contribution and support every number with a fact. A source
           excerpt must match the original and include the facts with complete
-          numbers. Imported proposals must keep their original company, role
-          and supporting source block. Add a story for a new claim.
+          numbers. Imported proposals must keep their original company, role and
+          supporting source block. Add a story for a new claim.
         </p>
       )}
       <label className="choice">
@@ -139,37 +124,22 @@ function StoryCard({
 export function Editor({ record, change }: { record: Resume; change: Change }) {
   const { draft, source } = record;
   return (
-    <>
-      <section className="section">
-        <h2>
-          Contact information <span className="pill">Local only</span>
-        </h2>
-        <Edit
-          label="contact"
-          view={
-            <p className="response">{draft.contact || "No email detected."}</p>
-          }
-        >
-          <label>
-            Contact details
-            <textarea
-              value={draft.contact}
-              onChange={(e) =>
-                change((d) => {
-                  d.contact = e.target.value;
-                })
-              }
-            />
-          </label>
-        </Edit>
-      </section>
-      <section className="section">
+    <div className="columns">
+      <Details data={draft.template} change={change} />
+      <details className="section component" open>
+        <summary>
+          <strong>Experience</strong>
+          <small>Companies, roles and stories</small>
+        </summary>
         <div className="actions">
-          <h2>Experience</h2>
           <button
             onClick={() =>
               change((d) =>
-                d.companies.push({ employer: "", roles: [newRole()] }),
+                d.companies.push({
+                  id: crypto.randomUUID(),
+                  employer: "",
+                  roles: [newRole()],
+                }),
               )
             }
           >
@@ -181,9 +151,9 @@ export function Editor({ record, change }: { record: Resume; change: Change }) {
           contribution and the wording it supports before approving.
         </p>
         <div className="experience">
-          {draft.companies.map(({ employer, roles }, i) => (
+          {draft.companies.map(({ id, employer, roles }, i) => (
             <Folder
-              key={i}
+              key={id}
               name={employer}
               description={[roles[0]?.title, roles[0]?.dates]
                 .filter(Boolean)
@@ -197,9 +167,23 @@ export function Editor({ record, change }: { record: Resume; change: Change }) {
                 }
                 return (
                   <RoleSheets
-                    key={j}
+                    key={role.id}
                     {...{ role, source, updateRole }}
                     number={j + 1}
+                    remove={() => {
+                      if (
+                        confirm(
+                          roles.length === 1
+                            ? "Remove this company and all its stories?"
+                            : "Remove this role and all its stories?",
+                        )
+                      )
+                        change((d) => {
+                          if (roles.length === 1) d.companies.splice(i, 1);
+                          else d.companies[i].roles.splice(j, 1);
+                        });
+                    }}
+                    only={roles.length === 1}
                     employer={employer}
                     rename={(name) =>
                       change((d) => {
@@ -225,8 +209,8 @@ export function Editor({ record, change }: { record: Resume; change: Change }) {
             </Folder>
           ))}
         </div>
-      </section>
-    </>
+      </details>
+    </div>
   );
 }
 
@@ -237,6 +221,8 @@ function RoleSheets({
   updateRole,
   employer,
   rename,
+  remove,
+  only,
 }: {
   role: Role;
   number: number;
@@ -244,7 +230,38 @@ function RoleSheets({
   updateRole: (edit: (r: Role) => void) => void;
   employer: string;
   rename: (value: string) => void;
+  remove: () => void;
+  only: boolean;
 }) {
+  const compact = role.dates.match(
+    /^(\d{4}(?:-\d{2})?)[-–](\d{4}(?:-\d{2})?|present)$/i,
+  );
+  const parts = compact
+    ? compact.slice(1)
+    : role.dates.split(/\s+(?:-|–|to)\s+/i);
+  const present = parts[1]?.toLowerCase() === "present";
+  const period = role.period ?? {
+    start: parts.length === 2 ? parts[0] : role.dates,
+    end: present ? "" : (parts[1] ?? ""),
+    present,
+  };
+  function setPeriod(patch: Partial<typeof period>) {
+    updateRole((r) => {
+      r.period = { ...period, ...patch };
+      const { start, end, present } = r.period;
+      const originalDates = r.stories.find((s) => s.origin)?.origin?.dates;
+      const range = [start, present ? "Present" : end]
+        .filter(Boolean)
+        .join(" - ");
+      const normalize = (text: string) =>
+        text.replace(/\s*(?:-|–|\bto\b)\s*/gi, " - ").toLowerCase();
+      r.dates =
+        originalDates && normalize(range) === normalize(originalDates)
+          ? originalDates
+          : range;
+      r.stories.forEach((s) => (s.approved = false));
+    });
+  }
   return (
     <>
       <Sheet>
@@ -256,6 +273,7 @@ function RoleSheets({
           view={
             <h3>
               {role.title || "Role unknown"} · {role.dates || "Dates unknown"}
+              {role.location && " · " + role.location}
             </h3>
           }
         >
@@ -268,11 +286,17 @@ function RoleSheets({
               />
             </label>
           )}
-          {(["title", "team", "dates"] as const).map((key) => (
+          {(["title", "team", "location"] as const).map((key) => (
             <label key={key}>
-              {{ title: "Role title", team: "Team", dates: "Dates" }[key]}
+              {
+                {
+                  title: "Role title",
+                  team: "Team",
+                  location: "Role location",
+                }[key]
+              }
               <input
-                value={role[key]}
+                value={role[key] ?? ""}
                 onChange={(e) =>
                   updateRole((r) => {
                     r[key] = e.target.value;
@@ -282,13 +306,52 @@ function RoleSheets({
               />
             </label>
           ))}
+          <div className="fields">
+            <label>
+              Start date
+              <input
+                value={period.start}
+                placeholder="Month or year"
+                onChange={(e) => setPeriod({ start: e.target.value })}
+              />
+            </label>
+            <label>
+              End date
+              <input
+                disabled={period.present}
+                value={period.present ? "" : period.end}
+                placeholder="Month or year"
+                onChange={(e) => setPeriod({ end: e.target.value })}
+              />
+            </label>
+          </div>
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={period.present}
+              onChange={(e) => setPeriod({ present: e.target.checked })}
+            />
+            Present
+          </label>
+          <button onClick={remove}>
+            {only ? "Remove company" : "Remove role"}
+          </button>
         </Edit>
       </Sheet>
       {role.stories.map((story, k) => (
         <StoryCard
-          key={k}
+          key={story.id}
           index={k}
-          association={{ employer, title: role.title, team: role.team, dates: role.dates }}
+          remove={() => {
+            if (confirm("Remove this story?"))
+              updateRole((r) => r.stories.splice(k, 1));
+          }}
+          association={{
+            employer,
+            title: role.title,
+            team: role.team,
+            dates: role.dates,
+          }}
           story={story}
           source={source}
           update={(patch) =>
