@@ -143,7 +143,7 @@ export function roleBlocks(text: string) {
 
 function roleLines(block: string) {
   const text = block.trim();
-  return text.includes("\n") ? text.split(/\r?\n/) : text.split(/[:：]|\s[-–]\s/);
+  return text.includes("\n") ? text.split(/\r?\n/) : text.split(/[:：]/);
 }
 
 export function clearRole(block: string) {

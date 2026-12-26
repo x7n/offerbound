@@ -85,7 +85,7 @@ test("unseparated employers require a narrower role excerpt", () => {
       })).toBeUndefined();
     }
   }
-  for (const text of [pair, "Contoso: Designed billing.", "Contoso - Designed billing."]) {
+  for (const text of [pair, "Contoso: Designed billing."]) {
     expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeTruthy();
   }
 });
@@ -172,6 +172,36 @@ test("paragraph breaks keep role quantities and citations independent", () => {
   for (const company of record.draft.companies)
     company.roles[0].stories[0].approved = true;
   expect(approvedText(record)).toBe("Led a team of 5\n\nBuilt tests.");
+});
+
+test("a date range cannot separate an inline role from its contribution", () => {
+  for (const dash of ["-", "–"]) {
+    const header = "Northwind | Engineer | 2020 " + dash + " 2024";
+    const text = header + " Built tests.";
+    const role = { employer: "Northwind", title: "Engineer", team: "", dates: "" };
+    const claim = {
+      ...story, ...role, excerpt: text, outcome: "2024", wording: "Built 2024 tests.",
+    };
+    expect(clearRole(text)).toBe(false);
+    expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+    const saved = {
+      ...claim, origin: { ...role, block: text }, proposal: claim.wording, approved: true,
+    };
+    const original = { name: "Synthetic", text };
+    expect(supported(original, saved, role)).toBe(false);
+    expect(approvedText({
+      id: "test", source: original,
+      draft: {
+        contact: "", revision: 0, receipts: [], findings: [],
+        companies: [{ employer: role.employer, roles: [{ ...role, stories: [saved] }] }],
+      },
+    })).toBe("");
+    for (const boundary of ["\n", ": "]) {
+      const input = { ...selected, text: header + boundary + story.contribution };
+      const valid = { ...story, ...role, dates: "2020 " + dash + " 2024" };
+      expect(validateOutput(input, { stories: [valid] })).toBeTruthy();
+    }
+  }
 });
 
 test("a role date cannot supply a contribution, context or outcome metric", () => {
