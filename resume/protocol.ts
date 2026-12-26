@@ -73,7 +73,7 @@ export type Output = z.infer<typeof response>["feedback"];
 
 const metricGap = String.raw`(?:[\p{Zs}\t]+|[\p{Zs}\t]*(?:\r\n?|\n|\u2028)[\p{Zs}\t]*)`;
 const metric = new RegExp(
-  String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:${metricGap}\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)?`,
+  String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:${metricGap}\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)?`,
   "giu",
 );
 
@@ -128,7 +128,7 @@ export function matchingBlock(
   item: Evidence & { excerpt: string },
   { employer, title, team, dates }: Association,
 ) {
-  return roleBlocks(source).find((block) => {
+  const matches = roleBlocks(source).filter((block) => {
     if (!clearRole(block) || !citedEvidence(block, item)) return false;
     const [header, ...lines] = roleLines(block);
     const body = lines.join("\n");
@@ -140,6 +140,8 @@ export function matchingBlock(
       )
     );
   });
+  const headings = new Set(matches.map((block) => roleLines(block)[0]));
+  return headings.size === 1 ? matches[0] : undefined;
 }
 
 export function roleBlocks(text: string) {

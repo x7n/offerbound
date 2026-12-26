@@ -134,6 +134,30 @@ test("imported roles stay separate by source heading across requests", () => {
   expect(roles[1].stories.map((s) => s.contribution)).toEqual([billing, "Built tests."]);
 });
 
+test("identical contributions need a citation that identifies one heading", () => {
+  const paris = first.replace("Engineer", "Engineer | Paris");
+  const london = first.replace("Engineer", "Engineer | London");
+  const text = paris + "\n\n" + london;
+  const input = { ...selected, text };
+  const ambiguous = { stories: [story, story] };
+  expect(validateOutput(input, ambiguous)).toBeUndefined();
+  expect(validateOutput({ ...selected, text: paris + "\n\n" + paris }, ambiguous)).toBeTruthy();
+
+  const record: Resume = {
+    id: "test", source: { name: "Synthetic", text },
+    draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
+  };
+  expect(() => appendSection(record.draft, ambiguous, text)).toThrow();
+  expect(record.draft.companies).toHaveLength(0);
+  const stories = [london, paris].map((excerpt) => ({ ...story, excerpt }));
+  expect(validateOutput(input, { stories })).toBeTruthy();
+  appendSection(record.draft, { stories }, text);
+  const roles = record.draft.companies[0].roles;
+  expect(roles.map((role) => role.stories[0].origin?.block)).toEqual([london, paris]);
+  roles[0].stories[0].approved = true;
+  expect(approvedText(record)).toBe("Built tests.");
+});
+
 test("imported bullet evidence stays bound to the original role", () => {
   const excerpt = "- Built tests.\n- Saved 40%.";
   const block = "Northwind | Engineer | Platform | 2020 - 2024\n" + excerpt;
@@ -201,9 +225,14 @@ test("percentage points require evidence in the same unit", () => {
     ["Saved 5 percent.", false],
     ["Gained 5 percentage points.", true],
     ["A 5-percentage-point gain.", true],
+    ["A 5-percentage-\npoint gain.", true],
   ] as const) {
     const item = { ...story, contribution, excerpt: "", proposal: "", approved: true };
-    for (const wording of ["Raised conversion by 5 percentage points.", "A 5-percentage-point gain."]) {
+    for (const wording of [
+      "Raised conversion by 5 percentage points.",
+      "A 5-percentage-point gain.",
+      "A 5-percentage-\npoint gain.",
+    ]) {
       expect(supported(source, { ...item, wording }, story)).toBe(points);
     }
     if (points) {
@@ -314,6 +343,8 @@ test("line wraps preserve quantities within a single fact", () => {
   for (const [wrapped, whole] of [
     ["5\nmillion", "5 million"],
     ["5-\nmillion", "5 million"],
+    ["5-percentage-\npoint", "5 percentage points"],
+    ["5‑\npercentage‑\r\n  points", "5-percentage-point"],
     ["5\r\n  %", "5%"],
     ["5\n  500", "5500"],
   ]) {
