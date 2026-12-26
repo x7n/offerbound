@@ -59,9 +59,11 @@ export function heading(line: string) {
   return knownHeading(line) ?? markdownHeading(line);
 }
 
-function classify(line: string, next: string, section: string) {
+function classify(line: string, next: string, section: string, first: boolean) {
   const title = knownHeading(line);
   if (title) return { title, job: false, employer: false };
+  if (first && /^# (?:[\p{L}.'-]+ ){1,4}[\p{L}.'-]+$/u.test(line))
+    return { name: line.slice(2), job: false, employer: false };
   const job = hasRole(line);
   const employer = employerBeforeTitle(line, next);
   const roleHeading =
@@ -130,13 +132,9 @@ export function readTemplate(text: string) {
       section = "experience";
       continue;
     }
-    const { title } = classify(line, lines[index + 1]?.trim() ?? "", section);
-    if (
-      index === first &&
-      /^# (?:[\p{L}.'-]+ ){1,4}[\p{L}.'-]+$/u.test(line) &&
-      !knownHeading(line)
-    ) {
-      result.name = line.slice(2);
+    const { title, name } = classify(line, lines[index + 1]?.trim() ?? "", section, index === first);
+    if (name) {
+      result.name = name;
       continue;
     }
     if (title) {
@@ -189,9 +187,9 @@ export function readTemplate(text: string) {
       result.email = line;
     else if (
       index === first &&
-      /^(?:# )?[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(line)
+      /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(line)
     )
-      result.name = line.replace(/^# /, "");
+      result.name = line;
   }
   flush();
   return result;
@@ -224,7 +222,7 @@ export function experienceRanges(source: string) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim(),
       next = lines[i + 1]?.trim() ?? "";
-    const { title: h, job, employer } = classify(line, next, section);
+    const { title: h, job, employer } = classify(line, next, section, i === first);
     if (h) {
       flush(i);
       section = h;

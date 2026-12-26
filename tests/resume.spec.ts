@@ -1595,7 +1595,11 @@ test("leading whitespace keeps the candidate name out of experience", () => {
 test("unheaded work keeps role fields out of the preceding profile", () => {
   for (const newline of ["\n", "\r\n"]) {
     const work = ["Acme | Engineer", "Team: Platform", "Location: London", "Built tests."].join(newline);
-    for (const profile of [["Sam Rivera"], ["", "Sam Rivera", "Email: sam@example.test", "Location: Seattle"]]) {
+    for (const profile of [
+      ["Sam Rivera"], ["# Sam Rivera"],
+      ["", "Sam Rivera", "Email: sam@example.test", "Location: Seattle"],
+      ["", "# Sam Rivera", "Email: sam@example.test", "Location: Seattle"],
+    ]) {
       const text = [...profile, work, "## Education", "Coast College", "## Projects", "Built tools."].join(newline);
       expect(readTemplate(text)).toMatchObject({
         name: "Sam Rivera",
