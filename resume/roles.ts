@@ -37,6 +37,16 @@ function parts(line: string) {
     .map(clean)
     .filter(Boolean);
 }
+const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
+const action = /^(?:[a-z]+ed|built|led|taught|grew|ran|wrote|oversaw|responsible|i|we)\b/i;
+function isPlace(value: string) {
+  return (
+    place.test(value) &&
+    !action.test(value) &&
+    !corporateSuffix.test(value) &&
+    (!value.endsWith(".") || /,\s*\p{Lu}[\p{L}. ]*\.$/u.test(value))
+  );
+}
 function isName(s: string) {
   return (
     !!s &&
@@ -44,10 +54,7 @@ function isName(s: string) {
     !bullet.test(s) &&
     !privateLine.test(s) &&
     !/[!?;:]/.test(s) &&
-    !/\.$/.test(s.replace(/\b(?:Inc|Corp|Ltd)\.$/i, "")) &&
-    !/^(?:[a-z]+ed|built|led|taught|grew|ran|wrote|hired|responsible|i|we)\b/i.test(
-      s,
-    )
+    !narrative(s)
   );
 }
 export function hasRole(s: string) {
@@ -61,7 +68,7 @@ export function metadata(s: string) {
   return (
     !!s &&
     (period.test(s) ||
-      place.test(clean(s)) ||
+      isPlace(clean(s)) ||
       /^(?:location|dates|team)\s*:/i.test(s))
   );
 }
@@ -73,7 +80,7 @@ export function metadataOnly(line: string) {
     !rest ||
     singleDate.test(rest) ||
     /^(?:location|dates|team)\s*:/i.test(rest) ||
-    (place.test(rest) && !narrative(rest))
+    isPlace(rest)
   );
 }
 export function describe(lines: string[]) {
@@ -97,8 +104,7 @@ export function describe(lines: string[]) {
     metadataOnly(lines[count]) &&
     !bullet.test(lines[count]) &&
     !hasRole(lines[count]) &&
-    !privateLine.test(lines[count]) &&
-    !/[.!?]$/.test(lines[count])
+    safeLine(lines[count])
   )
     count++;
   let employer = "",
@@ -113,7 +119,7 @@ export function describe(lines: string[]) {
       if (/^team:\s*/i.test(part)) team = part.replace(/^team:\s*/i, "");
       else if (/^location:\s*/i.test(part))
         location = part.replace(/^location:\s*/i, "");
-      else if (place.test(part)) location = part;
+      else if (isPlace(part)) location = part;
       else if (title.test(part) && isName(part)) job = part;
       else if (!employer && isName(part) && !metadata(row) && !/^\d/.test(part))
         employer = part;
@@ -127,9 +133,9 @@ export function safeLine(line: string) {
   return !privateLine.test(clean(line).replace(bullet, ""));
 }
 export function narrative(value: string) {
+  const text = clean(value);
   return (
-    /^(?:[a-z]+ed |I |We |Built |Led |Managed |Designed |Developed |Created |Implemented |Delivered |Improved |Worked |Owned |Reduced |Increased |Launched |Migrated |Shipped |Grew |Maintained |Supported |Responsible for )/i.test(
-      value,
-    ) || /[.!?]$/.test(value)
+    action.test(text) ||
+    (/[.!?]$/.test(text) && !corporateSuffix.test(text) && !isPlace(text))
   );
 }

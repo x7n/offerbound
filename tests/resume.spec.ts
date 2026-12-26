@@ -1,4 +1,4 @@
-import { emptyTemplate, experienceBlocks } from "../resume/template";
+import { emptyTemplate, experienceBlocks, readTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
 import { appendSection, approvedText, localCompanies, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
@@ -1401,6 +1401,59 @@ test("saved narrative proposals ending in a job title remain exportable", () => 
     expect(approvedText(record)).toBe(contribution);
     saved.contribution = "Oversaw hiring elsewhere";
     expect(approvedText(record)).toBe("");
+  }
+});
+
+test("recognized sections end experience even when a title follows", () => {
+  const work = "Acme | Engineer\nBuilt tests.";
+  const profile = "Senior Engineer\nI build reliable systems.";
+  for (const heading of [
+    "### Summary", "### **Summary**:", "**Career Summary**", "### Profile",
+    "### Professional References", "### Contact Information", "### Skills",
+    "### Education", "### Projects", "### Additional Information",
+  ]) {
+    const text = ["## Experience", work, heading, profile].join("\n");
+    expect(experienceBlocks(text)).toEqual([work]);
+    expect(localCompanies(text)).toMatchObject([{ employer: "Acme" }]);
+    if (heading.includes("Summary")) expect(readTemplate(text).summary).toBe(profile);
+  }
+  const company = "### Harbor Labs\nSenior Engineer\nBuilt tests.";
+  const text = "## Experience\n" + company;
+  expect(experienceBlocks(text)).toEqual([company]);
+  expect(localCompanies(text)).toMatchObject([{ employer: "Harbor Labs" }]);
+  expect(readTemplate(text).sections).toEqual([]);
+});
+
+test("punctuated locations stay metadata while action sentences remain stories", () => {
+  for (const location of ["Washington, D.C.", "Washington, D. C.", "Boston, Mass."]) {
+    const profile = "Sam Rivera\nSenior Engineer\n" + location + "\nsam@example.test";
+    expect(experienceBlocks(profile)).toEqual([]);
+    expect(localCompanies(profile)).toEqual([]);
+    const role = "Acme | Engineer\n" + location;
+    expect(clearRole(role)).toBe(false);
+    const action = "Built tests, improved reliability.";
+    const text = role + "\n" + action;
+    expect(experienceBlocks(text)).toEqual([text]);
+    expect(localCompanies(text)).toMatchObject([{
+      employer: "Acme", roles: [{ location, stories: [{ contribution: action }] }],
+    }]);
+  }
+});
+
+test("corporate suffixes separate companies without splitting real promotions", () => {
+  for (const employer of ["Contoso Inc.", "Contoso Corp.", "Contoso Ltd.", "Contoso, Inc."]) {
+    const first = "Acme | Engineer\nBuilt tests.";
+    const second = employer + "\nManager\nLed sales.\nWorked with Acme Inc.";
+    const promotion = "Director\nGrew sales.";
+    const text = ["EXPERIENCE", first, second, promotion].join("\n");
+    expect(experienceBlocks(text)).toEqual([first, second, promotion]);
+    expect(localCompanies(text)).toMatchObject([
+      { employer: "Acme", roles: [{ stories: [{ contribution: "Built tests." }] }] },
+      { employer, roles: [
+        { title: "Manager", stories: [{ contribution: "Led sales." }, { contribution: "Worked with Acme Inc." }] },
+        { title: "Director", stories: [{ contribution: "Grew sales." }] },
+      ] },
+    ]);
   }
 });
 

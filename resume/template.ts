@@ -17,10 +17,10 @@ export const template = z.object({
 });
 export type Template = z.infer<typeof template>;
 
-export const experienceHeading =
+const experienceHeading =
   /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
-export function heading(line: string) {
-  const title = clean(line)
+function knownHeading(line: string) {
+  const title = clean(line.trim().replace(/:$/, ""))
     .replace(/^#{1,6}\s+/, "")
     .replace(/:$/, "")
     .trim();
@@ -46,10 +46,38 @@ export function heading(line: string) {
   if (
     /^(?:summary|professional summary|skills|technical skills|education|certifications|awards|projects|languages|community|references|referees|volunteering|interests|custom|contact|profile|additional information)$/i.test(
       title,
-    ) ||
-    /^#{1,6}\s/.test(line.trim())
+    )
   )
     return title;
+}
+
+function markdownHeading(line: string) {
+  if (/^#{1,6}\s/.test(line.trim())) return clean(line).replace(/:$/, "").trim();
+}
+
+export function heading(line: string) {
+  return knownHeading(line) ?? markdownHeading(line);
+}
+
+function classify(line: string, next: string, section: string) {
+  const title = knownHeading(line);
+  if (title) return { title, job: false, employer: false };
+  const job = hasRole(line);
+  const employer =
+    !!line &&
+    !/^# /.test(line) &&
+    !/[:@]/.test(line) &&
+    !/[|]|\sat\s/i.test(next) &&
+    !job &&
+    !metadata(line) &&
+    !bullet.test(line) &&
+    !narrative(line) &&
+    safeLine(line) &&
+    hasRole(next);
+  const roleHeading =
+    section === "experience" &&
+    (job || (employer && line.startsWith("### ")));
+  return { title: roleHeading ? undefined : markdownHeading(line), job, employer };
 }
 
 export function emptyTemplate(): Template {
@@ -104,23 +132,18 @@ export function readTemplate(text: string) {
       }
     } else result.sections.push({ label: section, value });
   }
-  for (const [index, raw] of text.trim().split(/\r?\n/).entries()) {
+  const lines = text.trim().split(/\r?\n/);
+  for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
-    const title = heading(line);
-    if (
-      (index === 0 && firstBlock?.startsWith(line + "\n") && !title) ||
-      (hasRole(line) && section === "experience" && !line.startsWith("# "))
-    ) {
+    const { title } = classify(line, lines[index + 1]?.trim() ?? "", section);
+    if (index === 0 && firstBlock?.startsWith(line + "\n") && !title) {
       section = "experience";
       continue;
     }
     if (
       index === 0 &&
       /^# (?:[\p{L}.'-]+ ){1,4}[\p{L}.'-]+$/u.test(line) &&
-      !experienceHeading.test(title ?? "") &&
-      !/^(professional summary|technical skills|additional information|references|contact)$/i.test(
-        title ?? "",
-      )
+      !knownHeading(line)
     ) {
       result.name = line.slice(2);
       continue;
@@ -205,26 +228,8 @@ export function experienceBlocks(source: string) {
     const raw = lines[i],
       line = raw.trim(),
       next = lines[i + 1]?.trim() ?? "";
-    const h = heading(line);
-    const job = hasRole(line);
-    const employer =
-      !!line &&
-      !/^# /.test(line) &&
-      !/[:@]/.test(line) &&
-      !/[|]|\sat\s/i.test(next) &&
-      !job &&
-      !metadata(line) &&
-      !bullet.test(line) &&
-      !narrative(line) &&
-      safeLine(line) &&
-      hasRole(next);
-    if (
-      h &&
-      !(
-        section === "experience" &&
-        (job || (employer && h === clean(line) && line.startsWith("### ")))
-      )
-    ) {
+    const { title: h, job, employer } = classify(line, next, section);
+    if (h) {
       flush();
       section = h;
       continue;
