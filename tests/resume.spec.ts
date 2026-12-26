@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { appendSection, approvedText, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
-import { validateOutput, type ResumeRequest, type Task } from "../resume/protocol";
+import { clearRole, validateOutput, type ResumeRequest, type Task } from "../resume/protocol";
 
 const first = "NORTHWIND | Engineer | 2020 - 2024\nBuilt tests.";
 const second = "Moss Systems\nDesigned billing.";
@@ -72,17 +72,20 @@ test("unseparated employers require a narrower role excerpt", () => {
   for (const text of [
     "Northwind\nBuilt tests.\n" + pair,
     "Northwind: Built tests. Contoso: Designed billing.",
+    "Northwind - Built tests. Contoso - Designed billing.",
+    "Northwind built tests. Contoso Designed billing.",
     "Northwind: Built tests.\nContoso: Designed billing.",
     "• Northwind: Built tests.\n• Contoso: Designed billing.",
     "Northwind\n- Built tests.\n- Contoso: Designed billing.",
   ]) {
+    expect(clearRole(text)).toBe(false);
     for (const excerpt of [item.excerpt, text]) {
       expect(validateOutput({ ...selected, text }, {
         stories: [{ ...item, employer: "Northwind", excerpt }],
       })).toBeUndefined();
     }
   }
-  for (const text of [pair, "Contoso: Designed billing."]) {
+  for (const text of [pair, "Contoso: Designed billing.", "Contoso - Designed billing."]) {
     expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeTruthy();
   }
 });
@@ -135,6 +138,24 @@ test("separate facts cannot manufacture a magnitude or grouped quantity", () => 
     const original = { name: "Synthetic", text };
     expect(supported(original, manual, story)).toBe(false);
     expect(supported(original, { ...manual, wording: "Built 5 services." }, story)).toBe(true);
+  }
+});
+
+test("manual citations preserve complete quantities despite surrounding sections", () => {
+  const original = {
+    name: "Synthetic",
+    text: "EXPERIENCE\nNorthwind\nServed 1 500 users.\nEDUCATION",
+  };
+  const manual = {
+    ...story, proposal: "", approved: true,
+    contribution: "Served 1 500 users.", excerpt: "Served 1 500 users.",
+    wording: "Served 1 500 users.",
+  };
+  expect(supported(original, manual, story)).toBe(true);
+  for (const excerpt of ["500 users.", manual.excerpt]) {
+    expect(supported(original, {
+      ...manual, excerpt, contribution: "500 users.", wording: "Served 500 users.",
+    }, story)).toBe(false);
   }
 });
 
@@ -200,7 +221,7 @@ test("only complete source metrics support imports, approvals and exports", () =
   }
 });
 
-async function start(page: Page, connected = false) {
+async function start(page: Page, connected = false, original = source) {
   if (connected)
     await page.addInitScript(() =>
       localStorage.setItem(
@@ -214,7 +235,7 @@ async function start(page: Page, connected = false) {
       ),
     );
   await page.goto("/experience");
-  await page.getByLabel("Paste resume").fill(source);
+  await page.getByLabel("Paste resume").fill(original);
   await page.getByText("Save original and continue").press("Enter");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 }
@@ -334,7 +355,7 @@ async function checkHinges(page: Page) {
 test("manual approval, reapproval, keyboard folds, history and reduced motion", async ({
   page,
 }, info) => {
-  await start(page);
+  await start(page, false, "EXPERIENCE\nNorthwind\nBuilt tests.");
   const text = (s: string) => page.getByText(s, { exact: true });
   await text("Add company").press("Enter");
   await text("Edit role").click();
@@ -344,6 +365,13 @@ test("manual approval, reapproval, keyboard folds, history and reduced motion", 
   await text("Edit story").click();
   await page.getByLabel("Contribution").fill("Built tests.");
   await page.getByLabel("Resume wording").fill("Built tests.");
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  const citation = page.getByLabel("Source excerpt");
+  await citation.fill("Built tests elsewhere.");
+  await expect(approval).toBeDisabled();
+  await citation.fill("Built tests.");
+  await expect(approval).toBeEnabled();
   await text("Done editing").click();
   await page.getByLabel(/verified the facts/).check();
   const file = page.waitForEvent("download");

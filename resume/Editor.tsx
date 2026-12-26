@@ -118,9 +118,9 @@ function StoryCard({
       {!eligible && story.wording && (
         <p role="alert">
           Include a contribution and support every number with a fact. A source
-          excerpt must match one role in the original and contain all three
-          evidence fields with complete numbers. Imported proposals must keep
-          their original company and role details. Add a story for a new claim.
+          excerpt must match the original and include the facts with complete
+          numbers. Imported proposals must keep their original company, role
+          and supporting source block. Add a story for a new claim.
         </p>
       )}
       <label className="choice">

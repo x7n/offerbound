@@ -104,27 +104,28 @@ export function containsFact(source: string, quote: string) {
   return true;
 }
 
+export function citedEvidence(source: string, item: Evidence & { excerpt: string }) {
+  return (
+    !!item.excerpt.trim() &&
+    containsFact(source, item.excerpt) &&
+    [item.context, item.contribution, item.outcome].every((fact) =>
+      containsFact(item.excerpt, fact.trim()),
+    )
+  );
+}
+
 export function matchingBlock(
   source: string,
   item: Evidence & { excerpt: string },
-  association?: Association,
+  { employer, title, team, dates }: Association,
 ) {
-  if (
-    !item.excerpt.trim() ||
-    ![item.context, item.contribution, item.outcome].every((fact) =>
-      containsFact(item.excerpt, fact.trim()),
-    )
-  ) return;
-
   return roleBlocks(source).find((block) => {
-    if (!clearRole(block) || !containsFact(block, item.excerpt)) return false;
+    if (!clearRole(block) || !citedEvidence(block, item)) return false;
     const [header, ...body] = roleLines(block);
-    if (association) {
-      const { employer, title, team, dates } = association;
-      if (![employer, title, team, dates].every((value) => containsFact(header, value)))
-        return false;
-    }
-    return !body.length || containsFact(body.join("\n"), item.contribution.trim());
+    return (
+      [employer, title, team, dates].every((value) => containsFact(header, value)) &&
+      containsFact(body.join("\n"), item.contribution.trim())
+    );
   });
 }
 
@@ -134,13 +135,14 @@ export function roleBlocks(text: string) {
 
 function roleLines(block: string) {
   const text = block.trim();
-  return text.includes("\n") ? text.split(/\r?\n/) : text.split(/[:：]/);
+  return text.includes("\n") ? text.split(/\r?\n/) : text.split(/[:：]|\s[-–]\s/);
 }
 
 export function clearRole(block: string) {
   const [header, ...body] = roleLines(block);
+  if (!header.trim() || !body.length || !body[0].trim()) return false;
   if (!block.trim().includes("\n"))
-    return body.length <= 1 && (!body.length || !/[.!?]\s/.test(header));
+    return body.length === 1 && !/[.!?]\s/.test(header);
   const bullet = /^\s*[-*•]\s+/;
   return (
     !bullet.test(header) &&

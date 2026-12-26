@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { receipt } from "../agents";
 import {
+  citedEvidence,
   containsFact,
   finding,
   matchingBlock,
@@ -81,7 +82,7 @@ export function supported(source: Original, item: Story, role: Association) {
   if (!item.contribution.trim() || !item.wording.trim() || !supportedNumbers(item))
     return false;
   if (!item.proposal)
-    return !item.excerpt || !!matchingBlock(source.text, item);
+    return !item.excerpt || citedEvidence(source.text, item);
 
   const { origin } = item;
   return !!origin &&
