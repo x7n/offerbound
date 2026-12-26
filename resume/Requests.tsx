@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, type RefObject, useState } from "react";
 import Link from "next/link";
 import {
   failedResult,
@@ -49,7 +49,9 @@ export function Requests({
   workspace,
   busy,
   setBusy,
+  active,
 }: {
+  active: RefObject<AbortController | null>;
   record: Resume;
   change: Change;
   workspace: Workspace;
@@ -66,8 +68,7 @@ export function Requests({
   const [destination, setDestination] = useState("");
   const [preview, setPreview] = useState<ResumeRequest[]>();
   const [status, setStatus] = useState("");
-  const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => active.current?.abort(), [active]);
   const { plan } = workspace;
   const { source, draft } = record;
   const importing = mode === "import";

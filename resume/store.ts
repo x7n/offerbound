@@ -311,3 +311,25 @@ export function appendSection(
 }
 
 export type Change = (edit: (draft: Draft) => void) => void;
+
+// Delete only this revision. Concurrent writes either win before this transaction
+// (and force a fresh confirmation) or fail because the draft no longer exists.
+export async function deleteResume(id: string, expected: number) {
+  const db = await connect();
+  try {
+    const tx = db.transaction(["originals", "drafts", "copies"], "readwrite");
+    const drafts = tx.objectStore("drafts");
+    const copies = tx.objectStore("copies");
+    const saved = await drafts.get(id);
+    if (saved && saved.revision !== expected) throw Error("Draft changed");
+    const keys = await copies.index("resume").getAllKeys(id);
+    await Promise.all([
+      ...keys.map((key) => copies.delete(key)),
+      tx.objectStore("originals").delete(id),
+      drafts.delete(id),
+      tx.done,
+    ]);
+  } finally {
+    db.close();
+  }
+}

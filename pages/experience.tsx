@@ -3,6 +3,7 @@ import type { Workspace } from "../plan";
 import { ReceiptView } from "../AgentControls";
 import {
   library,
+  deleteResume,
   save,
   historyFor,
   preserve,
@@ -28,9 +29,21 @@ function download(blob: Blob, name: string) {
 
 export default function Experience(workspace: Workspace) {
   const [records, setRecords] = useState<Resume[]>();
-  const [index, setIndex] = useState(0);
+  const [selected, setSelected] = useState<string>();
+  const [notice, setNotice] = useState("");
+  function remove(id: string) {
+    pending.delete(id);
+    setRecords((rows) => rows?.filter((row) => row.id !== id));
+    setSelected((active) => active === id ? undefined : active);
+  }
   const [error, setError] = useState(false);
   useEffect(() => {
+    const channel = new BroadcastChannel("offerbound-resume-deletions");
+    channel.onmessage = ({ data }) => {
+      if (typeof data !== "string") return;
+      remove(data);
+      setNotice("A resume was deleted in another tab.");
+    };
     library()
       .then((rows) =>
         setRecords(
@@ -40,8 +53,10 @@ export default function Experience(workspace: Workspace) {
         ),
       )
       .catch(() => setError(true));
+    return () => channel.close();
   }, []);
-  const current = records?.[index];
+  const current = selected === "" ? undefined :
+    records?.find((item) => item.id === selected) ?? records?.[0];
   const ready = !!records;
   useEffect(() => {
     if (ready)
@@ -59,13 +74,17 @@ export default function Experience(workspace: Workspace) {
   if (!records) return <p role="status">Opening resume library…</p>;
   if (!current)
     return (
+      <>
+      {notice && <p role="status">{notice}</p>}
       <Import
-        onCancel={records.length ? () => setIndex(0) : undefined}
+        onCancel={records.length ? () => setSelected(undefined) : undefined}
         onCreate={(r) => {
-          setRecords([r, ...records]);
-          setIndex(0);
+          setRecords((rows) => [r, ...(rows ?? [])]);
+          setSelected(r.id);
+          setNotice("");
         }}
       />
+      </>
     );
   return (
     <Studio
@@ -73,7 +92,15 @@ export default function Experience(workspace: Workspace) {
       initial={current}
       workspace={workspace}
       records={records}
-      select={setIndex}
+      select={(i) => { setSelected(records[i]?.id ?? ""); setNotice(""); }}
+      notice={notice}
+      onDeleted={() => {
+        remove(current.id);
+        setNotice("Resume deleted from this browser.");
+        const channel = new BroadcastChannel("offerbound-resume-deletions");
+        channel.postMessage(current.id);
+        channel.close();
+      }}
       onSaved={(r) =>
         setRecords((list) => list?.map((item) => (item.id === r.id ? r : item)))
       }
@@ -87,13 +114,23 @@ function Studio({
   records,
   select,
   onSaved,
+  onDeleted, notice,
 }: {
+  onDeleted: () => void;
+  notice: string;
   initial: Resume;
   workspace: Workspace;
   records: Resume[];
   select: (i: number) => void;
   onSaved: (r: Resume) => void;
 }) {
+  const retired = useRef(false);
+  const request = useRef<AbortController | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => {
+    retired.current = false;
+    return () => { retired.current = true; request.current?.abort(); };
+  }, []);
   const [recovery] = useState(() => pending.get(initial.id));
   const [record, setRecord] = useState(recovery?.record ?? initial);
   const latest = useRef(record);
@@ -143,6 +180,7 @@ function Studio({
     }
   }
   const change: Change = (edit) => {
+    if (retired.current) return;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     draft.revision++;
@@ -154,6 +192,22 @@ function Studio({
   };
   const { draft, source } = record;
   const approved = approvedText(record);
+  async function discard() {
+    if (state !== "Saved" || deleting || !confirm(
+      "Delete “" + source.name + "” (resume " + (records.findIndex((r) => r.id === record.id) + 1) + ")? This cancels active requests and permanently removes its original, edits, findings, receipts and export history from this browser, including other tabs. Unsaved edits in those tabs will be lost. Downloads and sent requests cannot be recalled.",
+    )) return;
+    retired.current = true;
+    request.current?.abort();
+    setDeleting(true);
+    try {
+      await deleteResume(record.id, saved.current);
+      onDeleted();
+    } catch {
+      retired.current = false;
+      setDeleting(false);
+      setMessage("Could not delete. Check other tabs and reload to review the latest version.");
+    }
+  }
   async function exportText(copy: boolean) {
     try {
       const entry = await preserve(record);
@@ -175,6 +229,7 @@ function Studio({
   }
   return (
     <div className="studio">
+      {notice && <p role="status">{notice}</p>}
       <div className="intro">
         <span className="cap">Experience · Resume studio</span>
         <h1 tabIndex={-1}>
@@ -183,11 +238,12 @@ function Studio({
         <p>Review your profile and experience in one draft.</p>
         <div className="actions">
           <button
-            disabled={busy || state !== "Saved"}
+            disabled={deleting || busy || state !== "Saved"}
             onClick={() => select(-1)}
           >
             Import another resume
           </button>
+          <button disabled={deleting || state !== "Saved"} onClick={discard}>Delete resume</button>
           <small role="status">{state} in this browser</small>
         </div>
         {state === "Unsaved" && (
@@ -200,7 +256,7 @@ function Studio({
           <label>
             Resume library
             <select
-              disabled={busy || state !== "Saved"}
+              disabled={deleting || busy || state !== "Saved"}
               value={records.findIndex((r) => r.id === record.id)}
               onChange={(e) => select(Number(e.target.value))}
             >
@@ -234,8 +290,9 @@ function Studio({
           </details>
         )}
       </div>
+      {deleting ? <p role="status">Deleting resume…</p> : <>
       <Editor {...{ record, change }} />
-      <Requests {...{ record, change, workspace, busy, setBusy }} />
+      <Requests {...{ record, change, workspace, busy, setBusy, active: request }} />
       {!!draft.findings.length && (
         <section className="section">
           <h2>Whole-resume findings</h2>
@@ -296,6 +353,7 @@ function Studio({
           ))}
         </details>
       )}
+      </>}
     </div>
   );
 }

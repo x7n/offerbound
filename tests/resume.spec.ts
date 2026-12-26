@@ -1236,3 +1236,25 @@ test("separate references and contact information from candidate fields and expe
   await page.getByText("Choose experience excerpts").click();
   await expect(page.locator(".requests .choice")).toHaveText(["Harbor Labs Built tests."]);
 });
+
+test("delete affects one resume across tabs and preserves settings after reload", async ({ page, context }) => {
+  await start(page, true, "Sam Rivera\nEXPERIENCE\nHarbor Labs\nBuilt tests.");
+  await page.getByText("Import another resume").click();
+  await page.getByText("Start a blank resume").click();
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await expect(other.getByText("Blank draft", {exact:true})).toBeVisible();
+  const remove = page.getByText("Delete resume");
+  page.once("dialog", dialog => dialog.dismiss());
+  await remove.click();
+  await expect(page.getByText("Blank draft", {exact:true})).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await remove.click();
+  for (const tab of [page, other]) {
+    await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
+    await tab.reload();
+    await expect(tab.getByLabel("Resume library")).toHaveCount(0);
+    await expect(tab.getByLabel("Destination")).toBeVisible();
+    await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
+  }
+});
