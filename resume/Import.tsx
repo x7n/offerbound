@@ -8,7 +8,9 @@ export default function Import({
   onCreate: (r: Resume) => void;
   onCancel?: () => void;
 }) {
-  const [text, setText] = useState("");
+  const [paste, setPaste] = useState("");
+  const [extracted, setExtracted] = useState("");
+  const text = extracted || paste;
   const [file, setFile] = useState<File>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -33,6 +35,7 @@ export default function Import({
     setStatus("Reading on this device");
     function fail() {
       cancel();
+      setFile(input);
       setError(
         "No readable text found. Scans, protected files and some layouts are unsupported. Paste the text instead.",
       );
@@ -42,14 +45,16 @@ export default function Import({
         new URL("./extract.worker.ts", import.meta.url),
       );
       active.current = worker;
-      worker.onerror = fail;
+      worker.onerror = () => {
+        if (active.current === worker) fail();
+      };
       worker.onmessage = ({ data }) => {
         if (active.current !== worker) return;
         if (data === null) return fail();
         if (typeof data !== "string") return;
         cancel();
         setFile(input);
-        setText(data);
+        setExtracted(data);
       };
       worker.postMessage(input);
     } catch {
@@ -89,7 +94,7 @@ export default function Import({
           profile until you clear site data. Anyone using it can read them.
           Nothing goes to an agent without approval.
         </p>
-        {!text && (
+        {!text && !file && (
           <label>
             Choose a local file
             <input
@@ -109,26 +114,30 @@ export default function Import({
           characters. Scans need pasted text. Check extraction for missing
           sections or reading order errors.
         </small>
-        {file ? (
+        {file && (
           <>
             <p>
               {file.name} · {text.length} characters
             </p>
-            <details>
-              <summary>Check extracted text</summary>
-              <div className="source">{text}</div>
-            </details>
+            {extracted && (
+              <details>
+                <summary>Check extracted text</summary>
+                <div className="source">{text}</div>
+              </details>
+            )}
             <button
               disabled={!!status}
               onClick={() => {
                 setFile(undefined);
-                setText("");
+                setExtracted("");
+                setError("");
               }}
             >
-              Choose another source
+              {extracted ? "Choose another source" : "Remove attachment"}
             </button>
           </>
-        ) : (
+        )}
+        {!extracted && (
           <label>
             Paste resume
             <textarea
@@ -136,7 +145,7 @@ export default function Import({
               rows={7}
               value={text}
               onChange={(e) => {
-                setText(e.target.value);
+                setPaste(e.target.value);
                 setError("");
               }}
             />

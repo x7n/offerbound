@@ -12,7 +12,9 @@ export const runbook = {
       "Review ordering, progression, clarity and repetition across the selection. Suggest the strongest opening story.",
   },
 };
-const criteria = z.enum(["Scope", "Impact", "Overall"]);
+export const criteria = z.enum(
+  Object.keys(runbook.criteria) as (keyof typeof runbook.criteria)[],
+);
 export const task = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("import"),
@@ -69,15 +71,56 @@ export const response = z.strictObject({
 });
 export type Output = z.infer<typeof response>["feedback"];
 
+const metric = /\d+(?:[.,]\d+)*(?:[ \t]*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/gi;
+
 export function supportedNumbers(wording: string, evidence: string) {
   const numbers = (text: string) =>
-    text
-      .match(
-        /\d+(?:[.,]\d+)*(?:\s*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/gi,
-      )
-      ?.map((n) => n.toLowerCase().replace(/\s/g, "")) ?? [];
+    text.match(metric)?.map((n) => n.toLowerCase().replace(/\s/g, "")) ?? [];
   const known = new Set(numbers(evidence));
   return numbers(wording).every((n) => known.has(n));
+}
+
+export function containsFact(source: string, quote: string) {
+  if (!quote) return true;
+  let start = source.indexOf(quote);
+  if (start < 0) return false;
+  for (const { index, 0: token } of source.matchAll(metric)) {
+    const end = index + token.length;
+    while (
+      (index < start && start < end) ||
+      (index < start + quote.length && start + quote.length < end)
+    ) {
+      start = source.indexOf(quote, start + 1);
+      if (start < 0) return false;
+    }
+    if (index >= start + quote.length) break;
+  }
+  return true;
+}
+
+export function grounded(
+  source: string,
+  item: Pick<z.infer<typeof section>["stories"][number],
+    "excerpt" | "context" | "contribution" | "outcome">,
+) {
+  return (
+    containsFact(source, item.excerpt) &&
+    [item.context, item.contribution, item.outcome].every((fact) =>
+      containsFact(item.excerpt, fact.trim()),
+    )
+  );
+}
+
+export function roleBlocks(text: string) {
+  return text.split(/\r?\n[ \t]*\r?\n+|\r?\n(?=[^\n|]+\|[^\n]+)/);
+}
+
+export function clearRole(block: string) {
+  const lines = block.trim().split(/\r?\n/);
+  return (
+    lines.length <= 2 ||
+    lines.slice(1).every((line) => /^\s*[-*•]\s+/.test(line))
+  );
 }
 
 export function validateOutput(input: Task, raw: unknown): Output | undefined {
@@ -87,13 +130,11 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
       item?.finding.trim() &&
       item.finding.length <= 3000 &&
       item.excerpt.trim() &&
-      input.text.includes(item.excerpt)
+      containsFact(input.text, item.excerpt)
     )
       return item;
   } else {
-    // Anchor every fact to one source block. A broad quote spanning a
-    // second heading must not join different employers' contributions.
-    const blocks = input.text.split(/\n[ \t]*\n+|\n(?=[^\n|]+\|[^\n]+)/);
+    const blocks = roleBlocks(input.text).filter(clearRole);
     const data = section.safeParse(raw).data;
     if (
       data &&
@@ -103,16 +144,20 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
           wording.trim() &&
           wording.length <= 1500 &&
           facts.contribution.trim() &&
-          facts.excerpt.includes(facts.contribution) &&
-          facts.excerpt.includes(facts.context) &&
-          facts.excerpt.includes(facts.outcome) &&
           supportedNumbers(
             wording,
             [facts.context, facts.contribution, facts.outcome].join(" "),
           ) &&
-          blocks.some((block) =>
-            Object.values(facts).every((value) => block.includes(value)),
-          ),
+          blocks.some((block) => {
+            const [header, ...body] = block.trim().split(/\r?\n/);
+            return (
+              [facts.employer, facts.title, facts.team, facts.dates].every(
+                (value) => containsFact(header, value),
+              ) &&
+              grounded(block, facts) &&
+              (!body.length || containsFact(body.join("\n"), facts.contribution))
+            );
+          }),
       )
     )
       return data;

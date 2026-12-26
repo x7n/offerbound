@@ -114,9 +114,9 @@ function StoryCard({
       </Edit>
       {!eligible && story.wording && (
         <p role="alert">
-          Include a contribution and support every number with a fact. An
-          imported story needs an exact source excerpt containing the
-          contribution.
+          Include a contribution and support every number with a fact. A source
+          excerpt must match the original and contain all three evidence fields
+          with complete numbers.
         </p>
       )}
       <label className="choice">

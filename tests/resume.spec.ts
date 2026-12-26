@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { approvedText, supported } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
 import { validateOutput, type Task } from "../resume/protocol";
@@ -52,12 +53,53 @@ test("a section rejects unrelated facts, unsupported metrics and extra fields", 
   for (const wording of ["Built 5K tests.", "Built 5 million tests."]) {
     expect(
       validateOutput(
-        { ...selected, text: first + "\n" + claim },
+        { ...selected, text: first.replace("Built tests.", claim) },
         {
           stories: [{ ...story, wording, excerpt: claim, contribution: claim }],
         },
       ),
     ).toBeUndefined();
+  }
+});
+
+test("unseparated employers require a narrower role excerpt", () => {
+  const pair = "Contoso\nDesigned billing.";
+  const text = "Northwind\nBuilt tests.\n" + pair;
+  const item = {
+    ...story, employer: "Contoso", title: "", dates: "",
+    contribution: "Designed billing.", excerpt: "Designed billing.",
+    wording: "Designed billing.",
+  };
+  for (const excerpt of [item.excerpt, text]) {
+    expect(validateOutput({ ...selected, text }, {
+      stories: [{ ...item, employer: "Northwind", excerpt }],
+    })).toBeUndefined();
+  }
+  expect(validateOutput({ ...selected, text: pair }, { stories: [item] })).toBeTruthy();
+});
+
+test("only complete source metrics support imports, approvals and exports", () => {
+  const excerpt = "Built tests. Saved 15%.";
+  const original = { name: "Synthetic", text: first + " Saved 15%." };
+  const input = { ...selected, text: original.text };
+  const item = { ...story, excerpt, outcome: "15%", wording: "Saved 15%." };
+  expect(validateOutput(input, { stories: [item] })).toBeTruthy();
+  for (const patch of [
+    { outcome: "5%" }, { context: "5%" }, { contribution: "5%" },
+    { excerpt: "5%", contribution: "5%", outcome: "" },
+    { outcome: "15", wording: "Saved 15." },
+  ]) {
+    const claim = { ...item, wording: "Saved 5%.", ...patch };
+    expect(validateOutput(input, { stories: [claim] })).toBeUndefined();
+    const draftStory = { ...claim, approved: true, proposal: claim.wording };
+    expect(supported(original, draftStory)).toBe(false);
+    expect(approvedText({
+      id: "test", source: original,
+      draft: {
+        contact: "", revision: 0, receipts: [], findings: [],
+        companies: [{ employer: story.employer, roles: [{ ...story, stories: [draftStory] }] }],
+      },
+    })).toBe("");
   }
 });
 
@@ -96,6 +138,7 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
     buffer: Buffer.from("%PDF-1.7\n%%EOF"),
   });
   await expect(page.locator("main [role=alert]")).toContainText("Scans");
+  await page.getByText("Remove attachment").click();
   const original = Buffer.from(source.replaceAll("\n", "\r\n"));
   await upload.setInputFiles({
     name: "source.txt",
@@ -113,6 +156,64 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
   await page.getByText("Download original").click();
   expect(await readFile(await (await file).path())).toEqual(original);
 });
+
+test("paste fallback retains the scanned file and excludes reference contact", async ({ page }) => {
+  await page.goto("/experience");
+  const buffer = Buffer.from("%PDF-1.7\n%%EOF");
+  await page.locator("input[type=file]").setInputFiles({
+    name: "scan.pdf", mimeType: "application/pdf", buffer,
+  });
+  await expect(page.getByText(/scan\.pdf/)).toBeVisible();
+  const paste = "Sam Rivera\nReferences\nref@example.test";
+  await page.getByLabel("Paste resume").fill(paste);
+  await page.getByText("Save original and continue").click();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.reload();
+  await page.getByText(/Show original resume · scan\.pdf/).click();
+  await expect(page.locator(".source").first()).toHaveText(paste);
+  await page.getByText("Edit contact").click();
+  await expect(page.getByLabel("Contact details")).toHaveValue("");
+  const file = page.waitForEvent("download");
+  await page.getByText("Download original").click();
+  expect(await readFile(await (await file).path())).toEqual(buffer);
+});
+
+async function checkHinges(page: Page) {
+  const gaps = await page.locator(".folder-body").evaluate(async (body) => {
+    const cards = Array.from(body.querySelectorAll<HTMLElement>(".fold-sheet > .card"));
+    const corners = cards.map((card) => {
+      const style = getComputedStyle(card);
+      return ["top", "bottom"].flatMap((y) =>
+        ["left", "right"].map((x) => {
+          const point = document.createElement("span");
+          point.style.cssText = "position:absolute;width:0;height:0";
+          point.style.setProperty(x, "-" + style.getPropertyValue("border-" + x + "-width"));
+          point.style.setProperty(y, "-" + style.getPropertyValue("border-" + y + "-width"));
+          card.append(point);
+          return point;
+        }),
+      );
+    });
+    const samples: number[] = [];
+    while (body.hasAttribute("data-folding")) {
+      const slopes = cards.map((c) => new DOMMatrix(getComputedStyle(c).transform).m23);
+      if (slopes[0] < -0.01 && slopes[1] > 0.01 && cards[0].offsetHeight !== cards[1].offsetHeight) {
+        for (let i = 1; i < cards.length; i++) {
+          for (const side of [0, 1]) {
+            const a = corners[i - 1][side + 2].getBoundingClientRect();
+            const b = corners[i][side].getBoundingClientRect();
+            samples.push(Math.hypot(a.x - b.x, a.y - b.y));
+          }
+        }
+      }
+      await new Promise(requestAnimationFrame);
+    }
+    corners.flat().forEach((point) => point.remove());
+    return samples;
+  });
+  expect(gaps.length).toBeGreaterThan(0);
+  expect(Math.max(...gaps)).toBeLessThan(1);
+}
 
 test("manual approval, reapproval, keyboard folds, history and reduced motion", async ({
   page,
@@ -138,15 +239,10 @@ test("manual approval, reapproval, keyboard folds, history and reduced motion", 
   const head = page.locator(".company-head");
   await expect(head).toHaveAttribute("aria-expanded", "false");
   await head.press("Enter");
-  await expect(page.locator("[data-folding=true]")).toBeVisible();
-  await expect(page.locator(".fold-sheet .card").first()).toHaveAttribute(
-    "style",
-    /rotateX\(-/,
-  );
-  await expect(page.locator(".fold-sheet .card").nth(1)).toHaveAttribute(
-    "style",
-    /rotateX\([0-9]/,
-  );
+  await checkHinges(page);
+  await head.press("Space");
+  await checkHinges(page);
+  await head.press("Enter");
   await expect(page.locator("[data-folding=true]")).toHaveCount(0);
   await expect(head).toBeFocused();
   await text("Edit role").click();
@@ -245,6 +341,10 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(head).toContainText("1 story");
   await text("Evaluate with runbook").click();
   await checks.first().check();
+  await expect(text("Preview requests")).toBeDisabled();
+  await page.getByLabel("Target role").fill("Engineer");
+  await expect(text("Preview requests")).toBeDisabled();
+  await page.getByLabel("Level").fill("Staff");
   await text("Preview requests").click();
   await page.getByLabel("Level").fill("Principal");
   await expect(text("Approve and send")).toHaveCount(0);
@@ -255,6 +355,8 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await wording.fill("Built automated tests.");
   finish();
   await expect(text("Overall finding")).toBeVisible();
+  expect(calls.slice(3).map((task) => task.kind === "review" && task.criterion))
+    .toEqual(["Scope", "Impact", "Overall"]);
   await expect(wording).toBeFocused();
   expect(JSON.stringify(calls)).not.toMatch(
     /sam@|SUMMARY|Volunteer|Private summary|automated/,

@@ -3,6 +3,7 @@ import {
   finding,
   section,
   instructionsFor,
+  prompt,
   validateOutput,
   type ResumeRequest,
   type Task,
@@ -218,8 +219,9 @@ export async function run(
 ) {
   const { provider, engine } = input;
   const task = "task" in input ? input.task : undefined;
-  const evidence = "task" in input ? input.task : (input.evidence ?? probe);
-  const prompt = task ? instructionsFor(task) : instructions;
+  const message = "task" in input
+    ? prompt(input.task)
+    : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
   const format = task
     ? JSON.stringify(
         z.toJSONSchema(task.kind === "import" ? section : finding, {
@@ -238,7 +240,7 @@ export async function run(
     }>((resolve, reject) => {
       const child = spawn(
         join(homedir(), ".local", "bin", provider),
-        adapter.args(engine, prompt, format),
+        adapter.args(engine, task ? instructionsFor(task) : instructions, format),
         {
           cwd,
           detached: true,
@@ -275,7 +277,7 @@ export async function run(
         else reject(Error());
       });
       child.stdin.on("error", stop);
-      child.stdin.end(prompt + "\n" + JSON.stringify(evidence));
+      child.stdin.end(message);
     });
     const parsed = adapter.parse(stdout, engine, task);
     return code === 0 ? parsed : { usage: parsed.usage };

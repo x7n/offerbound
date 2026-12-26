@@ -8,7 +8,11 @@ import {
 } from "../agents";
 import type { Workspace } from "../plan";
 import {
+  clearRole,
+  containsFact,
+  criteria,
   prompt,
+  roleBlocks,
   response,
   resumeRequest,
   runbook,
@@ -60,8 +64,8 @@ export function Requests({
   const [mode, setMode] = useState<"import" | "review">("import");
   const [selection, setSelection] = useState<string[]>([]);
   const [custom, setCustom] = useState("");
-  const [role, setRole] = useState("Engineer");
-  const [level, setLevel] = useState("Staff");
+  const [role, setRole] = useState("");
+  const [level, setLevel] = useState("");
   const [destination, setDestination] = useState("");
   const [preview, setPreview] = useState<ResumeRequest[]>();
   const [status, setStatus] = useState("");
@@ -100,7 +104,7 @@ export function Requests({
   const connected = plan.connections.includes(provider);
   const tasks: Task[] = importing
     ? chosen.map((text) => ({ kind: "import", text }))
-    : (["Scope", "Impact", "Overall"] as const).map((criterion) => ({
+    : criteria.options.map((criterion) => ({
         kind: "review",
         text: chosen.join("\n\n"),
         role: role.trim(),
@@ -114,7 +118,9 @@ export function Requests({
     chosen.length > 0 &&
     tasks.length <= 12 &&
     requests.every((r) => resumeRequest.safeParse(r).success) &&
-    (!importing || source.text.includes(custom.trim()));
+    (!importing || chosen.every((text) =>
+      containsFact(source.text, text) && roleBlocks(text).every(clearRole),
+    ));
   const confirmed =
     valid && preview && JSON.stringify(preview) === JSON.stringify(requests);
   function reset() {
@@ -357,7 +363,10 @@ export function Requests({
               </details>
               {chosen.length > 0 && !valid && connected && (
                 <p role="alert">
-                  Check the excerpt and target. Select up to 12 sections of
+                  {importing
+                    ? "Choose a narrower exact excerpt with one role heading and one contribution or a bulleted list. Keep numbers intact."
+                    : "Enter the target role and level."}{" "}
+                  Select up to 12 sections of
                   8,000 characters each or 14,000 characters total for review.
                 </p>
               )}

@@ -2,7 +2,7 @@ import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
 
 import { receipt } from "../agents";
-import { supportedNumbers, finding, type Output } from "./protocol";
+import { grounded, supportedNumbers, finding, type Output } from "./protocol";
 
 const story = z.object({
   context: z.string(),
@@ -73,8 +73,7 @@ export function supported(source: Original, item: Story) {
     ) &&
     ((!item.proposal && !item.excerpt) ||
       (item.excerpt.trim() &&
-        source.text.includes(item.excerpt) &&
-        item.excerpt.includes(item.contribution.trim()))),
+        grounded(source.text, item))),
   );
 }
 
@@ -133,7 +132,15 @@ export async function library() {
 
 export async function create(source: Original) {
   const id = Date.now() + "-" + crypto.randomUUID();
-  const email = source.text.match(/[^\s@]+@[^\s@]+\.[^\s@]+/)?.[0] ?? "";
+  const [first, second] = source.text.trimStart().split(/\r?\n/, 2);
+  const header =
+    /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(first.trim()) &&
+    !/\b(?:references?|referees?|experience|employment|education|skills|summary|projects?|history)\b/i.test(first)
+      ? second
+      : first;
+  const email = header?.trim().match(
+    /^(?:email:\s*)?([\w.+-]+@[\w.-]+\.[a-z]+)$/i,
+  )?.[1] ?? "";
   const initial: Draft = {
     revision: 0,
     companies: [],
