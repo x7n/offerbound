@@ -141,6 +141,29 @@ test("separate facts cannot manufacture a magnitude or grouped quantity", () => 
   }
 });
 
+test("line wraps preserve quantities within a single fact", () => {
+  for (const [wrapped, whole] of [
+    ["5\nmillion", "5 million"],
+    ["5\r\n  %", "5%"],
+    ["5\n  500", "5500"],
+  ]) {
+    const excerpt = "Built 5 services.";
+    const input = { ...selected, text: first.replace(story.excerpt, excerpt) };
+    const claim = { ...story, excerpt, contribution: excerpt, wording: "Built " + wrapped + " services." };
+    expect(validateOutput(input, { stories: [claim] })).toBeUndefined();
+    const manual = { ...claim, approved: true, proposal: "" };
+    expect(supported({ name: "Synthetic", text: input.text }, manual, story)).toBe(false);
+
+    const original = { name: "Synthetic", text: "Built " + wrapped + " services." };
+    const citation = { ...manual, excerpt: "Built 5", contribution: "Built 5", wording: "Built 5" };
+    expect(supported(original, citation, story)).toBe(false);
+    expect(supported(original, {
+      ...manual, excerpt: original.text, contribution: original.text,
+      wording: "Built " + whole + " services.",
+    }, story)).toBe(true);
+  }
+});
+
 test("manual citations preserve complete quantities despite surrounding sections", () => {
   const original = {
     name: "Synthetic",
@@ -521,6 +544,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(page.getByText(/Request failed/)).toBeVisible();
   expect(calls[2]).toEqual({ ...claude, task: selected });
   await expect(head).toContainText("1 story");
+  await wording.fill("Built tests for releases.  \n");
   await text("Evaluate with runbook").click();
   await checks.first().check();
   await expect(text("Preview requests")).toBeDisabled();
@@ -528,7 +552,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(text("Preview requests")).toBeDisabled();
   await page.getByLabel("Level").fill("Staff");
   await preview(model, reviews("Staff"));
-  await page.getByLabel("Level").fill("Principal");
+  await page.getByLabel("Level").fill(" Principal ");
   await expect(text("Approve and send")).toHaveCount(0);
   await preview(model, reviews("Principal"));
   await text("Approve and send").click();
@@ -547,6 +571,10 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(text("Saved in this browser")).toBeVisible();
   await page.reload();
   await expect(text("Overall finding")).toBeVisible();
+  const snapshots = page.locator("article details q + p.response");
+  expect(await snapshots.allTextContents()).toEqual(
+    reviews("Principal").map((task) => task.text),
+  );
   await head.click();
   await expect(text("Built automated tests.")).toBeVisible();
   await expect(page.getByLabel(/verified the facts/)).toBeEnabled();

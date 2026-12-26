@@ -46,7 +46,7 @@ export function instructionsFor(input: Task) {
   );
 }
 export function prompt(input: Task) {
-  return instructionsFor(input) + "\n" + JSON.stringify(task.parse(input));
+  return instructionsFor(input) + "\n" + JSON.stringify(input);
 }
 const field = z.string();
 export const section = z.strictObject({
@@ -71,7 +71,7 @@ export const response = z.strictObject({
 });
 export type Output = z.infer<typeof response>["feedback"];
 
-const metric = /[+−-]?[.,]?(?:\d{1,3}(?:\p{Zs}\d{3})+(?!\d)|\d+)(?:[.,]\d+)*(?:[\p{Zs}\t]*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/giu;
+const metric = /[+−-]?[.,]?(?:\d{1,3}(?:\s+\d{3})+(?!\d)|\d+)(?:[.,]\d+)*(?:\s*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/giu;
 
 type ImportedStory = z.infer<typeof section>["stories"][number];
 type Evidence = Pick<ImportedStory, "context" | "contribution" | "outcome">;

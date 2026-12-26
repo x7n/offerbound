@@ -48,6 +48,8 @@ function experienceBlocks(source: string) {
     );
 }
 
+const requestBatch = resumeRequest.array().min(1).max(12);
+
 export function Requests({
   record,
   change,
@@ -99,7 +101,7 @@ export function Requests({
       );
   const keys = choices.map((text, i) => JSON.stringify([i, text]));
   const chosen = choices.filter((_, i) => selection.includes(keys[i]));
-  if (importing && custom.trim()) chosen.push(custom.trim());
+  if (importing && custom.trim()) chosen.push(custom);
   const [provider, engine] = destination.split("/") as [Provider, string];
   const connected = plan.connections.includes(provider);
   const tasks: Task[] = importing
@@ -107,20 +109,20 @@ export function Requests({
     : criteria.options.map((criterion) => ({
         kind: "review",
         text: chosen.join("\n\n"),
-        role: role.trim(),
-        level: level.trim(),
+        role,
+        level,
         criterion,
         version: runbook.version,
       }));
-  const requests = tasks.map((task) => ({ provider, engine, task }));
+  const requests = requestBatch.safeParse(
+    tasks.map((task) => ({ provider, engine, task })),
+  ).data;
   const valid =
     connected &&
-    chosen.length > 0 &&
-    tasks.length <= 12 &&
-    requests.every((r) => resumeRequest.safeParse(r).success) &&
-    (!importing || chosen.every((text) =>
-      containsFact(source.text, text) && roleBlocks(text).every(clearRole),
-    ));
+    requests?.every(({ task }) =>
+      task.kind === "review" ||
+      (containsFact(source.text, task.text) && roleBlocks(task.text).every(clearRole)),
+    );
   const confirmed =
     valid && preview && JSON.stringify(preview) === JSON.stringify(requests);
   function reset() {
@@ -138,7 +140,7 @@ export function Requests({
     let completed = 0;
     try {
       for (const input of preview) {
-        const { task } = input;
+        const { task, provider, engine } = input;
         if (controller.signal.aborted || !workspace.isCurrent()) {
           setStatus(
             "Stopped before the next call. Review your connection and selection again.",
@@ -375,7 +377,7 @@ export function Requests({
               {confirmed ? (
                 <>
                   <h3>
-                    {providers[provider].name} · {engine} · {preview.length}{" "}
+                    {providers[preview[0].provider].name} · {preview[0].engine} · {preview.length}{" "}
                     calls
                   </h3>
                   <p>
