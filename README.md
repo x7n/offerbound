@@ -33,8 +33,9 @@ and retention unknown. Applications and feeds are deferred.
 ## Optional local agents
 
 Use Node 24 on macOS. Run `npm run build`, then `npm run local` and open
-[the local workspace](http://127.0.0.1:3921). This separate origin starts
-empty. Only this command loads the local runtime. Keep it on a trusted
+[the local workspace](http://127.0.0.1:3921). Save your practice attempts
+there. Attempts on port 3000 stay on that separate origin. Only
+`npm run local` loads the local runtime. Keep it on a trusted
 personal machine, never behind a proxy, tunnel or port forward. Anyone
 with access to this local service could consume CLI usage.
 
@@ -46,17 +47,30 @@ before sending. No credentials go into Offerbound. Verified interfaces are
 and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
-1. In **Agents**, connect either or both tools. Connect and Test run a
-   fixed synthetic rollout example on the selected test model. Remove
-   forgets the choice here and keeps the CLI signed in and history intact.
+1. In **Agents**, connect either or both tools. Connect and Test send a
+   fixed synthetic rollout example to the selected test model and may use
+   your allowance. Remove disconnects the provider from Offerbound while
+   keeping the CLI signed in and history intact.
+   From an editor, **Agents** opens in a new tab so your draft stays open.
 2. Save “Pause the rollout.” on A stalled rollout. Expand the saved
    attempt on Today and choose **Assess this attempt**. Edit the copy
-   if needed. Choose a connection and engine and review the exact text.
-   Changing the engine or answer closes the review. Cancel or approve.
-3. Compare the finding and next exercise. Try another model on the same
-   or edited answer. Results stay separate from coverage and proficiency.
-   Cancel stops local processing but cannot recall a sent request. A failed
-   run leaves the draft editable. Return to Today for manual practice.
+   if needed. Choose a connection and engine, then review the question,
+   answer and rubric. The assistance label stays local. Choose
+   **Cancel sharing** or **Approve and send**. Editing the answer or
+   changing engines closes the review. If the plan changes in another tab,
+   select the destination and review again.
+3. To reassess, open **Review assessment requests** on Today. Expand
+   **Submitted work** and choose **Reuse answer** to start from a previous
+   submission. You can edit the copy without changing the saved attempt.
+   Compare findings and next exercises across runs. Each run keeps its
+   own receipt and any feedback. Results stay separate from coverage
+   and proficiency.
+
+Cancel stops local processing but cannot recall a sent request. A failed
+run leaves the draft editable. Return to Today for manual practice.
+If a result is unsaved, check browser storage
+and choose **Retry saving** before closing or reloading the tab. This saves
+the result without sending another request.
 
 Approved text goes to the selected provider over the network, with fixed
 assessment instructions and the CLI's own system context. Provider data
@@ -64,7 +78,8 @@ policies and usage limits apply. The local server accepts one run at a time
 for up to 90 seconds. It uses an empty temporary directory with an output
 schema, restricted tool settings and no saved CLI session. See
 [the adapters](local/runtime.ts) for exact flags. Reported cost is a CLI
-estimate. Remaining allowance is unavailable. Receipts show the requested
+estimate. **Unreported** means Offerbound received no usable value for that
+field. Remaining allowance is unavailable. Receipts show the requested
 engine. Claude model usage must match it. Codex does not report the served
 model in its JSON events.
 
