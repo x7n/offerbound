@@ -73,7 +73,7 @@ export type Output = z.infer<typeof response>["feedback"];
 
 const metricGap = String.raw`(?:[\p{Zs}\t]+|[\p{Zs}\t]*(?:\r\n?|\n|\u2028)[\p{Zs}\t]*)`;
 const metric = new RegExp(
-  String.raw`[+−-]?[.,]?(?:\d{1,3}(?:${metricGap}\d{3})+(?!\d)|\d+)(?:[.,]\d+)*(?:${metricGap}?(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?`,
+  String.raw`[+−-]?[.,]?(?:\p{Nd}{1,3}(?:${metricGap}\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,]\p{Nd}+)*(?:${metricGap}?(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?`,
   "giu",
 );
 
@@ -131,7 +131,7 @@ export function matchingBlock(
       [employer, title, team, dates].every((value) => containsFact(header, value)) &&
       containsFact(body, item.contribution.trim()) &&
       [item.context, item.outcome].every(
-        (fact) => !/\d/.test(fact) || containsFact(body, fact.trim()),
+        (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim()),
       )
     );
   });

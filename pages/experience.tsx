@@ -41,6 +41,12 @@ export default function Experience(workspace: Workspace) {
       )
       .catch(() => setError(true));
   }, []);
+  const current = records?.[index];
+  const ready = !!records;
+  useEffect(() => {
+    if (ready)
+      document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
+  }, [ready, current?.id]);
   if (error)
     return (
       <p role="alert">
@@ -49,7 +55,6 @@ export default function Experience(workspace: Workspace) {
       </p>
     );
   if (!records) return <p role="status">Opening resume library…</p>;
-  const current = records[index];
   if (!current)
     return (
       <Import

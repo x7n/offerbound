@@ -41,6 +41,7 @@ test("a section rejects unrelated facts, unsupported metrics and extra fields", 
     { employer: "Contoso" },
     { outcome: "Cut costs by 40%.", excerpt: input.text },
     { wording: "Saved 90%." },
+    { wording: "Saved ９０%." },
     { excerpt: "Other" },
     { reasoning: "private" },
   ]) {
@@ -207,21 +208,25 @@ test("a date range cannot separate an inline role from its contribution", () => 
 });
 
 test("a role date cannot supply a contribution, context or outcome metric", () => {
-  const item = { ...story, excerpt: first };
-  const record: Resume = {
-    id: "test", source: { name: "Synthetic", text: first },
-    draft: { contact: "", revision: 0, receipts: [], findings: [], companies: [] },
-  };
-  appendSection(record.draft, { stories: [item] }, first);
-  const proposal = record.draft.companies[0].roles[0].stories[0];
-  proposal.approved = true;
-  expect(approvedText(record)).toBe("Built tests.");
-  for (const field of ["context", "contribution", "outcome"]) {
-    const claim = { ...item, [field]: "2024", wording: "Built 2024 tests." };
-    expect(validateOutput(selected, { stories: [claim] })).toBeUndefined();
-    Object.assign(proposal, claim);
-    expect(supported(record.source, proposal, story)).toBe(false);
-    expect(approvedText(record)).toBe("");
+  for (const year of ["2024", "２０２４"]) {
+    const dates = "2020 - " + year;
+    const text = first.replace(story.dates, dates);
+    const item = { ...story, dates, excerpt: text };
+    const record: Resume = {
+      id: "test", source: { name: "Synthetic", text },
+      draft: { contact: "", revision: 0, receipts: [], findings: [], companies: [] },
+    };
+    appendSection(record.draft, { stories: [item] }, text);
+    const proposal = record.draft.companies[0].roles[0].stories[0];
+    proposal.approved = true;
+    expect(approvedText(record)).toBe("Built tests.");
+    for (const field of ["context", "contribution", "outcome"]) {
+      const claim = { ...item, [field]: year, wording: "Built " + year + " tests." };
+      expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+      Object.assign(proposal, claim);
+      expect(supported(record.source, proposal, item)).toBe(false);
+      expect(approvedText(record)).toBe("");
+    }
   }
 });
 
@@ -293,6 +298,7 @@ test("only complete source metrics support imports, approvals and exports", () =
   for (const [metric, truncated] of [
     ["1 500", "500"], ["1\u00a0500", "500"], ["1\u202f500", "500"],
     ["1 500 000", "1 500"], ["1 500.25%", "500.25%"],
+    ["１５%", "５%"], ["١ ٥٠٠", "٥٠٠"], ["९.५%", "५%"],
     ["15%", "5%"], [".5%", "5%"], ["-15%", "15%"],
     ["5\u00a0million", "5"], ["15\u202f%", "15"], ["15\u00a0%", "15"],
     ["+15%", "15%"], ["−.5%", ".5%"], ["-.5%", "5%"],
@@ -346,6 +352,33 @@ async function start(page: Page, connected = false, original = source) {
   await page.getByText("Save original and continue").press("Enter");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 }
+test("keyboard entry focuses each Experience view once", async ({ page }) => {
+  await page.goto("/");
+  const today = page.getByRole("heading", { name: "Today" });
+  const enter = page.getByRole("link", { name: "Experience" });
+  const importer = page.getByRole("heading", { name: /See your experience/ });
+  const studio = page.getByRole("heading", { name: "Your resume" });
+  await expect(today).toBeVisible();
+  await enter.press("Enter");
+  await expect(importer).toBeFocused();
+  await page.getByLabel("Paste resume").fill(source);
+  await page.getByText("Save original and continue").press("Enter");
+  await expect(studio).toBeFocused();
+  await page.getByText("Import another resume").press("Enter");
+  await expect(importer).toBeFocused();
+  await page.getByText("Back to library").press("Enter");
+  await expect(studio).toBeFocused();
+  await page.getByRole("link", { name: "Today" }).press("Enter");
+  await expect(today).toBeVisible();
+  await enter.press("Enter");
+  await expect(studio).toBeFocused();
+  await page.getByText("Edit contact").press("Enter");
+  const contact = page.getByLabel("Contact details");
+  await contact.fill("Local note");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await expect(contact).toBeFocused();
+});
+
 test("both Agents links keep Experience open", async ({ page }) => {
   await page.goto("/experience");
   const paste = page.getByLabel("Paste resume");
@@ -471,8 +504,11 @@ test("manual approval, reapproval, keyboard folds, history and reduced motion", 
   await text("Done editing").click();
   await text("Edit story").click();
   await page.getByLabel("Contribution").fill("Built tests.");
-  await page.getByLabel("Resume wording").fill("Built tests.");
+  const wording = page.getByLabel("Resume wording");
   const approval = page.getByLabel(/verified the facts/);
+  await wording.fill("Saved ９０%.");
+  await expect(approval).toBeDisabled();
+  await wording.fill("Built tests.");
   await expect(approval).toBeEnabled();
   const citation = page.getByLabel("Source excerpt");
   await citation.fill("Built tests elsewhere.");
