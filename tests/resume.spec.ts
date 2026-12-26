@@ -133,6 +133,7 @@ test("imported bullet evidence stays bound to the original role", () => {
 test("separate facts cannot manufacture a magnitude or grouped quantity", () => {
   for (const [excerpt, outcome, wording] of [
     ["Built 5 services for a million users.", "million users", "Built 5 million users."],
+    ["Built 5 services for a million users.", "million users", "Built a 5-million-user service."],
     ["Built 5 services for 500 users.", "500 users", "Built 5 500 users."],
   ]) {
     const item = { ...story, excerpt, contribution: "Built 5", outcome, wording };
@@ -142,6 +143,19 @@ test("separate facts cannot manufacture a magnitude or grouped quantity", () => 
     const original = { name: "Synthetic", text };
     expect(supported(original, manual, story)).toBe(false);
     expect(supported(original, { ...manual, wording: "Built 5 services." }, story)).toBe(true);
+  }
+});
+
+test("hyphenated wording requires the full magnitude", () => {
+  const wording = "Built a 5-million-user service.";
+  for (const quantity of ["5", "5 million", "5-million"]) {
+    const excerpt = "Built a service for " + quantity + " users.";
+    const input = { ...selected, text: first.replace(story.excerpt, excerpt) };
+    const item = { ...story, contribution: excerpt, excerpt, wording };
+    const manual = { ...item, approved: true, proposal: "" };
+    const original = { name: "Synthetic", text: input.text };
+    expect(!!validateOutput(input, { stories: [item] })).toBe(quantity !== "5");
+    expect(supported(original, manual, story)).toBe(quantity !== "5");
   }
 });
 
@@ -233,6 +247,7 @@ test("a role date cannot supply a contribution, context or outcome metric", () =
 test("line wraps preserve quantities within a single fact", () => {
   for (const [wrapped, whole] of [
     ["5\nmillion", "5 million"],
+    ["5-\nmillion", "5 million"],
     ["5\r\n  %", "5%"],
     ["5\n  500", "5500"],
   ]) {
@@ -296,6 +311,7 @@ test("editing a proposal cannot combine evidence from separate roles", () => {
 
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["5-million", "5"], ["5‐thousand", "5"], ["5‑billion", "5"],
     ["1 500", "500"], ["1\u00a0500", "500"], ["1\u202f500", "500"],
     ["1 500 000", "1 500"], ["1 500.25%", "500.25%"],
     ["１５%", "５%"], ["١ ٥٠٠", "٥٠٠"], ["९.५%", "५%"],
