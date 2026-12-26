@@ -142,15 +142,12 @@ export function roleBlocks(text: string) {
 }
 
 function roleLines(block: string) {
-  const text = block.trim();
-  return text.includes("\n") ? text.split(/\r?\n/) : text.split(/[:：]/);
+  return block.trim().split(/\r?\n/);
 }
 
 export function clearRole(block: string) {
   const [header, ...body] = roleLines(block);
   if (!header.trim() || !body.length || !body[0].trim()) return false;
-  if (!block.trim().includes("\n"))
-    return body.length === 1 && !/[.!?]\s/.test(header);
   const bullet = /^\s*[-*•]\s+/;
   return (
     !bullet.test(header) &&

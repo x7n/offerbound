@@ -331,6 +331,13 @@ export function Requests({
                   Nothing is selected initially. Check for contact details and
                   private material. Filtering can miss them.
                 </p>
+                {importing && (
+                  <p>
+                    Choose a role heading on its own line followed by one
+                    contribution line or a bulleted list. For other layouts,
+                    use Add company below to enter stories manually.
+                  </p>
+                )}
                 {choices.map((text, i) => (
                   <label className="choice" key={i}>
                     <input
@@ -368,7 +375,7 @@ export function Requests({
               {chosen.length > 0 && !valid && connected && (
                 <p role="alert">
                   {importing
-                    ? "Choose a narrower exact excerpt with one role heading and one contribution or a bulleted list. Keep numbers intact."
+                    ? "Keep the heading and contribution on separate lines and include complete numbers."
                     : "Enter the target role and level."}{" "}
                   Select up to 12 sections of
                   8,000 characters each or 14,000 characters total for review.

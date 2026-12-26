@@ -85,8 +85,11 @@ test("unseparated employers require a narrower role excerpt", () => {
       })).toBeUndefined();
     }
   }
-  for (const text of [pair, "Contoso: Designed billing."]) {
-    expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeTruthy();
+  expect(validateOutput({ ...selected, text: pair }, { stories: [item] })).toBeTruthy();
+  for (const text of ["Contoso: Designed billing.", "Contoso：Designed billing."]) {
+    expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeUndefined();
+    const manual = { ...item, proposal: "", approved: false };
+    expect(supported({ name: "Synthetic", text }, manual, item)).toBe(true);
   }
 });
 
@@ -175,9 +178,8 @@ test("paragraph breaks keep role quantities and citations independent", () => {
 });
 
 test("a date range cannot separate an inline role from its contribution", () => {
-  for (const dash of ["-", "–"]) {
-    const header = "Northwind | Engineer | 2020 " + dash + " 2024";
-    const text = header + " Built tests.";
+  for (const dates of ["2020 - 2024", "2020 – 2024", "Dates: 2020 - 2024", "Dates：2020 - 2024"]) {
+    const text = "Northwind | Engineer | " + dates + " Built tests.";
     const role = { employer: "Northwind", title: "Engineer", team: "", dates: "" };
     const claim = {
       ...story, ...role, excerpt: text, outcome: "2024", wording: "Built 2024 tests.",
@@ -196,11 +198,11 @@ test("a date range cannot separate an inline role from its contribution", () => 
         companies: [{ employer: role.employer, roles: [{ ...role, stories: [saved] }] }],
       },
     })).toBe("");
-    for (const boundary of ["\n", ": "]) {
-      const input = { ...selected, text: header + boundary + story.contribution };
-      const valid = { ...story, ...role, dates: "2020 " + dash + " 2024" };
-      expect(validateOutput(input, { stories: [valid] })).toBeTruthy();
-    }
+  }
+  for (const dates of ["2020 - 2024", "2020 – 2024"]) {
+    const text = "Northwind | Engineer | " + dates + "\nBuilt tests.";
+    const valid = { ...story, employer: "Northwind", dates };
+    expect(validateOutput({ ...selected, text }, { stories: [valid] })).toBeTruthy();
   }
 });
 
