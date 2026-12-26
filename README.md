@@ -156,7 +156,9 @@ Edit links and custom fields under Profile, or update Summary, Skills,
 Education and custom sections locally.
 Open **Review source matches and unassigned text** to compare suggestions
 with the original. Headings, roles, promotions, dates and columns are
-best-effort matches. Correct mistakes and add any missing details. Only
+best-effort matches. If a saved draft has no companies, **Find roles in
+saved text** appears when there are matches. Reimport the original file to
+retry PDF column extraction. Correct mistakes and add missing details. Only
 explicit work authorization wording is copied. Profile fields stay outside
 evaluation. Existing free-form contact notes appear under custom fields.
 Add role locations and dates or mark a role **Present**. Use **Add role

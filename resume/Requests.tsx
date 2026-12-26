@@ -1,6 +1,6 @@
 import { readResult, type Progress } from "./events";
 import { Live, type Scan } from "./Live";
-import { useEffect, type RefObject, useState } from "react";
+import { useEffect, type RefObject, useState, useMemo } from "react";
 import Link from "next/link";
 import {
   failedResult,
@@ -59,8 +59,9 @@ export function Requests({
   const { plan } = workspace;
   const { source, draft } = record;
   const importing = mode === "import";
+  const excerpts = useMemo(() => experienceBlocks(source.text), [source.text]);
   const choices = importing
-    ? experienceBlocks(source.text)
+    ? excerpts
     : draft.companies.flatMap((c) =>
         c.roles.flatMap((r) =>
           r.stories

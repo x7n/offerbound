@@ -1,9 +1,11 @@
+import { useMemo } from "react";
 import { Live, type Scan } from "./Live";
 import { Edit } from "./Edit";
 import { Details } from "./Details";
 import type { Association } from "./protocol";
 import { Folder, Sheet } from "./Folder";
 import {
+  localCompanies,
   newRole,
   newStory,
   supported,
@@ -136,6 +138,11 @@ export function Editor({
   change: Change;
 }) {
   const { draft, source } = record;
+  const empty = !draft.companies.length;
+  const suggestions = useMemo(
+    () => (empty && source.text ? localCompanies(source.text) : []),
+    [empty, source.text],
+  );
   return (
     <div className="columns">
       <Details data={draft.template} change={change}>
@@ -158,6 +165,19 @@ export function Editor({
             >
               Add company
             </button>
+            {suggestions.length > 0 && (
+              <button
+                disabled={!!scan}
+                onClick={() =>
+                  change((d) => {
+                    if (!d.companies.length)
+                      d.companies = structuredClone(suggestions);
+                  })
+                }
+              >
+                Find roles in saved text
+              </button>
+            )}
           </div>
           <p>
             Group your roles and teams by company. Leave gaps blank. Verify each

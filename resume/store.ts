@@ -214,7 +214,7 @@ export async function library() {
   }
 }
 
-function localCompanies(text: string) {
+export function localCompanies(text: string) {
   const groups: Company[] = [];
   let previous: Company | undefined;
   for (const block of experienceBlocks(text).slice(0, 100)) {

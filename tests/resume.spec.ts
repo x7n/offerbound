@@ -1351,3 +1351,21 @@ test("saved narrative proposals ending in a job title remain exportable",()=>{
   record.draft.companies[0].roles[0].stories[0].approved=true;
   expect(approvedText(record)).toBe(contribution);
 });
+
+test("recover roles from a saved source without resetting profile or original",async({page})=>{
+  await start(page,false,first);
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("River Chen");
+  await page.getByText("Done editing").click();
+  await page.locator(".company-head").click();
+  await page.getByText("Edit role").click();
+  page.once("dialog",d=>d.accept());
+  await page.getByText("Remove company").click();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.reload();
+  await page.getByText("Find roles in saved text").click();
+  await expect(page.locator(".company-head")).toContainText("NORTHWIND");
+  await expect(page.getByText("River Chen",{exact:true})).toBeVisible();
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source")).toHaveText(first);
+});
