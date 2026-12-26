@@ -295,8 +295,10 @@ export function Requests({
           )}
           {!plan.connections.length ? (
             <p>
-              <Link href="/agents">Connect a personal agent</Link> for optional
-              help, or edit manually below.
+              <Link href="/agents" target="_blank" rel="noopener">
+                Connect a personal agent (opens in a new tab)
+              </Link>{" "}
+              for optional help, or edit manually below.
             </p>
           ) : (
             <>

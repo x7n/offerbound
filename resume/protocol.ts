@@ -71,7 +71,7 @@ export const response = z.strictObject({
 });
 export type Output = z.infer<typeof response>["feedback"];
 
-const metric = /\d+(?:[.,]\d+)*(?:[ \t]*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/gi;
+const metric = /[+−-]?[.,]?\d+(?:[.,]\d+)*(?:[ \t]*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/gi;
 
 export function supportedNumbers(wording: string, evidence: string) {
   const numbers = (text: string) =>
@@ -116,10 +116,16 @@ export function roleBlocks(text: string) {
 }
 
 export function clearRole(block: string) {
-  const lines = block.trim().split(/\r?\n/);
+  const [header, ...body] = block.trim().split(/\r?\n/);
+  if (!body.length) return true;
+  const bullet = /^\s*[-*•]\s+/;
   return (
-    lines.length <= 2 ||
-    lines.slice(1).every((line) => /^\s*[-*•]\s+/.test(line))
+    !bullet.test(header) &&
+    !/[:：]\s*\S/.test(header) &&
+    body.every((line) =>
+      (body.length === 1 || bullet.test(line)) &&
+      !/[:：]|\s[-–]\s/.test(line.replace(bullet, "")),
+    )
   );
 }
 

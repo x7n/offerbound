@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { approvedText, supported } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
-import { validateOutput, type Task } from "../resume/protocol";
+import { validateOutput, type ResumeRequest, type Task } from "../resume/protocol";
 
 const first = "NORTHWIND | Engineer | 2020 - 2024\nBuilt tests.";
 const second = "Moss Systems\nDesigned billing.";
@@ -64,42 +64,56 @@ test("a section rejects unrelated facts, unsupported metrics and extra fields", 
 
 test("unseparated employers require a narrower role excerpt", () => {
   const pair = "Contoso\nDesigned billing.";
-  const text = "Northwind\nBuilt tests.\n" + pair;
   const item = {
     ...story, employer: "Contoso", title: "", dates: "",
     contribution: "Designed billing.", excerpt: "Designed billing.",
     wording: "Designed billing.",
   };
-  for (const excerpt of [item.excerpt, text]) {
-    expect(validateOutput({ ...selected, text }, {
-      stories: [{ ...item, employer: "Northwind", excerpt }],
-    })).toBeUndefined();
+  for (const text of [
+    "Northwind\nBuilt tests.\n" + pair,
+    "Northwind: Built tests.\nContoso: Designed billing.",
+    "• Northwind: Built tests.\n• Contoso: Designed billing.",
+    "Northwind\n- Built tests.\n- Contoso: Designed billing.",
+  ]) {
+    for (const excerpt of [item.excerpt, text]) {
+      expect(validateOutput({ ...selected, text }, {
+        stories: [{ ...item, employer: "Northwind", excerpt }],
+      })).toBeUndefined();
+    }
   }
   expect(validateOutput({ ...selected, text: pair }, { stories: [item] })).toBeTruthy();
 });
 
 test("only complete source metrics support imports, approvals and exports", () => {
-  const excerpt = "Built tests. Saved 15%.";
-  const original = { name: "Synthetic", text: first + " Saved 15%." };
-  const input = { ...selected, text: original.text };
-  const item = { ...story, excerpt, outcome: "15%", wording: "Saved 15%." };
-  expect(validateOutput(input, { stories: [item] })).toBeTruthy();
-  for (const patch of [
-    { outcome: "5%" }, { context: "5%" }, { contribution: "5%" },
-    { excerpt: "5%", contribution: "5%", outcome: "" },
-    { outcome: "15", wording: "Saved 15." },
+  for (const [metric, truncated] of [
+    ["15%", "5%"], [".5%", "5%"], ["-15%", "15%"],
+    ["+15%", "15%"], ["−.5%", ".5%"], ["-.5%", "5%"],
   ]) {
-    const claim = { ...item, wording: "Saved 5%.", ...patch };
-    expect(validateOutput(input, { stories: [claim] })).toBeUndefined();
-    const draftStory = { ...claim, approved: true, proposal: claim.wording };
-    expect(supported(original, draftStory)).toBe(false);
-    expect(approvedText({
-      id: "test", source: original,
-      draft: {
-        contact: "", revision: 0, receipts: [], findings: [],
-        companies: [{ employer: story.employer, roles: [{ ...story, stories: [draftStory] }] }],
-      },
-    })).toBe("");
+    const excerpt = "Built tests. Saved " + metric + ".";
+    const original = { name: "Synthetic", text: first.replace("Built tests.", excerpt) };
+    const input = { ...selected, text: original.text };
+    const item = { ...story, excerpt, outcome: metric, wording: "Saved " + metric + "." };
+    expect(validateOutput(input, { stories: [item] })).toBeTruthy();
+    for (const patch of [
+      {},
+      { outcome: truncated },
+      { context: truncated },
+      { contribution: truncated },
+      { excerpt: truncated, contribution: truncated, outcome: "" },
+      { outcome: metric.slice(0, -1), wording: "Saved " + metric.slice(0, -1) + "." },
+    ]) {
+      const claim = { ...item, wording: "Saved " + truncated + ".", ...patch };
+      expect(validateOutput(input, { stories: [claim] })).toBeUndefined();
+      const draftStory = { ...claim, approved: true, proposal: claim.wording };
+      expect(supported(original, draftStory)).toBe(false);
+      expect(approvedText({
+        id: "test", source: original,
+        draft: {
+          contact: "", revision: 0, receipts: [], findings: [],
+          companies: [{ employer: story.employer, roles: [{ ...story, stories: [draftStory] }] }],
+        },
+      })).toBe("");
+    }
   }
 });
 
@@ -121,6 +135,25 @@ async function start(page: Page, connected = false) {
   await page.getByText("Save original and continue").press("Enter");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 }
+test("both Agents links keep Experience open", async ({ page }) => {
+  await page.goto("/experience");
+  const paste = page.getByLabel("Paste resume");
+  await paste.fill(source);
+  const header = page.waitForEvent("popup");
+  await page.getByRole("link", { name: /^Agents/ }).click();
+  const agents = await header;
+  await expect(agents).toHaveURL(/\/agents$/);
+  await agents.close();
+  await expect(paste).toHaveValue(source);
+  await page.getByText("Save original and continue").click();
+  const connection = page.waitForEvent("popup");
+  await page.getByRole("link", { name: /Connect a personal agent/ }).click();
+  const setup = await connection;
+  await expect(setup).toHaveURL(/\/agents$/);
+  await setup.close();
+  await expect(page.getByText(/Show original resume/)).toBeVisible();
+});
+
 test("unsupported and scanned imports fall back to paste, TXT survives reload byte for byte", async ({
   page,
 }) => {
@@ -275,16 +308,41 @@ test("partial sections survive edits, cancellation and rejected output, then rev
 }) => {
   await start(page, true);
   const text = (s: string) => page.getByText(s, { exact: true });
-  const calls: Task[] = [];
+  const calls: ResumeRequest[] = [];
+  const claude = { provider: "claude", engine: "claude-sonnet-5-6" };
+  const imports = [selected, { kind: "import", text: second }] as const;
+  const reviews = (level: string): Task[] =>
+    (["Scope", "Impact", "Overall"] as const).map((criterion) => ({
+      kind: "review",
+      role: "Engineer",
+      level,
+      criterion,
+      version: "Resume review v1",
+      text: "NORTHWIND · Engineer · 2020 - 2024\nContribution: Built tests.\nDraft wording: Built tests for releases.",
+    }));
+  async function preview(model: string, tasks: readonly Task[]) {
+    await text("Preview requests").click();
+    await expect(text(model + " · " + tasks.length + " calls")).toBeVisible();
+    const prompts = page.locator("pre.source");
+    await expect(prompts).toHaveCount(tasks.length);
+    for (const [index, task] of tasks.entries()) {
+      const prompt = prompts.nth(index);
+      await expect(prompt).toBeVisible();
+      const payload = (await prompt.innerText()).split("\n").at(-1)!;
+      expect(JSON.parse(payload)).toEqual(task);
+    }
+  }
+  const model = "Claude Code · claude-sonnet-5-6";
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
   let finish!: () => void;
   const review = new Promise<void>((r) => (finish = r));
   await page.route("**/local-resume", async (route) => {
-    const { task } = route.request().postDataJSON();
-    calls.push(task);
+    const request: ResumeRequest = route.request().postDataJSON();
+    calls.push(request);
+    const { task } = request;
     if (calls.length === 2) await held;
-    if (task.criterion === "Impact") await review;
+    if (task.kind === "review" && task.criterion === "Impact") await review;
     await route.fulfill({
       json: {
         usage: { input: 0 },
@@ -308,17 +366,17 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(checks).toHaveCount(2);
   await expect(checks.first()).not.toBeChecked();
   await checks.first().check();
-  await text("Preview requests").click();
+  await preview("Codex · gpt-6.2-sol", [selected]);
   await dest.selectOption("claude/claude-sonnet-5-6");
   await expect(text("Approve and send")).toHaveCount(0);
   await text("Choose experience excerpts").click();
   await checks.first().check();
   await checks.last().check();
-  await text("Preview requests").click();
+  await preview(model, imports);
   expect(calls).toEqual([]);
   await text("Approve and send").click();
   await expect.poll(() => calls.length).toBe(2);
-  expect(calls).toEqual([selected, { kind: "import", text: second }]);
+  expect(calls).toEqual(imports.map((task) => ({ ...claude, task })));
   const head = page.locator(".company-head");
   await head.click();
   await text("Edit story").click();
@@ -335,9 +393,10 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(head).toHaveAttribute("aria-expanded", "true");
   await text("Choose experience excerpts").click();
   await checks.first().check();
-  await text("Preview requests").click();
+  await preview(model, [selected]);
   await text("Approve and send").click();
   await expect(page.getByText(/Request failed/)).toBeVisible();
+  expect(calls[2]).toEqual({ ...claude, task: selected });
   await expect(head).toContainText("1 story");
   await text("Evaluate with runbook").click();
   await checks.first().check();
@@ -345,18 +404,19 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await page.getByLabel("Target role").fill("Engineer");
   await expect(text("Preview requests")).toBeDisabled();
   await page.getByLabel("Level").fill("Staff");
-  await text("Preview requests").click();
+  await preview(model, reviews("Staff"));
   await page.getByLabel("Level").fill("Principal");
   await expect(text("Approve and send")).toHaveCount(0);
-  await text("Preview requests").click();
+  await preview(model, reviews("Principal"));
   await text("Approve and send").click();
   await expect(text("Scope finding")).toBeVisible();
   await expect(text("Overall finding")).toHaveCount(0);
   await wording.fill("Built automated tests.");
   finish();
   await expect(text("Overall finding")).toBeVisible();
-  expect(calls.slice(3).map((task) => task.kind === "review" && task.criterion))
-    .toEqual(["Scope", "Impact", "Overall"]);
+  expect(calls.slice(3)).toEqual(
+    reviews("Principal").map((task) => ({ ...claude, task })),
+  );
   await expect(wording).toBeFocused();
   expect(JSON.stringify(calls)).not.toMatch(
     /sam@|SUMMARY|Volunteer|Private summary|automated/,

@@ -46,6 +46,7 @@ export default function App({ Component, router }: AppProps) {
   const ready = typeof workspace !== "string" && router.isReady;
   const agentPage = ready && (router.pathname === "/agents" || router.pathname === "/assess");
   const editing =
+    router.pathname === "/experience" ||
     router.pathname === "/targets" ||
     router.pathname === "/assess" ||
     (router.pathname === "/practice" &&
