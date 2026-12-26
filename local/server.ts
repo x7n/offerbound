@@ -2,6 +2,7 @@
 import { createServer } from "node:http";
 import next from "next";
 import { request } from "../agents.ts";
+import { resumeRequest } from "../resume/protocol.ts";
 import { run } from "./runtime.ts";
 
 const hostname = "127.0.0.1";
@@ -25,7 +26,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
-  if (req.url !== "/local-assessment") return handle(req, res);
+  const resume = req.url === "/local-resume";
+  if (!resume && req.url !== "/local-assessment") return handle(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (
     req.method !== "POST" ||
@@ -45,7 +47,9 @@ const server = createServer(async (req, res) => {
       if (size > 65536) throw Error();
       chunks.push(chunk);
     }
-    input = request.parse(JSON.parse(Buffer.concat(chunks).toString()));
+    input = (resume ? resumeRequest : request).parse(
+      JSON.parse(Buffer.concat(chunks).toString()),
+    );
   } catch {
     res.writeHead(400).end();
     return;

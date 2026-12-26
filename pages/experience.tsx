@@ -1,0 +1,269 @@
+import { useEffect, useState, useRef } from "react";
+import type { Workspace } from "../plan";
+import { ReceiptView } from "../AgentControls";
+import {
+  library,
+  save,
+  historyFor,
+  preserve,
+  approvedText,
+  type Change,
+  type Resume,
+} from "../resume/store";
+import Import from "../resume/Import";
+import { Editor } from "../resume/Editor";
+import { Requests } from "../resume/Requests";
+
+function download(blob: Blob, name: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+export default function Experience(workspace: Workspace) {
+  const [records, setRecords] = useState<Resume[]>();
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    library()
+      .then(setRecords)
+      .catch(() => setError(true));
+  }, []);
+  if (error)
+    return (
+      <p role="alert">
+        Cannot read your resume library. Check site storage and reload. Nothing
+        was overwritten.
+      </p>
+    );
+  if (!records) return <p role="status">Opening resume library…</p>;
+  const current = records[index];
+  if (!current)
+    return (
+      <Import
+        onCancel={records.length ? () => setIndex(0) : undefined}
+        onCreate={(r) => {
+          setRecords([r, ...records]);
+          setIndex(0);
+        }}
+      />
+    );
+  return (
+    <Studio
+      key={current.id}
+      initial={current}
+      workspace={workspace}
+      records={records}
+      select={setIndex}
+      onSaved={(r) =>
+        setRecords((list) => list?.map((item) => (item.id === r.id ? r : item)))
+      }
+    />
+  );
+}
+
+function Studio({
+  initial,
+  workspace,
+  records,
+  select,
+  onSaved,
+}: {
+  initial: Resume;
+  workspace: Workspace;
+  records: Resume[];
+  select: (i: number) => void;
+  onSaved: (r: Resume) => void;
+}) {
+  const [record, setRecord] = useState(initial);
+  const latest = useRef(initial);
+  const saved = useRef(initial.draft.revision);
+  const writing = useRef(false);
+  const [state, setState] = useState<"Saved" | "Saving" | "Unsaved">("Saved");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [copies, setCopies] = useState<Awaited<ReturnType<typeof historyFor>>>(
+    [],
+  );
+  useEffect(() => {
+    historyFor(initial.id)
+      .then(setCopies)
+      .catch(() => setMessage("Copy history unavailable."));
+  }, [initial.id]);
+  useEffect(() => {
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+    if (state !== "Saved" || busy)
+      window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [state, busy]);
+  async function flush() {
+    if (writing.current) return;
+    writing.current = true;
+    setState("Saving");
+    try {
+      while (saved.current !== latest.current.draft.revision) {
+        const next = latest.current;
+        await save(next.id, next.draft, saved.current);
+        saved.current = next.draft.revision;
+        onSaved(next);
+      }
+      setState("Saved");
+    } catch {
+      setState("Unsaved");
+    } finally {
+      writing.current = false;
+    }
+  }
+  const change: Change = (edit) => {
+    const draft = structuredClone(latest.current.draft);
+    edit(draft);
+    draft.revision++;
+    latest.current = { ...latest.current, draft };
+    setRecord(latest.current);
+    setMessage("");
+    void flush();
+  };
+  const { draft, source } = record;
+  const approved = approvedText(record);
+  async function exportText(copy: boolean) {
+    try {
+      const entry = await preserve(record);
+      setCopies((list) => [...list, entry]);
+      if (copy) await navigator.clipboard.writeText(entry.text);
+      else
+        download(
+          new Blob([entry.text], { type: "text/plain" }),
+          "approved-stories.txt",
+        );
+      setMessage(
+        copy ? "Approved text copied." : "Approved text prepared for download.",
+      );
+    } catch {
+      setMessage(
+        "Could not save or export this version. Check storage and clipboard access, then retry.",
+      );
+    }
+  }
+  return (
+    <div className="studio">
+      <div className="intro">
+        <span className="cap">Experience · Resume studio</span>
+        <h1 tabIndex={-1}>Your resume</h1>
+        <div className="actions">
+          <button
+            disabled={busy || state !== "Saved"}
+            onClick={() => select(-1)}
+          >
+            Import another resume
+          </button>
+          <small role="status">{state} in this browser</small>
+        </div>
+        {state === "Unsaved" && (
+          <div role="alert">
+            Save failed. Check storage or another tab for changes. Copy your
+            work before leaving.<button onClick={flush}>Retry save</button>
+          </div>
+        )}
+        {records.length > 1 && (
+          <label>
+            Resume library
+            <select
+              disabled={busy || state !== "Saved"}
+              value={records.findIndex((r) => r.id === record.id)}
+              onChange={(e) => select(Number(e.target.value))}
+            >
+              {records.map((r, i) => (
+                <option key={r.id} value={i}>
+                  {i + 1} · {r.source.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <details>
+          <summary>Show original resume · {source.name}</summary>
+          <div className="source" tabIndex={0}>
+            {source.text}
+          </div>
+          <button
+            onClick={() =>
+              download(
+                source.file ?? new Blob([source.text], { type: "text/plain" }),
+                source.file?.name ?? "original.txt",
+              )
+            }
+          >
+            Download original
+          </button>
+        </details>
+      </div>
+      <Requests {...{ record, change, workspace, busy, setBusy }} />
+      <Editor {...{ record, change }} />
+      {!!draft.findings.length && (
+        <section className="section">
+          <h2>Whole-resume findings</h2>
+          {draft.findings.map((item) => (
+            <article key={item.requestId} className="card">
+              <span className="cap">{item.target}</span>
+              <h3>{item.criterion}</h3>
+              <p>{item.finding}</p>
+              <details>
+                <summary>Evidence at review time</summary>
+                <q>{item.excerpt}</q>
+                <p className="response">{item.selection}</p>
+              </details>
+            </article>
+          ))}
+        </section>
+      )}
+      <section className="section">
+        <h2>Approved wording</h2>
+        <p>
+          Copy these stories into your own layout. Only approved wording is
+          included. Changing a fact reopens approval.
+        </p>
+        {approved && <div className="source">{approved}</div>}
+        <div className="actions">
+          <button
+            className="main"
+            disabled={!approved || state !== "Saved"}
+            onClick={() => exportText(true)}
+          >
+            Copy approved text
+          </button>
+          <button
+            disabled={!approved || state !== "Saved"}
+            onClick={() => exportText(false)}
+          >
+            Export TXT
+          </button>
+        </div>
+        <p role="status">{message}</p>
+        {!!copies.length && (
+          <details>
+            <summary>Saved versions ({copies.length})</summary>
+            {copies.map((entry, i) => (
+              <div key={i}>
+                <small>{entry.date.toLocaleString()}</small>
+                <div className="source">{entry.text}</div>
+              </div>
+            ))}
+          </details>
+        )}
+      </section>
+      {!!draft.receipts.length && (
+        <details>
+          <summary>Agent receipts ({draft.receipts.length})</summary>
+          {draft.receipts.map((entry) => (
+            <ReceiptView key={entry.id} entry={entry} task={entry.task} />
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}

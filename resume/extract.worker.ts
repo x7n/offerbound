@@ -1,0 +1,42 @@
+// Keep parsing away from the editor so a slow import can be terminated.
+async function extract(file: File) {
+  const bytes = await file.arrayBuffer();
+  if (/\.txt$/i.test(file.name))
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (/\.docx$/i.test(file.name)) {
+    const mammoth = await import("mammoth");
+    return (await mammoth.default.extractRawText({ arrayBuffer: bytes })).value;
+  }
+  const pdf = await import("pdfjs-dist");
+  // Run PDF.js inside this disposable worker with no CDN or external assets.
+  await import("pdfjs-dist/build/pdf.worker.mjs");
+  const document = await pdf.getDocument({ data: bytes, stopAtErrors: true })
+    .promise;
+  if (document.numPages > 50) throw new Error();
+  const pages: string[] = [];
+  for (let n = 1; n <= document.numPages; n++) {
+    const page = await document.getPage(n);
+    const content = await page.getTextContent();
+    const text = content.items
+      .map((item) =>
+        "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "",
+      )
+      .join("");
+    if (!text.trim()) throw new Error();
+    pages.push(text);
+  }
+  return pages.join("\n\n");
+}
+
+self.onmessage = async ({ data }: MessageEvent<File>) => {
+  try {
+    const text = await extract(data);
+    self.postMessage(
+      text.trim() && !text.includes("\0") && text.length <= 100000
+        ? text
+        : null,
+    );
+  } catch {
+    self.postMessage(null);
+  }
+};

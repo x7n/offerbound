@@ -1,16 +1,18 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { ExternalLink, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
+import { ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { questions, usePlan } from "../plan";
 import "../styles.css";
+import "../resume/studio.css";
 
 const sections = {
   "/": { label: "Today", icon: Orbit },
   "/targets": { label: "Targets", icon: Target },
   "/practice": { label: "Practice", icon: BookOpen },
+  "/experience": { label: "Experience", icon: FileText },
 };
 
 export default function App({ Component, router }: AppProps) {
