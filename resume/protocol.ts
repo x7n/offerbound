@@ -1,4 +1,4 @@
-import { bullet, describe, hasRole, metadata, metadataOnly, narrative, safeLine } from "./roles.ts";
+import { bullet, describe, hasRole, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -214,13 +214,14 @@ export function matchingBlock(
 export function roleBlocks(text: string) {
   return text.split(/\r?\n[ \t]*\r?\n+/).flatMap((group) => {
     const blocks: string[] = [];
+    const lines = group.split("\n");
     let start = 0;
-    for (const match of group.matchAll(/\r?\n([^\n|]+\|[^\n]+)/g)) {
-      if (metadata(match[1]) && !hasRole(match[1])) continue;
-      blocks.push(group.slice(start, match.index));
-      start = match.index + (match[0].startsWith("\r") ? 2 : 1);
+    for (let i = 1; i < lines.length; i++) {
+      if (!startsRole(lines, start, i)) continue;
+      blocks.push(lines.slice(start, i).join("\n").replace(/\r$/, ""));
+      start = i;
     }
-    blocks.push(group.slice(start));
+    blocks.push(lines.slice(start).join("\n"));
     return blocks;
   });
 }

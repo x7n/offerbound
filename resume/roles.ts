@@ -69,7 +69,7 @@ export function hasRole(s: string) {
     parts(s.replace(period, "")).some((v) => title.test(v) && isName(v))
   );
 }
-export function metadata(s: string) {
+function metadata(s: string) {
   return (
     !!s &&
     (period.test(s) ||
@@ -88,11 +88,35 @@ export function metadataOnly(line: string) {
     isPlace(rest)
   );
 }
+export function employerBeforeTitle(line: string, next: string) {
+  return (
+    !/^#\s/.test(line.trim()) &&
+    isName(clean(line)) &&
+    !hasRole(line) &&
+    !metadata(line) &&
+    hasRole(next) &&
+    parts(next.replace(period, "")).every(
+      (part) => title.test(part) || metadataOnly(part),
+    )
+  );
+}
+
+export function startsRole(lines: string[], start: number, index: number) {
+  const line = lines[index].trim();
+  if (bullet.test(line)) return false;
+  if (index === start + 1 && employerBeforeTitle(lines[start], line)) return false;
+  return (
+    hasRole(line) ||
+    employerBeforeTitle(line, lines[index + 1] ?? "") ||
+    (line.includes("|") && !metadata(line) && !narrative(line))
+  );
+}
+
 export function describe(lines: string[]) {
   const head = lines[0] ?? "";
   const second = lines[1] ?? "";
   let count = 1;
-  if (!hasRole(head) && isName(clean(head)) && hasRole(second)) count++;
+  if (employerBeforeTitle(head, second)) count++;
   else if (
     hasRole(head) &&
     parts(head).length === 1 &&

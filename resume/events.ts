@@ -22,8 +22,8 @@ export async function readResult(
   res: Response,
   show: (event: Progress) => void,
 ) {
-  if (!res.headers.get("content-type")?.includes("application/x-ndjson"))
-    return response.parse(await res.json());
+  const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (type !== "application/x-ndjson") throw Error();
   const stream = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   let result: z.infer<typeof response> | undefined;

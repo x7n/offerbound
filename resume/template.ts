@@ -1,4 +1,4 @@
-import { bullet, clean, describe, hasRole, isAction, metadata, metadataOnly, narrative, safeLine } from "./roles";
+import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, safeLine, startsRole } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -63,17 +63,7 @@ function classify(line: string, next: string, section: string) {
   const title = knownHeading(line);
   if (title) return { title, job: false, employer: false };
   const job = hasRole(line);
-  const employer =
-    !!line &&
-    !/^# /.test(line) &&
-    !/[:@]/.test(line) &&
-    !/[|]|\sat\s/i.test(next) &&
-    !job &&
-    !metadata(line) &&
-    !bullet.test(line) &&
-    !narrative(line) &&
-    safeLine(line) &&
-    hasRole(next);
+  const employer = employerBeforeTitle(line, next);
   const roleHeading =
     section === "experience" &&
     (job || (employer && line.startsWith("### ")));
@@ -268,13 +258,7 @@ export function experienceRanges(source: string) {
         section = "experience";
     }
     if (section !== "experience") continue;
-    if (
-      start !== undefined &&
-      (employer ||
-        (job &&
-          (i - start > 1 || hasRole(lines[start]) || line.includes("|"))))
-    )
-      flush(i);
+    if (start !== undefined && startsRole(lines, start, i)) flush(i);
     start ??= i;
   }
   flush(lines.length);

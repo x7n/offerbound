@@ -3,7 +3,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { appendSection, approvedText, localCompanies, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
-import { clearRole, containsFact, validateOutput, type ResumeRequest, type Task } from "../resume/protocol";
+import { readResult } from "../resume/events";
+import { clearRole, containsFact, roleBlocks, validateOutput, type Output, type ResumeRequest, type Task } from "../resume/protocol";
 
 const first = "NORTHWIND | Engineer | 2020 - 2024\nBuilt tests.";
 const second = "Moss Systems\nDesigned billing.";
@@ -823,6 +824,106 @@ test("manual approval, reapproval, keyboard folds, history and reduced motion", 
   ).toBeTruthy();
 });
 
+function completed(feedback: Output) {
+  const data = { feedback, usage: { input: 0 } };
+  return {
+    contentType: "application/x-ndjson",
+    body: JSON.stringify({ type: "started" }) + "\n" +
+      JSON.stringify({ type: "complete", data }) + "\n",
+  };
+}
+
+test("the browser rejects a plain JSON success instead of a resume stream", async () => {
+  const response = Response.json({ feedback: { stories: [story] }, usage: {} });
+  await expect(readResult(response, () => {})).rejects.toThrow();
+});
+
+test("piped contributions and dated titles keep their original role boundaries", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    for (const marker of ["- ", "• ", "1. "]) {
+      const contribution = "Built tests | Saved 20%";
+      const engineering = "Acme | Engineer" + newline + marker + contribution;
+      const sales = ["Contoso", "Manager | 2022 - Present", "Led sales."].join(newline);
+      const text = engineering + newline + sales;
+      const original = "EXPERIENCE" + newline + text;
+      expect(experienceBlocks(original)).toEqual([engineering, sales]);
+      expect(roleBlocks(text)).toEqual([engineering, sales]);
+      const record: Resume = {
+        id: "test", source: { name: "Synthetic", text: original },
+        draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [],
+          companies: localCompanies(original) },
+      };
+      expect(record.draft.companies).toMatchObject([
+        { employer: "Acme", roles: [{ title: "Engineer", stories: [{ contribution }] }] },
+        { employer: "Contoso", roles: [{ title: "Manager", dates: "2022 - Present" }] },
+      ]);
+      const stories = [
+        { ...story, employer: "Acme", dates: "", contribution, wording: contribution, excerpt: contribution },
+        { ...story, employer: "Contoso", title: "Manager", dates: "2022 - Present",
+          contribution: "Led sales.", wording: "Led sales.", excerpt: "Led sales." },
+      ];
+      expect(validateOutput({ ...selected, text }, { stories })).toEqual({ stories });
+      appendSection(record.draft, { stories }, text, original);
+      for (const company of record.draft.companies) {
+        const proposal = company.roles[0].stories[0];
+        expect(proposal.origin?.employer).toBe(company.employer);
+        proposal.approved = true;
+      }
+      expect(approvedText(record)).toBe(contribution + "\n\nLed sales.");
+    }
+  }
+  const separate = "Contoso | Manager | 2022 - Present\nLed sales.";
+  expect(roleBlocks(first + "\n" + separate)).toEqual([first, separate]);
+});
+
+for (const provider of ["claude", "codex"]) {
+  test(provider + " shows temporary resume progress until NDJSON completion", async ({ page }) => {
+    const contribution = "Built tests | Saved 20%";
+    const block = "Acme | Engineer\n- " + contribution;
+    await start(page, true, "EXPERIENCE\n" + block);
+    const stream = await page.evaluateHandle(() => {
+      const fetch = window.fetch;
+      let controller: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
+      window.fetch = async (input, init) => {
+        if (input !== "/local-resume") return fetch(input, init);
+        if (new Headers(init?.headers).get("Accept") !== "application/x-ndjson") throw Error();
+        return new Response(body, { headers: { "Content-Type": "application/x-ndjson" } });
+      };
+      return controller!;
+    });
+    await page.getByLabel("Destination").selectOption(
+      provider === "claude" ? "claude/claude-sonnet-5-6" : "codex/gpt-6.2-sol",
+    );
+    await page.getByText("Choose experience excerpts").click();
+    await page.locator(".requests").getByRole("checkbox").check();
+    await page.getByText("Preview requests").click();
+    await page.getByText("Approve and send").click();
+    const live = page.getByLabel("Draft in progress");
+    await stream.evaluate((controller, provider) => {
+      const encoder = new TextEncoder();
+      controller.enqueue(encoder.encode('{"type":"started"}\n'));
+      if (provider === "claude") {
+        controller.enqueue(encoder.encode('{"type":"story","index":0,'));
+        controller.enqueue(encoder.encode('"fields":{"wording":"Temporary suggestion"}}\n'));
+      }
+    }, provider);
+    await expect(live).toContainText(provider === "claude" ? "Temporary suggestion" : "Codex is working");
+    await expect(page.getByText(/Story 1 · Proposal/i)).toHaveCount(0);
+    const item = { ...story, employer: "Acme", dates: "", contribution, excerpt: contribution, wording: "Final suggestion" };
+    await stream.evaluate((controller, item) => {
+      const data = { usage: {}, feedback: { stories: [item] } };
+      controller.enqueue(new TextEncoder().encode(JSON.stringify({ type: "complete", data }) + "\n"));
+      controller.close();
+    }, item);
+    await expect(page.getByText(/Import complete/)).toBeVisible();
+    await expect(live).toHaveCount(0);
+    await page.locator(".company-head").click();
+    await expect(page.getByText("Final suggestion")).toBeVisible();
+    await expect(page.getByText("Temporary suggestion")).toHaveCount(0);
+  });
+}
+
 test("partial sections survive edits, cancellation and rejected output, then review incrementally", async ({
   page,
 }) => {
@@ -863,21 +964,11 @@ test("partial sections survive edits, cancellation and rejected output, then rev
     const { task } = request;
     if (calls.length === 2) await held;
     if (task.kind === "review" && task.criterion === "Impact") await review;
-    await route.fulfill({
-      json: {
-        usage: { input: 0 },
-        feedback:
-          task.kind === "review"
-            ? { finding: task.criterion + " finding", excerpt: "Built tests." }
-            : {
-                stories: [
-                  calls.length === 3
-                    ? { ...story, wording: "Saved 90%." }
-                    : story,
-                ],
-              },
-      },
-    });
+    await route.fulfill(completed(
+      task.kind === "review"
+        ? { finding: task.criterion + " finding", excerpt: "Built tests." }
+        : { stories: [calls.length === 3 ? { ...story, wording: "Saved 90%." } : story] },
+    ));
   });
   const dest = page.getByLabel("Destination");
   await dest.selectOption("codex/gpt-6.2-sol");
@@ -921,6 +1012,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await text("Cancel request").click();
   release();
   await expect(page.getByText(/Canceled. Sent text/)).toBeVisible();
+  await expect(page.getByLabel("Draft in progress")).toHaveCount(0);
   await expect(wording).toHaveValue("Built tests for releases.");
   await expect(head).toHaveAttribute("aria-expanded", "true");
   await text("Choose experience excerpts").click();
@@ -928,6 +1020,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await preview(model, [selected]);
   await text("Approve and send").click();
   await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByLabel("Draft in progress")).toHaveCount(0);
   expect(calls[2]).toEqual({ ...claude, task: selected });
   await expect(head).toContainText("1 story");
   await wording.fill("Built tests for releases.  \n");
@@ -1321,7 +1414,7 @@ for (const remote of [false, true]) {
     await page.route("**/local-resume", async route => {
       calls++;
       await gate;
-      await route.fulfill({json:{usage:{},feedback:{stories:[story]}}});
+      await route.fulfill(completed({ stories: [story] }));
     });
     await page.evaluate(() => {
       const fetch = window.fetch;
@@ -1554,7 +1647,7 @@ test("extraction keeps a promotion under its source employer through reload", as
   await start(page, true, promotionText);
   await page.route("**/local-resume", async (route) => {
     expect(route.request().postDataJSON().task.text).toBe(promotionBlock);
-    await route.fulfill({ json: { usage: {}, feedback: { stories: promotionStories } } });
+    await route.fulfill(completed({ stories: promotionStories }));
   });
   await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Choose experience excerpts").click();
