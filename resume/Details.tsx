@@ -113,7 +113,7 @@ function Panel({
   );
 }
 
-export function Details({ data, change }: { data: Template; change: Change }) {
+export function Details({ data, change, children }: { children: ReactNode; data: Template; change: Change }) {
   const pairs = (key: Group) => (
     <Pairs group={key} data={data} change={change} />
   );
@@ -175,25 +175,6 @@ export function Details({ data, change }: { data: Template; change: Change }) {
         {pairs("custom")}
       </Panel>
       <Panel
-        title="Summary"
-        hint="Optional overview"
-        edit="summary"
-        view={<p className="response">{data.summary}</p>}
-      >
-        <label>
-          Summary
-          <textarea
-            rows={4}
-            value={data.summary}
-            onChange={(e) =>
-              change((d) => {
-                d.template.summary = e.target.value;
-              })
-            }
-          />
-        </label>
-      </Panel>
-      <Panel
         title="Skills"
         hint="Optional skills and categories"
         edit="skills"
@@ -201,6 +182,7 @@ export function Details({ data, change }: { data: Template; change: Change }) {
       >
         {pairs("skills")}
       </Panel>
+      {children}
       <Panel
         title="Education and other sections"
         hint="Education, projects, certifications and custom sections"
@@ -225,6 +207,25 @@ export function Details({ data, change }: { data: Template; change: Change }) {
           />
         </label>
         {pairs("sections")}
+      </Panel>
+      <Panel
+        title="Summary"
+        hint="Optional overview"
+        edit="summary"
+        view={<p className="response">{data.summary}</p>}
+      >
+        <label>
+          Summary
+          <textarea
+            rows={4}
+            value={data.summary}
+            onChange={(e) =>
+              change((d) => {
+                d.template.summary = e.target.value;
+              })
+            }
+          />
+        </label>
       </Panel>
     </div>
   );

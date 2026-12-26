@@ -1,3 +1,4 @@
+import type { Scan } from "../resume/Live";
 import { useEffect, useState, useRef } from "react";
 import type { Workspace } from "../plan";
 import { ReceiptView } from "../AgentControls";
@@ -139,6 +140,7 @@ function Studio({
   const [state, setState] = useState<"Saved" | "Saving" | "Unsaved">(
     recovery ? "Unsaved" : "Saved",
   );
+  const [scan, setScan] = useState<Scan>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [copies, setCopies] = useState<Awaited<ReturnType<typeof historyFor>>>(
@@ -291,8 +293,8 @@ function Studio({
         )}
       </div>
       {deleting ? <p role="status">Deleting resume…</p> : <>
-      <Editor {...{ record, change }} />
-      <Requests {...{ record, change, workspace, busy, setBusy, active: request }} />
+      <Editor {...{ record, change, scan }} />
+      <Requests {...{ record, change, workspace, busy, setBusy, active: request, scan, setScan }} />
       {!!draft.findings.length && (
         <section className="section">
           <h2>Whole-resume findings</h2>

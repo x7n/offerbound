@@ -1,3 +1,4 @@
+import { Live, type Scan } from "./Live";
 import { Edit } from "./Edit";
 import { Details } from "./Details";
 import type { Association } from "./protocol";
@@ -121,11 +122,11 @@ function StoryCard({
   );
 }
 
-export function Editor({ record, change }: { record: Resume; change: Change }) {
+export function Editor({ record, change, scan }: { scan?:Scan; record: Resume; change: Change }) {
   const { draft, source } = record;
   return (
     <div className="columns">
-      <Details data={draft.template} change={change} />
+      <Details data={draft.template} change={change}>
       <details className="section component" open>
         <summary>
           <strong>Experience</strong>
@@ -209,7 +210,9 @@ export function Editor({ record, change }: { record: Resume; change: Change }) {
             </Folder>
           ))}
         </div>
+        {scan?.importing && <Live scan={scan} />}
       </details>
+      </Details>
     </div>
   );
 }

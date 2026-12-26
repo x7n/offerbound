@@ -1,3 +1,5 @@
+import { observe } from "./progress.ts";
+import type { Progress } from "../resume/events.ts";
 import { z } from "zod";
 import {
   finding,
@@ -216,6 +218,7 @@ export const adapters: Record<Provider, Adapter> = {
 export async function run(
   input: AgentRequest | ResumeRequest,
   signal: AbortSignal,
+  send?: (event: Progress) => void,
 ) {
   const { provider, engine } = input;
   const task = "task" in input ? input.task : undefined;
@@ -234,13 +237,19 @@ export async function run(
   try {
     await writeFile(join(cwd, "schema.json"), format);
     signal.throwIfAborted();
+    const notify = send && "task" in input ? observe(input, send) : undefined;
+    const args = adapter.args(engine, task ? instructionsFor(task) : instructions, format);
+    if (notify && provider === "claude") {
+      args[args.indexOf("--output-format")+1] = "stream-json";
+      args.push("--verbose", "--include-partial-messages");
+    }
     const { stdout, code } = await new Promise<{
       stdout: string;
       code: number;
     }>((resolve, reject) => {
       const child = spawn(
         join(homedir(), ".local", "bin", provider),
-        adapter.args(engine, task ? instructionsFor(task) : instructions, format),
+        args,
         {
           cwd,
           detached: true,
@@ -268,7 +277,10 @@ export async function run(
       signal.addEventListener("abort", stop, { once: true });
       child.stdout.setEncoding("utf8").on("data", (chunk) => {
         if (!stopped) output += chunk;
-        if (output.length > 256000) stop();
+        if (output.length > 256000) return stop();
+        if (!stopped) {
+          try { notify?.(chunk); } catch { stop(); }
+        }
       });
       child.once("error", reject);
       child.once("close", (code) => {
@@ -279,7 +291,13 @@ export async function run(
       child.stdin.on("error", stop);
       child.stdin.end(message);
     });
-    const parsed = adapter.parse(stdout, engine, task);
+    let envelope = stdout;
+    if (notify && provider === "claude") {
+      const results = stdout.trim().split("\n").filter(line => JSON.parse(line).type === "result");
+      if (results.length !== 1) throw Error();
+      envelope = results[0];
+    }
+    const parsed = adapter.parse(envelope, engine, task);
     return code === 0 ? parsed : { usage: parsed.usage };
   } finally {
     await rm(cwd, { recursive: true, force: true });

@@ -59,6 +59,12 @@ const server = createServer(async (req, res) => {
   if (res.destroyed) return;
   const controller = new AbortController();
   res.once("close", () => controller.abort());
+  const streaming = resume && headers.accept === "application/x-ndjson";
+  if (streaming) res.writeHead(200, {"Content-Type":"application/x-ndjson"});
+  function emit(event: unknown) {
+    if (!controller.signal.aborted && !res.write(JSON.stringify(event)+"\n") && res.writableLength > 1048576)
+      controller.abort();
+  }
   try {
     active = run(
       input,
@@ -67,15 +73,22 @@ const server = createServer(async (req, res) => {
         controller.signal,
         AbortSignal.timeout(90000),
       ]),
+      streaming ? emit : undefined,
     );
     const result = await active;
+    if (streaming) {
+      emit("feedback" in result ? {type:"complete",data:result} : {type:"failed",usage:result.usage});
+      res.end();
+      return;
+    }
     res
       .writeHead("feedback" in result ? 200 : 502, {
         "Content-Type": "application/json",
       })
       .end(JSON.stringify(result));
   } catch {
-    res.writeHead(502).end();
+    if (streaming) res.end();
+    else res.writeHead(502).end();
   } finally {
     active = undefined;
   }

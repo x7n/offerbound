@@ -1,3 +1,5 @@
+import { readResult, type Progress } from "./events";
+import { Live, type Scan } from "./Live";
 import { useEffect, type RefObject, useState } from "react";
 import Link from "next/link";
 import {
@@ -13,7 +15,6 @@ import {
   criteria,
   prompt,
   roleBlocks,
-  response,
   resumeRequest,
   runbook,
   validateOutput,
@@ -49,8 +50,10 @@ export function Requests({
   workspace,
   busy,
   setBusy,
-  active,
+  active, scan, setScan,
 }: {
+  scan?: Scan;
+  setScan: (scan?: Scan) => void;
   active: RefObject<AbortController | null>;
   record: Resume;
   change: Change;
@@ -159,6 +162,21 @@ export function Requests({
             " · " +
             providers[provider].name,
         );
+        const view: Scan = {label, importing, started:false, streaming:provider==="claude", cards:[]};
+        function show(event: Progress) {
+          if(controller.signal.aborted || !workspace.isCurrent()) return;
+          if(event.type==="started") {
+            view.started=true;
+            view.cards=[];
+          } else {
+            if((event.type==="story")!==importing || provider!=="claude") throw Error();
+            const i=event.type==="story"?event.index:0;
+            view.cards=[...view.cards];
+            view.cards[i]=event;
+          }
+          setScan({...view});
+        }
+        setScan({...view});
         const receipt: Receipt = {
           id: crypto.randomUUID(),
           date: new Date().toISOString(),
@@ -175,7 +193,7 @@ export function Requests({
             throw Error();
           const res = await fetch("/local-resume", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", Accept:"application/x-ndjson" },
             body: JSON.stringify(input),
             signal: controller.signal,
             redirect: "error",
@@ -184,9 +202,10 @@ export function Requests({
           if (res.status === 502)
             receipt.usage = failedResult.parse(await res.json()).usage;
           if (!res.ok) throw Error();
-          const data = response.parse(await res.json());
+          const data = await readResult(res,show);
           receipt.usage = data.usage;
           controller.signal.throwIfAborted();
+          if (!workspace.isCurrent()) throw Error();
           const output = validateOutput(task, data.feedback);
           if (!output) throw Error();
           receipt.outcome = "Completed";
@@ -221,6 +240,7 @@ export function Requests({
           " calls. Check the results against your source.",
       );
     } finally {
+      setScan();
       active.current = null;
       setBusy(false);
     }
@@ -237,6 +257,7 @@ export function Requests({
         )}
       </div>
       <p role="status">{status}</p>
+      {scan && !scan.importing && <Live scan={scan} />}
       {busy && (
         <small>
           Each completed request adds its verified{" "}
@@ -396,7 +417,7 @@ export function Requests({
                     · {preview.length} calls
                   </h3>
                   <p>
-                    Both agents return only completed results per call. The CLI
+                    {provider==="claude"?"Claude may preview unverified fields as they arrive.":"Codex returns text at request completion."} Only validated results are saved. The CLI
                     adds its own system context and output schema. Editing
                     during the run leaves the approved requests unchanged.
                     Provider usage may incur charges.

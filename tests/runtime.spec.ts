@@ -240,3 +240,17 @@ exit 1
     await closed;
   }
 });
+
+test("only structured tool deltas reach the live resume card", async () => {
+  const {observe}=await import("../local/progress");
+  const events:unknown[]=[];
+  const feed=observe({provider:"claude",engine:"claude-sonnet-5-6",task:{kind:"import",text:"Northwind\nBuilt tests."}},event=>events.push(event));
+  const send=(event:object)=>feed(JSON.stringify({type:"stream_event",event:{index:0,...event}})+"\n");
+  send({type:"content_block_start",content_block:{type:"thinking"}});
+  send({type:"content_block_delta",delta:{type:"thinking_delta",thinking:"Private"}});
+  send({type:"content_block_start",content_block:{type:"tool_use",name:"StructuredOutput"}});
+  send({type:"content_block_delta",delta:{type:"input_json_delta",partial_json:'{"stories":[{"employer":"North'}});
+  expect(events).toEqual([{type:"story",index:0,fields:{employer:"North"}}]);
+  send({type:"content_block_delta",delta:{type:"input_json_delta",partial_json:'wind","reasoning":"Private"}]}'}});
+  expect(events).toHaveLength(1);
+});
