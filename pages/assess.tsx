@@ -112,7 +112,12 @@ export default function Assess({
           }}
         >
           <summary>Manage connections</summary>
-          <Connections plan={plan} save={save} agent={agent} />
+          <Connections
+            plan={plan}
+            save={save}
+            agent={agent}
+            onManage={() => setReview(undefined)}
+          />
         </details>
         {plan.connections.length > 0 && (
           <div className="grid">

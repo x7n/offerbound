@@ -189,11 +189,15 @@ test("inline model tests exclude assessments and reconnect clears the destinatio
   let retest = false;
   await page.route("**/local-assessment", async (route) => {
     const input = route.request().postDataJSON();
-    if (!input.evidence) {
-      expect(input).toEqual({ provider: "codex", engine: model });
-      if (retest) await pending;
+    if (input.provider === "claude") {
+      expect(input).toEqual({ provider: "claude", engine: "claude-sonnet-5-6" });
+    } else {
+      if (!input.evidence) {
+        expect(input).toEqual({ provider: "codex", engine: model });
+        if (retest) await pending;
+      }
+      if (input.engine !== model || retest) return route.fulfill({ status: 502 });
     }
-    if (input.engine !== model || retest) return route.fulfill({ status: 502 });
     return route.fulfill({
       json: {
         feedback: { finding: "Sample", exercise: "Explain." },
@@ -216,6 +220,12 @@ test("inline model tests exclude assessments and reconnect clears the destinatio
   await connection.selectOption("codex");
   await engine.selectOption(model);
   await text("Manage connections").click();
+  const draft = page.getByLabel("Answer for assessment");
+  await draft.fill("Check pending orders.");
+  const review = text("Select answer and review sharing");
+  const approve = text("Approve and send");
+  await review.click();
+  await expect(approve).toBeVisible();
   retest = true;
   await text("Test Codex").click();
   await expect(connection).toBeDisabled();
@@ -224,8 +234,19 @@ test("inline model tests exclude assessments and reconnect clears the destinatio
   release();
   await expect(text("Last test · " + model + " · Failed")).toBeVisible();
   retest = false;
-  await text("Select answer and review sharing").click();
-  await text("Approve and send").click();
+  await expect(approve).toHaveCount(0);
+  for (const action of ["Connect Claude Code", "Remove Claude Code"]) {
+    await review.click();
+    await expect(approve).toBeVisible();
+    await text(action).click();
+    await expect(review).toBeEnabled();
+    await expect(approve).toHaveCount(0);
+    await expect(connection).toHaveValue("codex");
+    await expect(engine).toHaveValue(model);
+    await expect(draft).toHaveValue("Check pending orders.");
+  }
+  await review.click();
+  await approve.click();
   await expect(text("Assessment · Completed")).toBeVisible();
   await text("Remove Codex").click();
   await text("Connect Codex").click();

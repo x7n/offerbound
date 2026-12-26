@@ -230,7 +230,8 @@ export function Connections({
   plan,
   save,
   agent,
-}: Pick<Workspace, "plan" | "save"> & { agent: Agent }) {
+  onManage,
+}: Pick<Workspace, "plan" | "save"> & { agent: Agent; onManage?: () => void }) {
   const [selected, setSelected] = useState<Partial<Record<Provider, string>>>(
     {},
   );
@@ -277,6 +278,7 @@ export function Connections({
                   type="button"
                   disabled={!!agent.running || !!agent.pending}
                   onClick={async () => {
+                    onManage?.();
                     const test = await agent.send({
                       provider: id,
                       engine,
@@ -297,6 +299,7 @@ export function Connections({
                     className="quiet"
                     disabled={!!agent.running}
                     onClick={() => {
+                      onManage?.();
                       const removed = save({
                         ...plan,
                         connections: plan.connections.filter((c) => c !== id),
