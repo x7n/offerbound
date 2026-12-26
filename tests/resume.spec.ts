@@ -309,7 +309,7 @@ test("a date range cannot separate an inline role from its contribution", () => 
       },
     })).toBe("");
   }
-  for (const dates of ["2020 - 2024", "2020 – 2024"]) {
+  for (const dates of ["2020 - 2024", "2020 – 2024", "2020-2024", "2020-01–2024-06"]) {
     const text = "Northwind | Engineer | " + dates + "\nBuilt tests.";
     const valid = { ...story, employer: "Northwind", dates };
     expect(validateOutput({ ...selected, text }, { stories: [valid] })).toBeTruthy();
@@ -406,8 +406,25 @@ test("editing a proposal cannot combine evidence from separate roles", () => {
   }
 });
 
+test("grouping marks and range spacing preserve the complete value", () => {
+  for (const [quantity, wording] of [
+    ["1'500", "1500"], ["1’500", "1 500"], ["5-10%", "5 - 10%"],
+    ["-10%", "-10%"], ["5-percent-10-percent", "5%-10%"],
+  ]) {
+    const contribution = "Reached " + quantity + ".";
+    const item = { ...story, contribution, excerpt: contribution, wording: "Reached " + wording + "." };
+    const text = first.replace(story.excerpt, contribution);
+    expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeTruthy();
+  }
+});
+
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["5-10%", "-10%"], ["5-10%", "5"], ["5-10%", "510%"],
+    ["5%-10%", "-10%"], ["5–10%", "10%"], ["-5--1%", "-1%"],
+    ["-10%", "10%"], ["−10%", "10%"],
+    ["1'500", "500"], ["1’500", "500"], ["1’500", "1"],
+    ["1'500'000", "1'500"], ["1’500.25%", "500.25%"],
     ["1 percentage point", "1"], ["5 percentage points", "5 percent"],
     ["5-percentage-point", "5"], ["5‑percentage‑points", "5"],
     ["5 percentage-point", "5"], ["5-percentage points", "5"],
@@ -425,6 +442,7 @@ test("only complete source metrics support imports, approvals and exports", () =
     ["5\u00a0million", "5"], ["15\u202f%", "15"], ["15\u00a0%", "15"],
     ["+15%", "15%"], ["−.5%", ".5%"], ["-.5%", "5%"],
   ]) {
+    expect(containsFact(metric, truncated)).toBe(false);
     const excerpt = "Built tests. Saved " + metric + ".";
     const original = { name: "Synthetic", text: first.replace("Built tests.", excerpt) };
     const input = { ...selected, text: original.text };

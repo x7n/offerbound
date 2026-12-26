@@ -72,8 +72,9 @@ export const response = z.strictObject({
 export type Output = z.infer<typeof response>["feedback"];
 
 const metricGap = String.raw`(?:[\p{Zs}\t]+|[\p{Zs}\t]*(?:\r\n?|\n|\u2028)[\p{Zs}\t]*)`;
+const quantity = String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)?`;
 const metric = new RegExp(
-  String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:${metricGap}\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)?`,
+  String.raw`${quantity}(?:[\p{Zs}\t]*[-‐‑–−－][\p{Zs}\t]*${quantity})*`,
   "giu",
 );
 
@@ -85,9 +86,10 @@ export function supportedNumbers(item: Evidence & { wording: string }) {
   const numbers = (text: string) =>
     text.match(metric)?.map((n) =>
       n.toLowerCase()
-        .replace(/\s|(?<=\p{Nd})[-‐‑]/gu, "")
-        .replace(/percentage[-‐‑]?points?$/, "percentagepoint")
-        .replace(/percent$/, "%"),
+        .replace(/[\s'’]/gu, "")
+        .replace(/(?<=\p{Nd})[-‐‑](?=[a-z])/gu, "")
+        .replace(/percentage[-‐‑]?points?\b/g, "percentagepoint")
+        .replace(/percent\b/g, "%"),
     ) ?? [];
   const known = new Set(
     [item.context, item.contribution, item.outcome].flatMap(numbers),
