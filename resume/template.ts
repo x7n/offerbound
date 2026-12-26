@@ -246,7 +246,7 @@ export function experienceRanges(source: string) {
         !heading(after) &&
         !hasRole(after) &&
         !metadataOnly(after) &&
-        (isAction(clean(after)) || /^[+−－-]?\p{Nd}+[％%]/u.test(after));
+        isAction(clean(after));
       if (
         corroborated &&
         (job ||

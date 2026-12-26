@@ -1620,6 +1620,25 @@ test("unheaded work needs both a role association and a contribution", () => {
   }
 });
 
+test("leading percentages stay with the role before a promotion", () => {
+  for (const metric of ["10% retention", "-.5% churn", ".5% growth", "−0.5% churn"]) {
+    const engineering = "Acme | Engineer\n" + metric;
+    const management = "Manager\nLed hiring.";
+    const roles = engineering + "\n" + management;
+    expect(roleBlocks(roles)).toEqual([engineering, management]);
+    for (const text of [roles, "EXPERIENCE\n" + roles]) {
+      expect(experienceBlocks(text)).toEqual([engineering, management]);
+      expect(localCompanies(text)).toMatchObject([{
+        employer: "Acme",
+        roles: [
+          { title: "Engineer", stories: [{ contribution: metric }] },
+          { title: "Manager", stories: [{ contribution: "Led hiring." }] },
+        ],
+      }]);
+    }
+  }
+});
+
 test("unpunctuated work stays with the role before a promotion", () => {
   for (const action of [
     "Automated deployments", "Optimized queries", "Managed AWS infrastructure", "Designed API contracts",

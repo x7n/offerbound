@@ -40,6 +40,7 @@ function parts(line: string) {
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
 export function isAction(text: string) {
   return (
+    /^[+＋−－-]?\s*(?:\p{Nd}*[.,٫．，])?\p{Nd}+\s*[%％٪]/u.test(text) ||
     /^(?:built|led|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i.test(text) ||
     /^[a-zA-Z]+ed\s+[\p{Ll}\p{Nd}]/u.test(text)
   );
@@ -165,7 +166,6 @@ export function narrative(value: string) {
   const text = clean(value);
   return (
     isAction(text) ||
-    /^[+＋−－-]\s*\p{Nd}+(?:[.,٫．，]\p{Nd}+)?\s*[%％٪]/u.test(text) ||
     (/[.!?]$/.test(text) && !corporateSuffix.test(text) && !isPlace(text))
   );
 }
