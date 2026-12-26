@@ -13,12 +13,16 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
 - **Targets** lets you search your shortlist. The filter stays in memory
-  as you navigate and clears on reload. Under **Add a company**, use arrow
+  as you navigate and clears on reload. Choose **Add company** and use arrow
   keys and Enter to choose a local suggestion, or type a private name.
   Capitalization and extra spaces don't make a company name unique.
-  **Add target** opens the company. **Save and practice** goes directly to
-  its questions. Select **Whole company** or use **Add role** to enter a
-  title and optional level and location. Today and Practice follow your
+  **Add target** saves and opens the company. **Cancel** returns to the
+  shortlist. Use **View company** to reopen the overview or **Practice** to
+  browse questions. Each company and role shows its own goal, coverage
+  and assessment status. Choose **Add role** to type a title or select a
+  suggestion. Your saved titles at this company appear first. General
+  suggestions are examples only. Level and location are optional and
+  independent of the title. Today and Practice follow your
   selection. Choose **Set a goal** for that focus to set a date and weekly
   hours. Editing either value keeps the same goal and its coverage.
   Edit a role before its first attempt. Add a separate role afterward to
@@ -127,7 +131,8 @@ response is simulated even in this mode.
 1. Start with an empty profile. Expect **Start practice** without coverage
    or a task list. Open a starter question and return without saving.
    Reload Today and expect the same invitation.
-2. Add Cedar Harbor and open A stalled rollout. Return to Today without
+2. Add Cedar Harbor. Expect “No goal yet” and “Proficiency unassessed.”
+   Choose **Start practice** for A stalled rollout. Return to Today without
    saving. Expect 0 of 3 for the selected company starter set.
 3. Open Incident leadership, enter “Pause rollout.” and save. Reload Today.
    Expect 1 of 3, two uncovered areas and the response under Attempts.

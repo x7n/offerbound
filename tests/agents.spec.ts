@@ -460,6 +460,7 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
     await expect(field).toHaveValue(draft);
   }
   await page.goto("/targets");
+  await page.getByText("Add company").click();
   await visitAgents("Company name", "Cedar Harbor");
   await page.goto("/practice");
   await page.getByRole("link", { name: "Agents", exact: true }).click();

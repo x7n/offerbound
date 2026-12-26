@@ -57,6 +57,7 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
     { id, attempt, key: "offerbound.plan.v1" },
   );
   await page.reload();
+  await page.getByText("Add company").click();
   const field = page.getByLabel("Company name");
   await field.fill(" cedar harbor ");
   await field.press("Enter");
@@ -77,7 +78,7 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
   }
   await field.fill("stri");
   await field.press("ArrowDown");
-  await expect(field).toHaveAttribute("aria-activedescendant", "match-0");
+  await expect(field).toHaveAttribute("aria-activedescendant", /-0$/);
   await field.press("Escape");
   await expect(field).toHaveAttribute("aria-expanded", "false");
   await field.press("ArrowDown");
@@ -87,6 +88,7 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
   await expect(page.getByRole("heading", { name: "Stripe" })).toBeVisible();
   await expect(page.getByText(/No goal yet/).first()).toBeVisible();
   await page.getByText("All targets").click();
+  await page.getByText("Add company").click();
   await field.fill("Lakefield Labs");
   await page.getByText("Add target").click();
   await expect(
@@ -102,7 +104,9 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
   await search.fill("harb");
   await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
   await page.getByRole("button", { name: /Practice for Cedar Harbor/ }).click();
-  await expect(page.getByRole("heading", { name: "Choose a question" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Choose a question" }),
+  ).toBeVisible();
   await expect(page).toHaveURL("/practice");
   await page.goBack();
   await expect(search).toHaveValue("harb");
@@ -137,6 +141,7 @@ test("role goals isolate real practice, preserve scope on reload and show only m
   page,
 }, info) => {
   await page.goto("/targets");
+  await page.getByText("Add company").click();
   await page.getByLabel("Company name").fill("Northstar");
   await page.getByText("Add target").click();
   await goal(page, "2030-02-01", "2");
@@ -151,7 +156,9 @@ test("role goals isolate real practice, preserve scope on reload and show only m
   });
   await first.click();
   await expect(page.getByText(/3.5 hours per week/)).toBeVisible();
-  await expect(page.getByText("Proficiency unassessed")).toHaveCount(3);
+  await expect(
+    page.locator(".area").getByText("Proficiency unassessed"),
+  ).toHaveCount(3);
   await page.getByText("Start practice").click();
   await expect(page.getByText(/Goal 2030-03-01/)).toBeVisible();
   await page.reload();
@@ -161,7 +168,9 @@ test("role goals isolate real practice, preserve scope on reload and show only m
   await expect(page.getByText(/1 of 3 areas attempted/)).toBeVisible();
   await first.click();
   await expect(page.getByText("A sudden surge")).toBeVisible();
-  await expect(page.getByText("Proficiency unassessed")).toHaveCount(3);
+  await expect(
+    page.locator(".area").getByText("Proficiency unassessed"),
+  ).toHaveCount(3);
   await page.evaluate(
     ({ key, rubric }) => {
       const plan = JSON.parse(localStorage.getItem(key)!);
@@ -190,7 +199,9 @@ test("role goals isolate real practice, preserve scope on reload and show only m
     { key, rubric: questions[0].rubric },
   );
   await page.reload();
-  await expect(page.getByText("Proficiency unassessed")).toHaveCount(3);
+  await expect(
+    page.locator(".area").getByText("Proficiency unassessed"),
+  ).toHaveCount(3);
   await page.evaluate((k) => {
     const plan = JSON.parse(localStorage.getItem(k)!);
     const a = plan.attempts[0];
@@ -209,6 +220,12 @@ test("role goals isolate real practice, preserve scope on reload and show only m
   await page.getByRole("link", { name: "Whole company" }).click();
   await expect(page.getByText(/2 hours per week/)).toBeVisible();
   await expect(page.getByText(/Practice coverage/)).toContainText("0 of 3");
+  await page.getByText("All targets").click();
+  await expect(first).toContainText("1 of 3 areas practiced");
+  await expect(first).toContainText("1 assessed attempt");
+  await expect(
+    page.getByRole("link", { name: /Reliability Engineer/ }),
+  ).toContainText("0 of 3 areas practiced");
   await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
   await fit(page);
 });
@@ -228,9 +245,11 @@ test("Today and Practice follow explicit scope switches, including after a faile
   }
 
   await page.goto("/targets");
+  await page.getByText("Add company").click();
   await page.getByLabel("Company name").fill("Cedar");
   await page.getByText("Add target").click();
   await link("All targets").click();
+  await page.getByText("Add company").click();
   await page.getByLabel("Company name").fill("Lakefield");
   await page.getByText("Add target").click();
   await page.getByRole("button", { name: "Add role" }).click();
@@ -264,4 +283,88 @@ test("Today and Practice follow explicit scope switches, including after a faile
   await page.getByRole("link", { name: /Cedar/ }).click();
   await expect(page.getByRole("heading", { name: "Cedar" })).toBeVisible();
   await checkScope("Cedar", "Whole company");
+});
+
+test("company composer, fresh readiness and grounded role suggestions", async ({
+  page,
+}, info) => {
+  await page.goto("/targets");
+  const open = page.getByRole("button", { name: "Add company" });
+  const company = page.getByLabel("Company name");
+  await expect(company).toHaveCount(0);
+  await open.press("Enter");
+  await expect(company).toBeFocused();
+  await company.fill("Cedar");
+  await company.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+  await expect(company).toHaveValue("Cedar");
+  await page.getByText("Cancel").click();
+  await expect(open).toBeFocused();
+  await open.press("Enter");
+  await expect(company).toHaveValue("");
+  await company.press("Escape");
+  await expect(open).toBeFocused();
+  await open.click();
+  await company.fill("Airbnb");
+  await page.getByText("Add target").click();
+  await expect(page.getByRole("heading", { name: "Airbnb" })).toBeFocused();
+  await expect(page.getByText("No goal yet", { exact: true })).toBeInViewport();
+  await expect(page.getByText("Proficiency unassessed")).toBeInViewport();
+  await expect(page.getByText("Set a goal")).toHaveCount(1);
+  await fit(page);
+  await page.screenshot({ path: info.outputPath("fresh.png"), fullPage: true });
+  await page.getByText("All targets").click();
+  await expect(page.locator("article")).toContainText("No goal yet");
+  await expect(page.locator("article")).toContainText("Proficiency unassessed");
+  await page.getByText("View company").click();
+  const title = page.getByRole("combobox", { name: "Role title" });
+  await page.getByRole("button", { name: "Add role" }).click();
+  await expect(title).toBeFocused();
+  await title.fill("soft");
+  await expect(page.getByRole("option").first()).toContainText(
+    "General suggestion",
+  );
+  await title.press("ArrowDown");
+  await title.press("Escape");
+  await expect(title).toBeFocused();
+  await title.press("ArrowDown");
+  await title.press("Enter");
+  await expect(title).toHaveValue("Software Engineer");
+  await expect(page.getByLabel("Level (optional)")).toHaveValue("");
+  await page.getByLabel("Location (optional)").fill("Toronto");
+  await page.getByText("Save role").click();
+  await page.getByText("Edit role").click();
+  await title.fill("plat");
+  await page.getByRole("option", { name: /Platform Engineer/ }).click();
+  await expect(page.getByLabel("Location (optional)")).toHaveValue("Toronto");
+  await page.getByText("Save role").click();
+  await expect(page.locator(".scopes [aria-current]")).toContainText(
+    "Platform Engineer",
+  );
+  await page.getByRole("button", { name: "Add role" }).click();
+  await title.fill("eng");
+  await title.press("ArrowUp");
+  await expect(page.getByRole("option", { selected: true })).toBeInViewport();
+  await expect(page.getByRole("option").first()).toContainText(
+    "Platform Engineer",
+  );
+  await expect(page.getByRole("option").first()).toContainText(
+    "Saved at this company",
+  );
+  await page.screenshot({ path: info.outputPath("roles.png"), fullPage: true });
+  await title.fill("Cloud Systems Builder");
+  await page.getByText("Save role").click();
+  await expect(page.locator(".scopes [aria-current]")).toContainText(
+    "Cloud Systems Builder",
+  );
+  await page.reload();
+  await expect(page.locator(".scopes [aria-current]")).toContainText(
+    "Cloud Systems Builder",
+  );
+  await page.getByText("All targets").click();
+  await expect(page.getByText("2 roles")).toBeVisible();
+  await fit(page);
+  await page.screenshot({
+    path: info.outputPath("companies.png"),
+    fullPage: true,
+  });
 });

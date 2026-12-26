@@ -1,9 +1,16 @@
-import { useEffect, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/router";
 import { ArrowRight, Plus } from "lucide-react";
 import Link from "next/link";
-import type { Workspace } from "../plan";
-import { targetLink, targetUrl } from "../readiness";
+import NameLookup, { normalizeName } from "../NameLookup";
+import type { Workspace, Company, Role } from "../plan";
+import {
+  targetLink,
+  targetUrl,
+  readiness,
+  roleName,
+  proficiencyLabel,
+} from "../readiness";
 import CompanyPage from "../CompanyPage";
 
 const catalog = [
@@ -63,10 +70,6 @@ const catalog = [
   "Palantir",
 ].sort();
 
-function normalizeName(name: string) {
-  return name.trim().replace(/\s+/g, " ");
-}
-
 type TargetsProps = Workspace & {
   search: string;
   setSearch: (value: string) => void;
@@ -103,55 +106,74 @@ function Shortlist({
   setSearch,
 }: TargetsProps) {
   const router = useRouter();
-  const [value, setValue] = useState("");
-  const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState(-1);
-  const query = normalizeName(value).toLowerCase();
-  const matches = query
-    ? catalog
-        .filter((n) => n.toLowerCase().includes(query))
-        .sort(
-          (a, b) =>
-            Number(b.toLowerCase().startsWith(query)) -
-            Number(a.toLowerCase().startsWith(query)),
-        )
-        .slice(0, 5)
-    : [];
-  const expanded = open && !!matches.length;
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-
-  function updateName(name: string, showSuggestions: boolean) {
-    setValue(name);
-    setOpen(showSuggestions);
-    setIndex(-1);
-    clearStatus();
-    setError("");
-  }
+  const opener = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const onComplete = (url: string) => {
-      if (url === router.asPath) setSaving(false);
-    };
-    router.events.on("routeChangeComplete", onComplete);
-    return () => router.events.off("routeChangeComplete", onComplete);
-  }, [router.asPath, router.events]);
-
-  function select(
-    selected: string | null,
-    companies = plan.companies,
-    destination = "/practice",
-  ) {
+    if (adding)
+      document.querySelector<HTMLInputElement>("#add-company input")?.focus();
+  }, [adding]);
+  function cancel() {
+    setAdding(false);
     setError("");
-    if (!save({ ...plan, selected, selectedRole: undefined, companies })) {
+    opener.current?.focus();
+  }
+  function practice(selected: string | null) {
+    if (!save({ ...plan, selected, selectedRole: undefined })) {
       onSaveError("Could not save. Check browser storage and try again.");
-      return false;
+      return;
     }
-    void router.push(destination).catch(() => {
-      setSaving(false);
-      setError("Could not open the page.");
-    });
-    return true;
+    void router
+      .push("/practice")
+      .catch(() => onSaveError("Could not open Practice."));
+  }
+  function add(data: FormData) {
+    if (saving) return;
+    const value = normalizeName(String(data.get("company") ?? ""));
+    const query = value.toLowerCase();
+    if (!value) return setError("Enter a company name.");
+    if (
+      plan.companies.some((c) => normalizeName(c.name).toLowerCase() === query)
+    )
+      return setError("Already on your list. Choose the saved company.");
+    const name = catalog.find((n) => n.toLowerCase() === query) ?? value;
+    const company = { name, id: crypto.randomUUID(), roles: [] };
+    if (
+      !save({
+        ...plan,
+        selected: company.id,
+        selectedRole: undefined,
+        companies: [...plan.companies, company],
+      })
+    )
+      return setError("Could not save. Check browser storage and try again.");
+    setSaving(true);
+    onSaved("Saved target " + name + ".");
+    void router
+      .push(targetUrl(company))
+      .catch(() => onSaveError("Saved, but could not open the company."))
+      .finally(() => {
+        setSaving(false);
+        setAdding(false);
+      });
+  }
+
+  function summary(company: Company, role?: Role) {
+    const { goal, areas, remaining } = readiness(plan, company, role);
+    return (
+      <span className="scope-summary">
+        <span>{role ? roleName(role) : "Whole company"}</span>
+        <span>{goal ? "Ready by " + goal.date : "No goal yet"}</span>
+        {(goal || remaining.length < areas.length) && (
+          <span>
+            {areas.length - remaining.length} of {areas.length} areas practiced
+          </span>
+        )}
+        <span>{proficiencyLabel(areas)}</span>
+      </span>
+    );
   }
 
   const filtered = plan.companies.filter((c) =>
@@ -162,37 +184,84 @@ function Shortlist({
   return (
     <>
       <span className="caption">Targets</span>
-      <h1 className="target-title" tabIndex={-1}>
-        Where would you <em>like to work?</em>
-      </h1>
-      <button
-        className="jump-add"
-        onClick={() => document.getElementById("company")?.focus()}
-      >
-        <Plus />
-        Add company
-      </button>
-      <div className="grid shortlist">
-        <section className="panel">
-          <h2>Your targets · {plan.companies.length}</h2>
-          {!!plan.companies.length && (
-            <input
-              type="search"
-              aria-label="Search followed companies"
-              placeholder="Search followed companies"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+      <div className="target-heading">
+        <h1 className="target-title" tabIndex={-1}>
+          Where would you <em>like to work?</em>
+        </h1>
+        <button
+          ref={opener}
+          aria-expanded={adding}
+          aria-controls="add-company"
+          onClick={() => {
+            if (adding) return cancel();
+            clearStatus();
+            setAdding(true);
+          }}
+        >
+          <Plus />
+          Add company
+        </button>
+      </div>
+      <div id="add-company">
+        {adding && (
+          <form
+            className="panel composer"
+            aria-label="Add a company"
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && !e.nativeEvent.isComposing && !saving)
+                cancel();
+            }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              add(new FormData(e.currentTarget));
+            }}
+          >
+            <h2>Add a company</h2>
+            <p>Choose a suggestion or enter a private name.</p>
+            <NameLookup
+              label="Company name"
+              name="company"
+              suggestions={catalog}
+              placeholder="Try Stripe"
+              readOnly={saving}
+              onChange={() => setError("")}
             />
-          )}
-          {!filtered.length && (
-            <p>
-              {plan.companies.length
-                ? "No matching companies."
-                : "Follow a company to start preparing, even before there’s an opening."}
-            </p>
-          )}
-          {filtered.map((c) => (
-            <div className="company-row" key={c.id}>
+            {error && <p role="alert">{error}</p>}
+            <div className="actions">
+              <button disabled={saving}>Add target</button>
+              <button
+                className="quiet"
+                type="button"
+                disabled={saving}
+                onClick={cancel}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+      <section className="panel companies">
+        <h2>Your targets · {plan.companies.length}</h2>
+        {!!plan.companies.length && (
+          <input
+            type="search"
+            aria-label="Search followed companies"
+            placeholder="Search followed companies"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        )}
+        {!filtered.length && (
+          <p>
+            {plan.companies.length
+              ? "No matching companies."
+              : "Follow a company to start preparing, even before there’s an opening."}
+          </p>
+        )}
+        {filtered.map((c) => (
+          <article className="company-row" key={c.id}>
+            <div className="company-heading">
               <Link {...targetLink({ plan, save, onSaveError }, c)}>
                 <span className="monogram" aria-hidden="true">
                   {Array.from(c.name)[0]}
@@ -206,7 +275,9 @@ function Shortlist({
                       : "Company only"}
                   </small>
                 </span>
-                <ArrowRight />
+                <span className="view-company">
+                  View company <ArrowRight />
+                </span>
               </Link>
               <button
                 className="quiet"
@@ -217,7 +288,7 @@ function Shortlist({
                     ? ", selected"
                     : "")
                 }
-                onClick={() => select(c.id)}
+                onClick={() => practice(c.id)}
               >
                 {plan.selected === c.id && !plan.selectedRole
                   ? "Selected · "
@@ -225,127 +296,22 @@ function Shortlist({
                 Practice
               </button>
             </div>
-          ))}
-          {!!plan.companies.length && (
-            <button className="row" onClick={() => select(null)}>
-              Independent practice
-              <ArrowRight />
-            </button>
-          )}
-        </section>
-        <form
-          className="panel"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (saving) return;
-            clearStatus();
-            const name =
-              catalog.find((n) => n.toLowerCase() === query) ??
-              normalizeName(value);
-            if (!name) return setError("Enter a company name.");
-            if (
-              plan.companies.some(
-                (c) => normalizeName(c.name).toLowerCase() === query,
-              )
-            )
-              return setError(
-                "Already on your list. Choose the saved company.",
-              );
-            const company = { name, id: crypto.randomUUID(), roles: [] };
-            const practice =
-              (event.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                "value",
-              ) === "practice";
-            if (
-              select(
-                company.id,
-                [...plan.companies, company],
-                practice ? "/practice" : targetUrl(company),
-              )
-            ) {
-              setSaving(true);
-              onSaved("Saved target " + name + ".");
-            }
-          }}
-        >
-          <h2>Add a company</h2>
-          <p>Choose a suggestion or enter a private name.</p>
-          <label htmlFor="company">Company name</label>
-          <input
-            id="company"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-controls="matches"
-            aria-expanded={expanded}
-            aria-activedescendant={
-              expanded && index >= 0 ? "match-" + index : undefined
-            }
-            value={value}
-            onChange={(e) => updateName(e.target.value, true)}
-            onBlur={() => {
-              setOpen(false);
-              setIndex(-1);
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || saving) return;
-              if (e.key === "Escape") {
-                setOpen(false);
-                setIndex(-1);
-              }
-              if (!matches.length) return;
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                setOpen(true);
-                setIndex(
-                  e.key === "ArrowDown"
-                    ? (index + 1) % matches.length
-                    : index <= 0
-                      ? matches.length - 1
-                      : index - 1,
-                );
-              }
-              if (expanded && e.key === "Enter" && index >= 0) {
-                e.preventDefault();
-                updateName(matches[index], false);
-              }
-            }}
-            readOnly={saving}
-            required
-            maxLength={100}
-            autoComplete="off"
-            placeholder="Try Stripe"
-          />
-          <ul
-            id="matches"
-            role="listbox"
-            aria-label="Company suggestions"
-            hidden={!expanded}
-          >
-            {matches.map((n, i) => (
-              <li
-                key={n}
-                id={"match-" + i}
-                role="option"
-                aria-selected={index === i}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => updateName(n, false)}
+            {summary(c)}
+            {c.roles.map((r) => (
+              <Link
+                key={r.id}
+                {...targetLink({ plan, save, onSaveError }, c, r)}
               >
-                {n}
-              </li>
+                {summary(c, r)}
+              </Link>
             ))}
-          </ul>
-          <div className="actions">
-            <button disabled={saving}>
-              <Plus />
-              Add target
-            </button>
-            <button disabled={saving} className="quiet" value="practice">
-              Save and practice
-            </button>
-          </div>
-          {error && <p role="alert">{error}</p>}
-        </form>
-      </div>
+          </article>
+        ))}
+        <button className="row" onClick={() => practice(null)}>
+          Independent practice
+          <ArrowRight />
+        </button>
+      </section>
     </>
   );
 }

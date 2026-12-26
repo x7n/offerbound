@@ -2,7 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 async function delayPageLoad(page: Page, destination: string) {
-  const { pages } = JSON.parse(readFileSync(".next/build-manifest.json", "utf8"));
+  const { pages } = JSON.parse(
+    readFileSync(".next/build-manifest.json", "utf8"),
+  );
   const chunk = pages[destination].find(
     (file: string) => file.endsWith(".js") && !pages["/_app"].includes(file),
   );
@@ -14,51 +16,40 @@ async function delayPageLoad(page: Page, destination: string) {
   return resolve;
 }
 
-async function saveAndStayOnTargets(page: Page) {
-  const release = await delayPageLoad(page, "/practice");
-  const field = page.getByLabel("Company name");
-  const save = page.getByRole("button", { name: "Save and practice" });
-  try {
-    await page.goto("/targets", { waitUntil: "domcontentloaded" });
-    await field.fill("Cedar Harbor");
-    await save.click();
-    await expect(save).toBeDisabled();
-    await page.getByRole("link", { name: "Targets" }).click();
-    await expect(field).toBeEditable();
-    await expect(save).toBeEnabled();
-    await expect(page.getByRole("status")).toHaveText("Saved target Cedar Harbor.");
-  } finally {
-    release();
-  }
+async function addCompany(page: Page, name: string) {
+  await page.getByRole("button", { name: "Add company" }).click();
+  await page.getByLabel("Company name").fill(name);
+  await page.getByText("Add target").click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
-test("resubmitting on Targets replaces confirmation with the duplicate error", async ({
+test("resubmitting a company shows only the duplicate error and permits correction", async ({
   page,
 }) => {
-  await saveAndStayOnTargets(page);
-  await page.getByRole("button", { name: "Save and practice" }).click();
+  await page.goto("/targets");
+  await addCompany(page, "Cedar Harbor");
+  await page.getByText("All targets").click();
+  await page.getByRole("button", { name: "Add company" }).click();
+  const name = page.getByLabel("Company name");
+  await name.fill("Cedar Harbor");
+  await name.press("Enter");
   await expect(page.getByText(/Already on your list/)).toBeVisible();
   await expect(page.getByRole("status")).toBeEmpty();
-  await page.getByLabel("Company name").fill("Lakefield");
+  await name.fill("Lakefield");
   await expect(page.getByText(/Already on your list/)).toHaveCount(0);
-});
-
-test("editing on Targets clears confirmation before saving another company", async ({
-  page,
-}) => {
-  await saveAndStayOnTargets(page);
-  await page.getByLabel("Company name").fill("Lakefield");
-  await expect(page.getByRole("status")).toBeEmpty();
-  await page.getByRole("button", { name: "Save and practice" }).click();
-  await expect(page).toHaveURL("/practice");
+  await name.press("Enter");
   await expect(page.getByRole("status")).toHaveText("Saved target Lakefield.");
 });
 
-test("a failed plan switch replaces target confirmation and allows retry", async ({
+test("a failed plan switch preserves selection and allows retry", async ({
   page,
 }) => {
-  await saveAndStayOnTargets(page);
-  const independent = page.getByRole("button", { name: "Independent practice" });
+  await page.goto("/targets");
+  await addCompany(page, "Cedar Harbor");
+  await page.getByText("All targets").click();
+  const independent = page.getByRole("button", {
+    name: "Independent practice",
+  });
   const restore = await page.evaluateHandle(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = () => {
@@ -69,13 +60,19 @@ test("a failed plan switch replaces target confirmation and allows retry", async
     };
   });
   await independent.click();
-  await expect(page.getByRole("alert").filter({ hasText: "Could not save" })).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Could not save" }),
+  ).toBeVisible();
   await expect(page.getByRole("status")).toBeEmpty();
-  await expect(page.getByRole("button", { name: /Cedar Harbor/ })).toContainText("Selected");
+  await expect(
+    page.getByRole("button", { name: /Cedar Harbor/ }),
+  ).toContainText("Selected");
   await restore.evaluate((restoreStorage) => restoreStorage());
   await independent.click();
   await expect(page).toHaveURL("/practice");
-  await expect(page.getByText(/Independent attempts stay separate/)).toBeVisible();
+  await expect(
+    page.getByText(/Independent attempts stay separate/),
+  ).toBeVisible();
   await expect(page.getByRole("status")).toBeEmpty();
 });
 
@@ -87,9 +84,11 @@ test("a failed switch stays visible when pending Practice navigation completes",
   const status = page.getByRole("status");
   try {
     await page.goto("/targets", { waitUntil: "domcontentloaded" });
-    await page.getByLabel("Company name").fill("Cedar Harbor");
-    await page.getByText("Save and practice").click();
-    await expect(status).toHaveText("Saved target Cedar Harbor.");
+    await addCompany(page, "Cedar Harbor");
+    await page.getByText("All targets").click();
+    await page
+      .getByRole("button", { name: /Practice for Cedar Harbor/ })
+      .click();
     await page.evaluate(() => {
       Storage.prototype.setItem = () => {
         throw new Error("Storage full");
@@ -105,49 +104,53 @@ test("a failed switch stays visible when pending Practice navigation completes",
   await expect(page.getByText("Cedar Harbor", { exact: true })).toBeVisible();
   await expect(error).toBeVisible();
   await expect(status).toBeEmpty();
-  await page.getByRole("link", { name: "Targets" }).click();
+  await page.getByRole("link", { name: "Targets", exact: true }).click();
   await expect(page).toHaveURL("/targets");
   await expect(error).toHaveCount(0);
 });
 
-for (const kind of ["target", "attempt"]) {
-  test(`a saved ${kind} stays announced through overlapping navigation`, async ({
-    page,
-  }) => {
-    const target = kind === "target";
-    const destination = target ? "/practice" : "/";
-    const release = await delayPageLoad(page, destination);
-    await page.goto(target ? "/targets" : "/practice?question=incident", {
-      waitUntil: "domcontentloaded",
-    });
-    const status = page.getByRole("status");
-    const message = target ? "Saved target Cedar Harbor." : "Attempt saved.";
-    try {
-      const field = page.getByLabel(target ? "Company name" : "Your response");
-      const value = target ? "Cedar Harbor" : "Pause rollout.";
-      const save = page.getByRole("button", { name: /Save/ });
-      await field.fill(value);
-      await save.click();
-      await expect(status).toHaveText(message);
-      await expect(field).toBeEnabled();
-      await expect(field).not.toBeEditable();
-      await expect(save).toBeDisabled();
-      if (target) await page.getByRole("button", { name: /Cedar Harbor/ }).click();
-      else await page.getByRole("link", { name: "Today" }).click();
-      await field.press("End");
-      await field.pressSequentially(" correction");
-      await expect(field).toHaveValue(value);
-      await expect(save).toBeDisabled();
-    } finally {
-      release();
-    }
-    await expect(page).toHaveURL(destination);
-    await expect(status).toHaveText(message);
-    await page.getByRole("link", { name: "Targets" }).click();
-    await expect(page).toHaveURL("/targets");
-    await expect(status).toBeEmpty();
+test("a single company submission opens the overview and announces the save once", async ({
+  page,
+}) => {
+  await page.goto("/targets");
+  await addCompany(page, "Airbnb");
+  await expect(page.getByRole("status")).toHaveText("Saved target Airbnb.");
+  await page.getByText("All targets").click();
+  await expect(page.getByRole("status")).toBeEmpty();
+  await expect(page.locator("article")).toHaveCount(1);
+});
+
+test("a saved attempt stays announced through overlapping navigation", async ({
+  page,
+}) => {
+  const release = await delayPageLoad(page, "/");
+  await page.goto("/practice?question=incident", {
+    waitUntil: "domcontentloaded",
   });
-}
+  const status = page.getByRole("status");
+  try {
+    const field = page.getByLabel("Your response");
+    const save = page.getByRole("button", { name: /Save/ });
+    await field.fill("Pause rollout.");
+    await save.click();
+    await expect(status).toHaveText("Attempt saved.");
+    await expect(field).toBeEnabled();
+    await expect(field).not.toBeEditable();
+    await expect(save).toBeDisabled();
+    await page.getByRole("link", { name: "Today" }).click();
+    await field.press("End");
+    await field.pressSequentially(" correction");
+    await expect(field).toHaveValue("Pause rollout.");
+    await expect(save).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL("/");
+  await expect(status).toHaveText("Attempt saved.");
+  await page.getByRole("link", { name: "Targets" }).click();
+  await expect(page).toHaveURL("/targets");
+  await expect(status).toBeEmpty();
+});
 
 test("independent practice offers target setup only before editing", async ({
   page,
@@ -158,29 +161,37 @@ test("independent practice offers target setup only before editing", async ({
   await page.getByText("A stalled rollout").click();
   await page.getByLabel("Your response").fill("Pause rollout.");
   await expect(add).toHaveCount(0);
-  await expect(page.getByText(/Independent attempts stay separate/)).toBeVisible();
+  await expect(
+    page.getByText(/Independent attempts stay separate/),
+  ).toBeVisible();
 });
 
 test("company names save with single spaces and reject equivalent names", async ({
   page,
 }) => {
   await page.goto("/targets");
+  await page.getByText("Add company").click();
   const name = page.getByLabel("Company name");
-  const save = page.getByRole("button", { name: "Save and practice" });
+  const save = page.getByRole("button", { name: "Add target" });
   await name.fill("  Cedar   Harbor  ");
   await save.click();
-  await expect(page.getByText("Choose a question")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Cedar Harbor" }),
+  ).toBeVisible();
   const status = page.getByRole("status");
   await expect(status).toHaveAttribute("aria-live", "polite");
   await expect(status).toHaveText("Saved target Cedar Harbor.");
   await page.reload();
-  await expect(page.getByText("Choose a question")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Cedar Harbor" }),
+  ).toBeVisible();
   await expect(status).toBeEmpty();
   const companies = await page.evaluate(
     () => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies,
   );
   expect(companies).toMatchObject([{ name: "Cedar Harbor" }]);
-  await page.getByRole("link", { name: "Targets" }).click();
+  await page.getByRole("link", { name: "Targets", exact: true }).click();
+  await page.getByText("Add company").click();
   await name.fill("cedar  HARBOR");
   await save.click();
   await expect(page.getByText(/Already on your list/)).toBeVisible();
@@ -193,6 +204,7 @@ test("company names save with single spaces and reject equivalent names", async 
     localStorage.setItem(key, JSON.stringify(plan));
   });
   await page.reload();
+  await page.getByText("Add company").click();
   await name.fill("Cedar Harbor");
   await save.click();
   await expect(page.getByText(/Already on your list/)).toBeVisible();
@@ -200,13 +212,11 @@ test("company names save with single spaces and reject equivalent names", async 
 
 test("switching plans does not announce a new target", async ({ page }) => {
   await page.goto("/targets");
-  await page.getByLabel("Company name").fill("Cedar Harbor");
-  await page.getByText("Save and practice").click();
+  await addCompany(page, "Cedar Harbor");
   const status = page.getByRole("status");
   await expect(status).toHaveText("Saved target Cedar Harbor.");
-  await expect(page.getByText("Choose a question")).toBeVisible();
   for (const name of ["Independent practice", "Cedar Harbor"]) {
-    await page.getByRole("link", { name: "Targets" }).click();
+    await page.getByRole("link", { name: "Targets", exact: true }).click();
     await page.getByRole("button", { name }).click();
     await expect(page.getByText("Choose a question")).toBeVisible();
     await expect(page.getByText(name, { exact: true })).toBeVisible();
@@ -223,12 +233,16 @@ test("independent coverage starts with a saved response, not browsing", async ({
   const question = page.getByRole("link", { name: /A stalled rollout/ });
   async function openFirstQuestion() {
     await expect(start).toBeVisible();
-    await expect(page.getByText(/coverage|areas attempted|To do/i)).toHaveCount(0);
+    await expect(page.getByText(/coverage|areas attempted|To do/i)).toHaveCount(
+      0,
+    );
     await expect(page.locator("summary")).toHaveCount(0);
     await start.focus();
     await expect(start).toBeFocused();
     await start.press("Enter");
-    await expect(page.getByText("Infrastructure starter questions")).toBeVisible();
+    await expect(
+      page.getByText("Infrastructure starter questions"),
+    ).toBeVisible();
     await question.press("Enter");
     await expect(page.getByLabel("Your response")).toBeVisible();
   }
@@ -242,7 +256,9 @@ test("independent coverage starts with a saved response, not browsing", async ({
   await page.getByRole("button", { name: "Save attempt" }).press("Enter");
   await expect(page.getByText("Starter set coverage")).toBeVisible();
   await page.reload();
-  await expect(page.getByText("Independent practice · 1 of 3 areas attempted")).toBeVisible();
+  await expect(
+    page.getByText("Independent practice · 1 of 3 areas attempted"),
+  ).toBeVisible();
   await expect(page.getByText("To do")).toHaveCount(2);
   await page.locator("summary").press("Enter");
   await expect(page.getByText("Check in-flight orders.")).toBeVisible();
@@ -253,13 +269,14 @@ test("a company plan counts distinct areas and preserves responses", async ({
 }, info) => {
   await page.goto("/");
   const coverage = page.getByText(/of 3 areas attempted/);
-  await expect(page.getByRole("link", { name: "Start practice" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Start practice" }),
+  ).toBeVisible();
   await expect(coverage).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("empty.png"), fullPage: true });
   await page.getByText("Add a target").click();
-  await page.getByLabel("Company name").fill("Cedar Harbor");
-  await page.getByRole("button", { name: "Save and practice" }).click();
-  await page.getByText("A stalled rollout").click();
+  await addCompany(page, "Cedar Harbor");
+  await page.getByText("Start practice").click();
   await expect(page.getByLabel("Your response")).toBeVisible();
   await page.getByRole("link", { name: "Today" }).click();
   await expect(coverage).toContainText("Cedar Harbor · 0 of 3");
@@ -315,9 +332,7 @@ test("a company plan counts distinct areas and preserves responses", async ({
     fullPage: true,
   });
   await page.getByText("Targets", { exact: true }).click();
-  await page.getByLabel("Company name").fill("Lakefield");
-  await page.getByText("Save and practice").click();
-  await expect(page.getByText("Choose a question")).toBeVisible();
+  await addCompany(page, "Lakefield");
   await page.getByRole("link", { name: "Today" }).click();
   await expect(coverage).toContainText("Lakefield · 0 of 3");
   await expect(page.locator("summary")).toHaveCount(0);
@@ -332,13 +347,16 @@ test("a failed write retains the draft and grants no coverage", async ({
     };
   });
   await page.goto("/targets");
+  await page.getByText("Add company").click();
   await page.getByLabel("Company name").fill("Cedar Harbor");
-  await page.getByText("Save and practice").click();
-  const saveError = page.getByRole("alert").filter({ hasText: "Could not save" });
+  await page.getByText("Add target").click();
+  const saveError = page
+    .getByRole("alert")
+    .filter({ hasText: "Could not save" });
   await expect(saveError).toBeVisible();
   await expect(page.getByRole("status")).toBeEmpty();
   await expect(page.getByLabel("Company name")).toBeEditable();
-  await expect(page.getByText("Save and practice")).toBeEnabled();
+  await expect(page.getByText("Add target")).toBeEnabled();
   await page.goto("/practice?question=recovery");
   const response = page.getByLabel("Your response");
   await response.fill("Compare write logs.");
@@ -348,7 +366,9 @@ test("a failed write retains the draft and grants no coverage", async ({
   await expect(response).toBeEditable();
   await expect(page.getByText("Save attempt")).toBeEnabled();
   await page.getByRole("link", { name: "Today" }).click();
-  await expect(page.getByRole("link", { name: "Start practice" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Start practice" }),
+  ).toBeVisible();
   await expect(page.getByText(/areas attempted/)).toHaveCount(0);
 });
 
@@ -371,9 +391,8 @@ test("a deleted target requires explicit draft reassignment", async ({
   context,
 }) => {
   await page.goto("/targets");
-  await page.getByLabel("Company name").fill("Lakefield");
-  await page.getByText("Save and practice").click();
-  await page.getByText("A stalled rollout").click();
+  await addCompany(page, "Lakefield");
+  await page.getByText("Start practice").click();
   const draft = page.getByLabel("Your response");
   await draft.fill("Pause rollout.");
   const other = await context.newPage();
@@ -395,7 +414,9 @@ test("a deleted target requires explicit draft reassignment", async ({
   await expect(page.getByText("Pause rollout.")).toBeVisible();
 });
 
-test("Today supports pausing the orbit and reduced motion", async ({ page }) => {
+test("Today supports pausing the orbit and reduced motion", async ({
+  page,
+}) => {
   await page.goto("/");
   const canvas = page.locator("canvas");
   const orbitMoves = () =>
@@ -424,6 +445,8 @@ test("Today supports pausing the orbit and reduced motion", async ({ page }) => 
   await start.focus();
   await expect(start.locator("svg")).toHaveCSS("animation-name", "none");
   await start.press("Enter");
-  await expect(page.getByText("Infrastructure starter questions")).toBeVisible();
+  await expect(
+    page.getByText("Infrastructure starter questions"),
+  ).toBeVisible();
   await expect(canvas).toHaveCount(0);
 });

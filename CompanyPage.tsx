@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NameLookup from "./NameLookup";
 import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Layers, Plus } from "lucide-react";
@@ -6,11 +7,30 @@ import type { Company, Role } from "./plan";
 import {
   practiceUrl,
   readiness,
+  proficiencyLabel,
   roleName,
   targetLink,
   targetUrl,
   type TargetNavigation,
 } from "./readiness";
+
+const starterTitles = [
+  "Software Engineer",
+  "Infrastructure Engineer",
+  "Site Reliability Engineer",
+  "Platform Engineer",
+  "Backend Engineer",
+  "Frontend Engineer",
+  "Full Stack Engineer",
+  "Mobile Engineer",
+  "Security Engineer",
+  "Data Engineer",
+  "Machine Learning Engineer",
+  "Engineering Manager",
+  "Product Manager",
+  "Product Designer",
+  "Data Scientist",
+];
 
 export default function CompanyPage({
   plan,
@@ -29,6 +49,7 @@ export default function CompanyPage({
   const navigation = { plan, save, onSaveError };
   const router = useRouter();
   const { areas, remaining, next, goal } = readiness(plan, company, role);
+  const fresh = !goal && remaining.length === areas.length;
   const focus = role ? roleName(role) : "Whole company";
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"add" | "edit" | "goal">();
@@ -154,63 +175,99 @@ export default function CompanyPage({
               </button>
             )}
           </div>
-          <p>
-            {goal ? "For this goal" : "No goal yet · General practice"} ·
-            Infrastructure starter set
-          </p>
-          <strong>
-            Practice coverage · {areas.length - remaining.length} of{" "}
-            {areas.length} areas
-          </strong>
-          <div className="meter" aria-hidden="true">
-            {areas.map((a) => (
-              <span
-                key={a.question.id}
-                className={a.attempts.length ? "filled" : ""}
-              />
-            ))}
+          <div className="goal-status">
+            {goal ? (
+              <strong>
+                Ready by{" "}
+                <time dateTime={goal.date}>
+                  {new Date(goal.date + "T00:00:00").toLocaleDateString(
+                    undefined,
+                    { dateStyle: "medium" },
+                  )}
+                </time>{" "}
+                · {goal.hours} {goal.hours === 1 ? "hour" : "hours"} per week
+              </strong>
+            ) : (
+              <strong>No goal yet</strong>
+            )}
+            <p>{proficiencyLabel(areas)}</p>
+            {!goal && (
+              <p>
+                Choose a date and weekly time budget to track new practice for
+                this focus.
+              </p>
+            )}
+            <button
+              className={goal ? "quiet" : ""}
+              onClick={() => open("goal")}
+            >
+              {goal ? "Edit goal" : "Set a goal"}
+            </button>
           </div>
-          <small>
-            Only saved responses count. These areas are practice suggestions.
-          </small>
-          {areas.map(({ question, attempts, reviews }) => (
-            <div key={question.id} className="area">
-              <strong>{question.area}</strong>
+          {!fresh && (
+            <>
+              <strong>
+                Practice coverage · {areas.length - remaining.length} of{" "}
+                {areas.length} areas
+              </strong>
+              <div className="meter" aria-hidden="true">
+                {areas.map((a) => (
+                  <span
+                    key={a.question.id}
+                    className={a.attempts.length ? "filled" : ""}
+                  />
+                ))}
+              </div>
               <small>
-                {attempts.length
-                  ? attempts.length + " attempted"
-                  : "Not attempted"}
+                Infrastructure starter set · Only saved responses count.
               </small>
-              {!reviews.length ? (
-                <small>Proficiency unassessed</small>
-              ) : (
-                <>
+              {areas.map(({ question, attempts, reviews, feedback }) => (
+                <div key={question.id} className="area">
+                  <strong>{question.area}</strong>
                   <small>
-                    Proficiency · {reviews.length} with agent feedback
+                    {attempts.length
+                      ? attempts.length + " attempted"
+                      : "Not attempted"}
                   </small>
-                  <p>{reviews[0].review.feedback?.finding}</p>
-                  <small>
-                    {reviews[0].review.assistance} ·{" "}
-                    {new Date(reviews[0].review.date).toLocaleDateString()}
-                  </small>
-                </>
-              )}
-              {!!attempts.length && (
-                <details>
-                  <summary>Review attempts ({attempts.length})</summary>
-                  {attempts.map((a) => (
-                    <Link key={a.id} href={"/assess?id=" + a.id}>
-                      {question.title} · {new Date(a.date).toLocaleString()}
-                    </Link>
-                  ))}
-                </details>
-              )}
-            </div>
-          ))}
-          <small>
-            Retention unknown. Feedback applies to the submitted answer and does
-            not establish independent proficiency.
-          </small>
+                  {!reviews.length ? (
+                    <small>Proficiency unassessed</small>
+                  ) : (
+                    <>
+                      <small>
+                        Proficiency · {reviews.length} with agent feedback
+                      </small>
+                      <p>{reviews[0].review.feedback?.finding}</p>
+                      <small>
+                        {reviews[0].review.assistance} ·{" "}
+                        {new Date(reviews[0].review.date).toLocaleDateString()}
+                      </small>
+                    </>
+                  )}
+                  {!goal && !!feedback.length && (
+                    <small>
+                      General feedback on {feedback.length}{" "}
+                      {feedback.length === 1 ? "attempt" : "attempts"} · See
+                      review history
+                    </small>
+                  )}
+                  {!!attempts.length && (
+                    <details>
+                      <summary>Review attempts ({attempts.length})</summary>
+                      {attempts.map((a) => (
+                        <Link key={a.id} href={"/assess?id=" + a.id}>
+                          {question.title} · {new Date(a.date).toLocaleString()}
+                        </Link>
+                      ))}
+                    </details>
+                  )}
+                </div>
+              ))}
+              <small>
+                Retention unknown. Feedback applies to the submitted answer and
+                does not establish independent proficiency.
+              </small>
+            </>
+          )}
         </section>
         <div className="stack">
           <section className="panel next-up">
@@ -226,36 +283,12 @@ export default function CompanyPage({
                   : "Try this area again, then review your response on Today."}
             </p>
             <Link
-              className="primary"
+              className={goal ? "primary" : ""}
               href={practiceUrl(company, role, next.question.id)}
             >
               Start practice
               <ArrowRight />
             </Link>
-          </section>
-          <section className="panel">
-            <h2>Preparation goal</h2>
-            <p>{focus}</p>
-            {goal ? (
-              <p>
-                Ready by{" "}
-                <time dateTime={goal.date}>
-                  {new Date(goal.date + "T00:00:00").toLocaleDateString(
-                    undefined,
-                    { dateStyle: "medium" },
-                  )}
-                </time>{" "}
-                · {goal.hours} {goal.hours === 1 ? "hour" : "hours"} per week
-              </p>
-            ) : (
-              <p>
-                No goal yet. Set a date and weekly budget to track new attempts
-                separately.
-              </p>
-            )}
-            <button onClick={() => open("goal")}>
-              {goal ? "Edit goal" : "Set a goal"}
-            </button>
           </section>
         </div>
       </div>
@@ -306,15 +339,19 @@ export default function CompanyPage({
             </>
           ) : (
             <>
-              <label>
-                Role title
-                <input
-                  name="title"
-                  required
-                  maxLength={100}
-                  defaultValue={editing?.title}
-                />
-              </label>
+              <p>
+                Use a saved title or a general suggestion, or enter your own.
+                Suggestions do not indicate openings.
+              </p>
+              <NameLookup
+                name="title"
+                label="Role title"
+                initial={editing?.title}
+                known={company.roles.map((r) => r.title)}
+                suggestions={starterTitles}
+                placeholder="Try Software Engineer"
+                onChange={() => setError("")}
+              />
               <label>
                 Level (optional)
                 <input

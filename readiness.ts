@@ -34,7 +34,8 @@ export function targetLink(
   return {
     href: targetUrl(company, role),
     onNavigate(event: { preventDefault: () => void }) {
-      if (plan.selected === company.id && plan.selectedRole === role?.id) return;
+      if (plan.selected === company.id && plan.selectedRole === role?.id)
+        return;
       if (!save({ ...plan, selected: company.id, selectedRole: role?.id })) {
         event.preventDefault();
         onSaveError("Could not save. Check browser storage and try again.");
@@ -69,25 +70,31 @@ export function readiness(plan: Plan, company?: Company, role?: Role) {
         a.response.trim(),
     );
     // A provider may have reviewed an edited excerpt or a different rubric.
-    const reviews = goal
-      ? attempts
-          .flatMap((attempt) => {
-            const review = attempt.assessments.find(
-              (a) =>
-                a.outcome === "Completed" &&
-                a.feedback &&
-                a.version === question.version &&
-                a.evidence.question === attempt.prompt &&
-                a.evidence.answer === attempt.response &&
-                a.evidence.rubric === question.rubric,
-            );
-            return review ? [{ attempt, review }] : [];
-          })
-          .sort((a, b) => Date.parse(b.review.date) - Date.parse(a.review.date))
-      : [];
-    return { question, attempts, reviews };
+    const feedback = attempts
+      .flatMap((attempt) => {
+        const review = attempt.assessments.find(
+          (a) =>
+            a.outcome === "Completed" &&
+            a.feedback &&
+            a.version === question.version &&
+            a.evidence.question === attempt.prompt &&
+            a.evidence.answer === attempt.response &&
+            a.evidence.rubric === question.rubric,
+        );
+        return review ? [{ attempt, review }] : [];
+      })
+      .sort((a, b) => Date.parse(b.review.date) - Date.parse(a.review.date));
+    // General feedback remains visible without credit toward a confirmed goal.
+    return { question, attempts, reviews: goal ? feedback : [], feedback };
   });
   const remaining = areas.filter((a) => !a.attempts.length);
   const next = remaining[0] ?? areas.find((a) => !a.reviews.length) ?? areas[0];
   return { history, areas, remaining, next, goal };
+}
+
+export function proficiencyLabel(areas: ReturnType<typeof readiness>["areas"]) {
+  const count = areas.reduce((total, area) => total + area.reviews.length, 0);
+  return count
+    ? `${count} assessed ${count === 1 ? "attempt" : "attempts"}`
+    : "Proficiency unassessed";
 }
