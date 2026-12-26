@@ -14,6 +14,10 @@ import Import from "../resume/Import";
 import { Editor } from "../resume/Editor";
 import { Requests } from "../resume/Requests";
 
+// Keep failed writes in this tab across client-side navigation. A stale
+// revision stays stale so recovery cannot overwrite newer edits.
+const pending = new Map<string, { record: Resume; expected: number }>();
+
 function download(blob: Blob, name: string) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -28,7 +32,13 @@ export default function Experience(workspace: Workspace) {
   const [error, setError] = useState(false);
   useEffect(() => {
     library()
-      .then(setRecords)
+      .then((rows) =>
+        setRecords(
+          rows.sort(
+            (a, b) => Number(pending.has(b.id)) - Number(pending.has(a.id)),
+          ),
+        ),
+      )
       .catch(() => setError(true));
   }, []);
   if (error)
@@ -77,11 +87,14 @@ function Studio({
   select: (i: number) => void;
   onSaved: (r: Resume) => void;
 }) {
-  const [record, setRecord] = useState(initial);
-  const latest = useRef(initial);
-  const saved = useRef(initial.draft.revision);
+  const [recovery] = useState(() => pending.get(initial.id));
+  const [record, setRecord] = useState(recovery?.record ?? initial);
+  const latest = useRef(record);
+  const saved = useRef(recovery?.expected ?? initial.draft.revision);
   const writing = useRef(false);
-  const [state, setState] = useState<"Saved" | "Saving" | "Unsaved">("Saved");
+  const [state, setState] = useState<"Saved" | "Saving" | "Unsaved">(
+    recovery ? "Unsaved" : "Saved",
+  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [copies, setCopies] = useState<Awaited<ReturnType<typeof historyFor>>>(
@@ -110,6 +123,9 @@ function Studio({
         const next = latest.current;
         await save(next.id, next.draft, saved.current);
         saved.current = next.draft.revision;
+        const waiting = pending.get(next.id);
+        if (waiting?.record === next) pending.delete(next.id);
+        else if (waiting) waiting.expected = saved.current;
         onSaved(next);
       }
       setState("Saved");
@@ -124,6 +140,7 @@ function Studio({
     edit(draft);
     draft.revision++;
     latest.current = { ...latest.current, draft };
+    pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
     setMessage("");
     void flush();

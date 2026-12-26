@@ -30,7 +30,7 @@ async function extract(file: File) {
 
 self.onmessage = async ({ data }: MessageEvent<File>) => {
   try {
-    const text = await extract(data);
+    const text = (await extract(data)).replace(/\r\n?/g, "\n");
     self.postMessage(
       text.trim() && !text.includes("\0") && text.length <= 100000
         ? text

@@ -2,7 +2,7 @@ import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
 
 import { receipt } from "../agents";
-import { finding, type Output } from "./protocol";
+import { supportedNumbers, finding, type Output } from "./protocol";
 
 const story = z.object({
   context: z.string(),
@@ -67,8 +67,14 @@ export function supported(source: Original, item: Story) {
   return Boolean(
     item.contribution.trim() &&
     item.wording.trim() &&
-    (!item.excerpt ||
-      (item.excerpt.trim() && source.text.includes(item.excerpt))),
+    supportedNumbers(
+      item.wording,
+      [item.context, item.contribution, item.outcome].join(" "),
+    ) &&
+    ((!item.proposal && !item.excerpt) ||
+      (item.excerpt.trim() &&
+        source.text.includes(item.excerpt) &&
+        item.excerpt.includes(item.contribution.trim()))),
   );
 }
 

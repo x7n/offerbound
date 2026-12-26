@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Folder, Sheet } from "./Folder";
 import {
   newRole,
@@ -19,11 +19,22 @@ function Edit({
   children: ReactNode;
   view: ReactNode;
 }) {
+  const form = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   return (
     <>
-      {editing ? children : view}
-      <button onClick={() => setEditing(!editing)}>
+      {editing ? <div ref={form}>{children}</div> : view}
+      <button
+        onClick={() => {
+          setEditing(!editing);
+          if (!editing)
+            requestAnimationFrame(() =>
+              form.current
+                ?.querySelector<HTMLElement>("input,textarea")
+                ?.focus(),
+            );
+        }}
+      >
         {editing ? "Done editing" : "Edit " + label}
       </button>
     </>
@@ -52,7 +63,7 @@ function StoryCard({
     context: "Context",
     contribution: "Contribution",
     outcome: "Outcome",
-    excerpt: "Source excerpt (optional)",
+    excerpt: story.proposal ? "Source excerpt" : "Source excerpt (optional)",
     wording: "Resume wording",
   };
   const eligible = supported(source, story);
@@ -101,12 +112,13 @@ function StoryCard({
           </label>
         ))}
       </Edit>
-      {story.excerpt &&
-        (!story.excerpt.trim() || !source.text.includes(story.excerpt)) && (
-          <p role="alert">
-            Use an exact excerpt from the original or leave it blank.
-          </p>
-        )}
+      {!eligible && story.wording && (
+        <p role="alert">
+          Include a contribution and support every number with a fact. An
+          imported story needs an exact source excerpt containing the
+          contribution.
+        </p>
+      )}
       <label className="choice">
         <input
           type="checkbox"

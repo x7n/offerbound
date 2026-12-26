@@ -19,7 +19,7 @@ import {
 import { appendSection, type Resume, type Change } from "./store";
 
 // Only suggest sections beneath a recognizable heading. Every selection starts empty.
-function experienceBlocks(source: string) {
+function experienceBlocks(source: string, docx: boolean) {
   const lines = source.split(/\r?\n/);
   const start = lines.findIndex((s) =>
     /^\s*(?:(?:work|professional|relevant) )?(?:experience|employment|work history)\s*:?\s*$/i.test(
@@ -28,20 +28,19 @@ function experienceBlocks(source: string) {
   );
   if (start < 0) return [];
   const body = lines.slice(start + 1);
-  const end = body.findIndex(
-    (s) =>
-      /^\s*(?:summary|skills|projects|education|certifications|awards|languages|interests|community|references|volunteering|contact|profile|custom)\b/i.test(
-        s,
-      ) || /^[A-Z][A-Z ]{3,}$/.test(s),
+  const end = body.findIndex((s) =>
+    /^\s*(?:summary|skills|projects|education|certifications|awards|languages|interests|community|references|volunteering|contact|profile|custom)\b/i.test(
+      s,
+    ),
   );
   return body
     .slice(0, end < 0 ? undefined : end)
     .join("\n")
-    .split(/\n\s*\n/)
+    .split(docx ? /\n{4,}/ : /\n\s*\n/)
     .map((s) => s.trim())
     .filter(
       (s) =>
-        s && !/@|https?:|\d[\d ().+-]{7,}\d/i.test(s) && source.includes(s),
+        s && !/@|https?:|(?:\d[ ().+-]*){10}/i.test(s) && source.includes(s),
     );
 }
 
@@ -72,28 +71,33 @@ export function Requests({
   const { source, draft } = record;
   const importing = mode === "import";
   const choices = importing
-    ? experienceBlocks(source.text)
+    ? experienceBlocks(
+        source.text,
+        !!source.file?.name.toLowerCase().endsWith(".docx"),
+      )
     : draft.companies.flatMap((c) =>
         c.roles.flatMap((r) =>
           r.stories
             .filter((s) => s.contribution.trim())
             .map((s) =>
               [
-                c.employer,
-                r.title,
-                r.team,
-                r.dates,
-                s.context,
-                s.contribution,
-                s.outcome,
-                s.wording,
+                [c.employer, r.title, r.team, r.dates]
+                  .filter(Boolean)
+                  .join(" · "),
+                s.context && "Context: " + s.context,
+                "Contribution: " + s.contribution,
+                s.outcome && "Outcome: " + s.outcome,
+                s.wording &&
+                  s.wording !== s.contribution &&
+                  "Draft wording: " + s.wording,
               ]
                 .filter(Boolean)
                 .join("\n"),
             ),
         ),
       );
-  const chosen = choices.filter((_, i) => selection.includes(String(i)));
+  const keys = choices.map((text, i) => JSON.stringify([i, text]));
+  const chosen = choices.filter((_, i) => selection.includes(keys[i]));
   if (importing && custom.trim()) chosen.push(custom.trim());
   const [provider, engine] = destination.split("/") as [Provider, string];
   const connected = plan.connections.includes(provider);
@@ -312,43 +316,48 @@ export function Requests({
                   )}
                 </select>
               </label>
-              <p>
-                Nothing is selected initially. Check for contact details and
-                private material. Filtering can miss them.
-              </p>
-              {choices.map((text, i) => (
-                <label className="choice" key={i}>
-                  <input
-                    type="checkbox"
-                    checked={selection.includes(String(i))}
-                    onChange={(e) => {
-                      setPreview(undefined);
-                      setSelection(
-                        e.target.checked
-                          ? [...selection, String(i)]
-                          : selection.filter((n) => n !== String(i)),
-                      );
-                    }}
-                  />
-                  <span className="response">{text}</span>
-                </label>
-              ))}
-              {importing ? (
-                <label>
-                  Additional exact excerpt from original
-                  <textarea
-                    value={custom}
-                    onChange={(e) => {
-                      setPreview(undefined);
-                      setCustom(e.target.value);
-                    }}
-                  />
-                </label>
-              ) : (
-                !choices.length && (
-                  <p>Add a contribution before requesting a review.</p>
-                )
-              )}
+              <details open={!importing || !!selection.length || !!custom}>
+                <summary>
+                  {importing ? "Choose experience excerpts" : "Choose stories"}
+                </summary>
+                <p>
+                  Nothing is selected initially. Check for contact details and
+                  private material. Filtering can miss them.
+                </p>
+                {choices.map((text, i) => (
+                  <label className="choice" key={i}>
+                    <input
+                      type="checkbox"
+                      checked={selection.includes(keys[i])}
+                      onChange={(e) => {
+                        setPreview(undefined);
+                        setSelection(
+                          e.target.checked
+                            ? [...selection, keys[i]]
+                            : selection.filter((n) => n !== keys[i]),
+                        );
+                      }}
+                    />
+                    <span className="response">{text}</span>
+                  </label>
+                ))}
+                {importing ? (
+                  <label>
+                    Additional exact excerpt from original
+                    <textarea
+                      value={custom}
+                      onChange={(e) => {
+                        setPreview(undefined);
+                        setCustom(e.target.value);
+                      }}
+                    />
+                  </label>
+                ) : (
+                  !choices.length && (
+                    <p>Add a contribution before requesting a review.</p>
+                  )
+                )}
+              </details>
               {chosen.length > 0 && !valid && connected && (
                 <p role="alert">
                   Check the excerpt and target. Select up to 12 sections of
@@ -362,9 +371,10 @@ export function Requests({
                     calls
                   </h3>
                   <p>
-                    Each call returns a completed result. Editing during the run
-                    leaves the approved requests unchanged. Provider usage may
-                    incur charges.
+                    Both agents return only completed results per call. The CLI
+                    adds its own system context and output schema. Editing
+                    during the run leaves the approved requests unchanged.
+                    Provider usage may incur charges.
                   </p>
                   {preview.map((r, i) => (
                     <div key={i}>

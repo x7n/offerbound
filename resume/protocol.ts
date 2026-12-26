@@ -38,13 +38,13 @@ export function instructionsFor(input: Task) {
   return (
     safety +
     (input.kind === "import"
-      ? "Extract one story per contribution from this experience section. Use verbatim substrings for employer, title, team, dates, context, contribution and outcome. Use empty strings for unknowns. Include an exact contiguous excerpt containing the contribution. Suggest concise grounded resume wording in wording. Return an empty stories array when there is no contribution."
+      ? "Extract one story per contribution from this experience section. Use verbatim substrings for employer, title, team, dates, context, contribution and outcome. Use empty strings for unknowns. Include a short exact contiguous excerpt containing the contribution, context and outcome from the same role. Do not combine companies or roles. Use only numbers explicitly present in those facts. Suggest concise grounded resume wording in wording. Return an empty stories array when there is no contribution."
       : "Review only the selected resume stories together for the specified role and level. Give one concise finding with an exact supporting quote in excerpt. " +
         runbook.criteria[input.criterion])
   );
 }
 export function prompt(input: Task) {
-  return instructionsFor(input) + "\n" + JSON.stringify(input);
+  return instructionsFor(input) + "\n" + JSON.stringify(task.parse(input));
 }
 const field = z.string();
 export const section = z.strictObject({
@@ -69,6 +69,13 @@ export const response = z.strictObject({
 });
 export type Output = z.infer<typeof response>["feedback"];
 
+export function supportedNumbers(wording: string, evidence: string) {
+  const numbers = (text: string) =>
+    text.match(/\d+(?:[.,]\d+)*(?:%|[xX])?/g) ?? [];
+  const known = new Set(numbers(evidence));
+  return numbers(wording).every((n) => known.has(n));
+}
+
 export function validateOutput(input: Task, raw: unknown): Output | undefined {
   if (input.kind === "review") {
     const item = finding.safeParse(raw).data;
@@ -90,6 +97,12 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
           wording.length <= 1500 &&
           facts.contribution.trim() &&
           facts.excerpt.includes(facts.contribution) &&
+          facts.excerpt.includes(facts.context) &&
+          facts.excerpt.includes(facts.outcome) &&
+          supportedNumbers(
+            wording,
+            [facts.context, facts.contribution, facts.outcome].join(" "),
+          ) &&
           Object.values(facts).every((value) => input.text.includes(value)),
       )
     )

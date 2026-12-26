@@ -92,7 +92,7 @@ only. Anyone with access to the profile can read them. Clearing site data
 erases them. Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
 
-Drafts last only while the editor is open. Choose **Save attempt** and
+Practice drafts last only while the editor is open. Choose **Save attempt** and
 wait for “Attempt saved.” before leaving or reloading. If the company
 disappears while you write, choose **Move draft to independent practice**
 and then **Save attempt** to keep the answer in your independent history.
@@ -126,3 +126,38 @@ response is simulated even in this mode.
 See the [product foundation](docs/product-foundation.md),
 [information architecture](docs/information-architecture.md) and
 [PR quality policy](CONTRIBUTING.md).
+
+## Resume studio
+
+In **Experience**, paste a synthetic resume or choose a UTF-8 TXT, text
+PDF (up to 50 pages) or DOCX file, up to 5 MB and 100,000 characters.
+Extraction uses PDF.js or Mammoth in a local worker. Check the extracted
+text. Images, columns, headers and custom formatting may be missing or
+out of order. Paste text for scans, protected or unsupported files.
+The original file stays available byte for byte. Pasted text is retained
+as entered in the browser. Each import creates a separate IndexedDB record
+on this browser origin. Site data includes unencrypted originals, drafts,
+review snapshots, receipts and exported text history. Use a private profile,
+one editing tab and synthetic material. Wait for **Saved in this browser**.
+
+1. Import a fictional work history with an EXPERIENCE heading, an employer
+   and “Built tests.” Keep a custom section in the original. Choose **Add
+   company**, edit the role, then edit the story. Add the contribution and
+   wording. Unknown outcomes can stay empty. Confirm the evidence and
+   approve the wording. Export TXT or copy it into the original layout.
+   Editing the role or story reopens approval and keeps prior exports.
+2. With a connected agent on the local server, choose the destination and
+   select experience excerpts. Suggestions use English headings and blank
+   lines. Paste an exact excerpt when boundaries are unclear. Inspect every
+   call before approving. Contact fields stay local, but filters can miss
+   private details in selected text. Review costs and provider terms first.
+3. Each excerpt makes one call. Both CLIs return validated results only at
+   call completion. Open a company while another call runs and edit a story.
+   Cancel or trigger an invalid result. Earlier cards and edits remain.
+   Check the excerpt and wording yourself. Matching source text and numeric
+   checks cannot establish that every claim is true.
+4. Choose **Evaluate with runbook**, set role and level, and select stories.
+   Review v1 makes three calls over the same selection for scope, impact and
+   overall structure. Findings retain the reviewed snapshot. Each request
+   has its own receipt. Summary generation, skills generation, job tailoring
+   and rewriting the original document are outside this workflow.

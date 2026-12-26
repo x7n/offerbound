@@ -55,15 +55,24 @@ export function Folder({
       for (const [i, { sheet, card, height }] of sheets.entries()) {
         const angle = depth * 88 * (i % 2 === 0 ? -1 : 1);
         const radians = (angle * Math.PI) / 180;
+        // Equal depth per pair keeps long editor sheets behind the cover.
+        const depthScale =
+          Math.min(
+            90,
+            sheets[i - (i % 2)].height,
+            sheets[i - (i % 2) + 1]?.height ?? height,
+          ) / Math.max(1, height);
         sheet.style.height =
           progress === 1 ? "" : height * Math.cos(radians) + "px";
         card.style.transform =
-          progress === 1 ? "" : `translateZ(${hinge}px) rotateX(${angle}deg)`;
+          progress === 1
+            ? ""
+            : `translateZ(${hinge}px) scaleZ(${depthScale}) rotateX(${angle}deg)`;
         card.style.setProperty(
           "--crease",
           String(progress === 1 ? 0 : Math.min(0.85, depth * 0.94)),
         );
-        hinge += height * Math.sin(radians);
+        hinge += height * depthScale * Math.sin(radians);
       }
       if (progress < 1) motion.frame = requestAnimationFrame(animate);
       else {
