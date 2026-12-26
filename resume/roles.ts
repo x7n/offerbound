@@ -71,6 +71,11 @@ export function hasRole(s: string) {
   );
 }
 const singleDate = new RegExp(`^${endpoint}$`, "i");
+const metadataLabel = /^(?:location|dates|team)\s*:/i;
+export function hasInlineClaim(header: string) {
+  const fields = header.split("\n").flatMap(parts);
+  return /[:：]\s*\S/.test(fields.map((field) => field.replace(metadataLabel, "")).join("|"));
+}
 function metadata(s: string) {
   return !!s.trim() && (period.test(s) || metadataOnly(s));
 }
@@ -79,7 +84,7 @@ export function metadataOnly(line: string) {
   return parts(value.replace(period, "")).every(
     (part) =>
       singleDate.test(part) ||
-      /^(?:location|dates|team)\s*:/i.test(part) ||
+      metadataLabel.test(part) ||
       isPlace(part),
   );
 }

@@ -1,4 +1,4 @@
-import { bullet, describe, hasRole, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
+import { bullet, describe, hasInlineClaim, hasRole, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -239,7 +239,7 @@ export function clearRole(block: string) {
   const structured = header.split("\n").some(hasRole);
   return (
     !bullet.test(header) &&
-    !/[:：]\s*\S/.test(header.replace(/^(?:Team|Location|Dates):/gim, "")) &&
+    !hasInlineClaim(header) &&
     body.every(
       (line) =>
         safeLine(line) &&

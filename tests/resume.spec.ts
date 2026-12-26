@@ -1838,6 +1838,14 @@ test("multiline headings preserve signed detected and imported contributions", (
   }
 });
 
+test("role headers accept metadata labels only at field boundaries", () => {
+  for (const row of ["Dates: Jan 2024 | Team: Platform", "Team: Platform | Dates: Jan 2024"]) {
+    expect(clearRole("Manager\n" + row + "\nLed hiring.")).toBe(true);
+  }
+  expect(clearRole("Acme | Engineer | Claim: Built tests.\nLed hiring.")).toBe(false);
+  expect(clearRole("Acme | Engineer | Location: Remote Claim: Built tests.\nLed hiring.")).toBe(false);
+});
+
 test("single dates stay on promotions without supplying an employer or end date", async ({ page }) => {
   const roles = [
     "Acme | Engineer\nBuilt tests.",
@@ -1846,6 +1854,8 @@ test("single dates stay on promotions without supplying an employer or end date"
     "VP | Feb 2026\nManaged planning.",
     "Manager\nRemote | Jan 2024\nLed hiring.",
     "Manager\nJan 2024 | Remote\nLed hiring.",
+    "Manager\nJan 2024 | Location: Remote\nLed hiring.",
+    "Manager\nLocation: Remote | Jan 2024\nLed hiring.",
   ];
   const text = roles.join("\n");
   expect(roleBlocks(text)).toEqual(roles);
@@ -1858,6 +1868,8 @@ test("single dates stay on promotions without supplying an employer or end date"
     ["Manager", "Jan 2024", ""],
     ["Director", "2025", ""],
     ["VP", "Feb 2026", ""],
+    ["Manager", "Jan 2024", "Remote"],
+    ["Manager", "Jan 2024", "Remote"],
     ["Manager", "Jan 2024", "Remote"],
     ["Manager", "Jan 2024", "Remote"],
   ];
