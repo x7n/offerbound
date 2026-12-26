@@ -2,7 +2,14 @@ import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
 
 import { receipt } from "../agents";
-import { grounded, supportedNumbers, finding, type Output } from "./protocol";
+import {
+  containsFact,
+  finding,
+  matchingBlock,
+  supportedNumbers,
+  type Association,
+  type Output,
+} from "./protocol";
 
 const story = z.object({
   context: z.string(),
@@ -12,6 +19,13 @@ const story = z.object({
   wording: z.string(),
   approved: z.boolean(),
   proposal: z.string(),
+  origin: z.object({
+    block: z.string(),
+    employer: z.string(),
+    title: z.string(),
+    team: z.string(),
+    dates: z.string(),
+  }).optional(),
 });
 const role = z.object({
   title: z.string(),
@@ -63,27 +77,30 @@ export function newRole(): Role {
   return { title: "", team: "", dates: "", stories: [newStory()] };
 }
 
-export function supported(source: Original, item: Story) {
-  return Boolean(
-    item.contribution.trim() &&
-    item.wording.trim() &&
-    supportedNumbers(
-      item.wording,
-      [item.context, item.contribution, item.outcome].join(" "),
-    ) &&
-    ((!item.proposal && !item.excerpt) ||
-      (item.excerpt.trim() &&
-        grounded(source.text, item))),
-  );
+export function supported(source: Original, item: Story, role: Association) {
+  if (!item.contribution.trim() || !item.wording.trim() || !supportedNumbers(item))
+    return false;
+  if (!item.proposal)
+    return !item.excerpt || !!matchingBlock(source.text, item);
+
+  const { origin } = item;
+  return !!origin &&
+    role.employer === origin.employer &&
+    role.title === origin.title &&
+    role.team === origin.team &&
+    role.dates === origin.dates &&
+    containsFact(source.text, origin.block) &&
+    !!matchingBlock(origin.block, item, role);
 }
 
 export function approvedText({ source, draft }: Resume) {
   return draft.companies
-    .flatMap((c) => c.roles)
-    .flatMap(({ stories }) =>
-      stories
-        .filter((item) => item.approved && supported(source, item))
-        .map((item) => item.wording),
+    .flatMap(({ employer, roles }) =>
+      roles.flatMap(({ stories, ...role }) =>
+        stories
+          .filter((item) => item.approved && supported(source, item, { employer, ...role }))
+          .map((item) => item.wording),
+      ),
     )
     .join("\n\n");
 }
@@ -206,8 +223,12 @@ export async function historyFor(id: string) {
 export function appendSection(
   draft: Draft,
   output: Extract<Output, { stories: unknown }>,
+  selection: string,
 ) {
   for (const { employer, title, team, dates, ...item } of output.stories) {
+    const association = { employer, title, team, dates };
+    const block = matchingBlock(selection, item, association);
+    if (!block) throw new Error("Missing source role");
     let group = employer
       ? draft.companies.find((c) => c.employer === employer)
       : undefined;
@@ -222,7 +243,12 @@ export function appendSection(
       job = { title, team, dates, stories: [] };
       group.roles.push(job);
     }
-    job.stories.push({ ...item, proposal: item.wording, approved: false });
+    job.stories.push({
+      ...item,
+      origin: { block, ...association },
+      proposal: item.wording,
+      approved: false,
+    });
   }
 }
 

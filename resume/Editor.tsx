@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import type { Association } from "./protocol";
 import { Folder, Sheet } from "./Folder";
 import {
   newRole,
@@ -42,11 +43,13 @@ function Edit({
 }
 
 function StoryCard({
+  association,
   story,
   source,
   update,
   index,
 }: {
+  association: Association;
   story: Story;
   source: Resume["source"];
   update: (patch: Partial<Story>) => void;
@@ -66,7 +69,7 @@ function StoryCard({
     excerpt: story.proposal ? "Source excerpt" : "Source excerpt (optional)",
     wording: "Resume wording",
   };
-  const eligible = supported(source, story);
+  const eligible = supported(source, story, association);
   return (
     <Sheet>
       <span className="cap">
@@ -116,7 +119,8 @@ function StoryCard({
         <p role="alert">
           Include a contribution and support every number with a fact. A source
           excerpt must match one role in the original and contain all three
-          evidence fields with complete numbers.
+          evidence fields with complete numbers. Imported proposals must keep
+          their original company and role details. Add a story for a new claim.
         </p>
       )}
       <label className="choice">
@@ -284,6 +288,7 @@ function RoleSheets({
         <StoryCard
           key={k}
           index={k}
+          association={{ employer, title: role.title, team: role.team, dates: role.dates }}
           story={story}
           source={source}
           update={(patch) =>

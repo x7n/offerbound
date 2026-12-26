@@ -71,13 +71,19 @@ export const response = z.strictObject({
 });
 export type Output = z.infer<typeof response>["feedback"];
 
-const metric = /[+−-]?[.,]?\d+(?:[.,]\d+)*(?:[\p{Zs}\t]*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/giu;
+const metric = /[+−-]?[.,]?(?:\d{1,3}(?:\p{Zs}\d{3})+(?!\d)|\d+)(?:[.,]\d+)*(?:[\p{Zs}\t]*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/giu;
 
-export function supportedNumbers(wording: string, evidence: string) {
+type ImportedStory = z.infer<typeof section>["stories"][number];
+type Evidence = Pick<ImportedStory, "context" | "contribution" | "outcome">;
+export type Association = Pick<ImportedStory, "employer" | "title" | "team" | "dates">;
+
+export function supportedNumbers(item: Evidence & { wording: string }) {
   const numbers = (text: string) =>
     text.match(metric)?.map((n) => n.toLowerCase().replace(/\s/g, "")) ?? [];
-  const known = new Set(numbers(evidence));
-  return numbers(wording).every((n) => known.has(n));
+  const known = new Set(
+    [item.context, item.contribution, item.outcome].flatMap(numbers),
+  );
+  return numbers(item.wording).every((n) => known.has(n));
 }
 
 export function containsFact(source: string, quote: string) {
@@ -98,18 +104,28 @@ export function containsFact(source: string, quote: string) {
   return true;
 }
 
-export function grounded(
+export function matchingBlock(
   source: string,
-  item: Pick<z.infer<typeof section>["stories"][number],
-    "excerpt" | "context" | "contribution" | "outcome">,
+  item: Evidence & { excerpt: string },
+  association?: Association,
 ) {
-  return (
-    clearRole(item.excerpt) &&
-    roleBlocks(source).some((block) => containsFact(block, item.excerpt)) &&
-    [item.context, item.contribution, item.outcome].every((fact) =>
+  if (
+    !item.excerpt.trim() ||
+    ![item.context, item.contribution, item.outcome].every((fact) =>
       containsFact(item.excerpt, fact.trim()),
     )
-  );
+  ) return;
+
+  return roleBlocks(source).find((block) => {
+    if (!clearRole(block) || !containsFact(block, item.excerpt)) return false;
+    const [header, ...body] = roleLines(block);
+    if (association) {
+      const { employer, title, team, dates } = association;
+      if (![employer, title, team, dates].every((value) => containsFact(header, value)))
+        return false;
+    }
+    return !body.length || containsFact(body.join("\n"), item.contribution.trim());
+  });
 }
 
 export function roleBlocks(text: string) {
@@ -147,30 +163,17 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
     )
       return item;
   } else {
-    const blocks = roleBlocks(input.text).filter(clearRole);
     const data = section.safeParse(raw).data;
     if (
       data &&
       data.stories.length <= 40 &&
       data.stories.every(
-        ({ wording, ...facts }) =>
-          wording.trim() &&
-          wording.length <= 1500 &&
-          facts.contribution.trim() &&
-          supportedNumbers(
-            wording,
-            [facts.context, facts.contribution, facts.outcome].join(" "),
-          ) &&
-          blocks.some((block) => {
-            const [header, ...body] = roleLines(block);
-            return (
-              [facts.employer, facts.title, facts.team, facts.dates].every(
-                (value) => containsFact(header, value),
-              ) &&
-              grounded(block, facts) &&
-              (!body.length || containsFact(body.join("\n"), facts.contribution))
-            );
-          }),
+        (item) =>
+          item.wording.trim() &&
+          item.wording.length <= 1500 &&
+          item.contribution.trim() &&
+          supportedNumbers(item) &&
+          matchingBlock(input.text, item, item),
       )
     )
       return data;

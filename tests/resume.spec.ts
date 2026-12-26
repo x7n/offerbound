@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { approvedText, supported } from "../resume/store";
+import { appendSection, approvedText, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
 import { validateOutput, type ResumeRequest, type Task } from "../resume/protocol";
@@ -87,6 +87,57 @@ test("unseparated employers require a narrower role excerpt", () => {
   }
 });
 
+test("imported bullet evidence stays bound to the original role", () => {
+  const excerpt = "- Built tests.\n- Saved 40%.";
+  const block = "Northwind | Engineer | Platform | 2020 - 2024\n" + excerpt;
+  const selection = block + "\n\nContoso\nSaved 60%.";
+  const record: Resume = {
+    id: "test", source: { name: "Synthetic", text: selection },
+    draft: { contact: "", revision: 0, receipts: [], findings: [], companies: [] },
+  };
+  const item = {
+    ...story, employer: "Northwind", team: "Platform", excerpt,
+    outcome: "Saved 40%.", wording: "Built tests. Saved 40%.",
+  };
+  const output = validateOutput({ ...selected, text: selection }, { stories: [item] });
+  if (!output || !("stories" in output)) throw Error("Valid bullet excerpt rejected");
+  appendSection(record.draft, output, selection);
+  const company = record.draft.companies[0];
+  const role = company.roles[0];
+  const proposal = role.stories[0];
+  proposal.approved = true;
+  expect(approvedText(record)).toBe(item.wording);
+  for (const key of ["title", "team", "dates"] as const) {
+    role[key] = "";
+    expect(approvedText(record)).toBe("");
+    role[key] = item[key];
+  }
+  company.employer = "Contoso";
+  expect(approvedText(record)).toBe("");
+  company.employer = item.employer;
+  expect(supported(record.source, { ...proposal, origin: undefined }, item)).toBe(false);
+  Object.assign(proposal, {
+    excerpt: "Saved 60%.", contribution: "Saved 60%.", wording: "Saved 60%.", outcome: "",
+  });
+  expect(supported(record.source, proposal, item)).toBe(false);
+  expect(approvedText(record)).toBe("");
+});
+
+test("separate facts cannot manufacture a magnitude or grouped quantity", () => {
+  for (const [excerpt, outcome, wording] of [
+    ["Built 5 services for a million users.", "million users", "Built 5 million users."],
+    ["Built 5 services for 500 users.", "500 users", "Built 5 500 users."],
+  ]) {
+    const item = { ...story, excerpt, contribution: "Built 5", outcome, wording };
+    const text = first.replace("Built tests.", excerpt);
+    expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeUndefined();
+    const manual = { ...item, excerpt: "", proposal: "", approved: true };
+    const original = { name: "Synthetic", text };
+    expect(supported(original, manual, story)).toBe(false);
+    expect(supported(original, { ...manual, wording: "Built 5 services." }, story)).toBe(true);
+  }
+});
+
 test("editing a proposal cannot combine evidence from separate roles", () => {
   for (const text of [
     first + "\n\nContoso\nSaved 40%.",
@@ -96,9 +147,10 @@ test("editing a proposal cannot combine evidence from separate roles", () => {
     const original = { name: "Synthetic", text };
     const edited = {
       ...story, proposal: story.wording, approved: true,
+      origin: { ...story, block: first },
       excerpt: text, outcome: "Saved 40%.", wording: "Built tests. Saved 40%.",
     };
-    expect(supported(original, edited)).toBe(false);
+    expect(supported(original, edited, story)).toBe(false);
     expect(approvedText({
       id: "test", source: original,
       draft: {
@@ -111,6 +163,8 @@ test("editing a proposal cannot combine evidence from separate roles", () => {
 
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["1 500", "500"], ["1\u00a0500", "500"], ["1\u202f500", "500"],
+    ["1 500 000", "1 500"], ["1 500.25%", "500.25%"],
     ["15%", "5%"], [".5%", "5%"], ["-15%", "15%"],
     ["5\u00a0million", "5"], ["15\u202f%", "15"], ["15\u00a0%", "15"],
     ["+15%", "15%"], ["−.5%", ".5%"], ["-.5%", "5%"],
@@ -130,8 +184,11 @@ test("only complete source metrics support imports, approvals and exports", () =
     ]) {
       const claim = { ...item, wording: "Saved " + truncated + ".", ...patch };
       expect(validateOutput(input, { stories: [claim] })).toBeUndefined();
-      const draftStory = { ...claim, approved: true, proposal: claim.wording };
-      expect(supported(original, draftStory)).toBe(false);
+      const draftStory = {
+        ...claim, approved: true, proposal: claim.wording,
+        origin: { ...story, block: original.text },
+      };
+      expect(supported(original, draftStory, story)).toBe(false);
       expect(approvedText({
         id: "test", source: original,
         draft: {
@@ -411,6 +468,12 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await page.getByLabel(/verified the facts/).check();
   await page.getByLabel("Source excerpt").fill("Designed billing.");
   await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  await contribution.fill("Designed billing.");
+  await wording.fill("Designed billing.");
+  await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+  await contribution.fill("Built tests.");
+  await wording.fill("Built tests for releases.");
   await page.getByLabel("Source excerpt").fill(first + "\n\n" + second);
   const outcome = page.getByRole("textbox", { name: "Outcome", exact: true });
   await outcome.fill("Designed billing.");
@@ -458,6 +521,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(text("Overall finding")).toBeVisible();
   await head.click();
   await expect(text("Built automated tests.")).toBeVisible();
+  await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
 });
 
 test("concurrent tabs preserve the unsaved draft through navigation", async ({
