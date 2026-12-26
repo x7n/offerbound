@@ -1469,6 +1469,45 @@ test("leading whitespace keeps the candidate name out of experience", () => {
   }
 });
 
+test("unheaded work keeps role fields out of the preceding profile", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const work = ["Acme | Engineer", "Team: Platform", "Location: London", "Built tests."].join(newline);
+    for (const profile of [["Sam Rivera"], ["", "Sam Rivera", "Email: sam@example.test", "Location: Seattle"]]) {
+      const text = [...profile, work, "## Education", "Coast College", "## Projects", "Built tools."].join(newline);
+      expect(readTemplate(text)).toMatchObject({
+        name: "Sam Rivera",
+        email: profile.length === 1 ? "" : "sam@example.test",
+        location: profile.length === 1 ? "" : "Seattle",
+        custom: [],
+        education: "Coast College",
+        sections: [{ label: "Projects", value: "Built tools." }],
+      });
+      expect(experienceBlocks(text)).toEqual([work]);
+      expect(localCompanies(text)).toMatchObject([{
+        employer: "Acme",
+        roles: [{ title: "Engineer", team: "Platform", location: "London" }],
+      }]);
+    }
+  }
+});
+
+test("only adjacent occurrences of repeated roles share an employer", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const engineer = ["Acme | Engineer", "Built tests."].join(newline);
+    const manager = ["Manager", "Led hiring."].join(newline);
+    for (const gap of ["", "  ", "EXPERIENCE", "sam@example.test"]) {
+      const text = ["EXPERIENCE", engineer, gap, manager, engineer, manager].join(newline);
+      expect(experienceBlocks(text)).toEqual([engineer, manager, engineer, manager]);
+      expect(localCompanies(text)).toMatchObject([
+        { employer: "Acme", roles: [
+          { title: "Engineer" }, { title: "Engineer" }, { title: "Manager", sourceEmployer: "Acme" },
+        ] },
+        { employer: "", roles: [{ title: "Manager", sourceEmployer: "" }] },
+      ]);
+    }
+  }
+});
+
 test("unheaded work needs both a role association and a contribution", () => {
   for (const text of [
     "Sam Rivera\nSenior Engineer\n• Built tests.",

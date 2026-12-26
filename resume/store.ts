@@ -8,6 +8,7 @@ import {
   emptyTemplate,
   readTemplate,
   experienceBlocks,
+  experienceRanges,
 } from "./template";
 import { receipt } from "../agents";
 import {
@@ -249,25 +250,19 @@ export async function library() {
 
 export function localCompanies(text: string) {
   const groups: Company[] = [];
-  let previous: Company | undefined;
-  for (const block of experienceBlocks(text).slice(0, 100)) {
+  let previous: { company: Company; end: number } | undefined;
+  for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
     const lines = block.split("\n");
     const { employer, title, dates, team, location, count } = describe(lines);
-    if (!title || !clearRole(block)) {
-      previous = undefined;
-      continue;
-    }
+    if (!title || !clearRole(block)) continue;
     const bodies = lines.slice(count);
     if (bodies.length > 80) continue;
     // A second title immediately below the first role can be a promotion.
     // Only carry the company inside the same uninterrupted source group.
-    const prior = previous?.roles.at(-1)?.sourceBlock;
-    const shared = prior &&
-      (text.includes(prior + "\n" + block) || text.includes(prior + "\r\n" + block));
     const company = employer
       ? groups.find((c) => c.employer === employer)
-      : shared
-        ? previous
+      : previous?.end === start
+        ? previous.company
         : undefined;
     const group: Company = company ?? {
       id: crypto.randomUUID(),
@@ -294,7 +289,7 @@ export function localCompanies(text: string) {
         };
       }),
     });
-    previous = group;
+    previous = { company: group, end };
   }
   return groups;
 }

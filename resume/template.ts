@@ -111,7 +111,7 @@ const profileKeys = new Map<
 // Only copy explicit values. Unrecognized text stays in the immutable source.
 export function readTemplate(text: string) {
   const result = emptyTemplate();
-  const firstBlock = experienceBlocks(text)[0];
+  const workStart = experienceRanges(text)[0]?.start;
   let section = "profile";
   let content: string[] = [];
   function flush() {
@@ -132,16 +132,17 @@ export function readTemplate(text: string) {
       }
     } else result.sections.push({ label: section, value });
   }
-  const lines = text.trim().split(/\r?\n/);
+  const lines = text.split(/\r?\n/);
+  const first = lines.findIndex((line) => line.trim());
   for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
-    const { title } = classify(line, lines[index + 1]?.trim() ?? "", section);
-    if (index === 0 && firstBlock?.startsWith(line + "\n") && !title) {
+    if (index === workStart) {
       section = "experience";
       continue;
     }
+    const { title } = classify(line, lines[index + 1]?.trim() ?? "", section);
     if (
-      index === 0 &&
+      index === first &&
       /^# (?:[\p{L}.'-]+ ){1,4}[\p{L}.'-]+$/u.test(line) &&
       !knownHeading(line)
     ) {
@@ -197,7 +198,7 @@ export function readTemplate(text: string) {
     } else if (!result.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(line))
       result.email = line;
     else if (
-      index === 0 &&
+      index === first &&
       /^(?:# )?[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(line)
     )
       result.name = line.replace(/^# /, "");
@@ -209,33 +210,38 @@ export function readTemplate(text: string) {
 // Segment on explicit section boundaries and repeated role headings. Preserve
 // the exact selected text for preview, validation and source inspection.
 export function experienceBlocks(source: string) {
-  const lines = source.trimStart().split("\n");
-  let section = "",
-    current: string[] = [];
-  const blocks: string[] = [];
-  function flush() {
-    const text = current.join("\n").trim();
-    current = [];
+  return experienceRanges(source).map((block) => block.text);
+}
+
+export function experienceRanges(source: string) {
+  const lines = source.split("\n");
+  const first = lines.findIndex((line) => line.trim());
+  let section = "";
+  let start: number | undefined;
+  const blocks: { text: string; start: number; end: number }[] = [];
+  function flush(end: number) {
+    if (start === undefined) return;
+    const text = lines.slice(start, end).join("\n").trim();
     const rows = text.split("\n");
     const body = rows.slice(describe(rows).count);
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
       rows.every(safeLine)
     )
-      blocks.push(text);
+      blocks.push({ text, start, end });
+    start = undefined;
   }
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i],
-      line = raw.trim(),
+    const line = lines[i].trim(),
       next = lines[i + 1]?.trim() ?? "";
     const { title: h, job, employer } = classify(line, next, section);
     if (h) {
-      flush();
+      flush(i);
       section = h;
       continue;
     }
     if (!line || !safeLine(line)) {
-      flush();
+      flush(i);
       continue;
     }
     // An isolated title is often the candidate headline. Never reinterpret
@@ -254,7 +260,7 @@ export function experienceBlocks(source: string) {
       if (
         corroborated &&
         (job ||
-          i > 0 ||
+          i > first ||
           /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies)\.?$/i.test(
             line,
           ))
@@ -263,14 +269,14 @@ export function experienceBlocks(source: string) {
     }
     if (section !== "experience") continue;
     if (
-      current.length &&
+      start !== undefined &&
       (employer ||
         (job &&
-          (current.length > 1 || hasRole(current[0]) || line.includes("|"))))
+          (i - start > 1 || hasRole(lines[start]) || line.includes("|"))))
     )
-      flush();
-    current.push(raw);
+      flush(i);
+    start ??= i;
   }
-  flush();
+  flush(lines.length);
   return blocks;
 }
