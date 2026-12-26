@@ -1,11 +1,46 @@
-import { questions, type Company, type Plan, type Role } from "./plan";
+import {
+  questions,
+  type Company,
+  type Plan,
+  type Role,
+  type Workspace,
+} from "./plan";
 
 export function roleName(role: Role) {
-  return [role.title, role.level, role.location].filter(Boolean).join(" · ");
+  const value = (text: string) =>
+    text.includes("·") || text.startsWith('"') ? JSON.stringify(text) : text;
+  return [
+    "Role: " + value(role.title),
+    role.level && "Level: " + value(role.level),
+    role.location && "Location: " + value(role.location),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function targetUrl(company: Company, role?: Role) {
   return "/targets?company=" + company.id + (role ? "&role=" + role.id : "");
+}
+
+export type TargetNavigation = Pick<Workspace, "plan" | "save"> & {
+  onSaveError: (message: string) => void;
+};
+
+export function targetLink(
+  { plan, save, onSaveError }: TargetNavigation,
+  company: Company,
+  role?: Role,
+) {
+  return {
+    href: targetUrl(company, role),
+    onNavigate(event: { preventDefault: () => void }) {
+      if (plan.selected === company.id && plan.selectedRole === role?.id) return;
+      if (!save({ ...plan, selected: company.id, selectedRole: role?.id })) {
+        event.preventDefault();
+        onSaveError("Could not save. Check browser storage and try again.");
+      }
+    },
+  };
 }
 
 export function practiceUrl(company?: Company, role?: Role, question?: string) {

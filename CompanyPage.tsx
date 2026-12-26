@@ -2,22 +2,31 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Layers, Plus } from "lucide-react";
-import type { Company, Role, Workspace } from "./plan";
-import { practiceUrl, readiness, roleName, targetUrl } from "./readiness";
+import type { Company, Role } from "./plan";
+import {
+  practiceUrl,
+  readiness,
+  roleName,
+  targetLink,
+  targetUrl,
+  type TargetNavigation,
+} from "./readiness";
 
 export default function CompanyPage({
   plan,
   save,
+  onSaveError,
   company,
   role,
   onSaved,
   clearStatus,
-}: Pick<Workspace, "plan" | "save"> & {
+}: TargetNavigation & {
   company: Company;
   role?: Role;
   onSaved: (message: string) => void;
   clearStatus: () => void;
 }) {
+  const navigation = { plan, save, onSaveError };
   const router = useRouter();
   const { areas, remaining, next, goal } = readiness(plan, company, role);
   const focus = role ? roleName(role) : "Whole company";
@@ -112,7 +121,7 @@ export default function CompanyPage({
       </h1>
       <div className="actions scopes">
         <Link
-          href={targetUrl(company)}
+          {...targetLink(navigation, company)}
           aria-current={!role ? "page" : undefined}
         >
           Whole company
@@ -120,7 +129,7 @@ export default function CompanyPage({
         {company.roles.map((r) => (
           <Link
             key={r.id}
-            href={targetUrl(company, r)}
+            {...targetLink(navigation, company, r)}
             aria-current={role?.id === r.id ? "page" : undefined}
           >
             {roleName(r)}

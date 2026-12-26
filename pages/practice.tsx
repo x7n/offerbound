@@ -2,15 +2,21 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useRef, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
-import { questions, type Workspace } from "../plan";
+import { questions } from "../plan";
 
-import { practiceUrl, roleName, targetUrl } from "../readiness";
+import {
+  practiceUrl,
+  roleName,
+  targetLink,
+  type TargetNavigation,
+} from "../readiness";
 
 export default function Practice({
   plan,
   save,
   onSaved,
-}: Workspace & { onSaved: (message: string) => void }) {
+  onSaveError,
+}: TargetNavigation & { onSaved: (message: string) => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -60,7 +66,7 @@ export default function Practice({
           : (target?.name ?? "Independent practice")}
       </span>
       {target && !missing && (
-        <Link href={targetUrl(target, role)}>
+        <Link {...targetLink({ plan, save, onSaveError }, target, role)}>
           {role ? roleName(role) : "Whole company"} ·{" "}
           {goal ? "Goal " + goal.date : "General practice"}
         </Link>

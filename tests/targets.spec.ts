@@ -110,7 +110,7 @@ test("role goals isolate real practice, preserve scope on reload and show only m
   await page.reload();
   await expect(page.getByText(/6 hours per week/)).toBeVisible();
   const first = page.getByRole("link", {
-    name: /Platform Engineer · Staff · Remote/,
+    name: /Platform Engineer · Level: Staff · Location: Remote/,
   });
   await first.click();
   await expect(page.getByText(/3.5 hours per week/)).toBeVisible();
@@ -174,4 +174,57 @@ test("role goals isolate real practice, preserve scope on reload and show only m
   await expect(page.getByText(/Practice coverage/)).toContainText("0 of 3");
   await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
   await fit(page);
+});
+
+test("Today and Practice follow explicit scope switches, including after a failed save", async ({
+  page,
+}) => {
+  const link = (name: string) => page.getByRole("link", { name, exact: true });
+  async function checkScope(company: string, focus: string) {
+    await link("Today").click();
+    await expect(link(company + " · Switch")).toBeVisible();
+    await expect(link(focus + " · View readiness")).toBeVisible();
+    await link("Practice").click();
+    await expect(page.getByText(company, { exact: true })).toBeVisible();
+    await link(focus + " · General practice").click();
+    await expect(link(focus)).toHaveAttribute("aria-current", "page");
+  }
+
+  await page.goto("/targets");
+  await page.getByLabel("Company name").fill("Cedar");
+  await page.getByText("Add target").click();
+  await link("All targets").click();
+  await page.getByLabel("Company name").fill("Lakefield");
+  await page.getByText("Add target").click();
+  await page.getByRole("button", { name: "Add role" }).click();
+  await page.getByLabel("Role title").fill("Engineer");
+  await page.getByLabel("Location (optional)").fill("Remote");
+  await page.getByRole("button", { name: "Save role" }).click();
+  const remote = "Role: Engineer · Location: Remote";
+  await expect(link(remote)).toBeVisible();
+  await addRole(page, "Engineer · Remote");
+  const literal = link('Role: "Engineer · Remote"');
+  await expect(literal).toHaveAttribute("aria-current", "page");
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function () {
+      Storage.prototype.setItem = original;
+      throw new Error("Storage full");
+    };
+  });
+  await link(remote).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "Could not save",
+  );
+  await expect(literal).toHaveAttribute("aria-current", "page");
+  await link(remote).click();
+  await expect(link(remote)).toHaveAttribute("aria-current", "page");
+  await checkScope("Lakefield", remote);
+  await link("Whole company").click();
+  await expect(link("Whole company")).toHaveAttribute("aria-current", "page");
+  await checkScope("Lakefield", "Whole company");
+  await link("All targets").click();
+  await page.getByRole("link", { name: /Cedar/ }).click();
+  await expect(page.getByRole("heading", { name: "Cedar" })).toBeVisible();
+  await checkScope("Cedar", "Whole company");
 });

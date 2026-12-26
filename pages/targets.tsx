@@ -3,7 +3,7 @@ import { useRouter } from "next/router";
 import { ArrowRight, Plus } from "lucide-react";
 import Link from "next/link";
 import type { Workspace } from "../plan";
-import { targetUrl } from "../readiness";
+import { targetLink, targetUrl } from "../readiness";
 import CompanyPage from "../CompanyPage";
 
 const catalog = [
@@ -138,7 +138,9 @@ export default function Targets({
         </>
       );
     return (
-      <CompanyPage {...{ plan, save, company, role, onSaved, clearStatus }} />
+      <CompanyPage
+        {...{ plan, save, company, role, onSaved, onSaveError, clearStatus }}
+      />
     );
   }
   const filtered = plan.companies.filter((c) =>
@@ -180,7 +182,7 @@ export default function Targets({
           )}
           {filtered.map((c) => (
             <div className="company-row" key={c.id}>
-              <Link href={targetUrl(c)}>
+              <Link {...targetLink({ plan, save, onSaveError }, c)}>
                 <span className="monogram" aria-hidden="true">
                   {Array.from(c.name)[0]}
                 </span>

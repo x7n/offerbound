@@ -9,11 +9,18 @@ import {
   Target,
   BookOpen,
 } from "lucide-react";
-import { questions, type Workspace } from "../plan";
+import { questions } from "../plan";
 
-import { readiness, practiceUrl, targetUrl, roleName } from "../readiness";
+import {
+  readiness,
+  practiceUrl,
+  targetLink,
+  roleName,
+  type TargetNavigation,
+} from "../readiness";
 
-export default function Today({ plan }: Workspace) {
+export default function Today(navigation: TargetNavigation) {
+  const { plan } = navigation;
   const target = plan.companies.find((c) => c.id === plan.selected);
   const role = target?.roles.find((r) => r.id === plan.selectedRole);
   const { history, areas, remaining, goal } = readiness(plan, target, role);
@@ -32,7 +39,7 @@ export default function Today({ plan }: Workspace) {
         {target && <Link href="/targets">{target.name} · Switch</Link>}
       </div>
       {target && (
-        <Link href={targetUrl(target, role)}>
+        <Link {...targetLink(navigation, target, role)}>
           {role ? roleName(role) : "Whole company"} ·{" "}
           {goal ? goal.date + " · " + goal.hours + " h/week" : "View readiness"}
         </Link>
