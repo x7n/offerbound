@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { appendSection, approvedText, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
-import { clearRole, validateOutput, type ResumeRequest, type Task } from "../resume/protocol";
+import { clearRole, containsFact, validateOutput, type ResumeRequest, type Task } from "../resume/protocol";
 
 const first = "NORTHWIND | Engineer | 2020 - 2024\nBuilt tests.";
 const second = "Moss Systems\nDesigned billing.";
@@ -138,6 +138,58 @@ test("separate facts cannot manufacture a magnitude or grouped quantity", () => 
     const original = { name: "Synthetic", text };
     expect(supported(original, manual, story)).toBe(false);
     expect(supported(original, { ...manual, wording: "Built 5 services." }, story)).toBe(true);
+  }
+});
+
+test("paragraph breaks keep role quantities and citations independent", () => {
+  const left = "Northwind\nLed a team of 5";
+  const right = "500 Global\nBuilt tests.";
+  for (const gap of ["\n\n", "\r\n \t\r\n", "\n\u00a0\n", "\u2029"]) {
+    const text = left + gap + right;
+    expect(containsFact(text, left)).toBe(true);
+    expect(containsFact(text, right)).toBe(true);
+    expect(containsFact(left + gap + "million users", left)).toBe(true);
+    const manual = {
+      ...story, contribution: text, excerpt: text, proposal: "", approved: true,
+      wording: "Led a team of 5500",
+    };
+    expect(supported({ name: "Synthetic", text }, manual, story)).toBe(false);
+  }
+
+  const selection = left + "\n\n" + right;
+  const stories = [
+    { ...story, employer: "Northwind", title: "", dates: "",
+      contribution: "Led a team of 5", excerpt: "Led a team of 5", wording: "Led a team of 5" },
+    { ...story, employer: "500 Global", title: "", dates: "" },
+  ];
+  const output = validateOutput({ ...selected, text: selection }, { stories });
+  if (!output || !("stories" in output)) throw Error("Valid roles rejected");
+  const record: Resume = {
+    id: "test", source: { name: "Synthetic", text: selection },
+    draft: { contact: "", revision: 0, receipts: [], findings: [], companies: [] },
+  };
+  appendSection(record.draft, output, selection);
+  for (const company of record.draft.companies)
+    company.roles[0].stories[0].approved = true;
+  expect(approvedText(record)).toBe("Led a team of 5\n\nBuilt tests.");
+});
+
+test("a role date cannot supply a contribution, context or outcome metric", () => {
+  const item = { ...story, excerpt: first };
+  const record: Resume = {
+    id: "test", source: { name: "Synthetic", text: first },
+    draft: { contact: "", revision: 0, receipts: [], findings: [], companies: [] },
+  };
+  appendSection(record.draft, { stories: [item] }, first);
+  const proposal = record.draft.companies[0].roles[0].stories[0];
+  proposal.approved = true;
+  expect(approvedText(record)).toBe("Built tests.");
+  for (const field of ["context", "contribution", "outcome"]) {
+    const claim = { ...item, [field]: "2024", wording: "Built 2024 tests." };
+    expect(validateOutput(selected, { stories: [claim] })).toBeUndefined();
+    Object.assign(proposal, claim);
+    expect(supported(record.source, proposal, story)).toBe(false);
+    expect(approvedText(record)).toBe("");
   }
 });
 

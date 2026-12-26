@@ -71,7 +71,11 @@ export const response = z.strictObject({
 });
 export type Output = z.infer<typeof response>["feedback"];
 
-const metric = /[+−-]?[.,]?(?:\d{1,3}(?:\s+\d{3})+(?!\d)|\d+)(?:[.,]\d+)*(?:\s*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/giu;
+const metricGap = String.raw`(?:[\p{Zs}\t]+|[\p{Zs}\t]*(?:\r\n?|\n|\u2028)[\p{Zs}\t]*)`;
+const metric = new RegExp(
+  String.raw`[+−-]?[.,]?(?:\d{1,3}(?:${metricGap}\d{3})+(?!\d)|\d+)(?:[.,]\d+)*(?:${metricGap}?(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?`,
+  "giu",
+);
 
 type ImportedStory = z.infer<typeof section>["stories"][number];
 type Evidence = Pick<ImportedStory, "context" | "contribution" | "outcome">;
@@ -121,10 +125,14 @@ export function matchingBlock(
 ) {
   return roleBlocks(source).find((block) => {
     if (!clearRole(block) || !citedEvidence(block, item)) return false;
-    const [header, ...body] = roleLines(block);
+    const [header, ...lines] = roleLines(block);
+    const body = lines.join("\n");
     return (
       [employer, title, team, dates].every((value) => containsFact(header, value)) &&
-      containsFact(body.join("\n"), item.contribution.trim())
+      containsFact(body, item.contribution.trim()) &&
+      [item.context, item.outcome].every(
+        (fact) => !/\d/.test(fact) || containsFact(body, fact.trim()),
+      )
     );
   });
 }
