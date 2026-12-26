@@ -71,7 +71,7 @@ export const response = z.strictObject({
 });
 export type Output = z.infer<typeof response>["feedback"];
 
-const metric = /[+−-]?[.,]?\d+(?:[.,]\d+)*(?:[ \t]*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/gi;
+const metric = /[+−-]?[.,]?\d+(?:[.,]\d+)*(?:[\p{Zs}\t]*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/giu;
 
 export function supportedNumbers(wording: string, evidence: string) {
   const numbers = (text: string) =>
@@ -104,7 +104,8 @@ export function grounded(
     "excerpt" | "context" | "contribution" | "outcome">,
 ) {
   return (
-    containsFact(source, item.excerpt) &&
+    clearRole(item.excerpt) &&
+    roleBlocks(source).some((block) => containsFact(block, item.excerpt)) &&
     [item.context, item.contribution, item.outcome].every((fact) =>
       containsFact(item.excerpt, fact.trim()),
     )
@@ -115,9 +116,15 @@ export function roleBlocks(text: string) {
   return text.split(/\r?\n[ \t]*\r?\n+|\r?\n(?=[^\n|]+\|[^\n]+)/);
 }
 
+function roleLines(block: string) {
+  const text = block.trim();
+  return text.includes("\n") ? text.split(/\r?\n/) : text.split(/[:：]/);
+}
+
 export function clearRole(block: string) {
-  const [header, ...body] = block.trim().split(/\r?\n/);
-  if (!body.length) return true;
+  const [header, ...body] = roleLines(block);
+  if (!block.trim().includes("\n"))
+    return body.length <= 1 && (!body.length || !/[.!?]\s/.test(header));
   const bullet = /^\s*[-*•]\s+/;
   return (
     !bullet.test(header) &&
@@ -155,7 +162,7 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
             [facts.context, facts.contribution, facts.outcome].join(" "),
           ) &&
           blocks.some((block) => {
-            const [header, ...body] = block.trim().split(/\r?\n/);
+            const [header, ...body] = roleLines(block);
             return (
               [facts.employer, facts.title, facts.team, facts.dates].every(
                 (value) => containsFact(header, value),

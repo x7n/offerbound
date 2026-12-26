@@ -71,6 +71,7 @@ test("unseparated employers require a narrower role excerpt", () => {
   };
   for (const text of [
     "Northwind\nBuilt tests.\n" + pair,
+    "Northwind: Built tests. Contoso: Designed billing.",
     "Northwind: Built tests.\nContoso: Designed billing.",
     "• Northwind: Built tests.\n• Contoso: Designed billing.",
     "Northwind\n- Built tests.\n- Contoso: Designed billing.",
@@ -81,12 +82,37 @@ test("unseparated employers require a narrower role excerpt", () => {
       })).toBeUndefined();
     }
   }
-  expect(validateOutput({ ...selected, text: pair }, { stories: [item] })).toBeTruthy();
+  for (const text of [pair, "Contoso: Designed billing."]) {
+    expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeTruthy();
+  }
+});
+
+test("editing a proposal cannot combine evidence from separate roles", () => {
+  for (const text of [
+    first + "\n\nContoso\nSaved 40%.",
+    first + "\nContoso | Engineer\nSaved 40%.",
+    "NORTHWIND: Built tests. Contoso: Saved 40%.",
+  ]) {
+    const original = { name: "Synthetic", text };
+    const edited = {
+      ...story, proposal: story.wording, approved: true,
+      excerpt: text, outcome: "Saved 40%.", wording: "Built tests. Saved 40%.",
+    };
+    expect(supported(original, edited)).toBe(false);
+    expect(approvedText({
+      id: "test", source: original,
+      draft: {
+        contact: "", revision: 0, receipts: [], findings: [],
+        companies: [{ employer: story.employer, roles: [{ ...story, stories: [edited] }] }],
+      },
+    })).toBe("");
+  }
 });
 
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
     ["15%", "5%"], [".5%", "5%"], ["-15%", "15%"],
+    ["5\u00a0million", "5"], ["15\u202f%", "15"], ["15\u00a0%", "15"],
     ["+15%", "15%"], ["−.5%", ".5%"], ["-.5%", "5%"],
   ]) {
     const excerpt = "Built tests. Saved " + metric + ".";
@@ -385,7 +411,13 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await page.getByLabel(/verified the facts/).check();
   await page.getByLabel("Source excerpt").fill("Designed billing.");
   await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+  await page.getByLabel("Source excerpt").fill(first + "\n\n" + second);
+  const outcome = page.getByRole("textbox", { name: "Outcome", exact: true });
+  await outcome.fill("Designed billing.");
+  await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+  await outcome.clear();
   await page.getByLabel("Source excerpt").fill("Built tests.");
+  await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
   await text("Cancel request").click();
   release();
   await expect(page.getByText(/Canceled. Sent text/)).toBeVisible();

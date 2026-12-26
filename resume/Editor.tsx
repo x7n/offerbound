@@ -71,7 +71,7 @@ function StoryCard({
     <Sheet>
       <span className="cap">
         Story {index + 1} ·{" "}
-        {story.approved ? "Approved" : story.proposal ? "Proposal" : "Draft"}
+        {story.approved && eligible ? "Approved" : story.proposal ? "Proposal" : "Draft"}
       </span>
       <Edit
         label="story"
@@ -115,8 +115,8 @@ function StoryCard({
       {!eligible && story.wording && (
         <p role="alert">
           Include a contribution and support every number with a fact. A source
-          excerpt must match the original and contain all three evidence fields
-          with complete numbers.
+          excerpt must match one role in the original and contain all three
+          evidence fields with complete numbers.
         </p>
       )}
       <label className="choice">
