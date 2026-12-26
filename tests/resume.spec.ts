@@ -173,14 +173,15 @@ test("a numeric bullet after a role date remains independently citable", () => {
   expect(approvedText(record)).toBe(contribution);
 });
 
-test("dated headings leave signed and numeric contributions independently citable", () => {
-  for (const [dates, newline, contribution] of [
-    ["2024", "\n", "-10% churn"],
-    ["2024", "\r\n", "−10% churn"],
-    ["2024", "\n", "－１０％ churn"],
-    ["Q3", "\r\n", "500 users"],
+test("imported headings leave signed and numeric contributions independently citable", () => {
+  for (const [heading, dates, newline, contribution] of [
+    ["NORTHWIND | Engineer | ", "2024", "\n", "-10% churn"],
+    ["NORTHWIND Engineer ", "2024", "\n", "-10% churn"],
+    ["NORTHWIND | Engineer | ", "2024", "\r\n", "−10% churn"],
+    ["NORTHWIND | Engineer | ", "2024", "\n", "－１０％ churn"],
+    ["NORTHWIND | Engineer | ", "Q3", "\r\n", "500 users"],
   ]) {
-    const text = "NORTHWIND | Engineer | " + dates + newline + contribution;
+    const text = heading + dates + newline + contribution;
     const source = { name: "Synthetic", text };
     for (const excerpt of [contribution, dates + newline + contribution, text]) {
       const item = { ...story, dates, contribution, excerpt, wording: contribution };
@@ -195,7 +196,7 @@ test("dated headings leave signed and numeric contributions independently citabl
       saved.approved = true;
       expect(approvedText(record)).toBe(contribution);
       const manual = { ...item, approved: true, proposal: "" };
-      expect(supported(source, manual, item)).toBe(true);
+      expect(supported(source, manual, item)).toBe(false);
       const truncated = contribution.slice(1);
       const claim = { ...item, contribution: truncated, wording: truncated };
       expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
@@ -442,6 +443,26 @@ test("line wraps preserve quantities within a single fact", () => {
       ...manual, excerpt: original.text, contribution: original.text,
       wording: "Built " + whole + " services.",
     }, story)).toBe(true);
+  }
+});
+
+test("a pipe in manual prose cannot split a wrapped quantity", () => {
+  const source = { name: "Synthetic", text: "Results | Served 1\n500 users." };
+  const manual = {
+    ...story, approved: true, proposal: "", contribution: "Served 1\n500 users.",
+    excerpt: source.text, wording: "Served 1500 users.",
+  };
+  expect(supported(source, manual, story)).toBe(true);
+  for (const excerpt of ["500 users.", source.text]) {
+    const claim = { ...manual, excerpt, contribution: "500 users.", wording: "Served 500 users." };
+    expect(supported(source, claim, story)).toBe(false);
+    expect(approvedText({
+      id: "test", source,
+      draft: {
+        template: emptyTemplate(), revision: 0, receipts: [], findings: [],
+        companies: [{ employer: story.employer, roles: [{ ...story, stories: [claim] }] }],
+      },
+    })).toBe("");
   }
 });
 

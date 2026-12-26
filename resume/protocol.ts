@@ -130,8 +130,7 @@ export function citedEvidence(
 ) {
   const { excerpt } = item;
   if (!excerpt.trim()) return false;
-  const heading = roleBlock ? /^(\s*[^\n]+)\n/ : /^([^\n|]+\|[^\n]*)\n/gm;
-  const metrics = source.replace(heading, "$1|");
+  const metrics = roleBlock ? source.replace(/^(\s*[^\n]+)\n/, "$1|") : source;
   const start = factIndex(source, excerpt, metrics);
   if (start < 0) return false;
   const excerptMetrics = metrics.slice(start, start + excerpt.length);
