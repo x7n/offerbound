@@ -38,12 +38,16 @@ function parts(line: string) {
     .filter(Boolean);
 }
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
-const action =
-  /^(?:built|led|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i;
+export function isAction(text: string) {
+  return (
+    /^(?:built|led|taught|grew|ran|wrote|oversaw|responsible|i|we)\b/i.test(text) ||
+    /^[a-zA-Z]+ed\s+[\p{Ll}\p{Nd}]/u.test(text)
+  );
+}
 function isPlace(value: string) {
   return (
     place.test(value) &&
-    !action.test(value) &&
+    !isAction(value) &&
     !corporateSuffix.test(value) &&
     (!value.endsWith(".") || /,\s*\p{Lu}[\p{L}. ]*\.$/u.test(value))
   );
@@ -136,7 +140,7 @@ export function safeLine(line: string) {
 export function narrative(value: string) {
   const text = clean(value);
   return (
-    action.test(text) ||
+    isAction(text) ||
     (/[.!?]$/.test(text) && !corporateSuffix.test(text) && !isPlace(text))
   );
 }

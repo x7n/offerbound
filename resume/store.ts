@@ -140,6 +140,11 @@ export function newRole(): Role {
 
 export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
+function uniqueBlock(blocks: readonly string[], block: string) {
+  const index = blocks.indexOf(block);
+  return index >= 0 && index === blocks.lastIndexOf(block);
+}
+
 export function supported(source: Original, item: Story, role: StoryRole) {
   if (
     !item.contribution.trim() ||
@@ -166,7 +171,9 @@ export function supported(source: Original, item: Story, role: StoryRole) {
   const inherited = !origin.employer && role.sourceEmployer;
   if (
     inherited &&
-    (role.sourceBlock !== origin.block || !containsFact(source.text, inherited))
+    (role.sourceBlock !== origin.block ||
+      !uniqueBlock(experienceBlocks(source.text), origin.block) ||
+      !containsFact(source.text, inherited))
   )
     return false;
   return (
@@ -356,6 +363,7 @@ export function appendSection(
   draft: Draft,
   output: Extract<Output, { stories: unknown }>,
   selection: string,
+  originalBlocks: readonly string[],
 ) {
   for (const { employer, title, team, dates, ...item } of output.stories) {
     const association = { employer, title, team, dates };
@@ -370,6 +378,7 @@ export function appendSection(
       role.title === title && role.dates === dates && role.team === team;
     const local =
       matches.length === 1 &&
+      (employer || uniqueBlock(originalBlocks, block)) &&
       sameRole(matches[0].role) &&
       matches[0].company.employer === (employer || matches[0].role.sourceEmployer || "")
         ? matches[0]

@@ -107,7 +107,7 @@ test("imports without location only reuse roles without location", () => {
     template: emptyTemplate(), revision: 0, receipts: [], findings: [],
     companies: [{ employer: story.employer, roles: [paris] }],
   };
-  appendSection(draft, { stories: [story, story] }, selection);
+  appendSection(draft, { stories: [story, story] }, selection, [selection]);
   expect(draft.companies).toHaveLength(1);
   const roles = draft.companies[0].roles;
   expect(roles).toHaveLength(2);
@@ -124,8 +124,9 @@ test("imported roles stay separate by source heading across requests", () => {
   const london = first.replace("Engineer", "Engineer | London");
   const billing = "Designed billing.";
   const item = { ...story, contribution: billing, excerpt: billing, wording: billing };
-  appendSection(draft, { stories: [story, item] }, paris + "\n\n" + london.replace(story.excerpt, billing));
-  appendSection(draft, { stories: [story] }, london);
+  const blocks = [paris, london.replace(story.excerpt, billing), london];
+  appendSection(draft, { stories: [story, item] }, blocks.slice(0, 2).join("\n\n"), blocks);
+  appendSection(draft, { stories: [story] }, london, blocks);
   const roles = draft.companies[0].roles;
   expect(roles).toHaveLength(2);
   roles[0].location = "Paris";
@@ -147,11 +148,11 @@ test("identical contributions need a citation that identifies one heading", () =
     id: "test", source: { name: "Synthetic", text },
     draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
   };
-  expect(() => appendSection(record.draft, ambiguous, text)).toThrow();
+  expect(() => appendSection(record.draft, ambiguous, text, experienceBlocks(record.source.text))).toThrow();
   expect(record.draft.companies).toHaveLength(0);
   const stories = [london, paris].map((excerpt) => ({ ...story, excerpt }));
   expect(validateOutput(input, { stories })).toBeTruthy();
-  appendSection(record.draft, { stories }, text);
+  appendSection(record.draft, { stories }, text, experienceBlocks(record.source.text));
   const roles = record.draft.companies[0].roles;
   expect(roles.map((role) => role.stories[0].origin?.block)).toEqual([london, paris]);
   roles[0].stories[0].approved = true;
@@ -168,7 +169,7 @@ test("a numeric bullet after a role date remains independently citable", () => {
     id: "test", source: { name: "Synthetic", text },
     draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
   };
-  appendSection(record.draft, output, text);
+  appendSection(record.draft, output, text, experienceBlocks(record.source.text));
   record.draft.companies[0].roles[0].stories[0].approved = true;
   expect(approvedText(record)).toBe(contribution);
 });
@@ -191,7 +192,7 @@ test("imported headings leave signed and numeric contributions independently cit
         id: "test", source,
         draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
       };
-      appendSection(record.draft, output, text);
+      appendSection(record.draft, output, text, experienceBlocks(record.source.text));
       const saved = record.draft.companies[0].roles[0].stories[0];
       saved.approved = true;
       expect(approvedText(record)).toBe(contribution);
@@ -219,7 +220,7 @@ test("imported bullet evidence stays bound to the original role", () => {
   };
   const output = validateOutput({ ...selected, text: selection }, { stories: [item] });
   if (!output || !("stories" in output)) throw Error("Valid bullet excerpt rejected");
-  appendSection(record.draft, output, selection);
+  appendSection(record.draft, output, selection, experienceBlocks(record.source.text));
   const company = record.draft.companies[0];
   const role = company.roles[0];
   const proposal = role.stories[0];
@@ -328,7 +329,7 @@ test("paragraph breaks keep role quantities and citations independent", () => {
     id: "test", source: { name: "Synthetic", text: selection },
     draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
   };
-  appendSection(record.draft, output, selection);
+  appendSection(record.draft, output, selection, experienceBlocks(record.source.text));
   for (const company of record.draft.companies)
     company.roles[0].stories[0].approved = true;
   expect(approvedText(record)).toBe("Led a team of 5\n\nBuilt tests.");
@@ -372,7 +373,7 @@ test("a role date cannot supply a contribution, context or outcome metric", () =
       id: "test", source: { name: "Synthetic", text },
       draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
     };
-    appendSection(record.draft, { stories: [item] }, text);
+    appendSection(record.draft, { stories: [item] }, text, experienceBlocks(record.source.text));
     const proposal = record.draft.companies[0].roles[0].stories[0];
     proposal.approved = true;
     expect(approvedText(record)).toBe("Built tests.");
@@ -1441,10 +1442,12 @@ test("punctuated locations stay metadata while action sentences remain stories",
 });
 
 test("a word ending in ed cannot turn a profile or employer into work", () => {
-  const profile = "Sam Rivera\nSenior Engineer\nUnited States\nsam@example.test";
-  expect(experienceBlocks(profile)).toEqual([]);
-  expect(localCompanies(profile)).toEqual([]);
-  expect(readTemplate(profile).email).toBe("sam@example.test");
+  for (const marker of ["", "• ", "- ", "1. "]) {
+    const profile = "Sam Rivera\nSenior Engineer\n" + marker + "United States\nsam@example.test";
+    expect(experienceBlocks(profile)).toEqual([]);
+    expect(localCompanies(profile)).toEqual([]);
+    expect(readTemplate(profile).email).toBe("sam@example.test");
+  }
 
   const acme = "Acme | Engineer\nBuilt tests.";
   const united = "United Airlines\nManager\nLed sales.";
@@ -1454,6 +1457,41 @@ test("a word ending in ed cannot turn a profile or employer into work", () => {
     { employer: "Acme", roles: [{ stories: [{ contribution: "Built tests." }] }] },
     { employer: "United Airlines", roles: [{ title: "Manager", stories: [{ contribution: "Led sales." }] }] },
   ]);
+});
+
+test("unheaded work needs both a role association and a contribution", () => {
+  for (const text of [
+    "Sam Rivera\nSenior Engineer\n• Built tests.",
+    "Acme | Engineer\n• United States",
+    "Senior Engineer | 2020–2024\n- United States",
+    "Acme | Engineer\n• Washington, D.C.",
+  ]) {
+    expect(experienceBlocks(text)).toEqual([]);
+    expect(localCompanies(text)).toEqual([]);
+  }
+  for (const role of ["Acme | Engineer", "Senior Engineer | 2020–2024"]) {
+    const text = role + "\n• Automated deployments";
+    expect(experienceBlocks(text)).toEqual([text]);
+    expect(localCompanies(text)).toMatchObject([{
+      roles: [{ stories: [{ contribution: "Automated deployments" }] }],
+    }]);
+  }
+});
+
+test("unpunctuated work stays with the role before a promotion", () => {
+  for (const action of ["Automated deployments", "Optimized queries"]) {
+    const engineering = "Acme | Engineer\nBuilt tests.\n" + action;
+    const management = "Manager\nLed hiring.";
+    const text = ["EXPERIENCE", engineering, management].join("\n");
+    expect(experienceBlocks(text)).toEqual([engineering, management]);
+    expect(localCompanies(text)).toMatchObject([{
+      employer: "Acme",
+      roles: [
+        { title: "Engineer", stories: [{ contribution: "Built tests." }, { contribution: action }] },
+        { title: "Manager", stories: [{ contribution: "Led hiring." }] },
+      ],
+    }]);
+  }
 });
 
 const promotionBlock = "Manager\nLed hiring.\nRan reviews.";
@@ -1499,33 +1537,54 @@ test("promotion approval stays bound to the source employer and preserves edits"
     { employer: "Acme", roles: [{ title: "Engineer" }, { title: "Manager" }] },
   ]);
   Object.assign(manager.stories[0], { detected: false, wording: "My edit." });
-  appendSection(record.draft, { stories: promotionStories }, promotionBlock);
+  appendSection(record.draft, { stories: promotionStories }, promotionBlock, experienceBlocks(record.source.text));
   expect(manager.stories.map(s => s.wording)).toEqual(["My edit.", "Ran reviews.", "Led hiring."]);
   for (const item of manager.stories) item.approved = !!item.proposal;
   expect(approvedText(record)).toBe("Ran reviews.\n\nLed hiring.");
   company.employer = "Renamed";
   expect(approvedText(record)).toBe("");
-  appendSection(record.draft, { stories: promotionStories }, promotionBlock);
+  appendSection(record.draft, { stories: promotionStories }, promotionBlock, experienceBlocks(record.source.text));
   expect(manager.stories).toHaveLength(3);
   expect(record.draft.companies.map(c => c.employer)).toEqual(["Renamed", ""]);
 });
 
 test("unknown or ambiguous promotions group only by exact source block", () => {
   const repeated = promotionText + "\nContoso | Engineer\nBuilt tools.\n" + promotionBlock;
-  for (const companies of [[], localCompanies(repeated)]) {
+  const blocks = experienceBlocks(repeated);
+  const removed = localCompanies(repeated);
+  removed[1].roles.pop();
+  for (const companies of [[], localCompanies(repeated), removed]) {
     const draft: Resume["draft"] = {
       template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies,
     };
     const initial = companies.length;
     for (const item of promotionStories)
-      appendSection(draft, { stories: [item] }, promotionBlock);
+      appendSection(draft, { stories: [item] }, promotionBlock, blocks);
     expect(companies).toHaveLength(initial + 1);
     expect(companies.at(-1)).toMatchObject({
       employer: "", roles: [{ stories: [{ contribution: "Led hiring." }, { contribution: "Ran reviews." }] }],
     });
-    appendSection(draft, { stories: [promotionStories[0]] }, "Manager\nLed hiring.");
+    appendSection(draft, { stories: [promotionStories[0]] }, "Manager\nLed hiring.", blocks);
     expect(companies).toHaveLength(initial + 2);
   }
+});
+
+test("removing a duplicate cannot establish employer evidence for a saved proposal", () => {
+  const text = promotionText + "\nContoso | Engineer\nBuilt tools.\n" + promotionBlock;
+  const companies = localCompanies(text);
+  companies[1].roles.pop();
+  const role = companies[0].roles[1];
+  const item = {
+    ...promotionStories[0], approved: true, proposal: "Led hiring.",
+    origin: { block: promotionBlock, employer: "", title: "Manager", team: "", dates: "" },
+  };
+  role.stories = [item];
+  const source = { name: "Synthetic", text };
+  expect(supported(source, item, { ...role, employer: "Acme" })).toBe(false);
+  expect(approvedText({
+    id: "test", source,
+    draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies },
+  })).toBe("");
 });
 
 test("corporate suffixes separate companies without splitting real promotions", () => {
@@ -1577,7 +1636,7 @@ test("multiline headings preserve signed detected and imported contributions", (
       const output = validateOutput({ ...selected, text }, { stories: [item] });
       if (!output || !("stories" in output)) throw Error("Signed contribution rejected");
       record.draft.companies = [];
-      appendSection(record.draft, output, text);
+      appendSection(record.draft, output, text, experienceBlocks(record.source.text));
       const saved = record.draft.companies[0].roles[0].stories[0];
       saved.approved = true;
       expect(approvedText(record)).toBe(contribution);

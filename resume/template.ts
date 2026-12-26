@@ -1,4 +1,4 @@
-import { bullet, clean, describe, hasRole, metadata, metadataOnly, narrative, safeLine } from "./roles";
+import { bullet, clean, describe, hasRole, isAction, metadata, metadataOnly, narrative, safeLine } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -242,14 +242,15 @@ export function experienceBlocks(source: string) {
     // an explicit profile, contact, summary or other named section as work.
     if (!section && (job || employer)) {
       const rows = lines.slice(i, i + 6);
-      const { count } = describe(rows);
-      const after = rows[count]?.trim() ?? "";
+      const { count, employer: company, dates } = describe(rows);
+      const after = (rows[count] ?? "").trim().replace(bullet, "").trim();
       const corroborated =
+        (company || dates) &&
         safeLine(after) &&
         !heading(after) &&
         !hasRole(after) &&
         !metadataOnly(after) &&
-        (bullet.test(after) || narrative(after) || /^[+−－-]?\p{Nd}+[％%]/u.test(after));
+        (isAction(clean(after)) || /^[+−－-]?\p{Nd}+[％%]/u.test(after));
       if (
         corroborated &&
         (job ||
