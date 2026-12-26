@@ -52,7 +52,12 @@ test("a section rejects unrelated facts, unsupported metrics and extra fields", 
   }
   expect(validateOutput(input, { stories: [story] })).toBeTruthy();
   const claim = "Built 5 tests.";
-  for (const wording of ["Built 5K tests.", "Built 5 million tests."]) {
+  for (const wording of [
+    "Built 5K tests.",
+    "Built 5 million tests.",
+    "Reduced costs by 5 percent.",
+    "A 5-percent reduction.",
+  ]) {
     expect(
       validateOutput(
         { ...selected, text: first.replace("Built tests.", claim) },
@@ -93,6 +98,22 @@ test("unseparated employers require a narrower role excerpt", () => {
     const manual = { ...item, proposal: "", approved: false };
     expect(supported({ name: "Synthetic", text }, manual, item)).toBe(true);
   }
+});
+
+test("imports without location only reuse roles without location", () => {
+  const selection = first.replace("Engineer", "Engineer | London");
+  const paris = { title: story.title, team: "", dates: story.dates, location: "Paris", stories: [] };
+  const draft: Resume["draft"] = {
+    template: emptyTemplate(), revision: 0, receipts: [], findings: [],
+    companies: [{ employer: story.employer, roles: [paris] }],
+  };
+  appendSection(draft, { stories: [story, story] }, selection);
+  expect(draft.companies).toHaveLength(1);
+  const roles = draft.companies[0].roles;
+  expect(roles).toHaveLength(2);
+  expect(roles[0].stories).toHaveLength(0);
+  expect(roles[1].location).toBeFalsy();
+  expect(roles[1].stories).toHaveLength(2);
 });
 
 test("imported bullet evidence stays bound to the original role", () => {
@@ -144,6 +165,13 @@ test("separate facts cannot manufacture a magnitude or grouped quantity", () => 
     const original = { name: "Synthetic", text };
     expect(supported(original, manual, story)).toBe(false);
     expect(supported(original, { ...manual, wording: "Built 5 services." }, story)).toBe(true);
+  }
+});
+
+test("a percentage supports equivalent wording but a project count does not", () => {
+  for (const contribution of ["Managed 5 projects.", "Saved 5%.", "Saved 5 percent."]) {
+    const item = { ...story, contribution, wording: "A 5-percent saving.", excerpt: "", proposal: "", approved: true };
+    expect(supported({ name: "Synthetic", text: "" }, item, story)).toBe(contribution !== "Managed 5 projects.");
   }
 });
 
@@ -312,6 +340,8 @@ test("editing a proposal cannot combine evidence from separate roles", () => {
 
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["5 percent", "5"], ["5-percent", "5"], ["5‑percent", "5"],
+    ["5 per cent", "5"], ["5 PERCENT", "5"],
     ["5-million", "5"], ["5‐thousand", "5"], ["5‑billion", "5"],
     ["1 500", "500"], ["1\u00a0500", "500"], ["1\u202f500", "500"],
     ["1 500 000", "1 500"], ["1 500.25%", "500.25%"],
@@ -920,6 +950,18 @@ test("old free-form contact and companies survive a template edit", async ({
                     {
                       title: "Engineer",
                       team: "Platform",
+                      dates: "Jan 2020–Present",
+                      stories: [],
+                    },
+                    {
+                      title: "Designer",
+                      team: "",
+                      dates: "Feb. 2018-December 2019",
+                      stories: [],
+                    },
+                    {
+                      title: "Engineer",
+                      team: "Platform",
                       dates: "2020-01 - 2022-06",
                       stories: [
                         {
@@ -957,7 +999,18 @@ test("old free-form contact and companies survive a template edit", async ({
   await expect(page.getByText("Line one Line two")).toBeVisible();
   await expect(page.locator(".company-head")).toContainText("Older Company");
   await page.locator(".company-head").click();
-  await page.getByText("Edit role").click();
+  const editRole = page.getByText("Edit role", { exact: true });
+  await editRole.first().click();
+  await expect(page.getByLabel("Start date")).toHaveValue("Jan 2020");
+  await expect(page.getByLabel("Present", { exact: true })).toBeChecked();
+  await expect(page.getByLabel("End date")).toBeDisabled();
+  await page.getByText("Done editing").click();
+  await expect(page.getByRole("heading", { name: "Engineer · Jan 2020–Present" })).toBeVisible();
+  await editRole.nth(1).click();
+  await expect(page.getByLabel("Start date")).toHaveValue("Feb. 2018");
+  await expect(page.getByLabel("End date")).toHaveValue("December 2019");
+  await page.getByText("Done editing").click();
+  await editRole.last().click();
   await expect(page.getByLabel("Start date")).toHaveValue("2020-01");
   await expect(page.getByLabel("End date")).toHaveValue("2022-06");
   await expect(page.getByText("Export TXT")).toBeEnabled();

@@ -285,7 +285,8 @@ export function appendSection(
       draft.companies.push(group);
     }
     let job = group.roles.find(
-      (r) => r.title === title && r.team === team && r.dates === dates,
+      (r) =>
+        !r.location && r.title === title && r.team === team && r.dates === dates,
     );
     if (!job) {
       job = { id: crypto.randomUUID(), title, team, dates, stories: [] };

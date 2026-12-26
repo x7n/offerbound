@@ -214,6 +214,13 @@ export function Editor({ record, change }: { record: Resume; change: Change }) {
   );
 }
 
+const month = /jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?/;
+const endpoint = String.raw`(?:(?:${month.source})\.?\s+\d{4}|\d{4}(?:-\d{2})?)`;
+const dateRange = new RegExp(
+  String.raw`^(${endpoint})\s*[-–]\s*(${endpoint}|present)$`,
+  "i",
+);
+
 function RoleSheets({
   role,
   number,
@@ -233,9 +240,7 @@ function RoleSheets({
   remove: () => void;
   only: boolean;
 }) {
-  const compact = role.dates.match(
-    /^(\d{4}(?:-\d{2})?)[-–](\d{4}(?:-\d{2})?|present)$/i,
-  );
+  const compact = role.dates.match(dateRange);
   const parts = compact
     ? compact.slice(1)
     : role.dates.split(/\s+(?:-|–|to)\s+/i);

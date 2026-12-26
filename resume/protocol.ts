@@ -73,7 +73,7 @@ export type Output = z.infer<typeof response>["feedback"];
 
 const metricGap = String.raw`(?:[\p{Zs}\t]+|[\p{Zs}\t]*(?:\r\n?|\n|\u2028)[\p{Zs}\t]*)`;
 const metric = new RegExp(
-  String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:${metricGap}\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:thousand|million|billion|trillion|[kmbtx])\b)?`,
+  String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:${metricGap}\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)?`,
   "giu",
 );
 
@@ -83,7 +83,9 @@ export type Association = Pick<ImportedStory, "employer" | "title" | "team" | "d
 
 export function supportedNumbers(item: Evidence & { wording: string }) {
   const numbers = (text: string) =>
-    text.match(metric)?.map((n) => n.toLowerCase().replace(/\s|(?<=\p{Nd})[-‐‑]/gu, "")) ?? [];
+    text.match(metric)?.map((n) =>
+      n.toLowerCase().replace(/\s|(?<=\p{Nd})[-‐‑]/gu, "").replace(/percent$/, "%"),
+    ) ?? [];
   const known = new Set(
     [item.context, item.contribution, item.outcome].flatMap(numbers),
   );
