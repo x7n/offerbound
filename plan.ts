@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { assessment, provider, receipt } from "./agents";
 import { z } from "zod";
 
@@ -112,10 +112,8 @@ function subscribe(refresh: () => void) {
   };
 }
 
-export function usePlan(): Workspace | "loading" | "unavailable" {
-  const raw = useSyncExternalStore(subscribe, read, () => undefined);
-  if (raw === undefined) return "loading";
-  if (raw === false) return "unavailable";
+export function readWorkspace(raw: ReturnType<typeof read> = read()): Workspace | undefined {
+  if (raw === false) return;
   try {
     const plan = schema.parse(
       raw === null
@@ -139,6 +137,18 @@ export function usePlan(): Workspace | "loading" | "unavailable" {
       },
     };
   } catch {
-    return "unavailable";
+    return undefined;
   }
+}
+
+export function usePlan(): Workspace | "loading" | "unavailable" {
+  const raw = useSyncExternalStore(subscribe, read, () => undefined);
+  const [loaded, setLoaded] = useState<{ raw: string | null; workspace: Workspace }>();
+  if (raw === undefined) return "loading";
+  if (loaded?.raw === raw) return loaded.workspace;
+  if (raw === false) return loaded?.workspace ?? "unavailable";
+  const workspace = readWorkspace(raw);
+  if (!workspace) return loaded?.workspace ?? "unavailable";
+  setLoaded({ raw, workspace });
+  return workspace;
 }

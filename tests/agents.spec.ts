@@ -621,3 +621,87 @@ test("navigation keeps cancellation and private receipt recovery reachable", asy
   await expect(text("Connect Codex")).toBeVisible();
   expect(requests).toBe(2);
 });
+
+test("read failures keep drafts and allow saving completed results without reloading", async ({
+  page,
+  context,
+}) => {
+  test.skip(live, "Simulated storage failures and delayed results");
+  const text = (name: string) => page.getByText(name, { exact: true });
+  let requests = 0;
+  let release!: () => void;
+  await page.route("**/local-assessment", async (route) => {
+    requests++;
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await route.fulfill({
+      json: {
+        feedback: { finding: "Verify queued orders.", exercise: "List checks." },
+        usage: { input: 26, output: 9 },
+      },
+    });
+  });
+  const blockReads = () =>
+    page.evaluateHandle(() => {
+      const original = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key === "offerbound.plan.v1") throw Error("Read unavailable");
+        return original.call(this, key);
+      };
+      return () => {
+        Storage.prototype.getItem = original;
+      };
+    });
+  await page.goto("/practice?question=incident");
+  await page.getByLabel("Your response").fill("Pause.");
+  await text("Save attempt").click();
+  await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
+  await text("Assess this attempt").click();
+  const draft = page.getByLabel("Answer for assessment");
+  const retry = text("Retry saving");
+  await draft.fill("Inspect the queue.");
+  const restoreProbe = await blockReads();
+  await text("Connect Codex").click();
+  await expect(page.getByText(/Nothing sent/)).toBeVisible();
+  await expect(draft).toHaveValue("Inspect the queue.");
+  expect(requests).toBe(0);
+  await restoreProbe.evaluate((restore) => restore());
+  await text("Connect Codex").click();
+  await expect.poll(() => requests).toBe(1);
+  const restoreConnection = await blockReads();
+  release();
+  await expect(retry).toBeVisible();
+  await expect(draft).toHaveValue("Inspect the queue.");
+  await restoreConnection.evaluate((restore) => restore());
+  await retry.click();
+  await page.getByRole("combobox", { name: "Connection" }).selectOption("codex");
+  await page.getByRole("combobox", { name: "Engine" }).selectOption("gpt-6.2-sol");
+  await text("Select answer and review sharing").click();
+  await text("Approve and send").click();
+  await expect.poll(() => requests).toBe(2);
+  const restoreAssessment = await blockReads();
+  release();
+  await expect(text("Verify queued orders.")).toBeVisible();
+  await expect(draft).toHaveValue("Inspect the queue.");
+  await retry.click();
+  await expect(page.getByText(/Could not read the plan/)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/agents");
+  await other.getByText("Remove Codex").click();
+  await expect(other.getByText("Connect Codex", { exact: true })).toBeVisible();
+  await restoreAssessment.evaluate((restore) => restore());
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(draft).toHaveValue("Inspect the queue.");
+  await expect(text("Connect Codex")).toBeVisible();
+  await expect(page.locator("article")).toContainText("Input 26 · Output 9");
+  await page.reload();
+  await expect(text("Connect Codex")).toBeVisible();
+  await expect(text("Verify queued orders.")).toBeVisible();
+  await expect(draft).toHaveValue("Pause.");
+  await text("Connection test receipts").click();
+  await expect(text("Connection test · Completed")).toHaveCount(1);
+  await expect(page.locator("article")).toHaveCount(1);
+  expect(requests).toBe(2);
+});

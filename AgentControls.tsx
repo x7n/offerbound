@@ -9,7 +9,7 @@ import {
   type Receipt,
   type Provider,
 } from "./agents";
-import type { Plan, usePlan, Workspace } from "./plan";
+import { readWorkspace, type Plan, type usePlan, type Workspace } from "./plan";
 
 type Pending =
   | { assessment: Assessment; attemptId: string }
@@ -30,12 +30,19 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
   }>();
   const [message, setMessage] = useState("");
   function store(entry: Pending) {
-    if (typeof workspace === "string") return;
-    const { plan, save } = workspace;
+    const target = pending ? readWorkspace() : workspace;
+    if (!target || typeof target === "string") {
+      setMessage("Could not read the plan. Check browser storage and retry saving.");
+      return;
+    }
+    const { plan, save } = target;
     const next: Plan = { ...plan };
     if ("assessment" in entry) {
       const attempt = plan.attempts.find((a) => a.id === entry.attemptId);
-      if (!attempt) return;
+      if (!attempt) {
+        setMessage("The original attempt is missing. This result is still unsaved.");
+        return;
+      }
       next.attempts = plan.attempts.map((a) =>
         a === attempt
           ? { ...a, assessments: [entry.assessment, ...a.assessments] }
@@ -56,6 +63,7 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
       return;
     }
     setPending(undefined);
+    if (pending) setMessage("Receipt saved.");
     if ("assessment" in entry) {
       if (entry.assessment.feedback)
         setMessage("Assessment saved.");
@@ -74,6 +82,10 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
   useEffect(() => cancel, []);
   async function send(input: AgentRequest) {
     if (current.current || pending) return;
+    if (typeof workspace === "string" || !workspace.isCurrent()) {
+      setMessage("Nothing sent. Check your saved plan and try again.");
+      return;
+    }
     const controller = new AbortController();
     current.current = controller;
     const { provider, engine } = input;
