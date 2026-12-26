@@ -1945,9 +1945,13 @@ test("employment periods stay out of phone fields and real phones stay private",
       { employer: "Acme", roles: [{ title: "Engineer", dates: "2020-01 - 2022-06" }] },
     ]);
   }
-  const phone = "+1 555 555 0101";
-  expect(readTemplate("Sam Rivera\n" + phone + "\n" + role).phone).toBe(phone);
-  expect(experienceBlocks("EXPERIENCE\n" + role.replace("\n", " | " + phone + "\n"))).toEqual([]);
+  for (const phone of ["+1 555 555 0101", "+55 11 2020-2021", "2020-2021 555 0101"]) {
+    expect(readTemplate("Sam Rivera\n" + phone + "\n" + role).phone).toBe(phone);
+    const contact = "EXPERIENCE\nAcme | Engineer | " + phone + "\nBuilt tests.";
+    expect(experienceBlocks(contact)).toEqual([]);
+    expect(localCompanies(contact)).toEqual([]);
+    expect(experienceBlocks("EXPERIENCE\n" + role.replace("\n", " | " + phone + "\n"))).toEqual([]);
+  }
 });
 
 test("recover roles from a saved source without resetting profile or original",async({page})=>{

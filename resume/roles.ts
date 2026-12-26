@@ -8,9 +8,11 @@ const period = new RegExp(
   String.raw`\b(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})\b`,
   "i",
 );
-const periods = new RegExp(period, "gi");
+const phoneCandidate = /\+?\d(?:[ ().+-]*\d){9,}/g;
 export function phoneText(line: string) {
-  return line.replace(periods, "|");
+  return line.replace(phoneCandidate, (candidate) =>
+    candidate.match(period)?.[0] === candidate ? "|" : candidate,
+  );
 }
 export function readPeriod(dates: string) {
   const match = dates.match(period);
@@ -167,7 +169,7 @@ export function describe(lines: string[]) {
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  return !privateLine.test(text) && !/(?:\d[ ().+-]*){10}/.test(phoneText(text));
+  return !privateLine.test(text) && phoneText(text).search(phoneCandidate) === -1;
 }
 export function narrative(value: string) {
   const text = clean(value);
