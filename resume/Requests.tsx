@@ -19,7 +19,7 @@ import {
 import { appendSection, type Resume, type Change } from "./store";
 
 // Only suggest sections beneath a recognizable heading. Every selection starts empty.
-function experienceBlocks(source: string, docx: boolean) {
+function experienceBlocks(source: string) {
   const lines = source.split(/\r?\n/);
   const start = lines.findIndex((s) =>
     /^\s*(?:(?:work|professional|relevant) )?(?:experience|employment|work history)\s*:?\s*$/i.test(
@@ -36,7 +36,7 @@ function experienceBlocks(source: string, docx: boolean) {
   return body
     .slice(0, end < 0 ? undefined : end)
     .join("\n")
-    .split(docx ? /\n{4,}/ : /\n\s*\n/)
+    .split(/\n\s*\n/)
     .map((s) => s.trim())
     .filter(
       (s) =>
@@ -71,10 +71,7 @@ export function Requests({
   const { source, draft } = record;
   const importing = mode === "import";
   const choices = importing
-    ? experienceBlocks(
-        source.text,
-        !!source.file?.name.toLowerCase().endsWith(".docx"),
-      )
+    ? experienceBlocks(source.text)
     : draft.companies.flatMap((c) =>
         c.roles.flatMap((r) =>
           r.stories

@@ -71,7 +71,11 @@ export type Output = z.infer<typeof response>["feedback"];
 
 export function supportedNumbers(wording: string, evidence: string) {
   const numbers = (text: string) =>
-    text.match(/\d+(?:[.,]\d+)*(?:%|[xX])?/g) ?? [];
+    text
+      .match(
+        /\d+(?:[.,]\d+)*(?:\s*(?:%|×|(?:thousand|million|billion|trillion|[kmbtx])\b))?/gi,
+      )
+      ?.map((n) => n.toLowerCase().replace(/\s/g, "")) ?? [];
   const known = new Set(numbers(evidence));
   return numbers(wording).every((n) => known.has(n));
 }
@@ -87,6 +91,9 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
     )
       return item;
   } else {
+    // Anchor every fact to one source block. A broad quote spanning a
+    // second heading must not join different employers' contributions.
+    const blocks = input.text.split(/\n[ \t]*\n+|\n(?=[^\n|]+\|[^\n]+)/);
     const data = section.safeParse(raw).data;
     if (
       data &&
@@ -103,7 +110,9 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
             wording,
             [facts.context, facts.contribution, facts.outcome].join(" "),
           ) &&
-          Object.values(facts).every((value) => input.text.includes(value)),
+          blocks.some((block) =>
+            Object.values(facts).every((value) => block.includes(value)),
+          ),
       )
     )
       return data;

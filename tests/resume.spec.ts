@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
 import { validateOutput, type Task } from "../resume/protocol";
 
@@ -36,6 +37,8 @@ test("a section rejects unrelated facts, unsupported metrics and extra fields", 
   };
   for (const patch of [
     { outcome: "Cut costs by 40%." },
+    { employer: "Contoso" },
+    { outcome: "Cut costs by 40%.", excerpt: input.text },
     { wording: "Saved 90%." },
     { excerpt: "Other" },
     { reasoning: "private" },
@@ -45,6 +48,17 @@ test("a section rejects unrelated facts, unsupported metrics and extra fields", 
     ).toBeUndefined();
   }
   expect(validateOutput(input, { stories: [story] })).toBeTruthy();
+  const claim = "Built 5 tests.";
+  for (const wording of ["Built 5K tests.", "Built 5 million tests."]) {
+    expect(
+      validateOutput(
+        { ...selected, text: first + "\n" + claim },
+        {
+          stories: [{ ...story, wording, excerpt: claim, contribution: claim }],
+        },
+      ),
+    ).toBeUndefined();
+  }
 });
 
 async function start(page: Page, connected = false) {
@@ -271,4 +285,60 @@ test("concurrent tabs preserve the unsaved draft through navigation", async ({
   await expect(
     page.getByText("sam@example.test", { exact: true }),
   ).toBeVisible();
+});
+
+test("read text PDF and Word paragraphs locally without replacing the original", async ({
+  page,
+}) => {
+  const doc = new JSZip();
+  doc.file(
+    "word/document.xml",
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+      ["EXPERIENCE", "NORTHWIND", "Built tests."]
+        .map((s) => "<w:p><w:r><w:t>" + s + "</w:t></w:r></w:p>")
+        .join("") +
+      "</w:body></w:document>",
+  );
+  const content = "BT /F1 12 Tf 20 100 Td (Built tests.) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((obj, i) => {
+    const position = pdf.length;
+    pdf += i + 1 + " 0 obj\n" + obj + "\nendobj\n";
+    return String(position).padStart(10, "0") + " 00000 n \n";
+  });
+  const startXref = pdf.length;
+  pdf +=
+    "xref\n0 6\n0000000000 65535 f \n" +
+    offsets.join("") +
+    "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" +
+    startXref +
+    "\n%%EOF";
+  await page.goto("/experience");
+  for (const [name, buffer] of [
+    ["sample.pdf", Buffer.from(pdf)],
+    ["sample.docx", await doc.generateAsync({ type: "nodebuffer" })],
+  ] as const) {
+    await page
+      .locator("input[type=file]")
+      .setInputFiles({ name, buffer, mimeType: "application/octet-stream" });
+    await page.getByText("Check extracted text").click();
+    await expect(page.locator(".source")).toContainText("Built tests.");
+    if (name.endsWith(".docx"))
+      expect(await page.locator(".source").textContent()).toContain(
+        "NORTHWIND\nBuilt tests.",
+      );
+    await page.getByText("Save original and continue").click();
+    await page.getByText(/Show original resume/).click();
+    const file = page.waitForEvent("download");
+    await page.getByText("Download original").click();
+    expect(await readFile(await (await file).path())).toEqual(buffer);
+    await page.getByText("Import another resume").click();
+  }
 });

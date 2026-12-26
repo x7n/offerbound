@@ -5,7 +5,11 @@ async function extract(file: File) {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   if (/\.docx$/i.test(file.name)) {
     const mammoth = await import("mammoth");
-    return (await mammoth.default.extractRawText({ arrayBuffer: bytes })).value;
+    // Mammoth separates each Word paragraph with two newlines. Preserve
+    // actual empty paragraphs as boundaries between experience blocks.
+    return (
+      await mammoth.default.extractRawText({ arrayBuffer: bytes })
+    ).value.replace(/\n\n/g, "\n");
   }
   const pdf = await import("pdfjs-dist");
   // Run PDF.js inside this disposable worker with no CDN or external assets.
