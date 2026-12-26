@@ -116,6 +116,24 @@ test("imports without location only reuse roles without location", () => {
   expect(roles[1].stories).toHaveLength(2);
 });
 
+test("imported roles stay separate by source heading across requests", () => {
+  const draft: Resume["draft"] = {
+    template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [],
+  };
+  const paris = first.replace("Engineer", "Engineer | Paris");
+  const london = first.replace("Engineer", "Engineer | London");
+  const billing = "Designed billing.";
+  const item = { ...story, contribution: billing, excerpt: billing, wording: billing };
+  appendSection(draft, { stories: [story, item] }, paris + "\n\n" + london.replace(story.excerpt, billing));
+  appendSection(draft, { stories: [story] }, london);
+  const roles = draft.companies[0].roles;
+  expect(roles).toHaveLength(2);
+  roles[0].location = "Paris";
+  expect(roles[0].stories.map((s) => s.contribution)).toEqual(["Built tests."]);
+  expect(roles[1].location).toBeFalsy();
+  expect(roles[1].stories.map((s) => s.contribution)).toEqual([billing, "Built tests."]);
+});
+
 test("imported bullet evidence stays bound to the original role", () => {
   const excerpt = "- Built tests.\n- Saved 40%.";
   const block = "Northwind | Engineer | Platform | 2020 - 2024\n" + excerpt;
@@ -172,6 +190,25 @@ test("a percentage supports equivalent wording but a project count does not", ()
   for (const contribution of ["Managed 5 projects.", "Saved 5%.", "Saved 5 percent."]) {
     const item = { ...story, contribution, wording: "A 5-percent saving.", excerpt: "", proposal: "", approved: true };
     expect(supported({ name: "Synthetic", text: "" }, item, story)).toBe(contribution !== "Managed 5 projects.");
+  }
+});
+
+test("percentage points require evidence in the same unit", () => {
+  const source = { name: "Synthetic", text: "" };
+  for (const [contribution, points] of [
+    ["Managed 5 projects.", false],
+    ["Saved 5%.", false],
+    ["Saved 5 percent.", false],
+    ["Gained 5 percentage points.", true],
+    ["A 5-percentage-point gain.", true],
+  ] as const) {
+    const item = { ...story, contribution, excerpt: "", proposal: "", approved: true };
+    for (const wording of ["Raised conversion by 5 percentage points.", "A 5-percentage-point gain."]) {
+      expect(supported(source, { ...item, wording }, story)).toBe(points);
+    }
+    if (points) {
+      expect(supported(source, { ...item, wording: "Saved 5%." }, story)).toBe(false);
+    }
   }
 });
 
@@ -340,6 +377,9 @@ test("editing a proposal cannot combine evidence from separate roles", () => {
 
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["1 percentage point", "1"], ["5 percentage points", "5 percent"],
+    ["5-percentage-point", "5"], ["5‑percentage‑points", "5"],
+    ["5 percentage-point", "5"], ["5-percentage points", "5"],
     ["5 percent", "5"], ["5-percent", "5"], ["5‑percent", "5"],
     ["5 per cent", "5"], ["5 PERCENT", "5"],
     ["5-million", "5"], ["5‐thousand", "5"], ["5‑billion", "5"],

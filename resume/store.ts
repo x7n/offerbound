@@ -8,6 +8,7 @@ import {
   containsFact,
   finding,
   matchingBlock,
+  roleLines,
   supportedNumbers,
   type Association,
   type Output,
@@ -284,9 +285,16 @@ export function appendSection(
       group = { id: crypto.randomUUID(), employer, roles: [] };
       draft.companies.push(group);
     }
+    const [heading] = roleLines(block);
     let job = group.roles.find(
       (r) =>
-        !r.location && r.title === title && r.team === team && r.dates === dates,
+        !r.location &&
+        r.title === title &&
+        r.team === team &&
+        r.dates === dates &&
+        r.stories.every(
+          (s) => !s.origin || roleLines(s.origin.block)[0] === heading,
+        ),
     );
     if (!job) {
       job = { id: crypto.randomUUID(), title, team, dates, stories: [] };
