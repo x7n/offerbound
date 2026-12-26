@@ -209,7 +209,7 @@ export function readTemplate(text: string) {
 // Segment on explicit section boundaries and repeated role headings. Preserve
 // the exact selected text for preview, validation and source inspection.
 export function experienceBlocks(source: string) {
-  const lines = source.split("\n");
+  const lines = source.trimStart().split("\n");
   let section = "",
     current: string[] = [];
   const blocks: string[] = [];

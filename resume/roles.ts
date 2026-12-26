@@ -40,7 +40,7 @@ function parts(line: string) {
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
 export function isAction(text: string) {
   return (
-    /^(?:built|led|taught|grew|ran|wrote|oversaw|responsible|i|we)\b/i.test(text) ||
+    /^(?:built|led|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i.test(text) ||
     /^[a-zA-Z]+ed\s+[\p{Ll}\p{Nd}]/u.test(text)
   );
 }

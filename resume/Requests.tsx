@@ -205,7 +205,7 @@ export function Requests({
           if (!output) throw Error();
           receipt.outcome = "Completed";
           change((d) => {
-            if ("stories" in output) appendSection(d, output, task.text, excerpts);
+            if ("stories" in output) appendSection(d, output, task.text, source.text);
             else if (task.kind === "review")
               d.findings.push({
                 ...output,
