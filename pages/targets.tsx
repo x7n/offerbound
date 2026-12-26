@@ -68,6 +68,8 @@ function normalizeName(name: string) {
 }
 
 type TargetsProps = Workspace & {
+  search: string;
+  setSearch: (value: string) => void;
   onSaved: (message: string) => void;
   onSaveError: (message: string) => void;
   clearStatus: () => void;
@@ -75,7 +77,6 @@ type TargetsProps = Workspace & {
 
 export default function Targets(props: TargetsProps) {
   const router = useRouter();
-  const [search, setSearch] = useState("");
   const { plan } = props;
   if (router.query.company !== undefined) {
     const company = plan.companies.find((c) => c.id === router.query.company);
@@ -87,16 +88,9 @@ export default function Targets(props: TargetsProps) {
           <Link href="/targets">All targets</Link>
         </>
       );
-    return (
-      <CompanyPage
-        key={router.asPath}
-        {...props}
-        company={company}
-        role={role}
-      />
-    );
+    return <CompanyPage {...props} company={company} role={role} />;
   }
-  return <Shortlist {...props} search={search} setSearch={setSearch} />;
+  return <Shortlist {...props} />;
 }
 
 function Shortlist({
@@ -107,7 +101,7 @@ function Shortlist({
   clearStatus,
   search,
   setSearch,
-}: TargetsProps & { search: string; setSearch: (value: string) => void }) {
+}: TargetsProps) {
   const router = useRouter();
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);

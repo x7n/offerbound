@@ -19,6 +19,7 @@ export default function App({ Component, router }: AppProps) {
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;
+  const [search, setSearch] = useState("");
   const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<{
     message: string;
@@ -131,7 +132,8 @@ export default function App({ Component, router }: AppProps) {
           </p>
         ) : ready ? (
           <Component
-            key={router.pathname === "/targets" ? router.pathname : router.asPath}
+            key={router.asPath}
+            {...(router.pathname === "/targets" && { search, setSearch })}
             {...workspace}
             agent={agentPage ? agent : undefined}
             clearStatus={() => {

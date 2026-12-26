@@ -84,6 +84,12 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
   const search = page.getByLabel("Search followed companies");
   await search.fill("harb");
   await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
+  await page.getByRole("button", { name: /Practice for Cedar Harbor/ }).click();
+  await expect(page.getByRole("heading", { name: "Choose a question" })).toBeVisible();
+  await expect(page).toHaveURL("/practice");
+  await page.goBack();
+  await expect(search).toHaveValue("harb");
+  await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
   await page.getByRole("link", { name: /Cedar Harbor/ }).click();
   await expect(page.getByText(/Practice coverage/)).toContainText("1 of 3");
   await expect(page).toHaveURL("/targets?company=" + id);
