@@ -101,31 +101,42 @@ export function supportedNumbers(item: Evidence & { wording: string }) {
   return numbers(item.wording).every((n) => known.has(n));
 }
 
-export function containsFact(source: string, quote: string) {
-  if (!quote) return true;
+function factIndex(source: string, quote: string, metrics = source) {
+  if (!quote) return 0;
   let start = source.indexOf(quote);
-  if (start < 0) return false;
-  for (const { index, 0: token } of source.matchAll(metric)) {
+  if (start < 0) return -1;
+  for (const { index, 0: token } of metrics.matchAll(metric)) {
     const end = index + token.length;
     while (
       (index < start && start < end) ||
       (index < start + quote.length && start + quote.length < end)
     ) {
       start = source.indexOf(quote, start + 1);
-      if (start < 0) return false;
+      if (start < 0) return -1;
     }
     if (index >= start + quote.length) break;
   }
-  return true;
+  return start;
 }
 
-export function citedEvidence(source: string, item: Evidence & { excerpt: string }) {
-  return (
-    !!item.excerpt.trim() &&
-    containsFact(source, item.excerpt) &&
-    [item.context, item.contribution, item.outcome].every((fact) =>
-      containsFact(item.excerpt, fact.trim()),
-    )
+export function containsFact(source: string, quote: string) {
+  return factIndex(source, quote) >= 0;
+}
+
+export function citedEvidence(
+  source: string,
+  item: Evidence & { excerpt: string },
+  roleBlock = false,
+) {
+  const { excerpt } = item;
+  if (!excerpt.trim()) return false;
+  const heading = roleBlock ? /^(\s*[^\n]+)\n/ : /^([^\n|]+\|[^\n]*)\n/gm;
+  const metrics = source.replace(heading, "$1|");
+  const start = factIndex(source, excerpt, metrics);
+  if (start < 0) return false;
+  const excerptMetrics = metrics.slice(start, start + excerpt.length);
+  return [item.context, item.contribution, item.outcome].every(
+    (fact) => factIndex(excerpt, fact.trim(), excerptMetrics) >= 0,
   );
 }
 
@@ -135,7 +146,7 @@ export function matchingBlock(
   { employer, title, team, dates }: Association,
 ) {
   const matches = roleBlocks(source).filter((block) => {
-    if (!clearRole(block) || !citedEvidence(block, item)) return false;
+    if (!clearRole(block) || !citedEvidence(block, item, true)) return false;
     const [header, ...lines] = roleLines(block);
     const body = lines.join("\n");
     return (

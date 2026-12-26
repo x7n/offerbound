@@ -173,6 +173,37 @@ test("a numeric bullet after a role date remains independently citable", () => {
   expect(approvedText(record)).toBe(contribution);
 });
 
+test("dated headings leave signed and numeric contributions independently citable", () => {
+  for (const [dates, newline, contribution] of [
+    ["2024", "\n", "-10% churn"],
+    ["2024", "\r\n", "−10% churn"],
+    ["2024", "\n", "－１０％ churn"],
+    ["Q3", "\r\n", "500 users"],
+  ]) {
+    const text = "NORTHWIND | Engineer | " + dates + newline + contribution;
+    const source = { name: "Synthetic", text };
+    for (const excerpt of [contribution, dates + newline + contribution, text]) {
+      const item = { ...story, dates, contribution, excerpt, wording: contribution };
+      const output = validateOutput({ ...selected, text }, { stories: [item] });
+      if (!output || !("stories" in output)) throw Error("Valid contribution rejected");
+      const record: Resume = {
+        id: "test", source,
+        draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
+      };
+      appendSection(record.draft, output, text);
+      const saved = record.draft.companies[0].roles[0].stories[0];
+      saved.approved = true;
+      expect(approvedText(record)).toBe(contribution);
+      const manual = { ...item, approved: true, proposal: "" };
+      expect(supported(source, manual, item)).toBe(true);
+      const truncated = contribution.slice(1);
+      const claim = { ...item, contribution: truncated, wording: truncated };
+      expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+      expect(supported(source, { ...manual, ...claim }, item)).toBe(false);
+    }
+  }
+});
+
 test("imported bullet evidence stays bound to the original role", () => {
   const excerpt = "- Built tests.\n- Saved 40%.";
   const block = "Northwind | Engineer | Platform | 2020 - 2024\n" + excerpt;
