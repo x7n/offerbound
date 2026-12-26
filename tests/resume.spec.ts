@@ -158,6 +158,21 @@ test("identical contributions need a citation that identifies one heading", () =
   expect(approvedText(record)).toBe("Built tests.");
 });
 
+test("a numeric bullet after a role date remains independently citable", () => {
+  const contribution = "10% improvement";
+  const text = "NORTHWIND | Engineer | 2024\n- " + contribution;
+  const item = { ...story, dates: "2024", contribution, excerpt: contribution, wording: contribution };
+  const output = validateOutput({ ...selected, text }, { stories: [item] });
+  if (!output || !("stories" in output)) throw Error("Valid numeric bullet rejected");
+  const record: Resume = {
+    id: "test", source: { name: "Synthetic", text },
+    draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
+  };
+  appendSection(record.draft, output, text);
+  record.draft.companies[0].roles[0].stories[0].approved = true;
+  expect(approvedText(record)).toBe(contribution);
+});
+
 test("imported bullet evidence stays bound to the original role", () => {
   const excerpt = "- Built tests.\n- Saved 40%.";
   const block = "Northwind | Engineer | Platform | 2020 - 2024\n" + excerpt;
@@ -336,6 +351,22 @@ test("a role date cannot supply a contribution, context or outcome metric", () =
       expect(supported(record.source, proposal, item)).toBe(false);
       expect(approvedText(record)).toBe("");
     }
+  }
+});
+
+test("independent numeric bullets cannot supply a range", () => {
+  for (const [separator, value] of [["\n- ", "10%"], ["\r\n  -\t", "-10%"], ["\n-\u00a0", "+10%"]]) {
+    const contribution = "- Managed 5" + separator + value + " savings";
+    const text = first.replace(story.excerpt, contribution);
+    const wording = "5-" + value + " savings";
+    const item = { ...story, contribution, excerpt: contribution, wording };
+    expect(containsFact(text, "Managed 5")).toBe(true);
+    expect(containsFact(text, value + " savings")).toBe(true);
+    expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeUndefined();
+    const manual = { ...item, approved: true, proposal: "" };
+    const source = { name: "Synthetic", text };
+    expect(supported(source, manual, story)).toBe(false);
+    expect(supported(source, { ...manual, wording: value + " savings" }, story)).toBe(true);
   }
 });
 
