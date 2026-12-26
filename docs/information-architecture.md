@@ -137,13 +137,13 @@ position and focus. Preserve filters when returning to a list. On a direct
 visit without history, offer the canonical parent. If a record becomes
 unavailable, show a safe return link without exposing private details.
 
-**Adaptive workspace.** Use a list or pipeline for scanning, side-by-side
-source and draft for comparison, and an immersive conversation for a
-mock. At 640 px of available width or less, stack summary cards and turn
-the board into a stage-filtered list. Collapse comparison earlier if
-either pane becomes hard to read. Switch between Source and Draft in
-place on mobile, preserving edits and position. Quiet focus hides the
-surrounding navigation and decorative motion. Keep the task name, save
+**Adaptive workspace.** Use a list or pipeline for scanning and an immersive
+conversation for a mock. Keep resume source review and draft sections in
+one full-width stack on desktop and mobile. Let candidates expand source
+text above the editor without losing edits. At 640 px of available width
+or less, stack summary cards and turn the board into a stage-filtered list.
+Quiet focus hides the surrounding navigation and decorative motion.
+Keep the task name, save
 state, essential controls and Exit focus visible. Exit restores the
 originating view and draft. For a mock launched from an interview,
 return to that round with a link to resume the mock.

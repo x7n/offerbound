@@ -155,9 +155,10 @@ clipboard contents and requests already sent are outside the browser library.
 Edit links and custom fields under Profile, or update Summary, Skills,
 Education and custom sections locally.
 Open **Review source matches and unassigned text** to compare suggestions
-with the original. Headings, roles, promotions, dates and columns are
-best-effort matches. If a saved draft has no companies, **Find roles in
-saved text** appears when there are matches. Reimport the original file to
+with the imported text, including lines left unassigned. Headings, roles,
+promotions, dates and columns are best-effort matches. If a saved draft
+has no companies and matches are available, choose **Find roles in saved
+text** to add them without replacing your profile. Reimport the original file to
 retry PDF column extraction. Correct mistakes and add missing details. Only
 explicit work authorization wording is copied. Profile fields stay outside
 evaluation. Existing free-form contact notes appear under custom fields.
@@ -165,10 +166,11 @@ Add role locations and dates or mark a role **Present**. Use **Add role
 or team** within a company and **Add story** for more contributions.
 Export includes only approved story wording.
 
-1. Import a fictional work history with an EXPERIENCE heading, an employer
-   and “Built tests.” Keep a custom section in the original. Choose **Add
-   company**, edit the role, then edit the story. Add the contribution and
-   wording. Unknown outcomes can stay empty. Confirm the evidence and
+1. Paste “EXPERIENCE”, “Northwind | Engineer” and “Built tests.” on
+   separate lines. Choose **Review input** to fill the draft locally.
+   Check the detected company, role and story. Use **Add company** for
+   missing employers. Edit the contribution and wording as needed.
+   Unknown outcomes can stay empty. Confirm the evidence and
    approve the wording. Export TXT or copy it into the original layout.
    Editing the role or story reopens approval and keeps prior exports.
 2. For an imported resume, choose **Extract stories** and a connected
@@ -181,9 +183,10 @@ Export includes only approved story wording.
    Choose **Preview requests** and check the model and every call before
    **Approve and send**. Selected text goes to the provider, including
    any contact details the filters miss. Review costs and provider terms first.
-3. Each excerpt makes one call. Claude Code previews structured fields as
-   they arrive. Codex exec reports turn progress and returns text at call
-   completion. Temporary fields disappear on failure or cancellation.
+3. Each excerpt makes one call. Claude Code may preview unverified fields
+   as they arrive. Codex exec signals when a turn starts and shows text
+   only when the call completes. Temporary fields disappear on failure or
+   cancellation.
    Only completed, validated responses become proposals or findings.
    Open a company while another call runs and edit a story.
    Cancel or trigger an invalid result. Earlier cards and edits remain.
