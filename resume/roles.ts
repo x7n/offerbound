@@ -72,22 +72,15 @@ export function hasRole(s: string) {
 }
 const singleDate = new RegExp(`^${endpoint}$`, "i");
 function metadata(s: string) {
-  return (
-    !!s &&
-    (period.test(s) ||
-      singleDate.test(clean(s)) ||
-      isPlace(clean(s)) ||
-      /^(?:location|dates|team)\s*:/i.test(s))
-  );
+  return !!s.trim() && (period.test(s) || metadataOnly(s));
 }
 export function metadataOnly(line: string) {
   const value = clean(line).replace(bullet, "").trim();
-  const rest = value.replace(period, "").replace(/^[|·•\s]+|[|·•\s]+$/g, "");
-  return (
-    !rest ||
-    singleDate.test(rest) ||
-    /^(?:location|dates|team)\s*:/i.test(rest) ||
-    isPlace(rest)
+  return parts(value.replace(period, "")).every(
+    (part) =>
+      singleDate.test(part) ||
+      /^(?:location|dates|team)\s*:/i.test(part) ||
+      isPlace(part),
   );
 }
 export function employerBeforeTitle(line: string, next: string) {

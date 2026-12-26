@@ -1844,6 +1844,8 @@ test("single dates stay on promotions without supplying an employer or end date"
     "Manager\nJan 2024\nLed hiring.",
     "Director\n2025\nLed reviews.",
     "VP | Feb 2026\nManaged planning.",
+    "Manager\nRemote | Jan 2024\nLed hiring.",
+    "Manager\nJan 2024 | Remote\nLed hiring.",
   ];
   const text = roles.join("\n");
   expect(roleBlocks(text)).toEqual(roles);
@@ -1852,8 +1854,18 @@ test("single dates stay on promotions without supplying an employer or end date"
   await expect(page.locator(".company-head")).toHaveCount(1);
   await expect(page.locator(".company-head")).toContainText("Acme");
   await page.locator(".company-head").click();
-  for (const [i, date] of ["Jan 2024", "2025", "Feb 2026"].entries()) {
+  const expected = [
+    ["Manager", "Jan 2024", ""],
+    ["Director", "2025", ""],
+    ["VP", "Feb 2026", ""],
+    ["Manager", "Jan 2024", "Remote"],
+    ["Manager", "Jan 2024", "Remote"],
+  ];
+  for (const [i, [title, date, location]] of expected.entries()) {
+    expect(clearRole(roles[i + 1])).toBe(true);
     await page.getByText("Edit role").nth(i + 1).click();
+    await expect(page.getByLabel("Role title")).toHaveValue(title);
+    await expect(page.getByLabel("Role location")).toHaveValue(location);
     await expect(page.getByLabel("Start date")).toHaveValue(date);
     await expect(page.getByLabel("End date")).toHaveValue("");
     await expect(page.getByLabel("Present", { exact: true })).not.toBeChecked();
