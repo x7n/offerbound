@@ -1,5 +1,5 @@
 import Link from "next/link";
-import NameLookup from "./NameLookup";
+import NameLookup, { normalizeName } from "./NameLookup";
 import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Layers, Plus } from "lucide-react";
@@ -66,9 +66,7 @@ export default function CompanyPage({
 
   function submit(data: FormData) {
     const field = (key: string) =>
-      String(data.get(key) ?? "")
-        .trim()
-        .replace(/\s+/g, " ");
+      normalizeName(String(data.get(key) ?? ""));
     if (editing && plan.attempts.some((a) => a.role === editing.id))
       return setError(
         "This role has practice history. Add a separate role instead.",
@@ -277,7 +275,10 @@ export default function CompanyPage({
             <h2>{next.question.title}</h2>
             <p>
               {remaining.length
-                ? next.question.area + " has no saved response for this focus."
+                ? next.question.area +
+                  (goal
+                    ? " has no saved response for the current goal."
+                    : " has no saved response for this focus.")
                 : next.reviews.length
                   ? "Revisit this area after feedback."
                   : "Try this area again, then review your response on Today."}
@@ -358,6 +359,7 @@ export default function CompanyPage({
                   name="level"
                   maxLength={80}
                   defaultValue={editing?.level}
+                  onChange={() => setError("")}
                 />
               </label>
               <label>
@@ -366,6 +368,7 @@ export default function CompanyPage({
                   name="location"
                   maxLength={80}
                   defaultValue={editing?.location}
+                  onChange={() => setError("")}
                 />
               </label>
             </>

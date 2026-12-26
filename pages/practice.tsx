@@ -22,26 +22,27 @@ export default function Practice({
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
   const [independent, setIndependent] = useState(false);
-  const [selection] = useState(() => {
-    const target = plan.companies.find((c) => c.id === plan.selected);
-    const scope = plan.selectedRole
-      ? target?.roles.find((r) => r.id === plan.selectedRole)
-      : target;
-    return {
-      company: plan.selected,
-      role: plan.selectedRole,
-      goal: scope?.goal?.id,
-    };
-  });
   const query = router.query;
+  const selected = plan.companies.find((c) => c.id === plan.selected);
+  const scope = plan.selectedRole
+    ? selected?.roles.find((r) => r.id === plan.selectedRole)
+    : selected;
+  const selection = {
+    company: plan.selected,
+    role: plan.selectedRole,
+    goal: scope?.goal?.id,
+  };
+  const [draftSelection] = useState(selection);
   const initial =
-    query.company === undefined
-      ? selection
-      : {
+    query.company !== undefined
+      ? {
           company: String(query.company),
           role: query.role?.toString(),
           goal: query.goal?.toString(),
-        };
+        }
+      : query.question !== undefined
+        ? draftSelection
+        : selection;
   const company = independent || query.independent ? null : initial.company;
   const target = plan.companies.find((c) => c.id === company);
   const role = target?.roles.find((r) => r.id === initial.role);

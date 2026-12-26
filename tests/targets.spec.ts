@@ -120,6 +120,9 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
   await page.goForward();
   await expect(page.getByText(/Practice coverage/)).toContainText("1 of 3");
   await goal(page, "2030-10-11", "3");
+  await expect(
+    page.getByText("Incident leadership has no saved response for the current goal."),
+  ).toBeVisible();
   await expect(page.getByText(/Practice coverage/)).toContainText("0 of 3");
   await page.getByText("All targets").click();
   await expect(page).toHaveURL("/targets");
@@ -367,4 +370,65 @@ test("company composer, fresh readiness and grounded role suggestions", async ({
     path: info.outputPath("companies.png"),
     fullPage: true,
   });
+});
+
+test("unscoped Practice follows other tabs without moving an open draft", async ({
+  page,
+  context,
+}) => {
+  const targets = await context.newPage();
+  await targets.goto("/targets");
+  await targets.getByText("Add company").click();
+  await targets.getByLabel("Company name").fill("Cedar");
+  await targets.getByText("Add target").click();
+  await targets.getByRole("heading", { name: "Cedar" }).waitFor();
+  await page.goto("/practice");
+  await expect(page.getByText("Cedar", { exact: true })).toBeVisible();
+  const draft = await context.newPage();
+  await draft.goto("/practice?question=incident");
+  await draft.getByLabel("Your response").fill("Pause rollout.");
+
+  await targets.getByText("All targets").click();
+  await targets.getByText("Add company").click();
+  await targets.getByLabel("Company name").fill("Lakefield");
+  await targets.getByText("Add target").click();
+  await addRole(targets, "Engineer");
+  await goal(targets, "2030-03-01", "3");
+  await expect(page.getByText("Lakefield", { exact: true })).toBeVisible();
+  await expect(page.getByText("Role: Engineer · Goal 2030-03-01")).toBeVisible();
+  await page.getByText("A stalled rollout").click();
+  await expect(page.getByLabel("Your response")).toBeVisible();
+  await targets.getByRole("link", { name: "Whole company" }).click();
+  await expect(targets.locator(".scopes [aria-current]")).toHaveText("Whole company");
+  await expect(page.getByText("Role: Engineer · Goal 2030-03-01")).toBeVisible();
+  await expect(draft.getByText("Cedar", { exact: true })).toBeVisible();
+  await expect(draft.getByLabel("Your response")).toHaveValue("Pause rollout.");
+});
+
+test("correcting either optional field clears duplicate roles on add and edit", async ({
+  page,
+}) => {
+  await page.goto("/targets");
+  await page.getByText("Add company").click();
+  await page.getByLabel("Company name").fill("Cedar");
+  await page.getByText("Add target").click();
+  await addRole(page, "Cloud Engineer");
+  const duplicate = page.getByText("This role is already saved.");
+  await page.getByRole("button", { name: "Add role" }).click();
+  await page.getByLabel("Role title").fill(" Cloud   Engineer ");
+  await page.getByText("Save role").click();
+  await expect(duplicate).toBeVisible();
+  await page.getByLabel("Level (optional)").fill(" Senior   Staff ");
+  await expect(duplicate).toHaveCount(0);
+  await page.getByText("Save role").click();
+  const current = page.locator(".scopes [aria-current]");
+  await expect(current).toHaveText("Role: Cloud Engineer · Level: Senior Staff");
+  await page.getByText("Edit role").click();
+  await page.getByLabel("Level (optional)").clear();
+  await page.getByText("Save role").click();
+  await expect(duplicate).toBeVisible();
+  await page.getByLabel("Location (optional)").fill(" New   York ");
+  await expect(duplicate).toHaveCount(0);
+  await page.getByText("Save role").click();
+  await expect(current).toHaveText("Role: Cloud Engineer · Location: New York");
 });
