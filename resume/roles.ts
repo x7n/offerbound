@@ -8,6 +8,10 @@ const period = new RegExp(
   String.raw`\b(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})\b`,
   "i",
 );
+const periods = new RegExp(period, "gi");
+export function phoneText(line: string) {
+  return line.replace(periods, "|");
+}
 export function readPeriod(dates: string) {
   const match = dates.match(period);
   const parts = match && match[0] === dates
@@ -23,7 +27,7 @@ export function readPeriod(dates: string) {
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
-  /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:\d[ ().+-]*){10}|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+  /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
 export function clean(line: string) {
   return line
     .trim()
@@ -58,7 +62,7 @@ function isName(s: string) {
     !!s &&
     s.length <= 90 &&
     !bullet.test(s) &&
-    !privateLine.test(s) &&
+    safeLine(s) &&
     !/[!?;:]/.test(s) &&
     !narrative(s)
   );
@@ -162,7 +166,8 @@ export function describe(lines: string[]) {
   return { employer, title: job, dates, location, team, count };
 }
 export function safeLine(line: string) {
-  return !privateLine.test(clean(line).replace(bullet, ""));
+  const text = clean(line).replace(bullet, "");
+  return !privateLine.test(text) && !/(?:\d[ ().+-]*){10}/.test(phoneText(text));
 }
 export function narrative(value: string) {
   const text = clean(value);

@@ -1,4 +1,4 @@
-import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, safeLine, startsRole } from "./roles";
+import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, safeLine, startsRole } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -151,7 +151,7 @@ export function readTemplate(text: string) {
     if (!line) continue;
     if (/^(?:profile|contact)$/i.test(section) && !/^\w[^:]*:/.test(line)) {
       const email = line.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i)?.[0];
-      const phone = line.match(
+      const phone = phoneText(line).match(
         /\+?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/,
       )?.[0];
       if (email && !result.email) result.email = email;

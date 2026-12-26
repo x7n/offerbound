@@ -1398,8 +1398,9 @@ test("headed and unheaded roles stay full width with long stories and original s
   }
 });
 
-for (const remote of [false, true]) {
-  test(`delete cancels a running request ${remote ? "in another tab" : "locally"} and clears saved copies`,async({page, context})=>{
+for (const mode of ["locally", "in another tab", "after navigating away"]) {
+  test(`delete cancels a running request ${mode} and clears saved copies`,async({page, context})=>{
+    const remote = mode !== "locally";
     await start(page,true);
     await page.locator(".company-head").click();
     await page.getByLabel(/verified the facts/).check();
@@ -1440,11 +1441,36 @@ for (const remote of [false, true]) {
     const pending=page.waitForRequest("**/local-resume");
     await page.getByText("Approve and send").click();
     await pending;
+    const lock = mode === "after navigating away" && await page.evaluateHandle(() =>
+      new Promise<IDBTransaction>((resolve, reject) => {
+        const request = indexedDB.open("offerbound-resumes");
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction("drafts", "readwrite");
+          const drafts = tx.objectStore("drafts");
+          tx.onabort = () => db.close();
+          function hold() {
+            drafts.count().onsuccess = hold;
+          }
+          drafts.count().onsuccess = () => {
+            hold();
+            resolve(tx);
+          };
+        };
+      }),
+    );
     deleting.once("dialog",dialog=>dialog.accept());
     await deleting.getByText("Delete resume").click();
+    if (lock) {
+      await expect(deleting.getByText("Deleting resume…")).toBeVisible();
+      await deleting.getByRole("link", { name: "Today" }).click();
+      await expect(deleting.getByRole("heading", { name: "Today" })).toBeVisible();
+      await lock.evaluate(tx => tx.abort());
+    }
     await expect(page.locator("body")).toHaveAttribute("data-fetch-failure", "AbortError");
     await expect(page.getByText("Start a blank resume")).toBeVisible();
-    await expect(deleting.getByText("Resume deleted from this browser.")).toBeVisible();
+    if (!lock) await expect(deleting.getByText("Resume deleted from this browser.")).toBeVisible();
     if (remote) await expect(page.getByText("A resume was deleted in another tab.")).toBeVisible();
     release();
     await page.reload();
@@ -1910,8 +1936,23 @@ test("recognized compact dates stay editable as separate endpoints", async ({ pa
   }
 });
 
+test("employment periods stay out of phone fields and real phones stay private", () => {
+  const role = "Acme | Engineer | 2020-01 - 2022-06\nBuilt tests.";
+  for (const prefix of ["Sam Rivera\n", "Sam Rivera\nEXPERIENCE\n"]) {
+    expect(readTemplate(prefix + role).phone).toBe("");
+    expect(experienceBlocks(prefix + role)).toEqual([role]);
+    expect(localCompanies(prefix + role)).toMatchObject([
+      { employer: "Acme", roles: [{ title: "Engineer", dates: "2020-01 - 2022-06" }] },
+    ]);
+  }
+  const phone = "+1 555 555 0101";
+  expect(readTemplate("Sam Rivera\n" + phone + "\n" + role).phone).toBe(phone);
+  expect(experienceBlocks("EXPERIENCE\n" + role.replace("\n", " | " + phone + "\n"))).toEqual([]);
+});
+
 test("recover roles from a saved source without resetting profile or original",async({page})=>{
-  await start(page,false,first);
+  const original = "Sam Rivera\nNORTHWIND | Engineer | 2020-01 - 2022-06\nBuilt tests.";
+  await start(page,false,original);
   await page.getByText("Edit profile").click();
   await page.getByLabel("Full name").fill("River Chen");
   await page.getByText("Done editing").click();
@@ -1925,5 +1966,5 @@ test("recover roles from a saved source without resetting profile or original",a
   await expect(page.locator(".company-head")).toContainText("NORTHWIND");
   await expect(page.getByText("River Chen",{exact:true})).toBeVisible();
   await page.getByText(/Show original resume/).click();
-  await expect(page.locator(".intro .source")).toHaveText(first);
+  await expect(page.locator(".intro .source")).toHaveText(original);
 });

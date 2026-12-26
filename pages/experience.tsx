@@ -20,6 +20,7 @@ import { Requests } from "../resume/Requests";
 // Keep failed writes in this tab across client-side navigation. A stale
 // revision stays stale so recovery cannot overwrite newer edits.
 const pending = new Map<string, { record: Resume; expected: number }>();
+const deletionChannel = "offerbound-resume-deletions";
 
 function download(blob: Blob, name: string) {
   const link = document.createElement("a");
@@ -41,7 +42,7 @@ export default function Experience(workspace: Workspace) {
   }
   const [error, setError] = useState(false);
   useEffect(() => {
-    const channel = new BroadcastChannel("offerbound-resume-deletions");
+    const channel = new BroadcastChannel(deletionChannel);
     deletions.current = channel;
     channel.onmessage = ({ data }) => {
       if (typeof data !== "string") return;
@@ -109,7 +110,9 @@ export default function Experience(workspace: Workspace) {
       onDeleted={() => {
         remove(current.id);
         setNotice("Resume deleted from this browser.");
-        deletions.current?.postMessage(current.id);
+        const channel = deletions.current ?? new BroadcastChannel(deletionChannel);
+        channel.postMessage(current.id);
+        if (!deletions.current) channel.close();
       }}
       onSaved={(r) =>
         setRecords((list) => list?.map((item) => (item.id === r.id ? r : item)))
