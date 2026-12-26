@@ -3,7 +3,6 @@ import { useMemo } from "react";
 import { Live, type Scan } from "./Live";
 import { Edit } from "./Edit";
 import { Details } from "./Details";
-import type { Association } from "./protocol";
 import { Folder, Sheet } from "./Folder";
 import {
   localCompanies,
@@ -14,6 +13,7 @@ import {
   type Resume,
   type Role,
   type Story,
+  type StoryRole,
 } from "./store";
 
 function StoryCard({
@@ -24,7 +24,7 @@ function StoryCard({
   index,
   remove,
 }: {
-  association: Association & Pick<Role, "sourceBlock">;
+  association: StoryRole;
   story: Story;
   source: Resume["source"];
   update: (patch: Partial<Story>) => void;
@@ -383,6 +383,7 @@ function RoleSheets({
             team: role.team,
             dates: role.dates,
             sourceBlock: role.sourceBlock,
+            sourceEmployer: role.sourceEmployer,
           }}
           story={story}
           source={source}

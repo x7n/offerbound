@@ -1440,6 +1440,94 @@ test("punctuated locations stay metadata while action sentences remain stories",
   }
 });
 
+test("a word ending in ed cannot turn a profile or employer into work", () => {
+  const profile = "Sam Rivera\nSenior Engineer\nUnited States\nsam@example.test";
+  expect(experienceBlocks(profile)).toEqual([]);
+  expect(localCompanies(profile)).toEqual([]);
+  expect(readTemplate(profile).email).toBe("sam@example.test");
+
+  const acme = "Acme | Engineer\nBuilt tests.";
+  const united = "United Airlines\nManager\nLed sales.";
+  const text = ["EXPERIENCE", acme, united].join("\n");
+  expect(experienceBlocks(text)).toEqual([acme, united]);
+  expect(localCompanies(text)).toMatchObject([
+    { employer: "Acme", roles: [{ stories: [{ contribution: "Built tests." }] }] },
+    { employer: "United Airlines", roles: [{ title: "Manager", stories: [{ contribution: "Led sales." }] }] },
+  ]);
+});
+
+const promotionBlock = "Manager\nLed hiring.\nRan reviews.";
+const promotionText = "EXPERIENCE\nAcme | Engineer\nBuilt tests.\n" + promotionBlock;
+const promotionStories = ["Led hiring.", "Ran reviews."].map((contribution) => ({
+  ...story, employer: "", title: "Manager", dates: "",
+  contribution, excerpt: contribution, wording: contribution,
+}));
+
+test("extraction keeps a promotion under its source employer through reload", async ({ page }) => {
+  await start(page, true, promotionText);
+  await page.route("**/local-resume", async (route) => {
+    expect(route.request().postDataJSON().task.text).toBe(promotionBlock);
+    await route.fulfill({ json: { usage: {}, feedback: { stories: promotionStories } } });
+  });
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Choose experience excerpts").click();
+  await page.locator(".requests").getByRole("checkbox").last().check();
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect(page.getByText(/Import complete/)).toBeVisible();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".company-head")).toHaveCount(1);
+  await expect(page.locator(".company-head")).toContainText("Acme");
+  await page.locator(".company-head").click();
+  await expect(page.getByText(/Story \d+ · Proposal/i)).toHaveCount(2);
+  const approvals = page.getByLabel(/verified the facts/);
+  await expect(approvals).toHaveCount(3);
+  await approvals.nth(1).check();
+  await approvals.nth(2).check();
+});
+
+test("promotion approval stays bound to the source employer and preserves edits", () => {
+  const record: Resume = {
+    id: "test", source: { name: "Synthetic", text: promotionText },
+    draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [],
+      companies: localCompanies(promotionText) },
+  };
+  const company = record.draft.companies[0];
+  const manager = company.roles[1];
+  expect(localCompanies(promotionText.replaceAll("\n", "\r\n"))).toMatchObject([
+    { employer: "Acme", roles: [{ title: "Engineer" }, { title: "Manager" }] },
+  ]);
+  Object.assign(manager.stories[0], { detected: false, wording: "My edit." });
+  appendSection(record.draft, { stories: promotionStories }, promotionBlock);
+  expect(manager.stories.map(s => s.wording)).toEqual(["My edit.", "Ran reviews.", "Led hiring."]);
+  for (const item of manager.stories) item.approved = !!item.proposal;
+  expect(approvedText(record)).toBe("Ran reviews.\n\nLed hiring.");
+  company.employer = "Renamed";
+  expect(approvedText(record)).toBe("");
+  appendSection(record.draft, { stories: promotionStories }, promotionBlock);
+  expect(manager.stories).toHaveLength(3);
+  expect(record.draft.companies.map(c => c.employer)).toEqual(["Renamed", ""]);
+});
+
+test("unknown or ambiguous promotions group only by exact source block", () => {
+  const repeated = promotionText + "\nContoso | Engineer\nBuilt tools.\n" + promotionBlock;
+  for (const companies of [[], localCompanies(repeated)]) {
+    const draft: Resume["draft"] = {
+      template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies,
+    };
+    const initial = companies.length;
+    for (const item of promotionStories)
+      appendSection(draft, { stories: [item] }, promotionBlock);
+    expect(companies).toHaveLength(initial + 1);
+    expect(companies.at(-1)).toMatchObject({
+      employer: "", roles: [{ stories: [{ contribution: "Led hiring." }, { contribution: "Ran reviews." }] }],
+    });
+    appendSection(draft, { stories: [promotionStories[0]] }, "Manager\nLed hiring.");
+    expect(companies).toHaveLength(initial + 2);
+  }
+});
+
 test("corporate suffixes separate companies without splitting real promotions", () => {
   for (const employer of ["Contoso Inc.", "Contoso Corp.", "Contoso Ltd.", "Contoso, Inc."]) {
     const first = "Acme | Engineer\nBuilt tests.";

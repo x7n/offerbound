@@ -50,6 +50,7 @@ const role = z.object({
   dates: z.string(),
   location: z.string().optional(),
   sourceBlock: z.string().optional(),
+  sourceEmployer: z.string().optional(),
   period: z
     .object({ start: z.string(), end: z.string(), present: z.boolean() })
     .optional(),
@@ -137,11 +138,9 @@ export function newRole(): Role {
   };
 }
 
-export function supported(
-  source: Original,
-  item: Story,
-  role: Association & Pick<Role, "sourceBlock">,
-) {
+export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
+
+export function supported(source: Original, item: Story, role: StoryRole) {
   if (
     !item.contribution.trim() ||
     !item.wording.trim() ||
@@ -163,14 +162,20 @@ export function supported(
   }
 
   const { origin } = item;
+  if (!origin) return false;
+  const inherited = !origin.employer && role.sourceEmployer;
+  if (
+    inherited &&
+    (role.sourceBlock !== origin.block || !containsFact(source.text, inherited))
+  )
+    return false;
   return (
-    !!origin &&
-    role.employer === origin.employer &&
+    role.employer === (inherited || origin.employer) &&
     role.title === origin.title &&
     role.team === origin.team &&
     role.dates === origin.dates &&
     containsFact(source.text, origin.block) &&
-    savedRoleMatches(origin.block, item, role)
+    savedRoleMatches(origin.block, item, origin)
   );
 }
 
@@ -246,7 +251,8 @@ export function localCompanies(text: string) {
     // A second title immediately below the first role can be a promotion.
     // Only carry the company inside the same uninterrupted source group.
     const prior = previous?.roles.at(-1)?.sourceBlock;
-    const shared = previous && prior && text.includes(prior + "\n" + block);
+    const shared = prior &&
+      (text.includes(prior + "\n" + block) || text.includes(prior + "\r\n" + block));
     const company = employer
       ? groups.find((c) => c.employer === employer)
       : shared
@@ -265,6 +271,7 @@ export function localCompanies(text: string) {
       team,
       location,
       sourceBlock: block,
+      sourceEmployer: group.employer,
       stories: bodies.map((line) => {
         const contribution = line.replace(bullet, "").trim();
         return {
@@ -354,35 +361,40 @@ export function appendSection(
     const association = { employer, title, team, dates };
     const block = matchingBlock(selection, item, association);
     if (!block) throw new Error("Missing source role");
-    let group = employer
-      ? draft.companies.find((c) => c.employer === employer)
-      : undefined;
+    const matches = draft.companies.flatMap((company) =>
+      company.roles
+        .filter((role) => role.sourceBlock === block)
+        .map((role) => ({ company, role })),
+    );
+    const sameRole = (role: Role) =>
+      role.title === title && role.dates === dates && role.team === team;
+    const local =
+      matches.length === 1 &&
+      sameRole(matches[0].role) &&
+      matches[0].company.employer === (employer || matches[0].role.sourceEmployer || "")
+        ? matches[0]
+        : undefined;
+    let group = local?.company ?? draft.companies.find(
+      (company) =>
+        company.employer === employer &&
+        (employer || company.roles.some(
+          (role) => !role.sourceBlock && role.stories.some((s) => s.origin?.block === block),
+        )),
+    );
     if (!group) {
       group = { id: crypto.randomUUID(), employer, roles: [] };
       draft.companies.push(group);
     }
     const [heading] = roleLines(block);
-    const local = draft.companies
-      .flatMap((c) => c.roles)
-      .find((r) => r.sourceBlock === block);
-    let job =
-      local &&
-      group.roles.includes(local) &&
-      local.title === title &&
-      local.dates === dates &&
-      local.team === team
-        ? local
-        : group.roles.find(
-            (r) =>
-              !r.sourceBlock &&
-              !r.location &&
-              r.title === title &&
-              r.team === team &&
-              r.dates === dates &&
-              r.stories.every(
-                (s) => !s.origin || roleLines(s.origin.block)[0] === heading,
-              ),
-          );
+    let job = local?.role ?? group.roles.find(
+      (role) =>
+        !role.sourceBlock &&
+        !role.location &&
+        sameRole(role) &&
+        role.stories.every(
+          (s) => !s.origin || roleLines(s.origin.block)[0] === heading,
+        ),
+    );
     if (!job) {
       job = { id: crypto.randomUUID(), title, team, dates, stories: [] };
       group.roles.push(job);

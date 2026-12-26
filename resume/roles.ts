@@ -38,7 +38,8 @@ function parts(line: string) {
     .filter(Boolean);
 }
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
-const action = /^(?:[a-z]+ed|built|led|taught|grew|ran|wrote|oversaw|responsible|i|we)\b/i;
+const action =
+  /^(?:built|led|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i;
 function isPlace(value: string) {
   return (
     place.test(value) &&
