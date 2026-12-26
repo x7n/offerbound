@@ -103,7 +103,18 @@ export function supportedNumbers(item: Evidence & { wording: string }) {
 
 function factIndex(source: string, quote: string, metrics = source) {
   if (!quote) return 0;
-  let start = source.indexOf(quote);
+  // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
+  const endsInUnit = /[a-z]$/iu.test(quote) &&
+    Array.from(quote.matchAll(metric)).some(
+      (match) => match.index + match[0].length === quote.length,
+    );
+  function nextMatch(from: number) {
+    let at = source.indexOf(quote, from);
+    while (at >= 0 && endsInUnit && /\w/iu.test(source.charAt(at + quote.length)))
+      at = source.indexOf(quote, at + 1);
+    return at;
+  }
+  let start = nextMatch(0);
   if (start < 0) return -1;
   for (const { index, 0: token } of metrics.matchAll(metric)) {
     const end = index + token.length;
@@ -111,7 +122,7 @@ function factIndex(source: string, quote: string, metrics = source) {
       (index < start && start < end) ||
       (index < start + quote.length && start + quote.length < end)
     ) {
-      start = source.indexOf(quote, start + 1);
+      start = nextMatch(start + 1);
       if (start < 0) return -1;
     }
     if (index >= start + quote.length) break;

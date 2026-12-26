@@ -519,6 +519,27 @@ test("grouping marks and range spacing preserve the complete value", () => {
   }
 });
 
+test("a clipped word cannot create a new magnitude in a citation", () => {
+  const contribution = "Managed 5 k";
+  const wording = "Managed 5K accounts.";
+  const excerpt = "Managed 5 key accounts.";
+  const item = { ...story, contribution, wording, excerpt };
+  const text = first.replace(story.excerpt, excerpt);
+  const task = { ...selected, text };
+  for (const quote of [excerpt, contribution]) {
+    const claim = { ...item, excerpt: quote };
+    expect(validateOutput(task, { stories: [claim] })).toBeUndefined();
+    expect(supported({ name: "Synthetic", text }, {
+      ...claim, approved: true, proposal: "",
+    }, story)).toBe(false);
+  }
+  const genuine = "Managed 5 k accounts.";
+  expect(containsFact(excerpt + " " + genuine, contribution)).toBe(true);
+  expect(validateOutput({ ...task, text: first.replace(story.excerpt, genuine) }, {
+    stories: [{ ...item, excerpt: genuine }],
+  })).toBeTruthy();
+});
+
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
     ["5-10%", "-10%"], ["5-10%", "5"], ["5-10%", "510%"],
