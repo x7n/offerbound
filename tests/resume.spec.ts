@@ -1621,11 +1621,15 @@ test("unheaded work needs both a role association and a contribution", () => {
 });
 
 test("unpunctuated work stays with the role before a promotion", () => {
-  for (const action of ["Automated deployments", "Optimized queries", "Managed AWS infrastructure", "Designed API contracts"]) {
+  for (const action of [
+    "Automated deployments", "Optimized queries", "Managed AWS infrastructure", "Designed API contracts",
+    "-10% churn", "−10% churn", "+10.5% retention", "－１０％ churn",
+  ]) {
     const engineering = "Acme | Engineer\nBuilt tests.\n" + action;
     const management = "Manager\nLed hiring.";
     const text = ["EXPERIENCE", engineering, management].join("\n");
     expect(experienceBlocks(text)).toEqual([engineering, management]);
+    expect(roleBlocks(engineering + "\n" + management)).toEqual([engineering, management]);
     expect(localCompanies(text)).toMatchObject([{
       employer: "Acme",
       roles: [
@@ -1789,10 +1793,13 @@ test("metadata alone cannot supply work or an agent selection", () => {
 test("multiline headings preserve signed detected and imported contributions", () => {
   for (const [newline, contribution] of [["\n", "-10% churn"], ["\r\n", "−10% churn"]]) {
     const text = ["NORTHWIND | Engineer", story.dates, contribution].join(newline);
+    const promotion = ["Manager", "Led hiring."].join(newline);
+    const sourceText = text + newline + promotion;
+    expect(roleBlocks(sourceText)).toEqual([text, promotion]);
     const record: Resume = {
-      id: "test", source: { name: "Synthetic", text },
+      id: "test", source: { name: "Synthetic", text: sourceText },
       draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [],
-        companies: localCompanies(text) },
+        companies: localCompanies(sourceText) },
     };
     const detected = record.draft.companies[0].roles[0].stories[0];
     detected.approved = true;

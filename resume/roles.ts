@@ -165,6 +165,7 @@ export function narrative(value: string) {
   const text = clean(value);
   return (
     isAction(text) ||
+    /^[+＋−－-]\s*\p{Nd}+(?:[.,٫．，]\p{Nd}+)?\s*[%％٪]/u.test(text) ||
     (/[.!?]$/.test(text) && !corporateSuffix.test(text) && !isPlace(text))
   );
 }
