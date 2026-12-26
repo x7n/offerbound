@@ -118,13 +118,17 @@ function Shortlist({
         .slice(0, 5)
     : [];
   const expanded = open && !!matches.length;
-  function choose(name: string) {
-    setValue(name);
-    setOpen(false);
-    setIndex(-1);
-  }
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  function updateName(name: string, showSuggestions: boolean) {
+    setValue(name);
+    setOpen(showSuggestions);
+    setIndex(-1);
+    clearStatus();
+    setError("");
+  }
+
   useEffect(() => {
     const onComplete = (url: string) => {
       if (url === router.asPath) setSaving(false);
@@ -277,13 +281,7 @@ function Shortlist({
               expanded && index >= 0 ? "match-" + index : undefined
             }
             value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setIndex(-1);
-              setOpen(true);
-              clearStatus();
-              setError("");
-            }}
+            onChange={(e) => updateName(e.target.value, true)}
             onBlur={() => {
               setOpen(false);
               setIndex(-1);
@@ -308,7 +306,7 @@ function Shortlist({
               }
               if (expanded && e.key === "Enter" && index >= 0) {
                 e.preventDefault();
-                choose(matches[index]);
+                updateName(matches[index], false);
               }
             }}
             readOnly={saving}
@@ -330,7 +328,7 @@ function Shortlist({
                 role="option"
                 aria-selected={index === i}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => choose(n)}
+                onClick={() => updateName(n, false)}
               >
                 {n}
               </li>

@@ -46,7 +46,10 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
       localStorage.setItem(
         key,
         JSON.stringify({
-          companies: [{ name: "Cedar   Harbor", id }],
+          companies: [
+            { name: "Cedar   Harbor", id },
+            { name: "App", id: crypto.randomUUID() },
+          ],
           selected: id,
           attempts: [attempt],
         }),
@@ -58,6 +61,20 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
   await field.fill(" cedar harbor ");
   await field.press("Enter");
   await expect(page.getByText(/Already on your list/)).toBeVisible();
+  for (const method of ["keyboard", "pointer"]) {
+    await field.fill("App");
+    await field.press("Enter");
+    await expect(page.getByText(/Already on your list/)).toBeVisible();
+    if (method === "keyboard") {
+      await field.press("ArrowDown");
+      await field.press("Enter");
+    } else {
+      await page.getByRole("option", { name: "Apple" }).click();
+    }
+    await expect(field).toHaveValue("Apple");
+    await expect(field).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByText(/Already on your list/)).toHaveCount(0);
+  }
   await field.fill("stri");
   await field.press("ArrowDown");
   await expect(field).toHaveAttribute("aria-activedescendant", "match-0");
@@ -111,7 +128,7 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
     (k) => JSON.parse(localStorage.getItem(k)!),
     key,
   );
-  expect(saved.companies.map((c: { id: string }) => c.id)).toHaveLength(3);
+  expect(saved.companies).toHaveLength(4);
   expect(saved.companies[0].id).toBe(id);
   expect(saved.attempts[0]).toMatchObject(attempt);
 });
