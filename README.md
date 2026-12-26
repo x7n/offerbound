@@ -71,7 +71,7 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 
 Cancel stops local processing but cannot recall a sent request. A failed
 run leaves the draft editable. Return to Today for manual practice.
-If a result is unsaved, check browser storage
+If an assessment is unsaved, check browser storage
 and choose **Retry saving** before closing or reloading the tab. This saves
 the result without sending another request.
 
@@ -142,17 +142,20 @@ Extraction uses PDF.js or Mammoth in a local worker. Check the extracted
 text. Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
 The original file stays available byte for byte. Pasted text is retained
-as entered in the browser. Each import creates a separate IndexedDB record
-on this browser origin. Site data includes unencrypted originals, drafts,
+as entered in the browser. IndexedDB stores each import or blank draft
+on this origin. Site data includes unencrypted originals, drafts,
 review snapshots, receipts and exported text history. Use a private profile,
 one editing tab and synthetic material. Wait for **Saved in this browser**.
+If saving fails, check storage and other tabs, then choose **Retry save**.
 
-Profile, Summary, Skills, Education and custom sections are editable locally.
+Edit links and custom fields under Profile, or update Summary, Skills,
+Education and custom sections locally.
 Check the fields copied from recognizable headers and labeled text. Only
 explicit work authorization wording is copied. Profile fields stay outside
 evaluation. Existing free-form contact notes appear under custom fields.
-Add role locations and dates or mark a role **Present**. Editing a role
-reopens approval for its stories. Export includes only approved wording.
+Add role locations and dates or mark a role **Present**. Use **Add role
+or team** within a company and **Add story** for more contributions.
+Export includes only approved story wording.
 
 1. Import a fictional work history with an EXPERIENCE heading, an employer
    and “Built tests.” Keep a custom section in the original. Choose **Add
@@ -160,15 +163,16 @@ reopens approval for its stories. Export includes only approved wording.
    wording. Unknown outcomes can stay empty. Confirm the evidence and
    approve the wording. Export TXT or copy it into the original layout.
    Editing the role or story reopens approval and keeps prior exports.
-2. With a connected agent on the local server, choose a destination.
+2. For an imported resume, choose **Extract stories** and a connected
+   agent on the local server.
    No excerpts are preselected. Suggestions use English headings and blank
    lines. Choose or paste an exact excerpt with
    a role heading on its own line followed by one contribution line or a
    bulleted list. Include complete quantities. If the layout prevents
    selection, use **Add company** to enter stories manually.
    Choose **Preview requests** and check the model and every call before
-   **Approve and send**. Contact fields stay local, but filters can miss
-   private details in selected text. Review costs and provider terms first.
+   **Approve and send**. Selected text goes to the provider, including
+   any contact details the filters miss. Review costs and provider terms first.
 3. Each excerpt makes one call. Both CLIs return validated results only at
    call completion. Open a company while another call runs and edit a story.
    Cancel or trigger an invalid result. Earlier cards and edits remain.
@@ -178,6 +182,8 @@ reopens approval for its stories. Export includes only approved wording.
    the context, contribution or outcome. These checks cannot establish
    that every claim is true.
 4. Choose **Evaluate with runbook**, set role and level, and select stories.
+   Check the preview for role details (including location) and draft wording.
+   Stories with a contribution can be evaluated before export approval.
    Review v1 makes three calls over the same selection for scope, impact and
    overall structure. Findings retain the reviewed snapshot. Each request
    has its own receipt. Summary generation, skills generation, job tailoring

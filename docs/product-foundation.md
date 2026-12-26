@@ -176,7 +176,8 @@ direct provider integrations, automated scheduling and feed ingestion.
 
 Validate the release by walking the three journeys above on desktop and mobile.
 Open decisions include the initial rubric scales, recall intervals, supported
-agent exchange formats and which export format ships first.
+agent exchange formats and the format for full resume exports. The
+[resume studio](../README.md#resume-studio) covers story exports.
 
 ## Non-goals
 
