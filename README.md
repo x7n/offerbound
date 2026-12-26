@@ -12,25 +12,27 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   freely. Independent practice shows coverage after your first saved answer.
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
-- **Targets** lets you save a company by name or switch plans.
-  Choose **Save and practice** to select the company and open its question
-  list. Each new company starts at 0 of 3 areas attempted. Selecting a saved
-  company restores its own coverage and attempts. If you stay on Targets
-  after saving, the confirmation remains visible until you edit or resubmit
-  the name. A duplicate name or a failed
-  save or plan switch shows only the new error. If a switch fails while
-  Practice is opening, the error stays visible there. Check the company
-  above the question list before answering.
+- **Targets** searches your followed companies. Under **Add a company**,
+  use arrow keys and Enter to choose a local suggestion, or type any name.
+  **Add target** opens the company. **Save and practice** goes directly to
+  its questions. Select **Whole company** or add a role, then choose
+  **Set a goal** for that focus. Each has its own date and weekly budget.
+  Edit a role before its first attempt. Add a separate role afterward to
+  preserve history. Choose **Start practice** to work on the suggested area.
+  The link above Today's practice card returns to the selected focus.
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
   suggestions, not claims about a company's interviews.
 - **Experience** opens the [resume studio](#resume-studio) to organize
   work stories and export approved wording.
 
-A saved response counts once per area for the selected company. Repeating
-a question keeps both attempts. Viewing a question gives no credit.
-Independent practice has its own history. Proficiency stays unassessed
-and retention unknown. Applications and feeds are deferred.
+Coverage counts each attempted area once for the current focus and goal.
+Viewing a question gives no credit. Earlier attempts remain in Today history
+for that focus. They never transfer to a new goal. Readiness shows agent
+findings for completed reviews matching the goal, exact saved response,
+prompt and current rubric version. An edited excerpt stays in assessment
+history. Feedback alone cannot establish independent proficiency.
+Retention remains unknown. Applications and feeds are deferred.
 
 ## Optional local agents
 
@@ -95,6 +97,9 @@ See [Resume studio](#resume-studio) for Experience storage. Anyone with
 access to the profile can read this data. Clearing site data erases it.
 Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
+Close older versions before upgrading. The first successful save copies
+the existing v1 plan into v2, preserving IDs and leaving v1 untouched.
+Later changes in an older version do not sync into v2.
 
 Practice drafts last only while the editor is open. Choose **Save attempt** and
 wait for “Attempt saved.” before leaving or reloading. If the company
@@ -106,6 +111,7 @@ and then **Save attempt** to keep the answer in your independent history.
 Run `npm run lint`, `npm run typecheck`, `npm run build`,
 `npx playwright install chromium` and `npm test`. Playwright starts the
 production build on port 3920 in fresh desktop and mobile contexts.
+Set `OFFERBOUND_TEST_PORT` to use a different free port.
 Find empty and reloaded screenshots under `test-results/`.
 CI simulates provider replies, cancellation timing and failure. With the
 local server running and both CLIs signed in, run
@@ -126,6 +132,11 @@ response is simulated even in this mode.
 6. Add Lakefield and check Today for 0 of 3.
 7. The suite also simulates a failed storage write. The draft should remain
    editable and coverage should stay unchanged.
+8. Add two roles at Cedar Harbor and give each a different preparation
+   goal. Open the first role, start practice and reload before saving.
+   Check that only this role gains coverage. Without a matching review,
+   proficiency stays unassessed. Switch to the other role to verify zero
+   coverage, then return to Whole company to find the earlier attempts.
 
 See the [product foundation](docs/product-foundation.md),
 [information architecture](docs/information-architecture.md) and

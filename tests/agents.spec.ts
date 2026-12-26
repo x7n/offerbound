@@ -151,9 +151,9 @@ test("review, cancel, retry, reassess and disconnect", async ({
 });
 
 test("the local boundary rejects other origins and unexpected request fields", async ({
-  request,
+  request, baseURL,
 }) => {
-  const host = live ? "http://127.0.0.1:3921" : "http://127.0.0.1:3920";
+  const host = live ? "http://127.0.0.1:3921" : baseURL!;
   const endpoint = host + "/local-assessment";
   const headers = { origin: host, "sec-fetch-site": "same-origin" };
   const data = { provider: "codex", engine: "gpt-6.2-sol" };
@@ -387,7 +387,7 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
   await page.addInitScript(() => {
     const queued: StorageEvent[] = [];
     function delayUntilReconnected(event: StorageEvent) {
-      if (event.key !== "offerbound.plan.v1") return;
+      if (event.key !== "offerbound.plan.v2") return;
       event.stopImmediatePropagation();
       queued.push(new StorageEvent("storage", event));
       if (queued.length === 2) {
@@ -672,7 +672,7 @@ test("read failures keep drafts and allow saving completed results without reloa
     page.evaluateHandle(() => {
       const original = Storage.prototype.getItem;
       Storage.prototype.getItem = function (key) {
-        if (key === "offerbound.plan.v1") throw Error("Read unavailable");
+        if (key === "offerbound.plan.v2") throw Error("Read unavailable");
         return original.call(this, key);
       };
       return () => {

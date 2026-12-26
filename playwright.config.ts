@@ -1,13 +1,14 @@
 import { defineConfig } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:3920";
+const port = Number(process.env.OFFERBOUND_TEST_PORT ?? 3920);
+const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: "tests",
   use: { baseURL, screenshot: "only-on-failure" },
   webServer:
     process.env.OFFERBOUND_LIVE === "1"
       ? undefined
-      : { command: "npm start -- -p 3920", url: baseURL },
+      : { command: `npm start -- -p ${port}`, url: baseURL },
   projects: [
     { name: "desktop", use: { viewport: { width: 1280, height: 900 } } },
     {

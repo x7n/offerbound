@@ -177,7 +177,7 @@ test("company names save with single spaces and reject equivalent names", async 
   await expect(page.getByText("Choose a question")).toBeVisible();
   await expect(status).toBeEmpty();
   const companies = await page.evaluate(
-    () => JSON.parse(localStorage.getItem("offerbound.plan.v1")!).companies,
+    () => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies,
   );
   expect(companies).toMatchObject([{ name: "Cedar Harbor" }]);
   await page.getByRole("link", { name: "Targets" }).click();
@@ -187,7 +187,7 @@ test("company names save with single spaces and reject equivalent names", async 
   await expect(status).toBeEmpty();
 
   await page.evaluate(() => {
-    const key = "offerbound.plan.v1";
+    const key = "offerbound.plan.v2";
     const plan = JSON.parse(localStorage.getItem(key)!);
     plan.companies[0].name = "Cedar   Harbor";
     localStorage.setItem(key, JSON.stringify(plan));
