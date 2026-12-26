@@ -81,12 +81,26 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
     path: info.outputPath("shortlist.png"),
     fullPage: true,
   });
-  await page.getByLabel("Search followed companies").fill("harb");
+  const search = page.getByLabel("Search followed companies");
+  await search.fill("harb");
   await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
   await page.getByRole("link", { name: /Cedar Harbor/ }).click();
   await expect(page.getByText(/Practice coverage/)).toContainText("1 of 3");
+  await expect(page).toHaveURL("/targets?company=" + id);
+  await page.goBack();
+  await expect(search).toHaveValue("harb");
+  await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
+  await page.goForward();
+  await expect(page.getByText(/Practice coverage/)).toContainText("1 of 3");
   await goal(page, "2030-10-11", "3");
   await expect(page.getByText(/Practice coverage/)).toContainText("0 of 3");
+  await page.getByText("All targets").click();
+  await expect(page).toHaveURL("/targets");
+  await expect(search).toHaveValue("harb");
+  await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
+  await page.reload();
+  await expect(search).toHaveValue("");
+  await expect(page.getByText("Lakefield Labs")).toBeVisible();
   const saved = await page.evaluate(
     (k) => JSON.parse(localStorage.getItem(k)!),
     key,

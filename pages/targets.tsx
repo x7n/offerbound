@@ -67,19 +67,48 @@ function normalizeName(name: string) {
   return name.trim().replace(/\s+/g, " ");
 }
 
-export default function Targets({
+type TargetsProps = Workspace & {
+  onSaved: (message: string) => void;
+  onSaveError: (message: string) => void;
+  clearStatus: () => void;
+};
+
+export default function Targets(props: TargetsProps) {
+  const router = useRouter();
+  const [search, setSearch] = useState("");
+  const { plan } = props;
+  if (router.query.company !== undefined) {
+    const company = plan.companies.find((c) => c.id === router.query.company);
+    const role = company?.roles.find((r) => r.id === router.query.role);
+    if (!company || (router.query.role !== undefined && !role))
+      return (
+        <>
+          <h1 tabIndex={-1}>Target unavailable</h1>
+          <Link href="/targets">All targets</Link>
+        </>
+      );
+    return (
+      <CompanyPage
+        key={router.asPath}
+        {...props}
+        company={company}
+        role={role}
+      />
+    );
+  }
+  return <Shortlist {...props} search={search} setSearch={setSearch} />;
+}
+
+function Shortlist({
   plan,
   save,
   onSaved,
   onSaveError,
   clearStatus,
-}: Workspace & {
-  onSaved: (message: string) => void;
-  onSaveError: (message: string) => void;
-  clearStatus: () => void;
-}) {
+  search,
+  setSearch,
+}: TargetsProps & { search: string; setSearch: (value: string) => void }) {
   const router = useRouter();
-  const [search, setSearch] = useState("");
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(-1);
@@ -127,22 +156,6 @@ export default function Targets({
     return true;
   }
 
-  if (router.query.company !== undefined) {
-    const company = plan.companies.find((c) => c.id === router.query.company);
-    const role = company?.roles.find((r) => r.id === router.query.role);
-    if (!company || (router.query.role !== undefined && !role))
-      return (
-        <>
-          <h1 tabIndex={-1}>Target unavailable</h1>
-          <Link href="/targets">All targets</Link>
-        </>
-      );
-    return (
-      <CompanyPage
-        {...{ plan, save, company, role, onSaved, onSaveError, clearStatus }}
-      />
-    );
-  }
   const filtered = plan.companies.filter((c) =>
     normalizeName(c.name)
       .toLowerCase()

@@ -131,7 +131,7 @@ export default function App({ Component, router }: AppProps) {
           </p>
         ) : ready ? (
           <Component
-            key={router.asPath}
+            key={router.pathname === "/targets" ? router.pathname : router.asPath}
             {...workspace}
             agent={agentPage ? agent : undefined}
             clearStatus={() => {
