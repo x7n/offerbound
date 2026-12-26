@@ -12,10 +12,13 @@ test("review, cancel, retry, reassess and disconnect", async ({
     if (req.url().endsWith("/local-assessment"))
       requests.push(req.postDataJSON());
   });
-  if (!live)
+  let release!: () => void;
+  if (!live) {
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await page.route("**/local-assessment", async (route) => {
-      if (requests.length === 3)
-        await new Promise((resolve) => setTimeout(resolve, 500));
+      if (requests.length === 3) await pending;
       await route.fulfill({
         json: {
           feedback: {
@@ -26,6 +29,7 @@ test("review, cancel, retry, reassess and disconnect", async ({
         },
       });
     });
+  }
   await page.goto(origin + "/");
   await text("Connect a personal agent").press("Enter");
   for (const name of ["Codex", "Claude Code"]) {
@@ -62,6 +66,7 @@ test("review, cancel, retry, reassess and disconnect", async ({
   await send.click();
   await expect(connection).toBeDisabled();
   await page.getByText(/Cancel assessment/).click();
+  if (!live) release();
   await expect(text("Assessment · Canceled")).toBeVisible();
   await text("Return to Today").click();
   await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
