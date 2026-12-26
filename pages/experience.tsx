@@ -317,7 +317,7 @@ function Studio({
             </select>
           </label>
         )}
-        {!source.blank && <SourceReview record={record} change={change} />}
+        {!source.blank && <SourceReview record={record} />}
         {source.blank ? (
           <span className="pill">Blank draft</span>
         ) : (

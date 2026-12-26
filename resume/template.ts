@@ -1,4 +1,4 @@
-import { bullet, clean, hasRole, metadata, narrative, safeLine } from "./roles";
+import { bullet, clean, describe, hasRole, metadata, metadataOnly, narrative, safeLine } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -193,7 +193,12 @@ export function experienceBlocks(source: string) {
   function flush() {
     const text = current.join("\n").trim();
     current = [];
-    if (text && text.includes("\n") && text.split("\n").every(safeLine))
+    const rows = text.split("\n");
+    const body = rows.slice(describe(rows).count);
+    if (
+      body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
+      rows.every(safeLine)
+    )
       blocks.push(text);
   }
   for (let i = 0; i < lines.length; i++) {
@@ -231,12 +236,15 @@ export function experienceBlocks(source: string) {
     // An isolated title is often the candidate headline. Never reinterpret
     // an explicit profile, contact, summary or other named section as work.
     if (!section && (job || employer)) {
-      const roleAt = job ? i : i + 1;
-      const after = lines[roleAt + 1]?.trim() ?? "";
+      const rows = lines.slice(i, i + 6);
+      const { count } = describe(rows);
+      const after = rows[count]?.trim() ?? "";
       const corroborated =
-        metadata(lines[roleAt]) ||
-        metadata(after) ||
-        (safeLine(after) && (bullet.test(after) || narrative(after)));
+        safeLine(after) &&
+        !heading(after) &&
+        !hasRole(after) &&
+        !metadataOnly(after) &&
+        (bullet.test(after) || narrative(after) || /^[+−－-]?\p{Nd}+[％%]/u.test(after));
       if (
         corroborated &&
         (job ||

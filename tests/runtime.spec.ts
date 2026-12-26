@@ -254,3 +254,27 @@ test("only structured tool deltas reach the live resume card", async () => {
   send({type:"content_block_delta",delta:{type:"input_json_delta",partial_json:'wind","reasoning":"Private"}]}'}});
   expect(events).toHaveLength(1);
 });
+
+test("structured deltas update every changed story exactly once", async () => {
+  const { observe } = await import("../local/progress");
+  const events: unknown[] = [];
+  const feed = observe({
+    provider: "claude", engine: "claude-sonnet-5-6",
+    task: { kind: "import", text: "Northwind\nBuilt tests.\nLed hiring." },
+  }, event => events.push(event));
+  const send = (event: object) => feed(JSON.stringify({
+    type: "stream_event", event: { index: 0, ...event },
+  }) + "\n");
+  send({ type: "content_block_start", content_block: { type: "tool_use", name: "StructuredOutput" } });
+  for (const partial_json of [
+    '{"stories":[{"contribution":"Built tests."},{"contribution":"Led',
+    ' hiring."},{"employer":"Invented","wording":"Draft"}',
+    ']}',
+  ]) send({ type: "content_block_delta", delta: { type: "input_json_delta", partial_json } });
+  expect(events).toEqual([
+    { type: "story", index: 0, fields: { contribution: "Built tests." } },
+    { type: "story", index: 1, fields: { contribution: "Led" } },
+    { type: "story", index: 1, fields: { contribution: "Led hiring." } },
+    { type: "story", index: 2, fields: { wording: "Draft" } },
+  ]);
+});

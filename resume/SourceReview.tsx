@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { heading } from "./template";
-import type { Resume, Change } from "./store";
-import { newRole } from "./store";
+import type { Resume } from "./store";
 
 function sourceRows({ source, draft }: Resume) {
   const t = draft.template;
@@ -59,13 +58,7 @@ function sourceRows({ source, draft }: Resume) {
   return rows;
 }
 
-export function SourceReview({
-  record,
-  change,
-}: {
-  record: Resume;
-  change: Change;
-}) {
+export function SourceReview({ record }: { record: Resume }) {
   const [open, setOpen] = useState(false);
   const rows = useMemo(() => (open ? sourceRows(record) : []), [open, record]);
   return (
@@ -81,24 +74,6 @@ export function SourceReview({
             {row.label} · Line {row.line}
           </small>
           <p className="response">{row.text}</p>
-          {row.label === "Unassigned" && (
-            <button
-              onClick={() =>
-                change((d) => {
-                  const role = newRole();
-                  role.sourceBlock = row.text;
-                  role.stories[0].excerpt = row.text;
-                  d.companies.push({
-                    id: crypto.randomUUID(),
-                    employer: "",
-                    roles: [role],
-                  });
-                })
-              }
-            >
-              Use as a story source
-            </button>
-          )}
         </article>
       ))}
     </details>

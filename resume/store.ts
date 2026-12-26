@@ -16,6 +16,7 @@ import {
   finding,
   matchingBlock,
   roleLines,
+  savedRoleMatches,
   supportedNumbers,
   type Association,
   type Output,
@@ -136,14 +137,30 @@ export function newRole(): Role {
   };
 }
 
-export function supported(source: Original, item: Story, role: Association) {
+export function supported(
+  source: Original,
+  item: Story,
+  role: Association & Pick<Role, "sourceBlock">,
+) {
   if (
     !item.contribution.trim() ||
     !item.wording.trim() ||
     !supportedNumbers(item)
   )
     return false;
-  if (!item.proposal) return !item.excerpt || citedEvidence(source.text, item);
+  if (!item.proposal) {
+    if (!item.excerpt) return true;
+    const block = role.sourceBlock;
+    if (
+      block &&
+      block.includes(item.excerpt) &&
+      containsFact(source.text, block) &&
+      describe(block.split("\n")).title &&
+      clearRole(block)
+    )
+      return citedEvidence(block, item, roleLines(block)[0]);
+    return citedEvidence(source.text, item);
+  }
 
   const { origin } = item;
   return (
@@ -153,7 +170,7 @@ export function supported(source: Original, item: Story, role: Association) {
     role.team === origin.team &&
     role.dates === origin.dates &&
     containsFact(source.text, origin.block) &&
-    !!matchingBlock(origin.block, item, role)
+    savedRoleMatches(origin.block, item, role)
   );
 }
 

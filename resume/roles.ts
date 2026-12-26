@@ -2,8 +2,24 @@
 // synthesize a heading for a promotion or borrow facts from another role.
 const title =
   /\b(?:engineer|developer|manager|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)(?:\s+(?:i{1,3}|iv|[1-5]))?$/i;
-const period =
-  /\b(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?)\s*(?:[-–]|to)\s*(?:present|now|current|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?)\b/i;
+const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?`;
+const ongoing = ["present", "now", "current"];
+const period = new RegExp(
+  String.raw`\b(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})\b`,
+  "i",
+);
+export function readPeriod(dates: string) {
+  const match = dates.match(period);
+  const parts = match && match[0] === dates
+    ? match.slice(1)
+    : dates.split(/\s+(?:-|–|to)\s+/i);
+  const present = ongoing.includes(parts[1]?.toLowerCase());
+  return {
+    start: parts.length === 2 ? parts[0] : dates,
+    end: present ? "" : (parts[1] ?? ""),
+    present,
+  };
+}
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
@@ -49,6 +65,17 @@ export function metadata(s: string) {
       /^(?:location|dates|team)\s*:/i.test(s))
   );
 }
+const singleDate = new RegExp(`^${endpoint}$`, "i");
+export function metadataOnly(line: string) {
+  const value = clean(line).replace(bullet, "").trim();
+  const rest = value.replace(period, "").replace(/^[|·•\s]+|[|·•\s]+$/g, "");
+  return (
+    !rest ||
+    singleDate.test(rest) ||
+    /^(?:location|dates|team)\s*:/i.test(rest) ||
+    (place.test(rest) && !narrative(rest))
+  );
+}
 export function describe(lines: string[]) {
   const head = lines[0] ?? "";
   const second = lines[1] ?? "";
@@ -64,9 +91,10 @@ export function describe(lines: string[]) {
   )
     count++;
   while (
-    count < lines.length - 1 &&
+    count < lines.length &&
     count < 5 &&
-    metadata(lines[count]) &&
+    lines[count].trim() &&
+    metadataOnly(lines[count]) &&
     !bullet.test(lines[count]) &&
     !hasRole(lines[count]) &&
     !privateLine.test(lines[count]) &&

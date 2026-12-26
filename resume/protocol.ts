@@ -1,4 +1,4 @@
-import { bullet, describe, hasRole, metadata, narrative } from "./roles.ts";
+import { bullet, describe, hasRole, metadata, metadataOnly, narrative, safeLine } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -147,11 +147,13 @@ export function containsFact(source: string, quote: string) {
 export function citedEvidence(
   source: string,
   item: Evidence & { excerpt: string },
-  roleBlock = false,
+  header = "",
 ) {
   const { excerpt } = item;
   if (!excerpt.trim()) return false;
-  const metrics = roleBlock ? source.replace(/^(\s*[^\n]+)\n/, "$1|") : source;
+  const metrics = header
+    ? header + "|" + source.slice(header.length + 1)
+    : source;
   const start = factIndex(source, excerpt, metrics);
   if (start < 0) return false;
   const excerptMetrics = metrics.slice(start, start + excerpt.length);
@@ -160,25 +162,51 @@ export function citedEvidence(
   );
 }
 
-export function matchingBlock(
-  source: string,
+function matchesRole(
+  block: string,
+  [header, ...lines]: string[],
   item: Evidence & { excerpt: string },
   { employer, title, team, dates }: Association,
 ) {
-  const matches = roleBlocks(source).filter((block) => {
-    if (!clearRole(block) || !citedEvidence(block, item, true)) return false;
-    const [header, ...lines] = roleLines(block);
-    const body = lines.join("\n");
-    return (
-      [employer, title, team, dates].every((value) =>
-        containsFact(header, value),
-      ) &&
-      containsFact(body, item.contribution.trim()) &&
-      [item.context, item.outcome].every(
-        (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim()),
-      )
-    );
-  });
+  const body = lines.join("\n");
+  return (
+    citedEvidence(block.trim(), item, header) &&
+    [employer, title, team, dates].every((value) => containsFact(header, value)) &&
+    containsFact(body, item.contribution.trim()) &&
+    [item.context, item.outcome].every(
+      (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim()),
+    )
+  );
+}
+
+export function savedRoleMatches(
+  block: string,
+  item: Evidence & { excerpt: string },
+  role: Association,
+) {
+  const rows = block.trim().split(/\r?\n/);
+  const [header, ...body] = rows;
+  const marker = /^\s*[-*•]\s+/;
+  if (
+    header && body[0]?.trim() &&
+    !marker.test(header) && !/[:：]\s*\S/.test(header) &&
+    body.every((line) =>
+      (body.length === 1 || marker.test(line)) &&
+      !/[:：]|\s[-–]\s|\|/.test(line.replace(marker, "")),
+    )
+  )
+    return matchesRole(block, rows, item, role);
+  return !!matchingBlock(block, item, role);
+}
+
+export function matchingBlock(
+  source: string,
+  item: Evidence & { excerpt: string },
+  role: Association,
+) {
+  const matches = roleBlocks(source).filter((block) =>
+    clearRole(block) && matchesRole(block, roleLines(block), item, role),
+  );
   const headings = new Set(matches.map((block) => roleLines(block)[0]));
   return headings.size === 1 ? matches[0] : undefined;
 }
@@ -198,9 +226,10 @@ export function roleBlocks(text: string) {
 }
 
 export function roleLines(block: string) {
-  const rows = block.trim().split(/\r?\n/);
+  const rows = block.trim().split("\n");
   const { count } = describe(rows);
-  return [rows.slice(0, count).join("\n"), ...rows.slice(count)];
+  const header = rows.slice(0, count).join("\n").replace(/\r$/, "");
+  return [header, ...rows.slice(count).map((row) => row.replace(/\r$/, ""))];
 }
 
 export function clearRole(block: string) {
@@ -212,6 +241,8 @@ export function clearRole(block: string) {
     !/[:：]\s*\S/.test(header.replace(/^(?:Team|Location|Dates):/gim, "")) &&
     body.every(
       (line) =>
+        safeLine(line) &&
+        !metadataOnly(line) &&
         !hasRole(line) &&
         (body.length === 1 ||
           bullet.test(line) ||

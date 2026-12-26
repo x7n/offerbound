@@ -1,6 +1,6 @@
-import { emptyTemplate } from "../resume/template";
+import { emptyTemplate, experienceBlocks } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
-import { appendSection, approvedText, supported, type Resume } from "../resume/store";
+import { appendSection, approvedText, localCompanies, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
 import { clearRole, containsFact, validateOutput, type ResumeRequest, type Task } from "../resume/protocol";
@@ -597,8 +597,9 @@ test("only complete source metrics support imports, approvals and exports", () =
 });
 
 async function start(page: Page, connected = false, original = source) {
-  if (connected)
-    await page.addInitScript(() =>
+  if (connected) {
+    await page.goto("/experience");
+    await page.evaluate(() =>
       localStorage.setItem(
         "offerbound.plan.v1",
         JSON.stringify({
@@ -609,6 +610,7 @@ async function start(page: Page, connected = false, original = source) {
         }),
       ),
     );
+  }
   await page.goto("/experience");
   await page.getByLabel("Paste resume").fill(original);
   await page.getByText("Review input").press("Enter");
@@ -1256,6 +1258,8 @@ test("delete affects one resume across tabs and preserves settings after reload"
   const other = await context.newPage();
   await other.goto("/experience");
   await expect(other.getByText("Blank draft", {exact:true})).toBeVisible();
+  const plan = await page.evaluate(() => localStorage.getItem("offerbound.plan.v1"));
+  expect(JSON.parse(plan!).connections).toEqual(["codex", "claude"]);
   const remove = page.getByText("Delete resume");
   page.once("dialog", dialog => dialog.dismiss());
   await remove.click();
@@ -1267,6 +1271,7 @@ test("delete affects one resume across tabs and preserves settings after reload"
     await tab.reload();
     await expect(tab.getByLabel("Resume library")).toHaveCount(0);
     await expect(tab.getByLabel("Destination")).toBeVisible();
+    expect(await tab.evaluate(() => localStorage.getItem("offerbound.plan.v1"))).toBe(plan);
     await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
   }
 });
@@ -1296,38 +1301,76 @@ test("headed and unheaded roles stay full width with long stories and original s
   }
 });
 
-test("delete cancels a running request and clears the matching source, draft and saved copies",async({page})=>{
-  await start(page,true);
-  await page.locator(".company-head").click();
-  await page.getByLabel(/verified the facts/).check();
-  const download=page.waitForEvent("download");
-  await page.getByText("Export TXT").click();
-  await download;
-  let release!:()=>void;
-  const gate=new Promise<void>(resolve=>release=resolve);
-  await page.route("**/local-resume",async route=>{await gate;await route.fulfill({json:{usage:{},feedback:{stories:[story]}}}).catch(()=>{});});
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
-  await page.getByText("Choose experience excerpts").click();
-  await page.locator(".requests").getByRole("checkbox").first().check();
-  await page.getByText("Preview requests").click();
-  const pending=page.waitForRequest("**/local-resume");
-  await page.getByText("Approve and send").click();
-  await pending;
-  page.once("dialog",dialog=>dialog.accept());
-  await page.getByText("Delete resume").click();
-  await expect(page.getByText("Start a blank resume")).toBeVisible();
-  release();
-  await page.reload();
-  await expect(page.getByText("Start a blank resume")).toBeVisible();
-  expect(await page.evaluate(async()=>{
-    const req=indexedDB.open("offerbound-resumes");
-    return new Promise<number[]>(resolve=>{req.onsuccess=()=>{
-      const db=req.result, names=["originals","drafts","copies"];
-      const tx=db.transaction(names);
-      const rows=names.map(n=>tx.objectStore(n).count());
-      tx.oncomplete=()=>{db.close();resolve(rows.map(r=>r.result));};
-    }});
-  })).toEqual([0,0,0]);
+for (const remote of [false, true]) {
+  test(`delete cancels a running request ${remote ? "in another tab" : "locally"} and clears saved copies`,async({page, context})=>{
+    await start(page,true);
+    await page.locator(".company-head").click();
+    await page.getByLabel(/verified the facts/).check();
+    const download=page.waitForEvent("download");
+    await page.getByText("Export TXT").click();
+    await download;
+    await expect(page.getByText("Saved in this browser")).toBeVisible();
+    const deleting = remote ? await context.newPage() : page;
+    if (remote) await deleting.goto("/experience");
+    await expect(deleting.getByText("Delete resume")).toBeVisible();
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => release = resolve);
+    await page.route("**/local-resume", async route => {
+      calls++;
+      await gate;
+      await route.fulfill({json:{usage:{},feedback:{stories:[story]}}});
+    });
+    await page.evaluate(() => {
+      const fetch = window.fetch;
+      window.fetch = async (input, init) => {
+        try {
+          return await fetch(input, init);
+        } catch (error) {
+          if (input === "/local-resume" && error instanceof DOMException)
+            document.body.dataset.fetchFailure = error.name;
+          throw error;
+        }
+      };
+    });
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Choose experience excerpts").click();
+    const choices = page.locator(".requests").getByRole("checkbox");
+    await expect(choices).toHaveCount(2);
+    await choices.first().check();
+    await choices.last().check();
+    await page.getByText("Preview requests").click();
+    const pending=page.waitForRequest("**/local-resume");
+    await page.getByText("Approve and send").click();
+    await pending;
+    deleting.once("dialog",dialog=>dialog.accept());
+    await deleting.getByText("Delete resume").click();
+    await expect(page.locator("body")).toHaveAttribute("data-fetch-failure", "AbortError");
+    await expect(page.getByText("Start a blank resume")).toBeVisible();
+    release();
+    await page.reload();
+    expect(calls).toBe(1);
+    await expect(page.getByText("Start a blank resume")).toBeVisible();
+    expect(await page.evaluate(async()=>{
+      const req=indexedDB.open("offerbound-resumes");
+      return new Promise<number[]>(resolve=>{req.onsuccess=()=>{
+        const db=req.result, names=["originals","drafts","copies"];
+        const tx=db.transaction(names);
+        const rows=names.map(n=>tx.objectStore(n).count());
+        tx.oncomplete=()=>{db.close();resolve(rows.map(r=>r.result));};
+      }});
+    })).toEqual([0,0,0]);
+  });
+}
+
+test("source review retains unassigned lines without a story action", async ({ page }) => {
+  await start(page, false, "Sam Rivera\nSenior Engineer\nSeattle, WA\nsam@example.test");
+  await page.getByText("Review source matches and unassigned text").click();
+  const row = page.locator("article").filter({ hasText: "Unassigned" });
+  await expect(row.locator(".response")).toHaveText("Senior Engineer\nSeattle, WA");
+  await expect(row.getByRole("button")).toHaveCount(0);
+  await expect(page.locator(".company-head")).toHaveCount(0);
+  await expect(page.getByText("sam@example.test", { exact: true }).first()).toBeVisible();
 });
 
 test("a headline cannot turn profile data into experience or hide contact fields",async({page})=>{
@@ -1342,14 +1385,83 @@ test("a headline cannot turn profile data into experience or hide contact fields
   await expect(page.locator(".company-head")).toHaveCount(0);
 });
 
-test("saved narrative proposals ending in a job title remain exportable",()=>{
-  const contribution="Mentored a junior engineer";
-  const block="Acme | Engineer\n"+contribution;
-  const item={...story,employer:"Acme",dates:"",contribution,excerpt:contribution,wording:contribution};
-  const record:Resume={id:"test",source:{name:"Synthetic",text:block},draft:{template:emptyTemplate(),revision:0,companies:[],receipts:[],findings:[]}};
-  appendSection(record.draft,{stories:[item]},block);
-  record.draft.companies[0].roles[0].stories[0].approved=true;
-  expect(approvedText(record)).toBe(contribution);
+test("saved narrative proposals ending in a job title remain exportable", () => {
+  for (const contribution of ["Mentored a junior engineer", "Oversaw hiring for a staff engineer"]) {
+    const block = "Acme | Engineer\n" + contribution;
+    const role = { employer: "Acme", title: "Engineer", team: "", dates: "" };
+    const saved = {
+      ...story, contribution, excerpt: contribution, wording: contribution,
+      approved: true, proposal: contribution, origin: { ...role, block },
+    };
+    const record: Resume = {
+      id: "test", source: { name: "Synthetic", text: block },
+      draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [],
+        companies: [{ employer: "Acme", roles: [{ ...role, stories: [saved] }] }] },
+    };
+    expect(approvedText(record)).toBe(contribution);
+    saved.contribution = "Oversaw hiring elsewhere";
+    expect(approvedText(record)).toBe("");
+  }
+});
+
+test("metadata alone cannot supply work or an agent selection", () => {
+  for (const text of [
+    "Sam Rivera\nSenior Engineer\nSeattle, WA\nsam@example.test",
+    "Acme | Engineer\n2020–2024",
+    "EXPERIENCE\nAcme | Engineer\nRemote\n2020–2024",
+    "EXPERIENCE\nAcme | Engineer\n- Seattle, WA",
+  ]) {
+    expect(experienceBlocks(text)).toEqual([]);
+    expect(localCompanies(text)).toEqual([]);
+  }
+  expect(clearRole("Acme | Engineer\n2020–2024")).toBe(false);
+  expect(clearRole("Acme | Engineer\nSeattle, WA")).toBe(false);
+  expect(localCompanies("Acme | Engineer\n2020–2024\nBuilt tests.")[0].roles[0].stories)
+    .toMatchObject([{ contribution: "Built tests." }]);
+});
+
+test("multiline headings preserve signed detected and imported contributions", () => {
+  for (const [newline, contribution] of [["\n", "-10% churn"], ["\r\n", "−10% churn"]]) {
+    const text = ["NORTHWIND | Engineer", story.dates, contribution].join(newline);
+    const record: Resume = {
+      id: "test", source: { name: "Synthetic", text },
+      draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [],
+        companies: localCompanies(text) },
+    };
+    const detected = record.draft.companies[0].roles[0].stories[0];
+    detected.approved = true;
+    expect(approvedText(record)).toBe(contribution);
+    for (const excerpt of [contribution, text]) {
+      const item = { ...story, contribution, excerpt, wording: contribution };
+      const output = validateOutput({ ...selected, text }, { stories: [item] });
+      if (!output || !("stories" in output)) throw Error("Signed contribution rejected");
+      record.draft.companies = [];
+      appendSection(record.draft, output, text);
+      const saved = record.draft.companies[0].roles[0].stories[0];
+      saved.approved = true;
+      expect(approvedText(record)).toBe(contribution);
+      saved.contribution = saved.wording = "10% churn";
+      expect(approvedText(record)).toBe("");
+    }
+  }
+});
+
+test("recognized compact dates stay editable as separate endpoints", async ({ page }) => {
+  await start(page, false, "EXPERIENCE\nAcme | Engineer | 01/2020–03/2024\nBuilt tests.\nAcme | Manager | 2024-Now\nLed hiring.\nAcme | Director | 2025–Current\nLed reviews.");
+  await page.locator(".company-head").click();
+  const edits = page.getByText("Edit role");
+  await edits.first().click();
+  await expect(page.getByLabel("Start date")).toHaveValue("01/2020");
+  await expect(page.getByLabel("End date")).toHaveValue("03/2024");
+  await page.getByLabel("End date").fill("04/2024");
+  await page.getByText("Done editing").click();
+  await expect(page.locator(".company-head")).toContainText("01/2020 - 04/2024");
+  for (const [i, start] of ["2024", "2025"].entries()) {
+    await edits.nth(i + 1).click();
+    await expect(page.getByLabel("Start date")).toHaveValue(start);
+    await expect(page.getByLabel("Present", { exact: true })).toBeChecked();
+    await page.getByText("Done editing").click();
+  }
 });
 
 test("recover roles from a saved source without resetting profile or original",async({page})=>{

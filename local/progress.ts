@@ -6,39 +6,42 @@ import { section, type ResumeRequest } from "../resume/protocol.ts";
 // text, reasoning, tools, raw JSON nor diagnostics cross this boundary.
 export function observe(input: ResumeRequest, send: (event: Progress) => void) {
   let buffer = "",
-    fragment = "",
-    last = "";
+    fragment = "";
+  const last: string[] = [];
   let block: number | undefined;
-  const stories = section.shape.stories.element.partial().array().max(40);
+  const story = section.shape.stories.element.partial();
   function present(value: unknown) {
     if (input.task.kind === "review") {
       const event = progress.safeParse({ type: "finding", fields: value }).data;
       if (
         event?.type === "finding" &&
         event.fields.finding &&
-        event.fields.finding.length <= 3000
-      )
+        event.fields.finding.length <= 3000 &&
+        event.fields.finding !== last[0]
+      ) {
+        last[0] = event.fields.finding;
         send({ type: "finding", fields: { finding: event.fields.finding } });
+      }
       return;
     }
-    const rows = stories.safeParse(
-      (value as { stories?: unknown })?.stories,
-    ).data;
-    if (!rows?.length) return;
-    const index = rows.length - 1;
-    const fields = rows[index];
-    for (const [key, text] of Object.entries(fields)) {
-      if (
-        !text ||
-        text.length > 1500 ||
-        (key !== "wording" && !input.task.text.includes(text))
-      )
-        delete fields[key as keyof typeof fields];
-    }
-    const next = JSON.stringify([index, fields]);
-    if (next !== last && Object.keys(fields).length) {
-      last = next;
-      send({ type: "story", index, fields });
+    const rows = (value as { stories?: unknown })?.stories;
+    if (!Array.isArray(rows) || rows.length > 40) return;
+    for (const [index, row] of rows.entries()) {
+      const fields = story.safeParse(row).data;
+      if (!fields) continue;
+      for (const [key, text] of Object.entries(fields)) {
+        if (
+          !text ||
+          text.length > 1500 ||
+          (key !== "wording" && !input.task.text.includes(text))
+        )
+          delete fields[key as keyof typeof fields];
+      }
+      const next = JSON.stringify(fields);
+      if (next !== last[index] && Object.keys(fields).length) {
+        last[index] = next;
+        send({ type: "story", index, fields });
+      }
     }
   }
   return (chunk: string) => {
@@ -64,7 +67,8 @@ export function observe(input: ResumeRequest, send: (event: Progress) => void) {
         Number.isInteger(event.index)
       ) {
         block = event.index;
-        fragment = last = "";
+        fragment = "";
+        last.length = 0;
       }
       if (block === undefined || event?.index !== block) continue;
       if (event.type === "content_block_stop") block = undefined;

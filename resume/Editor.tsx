@@ -1,3 +1,4 @@
+import { readPeriod } from "./roles";
 import { useMemo } from "react";
 import { Live, type Scan } from "./Live";
 import { Edit } from "./Edit";
@@ -23,7 +24,7 @@ function StoryCard({
   index,
   remove,
 }: {
-  association: Association;
+  association: Association & Pick<Role, "sourceBlock">;
   story: Story;
   source: Resume["source"];
   update: (patch: Partial<Story>) => void;
@@ -249,14 +250,6 @@ export function Editor({
   );
 }
 
-const month =
-  /jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?/;
-const endpoint = String.raw`(?:(?:${month.source})\.?\s+\d{4}|\d{4}(?:-\d{2})?)`;
-const dateRange = new RegExp(
-  String.raw`^(${endpoint})\s*[-–]\s*(${endpoint}|present)$`,
-  "i",
-);
-
 function RoleSheets({
   role,
   number,
@@ -276,16 +269,7 @@ function RoleSheets({
   remove: () => void;
   only: boolean;
 }) {
-  const compact = role.dates.match(dateRange);
-  const parts = compact
-    ? compact.slice(1)
-    : role.dates.split(/\s+(?:-|–|to)\s+/i);
-  const present = parts[1]?.toLowerCase() === "present";
-  const period = role.period ?? {
-    start: parts.length === 2 ? parts[0] : role.dates,
-    end: present ? "" : (parts[1] ?? ""),
-    present,
-  };
+  const period = role.period ?? readPeriod(role.dates);
   function setPeriod(patch: Partial<typeof period>) {
     updateRole((r) => {
       r.period = { ...period, ...patch };
@@ -295,7 +279,7 @@ function RoleSheets({
         .filter(Boolean)
         .join(" - ");
       const normalize = (text: string) =>
-        text.replace(/\s*(?:-|–|\bto\b)\s*/gi, " - ").toLowerCase();
+        JSON.stringify(readPeriod(text)).toLowerCase();
       r.dates =
         originalDates && normalize(range) === normalize(originalDates)
           ? originalDates
@@ -398,6 +382,7 @@ function RoleSheets({
             title: role.title,
             team: role.team,
             dates: role.dates,
+            sourceBlock: role.sourceBlock,
           }}
           story={story}
           source={source}
