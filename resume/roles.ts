@@ -70,15 +70,16 @@ export function hasRole(s: string) {
     parts(s.replace(period, "")).some((v) => title.test(v) && isName(v))
   );
 }
+const singleDate = new RegExp(`^${endpoint}$`, "i");
 function metadata(s: string) {
   return (
     !!s &&
     (period.test(s) ||
+      singleDate.test(clean(s)) ||
       isPlace(clean(s)) ||
       /^(?:location|dates|team)\s*:/i.test(s))
   );
 }
-const singleDate = new RegExp(`^${endpoint}$`, "i");
 export function metadataOnly(line: string) {
   const value = clean(line).replace(bullet, "").trim();
   const rest = value.replace(period, "").replace(/^[|·•\s]+|[|·•\s]+$/g, "");
@@ -146,7 +147,9 @@ export function describe(lines: string[]) {
     const date = row.match(period)?.[0];
     if (date) dates = date;
     for (const part of parts(date ? row.replace(date, "") : row)) {
-      if (/^team:\s*/i.test(part)) team = part.replace(/^team:\s*/i, "");
+      const value = part.replace(/^dates:\s*/i, "");
+      if (singleDate.test(value)) dates ||= value;
+      else if (/^team:\s*/i.test(part)) team = part.replace(/^team:\s*/i, "");
       else if (/^location:\s*/i.test(part))
         location = part.replace(/^location:\s*/i, "");
       else if (isPlace(part)) location = part;

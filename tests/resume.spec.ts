@@ -1838,6 +1838,29 @@ test("multiline headings preserve signed detected and imported contributions", (
   }
 });
 
+test("single dates stay on promotions without supplying an employer or end date", async ({ page }) => {
+  const roles = [
+    "Acme | Engineer\nBuilt tests.",
+    "Manager\nJan 2024\nLed hiring.",
+    "Director\n2025\nLed reviews.",
+    "VP | Feb 2026\nManaged planning.",
+  ];
+  const text = roles.join("\n");
+  expect(roleBlocks(text)).toEqual(roles);
+  expect(experienceBlocks("EXPERIENCE\n" + text)).toEqual(roles);
+  await start(page, false, "EXPERIENCE\n" + text);
+  await expect(page.locator(".company-head")).toHaveCount(1);
+  await expect(page.locator(".company-head")).toContainText("Acme");
+  await page.locator(".company-head").click();
+  for (const [i, date] of ["Jan 2024", "2025", "Feb 2026"].entries()) {
+    await page.getByText("Edit role").nth(i + 1).click();
+    await expect(page.getByLabel("Start date")).toHaveValue(date);
+    await expect(page.getByLabel("End date")).toHaveValue("");
+    await expect(page.getByLabel("Present", { exact: true })).not.toBeChecked();
+    await page.getByText("Done editing").click();
+  }
+});
+
 test("recognized compact dates stay editable as separate endpoints", async ({ page }) => {
   await start(page, false, "EXPERIENCE\nAcme | Engineer | 01/2020–03/2024\nBuilt tests.\nAcme | Manager | 2024-Now\nLed hiring.\nAcme | Director | 2025–Current\nLed reviews.");
   await page.locator(".company-head").click();
