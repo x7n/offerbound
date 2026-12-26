@@ -71,7 +71,7 @@ export function hasRole(s: string) {
   );
 }
 const singleDate = new RegExp(`^${endpoint}$`, "i");
-const metadataLabel = /^(?:location|dates|team)\s*:/i;
+const metadataLabel = /^(location|dates|team)\s*:\s*/i;
 export function hasInlineClaim(header: string) {
   const fields = header.split("\n").flatMap(parts);
   return /[:：]\s*\S/.test(fields.map((field) => field.replace(metadataLabel, "")).join("|"));
@@ -145,11 +145,12 @@ export function describe(lines: string[]) {
     const date = row.match(period)?.[0];
     if (date) dates = date;
     for (const part of parts(date ? row.replace(date, "") : row)) {
-      const value = part.replace(/^dates:\s*/i, "");
-      if (singleDate.test(value)) dates ||= value;
-      else if (/^team:\s*/i.test(part)) team = part.replace(/^team:\s*/i, "");
-      else if (/^location:\s*/i.test(part))
-        location = part.replace(/^location:\s*/i, "");
+      const label = part.match(metadataLabel);
+      const key = label?.[1].toLowerCase();
+      const value = label ? part.slice(label[0].length) : part;
+      if (key === "team") team = value;
+      else if (key === "location") location = value;
+      else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
       else if (title.test(part) && isName(part)) job = part;
       else if (!employer && isName(part) && !metadata(row) && !/^\d/.test(part))

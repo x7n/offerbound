@@ -33,6 +33,7 @@ export default function Experience(workspace: Workspace) {
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string>();
   const [notice, setNotice] = useState("");
+  const deletions = useRef<BroadcastChannel | null>(null);
   function remove(id: string) {
     pending.delete(id);
     setRecords((rows) => rows?.filter((row) => row.id !== id));
@@ -41,6 +42,7 @@ export default function Experience(workspace: Workspace) {
   const [error, setError] = useState(false);
   useEffect(() => {
     const channel = new BroadcastChannel("offerbound-resume-deletions");
+    deletions.current = channel;
     channel.onmessage = ({ data }) => {
       if (typeof data !== "string") return;
       remove(data);
@@ -55,7 +57,10 @@ export default function Experience(workspace: Workspace) {
         ),
       )
       .catch(() => setError(true));
-    return () => channel.close();
+    return () => {
+      deletions.current = null;
+      channel.close();
+    };
   }, []);
   const current =
     selected === ""
@@ -104,9 +109,7 @@ export default function Experience(workspace: Workspace) {
       onDeleted={() => {
         remove(current.id);
         setNotice("Resume deleted from this browser.");
-        const channel = new BroadcastChannel("offerbound-resume-deletions");
-        channel.postMessage(current.id);
-        channel.close();
+        deletions.current?.postMessage(current.id);
       }}
       onSaved={(r) =>
         setRecords((list) => list?.map((item) => (item.id === r.id ? r : item)))

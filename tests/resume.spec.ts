@@ -1361,6 +1361,8 @@ test("delete affects one resume across tabs and preserves settings after reload"
   await expect(page.getByText("Blank draft", {exact:true})).toBeVisible();
   page.once("dialog", dialog => dialog.accept());
   await remove.click();
+  await expect(other.getByText("A resume was deleted in another tab.")).toBeVisible();
+  await expect(page.getByText("Resume deleted from this browser.")).toBeVisible();
   for (const tab of [page, other]) {
     await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
     await tab.reload();
@@ -1442,6 +1444,8 @@ for (const remote of [false, true]) {
     await deleting.getByText("Delete resume").click();
     await expect(page.locator("body")).toHaveAttribute("data-fetch-failure", "AbortError");
     await expect(page.getByText("Start a blank resume")).toBeVisible();
+    await expect(deleting.getByText("Resume deleted from this browser.")).toBeVisible();
+    if (remote) await expect(page.getByText("A resume was deleted in another tab.")).toBeVisible();
     release();
     await page.reload();
     expect(calls).toBe(1);
@@ -1856,6 +1860,7 @@ test("single dates stay on promotions without supplying an employer or end date"
     "Manager\nJan 2024 | Remote\nLed hiring.",
     "Manager\nJan 2024 | Location: Remote\nLed hiring.",
     "Manager\nLocation: Remote | Jan 2024\nLed hiring.",
+    "Manager\nLocation : Remote | Dates : Jan 2024 | Team : Platform\nLed hiring.",
   ];
   const text = roles.join("\n");
   expect(roleBlocks(text)).toEqual(roles);
@@ -1872,12 +1877,14 @@ test("single dates stay on promotions without supplying an employer or end date"
     ["Manager", "Jan 2024", "Remote"],
     ["Manager", "Jan 2024", "Remote"],
     ["Manager", "Jan 2024", "Remote"],
+    ["Manager", "Jan 2024", "Remote", "Platform"],
   ];
-  for (const [i, [title, date, location]] of expected.entries()) {
+  for (const [i, [title, date, location, team = ""]] of expected.entries()) {
     expect(clearRole(roles[i + 1])).toBe(true);
     await page.getByText("Edit role").nth(i + 1).click();
     await expect(page.getByLabel("Role title")).toHaveValue(title);
     await expect(page.getByLabel("Role location")).toHaveValue(location);
+    await expect(page.getByLabel("Team", { exact: true })).toHaveValue(team);
     await expect(page.getByLabel("Start date")).toHaveValue(date);
     await expect(page.getByLabel("End date")).toHaveValue("");
     await expect(page.getByLabel("Present", { exact: true })).not.toBeChecked();
