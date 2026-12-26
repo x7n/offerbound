@@ -7,7 +7,7 @@ const period =
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
-  /@|https?:|(?:\d[ ().+-]*){10}|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+  /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:\d[ ().+-]*){10}|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
 export function clean(line: string) {
   return line
     .trim()
@@ -29,7 +29,7 @@ function isName(s: string) {
     !privateLine.test(s) &&
     !/[!?;:]/.test(s) &&
     !/\.$/.test(s.replace(/\b(?:Inc|Corp|Ltd)\.$/i, "")) &&
-    !/^(?:built|led|managed|designed|developed|created|implemented|delivered|improved|worked|responsible|i |we )\b/i.test(
+    !/^(?:[a-z]+ed|built|led|taught|grew|ran|wrote|hired|responsible|i|we)\b/i.test(
       s,
     )
   );
@@ -100,7 +100,7 @@ export function safeLine(line: string) {
 }
 export function narrative(value: string) {
   return (
-    /^(?:I |We |Built |Led |Managed |Designed |Developed |Created |Implemented |Delivered |Improved |Worked |Owned |Reduced |Increased |Launched |Migrated |Shipped |Grew |Maintained |Supported |Responsible for )/i.test(
+    /^(?:[a-z]+ed |I |We |Built |Led |Managed |Designed |Developed |Created |Implemented |Delivered |Improved |Worked |Owned |Reduced |Increased |Launched |Migrated |Shipped |Grew |Maintained |Supported |Responsible for )/i.test(
       value,
     ) || /[.!?]$/.test(value)
   );

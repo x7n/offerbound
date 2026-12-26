@@ -109,9 +109,7 @@ export function readTemplate(text: string) {
     const title = heading(line);
     if (
       (index === 0 && firstBlock?.startsWith(line + "\n") && !title) ||
-      (hasRole(line) &&
-        (section === "experience" || section === "profile") &&
-        !line.startsWith("# "))
+      (hasRole(line) && section === "experience" && !line.startsWith("# "))
     ) {
       section = "experience";
       continue;
@@ -230,14 +228,25 @@ export function experienceBlocks(source: string) {
       flush();
       continue;
     }
-    if (
-      (!section ||
-        /^(?:profile|contact|summary|professional summary|skills|education)$/i.test(
-          section,
-        )) &&
-      (job || (employer && i > 0))
-    )
-      section = "experience";
+    // An isolated title is often the candidate headline. Never reinterpret
+    // an explicit profile, contact, summary or other named section as work.
+    if (!section && (job || employer)) {
+      const roleAt = job ? i : i + 1;
+      const after = lines[roleAt + 1]?.trim() ?? "";
+      const corroborated =
+        metadata(lines[roleAt]) ||
+        metadata(after) ||
+        (safeLine(after) && (bullet.test(after) || narrative(after)));
+      if (
+        corroborated &&
+        (job ||
+          i > 0 ||
+          /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies)\.?$/i.test(
+            line,
+          ))
+      )
+        section = "experience";
+    }
     if (section !== "experience") continue;
     if (
       current.length &&

@@ -147,10 +147,16 @@ on this origin. Site data includes unencrypted originals, drafts,
 review snapshots, receipts and exported text history. Use a private profile,
 one editing tab and synthetic material. Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
+**Delete resume** asks for confirmation and cancels the active request.
+It removes only this resume, its original, draft, receipts, findings and
+local export history. Other open tabs discard this resume too. Downloads,
+clipboard contents and requests already sent are outside the browser library.
 
 Edit links and custom fields under Profile, or update Summary, Skills,
 Education and custom sections locally.
-Check the fields copied from recognizable headers and labeled text. Only
+Open **Review source matches and unassigned text** to compare suggestions
+with the original. Headings, roles, promotions, dates and columns are
+best-effort matches. Correct mistakes and add any missing details. Only
 explicit work authorization wording is copied. Profile fields stay outside
 evaluation. Existing free-form contact notes appear under custom fields.
 Add role locations and dates or mark a role **Present**. Use **Add role
@@ -165,16 +171,19 @@ Export includes only approved story wording.
    Editing the role or story reopens approval and keeps prior exports.
 2. For an imported resume, choose **Extract stories** and a connected
    agent on the local server.
-   No excerpts are preselected. Suggestions use English headings and blank
-   lines. Choose or paste an exact excerpt with
-   a role heading on its own line followed by one contribution line or a
-   bulleted list. Include complete quantities. If the layout prevents
+   No excerpts are preselected. Suggestions use recognizable English headings
+   or job titles and evidence. Choose or paste an exact role excerpt with
+   dates or location as applicable, followed by narrative or bulleted work.
+   Include complete quantities. If the layout prevents
    selection, use **Add company** to enter stories manually.
    Choose **Preview requests** and check the model and every call before
    **Approve and send**. Selected text goes to the provider, including
    any contact details the filters miss. Review costs and provider terms first.
-3. Each excerpt makes one call. Both CLIs return validated results only at
-   call completion. Open a company while another call runs and edit a story.
+3. Each excerpt makes one call. Claude Code previews structured fields as
+   they arrive. Codex exec reports turn progress and returns text at call
+   completion. Temporary fields disappear on failure or cancellation.
+   Only completed, validated responses become proposals or findings.
+   Open a company while another call runs and edit a story.
    Cancel or trigger an invalid result. Earlier cards and edits remain.
    Check the excerpt and wording yourself. Keep imported proposals tied to
    their original company, role, team, dates and source block. Add a new

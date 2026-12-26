@@ -1329,3 +1329,25 @@ test("delete cancels a running request and clears the matching source, draft and
     }});
   })).toEqual([0,0,0]);
 });
+
+test("a headline cannot turn profile data into experience or hide contact fields",async({page})=>{
+  await start(page,true,"CONTACT INFORMATION\nSam Rivera\nSenior Engineer\n123 Main Street");
+  await page.getByText("Choose experience excerpts").click();
+  await expect(page.locator(".requests .choice,.company-head")).toHaveCount(0);
+  await page.getByText("Import another resume").click();
+  await page.getByLabel("Paste resume").fill("Sam Rivera\nSenior Engineer\nEmail: sam@example.test\nPhone: 555 555 0101");
+  await page.getByText("Review input").click();
+  await expect(page.getByText("sam@example.test",{exact:true})).toBeVisible();
+  await expect(page.getByText("555 555 0101",{exact:true})).toBeVisible();
+  await expect(page.locator(".company-head")).toHaveCount(0);
+});
+
+test("saved narrative proposals ending in a job title remain exportable",()=>{
+  const contribution="Mentored a junior engineer";
+  const block="Acme | Engineer\n"+contribution;
+  const item={...story,employer:"Acme",dates:"",contribution,excerpt:contribution,wording:contribution};
+  const record:Resume={id:"test",source:{name:"Synthetic",text:block},draft:{template:emptyTemplate(),revision:0,companies:[],receipts:[],findings:[]}};
+  appendSection(record.draft,{stories:[item]},block);
+  record.draft.companies[0].roles[0].stories[0].approved=true;
+  expect(approvedText(record)).toBe(contribution);
+});

@@ -73,7 +73,9 @@ function StoryCard({
             )}
             <h3>Resume wording</h3>
             <p className="response">
-              {story.wording || "Add wording to review."}
+              {story.wording && story.wording === story.contribution
+                ? "Same as the contribution above."
+                : story.wording || "Add wording to review."}
             </p>
             {story.proposal && story.proposal !== story.wording && (
               <details>

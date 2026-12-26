@@ -371,7 +371,11 @@ export function appendSection(
       group.roles.push(job);
     }
     const detected = job.stories.find(
-      (s) => s.detected && s.contribution === item.contribution,
+      (s) =>
+        s.detected &&
+        (s.contribution === item.contribution ||
+          (item.excerpt.includes(s.contribution) &&
+            s.contribution.includes(item.contribution))),
     );
     const proposal = {
       ...item,
