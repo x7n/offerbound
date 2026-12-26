@@ -16,30 +16,38 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   as you navigate and clears on reload. Choose **Add company** and use arrow
   keys and Enter to choose a local suggestion, or type a private name.
   Capitalization and extra spaces don't make a company name unique.
+  Names matching a suggestion use its spelling when saved.
   **Add target** saves and opens the company. **Cancel** returns to the
   shortlist. Use **View company** to reopen the overview or **Practice** to
-  browse questions. Each company and role shows its own goal, coverage
-  and assessment status. Choose **Add role** to type a title or select a
+  browse questions for the whole company. Choose **Independent practice**
+  to practice outside all targets. Each company and role starts with no
+  goal and unassessed proficiency. Coverage appears in Targets when you
+  set a goal or save an answer. Choose **Add role** to type a title or select a
   suggestion. Your saved titles at this company appear first. General
   suggestions are examples only. Level and location are optional and
-  independent of the title. Today and Practice follow your
-  selection. Choose **Set a goal** for that focus to set a date and weekly
-  hours. Editing either value keeps the same goal and its coverage.
+  independent of the title. Choose **Set a goal** for a company or role
+  to set a date and weekly hours. Editing either value keeps the same
+  goal and its coverage.
   Edit a role before its first attempt. Add a separate role afterward to
   preserve history. Choose **Start practice** to work on the suggested area.
   The link above Today's practice card returns to the selected focus.
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
-  suggestions, not claims about a company's interviews.
+  suggestions, not claims about a company's interviews. Today and the
+  question list opened from the Practice tab follow your current selection.
+  Links for a specific focus and drafts already open keep their original
+  focus even if you switch targets in another tab.
 - **Experience** opens the [resume studio](#resume-studio) to organize
   work stories and export approved wording.
 
 Coverage counts each attempted area once for the current focus and goal.
-Viewing a question gives no credit. Earlier attempts remain in Today history
-for that focus. They never transfer to a new goal. Readiness shows agent
-findings for completed reviews matching the goal, exact saved response,
-prompt and current rubric version. An edited excerpt stays in assessment
-history. Feedback alone cannot establish independent proficiency.
+Viewing a question gives no credit. Attempts saved before setting a goal
+stay in that focus's history on Today with any general feedback. They
+give no coverage or proficiency credit toward the new goal.
+Readiness shows agent findings for completed reviews matching the goal,
+exact saved response, prompt and current rubric version. An edited excerpt
+stays in assessment history. Feedback alone cannot establish independent
+proficiency.
 Retention remains unknown. Applications and feeds are deferred.
 
 ## Optional local agents
@@ -76,8 +84,8 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
    **Submitted work** and choose **Reuse answer** to start from a previous
    submission. You can edit the copy without changing the saved attempt.
    Compare findings and next exercises across runs. Each run keeps its
-   own receipt and any feedback. Results stay separate from coverage
-   and proficiency.
+   own receipt and any feedback. See [Run locally](#run-locally) for
+   how reviews affect readiness.
 
 Cancel stops local processing but cannot recall a sent request. A failed
 run leaves the draft editable. Return to Today for manual practice.

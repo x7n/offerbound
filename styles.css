@@ -591,7 +591,8 @@ button, label, select {
   overflow: hidden;
 }
 .matches li { padding: 10px 14px; cursor: pointer; min-height: 44px; }
-.matches li:hover, .matches [aria-selected=true], .scopes [aria-current] {
+.matches [aria-selected=false]:hover { background: var(--line); }
+.matches [aria-selected=true], .scopes [aria-current] {
   color: var(--on-accent);
   background: var(--accent);
   outline: 1px solid currentColor;
