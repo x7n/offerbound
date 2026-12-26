@@ -12,11 +12,15 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   freely. Independent practice shows coverage after your first saved answer.
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
-- **Targets** searches your followed companies. Under **Add a company**,
-  use arrow keys and Enter to choose a local suggestion, or type any name.
+- **Targets** lets you search your shortlist. The filter stays in memory
+  as you navigate and clears on reload. Under **Add a company**, use arrow
+  keys and Enter to choose a local suggestion, or type a private name.
+  Capitalization and extra spaces don't make a company name unique.
   **Add target** opens the company. **Save and practice** goes directly to
-  its questions. Select **Whole company** or add a role, then choose
-  **Set a goal** for that focus. Each has its own date and weekly budget.
+  its questions. Select **Whole company** or use **Add role** to enter a
+  title and optional level and location. Today and Practice follow your
+  selection. Choose **Set a goal** for that focus to set a date and weekly
+  hours. Editing either value keeps the same goal and its coverage.
   Edit a role before its first attempt. Add a separate role afterward to
   preserve history. Choose **Start practice** to work on the suggested area.
   The link above Today's practice card returns to the selected focus.
@@ -102,9 +106,10 @@ the existing v1 plan into v2, preserving IDs and leaving v1 untouched.
 Later changes in an older version do not sync into v2.
 
 Practice drafts last only while the editor is open. Choose **Save attempt** and
-wait for “Attempt saved.” before leaving or reloading. If the company
-disappears while you write, choose **Move draft to independent practice**
-and then **Save attempt** to keep the answer in your independent history.
+wait for “Attempt saved.” before leaving or reloading. If your practice
+focus becomes unavailable while you write, choose **Move draft to
+independent practice** and then **Save attempt** to keep the answer in
+your independent history.
 
 ## Verify the journey
 
@@ -133,7 +138,8 @@ response is simulated even in this mode.
 7. The suite also simulates a failed storage write. The draft should remain
    editable and coverage should stay unchanged.
 8. Add two roles at Cedar Harbor and give each a different preparation
-   goal. Open the first role, start practice and reload before saving.
+   goal. Open the first role, start practice and reload. Confirm the role
+   and goal are still selected, then enter and save a response.
    Check that only this role gains coverage. Without a matching review,
    proficiency stays unassessed. Switch to the other role to verify zero
    coverage, then return to Whole company to find the earlier attempts.
