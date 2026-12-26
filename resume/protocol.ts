@@ -71,10 +71,14 @@ export const response = z.strictObject({
 });
 export type Output = z.infer<typeof response>["feedback"];
 
-const metricGap = String.raw`(?:[\p{Zs}\t]+|[\p{Zs}\t]*(?:\r\n?|\n|\u2028)[\p{Zs}\t]*)`;
+const spacing = String.raw`[\p{Zs}\t]`;
+const wrap = String.raw`${spacing}*(?:\r\n?|\n|\u2028)${spacing}*`;
+const metricGap = String.raw`(?:${spacing}+|${wrap})`;
+const dash = "[-‐‑–−－]";
+const rangeSeparator = String.raw`(?:${wrap}${dash}${spacing}*|${spacing}*${dash}${metricGap}?)`;
 const quantity = String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)?`;
 const metric = new RegExp(
-  String.raw`${quantity}(?:[\p{Zs}\t]*[-‐‑–−－][\p{Zs}\t]*${quantity})*`,
+  String.raw`${quantity}(?:${rangeSeparator}${quantity})*`,
   "giu",
 );
 

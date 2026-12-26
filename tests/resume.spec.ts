@@ -339,10 +339,28 @@ test("a role date cannot supply a contribution, context or outcome metric", () =
   }
 });
 
+test("a single wrap on either side of a range separator preserves both endpoints", () => {
+  for (const range of ["5-\n10%", "5\n-10%", "5 –\r\n 10%", "5\u2028  – 10%"]) {
+    const contribution = "Improved throughput by " + range + ".";
+    const source = { name: "Synthetic", text: contribution };
+    const item = { ...story, contribution, excerpt: contribution, approved: true, proposal: "" };
+    for (const wording of ["5", "10%", "-10%"]) {
+      expect(containsFact(contribution, wording)).toBe(false);
+      expect(supported(source, { ...item, wording }, story)).toBe(false);
+    }
+    const wording = range.includes("–") ? "5–10%" : "5-10%";
+    expect(supported(source, { ...item, wording }, story)).toBe(true);
+  }
+  expect(containsFact("5-\n\n10%", "10%")).toBe(true);
+  expect(containsFact("5\r\n \r\n-10%", "-10%")).toBe(true);
+  expect(containsFact("5\n-\n10%", "10%")).toBe(true);
+});
+
 test("line wraps preserve quantities within a single fact", () => {
   for (const [wrapped, whole] of [
     ["5\nmillion", "5 million"],
     ["5-\nmillion", "5 million"],
+    ["5-\n10%", "5-10%"], ["5\n-10%", "5-10%"],
     ["5-percentage-\npoint", "5 percentage points"],
     ["5‑\npercentage‑\r\n  points", "5-percentage-point"],
     ["5\r\n  %", "5%"],
