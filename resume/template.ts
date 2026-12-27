@@ -1,6 +1,5 @@
 import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles";
 import { z } from "zod";
-import { storyRows } from "./protocol";
 
 const pair = z.object({ label: z.string(), value: z.string() });
 export const template = z.object({
@@ -277,6 +276,7 @@ export function segmentExperience(source: string) {
   const headlineNames: string[] = [];
   let inferred = false;
   const lines = source.split("\n");
+  const hasWorkHeading = lines.some((line) => knownHeading(line) === "experience");
   const first = lines.findIndex((line) => line.trim());
   let section = "";
   let start: number | undefined;
@@ -294,15 +294,16 @@ export function segmentExperience(source: string) {
       let scanText = text;
       if (
         inferred &&
-        (/^I\b/i.test(clean(body[0].replace(bullet, ""))) ||
+        (hasWorkHeading ||
+          body.some((line) => /\b(?:I|my|myself|we|our)\b/i.test(line)) ||
           (!bullet.test(body[0]) && !dates && candidateName(employer) &&
             !companySuffix.test(employer)))
       ) {
         if (employer) headlineNames.push(employer);
         scanText = "";
       } else if (unsafeContinuation) {
-        const last = storyRows(body).at(-1)!;
-        scanText = text.slice(0, -last.length).trimEnd();
+        const last = body.findLastIndex((line) => bullet.test(line));
+        scanText = last > 0 ? rows.slice(0, count + last).join("\n").trimEnd() : "";
       }
       blocks.push({ text, scanText, start, end });
     } else partial = true;

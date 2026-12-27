@@ -1169,29 +1169,29 @@ test("an unsafe unheaded role stays private and marks the review partial", async
   await expect(evaluation).toContainText("Unrecognized experience may be omitted");
 });
 
-test("an unsafe continuation excludes the entire wrapped story only from scanning", async ({
-  page,
-}) => {
-  const text = source.replace(
-    work,
-    work + "\n- Built a dashboard for\n  regional teams and\n  users at https://example.test",
-  );
-  const { stream, emit } = await upload(page, text, true);
-  expect(await stream.evaluate((s) => JSON.parse(s.calls[0]).task.experience)).toEqual([work]);
-  await emit(fieldsFor(task, result));
-  await expect(page.locator(".evaluation article")).toContainText("Built a release");
-  await emit([{ type: "complete", data: { feedback: result, usage: {} } }], true);
-  await expect(page.locator(".evaluation")).toContainText("Partial review");
-  const calls = await stream.evaluate((s) => s.calls);
-  expect(calls).toHaveLength(2);
-  expect(calls.join("")).not.toMatch(/Built a dashboard|regional teams|users at https/);
-  await page.getByText("Stop scan").click();
-  await page.locator(".company-head").click();
-  await expect(page.getByText(/Story 1 · Proposal/i)).toHaveCount(1);
-  await expect(page.getByText(/Story 2 · From original/i)).toHaveCount(1);
-  await page.getByText(/Show original resume/).click();
-  await expect(page.locator(".intro .source")).toHaveText(text);
-});
+for (const [label, story] of [
+  ["plain text", "Built a dashboard for\n  regional teams and"],
+  ["abbreviations", "Built a dashboard for U.S.\n  regional teams in the U.K."],
+]) {
+  test("an unsafe continuation excludes the entire wrapped story with " + label, async ({ page }) => {
+    const text = source.replace(work, work + "\n- " + story + "\n  users at https://example.test");
+    const { stream, emit } = await upload(page, text, true);
+    expect(await stream.evaluate((s) => JSON.parse(s.calls[0]).task.experience)).toEqual([work]);
+    await emit(fieldsFor(task, result));
+    await expect(page.locator(".evaluation article")).toContainText("Built a release");
+    await emit([{ type: "complete", data: { feedback: result, usage: {} } }], true);
+    await expect(page.locator(".evaluation")).toContainText("Partial review");
+    const calls = await stream.evaluate((s) => s.calls);
+    expect(calls).toHaveLength(2);
+    expect(calls.join("")).not.toMatch(/Built a dashboard|regional teams|users at https/);
+    await page.getByText("Stop scan").click();
+    await page.locator(".company-head").click();
+    await expect(page.getByText(/Story 1 · Proposal/i)).toHaveCount(1);
+    await expect(page.getByText(/Story 2 · From original/i)).toHaveCount(1);
+    await page.getByText(/Show original resume/).click();
+    await expect(page.locator(".intro .source")).toHaveText(text);
+  });
+}
 
 test("a lone truncated contribution never qualifies as automatic experience", () => {
   const role = "Acme | Engineer\n- Built a dashboard for\n users at https://example.test";
@@ -1276,6 +1276,31 @@ test("automatic selection keeps candidate headlines out of experience and review
   }
 });
 
+test("automatic selection keeps inferred preambles and later personal introductions local", () => {
+  const role = "Acme | Engineer\n- Built tests.";
+  for (const heading of ["Sam Rivera | Senior Engineer", "Senior Engineer | Sam Rivera"]) {
+    for (const [intro, workHeading] of [
+      ["- Built reliable systems.", "## Professional Experience"],
+      ["- Built reliable systems.\n- I mentor engineers.", "Experience"],
+      ["- Built reliable systems.\n- I mentor engineers.", ""],
+      ["- Built systems where\n  I mentor engineers.", ""],
+    ]) {
+      const text = [
+        "sam@example.test", heading, intro, workHeading, role, "Summary", "Sam Rivera builds systems.",
+      ].join("\n");
+      for (const profile of [false, true]) {
+        const approval = prepare(text, { ...scanDestination, profile }).approval!;
+        expect(approval.input.task.experience).toEqual([role]);
+        expect(approval.input.task.summary).toBe("");
+        expect(approval.partial).toBe(true);
+        expect(approval.input.task.profile).toEqual(
+          profile ? [{ field: "email", value: "sam@example.test" }] : [],
+        );
+      }
+    }
+  }
+});
+
 test("automatic selection retains clear unheaded employment", () => {
   for (const header of [
     "Acme | Engineer",
@@ -1303,16 +1328,27 @@ test("automatic selection preserves a complete story before headings and unsafe 
 
 test("automatic selection drops a story cut off after an abbreviation", () => {
   const role = "Acme | Engineer";
-  const cut = "- Built dashboards for U.S.\n customers using https://example.test";
-  for (const prefix of ["", "Experience\n"]) {
-    expect(prepare(prefix + role + "\n" + cut, scanDestination).approval).toBeUndefined();
-    const complete = role + "\n- Built tests.";
-    const text = prefix + complete + "\n" + cut;
-    const approval = prepare(text, scanDestination).approval!;
-    expect(approval.input.task.experience).toEqual([complete]);
-    expect(approval.partial).toBe(true);
-    expect(localCompanies(text)[0].roles[0].stories.map((s) => s.contribution)).toEqual([
-      "Built tests.", "Built dashboards for U.S.",
-    ]);
+  for (const cut of [
+    "- Built dashboards for U.S.\n customers using https://example.test",
+    "- Built dashboards for U.S.\n customers in the U.K.\n using https://example.test",
+    "• Built dashboards for U.S.\n customers in the U.K.\n using https://example.test",
+  ]) {
+    for (const prefix of ["", "Experience\n"]) {
+      expect(prepare(prefix + role + "\n" + cut, scanDestination).approval).toBeUndefined();
+      const complete = role + "\n- Built tests.";
+      const text = prefix + complete + "\n" + cut;
+      const approval = prepare(text, scanDestination).approval!;
+      expect(approval.input.task.experience).toEqual([complete]);
+      expect(approval.partial).toBe(true);
+      const stories = localCompanies(text)[0].roles[0].stories;
+      expect(stories.slice(0, 2).map((s) => s.contribution)).toEqual([
+        "Built tests.", "Built dashboards for U.S.",
+      ]);
+    }
   }
+});
+
+test("automatic selection omits an unsafe wrapped narrative without a bullet boundary", () => {
+  const text = "Experience\nAcme | Engineer\nBuilt dashboards for U.S.\n customers in the U.K.\n using https://example.test";
+  expect(prepare(text, scanDestination).approval).toBeUndefined();
 });
