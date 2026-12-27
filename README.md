@@ -36,7 +36,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   suggestions, not claims about a company's interviews. Today and the
   question list opened from the Practice tab follow your current selection.
   Links for a specific focus and drafts already open keep their original
-  focus even if you switch targets in another tab.
+  focus even if you switch targets in another tab. If a switch fails while
+  Practice is opening, check the focus above the questions before answering.
 - **Experience** opens the [resume studio](#resume-studio) to organize
   work stories and export approved wording.
 
@@ -44,10 +45,11 @@ Coverage counts each attempted area once for the current focus and goal.
 Viewing a question gives no credit. Attempts saved before setting a goal
 stay in that focus's history on Today with any general feedback. They
 give no coverage or proficiency credit toward the new goal.
-Readiness shows agent findings for completed reviews matching the goal,
-exact saved response, prompt and current rubric version. An edited excerpt
-stays in assessment history. Feedback alone cannot establish independent
-proficiency.
+For each area, readiness shows the latest finding from a completed review
+that matches the current goal, exact saved response, prompt and current
+rubric version. Reviewing the same response again still counts as one
+assessed attempt. Reviews of edited excerpts stay in assessment history.
+Feedback alone cannot establish independent proficiency.
 Retention remains unknown. Applications and feeds are deferred.
 
 ## Optional local agents
@@ -106,17 +108,18 @@ model in its JSON events.
 
 ## Storage limits
 
-Use a private browser profile and synthetic data. For practice and
-assessments, localStorage holds names, prompts, responses, timestamps,
-connection choices, assessment copies, receipts and the selected plan.
+Use a private browser profile and synthetic data. Offerbound stores your
+company shortlist, role titles, levels, locations, goal dates, weekly hours
+and selected focus in localStorage. It also stores prompts, responses,
+timestamps, connection choices, assessment copies and receipts there.
 See [Resume studio](#resume-studio) for Experience storage. Anyone with
 access to the profile can read this data. Clearing site data erases it.
 Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
-Close older versions before upgrading. The first time you successfully save
-your plan, Offerbound copies it from v1 to v2 with its IDs and agent
-preferences intact. The v1 copy stays untouched. Later changes in an
-older version do not sync into v2.
+Close older versions before upgrading. If you have a v1 plan and no v2
+plan, Offerbound reads the v1 plan and writes v2 on the first successful
+save, preserving IDs and agent preferences. The v1 copy stays untouched.
+Later changes in an older version do not sync into v2.
 
 If another tab changes a role or its goal while you're editing either
 one, Targets keeps your entries and disables saving. The same applies
