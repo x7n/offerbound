@@ -2081,3 +2081,68 @@ test("profile separators preserve authorization qualifications and custom values
   expect(readTemplate("Work authorization: F-1 OPT | Requires sponsorship\nR&D: May • June\nPreference 1: Remote | Hybrid"))
     .toMatchObject({ authorization: "F-1 OPT | Requires sponsorship", custom: [{ label: "R&D", value: "May • June" }, { label: "Preference 1", value: "Remote | Hybrid" }] });
 });
+
+test("mixed Markdown contact headings keep later contact rows and unheaded work", () => {
+  const work = "Cedar Labs\nEngineer\n2021 - Present\n- Built tools.";
+  const text = "# Ada Moreno | Oakland, CA | https://ada.test\n415-555-0123\n" + work;
+  expect(readTemplate(text)).toMatchObject({
+    name: "Ada Moreno", location: "Oakland, CA", phone: "415-555-0123",
+    links: [{ value: "https://ada.test" }], sections: [],
+  });
+  expect(experienceBlocks(text)).toEqual([work]);
+});
+
+test("mixed profile labels retain each qualification up to the next field", () => {
+  const text = "Email: ada@example.test | Work authorization: F-1 OPT | Requires sponsorship • R&D: May • June | Website: https://ada.test";
+  expect(readTemplate(text)).toMatchObject({
+    email: "ada@example.test", authorization: "F-1 OPT | Requires sponsorship",
+    custom: [{ label: "R&D", value: "May • June" }],
+    links: [{ label: "Website", value: "https://ada.test" }],
+  });
+});
+
+test("wrapped role evidence stays with its employer before a promotion", () => {
+  for (const excerpt of [
+    "- Migrated services to\n AWS across three regions",
+    "- Cut costs by\n 20%",
+    "- Built tools for\n the operations group",
+    "- Built tools for\n AWS and\n the operations group",
+  ]) {
+    const role = "Cedar Labs\nEngineer\n2020 - 2022\n" + excerpt;
+    const promotion = "Senior Engineer\n2022 - Present\n- Led onboarding.";
+    const work = role + "\n" + promotion;
+    expect(roleBlocks(work)).toEqual([role, promotion]);
+    expect(clearRole(role)).toBe(true);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([{
+      employer: "Cedar Labs",
+      roles: [
+        { dates: "2020 - 2022", stories: [{ excerpt }] },
+        { title: "Senior Engineer", dates: "2022 - Present", stories: [{ excerpt: "- Led onboarding." }] },
+      ],
+    }]);
+  }
+});
+
+test("technology pairs stay in role evidence while bare profile URLs stay out", () => {
+  const text = "Experience\nCedar Labs\nEngineer\n- Built Node.js/TypeScript services\n- Led onboarding.\nada.dev/portfolio";
+  expect(localCompanies(text)).toMatchObject([{
+    employer: "Cedar Labs", roles: [{ stories: [
+      { contribution: "Built Node.js/TypeScript services" }, { contribution: "Led onboarding." },
+    ] }],
+  }]);
+});
+
+test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
+  await page.goto("/experience");
+  const complete = "Ada Moreno | Oakland, CA | https://ada.test";
+  const partial = "Ada Moreno | ada@example.test | Available weekends";
+  await page.locator("input[type=file]").setInputFiles({
+    name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
+  });
+  await expect(page.getByText(/Local review ready/)).toBeVisible();
+  await page.getByRole("button", { name: "Review input" }).click();
+  await expect(page.getByText(/Unassigned text found/)).toBeVisible();
+  await page.getByText("Review source matches and unassigned text").click();
+  await expect(page.locator("article").filter({ hasText: "Profile · Line 1" })).toContainText(complete);
+  await expect(page.locator("article").filter({ hasText: "Unassigned · Line 2" })).toContainText(partial);
+});

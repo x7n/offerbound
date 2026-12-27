@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { heading } from "./template";
+import { contactParts, heading } from "./template";
 import type { Resume } from "./store";
 
 function sourceRows({ source, draft }: Resume) {
@@ -37,18 +37,23 @@ function sourceRows({ source, draft }: Resume) {
       for (const line of value.split("\n"))
         if (line.trim()) labels.set(line.trim(), label);
   const rows: { label: string; text: string; line: number; end: number }[] = [];
-  for (const [index, row] of source.text.split("\n").entries()) {
+  const lines = source.text.split("\n");
+  const first = lines.findIndex((line) => line.trim());
+  const profile = new Set(sections[0][1].filter(Boolean));
+  const skills = new Set(sections[1][1].filter(Boolean));
+  for (const [index, row] of lines.entries()) {
     const text = row.trim();
     if (!text) continue;
+    const parts = contactParts(text);
     const label =
       labels.get(text) ??
-      labels.get(text.replace(/^#{1,6}\s+/, "")) ??
-      labels.get(text.replace(/^[^:]{1,48}:\s*/, "")) ??
-      (t.email && text.includes(t.email)
+      (parts.length && parts.every(({ value }) => profile.has(value))
         ? "Profile"
-        : heading(text)
+        : heading(text, index === first)
           ? "Heading"
-          : "Unassigned");
+          : skills.has(text.replace(/^[^:]{1,60}:\s*/, ""))
+            ? "Skills"
+            : "Unassigned");
     const end = rows.at(-1);
     if (end?.label === label && end.end === index) {
       end.text += "\n" + row;

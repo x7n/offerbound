@@ -1,4 +1,4 @@
-import { bullet, describe, hasInlineClaim, hasRole, isAction, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
+import { bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -239,11 +239,7 @@ export function storyRows(body: string[]) {
   const rows: string[] = [];
   for (const line of body) {
     const previous = rows.at(-1);
-    if (
-      previous && bullet.test(previous) && !/[.!?]\s*$/.test(previous) &&
-      /^\s*\p{Ll}/u.test(line) && !hasRole(line) && !metadataOnly(line) && safeLine(line) &&
-      (!isAction(line.trim()) || /\b(?:and|or|to|for|with|using)\s*$/i.test(previous))
-    )
+    if (previous && bullet.test(previous) && continuesBullet(previous, line))
       rows[rows.length - 1] += "\n" + line;
     else rows.push(line);
   }

@@ -29,7 +29,7 @@ export function readPeriod(dates: string) {
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
-  /@|https?:|\b(?:www\.|[\w-]+\.[a-z]{2,}\/)|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+  /@|https?:|\b(?:www\.|[\w-]+\.(?!js\/)[a-z]{2,}\/)|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
 export function clean(line: string) {
   return line
     .trim()
@@ -107,15 +107,25 @@ export function employerBeforeTitle(line: string, next: string) {
   );
 }
 
+export function continuesBullet(previous: string, line: string) {
+  return (
+    !/[.!?]\s*$/.test(previous) &&
+    (/^\s*\p{Ll}/u.test(line) || /^\s+[\p{Lu}\p{Nd}]/u.test(line)) &&
+    !bullet.test(line) && !hasRole(line) && !metadataOnly(line) && safeLine(line) &&
+    (!isAction(line.trim()) || /^\s+\p{Nd}/u.test(line) || /\b(?:and|or|to|for|with|using|by)\s*$/i.test(previous))
+  );
+}
+
 export function startsRole(lines: string[], start: number, index: number) {
   const line = lines[index].trim();
   if (bullet.test(line)) return false;
   if (index === start + 1 && employerBeforeTitle(lines[start], line)) return false;
-  return (
-    hasRole(line) ||
-    employerBeforeTitle(line, lines[index + 1] ?? "") ||
-    (line.includes("|") && !metadata(line) && !narrative(line))
-  );
+  if (hasRole(line)) return true;
+  if (!employerBeforeTitle(line, lines[index + 1] ?? "") &&
+      !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
+  for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
+    if (bullet.test(lines[i - 1])) return false;
+  return true;
 }
 
 export function describe(lines: string[]) {
