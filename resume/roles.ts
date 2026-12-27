@@ -168,7 +168,7 @@ function connects(previous: string, line: string) {
 
 function followsMeasurementVerb(previous: string, line: string) {
   if (/\b(?:processed|stored|transferred|saved|reduced|increased)\s*$/i.test(previous)) return true;
-  if (!/^\s/.test(line) || !bullet.test(previous)) return false;
+  if (!bullet.test(previous)) return false;
   const verb = previous.replace(bullet, "").trim();
   return /^\p{L}+$/u.test(verb) && isAction(verb + " " + line.trim());
 }
