@@ -13,6 +13,7 @@ export default function NameLookup({
   placeholder,
   onChange,
   readOnly,
+  required = true,
 }: {
   label: string;
   name: string;
@@ -22,6 +23,7 @@ export default function NameLookup({
   placeholder: string;
   onChange: () => void;
   readOnly?: boolean;
+  required?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -86,7 +88,7 @@ export default function NameLookup({
         aria-controls={id + "-options"}
         aria-expanded={expanded}
         aria-activedescendant={active ? id + "-" + index : undefined}
-        required
+        required={required}
         maxLength={100}
         autoComplete="off"
         placeholder={placeholder}

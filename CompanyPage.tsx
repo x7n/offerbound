@@ -20,7 +20,7 @@ import {
   type TargetNavigation,
 } from "./readiness";
 
-const starterTitles = [
+export const starterTitles = [
   "Software Engineer",
   "Infrastructure Engineer",
   "Site Reliability Engineer",
@@ -64,8 +64,8 @@ export default function CompanyPage({
     ? views[view as keyof typeof views]
     : null;
   const context = {
+    ...navigation,
     company,
-    plan,
     update: (updated: Company) => {
       clearStatus();
       const ok = save({ ...plan, companies: put(plan.companies, updated) });
@@ -90,7 +90,7 @@ export default function CompanyPage({
     mode: DialogMode;
     role?: Role;
     goal?: Company["goal"];
-  }>();
+  } | undefined>(router.query.addRole === "1" ? { mode: "add" } : undefined);
   const mode = draft?.mode;
   const draftRole = draft?.role;
   const draftGoal = draft?.goal;

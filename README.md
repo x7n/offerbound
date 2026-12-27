@@ -13,12 +13,14 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
 - **Targets** lets you search your shortlist. The filter stays in memory
-  as you navigate and clears on reload. Choose **Add company** and use arrow
+  as you navigate and clears on reload. Choose **Add target** and use arrow
   keys and Enter to choose a local suggestion, or type a private name.
   Capitalization and extra spaces don't make a company name unique.
   Names matching a suggestion use its spelling when saved.
-  **Add target** saves and opens the company. **Cancel** returns to the
-  shortlist. Use **View company** to reopen the overview or **Practice** to
+  **Save target** opens the company with an optional role. Leave the
+  company blank to keep a role-only entry on the shortlist. Choose
+  **Add role** on a saved company to attach a role later. **Cancel** returns
+  to the list. Use **View company** to reopen the overview or **Practice** to
   browse questions for the whole company. Choose **Independent practice**
   to practice outside all targets. Each company and role starts with no
   goal and unassessed proficiency. Starter coverage appears in Targets
@@ -58,6 +60,30 @@ assessed attempt. Reviews of edited excerpts stay in assessment history.
 Feedback alone cannot establish independent proficiency.
 Retention remains unknown.
 
+## Capture a posting
+
+Paste a public job URL on empty **Today** or **Openings**. A paste starts
+reading immediately. For a typed URL, choose **Save link**. Use **Set a
+target** on Today to start without a posting.
+
+Capture supports HTTPS Greenhouse hosted links of the form
+`job-boards.greenhouse.io/{board}/jobs/{id}` or the older
+`boards.greenhouse.io` host. The browser requests that public job directly
+from `boards-api.greenhouse.io`, without credentials, referrer, tracking
+parameters, redirects or a model. The board and numeric posting ID form
+the canonical source URL. Pasting it again opens the existing record.
+The response ID and hosted URL must agree with the link. Custom career
+sites and embedded boards are outside this scope.
+
+A complete posting saves its company, title, plain-text description and
+available location. **Continue company setup** opens the matching role.
+Company and title matching ignores case and extra spaces. Posting details
+stay separate from role preferences, interview stages and runbook entries.
+Unsupported or incomplete links remain in browser storage with **Retry**
+and **Remove link**. Only paste public links without secrets. The browser
+stops reading after ten seconds or 512 KiB. Capture does not monitor boards,
+assess fit, tailor resumes or submit applications.
+
 ## Company workspace
 
 In **Overview**, choose a role and **Edit process**. Add ordered rounds
@@ -76,8 +102,8 @@ the response. To reuse a saved attempt, choose it explicitly. Only the
 linked round gains coverage. Prompt edits preserve logged work and
 starter assessments stay with their original goal.
 
-**Openings** saves manually entered postings and watch preferences.
-Live collection and notifications are unavailable. After applying
+The company’s **Openings** tab also saves manual postings and watch
+preferences. Automatic monitoring and notifications are unavailable. After applying
 externally, confirm submission in **Record application**. Nothing is
 submitted by Offerbound. In **Applications**, update the status and next
 step or schedule a linked or different interview. If you later link a

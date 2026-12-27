@@ -1,7 +1,7 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
+import { BriefcaseBusiness, ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { questions, usePlan } from "../plan";
@@ -12,6 +12,7 @@ import "../resume/studio.css";
 const sections = {
   "/": { label: "Today", icon: Orbit },
   "/targets": { label: "Targets", icon: Target },
+  "/openings": { label: "Openings", icon: BriefcaseBusiness },
   "/practice": { label: "Practice", icon: BookOpen },
   "/experience": { label: "Experience", icon: FileText },
 };
@@ -105,6 +106,7 @@ export default function App({ Component, router }: AppProps) {
             <Link
               key={path}
               href={path}
+              aria-label={path === "/openings" && router.query.company ? "All openings" : undefined}
               aria-current={section === label ? "page" : undefined}
             >
               <Icon aria-hidden="true" />

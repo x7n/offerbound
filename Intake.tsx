@@ -1,0 +1,222 @@
+import Link from "next/link";
+import { useState } from "react";
+import { readWorkspace, type Workspace } from "./plan";
+import { targetLink } from "./readiness";
+import {
+  postingLink,
+  findOpening,
+  openings,
+  readPosting,
+  savePosting,
+} from "./postings";
+
+export type IntakeProps = Pick<Workspace, "plan" | "save"> & {
+  onSaveError: (message: string) => void;
+};
+type Record = ReturnType<typeof openings>[number];
+
+export function PostingDetails({ opening }: Pick<Record, "opening">) {
+  const link = postingLink(opening.source);
+  return (
+    <>
+      {opening.location && <p>{opening.location}</p>}
+      {opening.description && (
+        <details>
+          <summary>Job description</summary>
+          <div className="response">{opening.description}</div>
+        </details>
+      )}
+      {link ? (
+        <a href={link.source} rel="noreferrer" target="_blank">
+          Original posting ↗
+        </a>
+      ) : (
+        <small>{opening.source}</small>
+      )}
+    </>
+  );
+}
+
+export function OpeningCard({
+  record,
+  navigation,
+}: {
+  record: Record;
+  navigation: IntakeProps;
+}) {
+  const { company, role, opening } = record;
+  return (
+    <article className="record">
+      <small>
+        {company.name} · {opening.date}
+      </small>
+      <h2>{opening.title}</h2>
+      <PostingDetails opening={opening} />
+      {role && (
+        <Link {...targetLink(navigation, company, role)}>
+          Continue company setup
+        </Link>
+      )}
+    </article>
+  );
+}
+
+const storageError = "Could not save. Check browser storage and try again.";
+
+export default function Intake({
+  navigation,
+  inbox = false,
+  companyId,
+}: {
+  navigation: IntakeProps;
+  inbox?: boolean;
+  companyId?: string;
+}) {
+  const { plan, save } = navigation;
+  const [value, setValue] = useState("");
+  const [reading, setReading] = useState("");
+  const [message, setMessage] = useState("");
+  const [result, setResult] = useState("");
+  const pending = plan.pendingLinks ?? [];
+  const record = result && findOpening(plan, result);
+
+  async function capture(input: string) {
+    if (reading) return;
+    setResult("");
+    const link = postingLink(input);
+    if (!link)
+      return setMessage(
+        "Enter a public HTTP or HTTPS posting URL without credentials.",
+      );
+    const { source } = link;
+    if (findOpening(plan, source)) {
+      setValue("");
+      setResult(source);
+      return setMessage("Already saved.");
+    }
+    if (
+      !pending.includes(source) &&
+      !save({ ...plan, pendingLinks: [source, ...pending] })
+    )
+      return setMessage(storageError);
+    setValue("");
+    if (!link.endpoint)
+      return setMessage(
+        "Link saved for retry. Only Greenhouse job board links can be read.",
+      );
+    setReading(source);
+    setMessage("Reading posting…");
+    try {
+      const data = await readPosting(source).catch(() => undefined);
+      if (!data)
+        return setMessage(
+          "Posting unavailable or incomplete. Link saved for retry.",
+        );
+      // The user may have edited their plan, removed this link or saved it elsewhere.
+      const latest = readWorkspace();
+      if (!latest) return setMessage(storageError);
+      if (findOpening(latest.plan, source)) setMessage("Already saved.");
+      else {
+        if (!latest.plan.pendingLinks?.includes(source))
+          return setMessage("Link removed.");
+        if (!latest.save(savePosting(latest.plan, source, data)))
+          return setMessage(storageError);
+        setMessage("Opening saved.");
+      }
+      setResult(source);
+    } finally {
+      setReading("");
+    }
+  }
+
+  return (
+    <section className="panel intake">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void capture(value);
+        }}
+      >
+        <label htmlFor="posting">Paste a job URL</label>
+        <div className="actions">
+          <input
+            id="posting"
+            type="url"
+            autoComplete="off"
+            placeholder="https://job-boards.greenhouse.io/…"
+            required
+            readOnly={!!reading}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            onPaste={(event) => {
+              if (reading) return;
+              const text = event.clipboardData.getData("text").trim();
+              if (!postingLink(text)) return;
+              event.preventDefault();
+              setValue(text);
+              void capture(text);
+            }}
+          />
+          <button disabled={!!reading}>Save link</button>
+        </div>
+        <small>
+          Public Greenhouse links are read on paste. Other links stay in this
+          browser for retry.
+        </small>
+      </form>
+      <div aria-live="polite">{message && <p>{message}</p>}</div>
+      {record &&
+        (companyId === record.company.id ? (
+          <Link {...targetLink(navigation, record.company, record.role)}>
+            {record.opening.title} · Continue company setup
+          </Link>
+        ) : (
+          <OpeningCard record={record} navigation={navigation} />
+        ))}
+      {pending
+        .filter((source) => source !== reading)
+        .map((source) => (
+          <article className="record" key={source}>
+            <strong>Needs retry</strong>
+            <p>{source}</p>
+            <div className="actions">
+              <button
+                type="button"
+                disabled={!!reading}
+                onClick={() => void capture(source)}
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                className="quiet"
+                disabled={!!reading}
+                onClick={() => {
+                  setMessage(
+                    save({
+                      ...plan,
+                      pendingLinks: pending.filter((url) => url !== source),
+                    })
+                      ? "Link removed."
+                      : storageError,
+                  );
+                }}
+              >
+                Remove link
+              </button>
+            </div>
+          </article>
+        ))}
+      {inbox &&
+        openings(plan)
+          .filter((item) => item.opening.id !== (record && record.opening.id))
+          .map((item) => (
+            <OpeningCard
+              key={item.opening.id}
+              record={item}
+              navigation={navigation}
+            />
+          ))}
+    </section>
+  );
+}

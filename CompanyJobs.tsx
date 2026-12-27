@@ -1,3 +1,5 @@
+import Intake, { PostingDetails, type IntakeProps } from "./Intake";
+import { findOpening, postingLink } from "./postings";
 import { useState } from "react";
 import { useLocalDate } from "./LocalDate";
 import { Editor, put, type Context } from "./CompanyEditor";
@@ -114,10 +116,11 @@ function DateSeen() {
   );
 }
 
-export function Openings(ctx: Context) {
+export function Openings(ctx: Context & IntakeProps) {
   const { company, update } = ctx;
   return (
     <div className="stack">
+      <Intake navigation={ctx} companyId={company.id} />
       <section className="panel">
         <h2>Watch preferences</h2>
         <p>
@@ -151,6 +154,11 @@ export function Openings(ctx: Context) {
               submit={(get) => {
                 if (!get("title") || !get("source"))
                   return "Enter a title and source.";
+                const link = postingLink(get("source"));
+                if (link && ctx.plan.pendingLinks?.includes(link.source))
+                  return "This link is awaiting retry. Remove it before saving manually.";
+                if (link && findOpening(ctx.plan, link.source))
+                  return "This posting is already saved.";
                 return update({
                   ...company,
                   openings: [
@@ -184,9 +192,8 @@ export function Openings(ctx: Context) {
           <article className="record" key={o.id}>
             <strong>{o.title}</strong>
             <p>{roleLabel(company, o.role)}</p>
-            <small>
-              {o.source} · {o.date}
-            </small>
+            <small>{o.date}</small>
+            <PostingDetails opening={o} />
             {company.applications?.some((a) => a.opening === o.id) ? (
               <p>Application recorded</p>
             ) : (
