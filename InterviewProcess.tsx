@@ -1,3 +1,4 @@
+import { useLocalDate } from "./LocalDate";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp } from "lucide-react";
@@ -8,7 +9,6 @@ import {
   preparation,
   recommendation,
   provenance,
-  today,
   type Stage,
   type Round,
   type Practice,
@@ -237,6 +237,7 @@ function PracticeFields({
   records,
   plan,
 }: Props & { round: Interview; records: Prep["records"] }) {
+  const today = useLocalDate();
   const [kind, setKind] = useState("New practice");
   const draft = kind === "New practice" ? round.draft : undefined;
   const [questions, setQuestions] = useState<Record<string, string>>({
@@ -361,8 +362,8 @@ function PracticeFields({
             Practice date
             <input
               type="date"
-              {...field("date", draft?.date ?? today())}
-              max={today()}
+              {...field("date", draft?.date ?? today)}
+              max={today}
               required
             />
           </label>
@@ -400,7 +401,8 @@ export default function InterviewProcess(
   props: Props & { goalPanel: React.ReactNode },
 ) {
   const { role, company, plan, update } = props;
-  const { rounds, next, records } = preparation(company, role, plan);
+  const today = useLocalDate();
+  const { rounds, next, records } = preparation(company, role, plan, today);
   const expectedCount =
     role.stages?.reduce((n, s) => n + s.interviews.length, 0) ?? 0;
   const planned = rounds.slice(0, expectedCount);

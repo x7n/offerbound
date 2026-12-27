@@ -1,3 +1,4 @@
+import { useLocalDate } from "../LocalDate";
 import { preparation, recommendation } from "../interviews";
 import Orbit from "../Orbit";
 import Link from "next/link";
@@ -14,6 +15,7 @@ import { questions, type Workspace } from "../plan";
 import { readiness, practiceUrl, targetUrl, roleName } from "../readiness";
 
 export default function Today({ plan }: Pick<Workspace, "plan">) {
+  const today = useLocalDate();
   const target = plan.companies.find((c) => c.id === plan.selected);
   const role = target?.roles.find((r) => r.id === plan.selectedRole);
   const { history, areas, remaining, goal } = readiness(plan, target, role);
@@ -22,7 +24,7 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
   );
   const next = remaining[0]?.question;
   const round =
-    target && role ? preparation(target, role, plan).next : undefined;
+    target && role ? preparation(target, role, plan, today).next : undefined;
   const empty = !target && !history.length;
   const firstVisit =
     !plan.companies.length && !plan.attempts.length && !plan.connections.length;

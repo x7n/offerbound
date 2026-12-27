@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { useLocalDate } from "./LocalDate";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   applicationLabel,
@@ -5,7 +7,6 @@ import {
   roundLabel,
   scheduleLabels,
   statuses,
-  today,
   type Application,
   type Scheduled,
 } from "./interviews";
@@ -95,6 +96,24 @@ function ApplicationEditor({
     </Editor>
   );
 }
+function DateSeen() {
+  const today = useLocalDate();
+  const [date, setDate] = useState<string>();
+  return (
+    <label>
+      Date seen
+      <input
+        type="date"
+        name="date"
+        required
+        value={date ?? today}
+        onChange={(e) => setDate(e.target.value)}
+        max={today}
+      />
+    </label>
+  );
+}
+
 export function Openings(ctx: Context) {
   const { company, update } = ctx;
   return (
@@ -156,16 +175,7 @@ export function Openings(ctx: Context) {
                 Source or posting URL
                 <input required name="source" />
               </label>
-              <label>
-                Date seen
-                <input
-                  type="date"
-                  name="date"
-                  required
-                  defaultValue={today()}
-                  max={today()}
-                />
-              </label>
+              <DateSeen />
             </Editor>
           )}
         </div>

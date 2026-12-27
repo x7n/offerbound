@@ -74,7 +74,7 @@ const catalog = [
 type TargetsProps = Workspace & {
   search: string;
   setSearch: (value: string) => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, pendingNavigation: boolean) => void;
   onSaveError: (message: string) => void;
   clearStatus: () => void;
 };
@@ -161,7 +161,7 @@ function Shortlist({
     )
       return setError("Could not save. Check browser storage and try again.");
     setSaving(true);
-    onSaved("Saved target " + name + ".");
+    onSaved("Saved target " + name + ".", true);
     void router
       .push(targetUrl(company))
       .catch(() => onSaveError("Saved, but could not open the company."))

@@ -1,3 +1,4 @@
+import { useLocalDate } from "./LocalDate";
 import { Runbook, Questions } from "./CompanyLibrary";
 import { Openings, Applications } from "./CompanyJobs";
 import InterviewProcess from "./InterviewProcess";
@@ -50,9 +51,10 @@ export default function CompanyPage({
 }: TargetNavigation & {
   company: Company;
   role?: Role;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, pendingNavigation: boolean) => void;
   clearStatus: () => void;
 }) {
+  const today = useLocalDate();
   const navigation = { plan, save, onSaveError };
   const router = useRouter();
   const { areas, remaining, next, goal } = readiness(plan, company, role);
@@ -67,7 +69,7 @@ export default function CompanyPage({
     update: (updated: Company) => {
       clearStatus();
       const ok = save({ ...plan, companies: put(plan.companies, updated) });
-      if (ok) onSaved("Saved in this browser.");
+      if (ok) onSaved("Saved in this browser.", false);
       else
         onSaveError(
           "Could not save. Check storage and reopen after changes in another tab.",
@@ -188,7 +190,10 @@ export default function CompanyPage({
     )
       return setError("Could not save. Check browser storage and try again.");
     dialog.current?.close();
-    onSaved(mode === "goal" ? "Preparation goal saved." : "Target role saved.");
+    onSaved(
+      mode === "goal" ? "Preparation goal saved." : "Target role saved.",
+      true,
+    );
     void router.replace(targetUrl(updated, selected));
   }
 
@@ -447,7 +452,7 @@ export default function CompanyPage({
                 <input
                   type="date"
                   name="date"
-                  min={new Date().toLocaleDateString("sv-SE")}
+                  min={today}
                   defaultValue={draftGoal?.date}
                 />
               </label>

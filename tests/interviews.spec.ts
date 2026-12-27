@@ -78,7 +78,10 @@ test("shared library, all-role watch preferences and explicit question links sur
   await field("Source").fill("Public handbook");
   await field("Private notes").fill("  Follow up\n  Tomorrow\n");
   await click("Save signal");
+  const status = page.getByRole("status");
+  await expect(status).toHaveText("Saved in this browser.");
   await view("Questions");
+  await expect(status).toBeEmpty();
   await click("Add question");
   await field("Question type").selectOption("Coding");
   await field("Problem statement").fill("Merge intervals");
@@ -102,6 +105,10 @@ test("shared library, all-role watch preferences and explicit question links sur
   await dialog.press("Escape");
   await view("Openings");
   await page.getByLabel("Role: Platform").check();
+  await expect(status).toHaveText("Saved in this browser.");
+  await view("Runbook");
+  await expect(status).toBeEmpty();
+  await view("Openings");
   await page.reload();
   await expect(page.getByLabel("Role: Platform")).toBeChecked();
   await expect(page.getByLabel("Role: Backend")).not.toBeChecked();
@@ -296,6 +303,7 @@ test("partial goals, parallel interviews and draft-safe outside practice", async
   await field("Hours per week").fill("2");
   await click("Save goal");
   await expect(page.getByText(/Flexible date/)).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Preparation goal saved.");
   await click("Edit process");
   await click("Add group");
   await field("Group name").fill("Final");
@@ -795,4 +803,66 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   await view("Today");
   await expect(page.locator(".hero h2")).toHaveText("Practice Coding");
   await expect(page.locator(".hero")).toContainText("Core · Interview 1");
+});
+
+test.describe("local day changes", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+
+  test("midnight and returning to the tab refresh schedules without losing edits", async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date("2035-10-10T23:55:00-07:00") });
+    const roles = await seed(page);
+    const { click, view, field, dialog } = controls(page);
+    await view("Applications");
+    await click("Record application");
+    await field("Application title").fill("Core");
+    await field("Target role").selectOption(roles[0].id);
+    await field("I applied").check();
+    await click("Save application");
+    for (const [name, date] of [
+      ["Intro", "2035-10-10"],
+      ["Design", "2035-10-11"],
+      ["Coding", "2035-10-12"],
+    ]) {
+      await click("Schedule interview");
+      await field("Recruiter").fill(name);
+      await field("Scheduled date").fill(date);
+      await click("Save interview");
+    }
+    await view("Overview");
+    const next = page.locator(".process .next-up h2");
+    await expect(next).toHaveText("Intro");
+    await click("Start practice");
+    await field("Response").fill("My draft");
+    await field("Practice date").fill("2035-10-09");
+    await page.clock.fastForward("10:00");
+    await expect(next).toHaveText("Design");
+    await expect(page.getByText(/Past · 2035-10-10/)).toBeVisible();
+    await expect(dialog).toHaveAccessibleName("Practice · Intro");
+    await expect(field("Response")).toHaveValue("My draft");
+    await expect(field("Practice date")).toHaveValue("2035-10-09");
+    await expect(field("Practice date")).toHaveAttribute("max", "2035-10-11");
+    await click("Save draft");
+    await click("Start practice");
+    await expect(field("Practice date")).toHaveValue("2035-10-11");
+    await click("Cancel");
+    await view("Today");
+    const hero = page.locator(".hero h2");
+    await expect(hero).toContainText("Design");
+    await page.clock.setSystemTime(new Date("2035-10-12T09:00:00-07:00"));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(hero).toContainText("Coding");
+    await view("Open preparation");
+    await view("Openings");
+    await click("Add opening");
+    await expect(field("Date seen")).toHaveValue("2035-10-12");
+    await field("Date seen").fill("2035-10-08");
+    await page.clock.fastForward("16:00:00");
+    await expect(field("Date seen")).toHaveAttribute("max", "2035-10-13");
+    await expect(field("Date seen")).toHaveValue("2035-10-08");
+    await click("Cancel");
+    await click("Add opening");
+    await expect(field("Date seen")).toHaveValue("2035-10-13");
+  });
 });

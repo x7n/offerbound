@@ -83,10 +83,6 @@ export type Application = z.infer<typeof application>;
 export type Scheduled = z.infer<typeof scheduled>;
 export type Practice = z.infer<typeof practice>;
 
-export function today() {
-  return new Date().toLocaleDateString("sv-SE");
-}
-
 function position(role: Role, id: string) {
   for (const [index, stage] of (role.stages ?? []).entries()) {
     const interview = stage.interviews.findIndex((r) => r.id === id);
@@ -189,9 +185,8 @@ function history(plan: Plan) {
   return [...saved, ...starter];
 }
 
-export function preparation(company: Company, role: Role, plan: Plan) {
+export function preparation(company: Company, role: Role, plan: Plan, date: string) {
   const records = history(plan);
-  const date = today();
   const dates = (company.applications ?? [])
     .filter((a) => a.role === role.id)
     .flatMap((a) =>

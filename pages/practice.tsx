@@ -17,7 +17,7 @@ export default function Practice({
   save,
   onSaved,
   onSaveError,
-}: TargetNavigation & { onSaved: (message: string) => void }) {
+}: TargetNavigation & { onSaved: (message: string, pendingNavigation: boolean) => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -120,7 +120,7 @@ export default function Practice({
               })
             ) {
               setError("");
-              onSaved("Attempt saved.");
+              onSaved("Attempt saved.", true);
               void router
                 .push("/")
                 .catch(() => setError("Could not open Today."));
