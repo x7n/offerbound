@@ -2154,6 +2154,12 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Expanded service coverage across\nNorth America",
     "- Built dashboards serving\n12 teams",
     "- Built dashboards serving\n12 API clients",
+    "- Built dashboards\n for Cedar Labs",
+    "- Built dashboards\nfor Cedar Labs",
+    "- Built dashboards\n with Cedar Inc.",
+    "- Built dashboards\nfor Cedar Inc.",
+    "- Scaled storage to\n 10TB",
+    "- Scaled storage to\n10TB",
     "- Built dashboards\n using Python",
     "- Built dashboards\nusing Python",
     "- Automated deployments with\n12 GitHub Actions",
@@ -2314,6 +2320,8 @@ test("mixed-case counts stay in the final dated story", () => {
     "- Led a\n 12-person QA team",
     "- Built dashboards serving\n12 API clients",
     "- Automated deployments with\n12 GitHub Actions",
+    "- Scaled storage to\n 10TB",
+    "- Scaled storage to\n10TB",
   ]) {
     const work = "Acme | Engineer\n2020 - Present\n" + excerpt;
     expect(clearRole(work)).toBe(true);

@@ -144,8 +144,8 @@ function startsNumber(value: string) {
   return /^(?:\p{Sc}\s*)?\p{Nd}/u.test(value) || percentage.test(value);
 }
 
-function standaloneNumber(value: string, connected = false) {
-  if (!connected && /^\p{Nd}+\s+\p{Lu}\p{Ll}[\p{L}.-]*(?:\s+\p{Lu}[\p{L}.-]*)*$/u.test(value)) return false;
+function standaloneNumber(value: string) {
+  if (/^\p{Nd}+\s+\p{Lu}\p{Ll}[\p{L}.-]*(?:\s+\p{Lu}[\p{L}.-]*)*$/u.test(value)) return false;
   return startsNumber(value) &&
     (!/^\p{Nd}+[-–]?\p{L}/u.test(value) ||
       /^\p{Nd}+[-–]\p{Ll}+\s+\p{L}/u.test(value) ||
@@ -153,25 +153,26 @@ function standaloneNumber(value: string, connected = false) {
       /^\p{Nd}+[kKmMbBtT]\+?(?:[.,;!?]?$|\s+(?:\p{Ll}|\p{Lu}{2}))/u.test(value));
 }
 
+const connective = /and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over|between|among/;
+const leadingConnective = new RegExp(String.raw`^\s*(?:${connective.source})\s+`, "i");
+const trailingConnective = new RegExp(String.raw`(?:,|\b(?:${connective.source}))\s*$`, "i");
+
 function connects(previous: string, line: string) {
-  if (/^\s*using\s+/i.test(line)) return true;
-  const comparison = line.match(/^\s*(?:from|to)\s+(.+)/i)?.[1];
-  return /(?:,|\b(?:and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over|between|among))\s*$/i.test(previous) ||
-    (!!comparison && startsNumber(comparison));
+  return leadingConnective.test(line) || trailingConnective.test(previous);
 }
 
 function continuationPhrase(value: string) {
   if (!/^\p{Lu}/u.test(value) || period.test(value) || parts(value).length !== 1) return false;
   if (/\s\p{Ll}[\p{Ll}'-]*[.,;!?]?$/u.test(value)) return true;
   const prefix = value.match(/^(.+\s\p{Ll}[\p{Ll}'-]*\s+\p{Ll}+)\s+\p{Lu}/u)?.[1];
-  return !!prefix && connects(prefix, value);
+  return !!prefix && trailingConnective.test(prefix);
 }
 
 export function continuesBullet(previous: string, line: string) {
   const connected = connects(previous, line);
   const value = line.trim();
   const wrapped = connected || /^\s/.test(line);
-  const wrappedNumber = !period.test(value) && standaloneNumber(value, connected);
+  const wrappedNumber = !period.test(value) && (connected ? startsNumber(value) : standaloneNumber(value));
   return (
     !/[.!?]\s*$/.test(previous) &&
     (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value)) || continuationPhrase(value)) &&
@@ -196,10 +197,9 @@ export function startsRole(lines: string[], start: number, index: number) {
   if (role && metadataRow(next)) return true;
   const employer = employerBeforeTitle(line, next);
   const connected = connects(lines[index - 1], line);
-  if (employer && startsNumber(clean(line)) && !standaloneNumber(clean(line), connected)) return true;
   if (employer && !connected) {
     const name = clean(line);
-    if (corporateSuffix.test(name)) return true;
+    if ((startsNumber(name) && !standaloneNumber(name)) || corporateSuffix.test(name)) return true;
     const words = name.split(/\s+/);
     const last = words[words.length - 1];
     const properName = /^(?:AG|LLC|Inc|Corp|Ltd|Labs)$/.test(last) ||
