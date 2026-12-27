@@ -34,8 +34,12 @@ const privateLine =
 export function extractUrls(text: string) {
   const links = /!\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)|<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])\(?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
   const urls: { label: string; value: string }[] = [];
+  let hasImage = false;
   const plain = text.replace(links, (raw, autolink, label, markdown, target, host) => {
-    if (raw.startsWith("!")) return raw;
+    if (raw.startsWith("!")) {
+      hasImage = true;
+      return "\n";
+    }
     if (host && /(?:\.js|^asp\.net)$/i.test(host)) return raw;
     let value = autolink ?? markdown ?? target;
     let remainder = "";
@@ -54,7 +58,7 @@ export function extractUrls(text: string) {
     urls.push({ label: label ?? "Website", value });
     return "\n" + remainder;
   });
-  return { urls, plain };
+  return { urls, plain, hasImage };
 }
 export function clean(line: string) {
   return line
@@ -122,7 +126,7 @@ export function metadataOnly(line: string) {
   );
 }
 function employerCandidate(value: string) {
-  return isName(value) && !standaloneNumber(value);
+  return isName(value) && (value === "3M" || !standaloneNumber(value));
 }
 
 export function employerBeforeTitle(line: string, next: string) {
@@ -144,9 +148,9 @@ function startsNumber(value: string) {
 
 function standaloneNumber(value: string) {
   return startsNumber(value) &&
-    (!/^\p{Nd}+\p{L}/u.test(value) ||
+    (!/^\p{Nd}+[-–]?\p{L}/u.test(value) ||
       /^\p{Nd}+(?:[xX]|ns|[µμu]s|ms|s|secs?|mins?|hrs?|h)(?![\p{L}\p{Nd}])/u.test(value) ||
-      /^\p{Nd}+[kKmMbBtT]\+?\s+(?:\p{Ll}|\p{Lu}{2})/u.test(value));
+      /^\p{Nd}+[kKmMbBtT]\+?(?:[.,;!?]?$|\s+(?:\p{Ll}|\p{Lu}{2}))/u.test(value));
 }
 
 function connects(previous: string, line: string) {
@@ -155,15 +159,18 @@ function connects(previous: string, line: string) {
     (!!comparison && startsNumber(comparison));
 }
 
-export function continuesBullet(previous: string, line: string, next: string) {
+function continuationPhrase(value: string) {
+  return /^\p{Lu}.*\s\p{Ll}[\p{Ll}'-]*[.,;!?]?$/u.test(value) && !period.test(value) && parts(value).length === 1;
+}
+
+export function continuesBullet(previous: string, line: string) {
   const connected = connects(previous, line);
   const value = line.trim();
   const wrapped = connected || /^\s/.test(line);
-  const betweenBullets = bullet.test(next) && !period.test(value) && parts(value).length === 1;
-  const wrappedNumber = !period.test(value) && (wrapped ? startsNumber(value) : standaloneNumber(value));
+  const wrappedNumber = !period.test(value) && standaloneNumber(value);
   return (
     !/[.!?]\s*$/.test(previous) &&
-    (wrappedNumber || /^\p{Ll}/u.test(value) || ((wrapped || betweenBullets) && /^\p{Lu}/u.test(value))) &&
+    (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value)) || continuationPhrase(value)) &&
     !bullet.test(line) && safeLine(line) &&
     (!metadataOnly(line) ||
       (connected && value.includes(",") && isPlace(value) && !cityState.test(value))) &&
@@ -184,7 +191,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   const next = lines[index + 1] ?? "";
   if (role && metadataRow(next)) return true;
   const employer = employerBeforeTitle(line, next);
-  if (employer && startsNumber(clean(line))) return true;
+  if (employer && startsNumber(clean(line)) && !standaloneNumber(clean(line))) return true;
   if (employer && !connects(lines[index - 1], line)) {
     const name = clean(line);
     if (corporateSuffix.test(name)) return true;
@@ -194,10 +201,10 @@ export function startsRole(lines: string[], start: number, index: number) {
   }
   if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
-  for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i], lines[i + 1] ?? ""); i--)
+  for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
       return !connects(lines[index - 1], line) &&
-        !(employer && /^\p{Ll}+\s/u.test(line)) &&
+        !(employer && (/^\p{Ll}+\s/u.test(line) || continuationPhrase(line))) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }

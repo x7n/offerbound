@@ -108,7 +108,7 @@ const profileKeys = new Map<
 const linkLabel = /^(linkedin|github|portfolio|website|social|link)$/i;
 
 function contactValues(bit: string) {
-  const { urls, plain } = extractUrls(bit);
+  const { urls, plain, hasImage } = extractUrls(bit);
   const emails = /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}(?![a-z0-9-])/gi;
   const email = plain.includes("@") ? plain.match(emails)?.[0] : undefined;
   const phone = phoneText(email ? plain.replace(emails, "|") : plain).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
@@ -118,7 +118,7 @@ function contactValues(bit: string) {
   const fragments = rest.split(/\n|[ \t]+[-–][ \t]+/)
     .map((part) => part.trim().replace(/^[,;]+|[,;]+$/g, "").trim())
     .filter((part) => part && !(urls.length && /^[\s,;.]*$/.test(part)));
-  return { email, phone, urls, fragments };
+  return { email, phone, urls, fragments, hasImage };
 }
 
 function contactPart(raw: string) {
@@ -143,8 +143,8 @@ function contactParts(line: string, first: boolean) {
     const previous = parts[parts.length - 1];
     if (previous.label && !previous.link && !part.label &&
         (!previous.field || previous.field === "authorization")) {
-      const { email, phone, urls } = contactValues(part.value);
-      if (!email && !phone && !urls.length && !cityState.test(part.value)) {
+      const { email, phone, urls, hasImage } = contactValues(part.value);
+      if (!hasImage && !email && !phone && !urls.length && !cityState.test(part.value)) {
         previous.value += bits[i - 1] + bits[i];
         continue;
       }
@@ -167,7 +167,7 @@ export function profileMatcher(line: string, first: boolean) {
   }));
   return (profile: Set<string>) => parts.length > 0 && parts.every(({ value, contacts }) => {
     if (profile.has(value)) return true;
-    if (!contacts) return false;
+    if (!contacts || contacts.hasImage) return false;
     const { urls, email, phone, fragments } = contacts;
     return urls.every((url) => profile.has(url.value)) &&
       (!email || profile.has(email)) &&

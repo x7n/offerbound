@@ -2155,6 +2155,10 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Built dashboards serving\n12 teams",
     "- Built dashboards serving\n10M users",
     "- Built dashboards serving\n10M MAUs",
+    "- Increased revenue to\n10M",
+    "- Increased revenue to\n 25k+",
+    "- Increased revenue to\n3M",
+    "- Built dashboards serving\nAWS customers",
     "- Improved throughput\n10x",
     "- Improved throughput\n 10X",
     "- Improved throughput\n10×",
@@ -2284,7 +2288,7 @@ test("a lowercase employer before a title starts a separate job", () => {
 
 test("ambiguous digit-leading headers block inheritance without losing the new role", () => {
   const first = "Acme | Engineer\n- Built dashboards";
-  for (const header of [" 1Password\nManager", "42abc\nManager", "Manager\n42abc", "42abc | Manager", "Manager | 42abc"]) {
+  for (const header of ["7-Eleven\nManager", " 7-Eleven\nManager", "Manager\n7-Eleven", " 1Password\nManager", "42abc\nManager", "Manager\n42abc", "42abc | Manager", "Manager | 42abc"]) {
     const second = header + "\n2023 - Present\n- Led hiring.";
     const work = first + "\n" + second;
     expect(roleBlocks(work)).toEqual([first, second]);
@@ -2299,12 +2303,28 @@ test("ambiguous digit-leading headers block inheritance without losing the new r
 
 test("flush-left uppercase text between bullets stays with the unfinished claim", () => {
   const excerpt = "- Built dashboards serving\nAWS customers";
-  const work = "Acme | Engineer\n2020 - Present\n" + excerpt + "\n- Led hiring.";
+  const final = "Acme | Engineer\n2020 - Present\n" + excerpt;
+  expect(clearRole(final)).toBe(true);
+  expect(localCompanies("Experience\n" + final)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }] }],
+  }]);
+  const work = final + "\n- Led hiring.";
   expect(roleBlocks(work)).toEqual([work]);
   expect(clearRole(work)).toBe(true);
   expect(localCompanies("Experience\n" + work)).toMatchObject([{
     employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }, { excerpt: "- Led hiring." }] }],
   }]);
+});
+
+test("image destinations cannot supply contact fields or count as matched text", () => {
+  const image = "![Portrait](https://images.example.test/1700000000000.jpg?owner=other@example.test)";
+  for (const separator of [" | ", " "]) {
+    const row = ["# Ada Moreno", image, "415-555-0123", "ada@example.test"].join(separator);
+    expect(readTemplate(row)).toMatchObject({
+      name: "Ada Moreno", email: "ada@example.test", phone: "415-555-0123", links: [],
+    });
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", "415-555-0123", "ada@example.test"]))).toBe(false);
+  }
 });
 
 test("Markdown image resources stay out of profile links and work evidence", () => {

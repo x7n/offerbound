@@ -237,9 +237,9 @@ export function roleLines(block: string) {
 // indentation in a wrapped bullet. Never join across a new heading or list item.
 export function storyRows(body: string[]) {
   const rows: string[] = [];
-  for (const [index, line] of body.entries()) {
+  for (const line of body) {
     const previous = rows.at(-1);
-    if (previous && bullet.test(previous) && continuesBullet(previous, line, body[index + 1] ?? ""))
+    if (previous && bullet.test(previous) && continuesBullet(previous, line))
       rows[rows.length - 1] += "\n" + line;
     else rows.push(line);
   }
