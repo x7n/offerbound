@@ -115,7 +115,7 @@ function contactValues(bit: string) {
   let rest = plain;
   if (email) rest = rest.replace(email, "\n");
   if (phone) rest = rest.replace(phone, "\n");
-  const fragments = rest.split(/(?:[ \t]+[-–][ \t]+)?\n(?:[ \t]+[-–][ \t]+)?/)
+  const fragments = rest.split(/\n|[ \t]+[-–][ \t]+/)
     .map((part) => part.trim().replace(/^[,;]+|[,;]+$/g, "").trim())
     .filter((part) => part && !(urls.length && /^[\s,;.]*$/.test(part)));
   return { email, phone, urls, fragments };
@@ -154,7 +154,7 @@ function contactParts(line: string, first: boolean) {
   const fields = parts.filter((part) => part.value);
   const initial = fields[0];
   if (first && initial && !initial.label) {
-    const gap = initial.value.match(/^(.+?)(?:\s+[-–]\s+|\s{2,})(.+)$/);
+    const gap = initial.value.match(/^(.+?)\s{2,}(.+)$/);
     if (gap && candidateName(gap[1]) && cityState.test(contactValues(gap[2]).fragments[0] ?? ""))
       fields.splice(0, 1, contactPart(gap[1]), contactPart(gap[2]));
   }

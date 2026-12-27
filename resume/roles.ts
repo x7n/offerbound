@@ -59,7 +59,7 @@ export function clean(line: string) {
   return line
     .trim()
     .replace(/^#{1,6}\s+/, "")
-    .replace(/^\*\*(.+)\*\*$/, "$1")
+    .replace(/^\*\*([^*]+)\*\*$/, "$1")
     .trim();
 }
 function parts(line: string) {
@@ -144,7 +144,7 @@ function standaloneNumber(value: string) {
 
 function connects(previous: string, line: string) {
   const comparison = line.match(/^\s*(?:from|to)\s+(.+)/i)?.[1];
-  return /\b(?:and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over|between|among)\s*$/i.test(previous) ||
+  return /(?:,|\b(?:and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over|between|among))\s*$/i.test(previous) ||
     (!!comparison && startsNumber(comparison));
 }
 

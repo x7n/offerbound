@@ -2158,6 +2158,8 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Built dashboards serving\n 25K API clients",
     "- Migrated workloads between\n AWS and Google Cloud",
     "- Migrated workloads between\nAWS and Google Cloud",
+    "- Integrated APIs from AWS,\n Azure and Google Cloud",
+    "- Integrated APIs from AWS,\nAzure and Google Cloud",
     "- Built dashboards serving\n25k customers",
     "- Migrated services to\n AWS across three regions",
     "- Migrated services to\n AWS",
@@ -2355,6 +2357,21 @@ test("space-separated headers keep names, locations and punctuated Markdown targ
   expect(readTemplate("# Ada Moreno | [Portfolio](https://ada.test), [Code](https://github.com/ada)").links)
     .toEqual([{ label: "Portfolio", value: "https://ada.test" }, { label: "Code", value: "https://github.com/ada" }]);
   expect(readTemplate("ada@example.test Available weekends").name).toBe("");
+});
+
+test("dashed headlines stay unassigned between the name and city", () => {
+  const row = "# Ada Moreno - Senior Engineer - Oakland, CA | ada@example.test";
+  expect(readTemplate(row)).toMatchObject({
+    name: "Ada Moreno", location: "Oakland, CA", email: "ada@example.test",
+  });
+  expect(profileCovers(row, new Set(["Ada Moreno", "Oakland, CA", "ada@example.test"]), true)).toBe(false);
+});
+
+test("Markdown emphasis preserves individual and grouped contact fields", () => {
+  for (const row of ["# **Ada Moreno** | **ada@example.test**", "# **Ada Moreno | ada@example.test**"]) {
+    expect(readTemplate(row)).toMatchObject({ name: "Ada Moreno", email: "ada@example.test" });
+    expect(profileCovers(row, new Set(["Ada Moreno", "ada@example.test"]), true)).toBe(true);
+  }
 });
 
 test("wide contact gaps separate a name from a city without guessing at a single space", () => {
