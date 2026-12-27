@@ -184,13 +184,16 @@ Files are limited to 5 MB and text to 100,000 characters. Paste text for
 legacy .doc files.
 A local worker reads the file and previews profile details and experience
 before you save. No agent receives text during this step. Choose **Check
-extracted text** to inspect the reading order. For unsorted text, keep the
-file and add missing details in the editor or choose **Change source** to
-paste a separate corrected copy.
-Only visible URLs and Markdown link targets are recognized as links.
+extracted text** to inspect the reading order. Choose **Review input** to
+save the original file and add missing details in the editor.
+**Change source** clears the unsaved attachment so you can paste a
+corrected copy instead.
+Profile links can come from labeled fields, visible URLs and Markdown
+link targets. Hidden hyperlink destinations in PDF and DOCX files are
+not imported.
 Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
-The original file stays available byte for byte. Pasted text is retained
+Saved files stay available byte for byte. Pasted text is retained
 as entered in the browser. IndexedDB stores each import or blank draft
 on this origin. Site data includes unencrypted originals, drafts,
 review snapshots, receipts and exported text history. Use a private profile,
@@ -227,7 +230,8 @@ Export includes only approved story wording.
    No excerpts are preselected. Suggestions use recognizable English headings
    or job titles and evidence. Choose or paste an exact role excerpt with
    dates or location as applicable, followed by narrative or bulleted work.
-   Include complete quantities. If the layout prevents
+   Keep wrapped bullets and their quantities together. Leave contact
+   details and URLs outside the excerpt. If the layout prevents
    selection, use **Add company** to enter stories manually.
    Choose **Preview requests** and check the model and every call before
    **Approve and send**. Selected text goes to the provider, including
