@@ -1,18 +1,33 @@
-import { useEffect, useEffectEvent, useState, type RefObject } from "react";
+import {
+  useRef,
+  useEffect,
+  useEffectEvent,
+  useState,
+  type RefObject,
+} from "react";
 import { providers, type Receipt } from "../agents";
 import { subscribeExternalPlan } from "../plan";
-import { readResult } from "./events";
+import {
+  resumeRequest,
+  runbook,
+  validateOutput,
+  type ResumeRequest,
+} from "./protocol";
+import { readResult, type StreamEvent } from "./events";
 import {
   authorizer,
+  contributionsFor,
+  scanStoryCount,
   evidence,
   resolveScan,
   type FieldEvent,
   type Part,
   type ScanTask,
 } from "./scan";
-import { labels, type Approval } from "./Sharing";
+import { labels, type Entry } from "./Sharing";
 import {
   appendSection,
+  currentRevision,
   uniqueBlock,
   type Change,
   type Company,
@@ -23,9 +38,29 @@ import {
 export type Preview = {
   task: ScanTask;
   fields: FieldEvent[];
-  started: boolean;
+  part?: Part;
 };
+export function currentPart(view?: Preview) {
+  if (!view) return;
+  if (view.part)
+    return view.part === "links" || view.part === "custom"
+      ? "profile"
+      : view.part;
+  return (
+    [
+      "profile",
+      "skills",
+      "experience",
+      "education",
+      "summary",
+      "sections",
+    ] as const
+  ).find((p) => included(view, p));
+}
 export function active(view: Preview | undefined, part: Part) {
+  return currentPart(view) === part;
+}
+export function included(view: Preview | undefined, part: Part) {
   return !!view && evidence(view.task, part).length > 0;
 }
 const names = {
@@ -39,7 +74,7 @@ const names = {
   value: "Value",
 };
 export function PartialCard({ view, part }: { view?: Preview; part: Part }) {
-  if (!view || !active(view, part)) return null;
+  if (!view || !included(view, part)) return null;
   const rows = new Map<string, FieldEvent[]>();
   for (const field of view.fields) {
     if (
@@ -57,14 +92,13 @@ export function PartialCard({ view, part }: { view?: Preview; part: Part }) {
   return (
     <div data-preview={part}>
       <small>
-        <span className="orb3 mini" aria-hidden="true" />
+        {active(view, part) && (
+          <span className="orb3 mini" aria-hidden="true" />
+        )}
         {rows.size ? "Unverified draft" : "Waiting for fields"} · Not saved
       </small>
       {[...rows].map(([id, fields]) => (
         <article key={id} className={part === "experience" ? "card" : ""}>
-          {part === "experience" && (
-            <strong>Story {fields[0].index + 1}</strong>
-          )}
           <dl>
             {fields.map(({ field, value }) => (
               <div key={field}>
@@ -105,7 +139,9 @@ export function applyScan(
   for (const key of ["links", "custom"] as const) {
     for (const row of result[key]) {
       if (
-        task.profile.some((p) => p.field === "unassigned" && p.value === row.value) &&
+        task.profile.some(
+          (p) => p.field === "unassigned" && p.value === row.value,
+        ) &&
         !initial.template[key].some((r) => r.value.includes(row.value)) &&
         !t[key].some((r) => r.value === row.value)
       )
@@ -122,6 +158,12 @@ export function applyScan(
         .map((role) => ({ company, role })),
     );
     if (!matches.length) {
+      if (
+        initial.receipts.some(
+          (r) => r.task === "Resume scan" && r.outcome === "Completed",
+        )
+      )
+        continue;
       accepted.push(story);
       continue;
     }
@@ -130,6 +172,9 @@ export function applyScan(
     const current = d.companies.find((c) => c.id === company.id);
     const job = current?.roles.find((r) => r.id === role.id);
     if (!job || current?.employer !== company.employer) continue;
+    const { stories: before, ...originalRole } = role;
+    const prior = before.find((s) => s.contribution === item.contribution);
+    if (!prior?.detected || prior.approved) continue;
     if (item.employer && !company.employer) {
       if (
         company.roles.length === 1 &&
@@ -140,13 +185,11 @@ export function applyScan(
         accepted.push({ ...story, bind: current });
       continue;
     }
-    const { stories: before, ...originalRole } = role;
     const { stories: after, ...currentRole } = job;
     if (JSON.stringify(originalRole) !== JSON.stringify(currentRole)) continue;
-    const prior = before.find((s) => s.contribution === item.contribution);
     if (
-      prior &&
-      JSON.stringify(prior) === JSON.stringify(after.find((s) => s.id === prior.id))
+      JSON.stringify(prior) ===
+        JSON.stringify(after.find((s) => s.id === prior.id))
     )
       accepted.push(story);
   }
@@ -159,21 +202,113 @@ export function applyScan(
   }
 }
 
+export type Review = {
+  preliminary?: string;
+  count?: number;
+  partial?: boolean;
+  pending?: boolean;
+  finding?: string;
+  excerpt?: string;
+  note?: string;
+};
+function preliminary(
+  task: ScanTask,
+  fields: Iterable<FieldEvent>,
+  index: number,
+) {
+  const row = {
+    employer: "",
+    title: "",
+    team: "",
+    dates: "",
+    contribution: "",
+  };
+  for (const e of fields)
+    if (
+      e.part === "experience" &&
+      e.index === index &&
+      Object.hasOwn(row, e.field)
+    )
+      row[e.field as keyof typeof row] = e.value;
+  if (!row.contribution) return;
+  // Never evaluate a prefix. Reuse the final resolver to demand an exact
+  // complete contribution with its own heading before applying local rules.
+  const resolved = resolveScan(task, {
+    profile: {
+      name: "",
+      email: "",
+      phone: "",
+      location: "",
+      authorization: "",
+    },
+    links: [],
+    custom: [],
+    skills: [],
+    experience: [row],
+    education: "",
+    summary: "",
+    sections: [],
+  });
+  if (!resolved) return;
+  if (
+    task.experience.some((block) =>
+      contributionsFor(block).some(
+        (text) => text !== row.contribution && text.startsWith(row.contribution),
+      ),
+    )
+  )
+    return;
+  const excerpt = row.contribution.length > 80
+    ? row.contribution.slice(0, 80) + "…"
+    : row.contribution;
+  const outcome =
+    /\b(reduced|increased|saved|improved|grew|cut|lowered|avoided)\b/i.test(
+      row.contribution,
+    );
+  return {
+    index,
+    row,
+    note:
+      `“${excerpt}” · ` +
+      (/\d/.test(row.contribution)
+        ? "Check what the quantity measures. "
+        : "Clarify the scale of this work. ") +
+      (outcome
+        ? "Explain how you measured the outcome."
+        : "What changed as a result of your contribution?"),
+  };
+}
+
+// Only scan receipts are added automatically. Any other revision might
+// contain user edits. Never send an original again as if it were that draft.
+export function canScanOriginal(draft: Draft) {
+  return (
+    draft.revision ===
+    draft.receipts.filter(
+      (r) => r.task === "Resume scan" || r.task === "Baseline review",
+    ).length
+  );
+}
+
 export function useUploadScan(
   record: Resume,
-  approval: Approval | undefined,
-  change: Change,
+  entry: Entry | undefined,
+  change: (edit: Parameters<Change>[0]) => Promise<boolean>,
   requestRef: RefObject<AbortController | null>,
 ) {
-  const [initial] = useState(record);
-  const [job, setJob] = useState(approval);
+  const snapshot = useEffectEvent(() => record);
+  const [job, setJob] = useState(entry?.approval);
   const [view, setView] = useState<Preview>();
-  const [status, setStatus] = useState("");
-  const [retry, setRetry] = useState(false);
+  const [status, setStatus] = useState(entry?.message ?? "");
+  const [retry, setRetry] = useState(!!entry && !entry.approval);
+  const [review, setReview] = useState<Review>();
+  const [run, setRun] = useState(0);
+  const edited = useRef(false);
+  const evaluating = useRef(false);
   const commit = useEffectEvent((edit: Parameters<Change>[0]) => change(edit));
   useEffect(() => {
     if (!job) return;
-    const { input, current } = job,
+    const { input, current, localBlocks } = job,
       { provider, engine, task } = input;
     const controller = new AbortController(),
       signal = controller.signal;
@@ -182,8 +317,38 @@ export function useUploadScan(
     const unsubscribe = subscribeExternalPlan(() => {
       if (!current()) controller.abort();
     });
-    async function send() {
-      const receipt: Receipt = {
+    function check() {
+      signal.throwIfAborted();
+      if (!mounted || !current()) throw Error();
+    }
+    async function call(
+      body: typeof input | ResumeRequest,
+      onEvent: (e: StreamEvent) => void,
+      receipt: Receipt,
+    ) {
+      check();
+      const response = await fetch("/local-resume", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson",
+        },
+        body: JSON.stringify(body),
+        signal,
+        credentials: "omit",
+        redirect: "error",
+      });
+      if (!response.ok) throw Error();
+      const data = await readResult(response, (event) => {
+        check();
+        onEvent(event);
+      });
+      check();
+      receipt.usage = data.usage;
+      return data.feedback;
+    }
+    function receipt(): Receipt {
+      return {
         provider,
         engine,
         id: crypto.randomUUID(),
@@ -191,82 +356,240 @@ export function useUploadScan(
         outcome: "Failed",
         usage: {},
       };
+    }
+    async function send() {
+      let running = receipt();
+      const label = providers[provider].name + " · " + engine;
+      let extracted = false;
       try {
-        if (
-          !current() ||
-          location.hostname !== "127.0.0.1" ||
-          location.protocol !== "http:"
-        )
+        if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
           throw Error();
-        setStatus(providers[provider].name + " · " + engine);
-        setView({ task, fields: [], started: false });
-        const response = await fetch("/local-resume", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/x-ndjson",
-          },
-          body: JSON.stringify(input),
-          signal,
-          credentials: "omit",
-          redirect: "error",
-        });
-        if (!response.ok) throw Error();
-        let authorized: ReturnType<typeof authorizer> | undefined;
+        check();
+        setStatus(label);
+        setView({ task, fields: [] });
+        setReview({});
+        let authorize = authorizer(task);
         const fields = new Map<string, FieldEvent>();
-        const data = await readResult(response, (event) => {
-          signal.throwIfAborted();
-          if (!current()) throw Error();
-          if (event.type === "started") {
-            fields.clear();
-            authorized = undefined;
-          } else {
-            authorized ??= authorizer(task);
-            if (event.type !== "field" || !authorized(event, fields.values()))
-              throw Error();
-            fields.set([event.part, event.index, event.field].join("/"), event);
+        let checked: ReturnType<typeof preliminary>;
+        let checkedOnce = false;
+        const initial = snapshot();
+        const before = initial.draft.revision;
+        const savedRevision = await currentRevision(initial.id, before).catch(() => false);
+        if (!mounted) return;
+        if (!savedRevision) {
+          setStatus("Draft changed in another tab. Reload before scanning.");
+          setReview(undefined);
+          return;
+        }
+        if (edited.current || snapshot().draft.revision !== before) {
+          setStatus("Draft changed. Scan skipped.");
+          setReview(undefined);
+          return;
+        }
+        const raw = await call(
+          input,
+          (event) => {
+            if (event.type === "started") {
+              fields.clear();
+              authorize = authorizer(task);
+              checked = undefined;
+              if (!edited.current) setReview({});
+            } else if (
+              event.type === "field" &&
+              authorize(event, fields.values())
+            ) {
+              fields.set(
+                [event.part, event.index, event.field].join("/"),
+                event,
+              );
+              if (!edited.current && event.part === "experience") {
+                if (!checkedOnce) {
+                  checked = preliminary(task, fields.values(), event.index);
+                  if (checked) {
+                    checkedOnce = true;
+                    setReview({ preliminary: checked.note });
+                  }
+                } else if (
+                  checked?.index === event.index &&
+                  checked.row[event.field as keyof typeof checked.row] !== event.value
+                ) {
+                  checked = undefined;
+                  setReview({});
+                }
+              }
+            } else throw Error();
+            setView({
+              task,
+              fields: [...fields.values()],
+              part: event.type === "field" ? event.part : undefined,
+            });
+          },
+          running,
+        );
+        check();
+        const result = resolveScan(task, raw);
+        if (!result) throw Error();
+        if (
+          checked &&
+          JSON.stringify(checked.row) !==
+            JSON.stringify(result.data.experience[checked.index])
+        ) {
+          checked = undefined;
+          if (!edited.current) setReview({});
+        }
+        const saved = await commit((d) => {
+          if (canScanOriginal(initial.draft)) {
+            const stories = result.stories.map(({ block, item }) => ({
+              block: localBlocks.get(block) ?? block,
+              item,
+            }));
+            applyScan(
+              d,
+              initial.draft,
+              task,
+              { ...result, stories },
+              initial.source.text,
+            );
           }
-          setView({ task, fields: [...fields.values()], started: true });
-        });
-        signal.throwIfAborted();
-        receipt.usage = data.usage;
-        const result = resolveScan(task, data.feedback);
-        if (!result || !current()) throw Error();
-        commit((d) => {
-          applyScan(d, initial.draft, task, result, initial.source.text);
           d.receipts.push({
-            ...receipt,
+            ...running,
             outcome: "Completed",
             task: "Resume scan",
           });
         });
-        setStatus(
+        if (!mounted) return;
+        extracted = true;
+        const unchanged =
+          saved &&
+          !edited.current &&
+          (await currentRevision(initial.id, before + 1).catch(() => false));
+        if (!unchanged || edited.current || signal.aborted || !current()) {
+          if (!mounted) return;
+          setStatus(
+            edited.current
+              ? "Scan complete · Automatic review skipped. Draft changed. Use the runbook below for a new review."
+              : "Scan complete · Automatic review skipped. Check saved changes and connection.",
+          );
+          setReview(undefined);
+          return;
+        }
+        if (!mounted) return;
+        setView(undefined);
+        const completed =
           "Scan complete · " +
-            (!fields.size
-              ? "The provider returned only a final result. "
-              : "") +
-            "Review the results below. Local edits and unmatched suggestions are preserved.",
+          (fields.size ? "" : "Final answer only. ") +
+          (job?.omitted ? "Some information may have stayed local. " : "");
+        const evidence = result.stories
+          .map(({ item }) =>
+            [
+              item.employer,
+              item.title,
+              item.team,
+              item.dates,
+              item.contribution,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          )
+          .join("\n");
+        const evaluation = resumeRequest.safeParse({
+          provider,
+          engine,
+          task: {
+            kind: "review",
+            role: "General resume",
+            level: "Unspecified",
+            criterion: "Overall",
+            version: runbook.version,
+            text: evidence,
+          },
+        }).data;
+        if (
+          !result.stories.length ||
+          !evaluation ||
+          result.stories.length !== scanStoryCount(task.experience)
+        ) {
+          setStatus(completed + "Review your draft below.");
+          setReview({
+            note: "Not enough complete experience for an overall review, or the selection exceeds the review limit.",
+          });
+          return;
+        }
+        evaluating.current = true;
+        running = receipt();
+        setStatus(label + " · Finishing evaluation");
+        setReview({
+          preliminary: checked?.note,
+          pending: true,
+          count: result.stories.length,
+          partial: job?.partial,
+        });
+        const answer = await call(
+          evaluation,
+          (event) => {
+            if (event.type !== "started" && event.type !== "finding")
+              throw Error();
+          },
+          running,
         );
+        check();
+        const final = validateOutput(evaluation.task, answer);
+        if (edited.current || !final || !("finding" in final)) throw Error();
+        const recorded = await commit((d) =>
+          d.receipts.push({
+            ...running,
+            outcome: "Completed",
+            task: "Baseline review",
+          }),
+        );
+        if (!mounted) return;
+        if (!recorded || edited.current || signal.aborted || !current()) {
+          setStatus("Review discarded. Check saved changes and connection.");
+          setReview(undefined);
+          return;
+        }
+        setReview((previous) => ({
+          ...previous,
+          pending: false,
+          finding: final.finding,
+          excerpt: final.excerpt,
+        }));
+        setStatus(completed + "Evaluation complete.");
       } catch {
         if (!mounted) return;
-        if (signal.aborted) receipt.outcome = "Canceled";
-        commit((d) => d.receipts.push({ ...receipt, task: "Resume scan" }));
-        setStatus(
-          (signal.aborted
-            ? "Scan canceled. Sent text cannot be recalled."
-            : "Scan failed. Check the connection, model and exact source text.") +
-            " Local results and edits remain. Review sharing to retry.",
+        if (signal.aborted) running.outcome = "Canceled";
+        commit((d) =>
+          d.receipts.push({
+            ...running,
+            task: extracted ? "Baseline review" : "Resume scan",
+          }),
         );
-        setRetry(true);
+        setStatus(
+          (extracted ? "Scan complete · Evaluation " : "Scan ") +
+            (signal.aborted
+              ? "canceled. Sent text cannot be recalled."
+              : "failed. Check the connection, model and source text.") +
+            " Saved results and edits remain.",
+        );
+        setReview(
+          extracted
+            ? {
+                note: edited.current
+                  ? "Draft changed. Use the runbook below for a new review."
+                  : "Review stopped. Retry with the saved original or use the runbook below.",
+              }
+            : undefined,
+        );
+        setRetry(!edited.current);
       } finally {
         if (mounted) {
+          evaluating.current = false;
           setView(undefined);
           setJob(undefined);
           requestRef.current = null;
         }
       }
     }
-    // The mount can be retired by Strict Mode or a deletion before dispatch.
     queueMicrotask(() => {
       if (mounted) void send();
     });
@@ -276,16 +599,38 @@ export function useUploadScan(
       controller.abort();
       if (requestRef.current === controller) requestRef.current = null;
     };
-  }, [job, requestRef, initial]);
+  }, [job, requestRef]);
+  function invalidate() {
+    edited.current = true;
+    if (evaluating.current) requestRef.current?.abort();
+    if (review) {
+      if (!job) {
+        setStatus("Draft changed. Use the runbook below for a new review.");
+        setReview(undefined);
+      } else
+        setReview({
+          note: "Draft changed. Use the runbook below for a new review.",
+        });
+    }
+  }
   return {
     view,
-    originalTemplate: initial.draft.template,
     status,
     retry,
+    review,
     running: !!job,
-    start: (approval: Approval) => {
-      setRetry(false);
-      setJob(approval);
+    run,
+    invalidate,
+    edit: (edit: Parameters<Change>[0]) => {
+      invalidate();
+      change(edit);
+    },
+    start: (entry: Entry) => {
+      setRun((r) => r + 1);
+      setStatus(entry.message);
+      setRetry(!entry.approval);
+      setReview(undefined);
+      setJob(entry.approval);
     },
   };
 }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { PartialCard, active, type Preview } from "./Scanning";
+import { PartialCard, active, included, type Preview } from "./Scanning";
 import type { Part } from "./scan";
 import { Edit } from "./Edit";
 import type { Change } from "./store";
@@ -108,12 +108,14 @@ function Panel({
   open?: boolean;
 }) {
   const running = active(preview, part);
+  const selected = included(preview, part);
   const panel = useRef<HTMLDetailsElement>(null);
   useLayoutEffect(() => {
-    if (running && panel.current) panel.current.open = true;
-  }, [running]);
+    if (selected && panel.current) panel.current.open = true;
+  }, [selected]);
   return (
     <details
+      data-section={part}
       ref={panel}
       className={"section component" + (running ? " running" : "")}
       open={open}
@@ -123,7 +125,7 @@ function Panel({
         <small>{hint}</small>
       </summary>
       <PartialCard view={preview} part={part} />
-      <Edit label={edit} view={running ? null : view}>
+      <Edit label={edit} view={selected ? null : view}>
         {children}
       </Edit>
     </details>

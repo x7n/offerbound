@@ -220,22 +220,22 @@ See the [product foundation](docs/product-foundation.md),
 
 In **Experience**, drop or choose a text PDF (up to 50 pages), Word DOCX,
 UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
-Choose **Review input** or **Start a blank resume** to use the same editor.
+Check the agent, model and sharing notice **before** choosing a file,
+dropping it or pasting into the empty resume field. Each action saves a
+local original and starts a scan immediately if a tested model is
+selected and the recognized text fits the scan limits. For a private
+draft choose **Keep everything local** first, or **Start a blank resume**.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
-legacy .doc files.
-A local worker reads the file and previews profile details and experience
-before you save. No agent receives text during this step. Choose **Check
-extracted text** to inspect the reading order. Choose **Review input** to
-save the original file and add missing details in the editor.
-**Change source** clears the unsaved attachment so you can paste a
-corrected copy instead.
+legacy .doc files. A local worker reads files. Use **Show original resume**
+to inspect reading order. If extraction fails, paste readable text to
+keep alongside the attachment or choose **Remove attachment**.
 Profile links can come from labeled fields, visible URLs and Markdown
 link targets. Hidden hyperlink destinations in PDF and DOCX files are
 not imported.
 Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
-Saved files stay available byte for byte. Pasted text is retained
-as entered in the browser. IndexedDB stores each import or blank draft
+Saved files stay available byte for byte. Pasted text is saved with
+line endings normalized to LF. IndexedDB stores each import or blank draft
 on this origin. Site data includes unencrypted originals, drafts,
 review snapshots, receipts and exported text history. Use a private profile,
 one editing tab and synthetic material. Wait for **Saved in this browser**.
@@ -245,18 +245,24 @@ It removes only this resume, its original, draft, receipts, findings and
 local export history. Other open tabs discard this resume too. Downloads,
 clipboard contents and requests already sent are outside the browser library.
 
-### Scan a file with a connected agent
+### Scan a resume with a connected agent
 
-After uploading a file, use **Sharing preview** to choose an agent and
-model. Nothing is checked by default. Select each excerpt you want to
-share once. For example, select a name and a role while leaving the phone
-number unchecked. To add a missed Profile value, copy that exact value
-from the extracted text. Keep all Profile choices empty for a local-only
-Profile. Inspect every excerpt for personal details, including references.
-Check **Exact request and instructions** before choosing **Scan with Codex**
-or **Scan with Claude Code**. Offerbound saves the original file in the
-browser before sending one request with the selected text. Choose
-**Review input** for local editing instead.
+Only connected models with a successful latest test are offered.
+The most recently tested eligible model is selected initially. If none
+is available, your draft stays local. Open **Connect or resume scan**,
+test a connection in Agents, return, check the model and choose **Start scan**.
+
+Each scan can use up to two calls against your allowance, one for
+extraction and one for review. Scanning sends recognized skills,
+experience, education, summary, projects,
+awards, certifications and languages. Personal details embedded in those
+sections may travel too. Profile stays local unless you check **Include
+Profile** before this scan. This shares recognized name, email, phone,
+location, explicit work authorization and links for extraction only.
+Without a clear Experience heading, the scanner can mistake a personal
+headline for a role or skip a real job. It can also split a wrapped bullet
+or join separate statements, especially near abbreviations. Use local mode
+and manual excerpts for finer control.
 
 The editor shows unverified values inside each selected card. Claude Code
 streams structured tool input. Codex scans use the
@@ -267,17 +273,30 @@ configuration directory linked to its usual login file. Offerbound never
 reads login tokens. Other login stores or managed policies can prevent
 scanning. Providers can batch fields or return only a final answer.
 
-Only a validated final response updates the draft. Check names, dates,
-grouping and every claim. If you choose **Cancel scan**, disconnect the
-agent or receive invalid output, Offerbound discards temporary fields.
-Edits and local matches remain available. To retry after cancellation
-or failure, wait for the draft to save, then select the agent and
-excerpts again in **Sharing preview**. The preview uses the original
-upload, so edits in the editor stay local.
+The editor follows the active card and then the evaluation. Scroll or
+focus a field to pause, then choose **Follow scan** to resume. A local baseline
+checks the first complete, source-validated story that cannot be a
+prefix of another submitted contribution during streaming.
+After extraction, the same agent can receive one **Resume review v1**
+Overall request with validated experience only, excluding Profile.
+The review requires at least one story, a complete match for the sent
+stories and at most 14,000 characters of evidence. **Partial review**
+means some experience may have stayed local. Check the validated story
+count against your original, since the scanner can miss jobs.
+Batched output may leave no time for a preliminary check.
+Automatic findings are temporary. Editing the draft stops automatic
+review. Use the manual runbook below to review edits.
 
-Select clear role blocks with complete contributions, up to 40 stories
-across all selected roles. Oversized fields stay local. If the layout
-is unclear, check unassigned text and correct it locally.
+Only a validated final extraction updates the draft. Check names, dates,
+grouping and every claim. **Stop scan**, connection changes and invalid
+output discard provisional fields. Saved results and edits remain.
+Retry through **Scan saved original** or **Connect or resume scan**.
+Retry sends original excerpts, never editor changes. After editing,
+use the manual tools below or import the original as a new draft to scan again.
+
+Use clear role blocks with complete contributions, up to 40 stories.
+Oversized fields stay local. If the layout is unclear, check unassigned
+text and correct it locally.
 
 ### Edit and evaluate
 
@@ -295,8 +314,8 @@ Add role locations and dates or mark a role **Present**. Use **Add role
 or team** within a company and **Add story** for more contributions.
 Export includes only approved story wording.
 
-1. Paste “EXPERIENCE”, “Northwind | Engineer” and “Built tests.” on
-   separate lines. Choose **Review input** to fill the draft locally.
+1. Choose **Keep everything local** and paste “EXPERIENCE”,
+   “Northwind | Engineer” and “Built tests.” on separate lines.
    Check the detected company, role and story. Use **Add company** for
    missing employers. Edit the contribution and wording as needed.
    Unknown outcomes can stay empty. Confirm the evidence and

@@ -53,8 +53,10 @@ first.
 ### Candidates control every handoff
 
 Candidates choose their agent or work manually.
-Each transfer starts with nothing selected and requires approval of the exact
-excerpts and destination.
+Each manual transfer starts with nothing selected and requires approval of
+the exact excerpts and destination.
+[Automatic resume intake](README.md#resume-studio) uses the candidate's
+import action to authorize the disclosed scope when a model is selected.
 A linked record grants no extra access, and changing the selection or
 destination requires fresh consent.
 Agent edits remain proposals until accepted, and a failed request leaves the

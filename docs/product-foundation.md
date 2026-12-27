@@ -103,9 +103,11 @@ Exporting a resume never advances the application stage.
 ### Agent and usage
 
 Let the candidate bring their own agent. Start from a named task such as
-reviewing one answer or tailoring a resume. Show the destination and selected
-evidence before sharing. Allow removal or cancellation. Share only the approved
-selection. Treat returned content as a proposal subject to the same evidence and
+reviewing one answer or tailoring a resume. For manual tasks, show the
+destination and selected evidence before sharing. Allow removal or
+cancellation. Share only the approved selection. For automatic resume
+intake, follow the [Resume studio sharing rules](../README.md#resume-studio).
+Treat returned content as a proposal subject to the same evidence and
 approval rules as any other draft.
 
 Track usage by task and category, such as practice feedback, fit analysis or

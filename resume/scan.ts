@@ -157,12 +157,15 @@ function contactMatcher(task: ScanTask, partial: boolean) {
     return true;
   };
 }
-function roleEvidence(block: string) {
-  const [header, ...body] = roleLines(block);
-  const known = describe(block.split("\n"));
-  const contributions = storyRows(body).map((line) =>
+export function contributionsFor(block: string) {
+  return storyRows(roleLines(block).slice(1)).map((line) =>
     line.replace(bullet, "").trim(),
   );
+}
+function roleEvidence(block: string) {
+  const [header] = roleLines(block);
+  const known = describe(block.split("\n"));
+  const contributions = contributionsFor(block);
   const numeric =
     !known.employer && !known.canInherit
       ? header
@@ -315,7 +318,14 @@ export function resolveScan(task: ScanTask, raw: unknown) {
     seen.add(key);
     stories.push({ block, item });
   }
-  if (fieldsFor(task, data).length) return { data, stories };
+  if (!fieldsFor(task, data).length) return;
+  stories.sort((a, b) => {
+    if (a.block !== b.block)
+      return task.experience.indexOf(a.block) - task.experience.indexOf(b.block);
+    const rows = contributionsFor(a.block);
+    return rows.indexOf(a.item.contribution) - rows.indexOf(b.item.contribution);
+  });
+  return { data, stories };
 }
 function asStory(item: ScanOutput["experience"][number]) {
   return {

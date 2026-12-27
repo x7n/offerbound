@@ -633,22 +633,130 @@
     }
   }
 }
-.studio .sharing {
-  text-align: left;
+.studio [data-preview] dd {
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.studio .sharing .excerpt {
-  display:block;
-  white-space:pre-wrap;
-  color: var(--muted);
-  line-height:1.5;
-}
-.studio [data-preview] dd {
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-}
 .studio [data-preview] small {
-  display:flex;
-  align-items:center;
-  gap:6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.studio {
+  fieldset {
+    border: 0;
+    margin: 0;
+    min-width: 0;
+    padding: 0;
+  }
+  .scope {
+    font-size: 0.9rem;
+    text-align: left;
+  }
+  .scope p {
+    margin: 6px 0;
+  }
+  .scope small {
+    margin-top: 5px;
+  }
+  .scope a {
+    color: #d3baff;
+  }
+  .activity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px;
+  }
+  .activity > div[role="status"] {
+    flex: 1;
+    min-width: 135px;
+  }
+  .activity small {
+    overflow-wrap: anywhere;
+  }
+  .activity strong {
+    display: block;
+  }
+  .activity .actions {
+    margin: 0 0 0 auto;
+  }
+  .activity button[aria-pressed="true"] {
+    color: #e9e1ff;
+    background: #34284b;
+    border-color: #ac8ce7;
+  }
+  .scan-viewport {
+    max-height: min(54dvh, 540px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    overflow-anchor: none;
+    padding: 0 6px 10px 0;
+    margin-top: 10px;
+    scroll-padding: 8px;
+  }
+  .scan-viewport:focus-visible {
+    outline: 2px solid #b1d9ff;
+    outline-offset: 3px;
+  }
+  .scan-viewport .component:first-child {
+    margin-top: 0;
+  }
+  .evaluation article {
+    border-left: 2px solid #c6a9f9;
+  }
+  .scanning {
+    padding: 12px 16px;
+  }
+  .scanning h1 {
+    font-size: 1.65rem;
+    margin: 5px 0;
+  }
+  .scanning details {
+    margin-top: 2px;
+    padding: 0;
+  }
+  .scanning .actions {
+    margin: 0;
+  }
+  .scanning .actions button:first-child {
+    display: none;
+  }
+  .scanning summary {
+    padding: 4px 0;
+  }
+  .restart .resume-scan {
+    margin: 4px 0 12px;
+  }
+  @container (max-width:430px) {
+    .scan-viewport {
+      max-height: min(48dvh, 340px);
+      padding-right: 0;
+    }
+    .scanning .cap {
+      font-size: 0.65rem;
+    }
+    .activity {
+      gap: 7px;
+      padding: 10px;
+    }
+    .activity .orb3 {
+      width: 29px;
+    }
+    .activity button {
+      font-size: 0.82rem;
+      padding: 7px;
+    }
+    .scan-viewport .component {
+      padding: 10px;
+    }
+  }
+}
+
+/* Keep the browser from anchoring the document to controls below the scan
+   when the activity banner or manual review tools change height. */
+html:has(.studio) {
+  overflow-anchor: none;
 }

@@ -1,0 +1,187 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { currentPart, type useUploadScan } from "./Scanning";
+
+const titles = {
+  profile: "Profile",
+  experience: "Experience",
+  education: "Education",
+  skills: "Skills",
+  summary: "Summary",
+  sections: "Other sections",
+};
+export function ScanFlow({
+  upload,
+  stop,
+  children,
+}: {
+  upload: ReturnType<typeof useUploadScan>;
+  stop: () => void;
+  children: ReactNode;
+}) {
+  const { running, status, view, review } = upload;
+  const [paused, setPaused] = useState<typeof upload.run>();
+  const following = paused !== upload.run;
+  const area = useRef<HTMLDivElement>(null);
+  const part = currentPart(view);
+  const target = part ?? (review ? "evaluation" : undefined);
+  const last = view?.fields.at(-1);
+  function pause() {
+    if (!following || !running) return;
+    setPaused(upload.run);
+    const node = area.current;
+    if (node) node.scrollTo({ top: node.scrollTop, behavior: "instant" });
+  }
+  useLayoutEffect(() => {
+    const node = area.current;
+    if (!node || !following || !target) return;
+    const panel = node.querySelector<HTMLElement>(
+      '[data-section="' + target + '"]',
+    );
+    if (!panel) return;
+    const offset = node.getBoundingClientRect().top;
+    let top = panel.getBoundingClientRect().top - offset + node.scrollTop - 6;
+    if (panel instanceof HTMLDetailsElement) panel.open = true;
+    if (review?.finding) {
+      const final = panel.querySelector("article:last-child");
+      if (final)
+        top = Math.max(
+          top,
+          final.getBoundingClientRect().top - offset + node.scrollTop - 6,
+        );
+    }
+    const field = Array.from(
+      panel.querySelectorAll<HTMLElement>("[data-preview] dd"),
+    ).at(-1);
+    if (field)
+      top = Math.max(
+        top,
+        field.getBoundingClientRect().bottom -
+          offset +
+          node.scrollTop -
+          node.clientHeight +
+          16,
+      );
+    node.scrollTo({
+      top,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+  }, [target, following, last, review?.finding, review?.note]);
+  const activity = running || !!review;
+  return (
+    <>
+      {running ? (
+        <div className="section running activity">
+          <span className="orb3" aria-hidden="true" />
+          <div role="status">
+            <small>{status}</small>
+            <strong>
+              {part
+                ? "Extracting " + titles[part]
+                : review?.pending
+                  ? "Evaluating experience"
+                  : "Starting scan"}
+            </strong>
+            {review?.preliminary && part && (
+              <small>Preliminary evaluation ready below</small>
+            )}
+          </div>
+          <div className="actions">
+            <button
+              aria-pressed={following}
+              onClick={() => (following ? pause() : setPaused(undefined))}
+            >
+              {following ? "Following scan" : "Follow scan"}
+            </button>
+            <button onClick={stop}>Stop scan</button>
+          </div>
+        </div>
+      ) : (
+        status && <p role="status">{status}</p>
+      )}
+      <div
+        ref={area}
+        className={activity ? "scan-viewport" : undefined}
+        role={activity ? "region" : undefined}
+        aria-label={activity ? "Resume sections" : undefined}
+        tabIndex={activity ? 0 : undefined}
+        onWheel={pause}
+        onTouchMove={pause}
+        onPointerDown={pause}
+        onFocusCapture={pause}
+        onKeyDown={(e) => {
+          if (
+            [
+              "ArrowUp",
+              "ArrowDown",
+              "PageUp",
+              "PageDown",
+              "Home",
+              "End",
+              " ",
+            ].includes(e.key)
+          )
+            pause();
+        }}
+      >
+        {children}
+        {review && (
+          <section
+            data-section="evaluation"
+            className={
+              "section evaluation" + (review.pending ? " running" : "")
+            }
+          >
+            <span className="cap">
+              Baseline · Resume review v1 · Experience only
+            </span>
+            <h2>
+              {review.pending && (
+                <span className="orb3 mini" aria-hidden="true" />
+              )}
+              Resume evaluation
+            </h2>
+            {(review.pending || review.finding) && (
+              <small>
+                Only validated stories are reviewed. Unrecognized experience may
+                be omitted.
+              </small>
+            )}
+            {review.preliminary && (
+              <article className="card">
+                <strong>Preliminary · Local scope and impact check</strong>
+                <p>{review.preliminary}</p>
+              </article>
+            )}
+            {review.finding ? (
+              <article className="card">
+                <strong>
+                  {review.partial ? "Partial review" : "Validated experience review"} ·
+                  Overall
+                </strong>
+                <p>{review.finding}</p>
+                <q>{review.excerpt}</q>
+                <small>
+                  {review.count} validated{" "}
+                  {review.count === 1 ? "story" : "stories"}.{" "}
+                  {review.partial ? "Some information may have stayed local. " : ""}
+                  This review stays in this view.
+                </small>
+              </article>
+            ) : (
+              <p>
+                {review.note ??
+                  (review.pending
+                    ? review.partial
+                      ? "Partial review · Some information may have stayed local."
+                      : "Reviewing experience…"
+                    : "Waiting for validated experience…")}
+              </p>
+            )}
+          </section>
+        )}
+      </div>
+    </>
+  );
+}

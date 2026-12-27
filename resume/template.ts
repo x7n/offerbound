@@ -17,6 +17,8 @@ export const template = z.object({
 });
 export type Template = z.infer<typeof template>;
 
+const companySuffix =
+  /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies)\.?$/i;
 const experienceHeading =
   /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
 function knownHeading(line: string) {
@@ -266,21 +268,58 @@ export function experienceBlocks(source: string) {
 }
 
 export function experienceRanges(source: string) {
+  return segmentExperience(source).blocks;
+}
+
+export function segmentExperience(source: string) {
+  let partial = false;
+  const headlineNames: string[] = [];
+  let inferred = false;
   const lines = source.split("\n");
+  const hasWorkHeading = lines.some((line) => knownHeading(line) === "experience");
   const first = lines.findIndex((line) => line.trim());
   let section = "";
   let start: number | undefined;
-  const blocks: { text: string; start: number; end: number }[] = [];
-  function flush(end: number) {
+  const blocks: { text: string; scanText: string; start: number; end: number }[] = [];
+  function flush(end: number, unsafe = false) {
     if (start === undefined) return;
     const text = lines.slice(start, end).join("\n").trim();
     const rows = text.split("\n");
-    const body = rows.slice(describe(rows).count);
+    const { count, employer, dates } = describe(rows);
+    const body = rows.slice(count);
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
       rows.every(safeLine)
-    )
-      blocks.push({ text, start, end });
+    ) {
+      let scanText = text;
+      let contextEnd = end;
+      if (inferred && unsafe) {
+        contextEnd++;
+        while (
+          lines[contextEnd]?.trim() &&
+          !heading(lines[contextEnd]) &&
+          !startsRole(lines, start, contextEnd)
+        )
+          contextEnd++;
+      }
+      if (
+        inferred &&
+        (hasWorkHeading ||
+          lines.slice(start + count, contextEnd).some((line) =>
+            /(?:^|[.!?]\s+)(?:I|my|myself|we|our)\b/i.test(clean(line.replace(bullet, ""))),
+          ) ||
+          (!bullet.test(body[0]) && !dates && candidateName(employer) &&
+            !companySuffix.test(employer)))
+      ) {
+        if (employer && (hasWorkHeading || (!dates && !companySuffix.test(employer))))
+          headlineNames.push(employer);
+        scanText = "";
+      } else if (unsafe && !bullet.test(lines[end])) {
+        const last = body.findLastIndex((line) => bullet.test(line));
+        scanText = last > 0 ? rows.slice(0, count + last).join("\n").trimEnd() : "";
+      }
+      blocks.push({ text, scanText, start, end });
+    } else partial = true;
     start = undefined;
   }
   for (let i = 0; i < lines.length; i++) {
@@ -289,11 +328,8 @@ export function experienceRanges(source: string) {
     const { title: h, job, employer } = classify(line, next, section, i === first);
     if (h) {
       flush(i);
+      inferred = false;
       section = h;
-      continue;
-    }
-    if (!line || !safeLine(line)) {
-      flush(i);
       continue;
     }
     // An isolated title is often the candidate headline. Never reinterpret
@@ -301,28 +337,32 @@ export function experienceRanges(source: string) {
     if (!section && (job || employer)) {
       const rows = lines.slice(i, i + 6);
       const { count, employer: company, dates } = describe(rows);
-      const after = (rows[count] ?? "").trim().replace(bullet, "").trim();
+      const body = rows[count] ?? "";
+      const after = body.trim().replace(bullet, "").trim();
+      if (!safeLine(line) || !safeLine(after)) {
+        if (bullet.test(body) || isAction(clean(after))) partial = true;
+        continue;
+      }
       const corroborated =
         (company || dates) &&
-        safeLine(after) &&
         !heading(after) &&
         !hasRole(after) &&
         !metadataOnly(after) &&
         isAction(clean(after));
-      if (
-        corroborated &&
-        (job ||
-          i > first ||
-          /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies)\.?$/i.test(
-            line,
-          ))
-      )
+      if (corroborated && (job || i > first || companySuffix.test(line))) {
+        inferred = true;
         section = "experience";
+      }
     }
     if (section !== "experience") continue;
+    if (!line || !safeLine(line)) {
+      if (line) partial = true;
+      flush(i, !!line);
+      continue;
+    }
     if (start !== undefined && startsRole(lines, start, i)) flush(i);
     start ??= i;
   }
   flush(lines.length);
-  return blocks;
+  return { blocks, partial, headlineNames };
 }

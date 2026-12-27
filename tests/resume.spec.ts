@@ -689,7 +689,6 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
     mimeType: "text/plain",
     buffer: original,
   });
-  await page.getByText("Review input").click();
   await expect(
     page.getByText("Show original resume", { exact: false }),
   ).toBeVisible();
@@ -1136,13 +1135,13 @@ test("read text PDF and Word paragraphs locally without replacing the original",
     await page
       .locator("input[type=file]")
       .setInputFiles({ name, buffer, mimeType: "application/octet-stream" });
-    await page.getByText("Check extracted text").click();
-    await expect(page.locator(".source")).toContainText("Built tests.");
+    await page.getByText(/Show original resume/).click();
+    await expect(page.locator(".intro .source")).toContainText("Built tests.");
     if (name.endsWith(".docx"))
-      expect(await page.locator(".source").textContent()).toContain(
+      expect(await page.locator(".intro .source").textContent()).toContain(
         "NORTHWIND\nStaff Engineer",
       );
-    await page.getByText("Review input").click();
+    await page.getByText(/Show original resume/).click();
     await expect(page.locator(".company-head")).toHaveCount(1);
     await expect(page.getByText("ada@example.test", { exact: true })).toBeVisible();
     await expect(page.getByText("https://ada.test", { exact: true })).toBeVisible();
@@ -1211,7 +1210,6 @@ test("dropped Markdown fills the local template, blank uses the same fields", as
     return data;
   }, markdown);
   await page.locator(".drop").dispatchEvent("drop", { dataTransfer });
-  await text("Review input").click();
   await expect(text("Sam Rivera")).toBeVisible();
   await expect(text("Candidate wording only.")).toBeVisible();
   await expect(text("they/them")).toBeVisible();
@@ -1416,7 +1414,6 @@ test("headed and unheaded roles stay full width with long stories and original s
   for(const [index,header] of ["# Sam Rivera\nsam@example.test | +1 555 555 0101\n## Career History\n### Staff Engineer at Harbor Labs\nRemote | Jan 2023 - Present","Harbor Labs | Staff Engineer | 2023 - Present"].entries()){
     const markdown=[header,"+ "+long,"Led testing.","## Education","Coast College","## Skills","SQL"].join("\n");
     await page.locator("input[type=file]").setInputFiles({name:"synthetic.md",mimeType:"text/markdown",buffer:Buffer.from(markdown)});
-    await page.getByText("Review input").click();
     const panels=page.locator(".component > summary strong");
     await expect(panels).toHaveText(["Profile","Skills","Experience","Education","Summary","Other sections"]);
     await page.locator(".company-head").click();
@@ -2032,24 +2029,22 @@ test("file recognition keeps contact, wrapped evidence and consent separate", as
   await page.locator(".drop").evaluate((drop) => {
     const stages = new Set<string>();
     new MutationObserver(() => {
-      const panel = drop.querySelector("article.running");
+      const panel = drop.matches(".running") ? drop : null;
       const orb = panel?.querySelector(".orb3");
       if (panel && orb) stages.add([
-        panel.textContent, getComputedStyle(panel).animationName, getComputedStyle(orb).animationName,
+        panel.querySelector("[role=status]")?.textContent, getComputedStyle(panel).animationName, getComputedStyle(orb).animationName,
       ].join("/"));
-      drop.setAttribute("data-stages", Array.from(stages).join(","));
+      document.body.setAttribute("data-stages", Array.from(stages).join(","));
     }).observe(drop, { childList: true, characterData: true, subtree: true });
   });
   await page.locator("input[type=file]").setInputFiles({
     name: "ada.md", mimeType: "text/markdown", buffer: Buffer.from(text),
   });
-  await expect(page.getByText(/Local review ready/)).toBeVisible();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
   const motion = reduced ? "/none/none" : "/beam/breathe";
-  await expect(page.locator(".drop")).toHaveAttribute("data-stages", "Profile" + motion + ",Experience" + motion);
-  await expect(page.locator(".recognition")).toContainText("1 role · 2 stories");
-  await expect(page.locator(".recognition")).toContainText("ada@example.test");
+  await expect(page.locator("body")).toHaveAttribute("data-stages",new RegExp("Reading on this device"+motion));
+  await expect(page.getByText(/Connect or resume scan/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByText("Review input").click();
   for (const value of ["Ada Moreno", "Oakland, CA", "ada@example.test", "(415) 555-0123", "https://ada.test"])
     await expect(page.getByText(value, { exact: true })).toBeVisible();
   await page.locator(".company-head").click();
@@ -2065,8 +2060,6 @@ test("unsorted file exposes unassigned lines and preserves original bytes", asyn
   const buffer = Buffer.from("Ada Moreno\nEXPERIENCE\nBuilt tests.\nCedar Labs\nEngineer");
   await page.goto("/experience");
   await page.locator("input[type=file]").setInputFiles({ name: "order.txt", mimeType: "text/plain", buffer });
-  await expect(page.getByText(/No stories matched/)).toBeVisible();
-  await page.getByRole("button", { name: "Review input" }).click();
   await expect(page.locator(".company-head")).toHaveCount(0);
   await expect(page.getByText(/Unassigned text found/)).toBeVisible();
   await page.getByText("Review source matches and unassigned text").click();
@@ -2639,8 +2632,6 @@ test("source review warns only when a mixed profile row has unmatched text", asy
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
   });
-  await expect(page.getByText(/Local review ready/)).toBeVisible();
-  await page.getByRole("button", { name: "Review input" }).click();
   await expect(page.getByText(/Unassigned text found/)).toBeVisible();
   await page.getByText("Review source matches and unassigned text").click();
   await expect(page.locator("article").filter({ hasText: "Profile · Line 1" })).toContainText(complete);

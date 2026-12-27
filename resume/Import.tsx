@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Sharing, type Approval } from "./Sharing";
+import { prepare, useScope, type Entry } from "./Sharing";
 import type { Workspace } from "../plan";
 import { FileUp } from "lucide-react";
 import { create, type Recognition, type Resume } from "./store";
@@ -10,27 +10,11 @@ export default function Import({
   onCancel,
 }: {
   workspace: Workspace;
-  onCreate: (r: Resume, approval?: Approval) => void;
+  onCreate: (r: Resume, entry?: Entry) => void;
   onCancel?: () => void;
 }) {
+  const { destination, controls } = useScope(workspace);
   const [paste, setPaste] = useState("");
-  const [extracted, setExtracted] = useState("");
-  const [template, setTemplate] = useState<Recognition["template"]>();
-  const [companies, setCompanies] = useState<Recognition["companies"]>();
-  const contact =
-    template &&
-    [
-      template.name,
-      template.email,
-      template.phone,
-      template.location,
-      ...template.links.map((link) => link.value),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  const roles = companies?.flatMap((company) => company.roles);
-  const stories = roles?.flatMap((role) => role.stories);
-  const text = extracted || paste;
   const [file, setFile] = useState<File>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -38,34 +22,48 @@ export default function Import({
   const [drag, setDrag] = useState(false);
   const active = useRef<Worker | null>(null);
   useEffect(() => () => active.current?.terminate(), []);
-  useEffect(() => {
-    const pass =
-      status === "Finding contact details"
-        ? "profile"
-        : status === "Matching roles and stories"
-          ? "experience"
-          : undefined;
-    if (!pass) return;
-    // Yield to the browser between passes so intermediate results can paint.
-    const frame = requestAnimationFrame(() =>
-      active.current?.postMessage(pass),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [status]);
   function cancel() {
     active.current?.terminate();
     active.current = null;
     setStatus("");
   }
-  function clear() {
-    cancel();
-    setFile(undefined);
-    setTemplate(undefined);
-    setCompanies(undefined);
-    setExtracted("");
+  async function start(
+    text: string,
+    input?: File,
+    detected?: Recognition,
+    choice?: typeof destination,
+    blank = false,
+  ) {
+    if (
+      !blank &&
+      (!text.trim() || text.length > 100000 || text.includes("\0"))
+    ) {
+      setError("Choose readable text up to 100,000 characters.");
+      return;
+    }
+    setStatus("Saving original");
     setError("");
+    try {
+      const entry = blank
+        ? undefined
+        : prepare(text, choice, detected?.template);
+      const record = await create(
+        blank
+          ? { blank: true, name: "Blank draft", text: "" }
+          : { name: input?.name ?? "Pasted resume", file: input, text },
+        detected,
+      );
+      onCreate(record, entry);
+    } catch {
+      setPaste(text);
+      setFile(input);
+      setStatus("");
+      setError(
+        "Could not save. Check site storage and retry. Your input is still here.",
+      );
+    }
   }
-  function extract(files: FileList | null) {
+  function extract(files: FileList | null, choice: typeof destination) {
     if (!files?.length || status) return;
     if (files.length !== 1) {
       setError("Choose one resume at a time.");
@@ -88,7 +86,7 @@ export default function Import({
     }
     setStatus("Reading on this device");
     function fail() {
-      clear();
+      cancel();
       setFile(input);
       setError(
         "No readable text found. Scans, protected files and some layouts are unsupported. Paste the text instead.",
@@ -102,46 +100,33 @@ export default function Import({
       worker.onerror = () => {
         if (active.current === worker) fail();
       };
+      let text = "",
+        template: Recognition["template"] | undefined;
       worker.onmessage = ({ data }) => {
         if (active.current !== worker) return;
         if (data === null) return fail();
-        // PDF.js also sends its own worker handshake on this channel.
         if (typeof data !== "object") return;
         if ("text" in data) {
-          setFile(input);
-          setExtracted(data.text);
+          text = data.text;
           setStatus("Finding contact details");
+          worker.postMessage("profile");
         } else if ("template" in data) {
-          setTemplate(data.template);
+          template = data.template;
           setStatus("Matching roles and stories");
-        } else if ("companies" in data) {
-          setCompanies(data.companies);
+          worker.postMessage("experience");
+        } else if ("companies" in data && template) {
           cancel();
+          void start(
+            text,
+            input,
+            { template, companies: data.companies },
+            choice,
+          );
         }
       };
       worker.postMessage(input);
     } catch {
       fail();
-    }
-  }
-  async function start(blank = false, approval?: Approval) {
-    setStatus("Saving original");
-    setError("");
-    try {
-      onCreate(
-        await create(
-          blank
-            ? { blank: true, name: "Blank draft", text: "" }
-            : { name: file?.name ?? "Pasted resume", file, text },
-          template && companies ? { template, companies } : undefined,
-        ),
-        approval,
-      );
-    } catch {
-      setStatus("");
-      setError(
-        "Could not save. Check site storage and retry. Your input is still here.",
-      );
     }
   }
   return (
@@ -151,7 +136,8 @@ export default function Import({
         <h1 tabIndex={-1}>
           Bring your <em>resume.</em>
         </h1>
-        <p>Import the version you already use, or start a new draft.</p>
+        <p>Choose a file or paste text to fill your resume template.</p>
+        <fieldset disabled={!!status}>{controls}</fieldset>
         <input
           hidden
           ref={picker}
@@ -159,7 +145,7 @@ export default function Import({
           accept=".pdf,.docx,.md,.markdown,.txt"
           disabled={!!status}
           onChange={(e) => {
-            extract(e.target.files);
+            extract(e.target.files, destination);
             e.target.value = "";
           }}
         />
@@ -182,145 +168,89 @@ export default function Import({
               setDrag(false);
           }}
           onDrop={(e) => {
-            if (!e.dataTransfer.files.length) return;
             e.preventDefault();
             setDrag(false);
-            extract(e.dataTransfer.files);
+            extract(e.dataTransfer.files, destination);
           }}
         >
           {status ? (
             <span className="orb3" aria-hidden="true" />
           ) : (
-            !file && (
-              <span className="symbol">
-                <FileUp aria-hidden="true" />
-              </span>
-            )
+            <span className="symbol">
+              <FileUp aria-hidden="true" />
+            </span>
           )}
-          <div role="status">
-            {status || (companies && "Local review ready · Nothing shared")}
-          </div>
-          {extracted && !status && (
-            <>
-              {template && (
-                <Sharing
-                  key={workspace.plan.connections.join("/")}
-                  workspace={workspace}
-                  template={template}
-                  source={text}
-                  approve={(a) => start(false, a)}
-                />
-              )}
-              <small>Keep everything local</small>
-              <button onClick={() => start()}>Review input</button>
-            </>
-          )}
-          {extracted && (
-            <div className="recognition">
-              <article className={"section" + (!template ? " running" : "")}>
-                <strong>
-                  {!template && <span className="orb3 mini" />}Profile
-                </strong>
-                {template && (
-                  <p>
-                    {contact ||
-                      "No contact details matched. Check the text and edit your profile."}
-                  </p>
-                )}
-              </article>
-              <article
-                className={
-                  "section" + (template && !companies ? " running" : "")
-                }
-              >
-                <strong>
-                  {template && !companies && <span className="orb3 mini" />}
-                  Experience
-                </strong>
-                {stories &&
-                  (stories.length ? (
-                    <>
-                      <small>
-                        {roles?.length} {roles?.length === 1 ? "role" : "roles"}{" "}
-                        · {stories.length}{" "}
-                        {stories.length === 1 ? "story" : "stories"}
-                      </small>
-                      <p>
-                        {[companies?.[0].employer, roles?.[0].title]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                      <p>{stories[0].contribution}</p>
-                    </>
-                  ) : (
-                    <p>
-                      No stories matched. Choose Review input to check
-                      unassigned lines and add companies manually, or change
-                      source to paste a corrected copy.
-                    </p>
-                  ))}
-              </article>
-            </div>
-          )}
+          <div role="status">{status}</div>
           {file && (
             <>
-              <p>
-                <strong>{file.name}</strong> · {text.length} characters
-              </p>
-              {extracted && (
-                <details>
-                  <summary>Check extracted text</summary>
-                  <div className="source">{text}</div>
-                </details>
-              )}
-              <button className="link" disabled={!!status} onClick={clear}>
-                {extracted ? "Change source" : "Remove attachment"}
+              <p>{file.name}</p>
+              <button
+                disabled={!!status}
+                onClick={() => {
+                  setFile(undefined);
+                  setError("");
+                }}
+              >
+                Remove attachment
               </button>
             </>
           )}
-          {!extracted && (
+          <label>
+            Drop a file or paste your resume
             <textarea
               aria-label="Paste resume"
               spellCheck={false}
-              placeholder="Drop a file here or paste your resume"
-              rows={paste ? 6 : 2}
+              placeholder="PDF, Word (.docx), Markdown or TXT"
+              rows={paste ? 5 : 2}
               className="intake"
               disabled={!!status}
               value={paste}
+              onPaste={(e) => {
+                const text = e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+                if (!paste && text.trim()) {
+                  e.preventDefault();
+                  void start(text, file, undefined, destination);
+                }
+              }}
               onChange={(e) => {
                 setPaste(e.target.value);
                 setError("");
               }}
             />
-          )}
-          {!file && (
-            <small>PDF, Word (.docx), Markdown or TXT · Up to 5 MB</small>
-          )}
-          {text.length > 100000 && (
-            <p role="alert">This resume exceeds 100,000 characters.</p>
-          )}
+          </label>
           {error && <p role="alert">{error}</p>}
-
-          {status && status !== "Saving original" ? (
-            <button onClick={clear}>Cancel import</button>
-          ) : (
-            !extracted && (
-              <button
-                className="main"
-                disabled={
-                  !!status || text.length > 100000 || (!!file && !text.trim())
-                }
-                onClick={() =>
-                  text.trim() ? start() : picker.current?.click()
-                }
-              >
-                {text.trim() || file ? "Review input" : "Choose file"}
-              </button>
+          {status ? (
+            status !== "Saving original" && (
+              <button onClick={cancel}>Cancel import</button>
             )
+          ) : (
+            <button
+              className="main"
+              disabled={paste.length > 100000 || (!!file && !paste.trim())}
+              onClick={() => {
+                if (paste.trim())
+                  void start(paste, file, undefined, destination);
+                else {
+                  picker.current?.click();
+                }
+              }}
+            >
+              {paste.trim() || file
+                ? destination
+                  ? "Scan resume"
+                  : "Review input"
+                : destination
+                  ? "Choose file and scan"
+                  : "Choose file"}
+            </button>
           )}
+          <small>Up to 5 MB · 50 PDF pages · 100,000 characters</small>
         </section>
-        {!text.trim() && !file && !status && (
-          <button className="link" onClick={() => start(true)}>
+        {!paste.trim() && !file && !status && (
+          <button
+            className="link"
+            onClick={() => start("", undefined, undefined, undefined, true)}
+          >
             Start a blank resume
           </button>
         )}
@@ -329,16 +259,12 @@ export default function Import({
             Back to library
           </button>
         )}
-        <small>
-          Original stays intact. Sharing with an agent is a separate step.
-        </small>
         <details>
           <summary>File limits and privacy</summary>
           <small>
-            Text PDFs up to 50 pages, DOCX and UTF-8 text up to 100,000
-            characters. Paste text for scans and check extraction for missing
-            content. Use a private profile. Anyone with access to it can read
-            local originals and drafts until site data is cleared.
+            Use a private browser. Anyone with access to it can read local
+            originals and drafts. Images, hidden links and some layouts may be
+            missed. Paste readable text for scans.
           </small>
         </details>
       </div>

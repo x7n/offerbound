@@ -1,8 +1,9 @@
-import { Sharing, type Approval } from "../resume/Sharing";
-import { useUploadScan } from "../resume/Scanning";
+import { ResumeScan, type Entry } from "../resume/Sharing";
+import { ScanFlow } from "../resume/ScanFlow";
+import { canScanOriginal, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useState, useRef } from "react";
 import type { Workspace } from "../plan";
 import { ReceiptView } from "../AgentControls";
 import {
@@ -35,7 +36,7 @@ function download(blob: Blob, name: string) {
 export default function Experience(workspace: Workspace) {
   const [approvedScan, setApprovedScan] = useState<{
     id: string;
-    approval: Approval;
+    approval: Entry;
   }>();
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string>();
@@ -151,7 +152,7 @@ function Studio({
   onDeleted: () => void;
   notice: string;
   initial: Resume;
-  approval?: Approval;
+  approval?: Entry;
   workspace: Workspace;
   records: Resume[];
   select: (i: number) => void;
@@ -185,11 +186,16 @@ function Studio({
       .then(setCopies)
       .catch(() => setMessage("Copy history unavailable."));
   }, [initial.id]);
-  const upload = useUploadScan(initial, approval, change, request);
-  const banner = useRef<HTMLDivElement>(null);
+  const upload = useUploadScan(record, approval, change, request);
+  const revisionChannel = "offerbound-resume-revisions-" + initial.id;
+  const externalSave = useEffectEvent((revision: number) => {
+    if (revision > saved.current) upload.invalidate();
+  });
   useEffect(() => {
-    if (upload.running) banner.current?.scrollIntoView({ block: "start" });
-  }, [upload.running]);
+    const channel = new BroadcastChannel(revisionChannel);
+    channel.onmessage = ({ data }) => externalSave(data);
+    return () => channel.close();
+  }, [revisionChannel]);
   const busy = legacyBusy || upload.running;
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
@@ -201,7 +207,7 @@ function Studio({
     return () => window.removeEventListener("beforeunload", warn);
   }, [state, busy]);
   async function flush() {
-    if (writing.current) return;
+    if (writing.current) return false;
     writing.current = true;
     setState("Saving");
     try {
@@ -209,20 +215,25 @@ function Studio({
         const next = latest.current;
         await save(next.id, next.draft, saved.current);
         saved.current = next.draft.revision;
+        const channel = new BroadcastChannel(revisionChannel);
+        channel.postMessage(saved.current);
+        channel.close();
         const waiting = pending.get(next.id);
         if (waiting?.record === next) pending.delete(next.id);
         else if (waiting) waiting.expected = saved.current;
         onSaved(next);
       }
       setState("Saved");
+      return true;
     } catch {
       setState("Unsaved");
+      return false;
     } finally {
       writing.current = false;
     }
   }
-  function change(edit: Parameters<Change>[0]) {
-    if (retired.current) return;
+  async function change(edit: Parameters<Change>[0]) {
+    if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     draft.revision++;
@@ -230,7 +241,7 @@ function Studio({
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
     setMessage("");
-    void flush();
+    return flush();
   }
   const { draft, source } = record;
   const approved = approvedText(record);
@@ -283,12 +294,20 @@ function Studio({
   return (
     <div className="studio">
       {notice && <p role="status">{notice}</p>}
-      <div className="intro">
+      <div className={upload.running ? "intro scanning" : "intro"}>
         <span className="cap">
-          {scan ? "Resume scan" : "Experience · Resume studio"}
+          {upload.running
+            ? source.name
+            : scan
+              ? "Resume scan"
+              : "Experience · Resume studio"}
         </span>
         <h1 tabIndex={-1}>
-          {scan ? (
+          {upload.running ? (
+            <>
+              Your <em>structured resume.</em>
+            </>
+          ) : scan ? (
             <>
               Watch your resume <em>take shape.</em>
             </>
@@ -298,7 +317,7 @@ function Studio({
             </>
           )}
         </h1>
-        {scan ? (
+        {upload.running ? null : scan ? (
           <div className="section running actions">
             <span className="orb3" aria-hidden="true" />
             <div>
@@ -348,7 +367,7 @@ function Studio({
             </select>
           </label>
         )}
-        {!source.blank && <SourceReview record={record} />}
+        {!source.blank && !upload.running && <SourceReview record={record} />}
         {source.blank ? (
           <span className="pill">Blank draft</span>
         ) : (
@@ -375,39 +394,41 @@ function Studio({
         <p role="status">Deleting resume…</p>
       ) : (
         <>
-          {upload.running ? (
-            <div
-              ref={banner}
-              className="section running actions"
-              role="status"
-            >
-              <span className="orb3" aria-hidden="true" />
-              <strong>
-                {upload.status} ·{" "}
-                {upload.view?.started ? "Scanning resume" : "Starting scan"}
-              </strong>
-              <button onClick={() => request.current?.abort()}>
-                Cancel scan
-              </button>
-            </div>
-          ) : (
-            upload.status && <p role="status">{upload.status}</p>
-          )}
-          {upload.retry && !busy && state === "Saved" && (
-            <Sharing
-              key={workspace.plan.connections.join("/")}
-              workspace={workspace}
-              template={upload.originalTemplate}
-              source={source.text}
-              approve={upload.start}
+          {!source.blank &&
+            !busy &&
+            state === "Saved" &&
+            canScanOriginal(draft) &&
+            !upload.review?.finding && (
+              <details className="restart" open={upload.retry}>
+                <summary>
+                  {upload.retry
+                    ? "Connect or resume scan"
+                    : "Scan saved original"}
+                </summary>
+                <ResumeScan
+                  key={
+                    workspace.plan.tests.map((t) => t.id).join("/") +
+                    workspace.plan.connections.join("/")
+                  }
+                  workspace={workspace}
+                  source={source.text}
+                  start={upload.start}
+                />
+              </details>
+            )}
+          <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
+            <Editor
+              record={record}
+              change={upload.edit}
+              scan={scan}
+              preview={upload.view}
             />
-          )}
-          <Editor {...{ record, change, scan }} preview={upload.view} />
+          </ScanFlow>
           {!upload.running && (
             <Requests
               {...{
                 record,
-                change,
+                change: upload.edit,
                 workspace,
                 busy,
                 setBusy,
