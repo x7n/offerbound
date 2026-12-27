@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
 import { clearRole, matchingBlock, roleLines, storyRows } from "./protocol.ts";
-import { bullet, describe } from "./roles.ts";
+import { bullet, describe, parts } from "./roles.ts";
 
 const text = z.string();
 const pair = z.strictObject({ label: text, value: text });
@@ -136,7 +136,8 @@ function roleEvidence(
   if (known[field]) return matches(known[field]);
   if (field === "employer" && !known.canInherit && value)
     return header
-      .split(/[|\n]/)
+      .split("\n")
+      .flatMap(parts)
       .some(
         (part) => /^\d+[A-Z][a-z]+$/.test(part.trim()) && matches(part.trim()),
       );

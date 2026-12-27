@@ -137,6 +137,12 @@ test("scan fields are section scoped and final evidence must match the same comp
 
 test("title-first headings bind product roles and numeric company names", () => {
   for (const [heading, title, employer, dates] of [
+    ...[" at ", " · ", "\t"].map((separator) => [
+      "Software Engineer" + separator + "1Password | 2021 - Present",
+      "Software Engineer",
+      "1Password",
+      "2021 - Present",
+    ]),
     [
       "Software Engineer | 1Password | 2021 - Present",
       "Software Engineer",

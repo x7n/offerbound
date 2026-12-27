@@ -65,7 +65,7 @@ export function clean(line: string) {
     .replace(/^\*\*([^*]+)\*\*$/, "$1")
     .trim();
 }
-function parts(line: string) {
+export function parts(line: string) {
   return clean(line)
     .split(/\s*(?:[|·•]|\t)\s*|\s+(?:[-–]|at)\s+|\s{2,}/i)
     .map(clean)
