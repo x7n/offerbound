@@ -246,8 +246,8 @@ export function resumeName({ draft, source }: Resume) {
 function versionCompanies(companies: Company[]) {
   return JSON.stringify(companies.map(({ roles, ...company }) => ({
     ...company,
-    roles: roles.map(({ location = "", period, stories, ...role }) => {
-      const { start, end, present } = period ?? readPeriod(role.dates);
+    roles: roles.map(({ location = "", dates, period, stories, ...role }) => {
+      const { start, end, present } = period ?? readPeriod(dates);
       return {
         ...role,
         location,

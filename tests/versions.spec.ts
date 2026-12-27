@@ -14,9 +14,9 @@ const source = [
   "Pacific College",
 ].join("\n");
 
-async function create(page: Page) {
+async function create(page: Page, text = source) {
   await page.goto("/experience");
-  await page.getByLabel("Paste resume").fill(source);
+  await page.getByLabel("Paste resume").fill(text);
   await page.getByText("Review input").click();
   await expect(
     page.getByText("Saved in this browser", { exact: true }),
@@ -138,6 +138,42 @@ test("reverting imported role and story edits keeps version 1 current", async ({
   await page.getByText("Open and edit").click();
   await expect(save).toBeDisabled();
   expect(await keys(page)).toHaveLength(1);
+});
+
+test("reverting compact dates and ongoing roles preserves the saved version", async ({ page }) => {
+  await create(page, [
+    "Experience",
+    "Acme | Engineer | 01/2020–03/2024",
+    "Built tests.",
+    "Acme | Manager | 2024-Now",
+    "Led hiring.",
+    "Acme | Director | 2025–Current",
+    "Led reviews.",
+  ].join("\n"));
+  await page.getByRole("button", { name: "Save as a resume" }).click();
+  await page.getByText("Open and edit").click();
+  await page.locator(".company-head").click();
+  const save = page.getByRole("button", { name: "Save version" });
+  for (const [index, original] of ["03/2024", "2024", "2025"].entries()) {
+    await page.getByText("Edit role").nth(index).click();
+    const field = page.getByLabel(index === 0 ? "End date" : "Start date");
+    await expect(field).toHaveValue(original);
+    await field.fill(index === 0 ? "04/2024" : "2023");
+    await expect(save).toBeEnabled();
+    await field.fill(original);
+    await expect(page.getByText("Draft matches version 1")).toBeVisible();
+    await expect(save).toBeDisabled();
+    await page.getByText("Done editing").click();
+  }
+  await page.getByRole("button", { name: "Saved resumes" }).click();
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  await expect(page.getByText(/Draft edited/)).toHaveCount(0);
+  await page.getByText("Open and edit").click();
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  const preview = page.getByRole("article", { name: "Version 1" });
+  for (const dates of ["01/2020–03/2024", "2024-Now", "2025–Current"])
+    await expect(preview).toContainText(dates);
 });
 
 test("failed version transaction can retry once and stale tabs cannot duplicate it", async ({
