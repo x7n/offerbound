@@ -98,7 +98,7 @@ function ApplicationEditor({
 }
 function DateSeen() {
   const today = useLocalDate();
-  const [date, setDate] = useState<string>();
+  const [date, setDate] = useState(today);
   return (
     <label>
       Date seen
@@ -106,7 +106,7 @@ function DateSeen() {
         type="date"
         name="date"
         required
-        value={date ?? today}
+        value={date}
         onChange={(e) => setDate(e.target.value)}
         max={today}
       />

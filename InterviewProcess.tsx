@@ -238,6 +238,7 @@ function PracticeFields({
   plan,
 }: Props & { round: Interview; records: Prep["records"] }) {
   const today = useLocalDate();
+  const [openedOn] = useState(today);
   const [kind, setKind] = useState("New practice");
   const draft = kind === "New practice" ? round.draft : undefined;
   const [questions, setQuestions] = useState<Record<string, string>>({
@@ -362,7 +363,7 @@ function PracticeFields({
             Practice date
             <input
               type="date"
-              {...field("date", draft?.date ?? today)}
+              {...field("date", draft?.date ?? openedOn)}
               max={today}
               required
             />

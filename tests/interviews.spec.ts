@@ -808,6 +808,46 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
 test.describe("local day changes", () => {
   test.use({ timezoneId: "America/Los_Angeles" });
 
+  test("untouched evidence dates stay on the day the editor opened", async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date("2035-10-10T23:55:00-07:00") });
+    const roles = await seed(page);
+    const { click, view, field, state } = controls(page);
+    await click("Edit process");
+    await click("Add round");
+    await field("Interview name").fill("Intro");
+    await click("Save process");
+    await click("Start practice");
+    await field("Response").fill("My answer");
+    await expect(field("Practice date")).toHaveValue("2035-10-10");
+    await page.clock.fastForward("10:00");
+    await expect(field("Practice date")).toHaveAttribute("max", "2035-10-11");
+    for (const activity of ["Previous practice", "External practice", "New practice"]) {
+      await field("Activity").selectOption(activity);
+      await expect(field("Practice date")).toHaveValue("2035-10-10");
+    }
+    await click("Save draft");
+    expect((await state()).practice[0].date).toBe("2035-10-10");
+    await page.locator(".process .next-up").getByText("Resume practice").click();
+    await expect(field("Practice date")).toHaveValue("2035-10-10");
+    await click("Log practice");
+    expect((await state()).practice[0].date).toBe("2035-10-10");
+    await view("Openings");
+    await click("Add opening");
+    await field("Opening title").fill("Core");
+    await field("Target role").selectOption(roles[0].id);
+    await field("Source").fill("Official board");
+    await expect(field("Date seen")).toHaveValue("2035-10-11");
+    await page.clock.fastForward("24:00:00");
+    await expect(field("Date seen")).toHaveAttribute("max", "2035-10-12");
+    await expect(field("Date seen")).toHaveValue("2035-10-11");
+    await click("Save opening");
+    expect((await state()).openings[0].date).toBe("2035-10-11");
+    await click("Add opening");
+    await expect(field("Date seen")).toHaveValue("2035-10-12");
+  });
+
   test("midnight and returning to the tab refresh schedules without losing edits", async ({
     page,
   }) => {
