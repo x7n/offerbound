@@ -135,6 +135,31 @@ test("scan fields are section scoped and final evidence must match the same comp
   ]);
 });
 
+test("title-first headings bind product roles and numeric company names", () => {
+  for (const [heading, title, employer, dates] of [
+    [
+      "Software Engineer | 1Password | 2021 - Present",
+      "Software Engineer",
+      "1Password",
+      "2021 - Present",
+    ],
+    ["Product Owner | Cedar Labs", "Product Owner", "Cedar Labs", ""],
+  ]) {
+    const row = { ...result.experience[0], title, employer, dates };
+    const input = {
+      ...task,
+      experience: [heading + "\n- " + row.contribution],
+    };
+    expect(validateScan(input, { ...result, experience: [row] })).toBeDefined();
+    expect(
+      validateScan(input, {
+        ...result,
+        experience: [{ ...row, title: employer, employer: title }],
+      }),
+    ).toBeUndefined();
+  }
+});
+
 async function upload(page: Page) {
   await page.goto("/experience");
   await page.evaluate(() =>

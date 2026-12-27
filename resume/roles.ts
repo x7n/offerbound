@@ -1,7 +1,7 @@
 // Keep offsets implicit by returning exact contiguous source blocks. Do not
 // synthesize a heading for a promotion or borrow facts from another role.
 const title =
-  /\b(?:engineer|developer|manager|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)(?:\s+(?:i{1,3}|iv|[1-5]))?$/i;
+  /\b(?:engineer|developer|manager|product owner|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)(?:\s+(?:i{1,3}|iv|[1-5]))?$/i;
 const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?`;
 const ongoing = ["present", "now", "current"];
 const period = new RegExp(
@@ -271,7 +271,7 @@ export function describe(lines: string[]) {
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
       else if (title.test(part) && isName(part)) job = part;
-      else if (startsNumber(part) && part !== "3M") canInherit = false;
+      else if (startsNumber(part) && part !== "3M" && !/^\d+[A-Z][a-z]+$/.test(part)) canInherit = false;
       else if (!employer && isName(part) && (!metadata(row) || hasRole(row)))
         employer = part;
     }
