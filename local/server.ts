@@ -1,0 +1,93 @@
+// Only this explicitly started loopback server imports the CLI adapters.
+import { createServer } from "node:http";
+import next from "next";
+import { request } from "../agents.ts";
+import { run } from "./runtime.ts";
+
+const hostname = "127.0.0.1";
+const port = Number(process.env.PORT ?? 3921);
+const host = hostname + ":" + port;
+const app = next({ hostname, port, dev: false });
+await app.prepare();
+const handle = app.getRequestHandler();
+const shutdown = new AbortController();
+let active: ReturnType<typeof run> | undefined;
+const server = createServer(async (req, res) => {
+  const headers = req.headers;
+  if (
+    headers.host !== host ||
+    req.socket.remoteAddress !== hostname ||
+    Object.keys(headers).some(
+      (k) => k === "forwarded" || k.startsWith("x-forwarded-"),
+    )
+  ) {
+    res.writeHead(403).end();
+    return;
+  }
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  if (req.url !== "/local-assessment") return handle(req, res);
+  res.setHeader("Cache-Control", "no-store");
+  if (
+    req.method !== "POST" ||
+    headers.origin !== "http://" + host ||
+    headers["sec-fetch-site"] !== "same-origin" ||
+    headers["content-type"] !== "application/json"
+  ) {
+    res.writeHead(403).end();
+    return;
+  }
+  let input;
+  try {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 65536) throw Error();
+      chunks.push(chunk);
+    }
+    input = request.parse(JSON.parse(Buffer.concat(chunks).toString()));
+  } catch {
+    res.writeHead(400).end();
+    return;
+  }
+  if (shutdown.signal.aborted) return res.writeHead(503).end();
+  if (active) return res.writeHead(429).end();
+  if (res.destroyed) return;
+  const controller = new AbortController();
+  res.once("close", () => controller.abort());
+  try {
+    active = run(
+      input,
+      AbortSignal.any([
+        shutdown.signal,
+        controller.signal,
+        AbortSignal.timeout(90000),
+      ]),
+    );
+    const result = await active;
+    res
+      .writeHead("feedback" in result ? 200 : 502, {
+        "Content-Type": "application/json",
+      })
+      .end(JSON.stringify(result));
+  } catch {
+    res.writeHead(502).end();
+  } finally {
+    active = undefined;
+  }
+}).listen(port, hostname, () =>
+  console.log("Offerbound local agents at http://" + host),
+);
+
+async function stop() {
+  if (shutdown.signal.aborted) return;
+  server.close();
+  shutdown.abort();
+  server.closeAllConnections();
+  // run settles only after the child closes and its temporary directory is removed.
+  await active?.catch(() => undefined);
+  await app.close();
+  process.exit(0);
+}
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);

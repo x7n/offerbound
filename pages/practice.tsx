@@ -53,6 +53,7 @@ export default function Practice({
               return setError("Write your response before saving.");
             const attempt = {
               id: crypto.randomUUID(),
+              assessments: [],
               company,
               question: question.id,
               prompt: question.prompt,
@@ -70,7 +71,9 @@ export default function Practice({
             ) {
               setError("");
               onSaved("Attempt saved.");
-              void router.push("/").catch(() => setError("Could not open Today."));
+              void router
+                .push("/")
+                .catch(() => setError("Could not open Today."));
               return;
             }
             pending.current = false;
@@ -111,6 +114,9 @@ export default function Practice({
             </button>
             <Link href="/practice">All questions</Link>
           </div>
+          <small>
+            Save first, then open Attempts on Today for optional agent feedback.
+          </small>
           {error && <p role="alert">{error}</p>}
         </form>
       ) : (

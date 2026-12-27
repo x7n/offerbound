@@ -18,6 +18,8 @@ export default function Today({ plan }: Workspace) {
   const remaining = questions.filter((q) => !tried.has(q.id));
   const next = remaining[0];
   const empty = !target && !history.length;
+  const firstVisit =
+    !plan.companies.length && !plan.attempts.length && !plan.connections.length;
 
   return (
     <>
@@ -79,6 +81,11 @@ export default function Today({ plan }: Workspace) {
                 : "Targets"}
           </Link>
         </div>
+        {firstVisit && (
+          <Link className="connect" href="/agents">
+            Connect a personal agent
+          </Link>
+        )}
         <Orbit />
       </section>
       {!empty && (
@@ -123,6 +130,11 @@ export default function Today({ plan }: Workspace) {
                 </summary>
                 <p>{a.prompt}</p>
                 <div className="response">{a.response}</div>
+                <Link href={"/assess?id=" + a.id}>
+                  {a.assessments.length
+                    ? "Review assessment requests (" + a.assessments.length + ")"
+                    : "Assess this attempt"}
+                </Link>
               </details>
             ))}
             <small>Proficiency unassessed · Retention unknown</small>

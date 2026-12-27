@@ -1,9 +1,12 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { assessment, provider, receipt } from "./agents";
 import { z } from "zod";
 
 export const questions = [
   {
     id: "incident",
+    version: "1",
+    rubric: "Explain how you would check in-flight order safety before rollback.",
     area: "Incident leadership",
     title: "A stalled rollout",
     action: "Manage",
@@ -14,6 +17,8 @@ export const questions = [
   },
   {
     id: "capacity",
+    version: "1",
+    rubric: "Quantify the backlog and explain a queue limit and duplicate prevention.",
     area: "Capacity planning",
     title: "A sudden surge",
     action: "Plan for",
@@ -24,6 +29,8 @@ export const questions = [
   },
   {
     id: "recovery",
+    version: "1",
+    rubric: "Explain how to reconcile conflicting writes and verify the repaired data.",
     area: "Data recovery",
     title: "The missing writes",
     action: "Recover",
@@ -34,6 +41,10 @@ export const questions = [
   },
 ];
 
+function newestFirst(a: { date: string }, b: { date: string }) {
+  return Date.parse(b.date) - Date.parse(a.date);
+}
+
 const attempt = z.object({
   id: z.uuid(),
   company: z.uuid().nullable(),
@@ -41,12 +52,21 @@ const attempt = z.object({
   prompt: z.string(),
   response: z.string(),
   date: z.iso.datetime(),
+  assessments: z
+    .array(assessment)
+    .default([])
+    .transform((records) => records.sort(newestFirst)),
 });
 const schema = z
   .object({
     companies: z.array(z.object({ id: z.uuid(), name: z.string() })),
     selected: z.uuid().nullable(),
     attempts: z.array(attempt),
+    connections: z.array(provider).default([]),
+    tests: z
+      .array(receipt)
+      .default([])
+      .transform((records) => records.sort(newestFirst)),
   })
   .refine(({ companies, selected, attempts }) => {
     const ids = new Set(companies.map((c) => c.id));
@@ -56,7 +76,11 @@ const schema = z
     );
   });
 export type Plan = z.infer<typeof schema>;
-export type Workspace = { plan: Plan; save: (next: Plan) => boolean };
+export type Workspace = {
+  plan: Plan;
+  isCurrent: () => boolean;
+  save: (next: Plan) => boolean;
+};
 
 const key = "offerbound.plan.v1";
 function read() {
@@ -67,31 +91,44 @@ function read() {
   }
 }
 
+export function subscribeExternalPlan(refresh: () => void) {
+  function changed(event: StorageEvent) {
+    if (
+      event.storageArea === localStorage &&
+      (event.key === key || event.key === null)
+    )
+      refresh();
+  }
+  window.addEventListener("storage", changed);
+  return () => window.removeEventListener("storage", changed);
+}
+
 function subscribe(refresh: () => void) {
-  window.addEventListener("storage", refresh);
+  const unsubscribe = subscribeExternalPlan(refresh);
   window.addEventListener("planchange", refresh);
   return () => {
-    window.removeEventListener("storage", refresh);
+    unsubscribe();
     window.removeEventListener("planchange", refresh);
   };
 }
 
-export function usePlan(): Workspace | "loading" | "unavailable" {
-  const raw = useSyncExternalStore(subscribe, read, () => undefined);
-  if (raw === undefined) return "loading";
-  if (raw === false) return "unavailable";
+export function readWorkspace(raw: ReturnType<typeof read> = read()): Workspace | undefined {
+  if (raw === false) return;
   try {
     const plan = schema.parse(
       raw === null
         ? { companies: [], selected: null, attempts: [] }
         : JSON.parse(raw),
     );
+    const isCurrent = () => read() === raw;
     return {
       plan,
+      isCurrent,
       save(next) {
         try {
-          if (!schema.safeParse(next).success || read() !== raw) return false;
-          localStorage.setItem(key, JSON.stringify(next));
+          const parsed = schema.safeParse(next);
+          if (!parsed.success || !isCurrent()) return false;
+          localStorage.setItem(key, JSON.stringify(parsed.data));
           window.dispatchEvent(new Event("planchange"));
           return true;
         } catch {
@@ -100,6 +137,18 @@ export function usePlan(): Workspace | "loading" | "unavailable" {
       },
     };
   } catch {
-    return "unavailable";
+    return undefined;
   }
+}
+
+export function usePlan(): Workspace | "loading" | "unavailable" {
+  const raw = useSyncExternalStore(subscribe, read, () => undefined);
+  const [loaded, setLoaded] = useState<{ raw: string | null; workspace: Workspace }>();
+  if (raw === undefined) return "loading";
+  if (loaded?.raw === raw) return loaded.workspace;
+  if (raw === false) return loaded?.workspace ?? "unavailable";
+  const workspace = readWorkspace(raw);
+  if (!workspace) return loaded?.workspace ?? "unavailable";
+  setLoaded({ raw, workspace });
+  return workspace;
 }
