@@ -165,14 +165,14 @@ function connects(previous: string, line: string) {
     /\b(?:that|which|who)\s*$/.test(previous) ||
     /^\s*\p{Ll}+ed\s+by\s+/u.test(line) ||
     (/\b(?:a|an|the)\s*$/i.test(previous) && hasRole(line) && !period.test(line)) ||
-    (compactAmount.test(line.trim()) && followsMeasurementVerb(previous, line));
+    (compactAmount.test(line) && followsMeasurementVerb(previous, line));
 }
 
 function followsMeasurementVerb(previous: string, line: string) {
   if (/\b(?:processed|stored|transferred|saved|reduced|increased)\s*$/i.test(previous)) return true;
   if (!bullet.test(previous)) return false;
   const verb = previous.replace(bullet, "").trim();
-  return /^\p{L}+$/u.test(verb) && isAction(verb + " " + line.trim());
+  return /^\p{L}+$/u.test(verb) && isAction(verb + " " + line);
 }
 
 function continuationPhrase(value: string) {
@@ -183,8 +183,8 @@ function continuationPhrase(value: string) {
 }
 
 export function continuesBullet(previous: string, line: string) {
-  const connected = connects(previous, line);
-  const value = line.trim();
+  const value = clean(line);
+  const connected = connects(clean(previous), value);
   const wrapped = connected || /^\s/.test(line);
   const wrappedNumber = !period.test(value) &&
     (connected ? startsNumber(value) : standaloneNumber(value) || compactAmount.test(value));
@@ -211,9 +211,9 @@ export function startsRole(lines: string[], start: number, index: number) {
   const next = lines[index + 1] ?? "";
   if (role && metadataRow(next)) return true;
   const employer = employerBeforeTitle(line, next);
-  const connected = connects(lines[index - 1], lines[index]);
+  const name = clean(line);
+  const connected = connects(clean(lines[index - 1]), name);
   if (employer && !connected) {
-    const name = clean(line);
     if ((startsNumber(name) && !standaloneNumber(name)) || corporateSuffix.test(name)) return true;
     const words = name.split(/\s+/);
     const last = words[words.length - 1];
@@ -226,7 +226,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
       return !connected &&
-        !(employer && (/^\p{Ll}+\s/u.test(line) || continuationPhrase(line))) &&
+        !(employer && (/^\p{Ll}+\s/u.test(name) || continuationPhrase(name))) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }

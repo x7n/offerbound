@@ -199,11 +199,12 @@ function readContact(result: Template, line: string, first: boolean) {
     result.links.push(...urls);
     if (email) result.email ||= email;
     if (phone) result.phone ||= phone;
-    for (const part of fragments) {
+    for (const [position, part] of fragments.entries()) {
+      const namePosition = first && !index && !position && bit.startsWith(part);
       const city = part.match(cityState)?.[1];
-      if (!result.location && city && (result.name || city.split(/\s+/).length <= 2))
+      if (!result.location && city && (!namePosition || result.name || city.split(/\s+/).length <= 2))
         result.location = part;
-      else if (first && !index && part === fragments[0] && bit.startsWith(part) && candidateName(part))
+      else if (namePosition && candidateName(part))
         result.name = part;
     }
   }

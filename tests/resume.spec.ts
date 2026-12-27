@@ -2181,6 +2181,12 @@ test("mixed profile labels retain each qualification up to the next field", () =
 
 test("wrapped role evidence stays with its employer before a promotion", () => {
   for (const excerpt of [
+    "- Migrated services to\n **AWS**",
+    "- Migrated services to\n**AWS**",
+    "- Reduced costs by\n **20%**",
+    "- Reduced costs by\n**20%**",
+    "- Archived\n**10TB**",
+    "- Built dashboards\n**using Python**",
     "- Expanded service coverage across\n North America",
     "- Expanded service coverage across\nNorth America",
     "- Built dashboards serving\n12 teams",
@@ -2591,6 +2597,18 @@ test("Markdown emphasis preserves individual and grouped contact fields", () => 
   for (const row of ["# **Ada Moreno** | **ada@example.test**", "# **Ada Moreno | ada@example.test**"]) {
     expect(readTemplate(row)).toMatchObject({ name: "Ada Moreno", email: "ada@example.test" });
     expect(profileMatcher(row, true)(new Set(["Ada Moreno", "ada@example.test"]))).toBe(true);
+  }
+});
+
+test("multiword cities outside the name position count toward profile coverage", () => {
+  const email = "ada@example.test";
+  const location = "Salt Lake City, UT";
+  for (const gap of [" | ", " • ", "\t", " ", " - ", "\n"]) {
+    const row = email + gap + location;
+    expect(readTemplate(row)).toMatchObject({ name: "", email, location });
+    const matches = profileMatcher(row.split("\n").at(-1)!, gap !== "\n");
+    expect(matches(new Set([email, location]))).toBe(true);
+    expect(matches(new Set([email]))).toBe(false);
   }
 });
 
