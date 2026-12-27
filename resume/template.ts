@@ -144,7 +144,7 @@ function contactParts(line: string, first: boolean) {
     if (previous.label && !previous.link && !part.label &&
         (!previous.field || previous.field === "authorization")) {
       const { email, phone, urls } = contactValues(part.value);
-      if (!email && !phone && !urls.length) {
+      if (!email && !phone && !urls.length && !cityState.test(part.value)) {
         previous.value += bits[i - 1] + bits[i];
         continue;
       }

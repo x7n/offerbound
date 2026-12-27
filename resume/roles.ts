@@ -137,9 +137,13 @@ function startsNumber(value: string) {
   return /^(?:\p{Sc}\s*)?\p{Nd}/u.test(value) || percentage.test(value);
 }
 
+function standaloneNumber(value: string) {
+  return startsNumber(value) && !/^\p{Nd}+\p{L}/u.test(value);
+}
+
 function connects(previous: string, line: string) {
   const comparison = line.match(/^\s*(?:from|to)\s+(.+)/i)?.[1];
-  return /\b(?:and|or|from|to|for|with|using|by)\s*$/i.test(previous) ||
+  return /\b(?:and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over)\s*$/i.test(previous) ||
     (!!comparison && startsNumber(comparison));
 }
 
@@ -147,7 +151,7 @@ export function continuesBullet(previous: string, line: string) {
   const connected = connects(previous, line);
   const value = line.trim();
   const wrapped = connected || /^\s/.test(line);
-  const wrappedNumber = wrapped && startsNumber(value);
+  const wrappedNumber = !period.test(value) && (wrapped ? startsNumber(value) : standaloneNumber(value));
   return (
     !/[.!?]\s*$/.test(previous) &&
     (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value))) &&
@@ -171,14 +175,14 @@ export function startsRole(lines: string[], start: number, index: number) {
     const name = clean(line);
     if (corporateSuffix.test(name)) return true;
     const properName = name.split(/\s+/).every((word) => /\p{Lu}/u.test(word) || !/\p{L}/u.test(word));
-    if (properName && describe(lines.slice(index, index + 5)).dates) return true;
+    if (properName && !standaloneNumber(name) && describe(lines.slice(index, index + 5)).dates) return true;
   }
   if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
       return !connects(lines[index - 1], line) &&
-        !(employer && /^\p{Ll}+\s/u.test(line)) &&
+        !(employer && (standaloneNumber(line) || /^\p{Ll}+\s/u.test(line))) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }

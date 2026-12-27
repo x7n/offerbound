@@ -1,4 +1,4 @@
-import { emptyTemplate, experienceBlocks, readTemplate } from "../resume/template";
+import { emptyTemplate, experienceBlocks, profileCovers, readTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
 import { appendSection, approvedText, localCompanies, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
@@ -2097,6 +2097,21 @@ test("wrapped bullets keep connective phrases and exclude profile URLs", () => {
   }
 });
 
+test("profile separators keep cities out of qualifications and custom fields", () => {
+  for (const label of ["Work authorization", "Status"]) {
+    const row = `Ada Moreno | ${label}: F-1 OPT | Requires sponsorship | Oakland, CA | ada@example.test`;
+    const profile = readTemplate(row);
+    expect(profile.location).toBe("Oakland, CA");
+    const qualification = "F-1 OPT | Requires sponsorship";
+    if (label === "Status") expect(profile.custom).toEqual([{ label, value: qualification }]);
+    else expect(profile.authorization).toBe(qualification);
+    const fields = new Set(["Ada Moreno", qualification, "ada@example.test"]);
+    expect(profileCovers(row, fields, true)).toBe(false);
+    fields.add("Oakland, CA");
+    expect(profileCovers(row, fields, true)).toBe(true);
+  }
+});
+
 test("profile separators preserve authorization qualifications and custom values", () => {
   expect(readTemplate("Work authorization: F-1 OPT | Requires sponsorship\nR&D: May • June\nPreference 1: Remote | Hybrid"))
     .toMatchObject({ authorization: "F-1 OPT | Requires sponsorship", custom: [{ label: "R&D", value: "May • June" }, { label: "Preference 1", value: "Remote | Hybrid" }] });
@@ -2123,6 +2138,9 @@ test("mixed profile labels retain each qualification up to the next field", () =
 
 test("wrapped role evidence stays with its employer before a promotion", () => {
   for (const excerpt of [
+    "- Expanded service coverage across\n North America",
+    "- Expanded service coverage across\nNorth America",
+    "- Built dashboards serving\n12 teams",
     "- Migrated services to\n AWS across three regions",
     "- Migrated services to\n AWS",
     "- Migrated services to\nGoogle Cloud",
@@ -2163,6 +2181,19 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
       ],
     }]);
   }
+});
+
+test("flush-left counts complete unfinished bullets without swallowing dates or list items", () => {
+  const header = "Acme | Engineer\n2020 - Present";
+  const excerpt = "- Built dashboards serving\n12 teams";
+  const block = header + "\n" + excerpt + "\n2. Led onboarding.";
+  expect(clearRole(block)).toBe(true);
+  expect(localCompanies("Experience\n" + block)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [
+      { excerpt }, { excerpt: "2. Led onboarding." },
+    ] }],
+  }]);
+  expect(clearRole(header + "\n- Built dashboards serving\n2021 - 2022")).toBe(false);
 });
 
 test("a connected technology list stays in the dated role without absorbing metadata", () => {
