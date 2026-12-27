@@ -1,0 +1,207 @@
+import { test, expect, type Page } from "@playwright/test";
+const key = "offerbound.plan.v2";
+async function seed(page: Page) {
+  const roles = ["Platform", "Backend"].map((title) => ({
+    id: crypto.randomUUID(),
+    title,
+    level: "",
+    location: "",
+  }));
+  const company = { id: crypto.randomUUID(), name: "Harbor Labs", roles };
+  const legacy = JSON.stringify({
+    companies: [company],
+    selected: company.id,
+    selectedRole: roles[0].id,
+    attempts: [
+      {
+        id: crypto.randomUUID(),
+        company: company.id,
+        question: "incident",
+        response: "Check the queue",
+        prompt: "Rollback?",
+        date: "2026-01-02T20:00:00Z",
+      },
+    ],
+  });
+  await page.goto("/targets");
+  await page.evaluate(
+    ([key, legacy]) => localStorage.setItem(key, legacy),
+    [key, legacy],
+  );
+  await page.goto("/targets?company=" + company.id + "&role=" + roles[0].id);
+  await expect(
+    page.getByRole("heading", { name: "Harbor Labs" }),
+  ).toBeVisible();
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(legacy);
+  return roles;
+}
+function controls(page: Page) {
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const view = (name: string) =>
+    page.getByRole("link", { name, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const field = (name: string) => dialog.getByLabel(name);
+  const state = () =>
+    page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
+      key,
+    );
+  return { click, view, field, dialog, state };
+}
+test("shared library, all-role watch preferences and explicit question links survive reload", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, state, dialog } = controls(page);
+  await view("Runbook");
+  await click("Add signal");
+  await field("Culture").fill("Own outcomes");
+  await field("Source").fill("Public handbook");
+  await field("Private notes").fill("Follow up");
+  await click("Save signal");
+  await view("Questions");
+  await click("Add question");
+  await field("Question type").selectOption("Coding");
+  await field("Problem statement").fill("Merge intervals");
+  await field("Format, examples").fill("Empty ranges");
+  await field("Role: Platform").check();
+  await field("Role: Backend").check();
+  await click("Save question");
+  expect((await state()).questions[0].roles).toEqual(roles.map((r) => r.id));
+  await click("Add question");
+  await field("Prompt").fill("Lead a project");
+  await click("Save question");
+  await view("Overview");
+  await view("Role: Backend");
+  await view("Questions");
+  await expect(page.getByText("Merge intervals")).toBeVisible();
+  await page.getByLabel("Filter by role").selectOption(roles[1].id);
+  await expect(page.getByText("Lead a project")).toBeVisible();
+  await view("Runbook");
+  await click("Edit signal");
+  await expect(field("Private notes")).toHaveValue("Follow up");
+  await dialog.press("Escape");
+  await view("Openings");
+  await page.getByLabel("Role: Platform").check();
+  await page.reload();
+  await expect(page.getByLabel("Role: Platform")).toBeChecked();
+  await expect(page.getByLabel("Role: Backend")).not.toBeChecked();
+  await expect(
+    page.getByText(/monitoring and alerts are unavailable/),
+  ).toBeVisible();
+  await click("Add opening");
+  await field("Opening title").fill("Core");
+  await field("Target role").selectOption(roles[0].id);
+  await field("Source").fill("Official board");
+  await click("Save opening");
+  await click("Record application");
+  await click("Save application");
+  await expect(dialog).toBeVisible();
+  await field("I applied").check();
+  await click("Save application");
+  await view("Applications");
+  await expect(page.getByText("Core · Applied")).toBeVisible();
+});
+test("ordered groups, practice before applying, prior evidence and actual schedules stay role scoped", async ({
+  page,
+}, info) => {
+  const roles = await seed(page);
+  const { click, view, field, state, dialog } = controls(page);
+  await view("Questions");
+  await click("Add question");
+  await field("Question type").selectOption("System design");
+  await field("Design prompt").fill("Design a queue");
+  await field("Constraints").fill("Bound latency");
+  await click("Save question");
+  await view("Overview");
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Intro");
+  await click("Add group");
+  await field("Group name").fill("Onsite");
+  await field("Group order").selectOption("Flexible");
+  await field("Interview name").nth(1).fill("Architecture");
+  await field("Interview format").nth(1).selectOption("System design");
+  await field("Interview name").nth(2).fill("Pairing");
+  await click("Save process");
+  const id = (await state()).roles[0].stages[1].interviews[0].id;
+  await click("Edit process");
+  await click("Move stage 2 up");
+  await click("Move interview 1 down");
+  await click("Save process");
+  expect((await state()).roles[0].stages[0].interviews[1].id).toBe(id);
+  const round = (name: string) =>
+    page.getByRole("article").filter({ hasText: name });
+  await round("Architecture").getByText("Practice round").click();
+  await expect(dialog.getByText(/Bound latency/)).toBeVisible();
+  await field("Response").fill("Measure backlog");
+  await click("Save draft");
+  await page.reload();
+  await expect(page.getByText(/0 of 3 expected/)).toBeVisible();
+  await round("Architecture").getByText("Resume practice").click();
+  await expect(field("Response")).toHaveValue("Measure backlog");
+  await click("Log practice");
+  await expect(page.getByText(/1 of 3 expected/)).toBeVisible();
+  await round("Intro").getByText("Practice round").click();
+  await field("Activity").selectOption("Reuse saved attempt");
+  await dialog.locator("select[name=attempt]").selectOption({ index: 2 });
+  await expect(dialog.getByText("Check the queue")).toBeVisible();
+  await click("Log practice");
+  await round("Pairing").getByText("Practice round").click();
+  await field("Activity").selectOption("External practice");
+  await field("Source").fill("Study group");
+  await click("Log practice");
+  await expect(page.getByText(/3 of 3 expected/)).toBeVisible();
+  await view("Applications");
+  await click("Record application");
+  await field("Application title").fill("Payments");
+  await field("Target role").selectOption(roles[0].id);
+  await field("I applied").check();
+  await click("Save application");
+  await click("Schedule interview");
+  await field("Expected interview").selectOption(id);
+  await field("Scheduled date").fill("2035-10-11");
+  await click("Save interview");
+  await view("Overview");
+  await page.reload();
+  const next = page.locator(".process .next-up");
+  await expect(next).toContainText("Architecture");
+  await round("Architecture")
+    .getByText(/Practice history/)
+    .click();
+  await expect(round("Architecture")).toContainText("Measure backlog");
+  await page.screenshot({
+    path: info.outputPath("process.png"),
+    fullPage: true,
+  });
+  await view("Applications");
+  await click("Schedule interview");
+  await field("Recruiter").fill("Team match");
+  await field("Scheduled date").fill("2035-10-10");
+  await click("Save interview");
+  await view("Overview");
+  await expect(next).toContainText("Team match");
+  await view("Today");
+  await expect(page.locator(".hero")).toContainText("Team match");
+  await view("Open preparation");
+  await view("Applications");
+  await page.getByText("Reschedule").last().click();
+  await field("Interview cancelled").check();
+  await click("Save interview");
+  await view("Overview");
+  await expect(next).toContainText("Architecture");
+  await view("Role: Backend");
+  await expect(page.getByText("Team match")).toHaveCount(0);
+  await view("Role: Platform");
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await click("Edit process");
+  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(
+    true,
+  );
+});

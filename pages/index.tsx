@@ -1,3 +1,4 @@
+import { preparation } from "../interviews";
 import Orbit from "../Orbit";
 import Link from "next/link";
 import {
@@ -20,6 +21,8 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
     areas.filter((a) => a.attempts.length).map((a) => a.question.id),
   );
   const next = remaining[0]?.question;
+  const round =
+    target && role ? preparation(target, role, plan).next : undefined;
   const empty = !target && !history.length;
   const firstVisit =
     !plan.companies.length && !plan.attempts.length && !plan.connections.length;
@@ -33,19 +36,28 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
       {target && (
         <Link href={targetUrl(target, role)}>
           {role ? roleName(role) : "Whole company"} ·{" "}
-          {goal ? goal.date + " · " + goal.hours + " h/week" : "View readiness"}
+          {goal
+            ? (goal.date ?? "Flexible date") +
+              (goal.hours ? " · " + goal.hours + " h/week" : "")
+            : "View readiness"}
         </Link>
       )}
       <section className="hero">
         <span className="caption">
-          {empty
-            ? "Getting started"
-            : next
-              ? "Up next  /  " + next.area + "  /  " + next.minutes + " min"
-              : "Starter set complete"}
+          {round
+            ? "Interview preparation"
+            : empty
+              ? "Getting started"
+              : next
+                ? "Up next  /  " + next.area + "  /  " + next.minutes + " min"
+                : "Starter set complete"}
         </span>
         <h2>
-          {empty ? (
+          {round ? (
+            <>
+              Practice <em>{round.name}</em>
+            </>
+          ) : empty ? (
             <>
               Choose your first <em>practice question.</em>
             </>
@@ -60,18 +72,35 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
           )}
         </h2>
         <p>
-          {empty
-            ? "Explore the starter set. Save your first response to see your progress here."
-            : next
-              ? next.preview
-              : "Revisit a question and try a different approach."}
+          {round
+            ? round.schedule
+              ? "Upcoming interview · " +
+                round.schedule.date +
+                " · " +
+                round.schedule.application
+              : round.attempts.length
+                ? "Revisit a less practiced interview."
+                : "No practice logged for this round yet."
+            : empty
+              ? "Explore the starter set. Save your first response to see your progress here."
+              : next
+                ? next.preview
+                : "Revisit a question and try a different approach."}
         </p>
         <div className="actions">
           <Link
             className="primary"
-            href={practiceUrl(target, role, empty ? undefined : next?.id)}
+            href={
+              round && target
+                ? targetUrl(target, role)
+                : practiceUrl(target, role, empty ? undefined : next?.id)
+            }
           >
-            {empty || next ? "Start practice" : "Practice again"}
+            {round
+              ? "Open preparation"
+              : empty || next
+                ? "Start practice"
+                : "Practice again"}
             <ArrowRight />
           </Link>
           <Link

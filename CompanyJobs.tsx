@@ -1,0 +1,312 @@
+import { Editor, put, type Context } from "./CompanyEditor";
+import {
+  expected,
+  statuses,
+  today,
+  type Application,
+  type Scheduled,
+} from "./interviews";
+import { roleName } from "./readiness";
+import type { Company, Role } from "./plan";
+
+type Opening = NonNullable<Company["openings"]>[number];
+function roleLabel(company: Company, id: string) {
+  const role = company.roles.find((r) => r.id === id);
+  return role ? roleName(role) : "Role unavailable";
+}
+function Roles({ roles }: { roles: Role[] }) {
+  return (
+    <label>
+      Target role
+      <select required name="role" defaultValue="">
+        <option value="">Choose a role</option>
+        {roles.map((r) => (
+          <option key={r.id} value={r.id}>
+            {roleName(r)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+function ApplicationEditor({
+  company,
+  update,
+  app,
+  opening,
+}: Context & { app?: Application; opening?: Opening }) {
+  const role = app?.role ?? opening?.role;
+  return (
+    <Editor
+      title={app ? "Edit application" : "Record application"}
+      quiet={!!app || !!opening}
+      action="Save application"
+      submit={(get) => {
+        if (!get("title")) return "Enter an application title.";
+        return update({
+          ...company,
+          applications: put(company.applications, {
+            id: app?.id ?? crypto.randomUUID(),
+            opening: app?.opening ?? opening?.id,
+            role: role ?? get("role"),
+            title: get("title"),
+            status: get("status") as Application["status"],
+            next: get("next"),
+            notes: get("notes"),
+            schedule: app?.schedule ?? [],
+          }),
+        });
+      }}
+    >
+      <label>
+        Application title
+        <input
+          name="title"
+          required
+          defaultValue={app?.title ?? opening?.title}
+        />
+      </label>
+      {role ? (
+        <p>{roleLabel(company, role)}</p>
+      ) : (
+        <Roles roles={company.roles} />
+      )}
+      <label>
+        Status
+        <select name="status" defaultValue={app?.status}>
+          {statuses.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Next step
+        <input name="next" defaultValue={app?.next} />
+      </label>
+      <label>
+        Notes
+        <textarea name="notes" defaultValue={app?.notes} />
+      </label>
+      {!app && (
+        <label className="check">
+          <input type="checkbox" required />I applied externally. Nothing will
+          be submitted here.
+        </label>
+      )}
+    </Editor>
+  );
+}
+export function Openings(ctx: Context) {
+  const { company, update } = ctx;
+  return (
+    <div className="stack">
+      <section className="panel">
+        <h2>Watch preferences</h2>
+        <p>
+          Preferences only. Live board monitoring and alerts are unavailable.
+          Save openings manually below.
+        </p>
+        {!company.roles.length && <p>Add a role to get started.</p>}
+        {company.roles.map((r) => (
+          <label key={r.id} className="check">
+            <input
+              type="checkbox"
+              checked={!!r.watch}
+              onChange={() =>
+                update({
+                  ...company,
+                  roles: put(company.roles, { ...r, watch: !r.watch }),
+                })
+              }
+            />
+            {roleName(r)}
+          </label>
+        ))}
+      </section>
+      <section className="panel">
+        <div className="actions spread">
+          <h2>Saved openings</h2>
+          {!!company.roles.length && (
+            <Editor
+              title="Add opening"
+              action="Save opening"
+              submit={(get) => {
+                if (!get("title") || !get("source"))
+                  return "Enter a title and source.";
+                return update({
+                  ...company,
+                  openings: [
+                    ...(company.openings ?? []),
+                    {
+                      id: crypto.randomUUID(),
+                      title: get("title"),
+                      source: get("source"),
+                      date: get("date"),
+                      role: get("role"),
+                    },
+                  ],
+                });
+              }}
+            >
+              <label>
+                Opening title
+                <input name="title" required />
+              </label>
+              <Roles roles={company.roles} />
+              <label>
+                Source or posting URL
+                <input required name="source" />
+              </label>
+              <label>
+                Date seen
+                <input
+                  type="date"
+                  name="date"
+                  required
+                  defaultValue={today()}
+                  max={today()}
+                />
+              </label>
+            </Editor>
+          )}
+        </div>
+        {!company.openings?.length && <p>No saved openings.</p>}
+        {company.openings?.map((o) => (
+          <article className="record" key={o.id}>
+            <strong>{o.title}</strong>
+            <p>{roleLabel(company, o.role)}</p>
+            <small>
+              {o.source} · {o.date}
+            </small>
+            {company.applications?.some((a) => a.opening === o.id) ? (
+              <p>Application recorded</p>
+            ) : (
+              <ApplicationEditor {...ctx} opening={o} />
+            )}
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+}
+function Schedule({
+  company,
+  update,
+  app,
+  item,
+}: Context & { app: Application; item?: Scheduled }) {
+  const role = company.roles.find((r) => r.id === app.role);
+  if (!role) return null;
+  const rounds = expected(role);
+  return (
+    <Editor
+      title={item ? "Reschedule" : "Schedule interview"}
+      quiet
+      action="Save interview"
+      submit={(get) => {
+        const id = item?.id ?? crypto.randomUUID();
+        const expected = get("expected") || undefined;
+        const name = get("name") || rounds.find((r) => r.id === expected)?.name;
+        if (!name) return "Select a round or name the different interview.";
+        return update({
+          ...company,
+          applications: put(company.applications, {
+            ...app,
+            schedule: put(app.schedule, {
+              id,
+              expected,
+              cancelled: !!get("cancelled"),
+              name,
+              date: get("date"),
+            }),
+          }),
+        });
+      }}
+    >
+      <p>
+        {app.title} · {roleName(role)}
+      </p>
+      <label>
+        Expected interview
+        <select name="expected" defaultValue={item?.expected ?? ""}>
+          <option value="">New or different round</option>
+          {role.stages?.map((s) => (
+            <optgroup key={s.id} label={s.name}>
+              {s.interviews.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {item && (
+        <label className="check">
+          <input
+            type="checkbox"
+            name="cancelled"
+            defaultChecked={item.cancelled}
+          />
+          Interview cancelled
+        </label>
+      )}
+      <label>
+        Recruiter’s label
+        <input name="name" defaultValue={item?.name} />
+      </label>
+      <label>
+        Scheduled date
+        <input type="date" name="date" required defaultValue={item?.date} />
+      </label>
+    </Editor>
+  );
+}
+export function Applications(ctx: Context) {
+  const { company } = ctx;
+  return (
+    <section className="panel">
+      <div className="actions spread">
+        <h2>All applications</h2>
+        {!!company.roles.length && <ApplicationEditor {...ctx} />}
+      </div>
+      <p>
+        {company.roles.length
+          ? "Track applications you submitted yourself. Link interviews to keep earlier practice in view."
+          : "Add a role before recording an application."}
+      </p>
+      {company.applications?.map((a) => {
+        const role = company.roles.find((r) => r.id === a.role);
+        return (
+          <article key={a.id} className="record">
+            <div className="actions spread">
+              <strong>
+                {a.title} · {a.status}
+              </strong>
+              <ApplicationEditor {...ctx} app={a} />
+            </div>
+            <small>{roleLabel(company, a.role)}</small>
+            <p>Next step · {a.next || "Undecided"}</p>
+            <p className="response">{a.notes}</p>
+            {a.schedule.map((s) => (
+              <div className="actions spread" key={s.id}>
+                <div>
+                  {s.cancelled && "Cancelled · "}
+                  {s.date} · {s.name}
+                  <small>
+                    {s.expected && role
+                      ? "Linked to " +
+                        expected(role).find((r) => r.id === s.expected)?.name
+                      : "Different round"}
+                  </small>
+                </div>
+                <Schedule {...ctx} app={a} item={s} />
+              </div>
+            ))}
+            <Schedule {...ctx} app={a} />
+          </article>
+        );
+      })}
+    </section>
+  );
+}

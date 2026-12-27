@@ -26,7 +26,7 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   suggestion. Your saved titles at this company appear first. General
   suggestions are examples only. Level and location are optional and
   independent of the title. Choose **Set a goal** for a company or role
-  to set a date and weekly hours. Editing either value keeps the same
+  to set a date, weekly hours or both. Editing either value keeps the same
   goal and its coverage.
   Edit a role before its first attempt. Add a separate role afterward to
   preserve history. Choose **Start practice** to work on the suggested area.
@@ -41,7 +41,7 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 - **Experience** opens the [resume studio](#resume-studio) to organize
   work stories and export approved wording.
 
-Whole-company practice, each role and independent practice have separate
+For the starter set, whole-company, role and independent practice have separate
 histories. Coverage counts each attempted area once for the current focus
 and goal. Viewing a question gives no credit. Attempts saved before setting
 a goal stay under **Attempts** on Today, marked **Before goal**. Expand an
@@ -52,7 +52,32 @@ that matches the current goal, exact saved response, prompt and current
 rubric version. Reviewing the same response again still counts as one
 assessed attempt. Reviews of edited excerpts stay in assessment history.
 Feedback alone cannot establish independent proficiency.
-Retention remains unknown. Applications and feeds are deferred.
+Retention remains unknown.
+
+## Company workspace
+
+In **Overview**, choose a role and **Edit process**. Add ordered rounds
+or a parallel or flexible group. Use the arrow buttons to reorder stages
+and interviews. A round with linked work or a schedule stays in the process.
+Use **Runbook** for company-wide signals, sources and private notes.
+In **Questions**, link a behavioral, system design or coding prompt to
+several roles or leave it available to all. The Overview selection only
+narrows preparation. The other four views include every role.
+
+Choose **Practice round** before applying. **Save draft** keeps a response
+for later without counting it. **Log practice** records an attempt.
+Previous and external practice require a source and date and can omit
+the response. To reuse a saved attempt, choose it explicitly. Only the
+linked round gains coverage. Prompt edits preserve logged work and
+starter assessments stay with their original goal.
+
+**Openings** saves manually entered postings and watch preferences.
+Live collection and notifications are unavailable. After applying
+externally, confirm submission in **Record application**. Nothing is
+submitted by Offerbound. In **Applications**, update the status and next
+step or schedule a linked or different interview. The earliest upcoming
+active interview takes priority in Overview and on Today for that role.
+Cancelling or closing keeps practice history.
 
 ## Optional local agents
 
@@ -115,6 +140,8 @@ Use a private browser profile and synthetic data. Offerbound stores your
 company shortlist, role titles, levels, locations, goal dates, weekly hours
 and selected focus in localStorage. It also stores prompts, responses,
 timestamps, connection choices, assessment copies and receipts there.
+The same plan holds signals, question links, interview processes, practice
+drafts and history, watch preferences, openings, applications and schedules.
 See [Resume studio](#resume-studio) for Experience storage. Anyone with
 access to the profile can read this data. Clearing site data erases it.
 Changing host, port, device or profile opens separate storage.
@@ -130,7 +157,7 @@ when two tabs set or edit the same whole-company goal.
 Copy your entries before choosing **Cancel**, then reopen the dialog
 to review the latest values and reapply your changes.
 
-Practice drafts last only while the editor is open. Choose **Save attempt** and
+Starter drafts last only while the editor is open. Choose **Save attempt** and
 wait for “Attempt saved.” before leaving or reloading. If another tab
 changes the role title, level or location, or sets the first goal for your
 focus, the editor keeps your response but blocks saving it under the new

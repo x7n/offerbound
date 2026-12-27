@@ -91,7 +91,9 @@ export default function Targets(props: TargetsProps) {
           <Link href="/targets">All targets</Link>
         </>
       );
-    return <CompanyPage {...props} company={company} role={role} />;
+    return (
+      <CompanyPage key={company.id} {...props} company={company} role={role} />
+    );
   }
   return <Shortlist {...props} />;
 }
@@ -171,7 +173,13 @@ function Shortlist({
     return (
       <span className="scope-summary">
         <span>{role ? roleName(role) : "Whole company"}</span>
-        <span>{goal ? "Ready by " + goal.date : "No goal yet"}</span>
+        <span>
+          {goal
+            ? goal.date
+              ? "Ready by " + goal.date
+              : "Flexible date"
+            : "No goal yet"}
+        </span>
         {(goal || remaining.length < areas.length) && (
           <span>
             {areas.length - remaining.length} of {areas.length} areas practiced

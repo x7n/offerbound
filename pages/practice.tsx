@@ -75,7 +75,9 @@ export default function Practice({
       {target && !missing && (
         <Link {...targetLink({ plan, save, onSaveError }, target, role)}>
           {role ? roleName(role) : "Whole company"} ·{" "}
-          {goal ? "Goal " + goal.date : "General practice"}
+          {goal
+            ? "Goal " + (goal.date ?? "· flexible date")
+            : "General practice"}
         </Link>
       )}
       <h1 tabIndex={-1}>{question?.title ?? "Choose a question"}</h1>
