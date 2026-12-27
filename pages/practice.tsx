@@ -46,12 +46,21 @@ export default function Practice({
   const company = independent || query.independent ? null : initial.company;
   const target = plan.companies.find((c) => c.id === company);
   const role = target?.roles.find((r) => r.id === initial.role);
+  const [draftRole] = useState(role);
   const goal = (role ?? target)?.goal;
+  const question = questions.find((q) => q.id === query.question);
+  const roleChanged =
+    !!question &&
+    (role?.title !== draftRole?.title ||
+      role?.level !== draftRole?.level ||
+      role?.location !== draftRole?.location);
   const missing =
     company !== null &&
-    (!target || (!!initial.role && !role) || goal?.id !== initial.goal);
-  const question = questions.find((q) => q.id === router.query.question);
-  if (router.query.question !== undefined && !question)
+    (!target ||
+      (!!initial.role && !role) ||
+      goal?.id !== initial.goal ||
+      roleChanged);
+  if (query.question !== undefined && !question)
     return (
       <>
         <h1 tabIndex={-1}>Question unavailable</h1>
@@ -136,8 +145,10 @@ export default function Practice({
           {missing && (
             <>
               <p role="alert">
-                This practice focus is no longer available. Your response is
-                still here.
+                {roleChanged && draftRole
+                  ? `Your original role (${roleName(draftRole)}) is no longer available.`
+                  : "This practice focus is no longer available."}{" "}
+                Your response is still here.
               </p>
               <button
                 type="button"

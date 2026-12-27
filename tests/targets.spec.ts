@@ -432,3 +432,52 @@ test("correcting either optional field clears duplicate roles on add and edit", 
   await page.getByText("Save role").click();
   await expect(current).toHaveText("Role: Cloud Engineer · Location: New York");
 });
+
+for (const [field, value] of [
+  ["Role title", "Manager"],
+  ["Level (optional)", "Senior"],
+  ["Location (optional)", "Toronto"],
+]) {
+  test(`changing ${field} in another tab requires draft reassignment`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/targets");
+    await page.getByText("Add company").click();
+    await page.getByLabel("Company name").fill("Cedar");
+    await page.getByText("Add target").click();
+    await addRole(page, "Engineer", "Staff");
+    await goal(page, "2030-03-01", "3");
+    const editor = await context.newPage();
+    await editor.goto(page.url());
+    if (field === "Level (optional)") {
+      await page.goto("/practice?question=incident");
+    } else {
+      await page.getByText("Start practice").click();
+    }
+    const draft = page.getByLabel("Your response");
+    await draft.fill("Pause rollout.");
+    const save = page.getByText("Save attempt");
+    await expect(save).toBeEnabled();
+    await editor.getByText("Edit role").click();
+    await editor.getByLabel(field).fill(value);
+    await editor.getByText("Save role").click();
+    await expect(save).toBeDisabled();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      "Role: Engineer · Level: Staff · Location: Remote",
+    );
+    await expect(draft).toHaveValue("Pause rollout.");
+    await page.getByText("Move draft to independent practice").click();
+    await expect(draft).toHaveValue("Pause rollout.");
+    await save.click();
+    await expect(page.getByText("Attempt saved.")).toBeVisible();
+    const attempts = await page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).attempts,
+      key,
+    );
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ company: null, response: "Pause rollout." });
+    expect(attempts[0]).not.toHaveProperty("role");
+    expect(attempts[0]).not.toHaveProperty("goal");
+  });
+}
