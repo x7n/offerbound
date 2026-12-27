@@ -148,6 +148,7 @@ export function preparation(company: Company, role: Role, plan: Plan) {
         (p.company === company.id && p.role === role.id && p.round === r.id) ||
         links.has(p.id),
     );
+    const original = dates.find((s) => s.id === r.id);
     const schedule = dates
       .filter((s) => (s.expected ?? s.id) === r.id && s.active)
       .sort((a, b) => a.date.localeCompare(b.date))[0];
@@ -157,10 +158,10 @@ export function preparation(company: Company, role: Role, plan: Plan) {
         (!q.roles.length || q.roles.includes(role.id)),
     );
     const draft = company.practice?.find((p) => p.round === r.id && p.paused);
-    return { ...r, attempts, schedule, questions, draft };
+    return { ...r, attempts, original, schedule, questions, draft };
   });
   const next = rounds
-    .filter((r) => r.schedule || !dates.some((s) => s.id === r.id))
+    .filter((r) => r.schedule || !r.original)
     .sort(
       (a, b) =>
         (a.schedule?.date ?? "9999-12-31").localeCompare(

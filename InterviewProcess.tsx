@@ -237,7 +237,29 @@ function PracticeFields({
 }: Props & { round: Interview; records: Prep["records"] }) {
   const [kind, setKind] = useState("New practice");
   const draft = kind === "New practice" ? round.draft : undefined;
-  const [question, setQuestion] = useState(round.questions[0]?.id ?? "");
+  const [questions, setQuestions] = useState<Record<string, string>>({
+    "New practice": round.questions[0]?.id ?? "",
+  });
+  const question = questions[kind] ?? "";
+  const exercise = kind + ":" + question;
+  const [edits, setEdits] = useState<Record<string, Record<string, string>>>({});
+  function field(name: string, initial = "") {
+    return {
+      name,
+      value: edits[exercise]?.[name] ?? initial,
+      onChange: (
+        e: React.ChangeEvent<
+          HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+        >,
+      ) => {
+        const value = e.target.value;
+        setEdits((prev) => ({
+          ...prev,
+          [exercise]: { ...prev[exercise], [name]: value },
+        }));
+      },
+    };
+  }
   const q = round.questions.find((q) => q.id === question);
   const available = records.filter(
     (a) => !round.attempts.some((p) => p.id === a.id),
@@ -251,14 +273,7 @@ function PracticeFields({
         <select
           name="kind"
           value={kind}
-          onChange={(e) => {
-            setKind(e.target.value);
-            setQuestion(
-              e.target.value === "New practice"
-                ? (round.questions[0]?.id ?? "")
-                : "",
-            );
-          }}
+          onChange={(e) => setKind(e.target.value)}
         >
           <option>New practice</option>
           <option>Previous practice</option>
@@ -296,14 +311,16 @@ function PracticeFields({
           </small>
         </>
       ) : (
-        <div key={kind}>
+        <div>
           {!draft && !!round.questions.length && (
             <label>
               Practice question
               <select
                 name="question"
                 value={question}
-                onChange={(e) => setQuestion(e.target.value)}
+                onChange={(e) =>
+                  setQuestions({ ...questions, [kind]: e.target.value })
+                }
               >
                 {round.questions.map((q) => (
                   <option key={q.id} value={q.id}>
@@ -325,28 +342,27 @@ function PracticeFields({
           ) : (
             <label>
               Exercise
-              <input name="prompt" defaultValue={round.name} required />
+              <input {...field("prompt", round.name)} required />
             </label>
           )}
           {kind !== "New practice" && (
             <label>
               Source
-              <input name="source" required />
+              <input {...field("source")} required />
             </label>
           )}
           <label>
             Practice date
             <input
               type="date"
-              name="date"
+              {...field("date", draft?.date ?? today())}
               max={today()}
-              defaultValue={draft?.date ?? today()}
               required
             />
           </label>
           <label>
             Assistance
-            <select name="assistance" defaultValue={draft?.assistance}>
+            <select {...field("assistance", draft?.assistance ?? "Unspecified")}>
               <option>Unspecified</option>
               <option>Unaided</option>
               <option>With assistance</option>
@@ -356,8 +372,7 @@ function PracticeFields({
             Response, notes or link to work
             <textarea
               rows={5}
-              name="notes"
-              defaultValue={draft?.notes}
+              {...field("notes", draft?.notes)}
               required={kind === "New practice"}
             />
           </label>
@@ -444,6 +459,7 @@ export default function InterviewProcess(
     );
   }
   function interview(r: Interview) {
+    const schedule = r.original ?? r.schedule;
     return (
       <article className="record" key={r.id}>
         <div className="actions spread">
@@ -455,9 +471,9 @@ export default function InterviewProcess(
           </div>
           {practice(r)}
         </div>
-        {r.schedule && (
+        {schedule && (
           <p>
-            {r.schedule.date} · {r.schedule.application} · {r.schedule.name}
+            {schedule.date} · {schedule.application} · {schedule.name}
           </p>
         )}
         {!!r.attempts.length && (

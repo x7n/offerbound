@@ -266,6 +266,11 @@ test("partial goals, parallel interviews and draft-safe outside practice", async
     .first()
     .getByText("Resume practice")
     .click();
+  await field("Response").fill("In-progress revision");
+  await field("Activity").selectOption("Previous practice");
+  await expect(field("Response")).toHaveValue("");
+  await field("Activity").selectOption("New practice");
+  await expect(field("Response")).toHaveValue("In-progress revision");
   await field("Activity").selectOption("Previous practice");
   await expect(field("Response")).toHaveValue("");
   await field("Source").fill("Mock lab");
@@ -278,4 +283,108 @@ test("partial goals, parallel interviews and draft-safe outside practice", async
     .getByText("Resume practice")
     .click();
   await expect(field("Response")).toHaveValue("Partial solution");
+});
+
+test("dialog edits stay with their activity and exercise", async ({ page }) => {
+  await seed(page);
+  const { click, view, field, state } = controls(page);
+  await view("Questions");
+  for (const prompt of ["Lead a project", "Resolve a conflict"]) {
+    await click("Add question");
+    await field("Prompt").fill(prompt);
+    await click("Save question");
+  }
+  await view("Overview");
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Intro");
+  await click("Save process");
+  await click("Start practice");
+  const activity = field("Activity");
+  const question = field("Practice question");
+  const response = field("Response");
+  await question.selectOption({ label: "Lead a project" });
+  await response.fill("Led a migration");
+  await question.selectOption({ label: "Resolve a conflict" });
+  await expect(response).toHaveValue("");
+  await response.fill("Negotiated a deadline");
+  await activity.selectOption("External practice");
+  await page.getByRole("textbox", { name: "Exercise" }).fill("Mock screen");
+  await field("Source").fill("Peer group");
+  await field("Practice date").fill("2025-01-02");
+  await field("Assistance").selectOption("Unaided");
+  await response.fill("Peer notes");
+  await activity.selectOption("Previous practice");
+  await expect(field("Source")).toHaveValue("");
+  await expect(response).toHaveValue("");
+  await activity.selectOption("Reuse saved attempt");
+  await page.locator("dialog[open] select[name=attempt]").selectOption({ index: 1 });
+  await activity.selectOption("External practice");
+  await expect(page.getByRole("textbox", { name: "Exercise" })).toHaveValue("Mock screen");
+  await expect(field("Source")).toHaveValue("Peer group");
+  await expect(field("Practice date")).toHaveValue("2025-01-02");
+  await expect(field("Assistance")).toHaveValue("Unaided");
+  await expect(response).toHaveValue("Peer notes");
+  await activity.selectOption("New practice");
+  const { questions } = await state();
+  const conflict = questions.find(
+    (q: { text: string }) => q.text === "Resolve a conflict",
+  );
+  await expect(question).toHaveValue(conflict.id);
+  await expect(response).toHaveValue("Negotiated a deadline");
+  await question.selectOption({ label: "Own exercise" });
+  await expect(response).toHaveValue("");
+  await question.selectOption({ label: "Lead a project" });
+  await expect(response).toHaveValue("Led a migration");
+  await question.selectOption(conflict.id);
+  await click("Log practice");
+  expect((await state()).practice[0]).toMatchObject({
+    question: conflict.id,
+    prompt: "Resolve a conflict",
+    notes: "Negotiated a deadline",
+    kind: "New practice",
+  });
+});
+
+test("closed application rounds keep their dates and separate histories", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field } = controls(page);
+  const applications = [
+    ["Payments", "2035-10-10"],
+    ["Search", "2035-10-11"],
+  ];
+  for (const [title, date] of applications) {
+    await view("Applications");
+    await click("Record application");
+    await field("Application title").fill(title);
+    await field("Target role").selectOption(roles[0].id);
+    await field("I applied").check();
+    await click("Save application");
+    const app = page.getByRole("article").filter({ hasText: title });
+    await app.getByText("Schedule interview").click();
+    await field("Recruiter").fill("Team match");
+    await field("Scheduled date").fill(date);
+    await click("Save interview");
+    await view("Overview");
+    await click("Start practice");
+    await field("Response").fill(title + " answer");
+    await click("Log practice");
+    await view("Applications");
+    await app.getByText("Edit application").click();
+    await field("Status").selectOption("Closed");
+    await click("Save application");
+    await view("Overview");
+  }
+  await page.reload();
+  for (const [title, date] of applications) {
+    const round = page.getByRole("article").filter({ hasText: date });
+    await expect(
+      round.getByText(date + " · " + title + " · Team match"),
+    ).toBeVisible();
+    await round.getByText(/Practice history/).click();
+    await expect(round.getByText(title + " answer")).toBeVisible();
+  }
+  await expect(page.locator(".process .next-up")).toHaveCount(0);
 });
