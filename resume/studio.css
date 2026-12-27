@@ -479,14 +479,20 @@
   input[hidden] {
     display: none;
   }
+  .recognition {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
   .section.drop {
     text-align: center;
+    padding: clamp(14px, 3cqw, 24px);
+  }
+  .section.drop:not(.running) {
     border: 1px dashed #8873b6;
     background:
       radial-gradient(ellipse at 50% -30%, #663e8e40, transparent 69%), #1c1930;
-    padding: clamp(14px, 3cqw, 24px);
   }
-  .drop:is(:hover, :focus-within, .drag) {
+  .drop:not(.running):is(:hover, :focus-within, .drag) {
     border-color: #c8afff;
     background: #2a2144;
   }

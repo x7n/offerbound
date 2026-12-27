@@ -1,4 +1,4 @@
-import { bullet, describe, hasInlineClaim, hasRole, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
+import { bullet, describe, hasInlineClaim, hasRole, isAction, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -233,6 +233,23 @@ export function roleLines(block: string) {
   return [header, ...rows.slice(count).map((row) => row.replace(/\r$/, ""))];
 }
 
+// Keep physical line breaks for exact evidence checks, including the
+// indentation in a wrapped bullet. Never join across a new heading or list item.
+export function storyRows(body: string[]) {
+  const rows: string[] = [];
+  for (const line of body) {
+    const previous = rows.at(-1);
+    if (
+      previous && bullet.test(previous) && !/[.!?]\s*$/.test(previous) &&
+      /^\s*\p{Ll}/u.test(line) && !hasRole(line) && !metadataOnly(line) && safeLine(line) &&
+      (!isAction(line.trim()) || /\b(?:and|or|to)\s*$/i.test(previous))
+    )
+      rows[rows.length - 1] += "\n" + line;
+    else rows.push(line);
+  }
+  return rows;
+}
+
 export function clearRole(block: string) {
   const [header, ...body] = roleLines(block);
   if (!header.trim() || !body.length || !body[0].trim()) return false;
@@ -240,10 +257,10 @@ export function clearRole(block: string) {
   return (
     !bullet.test(header) &&
     !hasInlineClaim(header) &&
-    body.every(
+    storyRows(body).every(
       (line) =>
         safeLine(line) &&
-        !metadataOnly(line) &&
+        !metadataOnly(line.split("\n")[0]) &&
         !hasRole(line) &&
         (body.length === 1 ||
           bullet.test(line) ||

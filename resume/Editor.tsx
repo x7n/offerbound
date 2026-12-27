@@ -1,6 +1,6 @@
 import { readPeriod } from "./roles";
 import { useMemo } from "react";
-import { Live, type Scan } from "./Live";
+import { type Scan } from "./Live";
 import { Edit } from "./Edit";
 import { Details } from "./Details";
 import { Folder, Sheet } from "./Folder";
@@ -243,7 +243,6 @@ export function Editor({
               </Folder>
             ))}
           </div>
-          {scan?.importing && <Live scan={scan} />}
         </details>
       </Details>
     </div>

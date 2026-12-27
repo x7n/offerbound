@@ -60,22 +60,32 @@ function sourceRows({ source, draft }: Resume) {
 
 export function SourceReview({ record }: { record: Resume }) {
   const [open, setOpen] = useState(false);
-  const rows = useMemo(() => (open ? sourceRows(record) : []), [open, record]);
+  const rows = useMemo(() => sourceRows(record), [record]);
+  const unassigned = rows.some((row) => row.label === "Unassigned");
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>Review source matches and unassigned text</summary>
+      <summary>
+        Review source matches and unassigned text
+        {unassigned && (
+          <small>
+            Unassigned text found · Check the order and add missing details
+            manually.
+          </small>
+        )}
+      </summary>
       <p>
         Compare exact lines with this draft. Matches are suggestions. Repeated
         text and unusual layouts can be ambiguous.
       </p>
-      {rows.map((row) => (
-        <article key={row.line}>
-          <small>
-            {row.label} · Line {row.line}
-          </small>
-          <p className="response">{row.text}</p>
-        </article>
-      ))}
+      {open &&
+        rows.map((row) => (
+          <article key={row.line}>
+            <small>
+              {row.label} · Line {row.line}
+            </small>
+            <p className="response">{row.text}</p>
+          </article>
+        ))}
     </details>
   );
 }

@@ -330,8 +330,14 @@ function Studio({
           <details>
             <summary>Show original resume · {source.name}</summary>
             <div className="source" tabIndex={0}>
-              {source.text}
+              {source.originalText ?? source.text}
             </div>
+            {source.originalText && (
+              <>
+                <strong>Reordered text used for matching</strong>
+                <div className="source" tabIndex={0}>{source.text}</div>
+              </>
+            )}
             <button
               onClick={() =>
                 download(

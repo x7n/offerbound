@@ -1087,12 +1087,13 @@ test("read text PDF and Word paragraphs locally without replacing the original",
   doc.file(
     "word/document.xml",
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
-      ["EXPERIENCE", "NORTHWIND", "Staff Engineer", "Jan 2023 - Present | Seattle, WA", "◆ Built tests.", "Led the delivery.", "Engineer", "2020 - 2023", "▪ Improved testing."]
+      ["Ada Moreno | ada@example.test | https://ada.test", "EXPERIENCE", "NORTHWIND", "Staff Engineer", "Jan 2023 - Present | Seattle, WA", "◆ Built tests.", "Led the delivery.", "Engineer", "2020 - 2023", "▪ Improved testing."]
         .map((s) => "<w:p><w:r><w:t>" + s + "</w:t></w:r></w:p>")
         .join("") +
       "</w:body></w:document>",
   );
-const content=["EXPERIENCE","Harbor Labs","Senior Engineer","2020 - 2024","Built tests."].map((s,i)=>"BT /F1 10 Tf 20 "+(260-15*i)+" Td ("+s+") Tj ET BT /F1 10 Tf 210 "+(260-15*i)+" Td ("+["SKILLS","Java","EDUCATION","Coast College",""][i]+") Tj ET").join("\n");
+  const content = "BT /F1 9 Tf 20 280 Td (Ada Moreno | ada@example.test | https://ada.test) Tj ET\n" +
+    ["EXPERIENCE","Harbor Labs","Senior Engineer","2020 - 2024","- Built tests.","- Led onboarding for","the operations group"].map((s,i)=>"BT /F1 10 Tf 20 "+(260-15*i)+" Td ("+s+") Tj ET BT /F1 10 Tf 210 "+(260-15*i)+" Td ("+["SKILLS","Java","EDUCATION","Coast College","","",""][i]+") Tj ET").join("\n");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -1129,6 +1130,8 @@ const content=["EXPERIENCE","Harbor Labs","Senior Engineer","2020 - 2024","Built
       );
     await page.getByText("Review input").click();
     await expect(page.locator(".company-head")).toHaveCount(1);
+    await expect(page.getByText("ada@example.test", { exact: true })).toBeVisible();
+    await expect(page.getByText("https://ada.test", { exact: true })).toBeVisible();
     await page.locator(".company-head").click();
     if(name.endsWith(".docx")) {
       await expect(page.getByText("Edit role")).toHaveCount(2);
@@ -1136,6 +1139,8 @@ const content=["EXPERIENCE","Harbor Labs","Senior Engineer","2020 - 2024","Built
       await expect(page.getByRole("heading",{name:/Seattle/})).toBeVisible();
     } else {
       await expect(page.locator(".company-head")).toContainText("Harbor Labs");
+      await expect(page.getByText("Edit story")).toHaveCount(2);
+      await expect(page.locator(".folder-body")).toContainText("Led onboarding for the operations group");
       await page.getByText("Skills",{exact:true}).first().click();
       await expect(page.getByText("Java",{exact:true})).toBeVisible();
     }
@@ -1504,7 +1509,8 @@ test("source review retains unassigned lines without a story action", async ({ p
   await start(page, false, "Sam Rivera\nSenior Engineer\nSeattle, WA\nsam@example.test");
   await page.getByText("Review source matches and unassigned text").click();
   const row = page.locator("article").filter({ hasText: "Unassigned" });
-  await expect(row.locator(".response")).toHaveText("Senior Engineer\nSeattle, WA");
+  await expect(row.locator(".response")).toHaveText("Senior Engineer");
+  await expect(page.locator("dd")).toContainText(["Seattle, WA"]);
   await expect(row.getByRole("button")).toHaveCount(0);
   await expect(page.locator(".company-head")).toHaveCount(0);
   await expect(page.getByText("sam@example.test", { exact: true }).first()).toBeVisible();
@@ -1987,4 +1993,78 @@ test("recover roles from a saved source without resetting profile or original",a
   await expect(page.getByText("River Chen",{exact:true})).toBeVisible();
   await page.getByText(/Show original resume/).click();
   await expect(page.locator(".intro .source")).toHaveText(original);
+});
+
+test("file recognition keeps contact, wrapped evidence and consent separate", async ({ page }, info) => {
+  const text = [
+    "# Ada Moreno | Oakland, CA • ada@example.test • (415) 555-0123 • [Portfolio](https://ada.test)",
+    "## Professional Experience", "Cedar Labs", "Senior Software Engineer", "March 2021 – Present",
+    "- Built a release dashboard for 12 teams and", "  the operations group across regions",
+    "- Led onboarding for new engineers.", "## References", "ref@example.test",
+  ].join("\n");
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST") calls.push(request.url());
+  });
+  await page.goto("/experience");
+  const reduced = info.project.name === "mobile";
+  await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+  await page.locator(".drop").evaluate((drop) => {
+    const stages = new Set<string>();
+    new MutationObserver(() => {
+      const panel = drop.querySelector("article.running");
+      const orb = panel?.querySelector(".orb3");
+      if (panel && orb) stages.add([
+        panel.textContent, getComputedStyle(panel).animationName, getComputedStyle(orb).animationName,
+      ].join("/"));
+      drop.setAttribute("data-stages", Array.from(stages).join(","));
+    }).observe(drop, { childList: true, characterData: true, subtree: true });
+  });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "ada.md", mimeType: "text/markdown", buffer: Buffer.from(text),
+  });
+  await expect(page.getByText(/Local review ready/)).toBeVisible();
+  const motion = reduced ? "/none/none" : "/beam/breathe";
+  await expect(page.locator(".drop")).toHaveAttribute("data-stages", "Profile" + motion + ",Experience" + motion);
+  await expect(page.locator(".recognition")).toContainText("1 role · 2 stories");
+  await expect(page.locator(".recognition")).toContainText("ada@example.test");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText("Review input").click();
+  for (const value of ["Ada Moreno", "Oakland, CA", "ada@example.test", "(415) 555-0123", "https://ada.test"])
+    await expect(page.getByText(value, { exact: true })).toBeVisible();
+  await page.locator(".company-head").click();
+  await expect(page.getByText("Edit story")).toHaveCount(2);
+  await expect(page.locator(".folder-body")).toContainText("12 teams and the operations group across regions");
+  await expect(page.locator(".folder-body [role=alert]")).toHaveCount(0);
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source")).toHaveText(text);
+  expect(calls).toEqual([]);
+});
+
+test("unsorted file can be corrected while preserving its original bytes", async ({ page }) => {
+  const buffer = Buffer.from("Ada Moreno\nEXPERIENCE\nBuilt tests.\nCedar Labs\nEngineer");
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles({ name: "order.txt", mimeType: "text/plain", buffer });
+  await expect(page.getByText(/No stories matched/)).toBeVisible();
+  await page.getByText("Reorder text and keep file").click();
+  await expect(page.getByLabel("Paste resume")).toBeFocused();
+  await page.getByLabel("Paste resume").fill("Built 99 tests.");
+  await page.getByText("Review input").click();
+  await expect(page.locator(".drop").getByRole("alert")).toContainText("Reorder whole lines only");
+  await page.getByLabel("Paste resume").fill("Ada Moreno\nEXPERIENCE\nCedar Labs\nEngineer\nBuilt tests.");
+  await page.getByText("Review input").click();
+  await expect(page.locator(".company-head")).toContainText("Cedar Labs");
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source").first()).toHaveText(buffer.toString());
+  await expect(page.getByText("Reordered text used for matching")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByText("Download original").click();
+  expect(await readFile(await (await download).path())).toEqual(buffer);
+});
+
+test("spaced phone numbers and independent lowercase actions stay intact", () => {
+  expect(readTemplate("Ada Moreno | 415 - 555 - 0123 | ada@example.test | https://ada.test"))
+    .toMatchObject({ name: "Ada Moreno", phone: "415 - 555 - 0123", email: "ada@example.test" });
+  const text = "Experience\nCedar Labs\nEngineer\n- Built dashboards\nled onboarding for 12 engineers";
+  expect(localCompanies(text)[0].roles[0].stories).toHaveLength(2);
 });

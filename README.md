@@ -182,8 +182,12 @@ UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
 Choose **Review input** or **Start a blank resume** to use the same editor.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
 legacy .doc files.
-Extraction uses PDF.js or Mammoth in a local worker. Check the extracted
-text. Images, columns, headers and custom formatting may be missing or
+A local worker reads the file and previews profile details and experience
+before you save. No agent receives text during this step. Choose **Check
+extracted text** to inspect the reading order or **Reorder text and keep
+file** to reorder whole lines for matching while retaining the original.
+Only visible URLs and Markdown link targets are recognized as links.
+Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
 The original file stays available byte for byte. Pasted text is retained
 as entered in the browser. IndexedDB stores each import or blank draft
