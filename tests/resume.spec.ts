@@ -2162,6 +2162,7 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Processed\n 10TB of data",
     "- Processed\n10TB of data",
     "- Processed\n 10TB",
+    "- Processed\n10TB",
     "- Scaled storage to\n 10TB",
     "- Scaled storage to\n10TB",
     "- Built dashboards\n using Python",
@@ -2265,6 +2266,27 @@ test("a connected technology list stays in the dated role without absorbing meta
     expect(clearRole(header + "\n- Built services using\n " + metadata)).toBe(false);
 });
 
+test("unfinished articles keep collaborators in the story but dated titles start roles", () => {
+  const header = "Acme | Engineer\n2020 - Present\n";
+  for (const [article, title] of [["the", "product manager"], ["a", "designer"], ["an", "engineer"]]) {
+    const first = header + "- Collaborated with " + article;
+    for (const indent of ["", " "]) {
+      const collaborator = indent + title;
+      const excerpt = "- Collaborated with " + article + "\n" + collaborator;
+      const work = header + excerpt + "\n- Built dashboards.";
+      expect(roleBlocks(work)).toEqual([work]);
+      expect(experienceBlocks("Experience\n" + work)).toEqual([work]);
+      expect(localCompanies("Experience\n" + work)).toMatchObject([{
+        employer: "Acme", roles: [{ title: "Engineer", stories: [{ excerpt }, { excerpt: "- Built dashboards." }] }],
+      }]);
+      for (const gap of ["\n", " | "]) {
+        const promotion = collaborator + gap + "2023 - Present\n- Led hiring.";
+        expect(roleBlocks(first + "\n" + promotion)).toEqual([first, promotion]);
+      }
+    }
+  }
+});
+
 test("a wrapped collaborator stays in the bullet while a dated promotion starts a role", () => {
   const header = "Cedar Labs\nEngineer\n2020 - Present";
   for (const indent of ["", " "]) {
@@ -2306,7 +2328,7 @@ test("a lowercase employer before a title starts a separate job", () => {
 
 test("ambiguous digit-leading headers block inheritance without losing the new role", () => {
   const first = "Acme | Engineer\n- Built dashboards";
-  for (const header of ["500 Global\nManager", "Manager\n500 Global", "7-Eleven\nManager", " 7-Eleven\nManager", "Manager\n7-Eleven", " 1Password\nManager", "42abc\nManager", "Manager\n42abc", "42abc | Manager", "Manager | 42abc"]) {
+  for (const header of [" 2U\nManager", "2U\nManager", "Manager\n 2U", "2U | Manager", "Manager | 2U", "500 Global\nManager", "Manager\n500 Global", "7-Eleven\nManager", " 7-Eleven\nManager", "Manager\n7-Eleven", " 1Password\nManager", "42abc\nManager", "Manager\n42abc", "42abc | Manager", "Manager | 42abc"]) {
     const second = header + "\n2023 - Present\n- Led hiring.";
     const work = first + "\n" + second;
     expect(roleBlocks(work)).toEqual([first, second]);
@@ -2327,6 +2349,7 @@ test("mixed-case counts stay in the final dated story", () => {
     "- Processed\n 10TB of data",
     "- Processed\n10TB of data",
     "- Processed\n 10TB",
+    "- Processed\n10TB",
     "- Scaled storage to\n 10TB",
     "- Scaled storage to\n10TB",
   ]) {
