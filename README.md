@@ -18,9 +18,11 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   Capitalization and extra spaces don't make a company name unique.
   Names matching a suggestion use its spelling when saved.
   **Save target** opens the company with an optional role. Leave the
-  company blank to keep a role-only entry on the shortlist. Choose
-  **Add role** on a saved company to attach a role later. **Cancel** returns
-  to the list. Use **View company** to reopen the overview or **Practice** to
+  company blank to keep a role-only entry on the shortlist. Cancelling
+  **Add target** returns you to the shortlist. To attach a role later,
+  choose **Add role** on a saved company in the shortlist. Cancelling
+  **Add role** leaves the company overview open.
+  Use **View company** to reopen the overview or **Practice** to
   browse questions for the whole company. Choose **Independent practice**
   to practice outside all targets. Each company and role starts with no
   goal and unassessed proficiency. Starter coverage appears in Targets
