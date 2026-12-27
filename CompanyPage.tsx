@@ -55,16 +55,31 @@ export default function CompanyPage({
   const fresh = !goal && remaining.length === areas.length;
   const focus = role ? roleName(role) : "Whole company";
   const dialog = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState<{ mode: DialogMode; role?: Role }>();
+  const [draft, setDraft] = useState<{
+    mode: DialogMode;
+    role?: Role;
+    goal?: Company["goal"];
+  }>();
   const mode = draft?.mode;
   const draftRole = draft?.role;
-  const stale = !!draftRole && !sameRole(draftRole, role);
+  const draftGoal = draft?.goal;
+  const roleChanged = !!draftRole && !sameRole(draftRole, role);
+  const stale =
+    roleChanged ||
+    (mode === "goal" &&
+      (draftGoal?.id !== goal?.id ||
+        draftGoal?.date !== goal?.date ||
+        draftGoal?.hours !== goal?.hours));
   const [error, setError] = useState("");
   const editing = mode === "edit" ? role : undefined;
   function open(nextMode: DialogMode) {
     clearStatus();
     setError("");
-    setDraft({ mode: nextMode, role: nextMode === "add" ? undefined : role });
+    setDraft({
+      mode: nextMode,
+      role: nextMode === "add" ? undefined : role,
+      goal: nextMode === "goal" ? goal : undefined,
+    });
   }
   useEffect(() => {
     if (mode) dialog.current?.showModal();
@@ -82,7 +97,7 @@ export default function CompanyPage({
     let selected = role;
     if (mode === "goal") {
       const value = {
-        id: goal?.id ?? crypto.randomUUID(),
+        id: draftGoal?.id ?? crypto.randomUUID(),
         date: field("date"),
         hours: Number(field("hours")),
       };
@@ -329,7 +344,7 @@ export default function CompanyPage({
                   name="date"
                   min={new Date().toLocaleDateString("sv-SE")}
                   required
-                  defaultValue={goal?.date}
+                  defaultValue={draftGoal?.date}
                 />
               </label>
               <label>
@@ -341,7 +356,7 @@ export default function CompanyPage({
                   max="80"
                   step="0.5"
                   required
-                  defaultValue={goal?.hours ?? 4}
+                  defaultValue={draftGoal?.hours ?? 4}
                 />
               </label>
             </>
@@ -382,8 +397,9 @@ export default function CompanyPage({
           )}
           {stale ? (
             <p role="alert">
-              This role changed in another tab. Copy your entries, then cancel
-              and reopen the dialog for the updated role.
+              This {roleChanged ? "role" : "goal"} changed in another tab.
+              Copy your entries, then cancel and reopen the dialog to see the
+              latest values.
             </p>
           ) : (
             error && <p role="alert">{error}</p>

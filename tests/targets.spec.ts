@@ -540,3 +540,48 @@ for (const [action, field, value] of [
     await expect(save).toBeEnabled();
   });
 }
+
+for (const scope of ["company", "role"]) {
+  for (const action of ["Set a goal", "Edit goal"]) {
+    test(`${scope} ${action} keeps both the local draft and the other tab's saved goal`, async ({
+      page,
+      context,
+    }) => {
+      await page.goto("/targets");
+      await page.getByText("Add company").click();
+      await page.getByLabel("Company name").fill("Cedar");
+      await page.getByText("Add target").click();
+      if (scope === "role") await addRole(page, "Engineer");
+      if (action === "Edit goal") await goal(page, "2030-03-01", "3");
+
+      await page.getByRole("button", { name: action }).click();
+      const dialog = page.getByRole("dialog");
+      const date = dialog.getByLabel("Ready by");
+      const hours = dialog.getByLabel("Hours per week");
+      await date.fill("2031-04-02");
+      await hours.fill("7");
+
+      const editor = await context.newPage();
+      await editor.goto(page.url());
+      await editor.getByRole("button", { name: action }).click();
+      const savedDate = scope === "company" ? "2032-05-03" : "2030-03-01";
+      const savedHours = scope === "company" ? "3" : "6";
+      await editor.getByLabel("Ready by").fill(savedDate);
+      await editor.getByLabel("Hours per week").fill(savedHours);
+      await editor.getByText("Save goal").click();
+
+      await expect(dialog.getByRole("alert")).toContainText(
+        /goal changed.*cancel.*reopen/i,
+      );
+      await expect(dialog.getByText("Save goal")).toBeDisabled();
+      await hours.press("Enter");
+      await expect(date).toHaveValue("2031-04-02");
+      await expect(hours).toHaveValue("7");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Edit goal" }).click();
+      await expect(date).toHaveValue(savedDate);
+      await expect(hours).toHaveValue(savedHours);
+      await expect(dialog.getByText("Save goal")).toBeEnabled();
+    });
+  }
+}
