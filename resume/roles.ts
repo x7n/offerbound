@@ -120,10 +120,14 @@ export function metadataOnly(line: string) {
       isPlace(part),
   );
 }
+function employerName(value: string) {
+  return isName(value) && (!startsNumber(value) || value === "3M");
+}
+
 export function employerBeforeTitle(line: string, next: string) {
   return (
     !/^#\s/.test(line.trim()) &&
-    isName(clean(line)) &&
+    employerName(clean(line)) &&
     !hasRole(line) &&
     !metadata(line) &&
     hasRole(next) &&
@@ -140,7 +144,7 @@ function startsNumber(value: string) {
 function standaloneNumber(value: string) {
   return startsNumber(value) &&
     (!/^\p{Nd}+\p{L}/u.test(value) ||
-      /^\p{Nd}+(?:ns|[µμu]s|ms|s|secs?|mins?|hrs?|h)(?![\p{L}\p{Nd}])/u.test(value) ||
+      /^\p{Nd}+(?:[xX]|ns|[µμu]s|ms|s|secs?|mins?|hrs?|h)(?![\p{L}\p{Nd}])/u.test(value) ||
       /^\p{Nd}+[kKmMbBtT]\+?\s+(?:\p{Ll}|\p{Lu}{2})/u.test(value));
 }
 
@@ -183,14 +187,14 @@ export function startsRole(lines: string[], start: number, index: number) {
     if (corporateSuffix.test(name)) return true;
     const words = name.split(/\s+/);
     const properName = [words[0], words[words.length - 1]].every((word) => /\p{Lu}/u.test(word) || !/\p{L}/u.test(word));
-    if (properName && !standaloneNumber(name) && describe(lines.slice(index, index + 5)).dates) return true;
+    if (properName && describe(lines.slice(index, index + 5)).dates) return true;
   }
   if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
       return !connects(lines[index - 1], line) &&
-        !(employer && (standaloneNumber(line) || /^\p{Ll}+\s/u.test(line))) &&
+        !(employer && /^\p{Ll}+\s/u.test(line)) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }
@@ -203,7 +207,7 @@ export function describe(lines: string[]) {
   else if (
     hasRole(head) &&
     parts(head).length === 1 &&
-    isName(clean(second)) &&
+    employerName(clean(second)) &&
     !hasRole(second) &&
     !metadata(second) &&
     metadataRow(lines[2] ?? "")
@@ -234,8 +238,7 @@ export function describe(lines: string[]) {
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
       else if (title.test(part) && isName(part)) job = part;
-      else if (!employer && isName(part) && (!metadata(row) || hasRole(row)) &&
-          !standaloneNumber(part))
+      else if (!employer && employerName(part) && (!metadata(row) || hasRole(row)))
         employer = part;
     }
   }

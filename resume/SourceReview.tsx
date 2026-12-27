@@ -1,8 +1,21 @@
 import { useMemo, useState } from "react";
-import { heading, profileCovers } from "./template";
+import { heading, profileMatcher } from "./template";
 import type { Resume } from "./store";
 
-function sourceRows({ source, draft }: Resume) {
+function parseSource(source: string) {
+  const lines = source.split("\n");
+  const first = lines.findIndex((line) => line.trim());
+  return lines.map((row, index) => {
+    const text = row.trim();
+    return {
+      row, text, matches: profileMatcher(text, index === first),
+      title: heading(text, index === first),
+      skill: text.replace(/^[^:]{1,60}:\s*/, ""),
+    };
+  });
+}
+
+function sourceRows(lines: ReturnType<typeof parseSource>, draft: Resume["draft"]) {
   const t = draft.template;
   const sections = [
     [
@@ -37,20 +50,17 @@ function sourceRows({ source, draft }: Resume) {
       for (const line of value.split("\n"))
         if (line.trim()) labels.set(line.trim(), label);
   const rows: { label: string; text: string; line: number; end: number }[] = [];
-  const lines = source.text.split("\n");
-  const first = lines.findIndex((line) => line.trim());
   const profile = new Set(sections[0][1].filter(Boolean));
   const skills = new Set(sections[1][1].filter(Boolean));
-  for (const [index, row] of lines.entries()) {
-    const text = row.trim();
+  for (const [index, { row, text, matches, title, skill }] of lines.entries()) {
     if (!text) continue;
     const label =
       labels.get(text) ??
-      (profileCovers(text, profile, index === first)
+      (matches(profile)
         ? "Profile"
-        : heading(text, index === first)
+        : title
           ? "Heading"
-          : skills.has(text.replace(/^[^:]{1,60}:\s*/, ""))
+          : skills.has(skill)
             ? "Skills"
             : "Unassigned");
     const end = rows.at(-1);
@@ -64,7 +74,8 @@ function sourceRows({ source, draft }: Resume) {
 
 export function SourceReview({ record }: { record: Resume }) {
   const [open, setOpen] = useState(false);
-  const rows = useMemo(() => sourceRows(record), [record]);
+  const lines = useMemo(() => parseSource(record.source.text), [record.source.text]);
+  const rows = useMemo(() => sourceRows(lines, record.draft), [lines, record.draft]);
   const unassigned = rows.some((row) => row.label === "Unassigned");
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>

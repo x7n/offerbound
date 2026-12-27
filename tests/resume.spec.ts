@@ -1,4 +1,4 @@
-import { emptyTemplate, experienceBlocks, profileCovers, readTemplate } from "../resume/template";
+import { emptyTemplate, experienceBlocks, profileMatcher, readTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
 import { appendSection, approvedText, localCompanies, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
@@ -2084,13 +2084,13 @@ test("spaced phone numbers and independent lowercase actions stay intact", () =>
     for (const contact of ["ada@example.test", "415 - 555 - 0123"]) {
       const row = "# " + name + " - Oakland, CA - " + contact;
       expect(readTemplate(row)).toMatchObject({ name, location: "Oakland, CA" });
-      expect(profileCovers(row, new Set([name, "Oakland, CA", contact]), true)).toBe(true);
+      expect(profileMatcher(row, true)(new Set([name, "Oakland, CA", contact]))).toBe(true);
     }
   }
   for (const [name, phone] of [["Ada Moreno", "415-555-0123"], ["Ada Smith-Jones", "415 - 555 - 0123"]]) {
     const row = name + " - " + phone + " - Oakland, CA";
     expect(readTemplate(row)).toMatchObject({ name, phone, location: "Oakland, CA" });
-    expect(profileCovers(row, new Set([name, phone, "Oakland, CA"]), true)).toBe(true);
+    expect(profileMatcher(row, true)(new Set([name, phone, "Oakland, CA"]))).toBe(true);
   }
   expect(readTemplate("Ada Moreno | 415 - 555 - 0123 | ada@example.test | https://ada.test"))
     .toMatchObject({ name: "Ada Moreno", phone: "415 - 555 - 0123", email: "ada@example.test" });
@@ -2118,9 +2118,9 @@ test("profile separators keep cities out of qualifications and custom fields", (
     if (label === "Status") expect(profile.custom).toEqual([{ label, value: qualification }]);
     else expect(profile.authorization).toBe(qualification);
     const fields = new Set(["Ada Moreno", qualification, "ada@example.test"]);
-    expect(profileCovers(row, fields, true)).toBe(false);
+    expect(profileMatcher(row, true)(fields)).toBe(false);
     fields.add("Oakland, CA");
-    expect(profileCovers(row, fields, true)).toBe(true);
+    expect(profileMatcher(row, true)(fields)).toBe(true);
   }
 });
 
@@ -2155,6 +2155,9 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Built dashboards serving\n12 teams",
     "- Built dashboards serving\n10M users",
     "- Built dashboards serving\n10M MAUs",
+    "- Improved throughput\n10x",
+    "- Improved throughput\n 10X",
+    "- Improved throughput\n10×",
     "- Reduced latency below\n200ms",
     "- Reduced latency below\n 350µs",
     "- Reduced runtime below\n10min",
@@ -2279,6 +2282,13 @@ test("a lowercase employer before a title starts a separate job", () => {
   ]);
 });
 
+test("ambiguous digit-leading fragments cannot supply an employer", () => {
+  for (const header of ["42abc\nEngineer", "Engineer\n42abc", "42abc | Engineer", "Engineer | 42abc"]) {
+    const companies = localCompanies("Experience\n" + header + "\n2023 - Present\n- Led hiring.");
+    expect(companies.map((company) => company.employer)).not.toContain("42abc");
+  }
+});
+
 test("dated roles retain an indented employer instead of inheriting the previous company", () => {
   const first = "Acme | Engineer\n- Built dashboards";
   for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "Bank of America", "3M"]) {
@@ -2345,13 +2355,23 @@ test("bare profile URLs survive Markdown headings and inline contact fragments",
   }
 });
 
+test("long image data stays unassigned and cached matches follow profile edits", () => {
+  const image = "![avatar](data:image/png;base64," + "A".repeat(100000) + ")";
+  expect(profileMatcher(image, false)(new Set())).toBe(false);
+  const row = "# Ada Moreno | ada@example.test";
+  const matches = profileMatcher(row, true);
+  expect(matches(new Set(["Ada Moreno", "ada@example.test"]))).toBe(true);
+  expect(matches(new Set(["Ada Moreno", "new@example.test"]))).toBe(false);
+  expect(readTemplate("a".repeat(100000) + "@example.test").email).toBe("");
+});
+
 test("Markdown autolinks and numeric email addresses keep distinct contact values", () => {
   for (const address of ["ada@example.test", "1234567890@example.test"]) {
     const row = "# Ada Moreno <" + address + "> <https://ada.test>";
     expect(readTemplate(row)).toMatchObject({
       name: "Ada Moreno", email: address, phone: "", links: [{ value: "https://ada.test" }],
     });
-    expect(profileCovers(row, new Set(["Ada Moreno", address, "https://ada.test"]), true)).toBe(true);
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", address, "https://ada.test"]))).toBe(true);
   }
   const email = "1234567890@example.test";
   const phone = "(415) 555-0123";
@@ -2385,13 +2405,13 @@ test("dashed headlines stay unassigned between the name and city", () => {
   expect(readTemplate(row)).toMatchObject({
     name: "Ada Moreno", location: "Oakland, CA", email: "ada@example.test",
   });
-  expect(profileCovers(row, new Set(["Ada Moreno", "Oakland, CA", "ada@example.test"]), true)).toBe(false);
+  expect(profileMatcher(row, true)(new Set(["Ada Moreno", "Oakland, CA", "ada@example.test"]))).toBe(false);
 });
 
 test("Markdown emphasis preserves individual and grouped contact fields", () => {
   for (const row of ["# **Ada Moreno** | **ada@example.test**", "# **Ada Moreno | ada@example.test**"]) {
     expect(readTemplate(row)).toMatchObject({ name: "Ada Moreno", email: "ada@example.test" });
-    expect(profileCovers(row, new Set(["Ada Moreno", "ada@example.test"]), true)).toBe(true);
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", "ada@example.test"]))).toBe(true);
   }
 });
 

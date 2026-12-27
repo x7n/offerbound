@@ -109,9 +109,9 @@ const linkLabel = /^(linkedin|github|portfolio|website|social|link)$/i;
 
 function contactValues(bit: string) {
   const { urls, plain } = extractUrls(bit);
-  const emails = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
-  const email = plain.match(emails)?.[0];
-  const phone = phoneText(plain.replace(emails, "|")).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
+  const emails = /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}(?![a-z0-9-])/gi;
+  const email = plain.includes("@") ? plain.match(emails)?.[0] : undefined;
+  const phone = phoneText(email ? plain.replace(emails, "|") : plain).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
   let rest = plain;
   if (email) rest = rest.replace(plain.includes("<" + email + ">") ? "<" + email + ">" : email, "\n");
   if (phone) rest = rest.replace(phone, "\n");
@@ -161,12 +161,14 @@ function contactParts(line: string, first: boolean) {
   return fields;
 }
 
-export function profileCovers(line: string, profile: Set<string>, first: boolean) {
-  const parts = contactParts(line, first);
-  return parts.length > 0 && parts.every(({ label, value }) => {
+export function profileMatcher(line: string, first: boolean) {
+  const parts = contactParts(line, first).map(({ label, value }) => ({
+    value, contacts: label ? undefined : contactValues(value),
+  }));
+  return (profile: Set<string>) => parts.length > 0 && parts.every(({ value, contacts }) => {
     if (profile.has(value)) return true;
-    if (label) return false;
-    const { urls, email, phone, fragments } = contactValues(value);
+    if (!contacts) return false;
+    const { urls, email, phone, fragments } = contacts;
     return urls.every((url) => profile.has(url.value)) &&
       (!email || profile.has(email)) &&
       (!phone || profile.has(phone)) &&
