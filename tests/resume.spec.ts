@@ -2154,6 +2154,10 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Expanded service coverage across\nNorth America",
     "- Built dashboards serving\n12 teams",
     "- Built dashboards serving\n12 API clients",
+    "- Built dashboards\n using Python",
+    "- Built dashboards\nusing Python",
+    "- Automated deployments with\n12 GitHub Actions",
+    "- Automated deployments with\n 12 GitHub Actions",
     "- Built dashboards serving\n10M users",
     "- Built dashboards serving\n10M MAUs",
     "- Increased revenue to\n10M",
@@ -2306,7 +2310,11 @@ test("ambiguous digit-leading headers block inheritance without losing the new r
 });
 
 test("mixed-case counts stay in the final dated story", () => {
-  for (const excerpt of ["- Led a\n 12-person QA team", "- Built dashboards serving\n12 API clients"]) {
+  for (const excerpt of [
+    "- Led a\n 12-person QA team",
+    "- Built dashboards serving\n12 API clients",
+    "- Automated deployments with\n12 GitHub Actions",
+  ]) {
     const work = "Acme | Engineer\n2020 - Present\n" + excerpt;
     expect(clearRole(work)).toBe(true);
     expect(localCompanies("Experience\n" + work)).toMatchObject([{

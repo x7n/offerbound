@@ -144,15 +144,17 @@ function startsNumber(value: string) {
   return /^(?:\p{Sc}\s*)?\p{Nd}/u.test(value) || percentage.test(value);
 }
 
-function standaloneNumber(value: string) {
+function standaloneNumber(value: string, connected = false) {
+  if (!connected && /^\p{Nd}+\s+\p{Lu}\p{Ll}[\p{L}.-]*(?:\s+\p{Lu}[\p{L}.-]*)*$/u.test(value)) return false;
   return startsNumber(value) &&
-    (!/^\p{Nd}+(?:[-–]?\p{L}|\s+\p{Lu}\p{Ll}[\p{L}.-]*(?:\s+\p{Lu}[\p{L}.-]*)*$)/u.test(value) ||
+    (!/^\p{Nd}+[-–]?\p{L}/u.test(value) ||
       /^\p{Nd}+[-–]\p{Ll}+\s+\p{L}/u.test(value) ||
       /^\p{Nd}+(?:[xX]|ns|[µμu]s|ms|s|secs?|mins?|hrs?|h)(?![\p{L}\p{Nd}])/u.test(value) ||
       /^\p{Nd}+[kKmMbBtT]\+?(?:[.,;!?]?$|\s+(?:\p{Ll}|\p{Lu}{2}))/u.test(value));
 }
 
 function connects(previous: string, line: string) {
+  if (/^\s*using\s+/i.test(line)) return true;
   const comparison = line.match(/^\s*(?:from|to)\s+(.+)/i)?.[1];
   return /(?:,|\b(?:and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over|between|among))\s*$/i.test(previous) ||
     (!!comparison && startsNumber(comparison));
@@ -169,7 +171,7 @@ export function continuesBullet(previous: string, line: string) {
   const connected = connects(previous, line);
   const value = line.trim();
   const wrapped = connected || /^\s/.test(line);
-  const wrappedNumber = !period.test(value) && standaloneNumber(value);
+  const wrappedNumber = !period.test(value) && standaloneNumber(value, connected);
   return (
     !/[.!?]\s*$/.test(previous) &&
     (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value)) || continuationPhrase(value)) &&
@@ -193,20 +195,22 @@ export function startsRole(lines: string[], start: number, index: number) {
   const next = lines[index + 1] ?? "";
   if (role && metadataRow(next)) return true;
   const employer = employerBeforeTitle(line, next);
-  if (employer && startsNumber(clean(line)) && !standaloneNumber(clean(line))) return true;
-  if (employer && !connects(lines[index - 1], line)) {
+  const connected = connects(lines[index - 1], line);
+  if (employer && startsNumber(clean(line)) && !standaloneNumber(clean(line), connected)) return true;
+  if (employer && !connected) {
     const name = clean(line);
     if (corporateSuffix.test(name)) return true;
     const words = name.split(/\s+/);
     const last = words[words.length - 1];
-    const properName = /\p{Lu}/u.test(last) || (!/\p{L}/u.test(last) && /\p{Lu}/u.test(words[0]));
+    const properName = /^(?:AG|LLC|Inc|Corp|Ltd|Labs)$/.test(last) ||
+      (/\p{Lu}/u.test(words[0]) && (/\p{Lu}/u.test(last) || !/\p{L}/u.test(last)));
     if (properName && !continuationPhrase(name) && describe(lines.slice(index, index + 5)).dates) return true;
   }
   if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
-      return !connects(lines[index - 1], line) &&
+      return !connected &&
         !(employer && (/^\p{Ll}+\s/u.test(line) || continuationPhrase(line))) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
