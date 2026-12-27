@@ -138,7 +138,8 @@ function startsNumber(value: string) {
 }
 
 function standaloneNumber(value: string) {
-  return startsNumber(value) && !/^\p{Nd}+\p{L}/u.test(value);
+  return startsNumber(value) &&
+    (!/^\p{Nd}+\p{L}/u.test(value) || /^\p{Nd}+[kKmMbBtT]\+?\s+\p{Ll}/u.test(value));
 }
 
 function connects(previous: string, line: string) {
@@ -174,7 +175,8 @@ export function startsRole(lines: string[], start: number, index: number) {
   if (employer && !connects(lines[index - 1], line)) {
     const name = clean(line);
     if (corporateSuffix.test(name)) return true;
-    const properName = name.split(/\s+/).every((word) => /\p{Lu}/u.test(word) || !/\p{L}/u.test(word));
+    const words = name.split(/\s+/);
+    const properName = [words[0], words[words.length - 1]].every((word) => /\p{Lu}/u.test(word) || !/\p{L}/u.test(word));
     if (properName && !standaloneNumber(name) && describe(lines.slice(index, index + 5)).dates) return true;
   }
   if (!role && !employer &&
@@ -228,9 +230,8 @@ export function describe(lines: string[]) {
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
       else if (title.test(part) && isName(part)) job = part;
-      else if (!employer && isName(part) && !metadata(row) && !/^\d/.test(part))
-        employer = part;
-      else if (!employer && isName(part) && hasRole(row) && !/^\d/.test(part))
+      else if (!employer && isName(part) && (!metadata(row) || hasRole(row)) &&
+          !standaloneNumber(part))
         employer = part;
     }
   }

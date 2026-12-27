@@ -2080,6 +2080,11 @@ test("unsorted file exposes unassigned lines and preserves original bytes", asyn
 });
 
 test("spaced phone numbers and independent lowercase actions stay intact", () => {
+  for (const [name, phone] of [["Ada Moreno", "415-555-0123"], ["Ada Smith-Jones", "415 - 555 - 0123"]]) {
+    const row = name + " - " + phone + " - Oakland, CA";
+    expect(readTemplate(row)).toMatchObject({ name, phone, location: "Oakland, CA" });
+    expect(profileCovers(row, new Set([name, phone, "Oakland, CA"]), true)).toBe(true);
+  }
   expect(readTemplate("Ada Moreno | 415 - 555 - 0123 | ada@example.test | https://ada.test"))
     .toMatchObject({ name: "Ada Moreno", phone: "415 - 555 - 0123", email: "ada@example.test" });
   const text = "Experience\nCedar Labs\nEngineer\n- Built dashboards\nled onboarding for 12 engineers";
@@ -2141,6 +2146,8 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Expanded service coverage across\n North America",
     "- Expanded service coverage across\nNorth America",
     "- Built dashboards serving\n12 teams",
+    "- Built dashboards serving\n10M users",
+    "- Built dashboards serving\n25k customers",
     "- Migrated services to\n AWS across three regions",
     "- Migrated services to\n AWS",
     "- Migrated services to\nGoogle Cloud",
@@ -2185,6 +2192,10 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
 
 test("flush-left counts complete unfinished bullets without swallowing dates or list items", () => {
   const header = "Acme | Engineer\n2020 - Present";
+  const compact = "- Built dashboards serving\n10M users";
+  expect(localCompanies("Experience\n" + header + "\n" + compact)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt: compact }] }],
+  }]);
   const excerpt = "- Built dashboards serving\n12 teams";
   const block = header + "\n" + excerpt + "\n2. Led onboarding.";
   expect(clearRole(block)).toBe(true);
@@ -2243,7 +2254,7 @@ test("a lowercase employer before a title starts a separate job", () => {
 
 test("dated roles retain an indented employer instead of inheriting the previous company", () => {
   const first = "Acme | Engineer\n- Built dashboards";
-  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay"]) {
+  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "Bank of America", "3M"]) {
     for (const title of ["Manager\n2023 - Present", "Manager | 2023 - Present"]) {
       const second = employer + "\n" + title + "\n- Led sales.";
       const work = first + "\n " + second;

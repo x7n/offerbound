@@ -115,7 +115,7 @@ function contactValues(bit: string) {
   let rest = plain;
   if (email) rest = rest.replace(email, "\n");
   if (phone) rest = rest.replace(phone, "\n");
-  const fragments = rest.split("\n")
+  const fragments = rest.split(/(?:[ \t]+[-–][ \t]+)?\n(?:[ \t]+[-–][ \t]+)?/)
     .map((part) => part.trim().replace(/^[,;]+|[,;]+$/g, "").trim())
     .filter((part) => part && !(urls.length && /^[\s,;.]*$/.test(part)));
   return { email, phone, urls, fragments };
