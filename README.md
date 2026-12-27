@@ -24,6 +24,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
   suggestions, not claims about a company's interviews.
+- **Experience** opens the [resume studio](#resume-studio) to organize
+  work stories and export approved wording.
 
 A saved response counts once per area for the selected company. Repeating
 a question keeps both attempts. Viewing a question gives no credit.
@@ -33,9 +35,10 @@ and retention unknown. Applications and feeds are deferred.
 ## Optional local agents
 
 Use Node 24 on macOS. Run `npm run build`, then `npm run local` and open
-[the local workspace](http://127.0.0.1:3921). Save your practice attempts
-there. Attempts on port 3000 stay on that separate origin. Only
-`npm run local` loads the local runtime. Keep it on a trusted
+[the local workspace](http://127.0.0.1:3921). For agent help, save practice
+attempts and import resumes there. Work saved on port 3000 stays on that
+separate origin. Only `npm run local` loads the local runtime.
+Keep it on a trusted
 personal machine, never behind a proxy, tunnel or port forward. Anyone
 with access to this local service could consume CLI usage.
 
@@ -68,14 +71,14 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 
 Cancel stops local processing but cannot recall a sent request. A failed
 run leaves the draft editable. Return to Today for manual practice.
-If a result is unsaved, check browser storage
+If an assessment is unsaved, check browser storage
 and choose **Retry saving** before closing or reloading the tab. This saves
 the result without sending another request.
 
-Approved text goes to the selected provider over the network, with fixed
-assessment instructions and the CLI's own system context. Provider data
-policies and usage limits apply. The local server accepts one run at a time
-for up to 90 seconds. It uses an empty temporary directory with an output
+Approved text goes to the selected provider over the network, with
+task-specific instructions and the CLI's own system context. Provider data
+policies and usage limits apply. The local server accepts one call at a time
+for up to 90 seconds per call. It uses an empty temporary directory with an output
 schema, restricted tool settings and no saved CLI session. See
 [the adapters](local/runtime.ts) for exact flags. Reported cost is a CLI
 estimate. **Unreported** means Offerbound received no usable value for that
@@ -85,14 +88,15 @@ model in its JSON events.
 
 ## Storage limits
 
-Use a private browser profile and synthetic data. Names, prompts, responses,
-timestamps, connection choices, assessment copies, receipts and the selected
-plan live in localStorage on this browser origin
-only. Anyone with access to the profile can read them. Clearing site data
-erases them. Changing host, port, device or profile opens separate storage.
+Use a private browser profile and synthetic data. For practice and
+assessments, localStorage holds names, prompts, responses, timestamps,
+connection choices, assessment copies, receipts and the selected plan.
+See [Resume studio](#resume-studio) for Experience storage. Anyone with
+access to the profile can read this data. Clearing site data erases it.
+Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
 
-Drafts last only while the editor is open. Choose **Save attempt** and
+Practice drafts last only while the editor is open. Choose **Save attempt** and
 wait for “Attempt saved.” before leaving or reloading. If the company
 disappears while you write, choose **Move draft to independent practice**
 and then **Save attempt** to keep the answer in your independent history.
@@ -126,3 +130,75 @@ response is simulated even in this mode.
 See the [product foundation](docs/product-foundation.md),
 [information architecture](docs/information-architecture.md) and
 [PR quality policy](CONTRIBUTING.md).
+
+## Resume studio
+
+In **Experience**, drop or choose a text PDF (up to 50 pages), Word DOCX,
+UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
+Choose **Review input** or **Start a blank resume** to use the same editor.
+Files are limited to 5 MB and text to 100,000 characters. Paste text for
+legacy .doc files.
+Extraction uses PDF.js or Mammoth in a local worker. Check the extracted
+text. Images, columns, headers and custom formatting may be missing or
+out of order. Paste text for scans, protected or unsupported files.
+The original file stays available byte for byte. Pasted text is retained
+as entered in the browser. IndexedDB stores each import or blank draft
+on this origin. Site data includes unencrypted originals, drafts,
+review snapshots, receipts and exported text history. Use a private profile,
+one editing tab and synthetic material. Wait for **Saved in this browser**.
+If saving fails, check storage and other tabs, then choose **Retry save**.
+**Delete resume** asks for confirmation and cancels the active request.
+It removes only this resume, its original, draft, receipts, findings and
+local export history. Other open tabs discard this resume too. Downloads,
+clipboard contents and requests already sent are outside the browser library.
+
+Edit links and custom fields under Profile, or update Summary, Skills,
+Education and custom sections locally.
+Open **Review source matches and unassigned text** to compare suggestions
+with the imported text, including lines left unassigned. Headings, roles,
+promotions, dates and columns are best-effort matches. If a saved draft
+has no companies and matches are available, choose **Find roles in saved
+text** to add them without replacing your profile. Reimport the original file to
+retry PDF column extraction. Correct mistakes and add missing details. Only
+explicit work authorization wording is copied. Profile fields stay outside
+evaluation. Existing free-form contact notes appear under custom fields.
+Add role locations and dates or mark a role **Present**. Use **Add role
+or team** within a company and **Add story** for more contributions.
+Export includes only approved story wording.
+
+1. Paste “EXPERIENCE”, “Northwind | Engineer” and “Built tests.” on
+   separate lines. Choose **Review input** to fill the draft locally.
+   Check the detected company, role and story. Use **Add company** for
+   missing employers. Edit the contribution and wording as needed.
+   Unknown outcomes can stay empty. Confirm the evidence and
+   approve the wording. Export TXT or copy it into the original layout.
+   Editing the role or story reopens approval and keeps prior exports.
+2. For an imported resume, choose **Extract stories** and a connected
+   agent on the local server.
+   No excerpts are preselected. Suggestions use recognizable English headings
+   or job titles and evidence. Choose or paste an exact role excerpt with
+   dates or location as applicable, followed by narrative or bulleted work.
+   Include complete quantities. If the layout prevents
+   selection, use **Add company** to enter stories manually.
+   Choose **Preview requests** and check the model and every call before
+   **Approve and send**. Selected text goes to the provider, including
+   any contact details the filters miss. Review costs and provider terms first.
+3. Each excerpt makes one call. Claude Code may preview unverified fields
+   as they arrive. Codex exec signals when a turn starts and shows text
+   only when the call completes. Temporary fields disappear on failure or
+   cancellation.
+   Only completed, validated responses become proposals or findings.
+   Open a company while another call runs and edit a story.
+   Cancel or trigger an invalid result. Earlier cards and edits remain.
+   Check the excerpt and wording yourself. Keep imported proposals tied to
+   their original company, role, team, dates and source block. Add a new
+   story for a different claim. Numbers in the wording need support from
+   the context, contribution or outcome. These checks cannot establish
+   that every claim is true.
+4. Choose **Evaluate with runbook**, set role and level, and select stories.
+   Check the preview for role details (including location) and draft wording.
+   Stories with a contribution can be evaluated before export approval.
+   Review v1 makes three calls over the same selection for scope, impact and
+   overall structure. Findings retain the reviewed snapshot. Each request
+   has its own receipt. Summary generation, skills generation, job tailoring
+   and rewriting the original document are outside this workflow.

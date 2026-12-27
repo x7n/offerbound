@@ -1,0 +1,452 @@
+import { openDB, type DBSchema } from "idb";
+import { z } from "zod";
+
+import { bullet, describe } from "./roles";
+import { clearRole } from "./protocol";
+import {
+  template,
+  emptyTemplate,
+  readTemplate,
+  experienceBlocks,
+  experienceRanges,
+} from "./template";
+import { receipt } from "../agents";
+import {
+  citedEvidence,
+  containsFact,
+  finding,
+  matchingBlock,
+  roleLines,
+  savedRoleMatches,
+  supportedNumbers,
+  type Association,
+  type Output,
+} from "./protocol";
+
+const story = z.object({
+  id: z.string().optional(),
+  title: z.string().optional(),
+  context: z.string(),
+  contribution: z.string(),
+  outcome: z.string(),
+  excerpt: z.string(),
+  wording: z.string(),
+  approved: z.boolean(),
+  detected: z.boolean().optional(),
+  proposal: z.string(),
+  origin: z
+    .object({
+      block: z.string(),
+      employer: z.string(),
+      title: z.string(),
+      team: z.string(),
+      dates: z.string(),
+    })
+    .optional(),
+});
+const role = z.object({
+  id: z.string().optional(),
+  title: z.string(),
+  team: z.string(),
+  dates: z.string(),
+  location: z.string().optional(),
+  sourceBlock: z.string().optional(),
+  sourceEmployer: z.string().optional(),
+  period: z
+    .object({ start: z.string(), end: z.string(), present: z.boolean() })
+    .optional(),
+  stories: z.array(story),
+});
+const company = z.object({
+  id: z.string().optional(),
+  employer: z.string(),
+  roles: z.array(role),
+});
+const draft = z.object({
+  revision: z.number().int().nonnegative(),
+  companies: z.array(company),
+  contact: z.string().optional(),
+  template: template.optional(),
+  receipts: z.array(receipt.extend({ task: z.string() })),
+  findings: z.array(
+    finding.extend({
+      criterion: z.string(),
+      target: z.string(),
+      selection: z.string(),
+      requestId: z.string(),
+    }),
+  ),
+});
+const original = z.object({
+  name: z.string(),
+  text: z.string(),
+  blank: z.boolean().optional(),
+  file: z.instanceof(File).optional(),
+});
+
+export type Story = z.infer<typeof story>;
+export type Company = z.infer<typeof company>;
+export type Role = z.infer<typeof role>;
+export type Draft = z.infer<typeof draft> & {
+  template: z.infer<typeof template>;
+};
+export type Original = z.infer<typeof original>;
+export type Resume = { id: string; source: Original; draft: Draft };
+
+function restoreDraft(value: unknown) {
+  const saved = draft.parse(value);
+  for (const company of saved.companies) {
+    company.id ??= crypto.randomUUID();
+    for (const role of company.roles) {
+      role.id ??= crypto.randomUUID();
+      for (const story of role.stories) story.id ??= crypto.randomUUID();
+    }
+  }
+  if (!saved.template) {
+    const fields = emptyTemplate();
+    if (saved.contact) {
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(saved.contact))
+        fields.email = saved.contact;
+      else
+        fields.custom.push({ label: "Contact details", value: saved.contact });
+    }
+    saved.template = fields;
+    delete saved.contact;
+  }
+  return { ...saved, template: saved.template };
+}
+
+export function newStory(): Story {
+  return {
+    id: crypto.randomUUID(),
+    context: "",
+    contribution: "",
+    outcome: "",
+    excerpt: "",
+    wording: "",
+    proposal: "",
+    approved: false,
+  };
+}
+
+export function newRole(): Role {
+  return {
+    id: crypto.randomUUID(),
+    title: "",
+    team: "",
+    dates: "",
+    stories: [newStory()],
+  };
+}
+
+export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
+
+function uniqueBlock(source: string, block: string) {
+  const index = source.indexOf(block);
+  return (
+    index >= 0 &&
+    index === source.lastIndexOf(block) &&
+    experienceBlocks(source).includes(block)
+  );
+}
+
+export function supported(source: Original, item: Story, role: StoryRole) {
+  if (
+    !item.contribution.trim() ||
+    !item.wording.trim() ||
+    !supportedNumbers(item)
+  )
+    return false;
+  if (!item.proposal) {
+    if (!item.excerpt) return true;
+    const block = role.sourceBlock;
+    if (
+      block &&
+      block.includes(item.excerpt) &&
+      containsFact(source.text, block) &&
+      describe(block.split("\n")).title &&
+      clearRole(block)
+    )
+      return citedEvidence(block, item, roleLines(block)[0]);
+    return citedEvidence(source.text, item);
+  }
+
+  const { origin } = item;
+  if (!origin) return false;
+  const inherited = !origin.employer && role.sourceEmployer;
+  if (
+    inherited &&
+    (role.sourceBlock !== origin.block ||
+      !uniqueBlock(source.text, origin.block) ||
+      !containsFact(source.text, inherited))
+  )
+    return false;
+  return (
+    role.employer === (inherited || origin.employer) &&
+    role.title === origin.title &&
+    role.team === origin.team &&
+    role.dates === origin.dates &&
+    containsFact(source.text, origin.block) &&
+    savedRoleMatches(origin.block, item, origin)
+  );
+}
+
+export function approvedText({ source, draft }: Resume) {
+  return draft.companies
+    .flatMap(({ employer, roles }) =>
+      roles.flatMap(({ stories, ...role }) =>
+        stories
+          .filter(
+            (item) =>
+              item.approved && supported(source, item, { employer, ...role }),
+          )
+          .map((item) => item.wording),
+      ),
+    )
+    .join("\n\n");
+}
+
+interface Library extends DBSchema {
+  originals: { key: string; value: Original };
+  drafts: { key: string; value: Draft };
+  copies: {
+    key: number;
+    value: { id: string; text: string; date: Date };
+    indexes: { resume: string };
+  };
+}
+
+function connect() {
+  return openDB<Library>("offerbound-resumes", 1, {
+    upgrade(db) {
+      db.createObjectStore("originals");
+      db.createObjectStore("drafts");
+      db.createObjectStore("copies", { autoIncrement: true }).createIndex(
+        "resume",
+        "id",
+      );
+    },
+  });
+}
+
+export async function library() {
+  const db = await connect();
+  try {
+    const tx = db.transaction(["originals", "drafts"]);
+    const ids = await tx.objectStore("originals").getAllKeys();
+    const records = await Promise.all(
+      ids.map(async (id) => ({
+        id,
+        source: original.parse(await tx.objectStore("originals").get(id)),
+        draft: restoreDraft(await tx.objectStore("drafts").get(id)),
+      })),
+    );
+    await tx.done;
+    return records.sort((a, b) => b.id.localeCompare(a.id));
+  } finally {
+    db.close();
+  }
+}
+
+export function localCompanies(text: string) {
+  const groups: Company[] = [];
+  let previous: { company: Company; end: number } | undefined;
+  for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
+    const lines = block.split("\n");
+    const { employer, title, dates, team, location, count } = describe(lines);
+    if (!title || !clearRole(block)) continue;
+    const bodies = lines.slice(count);
+    if (bodies.length > 80) continue;
+    // A second title immediately below the first role can be a promotion.
+    // Only carry the company inside the same uninterrupted source group.
+    const company = employer
+      ? groups.find((c) => c.employer === employer)
+      : previous?.end === start
+        ? previous.company
+        : undefined;
+    const group: Company = company ?? {
+      id: crypto.randomUUID(),
+      employer,
+      roles: [],
+    };
+    if (!company) groups.push(group);
+    group.roles.push({
+      ...newRole(),
+      title,
+      dates,
+      team,
+      location,
+      sourceBlock: block,
+      sourceEmployer: group.employer,
+      stories: bodies.map((line) => {
+        const contribution = line.replace(bullet, "").trim();
+        return {
+          ...newStory(),
+          detected: true,
+          contribution,
+          excerpt: line.trim(),
+          wording: contribution,
+        };
+      }),
+    });
+    previous = { company: group, end };
+  }
+  return groups;
+}
+
+export async function create(source: Original) {
+  const id = Date.now() + "-" + crypto.randomUUID();
+  const initial: Draft = {
+    revision: 0,
+    companies: localCompanies(source.text),
+    template: readTemplate(source.text),
+    receipts: [],
+    findings: [],
+  };
+  const db = await connect();
+  try {
+    const tx = db.transaction(["originals", "drafts"], "readwrite");
+    await Promise.all([
+      tx.objectStore("originals").add(source, id),
+      tx.objectStore("drafts").add(initial, id),
+      tx.done,
+    ]);
+    return { id, source, draft: initial };
+  } finally {
+    db.close();
+  }
+}
+
+export async function save(id: string, next: Draft, expected: number) {
+  const db = await connect();
+  try {
+    const tx = db.transaction("drafts", "readwrite");
+    const stored = await tx.store.get(id);
+    if (stored?.revision !== expected) throw new Error("Draft changed");
+    await Promise.all([tx.store.put(next, id), tx.done]);
+  } finally {
+    db.close();
+  }
+}
+
+export async function preserve(record: Resume) {
+  const db = await connect();
+  try {
+    const tx = db.transaction(["drafts", "copies"], "readwrite");
+    const stored = await tx.objectStore("drafts").get(record.id);
+    if (stored?.revision !== record.draft.revision)
+      throw new Error("Draft changed");
+    const copy = {
+      id: record.id,
+      text: approvedText(record),
+      date: new Date(),
+    };
+    await Promise.all([tx.objectStore("copies").add(copy), tx.done]);
+    return copy;
+  } finally {
+    db.close();
+  }
+}
+
+export async function historyFor(id: string) {
+  const db = await connect();
+  try {
+    return await db.getAllFromIndex("copies", "resume", id);
+  } finally {
+    db.close();
+  }
+}
+
+// Append only. Never replace an existing proposal, even if the agent repeats it.
+export function appendSection(
+  draft: Draft,
+  output: Extract<Output, { stories: unknown }>,
+  selection: string,
+  original: string,
+) {
+  for (const { employer, title, team, dates, ...item } of output.stories) {
+    const association = { employer, title, team, dates };
+    const block = matchingBlock(selection, item, association);
+    if (!block) throw new Error("Missing source role");
+    const matches = draft.companies.flatMap((company) =>
+      company.roles
+        .filter((role) => role.sourceBlock === block)
+        .map((role) => ({ company, role })),
+    );
+    const sameRole = (role: Role) =>
+      role.title === title && role.dates === dates && role.team === team;
+    const local =
+      matches.length === 1 &&
+      (employer || uniqueBlock(original, block)) &&
+      sameRole(matches[0].role) &&
+      matches[0].company.employer === (employer || matches[0].role.sourceEmployer || "")
+        ? matches[0]
+        : undefined;
+    let group = local?.company ?? draft.companies.find(
+      (company) =>
+        company.employer === employer &&
+        (employer || company.roles.some(
+          (role) => !role.sourceBlock && role.stories.some((s) => s.origin?.block === block),
+        )),
+    );
+    if (!group) {
+      group = { id: crypto.randomUUID(), employer, roles: [] };
+      draft.companies.push(group);
+    }
+    const [heading] = roleLines(block);
+    let job = local?.role ?? group.roles.find(
+      (role) =>
+        !role.sourceBlock &&
+        !role.location &&
+        sameRole(role) &&
+        role.stories.every(
+          (s) => !s.origin || roleLines(s.origin.block)[0] === heading,
+        ),
+    );
+    if (!job) {
+      job = { id: crypto.randomUUID(), title, team, dates, stories: [] };
+      group.roles.push(job);
+    }
+    const detected = job.stories.find(
+      (s) =>
+        s.detected &&
+        (s.contribution === item.contribution ||
+          (item.excerpt.includes(s.contribution) &&
+            s.contribution.includes(item.contribution))),
+    );
+    const proposal = {
+      ...item,
+      id: crypto.randomUUID(),
+      origin: { block, ...association },
+      proposal: item.wording,
+      approved: false,
+    };
+    if (detected)
+      Object.assign(detected, proposal, { id: detected.id, detected: false });
+    else job.stories.push(proposal);
+  }
+}
+
+export type Change = (edit: (draft: Draft) => void) => void;
+
+// Delete only this revision. Concurrent writes either win before this transaction
+// (and force a fresh confirmation) or fail because the draft no longer exists.
+export async function deleteResume(id: string, expected: number) {
+  const db = await connect();
+  try {
+    const tx = db.transaction(["originals", "drafts", "copies"], "readwrite");
+    const drafts = tx.objectStore("drafts");
+    const copies = tx.objectStore("copies");
+    const saved = await drafts.get(id);
+    if (saved && saved.revision !== expected) throw Error("Draft changed");
+    const keys = await copies.index("resume").getAllKeys(id);
+    await Promise.all([
+      ...keys.map((key) => copies.delete(key)),
+      tx.objectStore("originals").delete(id),
+      drafts.delete(id),
+      tx.done,
+    ]);
+  } finally {
+    db.close();
+  }
+}

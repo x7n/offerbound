@@ -1,0 +1,430 @@
+import { SourceReview } from "../resume/SourceReview";
+import type { Scan } from "../resume/Live";
+import { useEffect, useState, useRef } from "react";
+import type { Workspace } from "../plan";
+import { ReceiptView } from "../AgentControls";
+import {
+  library,
+  deleteResume,
+  save,
+  historyFor,
+  preserve,
+  approvedText,
+  type Change,
+  type Resume,
+} from "../resume/store";
+import Import from "../resume/Import";
+import { Editor } from "../resume/Editor";
+import { Requests } from "../resume/Requests";
+
+// Keep failed writes in this tab across client-side navigation. A stale
+// revision stays stale so recovery cannot overwrite newer edits.
+const pending = new Map<string, { record: Resume; expected: number }>();
+const deletionChannel = "offerbound-resume-deletions";
+
+function download(blob: Blob, name: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+export default function Experience(workspace: Workspace) {
+  const [records, setRecords] = useState<Resume[]>();
+  const [selected, setSelected] = useState<string>();
+  const [notice, setNotice] = useState("");
+  const deletions = useRef<BroadcastChannel | null>(null);
+  function remove(id: string) {
+    pending.delete(id);
+    setRecords((rows) => rows?.filter((row) => row.id !== id));
+    setSelected((active) => (active === id ? undefined : active));
+  }
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const channel = new BroadcastChannel(deletionChannel);
+    deletions.current = channel;
+    channel.onmessage = ({ data }) => {
+      if (typeof data !== "string") return;
+      remove(data);
+      setNotice("A resume was deleted in another tab.");
+    };
+    library()
+      .then((rows) =>
+        setRecords(
+          rows.sort(
+            (a, b) => Number(pending.has(b.id)) - Number(pending.has(a.id)),
+          ),
+        ),
+      )
+      .catch(() => setError(true));
+    return () => {
+      deletions.current = null;
+      channel.close();
+    };
+  }, []);
+  const current =
+    selected === ""
+      ? undefined
+      : (records?.find((item) => item.id === selected) ?? records?.[0]);
+  const ready = !!records;
+  useEffect(() => {
+    if (ready)
+      document
+        .querySelector<HTMLElement>("main h1")
+        ?.focus({ preventScroll: true });
+  }, [ready, current?.id]);
+  if (error)
+    return (
+      <p role="alert">
+        Cannot read your resume library. Check site storage and reload. Nothing
+        was overwritten.
+      </p>
+    );
+  if (!records) return <p role="status">Opening resume library…</p>;
+  if (!current)
+    return (
+      <>
+        {notice && <p role="status">{notice}</p>}
+        <Import
+          onCancel={records.length ? () => setSelected(undefined) : undefined}
+          onCreate={(r) => {
+            setRecords((rows) => [r, ...(rows ?? [])]);
+            setSelected(r.id);
+            setNotice("");
+          }}
+        />
+      </>
+    );
+  return (
+    <Studio
+      key={current.id}
+      initial={current}
+      workspace={workspace}
+      records={records}
+      select={(i) => {
+        setSelected(records[i]?.id ?? "");
+        setNotice("");
+      }}
+      notice={notice}
+      onDeleted={() => {
+        remove(current.id);
+        setNotice("Resume deleted from this browser.");
+        const channel = deletions.current ?? new BroadcastChannel(deletionChannel);
+        channel.postMessage(current.id);
+        if (!deletions.current) channel.close();
+      }}
+      onSaved={(r) =>
+        setRecords((list) => list?.map((item) => (item.id === r.id ? r : item)))
+      }
+    />
+  );
+}
+
+function Studio({
+  initial,
+  workspace,
+  records,
+  select,
+  onSaved,
+  onDeleted,
+  notice,
+}: {
+  onDeleted: () => void;
+  notice: string;
+  initial: Resume;
+  workspace: Workspace;
+  records: Resume[];
+  select: (i: number) => void;
+  onSaved: (r: Resume) => void;
+}) {
+  const retired = useRef(false);
+  const request = useRef<AbortController | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => {
+    retired.current = false;
+    return () => {
+      retired.current = true;
+    };
+  }, []);
+  const [recovery] = useState(() => pending.get(initial.id));
+  const [record, setRecord] = useState(recovery?.record ?? initial);
+  const latest = useRef(record);
+  const saved = useRef(recovery?.expected ?? initial.draft.revision);
+  const writing = useRef(false);
+  const [state, setState] = useState<"Saved" | "Saving" | "Unsaved">(
+    recovery ? "Unsaved" : "Saved",
+  );
+  const [scan, setScan] = useState<Scan>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [copies, setCopies] = useState<Awaited<ReturnType<typeof historyFor>>>(
+    [],
+  );
+  useEffect(() => {
+    historyFor(initial.id)
+      .then(setCopies)
+      .catch(() => setMessage("Copy history unavailable."));
+  }, [initial.id]);
+  useEffect(() => {
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+    if (state !== "Saved" || busy)
+      window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [state, busy]);
+  async function flush() {
+    if (writing.current) return;
+    writing.current = true;
+    setState("Saving");
+    try {
+      while (saved.current !== latest.current.draft.revision) {
+        const next = latest.current;
+        await save(next.id, next.draft, saved.current);
+        saved.current = next.draft.revision;
+        const waiting = pending.get(next.id);
+        if (waiting?.record === next) pending.delete(next.id);
+        else if (waiting) waiting.expected = saved.current;
+        onSaved(next);
+      }
+      setState("Saved");
+    } catch {
+      setState("Unsaved");
+    } finally {
+      writing.current = false;
+    }
+  }
+  const change: Change = (edit) => {
+    if (retired.current) return;
+    const draft = structuredClone(latest.current.draft);
+    edit(draft);
+    draft.revision++;
+    latest.current = { ...latest.current, draft };
+    pending.set(record.id, { record: latest.current, expected: saved.current });
+    setRecord(latest.current);
+    setMessage("");
+    void flush();
+  };
+  const { draft, source } = record;
+  const approved = approvedText(record);
+  async function discard() {
+    if (
+      state !== "Saved" ||
+      deleting ||
+      !confirm(
+        "Delete “" +
+          source.name +
+          "” (resume " +
+          (records.findIndex((r) => r.id === record.id) + 1) +
+          ")? This cancels active requests and permanently removes its original, edits, findings, receipts and export history from this browser, including other tabs. Unsaved edits in those tabs will be lost. Downloads and sent requests cannot be recalled.",
+      )
+    )
+      return;
+    retired.current = true;
+    request.current?.abort();
+    setDeleting(true);
+    try {
+      await deleteResume(record.id, saved.current);
+      onDeleted();
+    } catch {
+      retired.current = false;
+      setDeleting(false);
+      setMessage(
+        "Could not delete. Check other tabs and reload to review the latest version.",
+      );
+    }
+  }
+  async function exportText(copy: boolean) {
+    try {
+      const entry = await preserve(record);
+      setCopies((list) => [...list, entry]);
+      if (copy) await navigator.clipboard.writeText(entry.text);
+      else
+        download(
+          new Blob([entry.text], { type: "text/plain" }),
+          "approved-stories.txt",
+        );
+      setMessage(
+        copy ? "Approved text copied." : "Approved text prepared for download.",
+      );
+    } catch {
+      setMessage(
+        "Could not save or export this version. Check storage and clipboard access, then retry.",
+      );
+    }
+  }
+  return (
+    <div className="studio">
+      {notice && <p role="status">{notice}</p>}
+      <div className="intro">
+        <span className="cap">
+          {scan ? "Resume scan" : "Experience · Resume studio"}
+        </span>
+        <h1 tabIndex={-1}>
+          {scan ? (
+            <>
+              Watch your resume <em>take shape.</em>
+            </>
+          ) : (
+            <>
+              Your <em>resume</em>
+            </>
+          )}
+        </h1>
+        {scan ? (
+          <div className="section running actions">
+            <span className="orb3" aria-hidden="true" />
+            <div>
+              <small>Scan activity</small>
+              <strong>{scan.label}</strong>
+            </div>
+            <button onClick={() => request.current?.abort()}>Stop scan</button>
+          </div>
+        ) : (
+          <p>
+            {source.blank
+              ? "Review your profile and experience in one draft."
+              : "Original preserved · Check the detected fields and any unassigned text before sharing."}
+          </p>
+        )}
+        <div className="actions">
+          <button
+            disabled={deleting || busy || state !== "Saved"}
+            onClick={() => select(-1)}
+          >
+            Import another resume
+          </button>
+          <button disabled={deleting || state !== "Saved"} onClick={discard}>
+            Delete resume
+          </button>
+          <small role="status">{state} in this browser</small>
+        </div>
+        {state === "Unsaved" && (
+          <div role="alert">
+            Save failed. Check storage or another tab for changes. Copy your
+            work before leaving.<button onClick={flush}>Retry save</button>
+          </div>
+        )}
+        {records.length > 1 && (
+          <label>
+            Resume library
+            <select
+              disabled={deleting || busy || state !== "Saved"}
+              value={records.findIndex((r) => r.id === record.id)}
+              onChange={(e) => select(Number(e.target.value))}
+            >
+              {records.map((r, i) => (
+                <option key={r.id} value={i}>
+                  {i + 1} · {r.source.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!source.blank && <SourceReview record={record} />}
+        {source.blank ? (
+          <span className="pill">Blank draft</span>
+        ) : (
+          <details>
+            <summary>Show original resume · {source.name}</summary>
+            <div className="source" tabIndex={0}>
+              {source.text}
+            </div>
+            <button
+              onClick={() =>
+                download(
+                  source.file ??
+                    new Blob([source.text], { type: "text/plain" }),
+                  source.file?.name ?? "original.txt",
+                )
+              }
+            >
+              Download original
+            </button>
+          </details>
+        )}
+      </div>
+      {deleting ? (
+        <p role="status">Deleting resume…</p>
+      ) : (
+        <>
+          <Editor {...{ record, change, scan }} />
+          <Requests
+            {...{
+              record,
+              change,
+              workspace,
+              busy,
+              setBusy,
+              activeRef: request,
+              scan,
+              setScan,
+            }}
+          />
+          {!!draft.findings.length && (
+            <section className="section">
+              <h2>Whole-resume findings</h2>
+              {draft.findings.map((item) => (
+                <article key={item.requestId} className="card">
+                  <span className="cap">{item.target}</span>
+                  <h3>{item.criterion}</h3>
+                  <p>{item.finding}</p>
+                  <details>
+                    <summary>Evidence at review time</summary>
+                    <q>{item.excerpt}</q>
+                    <p className="response">{item.selection}</p>
+                  </details>
+                </article>
+              ))}
+            </section>
+          )}
+          <section className="section">
+            <h2>Approved wording</h2>
+            <p>
+              Copy these stories into your own layout. Only approved wording is
+              included. Changing a fact reopens approval.
+            </p>
+            {approved && <div className="source">{approved}</div>}
+            <div className="actions">
+              <button
+                className="main"
+                disabled={!approved || state !== "Saved"}
+                onClick={() => exportText(true)}
+              >
+                Copy approved text
+              </button>
+              <button
+                disabled={!approved || state !== "Saved"}
+                onClick={() => exportText(false)}
+              >
+                Export TXT
+              </button>
+            </div>
+            <p role="status">{message}</p>
+            {!!copies.length && (
+              <details>
+                <summary>Saved versions ({copies.length})</summary>
+                {copies.map((entry, i) => (
+                  <div key={i}>
+                    <small>{entry.date.toLocaleString()}</small>
+                    <div className="source">{entry.text}</div>
+                  </div>
+                ))}
+              </details>
+            )}
+          </section>
+          {!!draft.receipts.length && (
+            <details>
+              <summary>Agent receipts ({draft.receipts.length})</summary>
+              {draft.receipts.map((entry) => (
+                <ReceiptView key={entry.id} entry={entry} task={entry.task} />
+              ))}
+            </details>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -45,10 +45,10 @@ text and shape alongside color. Preserve readable contrast, keyboard focus and a
 clear primary action.
 
 Adapt the layout to the task. A practice session can fill the screen with
-conversation. A resume review benefits from source and draft side by side. Job
-tracking needs a pipeline with a focused detail view. On narrow screens, switch
-between source and draft while preserving the selection, scroll position and
-unsaved work. Keep agent assistance attached to the task across layout changes.
+conversation. Job tracking needs a pipeline with a focused detail view.
+Follow the [adaptive workspace guidance](information-architecture.md#shell-and-wayfinding)
+for resume review. Preserve the selection, scroll position and unsaved work
+across layout changes. Keep agent assistance attached to the task.
 A candidate can finish a manual task without opening a conversation.
 
 ## Evidence and preparation
@@ -176,7 +176,8 @@ direct provider integrations, automated scheduling and feed ingestion.
 
 Validate the release by walking the three journeys above on desktop and mobile.
 Open decisions include the initial rubric scales, recall intervals, supported
-agent exchange formats and which export format ships first.
+agent exchange formats and the format for full resume exports. The
+[resume studio](../README.md#resume-studio) covers story exports.
 
 ## Non-goals
 

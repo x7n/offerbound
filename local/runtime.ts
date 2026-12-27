@@ -1,8 +1,25 @@
+import { observe } from "./progress.ts";
+import type { Progress } from "../resume/events.ts";
+import { z } from "zod";
+import {
+  finding,
+  section,
+  instructionsFor,
+  prompt,
+  validateOutput,
+  type ResumeRequest,
+  type Task,
+} from "../resume/protocol.ts";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { feedback, usage, type AgentRequest, type Provider } from "../agents.ts";
+import {
+  feedback,
+  usage,
+  type AgentRequest,
+  type Provider,
+} from "../agents.ts";
 
 const schema = JSON.stringify({
   type: "object",
@@ -21,6 +38,7 @@ const probe = {
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
+  task?: Task,
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -29,6 +47,10 @@ function validated(
     cacheWrite: usage.shape.cacheWrite.safeParse(fields.cacheWrite).data,
     cost: usage.shape.cost.safeParse(fields.cost).data,
   };
+  if (task) {
+    const output = validateOutput(task, value);
+    return output ? { feedback: output, usage: counts } : { usage: counts };
+  }
   const parsed = feedback.safeParse(value);
   return parsed.success
     ? { feedback: parsed.data, usage: counts }
@@ -36,13 +58,17 @@ function validated(
 }
 
 interface Adapter {
-  args(engine: string): string[];
-  parse(stdout: string, engine: string): ReturnType<typeof validated>;
+  args(engine: string, prompt?: string, format?: string): string[];
+  parse(
+    stdout: string,
+    engine: string,
+    task?: Task,
+  ): ReturnType<typeof validated>;
 }
 
 export const adapters: Record<Provider, Adapter> = {
   claude: {
-    args: (engine) => [
+    args: (engine, prompt = instructions, format = schema) => [
       "-p",
       "--restricted",
       "--safe-mode",
@@ -54,15 +80,15 @@ export const adapters: Record<Provider, Adapter> = {
       "dontAsk",
       "--no-session-persistence",
       "--system-prompt",
-      instructions,
+      prompt,
       "--model",
       engine,
       "--output-format",
       "json",
       "--json-schema",
-      schema,
+      format,
     ],
-    parse(stdout, engine) {
+    parse(stdout, engine, task) {
       const data = JSON.parse(stdout);
       const success = data.subtype === "success" && data.is_error === false;
       const failure =
@@ -85,13 +111,17 @@ export const adapters: Record<Provider, Adapter> = {
         Array.isArray(data.modelUsage[engine])
       )
         throw Error();
-      return validated(data.structured_output, {
-        input: data.usage?.input_tokens,
-        output: data.usage?.output_tokens,
-        cost: data.total_cost_usd,
-        cacheRead: data.usage?.cache_read_input_tokens,
-        cacheWrite: data.usage?.cache_creation_input_tokens,
-      });
+      return validated(
+        data.structured_output,
+        {
+          input: data.usage?.input_tokens,
+          output: data.usage?.output_tokens,
+          cost: data.total_cost_usd,
+          cacheRead: data.usage?.cache_read_input_tokens,
+          cacheWrite: data.usage?.cache_creation_input_tokens,
+        },
+        task,
+      );
     },
   },
   codex: {
@@ -136,7 +166,7 @@ export const adapters: Record<Provider, Adapter> = {
       "schema.json",
       "-",
     ],
-    parse(stdout, engine) {
+    parse(stdout, engine, task) {
       const events = stdout
         .trim()
         .split("\n")
@@ -156,8 +186,7 @@ export const adapters: Record<Provider, Adapter> = {
         ) ||
         items.some(
           (event) =>
-            event.type !== "item.completed" ||
-            event.item?.type !== "reasoning",
+            event.type !== "item.completed" || event.item?.type !== "reasoning",
         ) ||
         (message && message.type !== "item.completed") ||
         (end.type !== "turn.completed" &&
@@ -172,44 +201,68 @@ export const adapters: Record<Provider, Adapter> = {
           value = undefined;
         }
       }
-      return validated(value, {
-        input: end.usage?.input_tokens,
-        cacheRead: end.usage?.cached_input_tokens,
-        cacheWrite: end.usage?.cache_write_input_tokens,
-        output: end.usage?.output_tokens,
-      });
+      return validated(
+        value,
+        {
+          input: end.usage?.input_tokens,
+          cacheRead: end.usage?.cached_input_tokens,
+          cacheWrite: end.usage?.cache_write_input_tokens,
+          output: end.usage?.output_tokens,
+        },
+        task,
+      );
     },
   },
 };
 
 export async function run(
-  { provider, engine, evidence }: AgentRequest,
+  input: AgentRequest | ResumeRequest,
   signal: AbortSignal,
+  send?: (event: Progress) => void,
 ) {
+  const { provider, engine } = input;
+  const task = "task" in input ? input.task : undefined;
+  const message =
+    "task" in input
+      ? prompt(input.task)
+      : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
+  const format = task
+    ? JSON.stringify(
+        z.toJSONSchema(task.kind === "import" ? section : finding, {
+          target: "draft-7",
+        }),
+      )
+    : schema;
   const adapter = adapters[provider];
   const cwd = await mkdtemp(join(tmpdir(), "offerbound-"));
   try {
-    await writeFile(join(cwd, "schema.json"), schema);
+    await writeFile(join(cwd, "schema.json"), format);
     signal.throwIfAborted();
+    const notify = send && "task" in input ? observe(input, send) : undefined;
+    const args = adapter.args(
+      engine,
+      task ? instructionsFor(task) : instructions,
+      format,
+    );
+    if (notify && provider === "claude") {
+      args[args.indexOf("--output-format") + 1] = "stream-json";
+      args.push("--verbose", "--include-partial-messages");
+    }
     const { stdout, code } = await new Promise<{
       stdout: string;
       code: number;
     }>((resolve, reject) => {
-      const child = spawn(
-        join(homedir(), ".local", "bin", provider),
-        adapter.args(engine),
-        {
-          cwd,
-          detached: true,
-          stdio: ["pipe", "pipe", "ignore"],
-          env: {
-            NODE_ENV: "production",
-            HOME: homedir(),
-            USER: userInfo().username,
-            PATH: "/usr/bin:/bin",
-          },
+      const child = spawn(join(homedir(), ".local", "bin", provider), args, {
+        cwd,
+        detached: true,
+        stdio: ["pipe", "pipe", "ignore"],
+        env: {
+          NODE_ENV: "production",
+          HOME: homedir(),
+          USER: userInfo().username,
+          PATH: "/usr/bin:/bin",
         },
-      );
+      });
       let output = "";
       let stopped = false;
       function stop() {
@@ -225,7 +278,14 @@ export async function run(
       signal.addEventListener("abort", stop, { once: true });
       child.stdout.setEncoding("utf8").on("data", (chunk) => {
         if (!stopped) output += chunk;
-        if (output.length > 256000) stop();
+        if (output.length > 256000) return stop();
+        if (!stopped) {
+          try {
+            notify?.(chunk);
+          } catch {
+            stop();
+          }
+        }
       });
       child.once("error", reject);
       child.once("close", (code) => {
@@ -234,9 +294,18 @@ export async function run(
         else reject(Error());
       });
       child.stdin.on("error", stop);
-      child.stdin.end(instructions + "\n" + JSON.stringify(evidence ?? probe));
+      child.stdin.end(message);
     });
-    const parsed = adapter.parse(stdout, engine);
+    let envelope = stdout;
+    if (notify && provider === "claude") {
+      const results = stdout
+        .trim()
+        .split("\n")
+        .filter((line) => JSON.parse(line).type === "result");
+      if (results.length !== 1) throw Error();
+      envelope = results[0];
+    }
+    const parsed = adapter.parse(envelope, engine, task);
     return code === 0 ? parsed : { usage: parsed.usage };
   } finally {
     await rm(cwd, { recursive: true, force: true });

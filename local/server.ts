@@ -2,6 +2,7 @@
 import { createServer } from "node:http";
 import next from "next";
 import { request } from "../agents.ts";
+import { resumeRequest } from "../resume/protocol.ts";
 import { run } from "./runtime.ts";
 
 const hostname = "127.0.0.1";
@@ -25,7 +26,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
-  if (req.url !== "/local-assessment") return handle(req, res);
+  const resume = req.url === "/local-resume";
+  if (!resume && req.url !== "/local-assessment") return handle(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (
     req.method !== "POST" ||
@@ -45,7 +47,9 @@ const server = createServer(async (req, res) => {
       if (size > 65536) throw Error();
       chunks.push(chunk);
     }
-    input = request.parse(JSON.parse(Buffer.concat(chunks).toString()));
+    input = (resume ? resumeRequest : request).parse(
+      JSON.parse(Buffer.concat(chunks).toString()),
+    );
   } catch {
     res.writeHead(400).end();
     return;
@@ -55,6 +59,16 @@ const server = createServer(async (req, res) => {
   if (res.destroyed) return;
   const controller = new AbortController();
   res.once("close", () => controller.abort());
+  const streaming = resume && headers.accept === "application/x-ndjson";
+  if (streaming) res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+  function emit(event: unknown) {
+    if (
+      !controller.signal.aborted &&
+      !res.write(JSON.stringify(event) + "\n") &&
+      res.writableLength > 1048576
+    )
+      controller.abort();
+  }
   try {
     active = run(
       input,
@@ -63,15 +77,26 @@ const server = createServer(async (req, res) => {
         controller.signal,
         AbortSignal.timeout(90000),
       ]),
+      streaming ? emit : undefined,
     );
     const result = await active;
+    if (streaming) {
+      emit(
+        "feedback" in result
+          ? { type: "complete", data: result }
+          : { type: "failed", usage: result.usage },
+      );
+      res.end();
+      return;
+    }
     res
       .writeHead("feedback" in result ? 200 : 502, {
         "Content-Type": "application/json",
       })
       .end(JSON.stringify(result));
   } catch {
-    res.writeHead(502).end();
+    if (streaming) res.end();
+    else res.writeHead(502).end();
   } finally {
     active = undefined;
   }
