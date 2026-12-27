@@ -2080,6 +2080,13 @@ test("unsorted file exposes unassigned lines and preserves original bytes", asyn
 });
 
 test("spaced phone numbers and independent lowercase actions stay intact", () => {
+  for (const name of ["Ada Moreno", "Ada Smith-Jones"]) {
+    for (const contact of ["ada@example.test", "415 - 555 - 0123"]) {
+      const row = "# " + name + " - Oakland, CA - " + contact;
+      expect(readTemplate(row)).toMatchObject({ name, location: "Oakland, CA" });
+      expect(profileCovers(row, new Set([name, "Oakland, CA", contact]), true)).toBe(true);
+    }
+  }
   for (const [name, phone] of [["Ada Moreno", "415-555-0123"], ["Ada Smith-Jones", "415 - 555 - 0123"]]) {
     const row = name + " - " + phone + " - Oakland, CA";
     expect(readTemplate(row)).toMatchObject({ name, phone, location: "Oakland, CA" });
@@ -2147,6 +2154,10 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Expanded service coverage across\nNorth America",
     "- Built dashboards serving\n12 teams",
     "- Built dashboards serving\n10M users",
+    "- Built dashboards serving\n10M MAUs",
+    "- Built dashboards serving\n 25K API clients",
+    "- Migrated workloads between\n AWS and Google Cloud",
+    "- Migrated workloads between\nAWS and Google Cloud",
     "- Built dashboards serving\n25k customers",
     "- Migrated services to\n AWS across three regions",
     "- Migrated services to\n AWS",

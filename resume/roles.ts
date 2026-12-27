@@ -139,12 +139,12 @@ function startsNumber(value: string) {
 
 function standaloneNumber(value: string) {
   return startsNumber(value) &&
-    (!/^\p{Nd}+\p{L}/u.test(value) || /^\p{Nd}+[kKmMbBtT]\+?\s+\p{Ll}/u.test(value));
+    (!/^\p{Nd}+\p{L}/u.test(value) || /^\p{Nd}+[kKmMbBtT]\+?\s+(?:\p{Ll}|\p{Lu}{2})/u.test(value));
 }
 
 function connects(previous: string, line: string) {
   const comparison = line.match(/^\s*(?:from|to)\s+(.+)/i)?.[1];
-  return /\b(?:and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over)\s*$/i.test(previous) ||
+  return /\b(?:and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over|between|among)\s*$/i.test(previous) ||
     (!!comparison && startsNumber(comparison));
 }
 
