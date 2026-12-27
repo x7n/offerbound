@@ -8,13 +8,15 @@ import { parse, Allow } from "partial-json";
 import { progress, type Progress } from "../resume/events.ts";
 import { section, type ResumeRequest } from "../resume/protocol.ts";
 
+export const scanOutputLimit = 1024 * 1024;
+
 // Only the schema tool's input deltas are presentation data. Neither assistant
 // text, reasoning, tools, raw JSON nor diagnostics cross this boundary.
 export type Send = (event: Progress | FieldEvent) => void;
 export function project(task: ScanTask, send: Send) {
   const fields = fieldProjection(task);
   return (fragment: string) => {
-    if (fragment.length > 64000) throw Error();
+    if (fragment.length > scanOutputLimit) throw Error();
     let value;
     try {
       value = parse(fragment, Allow.STR | Allow.ARR | Allow.OBJ);

@@ -13,6 +13,7 @@ import {
 import { labels, type Approval } from "./Sharing";
 import {
   appendSection,
+  uniqueBlock,
   type Change,
   type Company,
   type Draft,
@@ -114,6 +115,7 @@ export function applyScan(
   const accepted: ((typeof stories)[number] & { bind?: Company })[] = [];
   for (const story of stories) {
     const { block, item } = story;
+    if (!item.employer && !uniqueBlock(source, block)) continue;
     const matches = initial.companies.flatMap((company) =>
       company.roles
         .filter((role) => role.sourceBlock === block)

@@ -1,6 +1,5 @@
-import { observe } from "./progress.ts";
+import { observe, scanOutputLimit, type Send } from "./progress.ts";
 import { codexScan, disabledTools } from "./codexScan.ts";
-import type { Send } from "./progress.ts";
 import {
   scanInstructions,
   scanOutput,
@@ -300,7 +299,7 @@ export async function run(
       signal.addEventListener("abort", stop, { once: true });
       child.stdout.setEncoding("utf8").on("data", (chunk) => {
         if (!stopped) output += chunk;
-        if (output.length > (task?.kind === "scan" ? 1048576 : 256000))
+        if (output.length > (task?.kind === "scan" ? scanOutputLimit : 256000))
           return stop();
         if (!stopped) {
           try {

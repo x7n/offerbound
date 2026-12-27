@@ -3,6 +3,7 @@ import {
   validateScan,
   resolveScan,
   fieldsFor,
+  scanRequest,
   scanTask,
   type ScanTask,
 } from "../resume/scan";
@@ -300,8 +301,11 @@ test("title-first headings bind product roles and numeric company names", () => 
   }
 });
 
-function scanDraft(blocks: string[], rows: typeof result.experience) {
-  const text = "Experience\n" + blocks.join("\n\n");
+function scanDraft(
+  blocks: string[],
+  rows: typeof result.experience,
+  text = "Experience\n" + blocks.join("\n\n"),
+) {
   const input = { ...task, experience: blocks };
   const resolved = resolveScan(input, { ...result, experience: rows });
   if (!resolved) throw Error("Expected a valid scan");
@@ -318,6 +322,52 @@ function scanDraft(blocks: string[], rows: typeof result.experience) {
     apply: () => applyScan(draft, initial, input, resolved, text),
   };
 }
+
+test("ambiguous promotions stay local without creating an unnamed company", () => {
+  const block = "Senior Engineer\n- Led hiring.";
+  const source = "Experience\nAcme | Engineer\n- Built dashboards.\n" + block;
+  const row = {
+    employer: "",
+    title: "Senior Engineer",
+    team: "",
+    dates: "",
+    contribution: "Led hiring.",
+  };
+  const ambiguous = scanDraft([block], [row], source + "\n\nBeta | " + block);
+  const before = structuredClone(ambiguous.draft.companies);
+  expect(before.map((company) => company.employer)).toEqual(["Acme", "Beta"]);
+  ambiguous.apply();
+  expect(ambiguous.draft.companies).toEqual(before);
+
+  const unique = scanDraft([block], [row], source);
+  unique.apply();
+  expect(unique.draft.companies).toHaveLength(1);
+  expect(unique.draft.companies[0].roles[1].stories[0].origin?.block).toBe(block);
+});
+
+test("scan projection accepts a full selection of eight 8000-character sections", () => {
+  const sections = Array.from({ length: 8 }, (_, i) => ({
+    label: "Section " + i,
+    value: String(i).repeat(8000),
+  }));
+  const input = { ...task, sections };
+  const request = { provider: "codex", engine: "gpt-6.2-sol", task: input };
+  expect(Buffer.byteLength(JSON.stringify(request))).toBeLessThanOrEqual(65536);
+  expect(scanRequest.safeParse(request).success).toBe(true);
+  const output = { ...result, sections };
+  const events: unknown[] = [];
+  const present = project(input, (event) => events.push(event));
+  present(JSON.stringify(output));
+  expect(events).toContainEqual({
+    type: "field",
+    part: "sections",
+    index: 7,
+    field: "value",
+    value: "7".repeat(8000),
+  });
+  expect(validateScan(input, output)).toBeDefined();
+  expect(() => present(" ".repeat(1024 * 1024 + 1))).toThrow();
+});
 
 test("exact scan headings distinguish shared contributions through append", () => {
   const blocks = [

@@ -4,7 +4,7 @@ import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { scanInstructions, type ScanTask } from "../resume/scan.ts";
-import { project, type Send } from "./progress.ts";
+import { project, scanOutputLimit, type Send } from "./progress.ts";
 
 export const disabledTools = [
   "shell_tool",
@@ -106,11 +106,11 @@ export async function codexScan(
     );
     child.stdout.on("data", (chunk) => {
       size += chunk.length;
-      if (size > 1048576) stop();
+      if (size > scanOutputLimit) stop();
     });
     for await (const line of createInterface({ input: child.stdout })) {
       signal.throwIfAborted();
-      if (size > 1048576) throw Error();
+      if (size > scanOutputLimit) throw Error();
       const { method, id, result, error, params } = JSON.parse(line);
       if (
         error ||

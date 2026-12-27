@@ -141,7 +141,7 @@ export function newRole(): Role {
 
 export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
-function uniqueBlock(source: string, block: string) {
+export function uniqueBlock(source: string, block: string) {
   const index = source.indexOf(block);
   return (
     index >= 0 &&
