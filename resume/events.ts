@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fieldEvent, scanOutput } from "./scan.ts";
 import { usage } from "../agents.ts";
 import { finding, response, section } from "./protocol.ts";
 
@@ -12,21 +13,31 @@ export const progress = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("finding"), fields: finding.partial() }),
 ]);
 export type Progress = z.infer<typeof progress>;
+export type StreamEvent = Progress | z.infer<typeof fieldEvent>;
 export const update = z.union([
   progress,
-  z.strictObject({ type: z.literal("complete"), data: response }),
+  fieldEvent,
+  z.strictObject({
+    type: z.literal("complete"),
+    data: response.or(z.strictObject({ feedback: scanOutput, usage })),
+  }),
   z.strictObject({ type: z.literal("failed"), usage }),
 ]);
 
 export async function readResult(
   res: Response,
-  show: (event: Progress) => void,
+  show: (event: StreamEvent) => void,
 ) {
-  const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  const type = res.headers
+    .get("content-type")
+    ?.split(";")[0]
+    .trim()
+    .toLowerCase();
   if (type !== "application/x-ndjson") throw Error();
   const stream = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
-  let result: z.infer<typeof response> | undefined;
+  let result:
+    Extract<z.infer<typeof update>, { type: "complete" }>["data"] | undefined;
   try {
     while (true) {
       const { done, value } = await stream.read();

@@ -1,4 +1,4 @@
-import { readResult, type Progress } from "./events";
+import { readResult, type StreamEvent } from "./events";
 import { Live, type Scan } from "./Live";
 import { useEffect, useRef, type RefObject, useState, useMemo } from "react";
 import Link from "next/link";
@@ -157,7 +157,8 @@ export function Requests({
           streaming: provider === "claude",
           cards: [],
         };
-        function show(event: Progress) {
+        function show(event:StreamEvent) {
+          if(event.type==="field")throw Error();
           if (controller.signal.aborted || !workspace.isCurrent()) return;
           if (event.type === "started") {
             view.started = true;

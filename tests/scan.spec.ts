@@ -1,0 +1,333 @@
+import { expect, test, type Page } from "@playwright/test";
+import { validateScan, fieldsFor, type ScanTask } from "../resume/scan";
+import { observe } from "../local/progress";
+
+const work =
+  "Cedar Labs\nSenior Software Engineer\nMarch 2021 – Present\n- Built a release dashboard for 12 teams and\n  the operations group across regions";
+const source = [
+  "Ada Moreno | ada@example.test | (415) 555-0123 | https://ada.test",
+  "Skills",
+  "Rust",
+  "Experience",
+  work,
+  "Education",
+  "Pacific College",
+  "Summary",
+  "Built reliable services.",
+  "Projects",
+  "Atlas",
+].join("\n");
+const task: ScanTask = {
+  kind: "scan",
+  profile: [{ field: "name", value: "Ada Moreno" }],
+  experience: [work],
+  skills: ["Rust"],
+  education: "Pacific College",
+  summary: "Built reliable services.",
+  sections: ["Projects\nAtlas"],
+};
+const result = {
+  profile: {
+    name: "Ada Moreno",
+    email: "",
+    phone: "",
+    location: "",
+    authorization: "",
+  },
+  links: [],
+  custom: [],
+  skills: [{ label: "", value: "Rust" }],
+  experience: [
+    {
+      employer: "Cedar Labs",
+      title: "Senior Software Engineer",
+      team: "",
+      dates: "March 2021 – Present",
+      contribution: work.split("- ")[1],
+    },
+  ],
+  education: task.education,
+  summary: task.summary,
+  sections: [{ label: "Projects", value: "Atlas" }],
+};
+
+test("scan fields are section scoped and final evidence must match the same complete story", () => {
+  expect(validateScan(task, result)).toEqual(result);
+  for (const patch of [
+    { profile: { ...result.profile, authorization: "Ada Moreno" } },
+    { profile: { ...result.profile, email: "ada@example.test" } },
+    { experience: [{ ...result.experience[0], employer: "Pacific College" }] },
+    {
+      experience: [
+        {
+          ...result.experience[0],
+          contribution: "Built a release dashboard for 1",
+        },
+      ],
+    },
+    { summary: "Rust" },
+    { sections: [{ label: "Projects", value: "Invented" }] },
+  ])
+    expect(validateScan(task, { ...result, ...patch })).toBeUndefined();
+  expect(
+    fieldsFor({ ...task, profile: [] }, { profile: result.profile }),
+  ).toEqual([]);
+  const events: unknown[] = [];
+  const feed = observe(
+    { provider: "claude", engine: "claude-sonnet-5-6", task },
+    (e) => events.push(e),
+  );
+  const send = (event: object) =>
+    feed(
+      JSON.stringify({ type: "stream_event", event: { index: 0, ...event } }) +
+        "\n",
+    );
+  send({
+    type: "content_block_start",
+    content_block: { type: "tool_use", name: "StructuredOutput" },
+  });
+  send({
+    type: "content_block_delta",
+    delta: { type: "thinking_delta", thinking: "private" },
+  });
+  send({
+    type: "content_block_delta",
+    delta: {
+      type: "input_json_delta",
+      partial_json: '{"profile":{"name":"Ada',
+    },
+  });
+  send({
+    type: "content_block_delta",
+    delta: {
+      type: "input_json_delta",
+      partial_json: ' Moreno","email":"hidden","notes":"private"',
+    },
+  });
+  expect(events).toEqual([
+    { type: "started" },
+    ...["Ada", "Ada Moreno"].map((value) => ({
+      type: "field",
+      part: "profile",
+      field: "name",
+      index: 0,
+      value,
+    })),
+  ]);
+});
+
+async function upload(page: Page) {
+  await page.goto("/experience");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "offerbound.plan.v1",
+      JSON.stringify({
+        companies: [],
+        selected: null,
+        attempts: [],
+        connections: ["codex", "claude"],
+      }),
+    ),
+  );
+  await page.reload();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "ada.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from(source),
+  });
+  const preview = page.getByLabel("Sharing preview");
+  await expect(preview).toBeVisible();
+  const stream = await page.evaluateHandle(() => {
+    const original = window.fetch;
+    const state = {
+      calls: [] as string[],
+      aborted: false,
+      controller: undefined as
+        ReadableStreamDefaultController<Uint8Array> | undefined,
+    };
+    window.fetch = async (input, init) => {
+      if (input !== "/local-resume") return original(input, init);
+      state.calls.push(String(init?.body));
+      init?.signal?.addEventListener("abort", () => {
+        state.aborted = true;
+        state.controller?.error(Error());
+      });
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            state.controller = c;
+          },
+        }),
+        { headers: { "Content-Type": "application/x-ndjson" } },
+      );
+    };
+    return state;
+  });
+  const choose = page.getByLabel("Scan agent and model");
+  await choose.selectOption("claude/claude-sonnet-5-6");
+  await preview.getByRole("checkbox", { name: /Full name/ }).check();
+  await choose.selectOption("codex/gpt-6.2-sol");
+  await expect(preview.locator(":checked[type=checkbox]")).toHaveCount(0);
+  await expect(page.getByText("Scan with Codex")).toBeDisabled();
+  expect(await stream.evaluate((s) => s.calls)).toEqual([]);
+  const emit = (events: unknown[], end = false) =>
+    stream.evaluate(
+      (s, { events, end }) => {
+        for (const event of events)
+          s.controller!.enqueue(
+            new TextEncoder().encode(JSON.stringify(event) + "\n"),
+          );
+        if (end) s.controller!.close();
+      },
+      { events, end },
+    );
+  return { stream, preview, emit };
+}
+
+test("file scan streams inside the editor before completion and protects focused edits", async ({
+  page,
+}, info) => {
+  const reduced = info.project.name === "mobile";
+  await page.emulateMedia({
+    reducedMotion: reduced ? "reduce" : "no-preference",
+  });
+  const { preview, stream, emit } = await upload(page);
+  for (const name of [
+    /Full name/,
+    /Skills/,
+    /Experience/,
+    /Education/,
+    /Summary/,
+    /Other sections/,
+  ])
+    await preview.getByRole("checkbox", { name }).check();
+  await page.getByText("Scan with Codex").click();
+  await expect(page.locator(".component.running")).toHaveCount(6);
+  expect(
+    await stream.evaluate((s) => s.calls.map((call) => JSON.parse(call))),
+  ).toEqual([{ provider: "codex", engine: "gpt-6.2-sol", task }]);
+  const profile = page.locator(".component.running [data-preview=profile]");
+  await expect(profile).toContainText("Not saved");
+  await expect(profile.locator(".orb3")).toHaveCSS(
+    "animation-name",
+    reduced ? "none" : "breathe",
+  );
+  await expect(page.locator(".component.running").first()).toHaveCSS(
+    "animation-name",
+    reduced ? "none" : "beam",
+  );
+  await emit([
+    { type: "started" },
+    { type: "field", part: "profile", index: 0, field: "name", value: "Ada" },
+  ]);
+  await expect(profile.locator("dd")).toHaveText("Ada");
+  await page.getByText("Edit profile").click();
+  const name = page.getByLabel("Full name");
+  await name.fill("Local edit");
+  await emit(
+    fieldsFor(task, result).map((e) =>
+      e.field === "contribution" ? { ...e, value: "Built a release" } : e,
+    ),
+  );
+  await expect(
+    page.locator(
+      ".component.running [data-preview=experience] article [data-field=contribution]",
+    ),
+  ).toHaveText("Built a release");
+  await expect(profile.locator("dd")).toHaveText("Ada Moreno");
+  await expect(name).toBeFocused();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await expect(page.locator(".intro .source")).not.toBeVisible();
+  await emit(
+    [{ type: "complete", data: { feedback: result, usage: {} } }],
+    true,
+  );
+  await expect(page.getByText(/Scan complete/)).toBeVisible();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("Local edit");
+  await expect(page.locator("[data-preview]")).toHaveCount(0);
+  await page.locator(".company-head").click();
+  await expect(page.getByText(/Story 1 · Proposal/i)).toBeVisible();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Local edit", { exact: true })).toBeVisible();
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source")).toHaveText(source);
+});
+
+for (const stop of ["cancel", "failure", "delete", "disconnect"]) {
+  test(
+    "Profile stays local and partial scans are discarded on " + stop,
+    async ({ page, context }) => {
+      const { preview, stream, emit } = await upload(page);
+      await preview.getByRole("checkbox", { name: /Experience/ }).check();
+      await page.getByText("Scan with Codex").click();
+      await expect(page.locator("[data-preview=experience]")).toBeVisible();
+      expect(
+        await stream.evaluate((s) =>
+          s.calls.map((call) => JSON.parse(call).task),
+        ),
+      ).toEqual([
+        {
+          kind: "scan",
+          experience: [work],
+          profile: [],
+          skills: [],
+          education: "",
+          summary: "",
+          sections: [],
+        },
+      ]);
+      await emit([
+        {
+          type: "field",
+          part: "experience",
+          field: "employer",
+          index: 0,
+          value: "Ced",
+        },
+      ]);
+      await expect(page.locator("[data-preview=experience] dd")).toHaveText(
+        "Ced",
+      );
+      if (stop === "delete" || stop === "disconnect") {
+        const other = await context.newPage();
+        await other.goto("/experience");
+        if (stop === "delete") {
+          other.once("dialog", (d) => d.accept());
+          await other.getByText("Delete resume").click();
+          await expect(page.getByText(/deleted in another tab/)).toBeVisible();
+        } else
+          await other.evaluate(() =>
+            localStorage.removeItem("offerbound.plan.v1"),
+          );
+      } else if (stop === "cancel") await page.getByText("Cancel scan").click();
+      else
+        await emit(
+          [{ type: "complete", data: { feedback: result, usage: {} } }],
+          true,
+        );
+      await expect(page.locator("[data-preview]")).toHaveCount(0);
+      if (stop !== "failure")
+        await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
+      if (stop !== "delete") {
+        await expect(page.getByText(/Review sharing to retry/)).toBeVisible();
+        await expect(preview).toBeVisible();
+        await expect(preview.locator("input:checked")).toHaveCount(0);
+        await expect(page.locator(".component").first()).toContainText(
+          "ada@example.test",
+        );
+      }
+      await page.reload();
+      if (stop === "delete")
+        await expect(page.getByText("Choose file")).toBeVisible();
+      else
+        await expect(page.locator(".company-head")).toContainText("Cedar Labs");
+      await expect(page.locator("[data-preview]")).toHaveCount(0);
+    },
+  );
+}

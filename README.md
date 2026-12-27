@@ -106,7 +106,8 @@ schema, restricted tool settings and no saved CLI session. See
 estimate. **Unreported** means Offerbound received no usable value for that
 field. Remaining allowance is unavailable. Receipts show the requested
 engine. Claude model usage must match it. Codex does not report the served
-model in its JSON events.
+model in its exec JSON events. Upload scans also verify the requested
+provider and model at Codex thread startup.
 
 ## Storage limits
 
@@ -203,6 +204,36 @@ If saving fails, check storage and other tabs, then choose **Retry save**.
 It removes only this resume, its original, draft, receipts, findings and
 local export history. Other open tabs discard this resume too. Downloads,
 clipboard contents and requests already sent are outside the browser library.
+
+### Scan a file with a connected agent
+
+After uploading a file, use **Sharing preview** to choose an agent and
+model. Nothing is checked by default. Select each excerpt you want to
+share once. For example, select a name and a role while leaving the phone
+number unchecked. To add a missed Profile value, copy that exact value
+from the extracted text. Keep all Profile choices empty for a local-only
+Profile. Inspect every excerpt for personal details, including references.
+Check **Exact request and instructions** before choosing **Scan with Codex**
+or **Scan with Claude Code**. This sends one request. The original file
+stays in the browser. Choose **Review input** for local editing instead.
+
+The editor shows unverified values inside each selected card. Claude Code
+streams structured tool input. Upload scans use the
+[Codex app server](https://developers.openai.com/codex/app-server/)
+with a structured output schema and final-answer deltas. This requires a
+compatible CLI and the default file login. The CLI gets a temporary
+configuration directory linked to its usual login file. Offerbound never
+reads login tokens. Other login stores or managed policies can prevent
+scanning. Providers can batch fields or return only a final answer.
+
+Only a validated final response updates the draft. Check names, dates,
+grouping and every claim. Canceling, disconnecting or receiving invalid
+output discards temporary fields. Review the selection again to retry.
+Edits and local matches remain available. This scan handles clear role
+blocks with complete contributions and up to 40 stories. If the layout
+is unclear, check unassigned text and correct it locally.
+
+### Edit and evaluate
 
 Edit links and custom fields under Profile, or update Summary, Skills,
 Education and custom sections locally.

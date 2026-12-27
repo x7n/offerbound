@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import next from "next";
 import { request } from "../agents.ts";
 import { resumeRequest } from "../resume/protocol.ts";
+import { scanRequest } from "../resume/scan.ts";
 import { run } from "./runtime.ts";
 
 const hostname = "127.0.0.1";
@@ -47,7 +48,7 @@ const server = createServer(async (req, res) => {
       if (size > 65536) throw Error();
       chunks.push(chunk);
     }
-    input = (resume ? resumeRequest : request).parse(
+    input = (resume ? resumeRequest.or(scanRequest) : request).parse(
       JSON.parse(Buffer.concat(chunks).toString()),
     );
   } catch {

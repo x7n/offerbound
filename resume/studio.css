@@ -633,3 +633,22 @@
     }
   }
 }
+.studio .sharing {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.studio .sharing .excerpt {
+  display:block;
+  white-space:pre-wrap;
+  color: var(--muted);
+  line-height:1.5;
+}
+.studio [data-preview] dd {
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+.studio [data-preview] small {
+  display:flex;
+  align-items:center;
+  gap:6px;
+}

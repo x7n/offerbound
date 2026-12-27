@@ -235,6 +235,61 @@ exit 1
         }
       }
     }
+    // Simulate the documented app-server protocol, using a fake home and no
+    // login. Only the pinned thread's final answer may supply scan fields.
+    const answer = JSON.stringify({
+      profile: { name: "Ada Moreno", email: "", phone: "", location: "", authorization: "" },
+      links: [], custom: [], skills: [], experience: [], education: "", summary: "", sections: [],
+    });
+    const task = {
+      kind: "scan", profile: [{ field: "name", value: "Ada Moreno" }],
+      skills: [], experience: [], education: "", summary: "", sections: [],
+    };
+    await writeFile(join(bin, "codex"), `#!${process.execPath}
+const send = data => console.log(JSON.stringify(data));
+const frame = { threadId:"thread", turnId:"turn" };
+const item = {type:"agentMessage",id:"answer",phase:"final_answer"};
+const answer = ${JSON.stringify(answer)};
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const {method,params,id} = JSON.parse(line);
+  if (method==="initialize") send({id,result:{}});
+  if (method==="thread/start") send({id,result:{
+    model:"gpt-6.2-sol",modelProvider:"openai",sandbox:{type:"readOnly"},
+    approvalPolicy:"never",instructionSources:[],thread:{id:"thread",ephemeral:true}
+  }});
+  if (method!=="turn/start") return;
+  require("node:fs").appendFileSync(process.env.HOME+"/turn",params.input[0].text);
+  send({id,result:{turn:{id:"turn"}}});
+  send({method:"item/started",params:{...frame,item}});
+  const delta=(value,overrides={})=>send({method:"item/agentMessage/delta",params:{...frame,itemId:item.id,delta:value,...overrides}});
+  delta("private",{threadId:"other"});
+  delta("private",{turnId:"other"});
+  delta("private",{itemId:"other"});
+  send({method:"item/reasoning/textDelta",params:{...frame,delta:"private"}});
+  const split=answer.indexOf(" Moreno");
+  delta(answer.slice(0,split));
+  delta(answer.slice(split));
+  send({method:"item/completed",params:{...frame,item:{...item,text:answer}}});
+  send({method:"turn/completed",params:{threadId:"thread",turn:{id:"turn",status:"completed"}}});
+});
+`, {mode:0o700});
+    for (const engine of ["gpt-6.2-astra", "gpt-6.2-sol"]) {
+      const res = await request.post(origin + "/local-resume", {
+        headers: { origin, "sec-fetch-site": "same-origin", Accept: "application/x-ndjson" },
+        data: { provider: "codex", engine, task },
+      });
+      const body = await res.text();
+      if (engine === "gpt-6.2-astra") {
+        expect(body).toBe("");
+        continue;
+      }
+      expect(body.trim().split("\n").map(line=>JSON.parse(line))).toEqual([
+        {type:"started"},
+        ...["Ada","Ada Moreno"].map(value=>({type:"field",part:"profile",index:0,field:"name",value})),
+        {type:"complete",data:{feedback:JSON.parse(answer),usage:{}}},
+      ]);
+      expect(await readFile(join(home,"turn"),"utf8")).toBe(JSON.stringify(task));
+    }
   } finally {
     server.kill();
     await closed;

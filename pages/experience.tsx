@@ -1,3 +1,5 @@
+import { Sharing, type Approval } from "../resume/Sharing";
+import { useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
 import { useEffect, useState, useRef } from "react";
@@ -31,11 +33,16 @@ function download(blob: Blob, name: string) {
 }
 
 export default function Experience(workspace: Workspace) {
+  const [approvedScan, setApprovedScan] = useState<{
+    id: string;
+    approval: Approval;
+  }>();
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string>();
   const [notice, setNotice] = useState("");
   const deletions = useRef<BroadcastChannel | null>(null);
   function remove(id: string) {
+    setApprovedScan((a) => (a?.id === id ? undefined : a));
     pending.delete(id);
     setRecords((rows) => rows?.filter((row) => row.id !== id));
     setSelected((active) => (active === id ? undefined : active));
@@ -88,7 +95,9 @@ export default function Experience(workspace: Workspace) {
         {notice && <p role="status">{notice}</p>}
         <Import
           onCancel={records.length ? () => setSelected(undefined) : undefined}
-          onCreate={(r) => {
+          workspace={workspace}
+          onCreate={(r, approval) => {
+            setApprovedScan(approval ? { id: r.id, approval } : undefined);
             setRecords((rows) => [r, ...(rows ?? [])]);
             setSelected(r.id);
             setNotice("");
@@ -100,9 +109,13 @@ export default function Experience(workspace: Workspace) {
     <Studio
       key={current.id}
       initial={current}
+      approval={
+        approvedScan?.id === current.id ? approvedScan.approval : undefined
+      }
       workspace={workspace}
       records={records}
       select={(i) => {
+        setApprovedScan(undefined);
         setSelected(records[i]?.id ?? "");
         setNotice("");
       }}
@@ -110,19 +123,24 @@ export default function Experience(workspace: Workspace) {
       onDeleted={() => {
         remove(current.id);
         setNotice("Resume deleted from this browser.");
-        const channel = deletions.current ?? new BroadcastChannel(deletionChannel);
+        const channel =
+          deletions.current ?? new BroadcastChannel(deletionChannel);
         channel.postMessage(current.id);
         if (!deletions.current) channel.close();
       }}
-      onSaved={(r) =>
-        setRecords((list) => list?.map((item) => (item.id === r.id ? r : item)))
-      }
+      onSaved={(r) => {
+        setApprovedScan((a) => (a?.id === r.id ? undefined : a));
+        setRecords((list) =>
+          list?.map((item) => (item.id === r.id ? r : item)),
+        );
+      }}
     />
   );
 }
 
 function Studio({
   initial,
+  approval,
   workspace,
   records,
   select,
@@ -133,6 +151,7 @@ function Studio({
   onDeleted: () => void;
   notice: string;
   initial: Resume;
+  approval?: Approval;
   workspace: Workspace;
   records: Resume[];
   select: (i: number) => void;
@@ -156,7 +175,7 @@ function Studio({
     recovery ? "Unsaved" : "Saved",
   );
   const [scan, setScan] = useState<Scan>();
-  const [busy, setBusy] = useState(false);
+  const [legacyBusy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [copies, setCopies] = useState<Awaited<ReturnType<typeof historyFor>>>(
     [],
@@ -166,6 +185,12 @@ function Studio({
       .then(setCopies)
       .catch(() => setMessage("Copy history unavailable."));
   }, [initial.id]);
+  const upload = useUploadScan(initial, approval, change, request);
+  const banner = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (upload.running) banner.current?.scrollIntoView({ block: "start" });
+  }, [upload.running]);
+  const busy = legacyBusy || upload.running;
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
       e.preventDefault();
@@ -196,7 +221,7 @@ function Studio({
       writing.current = false;
     }
   }
-  const change: Change = (edit) => {
+  function change(edit: Parameters<Change>[0]) {
     if (retired.current) return;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
@@ -206,7 +231,7 @@ function Studio({
     setRecord(latest.current);
     setMessage("");
     void flush();
-  };
+  }
   const { draft, source } = record;
   const approved = approvedText(record);
   async function discard() {
@@ -350,19 +375,48 @@ function Studio({
         <p role="status">Deleting resume…</p>
       ) : (
         <>
-          <Editor {...{ record, change, scan }} />
-          <Requests
-            {...{
-              record,
-              change,
-              workspace,
-              busy,
-              setBusy,
-              activeRef: request,
-              scan,
-              setScan,
-            }}
-          />
+          {upload.running ? (
+            <div
+              ref={banner}
+              className="section running actions"
+              role="status"
+            >
+              <span className="orb3" aria-hidden="true" />
+              <strong>
+                {upload.status} ·{" "}
+                {upload.view?.started ? "Scanning resume" : "Starting scan"}
+              </strong>
+              <button onClick={() => request.current?.abort()}>
+                Cancel scan
+              </button>
+            </div>
+          ) : (
+            upload.status && <p role="status">{upload.status}</p>
+          )}
+          {upload.retry && !busy && state === "Saved" && (
+            <Sharing
+              key={workspace.plan.connections.join("/")}
+              workspace={workspace}
+              template={upload.originalTemplate}
+              source={source.text}
+              approve={upload.start}
+            />
+          )}
+          <Editor {...{ record, change, scan }} preview={upload.view} />
+          {!upload.running && (
+            <Requests
+              {...{
+                record,
+                change,
+                workspace,
+                busy,
+                setBusy,
+                activeRef: request,
+                scan,
+                setScan,
+              }}
+            />
+          )}
           {!!draft.findings.length && (
             <section className="section">
               <h2>Whole-resume findings</h2>

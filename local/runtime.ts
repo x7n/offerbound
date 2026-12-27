@@ -1,5 +1,13 @@
 import { observe } from "./progress.ts";
-import type { Progress } from "../resume/events.ts";
+import { codexScan, disabledTools } from "./codexScan.ts";
+import type { Send } from "./progress.ts";
+import {
+  scanInstructions,
+  scanOutput,
+  validateScan,
+  type ScanRequest,
+  type ScanTask,
+} from "../resume/scan.ts";
 import { z } from "zod";
 import {
   finding,
@@ -38,7 +46,7 @@ const probe = {
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
-  task?: Task,
+  task?: Task | ScanTask,
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -48,7 +56,10 @@ function validated(
     cost: usage.shape.cost.safeParse(fields.cost).data,
   };
   if (task) {
-    const output = validateOutput(task, value);
+    const output =
+      task.kind === "scan"
+        ? validateScan(task, value)
+        : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }
   const parsed = feedback.safeParse(value);
@@ -62,7 +73,7 @@ interface Adapter {
   parse(
     stdout: string,
     engine: string,
-    task?: Task,
+    task?: Task | ScanTask,
   ): ReturnType<typeof validated>;
 }
 
@@ -133,20 +144,7 @@ export const adapters: Record<Provider, Adapter> = {
       "--skip-git-repo-check",
       "--sandbox",
       "read-only",
-      ...[
-        "shell_tool",
-        "unified_exec",
-        "view_image",
-        "apps",
-        "hooks",
-        "plugins",
-        "multi_agent",
-        "image_generation",
-        "computer_use",
-        "browser_use",
-        "in_app_local_automation",
-        "code_mode",
-      ].flatMap((feature) => ["--disable", feature]),
+      ...disabledTools,
       "--enable",
       "skip_host_skill_discovery",
       "-c",
@@ -216,32 +214,56 @@ export const adapters: Record<Provider, Adapter> = {
 };
 
 export async function run(
-  input: AgentRequest | ResumeRequest,
+  input: AgentRequest | ResumeRequest | ScanRequest,
   signal: AbortSignal,
-  send?: (event: Progress) => void,
+  send?: Send,
 ) {
   const { provider, engine } = input;
   const task = "task" in input ? input.task : undefined;
   const message =
     "task" in input
-      ? prompt(input.task)
+      ? input.task.kind === "scan"
+        ? JSON.stringify(input.task)
+        : prompt(input.task)
       : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
   const format = task
     ? JSON.stringify(
-        z.toJSONSchema(task.kind === "import" ? section : finding, {
-          target: "draft-7",
-        }),
+        z.toJSONSchema(
+          task.kind === "scan"
+            ? scanOutput
+            : task.kind === "import"
+              ? section
+              : finding,
+          {
+            target: "draft-7",
+          },
+        ),
       )
     : schema;
   const adapter = adapters[provider];
   const cwd = await mkdtemp(join(tmpdir(), "offerbound-"));
   try {
+    if (task?.kind === "scan" && provider === "codex") {
+      const { value, counts } = await codexScan(
+        cwd,
+        engine,
+        task,
+        format,
+        signal,
+        send ?? (() => {}),
+      );
+      return validated(value, counts, task);
+    }
     await writeFile(join(cwd, "schema.json"), format);
     signal.throwIfAborted();
     const notify = send && "task" in input ? observe(input, send) : undefined;
     const args = adapter.args(
       engine,
-      task ? instructionsFor(task) : instructions,
+      task?.kind === "scan"
+        ? scanInstructions
+        : task
+          ? instructionsFor(task)
+          : instructions,
       format,
     );
     if (notify && provider === "claude") {
@@ -278,7 +300,8 @@ export async function run(
       signal.addEventListener("abort", stop, { once: true });
       child.stdout.setEncoding("utf8").on("data", (chunk) => {
         if (!stopped) output += chunk;
-        if (output.length > 256000) return stop();
+        if (output.length > (task?.kind === "scan" ? 1048576 : 256000))
+          return stop();
         if (!stopped) {
           try {
             notify?.(chunk);

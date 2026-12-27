@@ -1,12 +1,16 @@
 import { useState, useEffect, useRef } from "react";
+import { Sharing, type Approval } from "./Sharing";
+import type { Workspace } from "../plan";
 import { FileUp } from "lucide-react";
 import { create, type Recognition, type Resume } from "./store";
 
 export default function Import({
+  workspace,
   onCreate,
   onCancel,
 }: {
-  onCreate: (r: Resume) => void;
+  workspace: Workspace;
+  onCreate: (r: Resume, approval?: Approval) => void;
   onCancel?: () => void;
 }) {
   const [paste, setPaste] = useState("");
@@ -120,7 +124,7 @@ export default function Import({
       fail();
     }
   }
-  async function start(blank = false) {
+  async function start(blank = false, approval?: Approval) {
     setStatus("Saving original");
     setError("");
     try {
@@ -131,6 +135,7 @@ export default function Import({
             : { name: file?.name ?? "Pasted resume", file, text },
           template && companies ? { template, companies } : undefined,
         ),
+        approval,
       );
     } catch {
       setStatus("");
@@ -196,9 +201,19 @@ export default function Import({
             {status || (companies && "Local review ready · Nothing shared")}
           </div>
           {extracted && !status && (
-            <button className="main" onClick={() => start()}>
-              Review input
-            </button>
+            <>
+              {template && (
+                <Sharing
+                  key={workspace.plan.connections.join("/")}
+                  workspace={workspace}
+                  template={template}
+                  source={text}
+                  approve={(a) => start(false, a)}
+                />
+              )}
+              <small>Keep everything local</small>
+              <button onClick={() => start()}>Review input</button>
+            </>
           )}
           {extracted && (
             <div className="recognition">
@@ -239,9 +254,9 @@ export default function Import({
                     </>
                   ) : (
                     <p>
-                      No stories matched. Choose Review input to check unassigned
-                      lines and add companies manually, or change source to paste
-                      a corrected copy.
+                      No stories matched. Choose Review input to check
+                      unassigned lines and add companies manually, or change
+                      source to paste a corrected copy.
                     </p>
                   ))}
               </article>
