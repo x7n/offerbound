@@ -218,7 +218,9 @@ See the [product foundation](docs/product-foundation.md),
 
 ## Resume studio
 
-In **Experience**, drop or choose a text PDF (up to 50 pages), Word DOCX,
+Open **Experience**. If you see the saved list, choose **Upload or paste
+resume**. From an open draft, choose **Import another resume**.
+Drop or choose a text PDF (up to 50 pages), Word DOCX,
 UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
 Check the agent, model and sharing notice **before** choosing a file,
 dropping it or pasting into the empty resume field. Each action saves a
@@ -236,7 +238,7 @@ Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
 Saved files stay available byte for byte. Pasted text is saved with
 line endings normalized to LF. IndexedDB stores each import or blank draft
-on this origin. Site data includes unencrypted originals, drafts,
+on this origin. Site data includes unencrypted originals, drafts, versions,
 review snapshots, receipts and exported text history. Use a private profile,
 one editing tab and synthetic material. Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
@@ -248,14 +250,17 @@ clipboard contents and requests already sent are outside the browser library.
 ### Save and reopen a resume
 
 Choose **Saved resumes** in Experience to see drafts and saved resumes.
-After a completed evaluation, returning to Experience opens this list.
-Choose **Continue review** to reopen the draft and findings without
-another agent call. From the scan screen, **Save as a resume** creates
-version 1 and replaces the draft entry with one saved resume. Saving
+Once a version or completed automatic review is saved, Experience opens
+this list unless a draft has pending edits. Choose **Continue review**
+to reopen an import and any saved findings without another agent call.
+From the scan screen, **Save as a resume** creates version 1 and returns
+you to the list with one entry for that resume. For a blank draft, add
+content and choose **Save version** to create the first version. Saving
 does not approve wording or change shared Profile or Work Experience.
 
 Choose **Open and edit** and update the working draft. Edits save locally
-as you go. **Save version** captures a dated copy of the structured resume.
+as you go. **Save version** captures a dated, read-only copy when the
+resume name or content differs from the latest version.
 Expand a version under **Version history** to read it without changing
 the working draft. Approved text history is separate. If a version save
 fails, check storage and retry. After a conflicting write, copy any local
@@ -321,7 +326,8 @@ Only a validated final extraction updates the draft. Check names, dates,
 grouping and every claim. **Stop scan**, connection changes and invalid
 output discard provisional fields. Saved results and edits remain.
 Retry through **Scan saved original** or **Connect or resume scan**.
-Retry sends original excerpts, never editor changes. After editing,
+Retry sends original excerpts, never editor changes. A completed new
+evaluation replaces the draft's baseline. After editing resume content,
 use the manual tools below or import the original as a new draft to scan again.
 
 Use clear role blocks with complete contributions, up to 40 stories.

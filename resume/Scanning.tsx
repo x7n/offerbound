@@ -280,8 +280,8 @@ function preliminary(
   };
 }
 
-// Only scan receipts are added automatically. Any other revision might
-// contain user edits. Never send an original again as if it were that draft.
+// Never send the original as if it reflected draft edits. Only scan receipts,
+// renames and version saves can account for revisions without user edits to content.
 export function canScanOriginal(draft: Draft) {
   return (
     draft.revision - (draft.metadataWrites ?? 0) ===
