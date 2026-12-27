@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
-import { validateScan, fieldsFor, scanTask, type ScanTask } from "../resume/scan";
+import {
+  validateScan,
+  resolveScan,
+  fieldsFor,
+  scanTask,
+  type ScanTask,
+} from "../resume/scan";
+import { applyScan } from "../resume/Scanning";
+import { localCompanies, type Draft } from "../resume/store";
+import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
 
 const work =
@@ -201,6 +210,85 @@ test("title-first headings bind product roles and numeric company names", () => 
         experience: [{ ...row, title: employer, employer: title }],
       }),
     ).toBeUndefined();
+  }
+});
+
+function scanDraft(blocks: string[], rows: typeof result.experience) {
+  const text = "Experience\n" + blocks.join("\n\n");
+  const input = { ...task, experience: blocks };
+  const resolved = resolveScan(input, { ...result, experience: rows });
+  if (!resolved) throw Error("Expected a valid scan");
+  const initial: Draft = {
+    revision: 0,
+    companies: localCompanies(text),
+    template: readTemplate(text),
+    receipts: [],
+    findings: [],
+  };
+  const draft = structuredClone(initial);
+  return {
+    draft,
+    apply: () => applyScan(draft, initial, input, resolved, text),
+  };
+}
+
+test("exact scan headings distinguish shared contributions through append", () => {
+  const blocks = [
+    "Acme | Engineer\n- Built dashboards.",
+    "Acme | Senior Engineer\n- Built dashboards.",
+  ];
+  const row = {
+    employer: "Acme", title: "Engineer", team: "", dates: "",
+    contribution: "Built dashboards.",
+  };
+  const { draft, apply } = scanDraft(blocks, [row]);
+  apply();
+  const roles = draft.companies[0].roles;
+  expect(roles[0].stories[0].origin?.block).toBe(blocks[0]);
+  expect(roles[1].stories[0].detected).toBe(true);
+  expect(
+    validateScan(
+      { ...task, experience: [blocks[0], blocks[0] + "\n- Led hiring."] },
+      { ...result, experience: [row] },
+    ),
+  ).toBeUndefined();
+});
+
+test("numeric employer proposals require an untouched company", () => {
+  const block = "Engineer | 1Password\n- Built dashboards.\n- Led hiring.";
+  const rows = ["Built dashboards.", "Led hiring."].map((contribution) => ({
+    employer: "1Password", title: "Engineer", team: "", dates: "", contribution,
+  }));
+  for (const change of ["approve", "edit", "remove", "none"]) {
+    const { draft, apply } = scanDraft([block], rows);
+    const company = draft.companies[0];
+    const role = company.roles[0];
+    if (change === "approve") role.stories[0].approved = true;
+    if (change === "edit") role.stories[0].wording = "My edit";
+    if (change === "remove") role.stories.shift();
+    const before = structuredClone(draft.companies);
+    apply();
+    if (change === "none") {
+      expect(company.employer).toBe("1Password");
+      expect(role.sourceEmployer).toBe("1Password");
+      expect(role.stories.map((s) => s.proposal)).toEqual([
+        "Built dashboards.", "Led hiring.",
+      ]);
+    } else expect(draft.companies).toEqual(before);
+  }
+});
+
+test("education and summary share the stream and request limit", () => {
+  for (const key of ["education", "summary"] as const) {
+    const value = "A".repeat(8000);
+    const input = { ...task, [key]: value };
+    const output = { ...result, [key]: value };
+    expect(scanTask.safeParse(input).success).toBe(true);
+    expect(fieldsFor(input, { [key]: value })[0].value).toBe(value);
+    expect(validateScan(input, output)?.[key]).toBe(value);
+    const oversized = { ...input, [key]: value + "A" };
+    expect(scanTask.safeParse(oversized).success).toBe(false);
+    expect(validateScan(oversized, { ...output, [key]: value + "A" })).toBeUndefined();
   }
 });
 

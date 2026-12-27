@@ -4,6 +4,7 @@ import { providers, type Provider } from "../agents";
 import type { Workspace } from "../plan";
 import { experienceBlocks, type Template } from "./template";
 import {
+  scanFieldLimit,
   scanRole,
   scanRequest,
   scanInstructions,
@@ -159,6 +160,7 @@ export function Sharing({
             <label className="choice" key={i}>
               <input
                 type="checkbox"
+                disabled={value.length > scanFieldLimit}
                 checked={selected.includes(key(i))}
                 onChange={(e) =>
                   setSelected(
@@ -175,6 +177,11 @@ export function Sharing({
                 </strong>
                 {pairLabel && <span className="excerpt">{pairLabel}</span>}
                 <span className="excerpt">{value}</span>
+                {value.length > scanFieldLimit && (
+                  <small>
+                    Kept local. Scan fields are limited to {scanFieldLimit} characters.
+                  </small>
+                )}
               </span>
             </label>
           ))}

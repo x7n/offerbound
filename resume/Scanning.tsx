@@ -1,20 +1,23 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 import { providers, type Receipt } from "../agents";
 import { subscribeExternalPlan } from "../plan";
-import { matchingBlock } from "./protocol";
 import { readResult } from "./events";
 import {
-  asStory,
   authorizer,
   evidence,
-  validateScan,
+  resolveScan,
   type FieldEvent,
   type Part,
-  type ScanOutput,
   type ScanTask,
 } from "./scan";
 import { labels, type Approval } from "./Sharing";
-import { appendSection, type Change, type Draft, type Resume } from "./store";
+import {
+  appendSection,
+  type Change,
+  type Company,
+  type Draft,
+  type Resume,
+} from "./store";
 
 export type Preview = {
   task: ScanTask;
@@ -83,11 +86,11 @@ export function PartialCard({ view, part }: { view?: Preview; part: Part }) {
 
 // Only an untouched upload can replace a local suggestion. Keep edits made
 // during the request, including removals, and preserve all omitted sections.
-function applyScan(
+export function applyScan(
   d: Draft,
   initial: Draft,
   task: ScanTask,
-  result: ScanOutput,
+  { data: result, stories }: NonNullable<ReturnType<typeof resolveScan>>,
   source: string,
 ) {
   const t = d.template;
@@ -113,43 +116,50 @@ function applyScan(
         t[key].push(row);
     }
   }
-  const selection = task.experience.join("\n\n");
-  const stories = result.experience.map(asStory).filter((item) => {
-    const block = matchingBlock(selection, item, item);
-    for (const company of initial.companies) {
-      const role = company.roles.find((r) => r.sourceBlock === block);
-      if (!role) continue;
-      const current = d.companies.find((c) => c.id === company.id);
-      const job = current?.roles.find((r) => r.id === role.id);
-      if (!job || current?.employer !== company.employer) return false;
-      const { stories: before, ...originalRole } = role;
-      const { stories: after, ...currentRole } = job;
-      if (JSON.stringify(originalRole) !== JSON.stringify(currentRole))
-        return false;
-      const prior = before.find((s) => s.contribution === item.contribution);
-      return (
-        !!prior &&
-        JSON.stringify(prior) ===
-          JSON.stringify(after.find((s) => s.id === prior.id))
-      );
-    }
-    return true;
-  });
-  // An explicit numeric company name can be absent from the conservative
-  // local match. Bind only a single untouched, ungrouped role to that name.
-  for (const item of stories) {
-    if (!item.employer) continue;
-    const block = matchingBlock(selection, item, item);
-    const matches = d.companies.filter(
-      (c) =>
-        !c.employer && c.roles.length === 1 && c.roles[0].sourceBlock === block,
+  const accepted: ((typeof stories)[number] & { bind?: Company })[] = [];
+  for (const story of stories) {
+    const { block, item } = story;
+    const matches = initial.companies.flatMap((company) =>
+      company.roles
+        .filter((role) => role.sourceBlock === block)
+        .map((role) => ({ company, role })),
     );
-    if (matches.length === 1 && matches[0].roles[0].title === item.title) {
-      matches[0].employer = item.employer;
-      matches[0].roles[0].sourceEmployer = item.employer;
+    if (!matches.length) {
+      accepted.push(story);
+      continue;
     }
+    if (matches.length !== 1) continue;
+    const { company, role } = matches[0];
+    const current = d.companies.find((c) => c.id === company.id);
+    const job = current?.roles.find((r) => r.id === role.id);
+    if (!job || current?.employer !== company.employer) continue;
+    if (item.employer && !company.employer) {
+      if (
+        company.roles.length === 1 &&
+        job.title === item.title &&
+        !job.stories.some((s) => s.approved) &&
+        JSON.stringify(current) === JSON.stringify(company)
+      )
+        accepted.push({ ...story, bind: current });
+      continue;
+    }
+    const { stories: before, ...originalRole } = role;
+    const { stories: after, ...currentRole } = job;
+    if (JSON.stringify(originalRole) !== JSON.stringify(currentRole)) continue;
+    const prior = before.find((s) => s.contribution === item.contribution);
+    if (
+      prior &&
+      JSON.stringify(prior) === JSON.stringify(after.find((s) => s.id === prior.id))
+    )
+      accepted.push(story);
   }
-  appendSection(d, { stories }, selection, source);
+  for (const { item, block, bind } of accepted) {
+    if (bind) {
+      bind.employer = item.employer;
+      bind.roles[0].sourceEmployer = item.employer;
+    }
+    appendSection(d, { stories: [item] }, block, source);
+  }
 }
 
 export function useUploadScan(
@@ -221,7 +231,7 @@ export function useUploadScan(
         });
         signal.throwIfAborted();
         receipt.usage = data.usage;
-        const result = validateScan(task, data.feedback);
+        const result = resolveScan(task, data.feedback);
         if (!result || !current()) throw Error();
         commit((d) => {
           applyScan(d, initial.draft, task, result, initial.source.text);
