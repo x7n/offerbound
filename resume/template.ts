@@ -113,7 +113,7 @@ function contactValues(bit: string) {
   const email = plain.match(emails)?.[0];
   const phone = phoneText(plain.replace(emails, "|")).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
   let rest = plain;
-  if (email) rest = rest.replace(email, "\n");
+  if (email) rest = rest.replace(plain.includes("<" + email + ">") ? "<" + email + ">" : email, "\n");
   if (phone) rest = rest.replace(phone, "\n");
   const fragments = rest.split(/\n|[ \t]+[-–][ \t]+/)
     .map((part) => part.trim().replace(/^[,;]+|[,;]+$/g, "").trim())

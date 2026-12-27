@@ -139,7 +139,9 @@ function startsNumber(value: string) {
 
 function standaloneNumber(value: string) {
   return startsNumber(value) &&
-    (!/^\p{Nd}+\p{L}/u.test(value) || /^\p{Nd}+[kKmMbBtT]\+?\s+(?:\p{Ll}|\p{Lu}{2})/u.test(value));
+    (!/^\p{Nd}+\p{L}/u.test(value) ||
+      /^\p{Nd}+(?:ns|[µμu]s|ms|s|secs?|mins?|hrs?|h)(?![\p{L}\p{Nd}])/u.test(value) ||
+      /^\p{Nd}+[kKmMbBtT]\+?\s+(?:\p{Ll}|\p{Lu}{2})/u.test(value));
 }
 
 function connects(previous: string, line: string) {
@@ -164,13 +166,17 @@ export function continuesBullet(previous: string, line: string) {
   );
 }
 
+function metadataRow(line: string) {
+  return !!line.trim() && !bullet.test(line) && metadataOnly(line);
+}
+
 export function startsRole(lines: string[], start: number, index: number) {
   const line = lines[index].trim();
   if (bullet.test(line)) return false;
   if (index === start + 1 && employerBeforeTitle(lines[start], line)) return false;
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
-  if (role && !bullet.test(next) && metadata(next)) return true;
+  if (role && metadataRow(next)) return true;
   const employer = employerBeforeTitle(line, next);
   if (employer && !connects(lines[index - 1], line)) {
     const name = clean(line);
@@ -200,15 +206,13 @@ export function describe(lines: string[]) {
     isName(clean(second)) &&
     !hasRole(second) &&
     !metadata(second) &&
-    metadata(lines[2] ?? "")
+    metadataRow(lines[2] ?? "")
   )
     count++;
   while (
     count < lines.length &&
     count < 5 &&
-    lines[count].trim() &&
-    metadataOnly(lines[count]) &&
-    !bullet.test(lines[count]) &&
+    metadataRow(lines[count]) &&
     !hasRole(lines[count]) &&
     safeLine(lines[count])
   )

@@ -2155,6 +2155,9 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Built dashboards serving\n12 teams",
     "- Built dashboards serving\n10M users",
     "- Built dashboards serving\n10M MAUs",
+    "- Reduced latency below\n200ms",
+    "- Reduced latency below\n 350µs",
+    "- Reduced runtime below\n10min",
     "- Built dashboards serving\n 25K API clients",
     "- Migrated workloads between\n AWS and Google Cloud",
     "- Migrated workloads between\nAWS and Google Cloud",
@@ -2241,6 +2244,17 @@ test("a wrapped collaborator stays in the bullet while a dated promotion starts 
   const header = "Cedar Labs\nEngineer\n2020 - Present";
   for (const indent of ["", " "]) {
     const excerpt = "- Collaborated with\n" + indent + "the product manager";
+    const promotion = "Senior Engineer | 2023 - Present\n- Led hiring.";
+    const firstRole = header + "\n" + excerpt;
+    const work = firstRole + "\n" + promotion;
+    expect(roleBlocks(work)).toEqual([firstRole, promotion]);
+    expect(experienceBlocks("Experience\n" + work)).toEqual([firstRole, promotion]);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([{
+      employer: "Cedar Labs", roles: [
+        { title: "Engineer", stories: [{ excerpt }] },
+        { title: "Senior Engineer", dates: "2023 - Present", stories: [{ excerpt: "- Led hiring." }] },
+      ],
+    }]);
     const block = header + "\n" + excerpt + "\n- Led onboarding.";
     expect(roleBlocks(block)).toEqual([block]);
     expect(clearRole(block)).toBe(true);
@@ -2332,6 +2346,13 @@ test("bare profile URLs survive Markdown headings and inline contact fragments",
 });
 
 test("Markdown autolinks and numeric email addresses keep distinct contact values", () => {
+  for (const address of ["ada@example.test", "1234567890@example.test"]) {
+    const row = "# Ada Moreno <" + address + "> <https://ada.test>";
+    expect(readTemplate(row)).toMatchObject({
+      name: "Ada Moreno", email: address, phone: "", links: [{ value: "https://ada.test" }],
+    });
+    expect(profileCovers(row, new Set(["Ada Moreno", address, "https://ada.test"]), true)).toBe(true);
+  }
   const email = "1234567890@example.test";
   const phone = "(415) 555-0123";
   for (const contacts of [email + " | " + phone, email + " " + phone, phone + " " + email]) {
