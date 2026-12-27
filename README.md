@@ -12,11 +12,12 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   freely. Independent practice shows coverage after your first saved answer.
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
-- **Targets** lets you search your shortlist. The filter stays in memory
-  as you navigate and clears on reload. Choose **Add target** and use arrow
+- **Targets** lets you search by company name or role title. The filter
+  stays in memory as you navigate and clears on reload or when you save
+  a role-only target. Choose **Add target** and use arrow
   keys and Enter to choose a local suggestion, or type a private name.
   Capitalization and extra spaces don't make a company name unique.
-  Names matching a suggestion use its spelling when saved.
+  New company names matching a suggestion use its spelling when saved.
   **Save target** opens the company with an optional role. Leave the
   company blank to keep a role-only entry on the shortlist. Cancelling
   **Add target** returns you to the shortlist. To attach a role later,
@@ -64,27 +65,36 @@ Retention remains unknown.
 
 ## Capture a posting
 
-Paste a public job URL on empty **Today** or **Openings**. A paste starts
-reading immediately. For a typed URL, choose **Save link**. Use **Set a
-target** on Today to start without a posting.
+Open **Openings** to see saved postings across companies. Paste a public
+job URL there, on empty **Today** or in a company's **Openings** tab.
+Pasting a supported link starts reading immediately. For a typed URL,
+choose **Save link**. Use **Set a target** on your first visit to Today
+to start without a posting.
 
 Capture supports HTTPS Greenhouse hosted links of the form
 `job-boards.greenhouse.io/{board}/jobs/{id}` or the older
 `boards.greenhouse.io` host. The browser requests that public job directly
 from `boards-api.greenhouse.io`, without credentials, referrer, tracking
 parameters, redirects or a model. The board and numeric posting ID form
-the canonical source URL. Pasting it again opens the existing record.
+the canonical source URL. Pasting it again shows the existing record
+without another request, even if you saved it manually.
 The response ID and hosted URL must agree with the link. Custom career
 sites and embedded boards are outside this scope.
 
 A complete posting saves its company, title, plain-text description and
-available location. **Continue company setup** opens the matching role.
+available location. The posting determines the company even when you
+paste from another company's tab. **Continue company setup** opens the
+company overview with the role selected.
 Company and title matching ignores case and extra spaces. Posting details
 stay separate from role preferences, interview stages and runbook entries.
-Unsupported or incomplete links remain in browser storage with **Retry**
-and **Remove link**. Only paste public links without secrets. The browser
-stops reading after ten seconds or 512 KiB. Capture does not monitor boards,
-assess fit, tailor resumes or submit applications.
+
+Only enter public links without secrets. Unsupported links stay in this
+browser without a network request. If a link is unsupported or the posting
+is incomplete, the browser keeps the URL for **Retry** or **Remove link**.
+Saving a posting manually clears its retry entry only for a recognized
+Greenhouse link. The browser stops reading after ten seconds or 512 KiB.
+Capture does not monitor boards, assess fit, tailor resumes or submit
+applications.
 
 ## Company workspace
 
@@ -181,7 +191,8 @@ company shortlist, role titles, levels, locations, goal dates, weekly hours
 and selected focus in localStorage. It also stores prompts, responses,
 timestamps, connection choices, assessment copies and receipts there.
 The same plan holds signals, question links, interview processes, practice
-drafts and history, watch preferences, openings, applications and schedules.
+drafts and history, watch preferences, openings, pending URLs, applications
+and schedules.
 See [Resume studio](#resume-studio) for Experience storage. Anyone with
 access to the profile can read this data. Clearing site data erases it.
 Changing host, port, device or profile opens separate storage.
