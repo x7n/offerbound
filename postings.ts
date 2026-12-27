@@ -47,8 +47,15 @@ function description(content: string) {
     .querySelectorAll("script,style,noscript,iframe,object")
     .forEach((node) => node.remove());
   fragment
-    .querySelectorAll("br,p,li,div,h1,h2,h3,h4,h5,h6,tr")
-    .forEach((node) => node.after("\n"));
+    .querySelectorAll(
+      "address,article,aside,blockquote,br,caption,dd,details,div,dl,dt,fieldset," +
+        "figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hgroup,hr,legend," +
+        "li,main,menu,nav,ol,p,pre,section,summary,table,tbody,td,tfoot,th,thead,tr,ul",
+    )
+    .forEach((node) => {
+      node.before("\n");
+      node.after("\n");
+    });
   return (fragment.textContent ?? "")
     .split("\n")
     .map(normalizeName)

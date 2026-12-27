@@ -11,7 +11,10 @@ const job = {
   title: "Platform Engineer",
   location: { name: "Remote" },
   content:
-    "&lt;p&gt;Build tools &amp;amp; services.&lt;/p&gt;&lt;img src='https://pixel.invalid/'&gt;&lt;script&gt;alert(1)&lt;/script&gt;",
+    "&lt;p&gt;Build tools &amp;amp; services.&lt;/p&gt;" +
+    "&lt;ul&gt;&lt;li&gt;Experience with&lt;ul&gt;&lt;li&gt;Py&lt;strong&gt;thon&lt;/strong&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/li&gt;&lt;/ul&gt;" +
+    "&lt;table&gt;&lt;tr&gt;&lt;th&gt;Hours&lt;/th&gt;&lt;td&gt;Full time&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" +
+    "&lt;img src='https://pixel.invalid/'&gt;&lt;script&gt;alert(1)&lt;/script&gt;",
 };
 
 async function paste(page: Page, text: string) {
@@ -59,7 +62,9 @@ test("paste on Today, open role setup and reuse canonical posting across views",
   gate.resolve();
   await expect(page.getByText("Opening saved.")).toBeVisible();
   await page.getByText("Job description").click();
-  await expect(page.locator(".response")).toHaveText("Build tools & services.");
+  const description =
+    "Build tools & services.\nExperience with\nPython\nHours\nFull time";
+  expect(await page.locator(".response").innerText()).toBe(description);
   await expect(page.getByText("Remote")).toBeVisible();
   await page.getByText("Continue company setup").click();
   const [company] = (await plan(page)).companies;
@@ -73,16 +78,19 @@ test("paste on Today, open role setup and reuse canonical posting across views",
     .getByRole("navigation", { name: "Company views" })
     .getByText("Openings")
     .click();
-  await expect(page.getByText("Job description")).toBeVisible();
+  await page.getByText("Job description").click();
+  expect(await page.locator(".response").innerText()).toBe(description);
   await page.getByRole("link", { name: "All openings" }).click();
   await expect(page).toHaveURL("/openings");
   await paste(page, url);
   await expect(page.getByText("Already saved.")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Continue company setup")).toHaveCount(1);
+  await page.getByText("Job description").click();
+  expect(await page.locator(".response").innerText()).toBe(description);
   expect((await plan(page)).companies).toEqual([company]);
   expect(company.openings).toMatchObject([
-    { source: url, role: company.roles[0].id },
+    { source: url, role: company.roles[0].id, description },
   ]);
   expect(external).toEqual([api]);
   expect(
