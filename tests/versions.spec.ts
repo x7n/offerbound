@@ -105,6 +105,45 @@ test("versions stay independent across edits, close, reopen and delete", async (
   expect(await keys(tab)).toEqual([]);
 });
 
+test("local and broadcast deletion open the latest surviving version", async ({
+  page,
+  context,
+}) => {
+  await create(page);
+  await page.getByText("Save as a resume").click();
+  await page.getByText("Open and edit").click();
+  await page.getByText("Import another resume").click();
+  await page.getByText("Start a blank resume").click();
+  await expect(page.getByText("Blank draft", { exact: true })).toBeVisible();
+
+  const observer = await context.newPage();
+  await observer.goto("/experience");
+  await observer.getByRole("article").filter({ hasText: "Untitled resume" })
+    .getByText("Open and edit").click();
+  await expect(observer.getByText("Blank draft", { exact: true })).toBeVisible();
+
+  const editor = await context.newPage();
+  await editor.goto("/experience");
+  await editor.getByRole("article").filter({ hasText: "Pasted resume" })
+    .getByText("Open and edit").click();
+  await editor.getByLabel("Resume name").fill("Updated resume");
+  await editor.getByText("Save version", { exact: true }).click();
+  await expect(editor.getByRole("heading", { name: "Updated resume" })).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByText("Delete resume").click();
+  await expect(page.getByText("Resume deleted from this browser.")).toBeVisible();
+  await expect(observer.getByText("A resume was deleted in another tab.")).toBeVisible();
+  for (const tab of [page, observer]) {
+    await expect(tab.getByLabel("Resume name")).toHaveValue("Updated resume");
+    await expect(tab.getByText("Draft matches version 2")).toBeVisible();
+    await expect(tab.getByRole("button", { name: /^Version 2 ·/ })).toBeVisible();
+  }
+  await observer.getByLabel("Resume name").fill("Next draft");
+  await observer.getByText("Save version", { exact: true }).click();
+  await expect(observer.getByText("Version 3 saved in this browser.")).toBeVisible();
+});
+
 test("reverting imported role and story edits keeps version 1 current", async ({ page }) => {
   await create(page);
   await page.getByRole("button", { name: "Save as a resume" }).click();

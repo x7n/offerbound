@@ -51,22 +51,29 @@ export default function Experience(workspace: Workspace) {
   }>();
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string>();
+  const current = records?.find((item) => item.id === selected);
   const [notice, setNotice] = useState("");
   const deletions = useRef<BroadcastChannel | null>(null);
-  function remove(id: string) {
+  function remove(id: string, message: string) {
     setApprovedScan((a) => (a?.id === id ? undefined : a));
     pending.delete(id);
+    if (current?.id === id) {
+      void open(undefined, message);
+      return;
+    }
+    setNotice(message);
     setRecords((rows) => rows?.filter((row) => row.id !== id));
-    setSelected((active) => (active === id ? undefined : active));
   }
+  const remoteDeletion = useEffectEvent((id: string) => {
+    remove(id, "A resume was deleted in another tab.");
+  });
   const [error, setError] = useState(false);
   useEffect(() => {
     const channel = new BroadcastChannel(deletionChannel);
     deletions.current = channel;
     channel.onmessage = ({ data }) => {
       if (typeof data !== "string") return;
-      remove(data);
-      setNotice("A resume was deleted in another tab.");
+      remoteDeletion(data);
     };
     library()
       .then((rows) => {
@@ -86,18 +93,15 @@ export default function Experience(workspace: Workspace) {
       channel.close();
     };
   }, []);
-  const current =
-    selected === undefined
-      ? records?.[0]
-      : records?.find((item) => item.id === selected);
-  async function open(id: string, message = "") {
+  async function open(id: string | undefined, message = "") {
     setNotice(message);
-    if (id) {
+    if (id !== "") {
       setRecords(undefined);
       try {
         const rows = await library();
         setRecords(rows);
-        if (id !== "library" && !rows.some((row) => row.id === id)) {
+        if (id === undefined) id = rows[0]?.id;
+        else if (id !== "library" && !rows.some((row) => row.id === id)) {
           setSelected("library");
           setNotice("This resume is no longer available.");
           return;
@@ -138,7 +142,7 @@ export default function Experience(workspace: Workspace) {
         {notice && <p role="status">{notice}</p>}
         <Import
           onCancel={
-            records.length ? () => open(initialSelection(records)!) : undefined
+            records.length ? () => open(initialSelection(records)) : undefined
           }
           workspace={workspace}
           onCreate={(r, approval) => {
@@ -169,8 +173,7 @@ export default function Experience(workspace: Workspace) {
       }}
       notice={notice}
       onDeleted={() => {
-        remove(current.id);
-        setNotice("Resume deleted from this browser.");
+        remove(current.id, "Resume deleted from this browser.");
         const channel =
           deletions.current ?? new BroadcastChannel(deletionChannel);
         channel.postMessage(current.id);
