@@ -102,12 +102,12 @@ task-specific instructions and the CLI's own system context. Provider data
 policies and usage limits apply. The local server accepts one call at a time
 for up to 90 seconds per call. It uses an empty temporary directory with an output
 schema, restricted tool settings and no saved CLI session. See
-[the adapters](local/runtime.ts) for exact flags. Reported cost is a CLI
-estimate. **Unreported** means Offerbound received no usable value for that
-field. Remaining allowance is unavailable. Receipts show the requested
-engine. Claude model usage must match it. Codex does not report the served
-model in its exec JSON events. Upload scans also verify the requested
-provider and model at Codex thread startup.
+[the runtime](local/runtime.ts) and [Codex upload scans](local/codexScan.ts)
+for exact flags. Reported cost is a CLI estimate. **Unreported** means
+Offerbound received no usable value for that field. Remaining allowance is
+unavailable. Receipts show the requested engine. Claude model usage must
+match it. Codex does not report the served model in its exec JSON events.
+Codex upload scans verify the requested provider and model at thread startup.
 
 ## Storage limits
 
@@ -214,11 +214,12 @@ number unchecked. To add a missed Profile value, copy that exact value
 from the extracted text. Keep all Profile choices empty for a local-only
 Profile. Inspect every excerpt for personal details, including references.
 Check **Exact request and instructions** before choosing **Scan with Codex**
-or **Scan with Claude Code**. This sends one request. The original file
-stays in the browser. Choose **Review input** for local editing instead.
+or **Scan with Claude Code**. Offerbound saves the original file in the
+browser before sending one request with the selected text. Choose
+**Review input** for local editing instead.
 
 The editor shows unverified values inside each selected card. Claude Code
-streams structured tool input. Upload scans use the
+streams structured tool input. Codex scans use the
 [Codex app server](https://developers.openai.com/codex/app-server/)
 with a structured output schema and final-answer deltas. This requires a
 compatible CLI and the default file login. The CLI gets a temporary
@@ -227,10 +228,15 @@ reads login tokens. Other login stores or managed policies can prevent
 scanning. Providers can batch fields or return only a final answer.
 
 Only a validated final response updates the draft. Check names, dates,
-grouping and every claim. Canceling, disconnecting or receiving invalid
-output discards temporary fields. Review the selection again to retry.
-Edits and local matches remain available. This scan handles clear role
-blocks with complete contributions and up to 40 stories. If the layout
+grouping and every claim. If you choose **Cancel scan**, disconnect the
+agent or receive invalid output, Offerbound discards temporary fields.
+Edits and local matches remain available. To retry after cancellation
+or failure, wait for the draft to save, then select the agent and
+excerpts again in **Sharing preview**. The preview uses the original
+upload, so edits in the editor stay local.
+
+Select clear role blocks with complete contributions, up to 40 stories
+across all selected roles. Oversized fields stay local. If the layout
 is unclear, check unassigned text and correct it locally.
 
 ### Edit and evaluate

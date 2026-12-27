@@ -528,7 +528,7 @@ test("selected pairs preserve source fields, duplicate skills and edits", async 
     summary: "",
     education: "",
   });
-  const values = page.getByLabel("Skill", { exact: true });
+  const values = page.getByRole("textbox", { name: "Skill", exact: true });
   await values.nth(1).fill("Rust");
   await values.nth(2).fill("Python");
   const feedback = {
