@@ -20,6 +20,24 @@ async function seed(page: Page) {
         response: "Check the queue",
         prompt: "Rollback?",
         date: "2026-01-02T20:00:00Z",
+        assessments: [
+          {
+            id: crypto.randomUUID(),
+            date: "2026-01-02T20:03:00Z",
+            provider: "codex",
+            engine: "synthetic",
+            outcome: "Completed",
+            usage: {},
+            version: "1",
+            assistance: "Unaided",
+            evidence: {
+              question: "Rollback?",
+              answer: "Check the queue",
+              rubric: "Verify safety",
+            },
+            feedback: { finding: "Checked backlog", exercise: "Try again" },
+          },
+        ],
       },
     ],
   });
@@ -153,6 +171,19 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await field("Source").fill("Study group");
   await click("Log practice");
   await expect(page.getByText(/3 of 3 expected/)).toBeVisible();
+  await expect(page.getByText("Checked backlog")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      (k) =>
+        JSON.parse(localStorage.getItem(k)!).attempts[0].assessments[0].feedback
+          .finding,
+      key,
+    ),
+  ).toBe("Checked backlog");
+  expect((await state()).practice[0].question).toBeUndefined();
+  await click("Edit process");
+  await expect(field("Interview format").first()).toBeDisabled();
+  await dialog.press("Escape");
   await view("Applications");
   await click("Record application");
   await field("Application title").fill("Payments");
@@ -182,6 +213,9 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await click("Save interview");
   await view("Overview");
   await expect(next).toContainText("Team match");
+  await view("Role: Backend");
+  await expect(page.getByText("Team match")).toHaveCount(0);
+  await view("Role: Platform");
   await view("Today");
   await expect(page.locator(".hero")).toContainText("Team match");
   await view("Open preparation");
@@ -204,4 +238,44 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(
     true,
   );
+});
+
+test("partial goals, parallel interviews and draft-safe outside practice", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, field, dialog, state } = controls(page);
+  await click("Set a goal");
+  await click("Save goal");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await field("Hours per week").fill("2");
+  await click("Save goal");
+  await expect(page.getByText(/Flexible date/)).toBeVisible();
+  await click("Edit process");
+  await click("Add group");
+  await field("Group name").fill("Final");
+  await field("Interview name").first().fill("Coding");
+  await field("Interview name").last().fill("Review");
+  await click("Save process");
+  await expect(page.getByText(/Stage 1 · Parallel/)).toBeVisible();
+  await click("Start practice");
+  await field("Response").fill("Partial solution");
+  await click("Save draft");
+  await page
+    .locator(".process article")
+    .first()
+    .getByText("Resume practice")
+    .click();
+  await field("Activity").selectOption("Previous practice");
+  await expect(field("Response")).toHaveValue("");
+  await field("Source").fill("Mock lab");
+  await click("Log practice");
+  expect((await state()).practice).toHaveLength(2);
+  await page.reload();
+  await page
+    .locator(".process article")
+    .first()
+    .getByText("Resume practice")
+    .click();
+  await expect(field("Response")).toHaveValue("Partial solution");
 });

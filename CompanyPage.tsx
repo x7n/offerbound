@@ -100,6 +100,15 @@ export default function CompanyPage({
         draftGoal?.date !== goal?.date ||
         draftGoal?.hours !== goal?.hours));
   const [error, setError] = useState("");
+  const linked =
+    role &&
+    (plan.attempts.some((a) => a.role === role.id) ||
+      company.practice?.some((a) => a.role === role.id) ||
+      company.openings?.some((o) => o.role === role.id) ||
+      company.applications?.some((a) => a.role === role.id) ||
+      role.stages?.some((s) =>
+        s.interviews.some((r) => company.reuse?.some((l) => l.round === r.id)),
+      ));
   const editing = mode === "edit" ? role : undefined;
   function open(nextMode: DialogMode) {
     clearStatus();
@@ -115,13 +124,9 @@ export default function CompanyPage({
   function submit(data: FormData) {
     if (!draft || stale) return;
     const field = (key: string) => normalizeName(String(data.get(key) ?? ""));
-    if (
-      editing &&
-      (plan.attempts.some((a) => a.role === editing.id) ||
-        company.practice?.some((a) => a.role === editing.id))
-    )
+    if (editing && linked)
       return setError(
-        "This role has practice history. Add a separate role instead.",
+        "This role has linked history. Add a separate role instead.",
       );
     let updated = company;
     let selected = role;
@@ -309,13 +314,11 @@ export default function CompanyPage({
               </h2>
               <div className="actions">
                 <strong>{focus}</strong>
-                {role &&
-                  !company.practice?.some((a) => a.role === role.id) &&
-                  !plan.attempts.some((a) => a.role === role.id) && (
-                    <button className="quiet" onClick={() => open("edit")}>
-                      Edit role
-                    </button>
-                  )}
+                {role && !linked && (
+                  <button className="quiet" onClick={() => open("edit")}>
+                    Edit role
+                  </button>
+                )}
               </div>
               {!hasProcess && goalPanel}{" "}
               {!fresh && (

@@ -83,7 +83,8 @@ function ProcessForm({ role, company }: Props) {
       <input type="hidden" name="stages" value={JSON.stringify(stages)} />
       <p>
         {roleName(role)} · Stages run in order. Interviews inside a group can
-        run in parallel or in any order. Linked interviews stay in the process.
+        run in parallel or in any order. Linked interviews keep their name and
+        format. Add a new round for a different exercise.
       </p>
       {stages.map((stage, i) => {
         const group = stage.order !== "Single";
@@ -147,6 +148,7 @@ function ProcessForm({ role, company }: Props) {
                     Interview name
                     <input
                       required
+                      readOnly={locked(r.id)}
                       value={r.name}
                       onChange={(e) => edit({ name: e.target.value })}
                     />
@@ -154,6 +156,7 @@ function ProcessForm({ role, company }: Props) {
                   <label>
                     Interview format
                     <select
+                      disabled={locked(r.id)}
                       value={r.type}
                       onChange={(e) =>
                         edit({ type: e.target.value as Round["type"] })
@@ -232,8 +235,8 @@ function PracticeFields({
   records,
   plan,
 }: Props & { round: Interview; records: Prep["records"] }) {
-  const { draft } = round;
   const [kind, setKind] = useState("New practice");
+  const draft = kind === "New practice" ? round.draft : undefined;
   const [question, setQuestion] = useState(round.questions[0]?.id ?? "");
   const q = round.questions.find((q) => q.id === question);
   const available = records.filter(
@@ -243,23 +246,26 @@ function PracticeFields({
   const prior = available.find((a) => a.id === attempt);
   return (
     <>
-      {draft ? (
-        <input type="hidden" name="kind" value="New practice" />
-      ) : (
-        <label>
-          Activity
-          <select
-            name="kind"
-            value={kind}
-            onChange={(e) => setKind(e.target.value)}
-          >
-            <option>New practice</option>
-            <option>Previous practice</option>
-            <option>External practice</option>
-            {!!available.length && <option>Reuse saved attempt</option>}
-          </select>
-        </label>
-      )}
+      <label>
+        Activity
+        <select
+          name="kind"
+          value={kind}
+          onChange={(e) => {
+            setKind(e.target.value);
+            setQuestion(
+              e.target.value === "New practice"
+                ? (round.questions[0]?.id ?? "")
+                : "",
+            );
+          }}
+        >
+          <option>New practice</option>
+          <option>Previous practice</option>
+          <option>External practice</option>
+          {!!available.length && <option>Reuse saved attempt</option>}
+        </select>
+      </label>
       {kind === "Reuse saved attempt" ? (
         <>
           <label>
@@ -290,7 +296,7 @@ function PracticeFields({
           </small>
         </>
       ) : (
-        <>
+        <div key={kind}>
           {!draft && !!round.questions.length && (
             <label>
               Practice question
@@ -364,7 +370,7 @@ function PracticeFields({
             Logged attempts count toward interview coverage only. Proficiency
             stays unassessed.
           </small>
-        </>
+        </div>
       )}
     </>
   );
@@ -399,9 +405,10 @@ export default function InterviewProcess(
                 { attempt: get("attempt"), round: r.id },
               ],
             });
+          const draft = get("kind") === "New practice" ? r.draft : undefined;
           const q = r.questions.find((q) => q.id === get("question"));
           const prompt =
-            r.draft?.prompt ??
+            draft?.prompt ??
             (q ? [q.text, q.detail].filter(Boolean).join("\n") : get("prompt"));
           if (
             !prompt ||
@@ -410,12 +417,12 @@ export default function InterviewProcess(
           )
             return "Complete the required fields.";
           const entry: Practice = {
-            id: r.draft?.id ?? crypto.randomUUID(),
+            id: draft?.id ?? crypto.randomUUID(),
             paused: !!get("pause"),
             round: r.id,
             role: role.id,
             name: r.name,
-            question: r.draft ? r.draft.question : q?.id,
+            question: draft ? draft.question : q?.id,
             prompt,
             kind: get("kind") as Practice["kind"],
             source: get("source") || "Offerbound",
@@ -521,7 +528,9 @@ export default function InterviewProcess(
                         {p.paused ? "Draft" : p.date} · {p.name}
                       </small>
                     ))
-                : "No practice logged for this role yet"}
+                : rounds.some((r) => r.attempts.length)
+                  ? "Prior work linked to this role"
+                  : "No interview practice logged yet"}
             </p>
             {["Openings", "Applications"].map((view, i) => (
               <Link
