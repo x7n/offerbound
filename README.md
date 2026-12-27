@@ -113,9 +113,16 @@ See [Resume studio](#resume-studio) for Experience storage. Anyone with
 access to the profile can read this data. Clearing site data erases it.
 Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
-Close older versions before upgrading. The first successful save copies
-the existing v1 plan into v2, preserving IDs and leaving v1 untouched.
-Later changes in an older version do not sync into v2.
+Close older versions before upgrading. The first time you successfully save
+your plan, Offerbound copies it from v1 to v2 with its IDs and agent
+preferences intact. The v1 copy stays untouched. Later changes in an
+older version do not sync into v2.
+
+If another tab changes a role or its goal while you're editing either
+one, Targets keeps your entries and disables saving. The same applies
+when two tabs set or edit the same whole-company goal.
+Copy your entries before choosing **Cancel**, then reopen the dialog
+to review the latest values and reapply your changes.
 
 Practice drafts last only while the editor is open. Choose **Save attempt** and
 wait for “Attempt saved.” before leaving or reloading. If another tab
