@@ -95,12 +95,7 @@ export function applyScan(
 ) {
   const t = d.template;
   for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
-    if (
-      result.profile[key] &&
-      t[key] === initial.template[key] &&
-      (!t[key] ||
-        task.profile.some((row) => row.field === key && row.value === t[key]))
-    )
+    if (result.profile[key] && !initial.template[key] && !t[key])
       t[key] = result.profile[key];
   }
   for (const key of ["summary", "education"] as const) {
@@ -215,18 +210,20 @@ export function useUploadScan(
           redirect: "error",
         });
         if (!response.ok) throw Error();
-        const authorized = authorizer(task);
+        let authorized: ReturnType<typeof authorizer> | undefined;
         const fields = new Map<string, FieldEvent>();
         const data = await readResult(response, (event) => {
           signal.throwIfAborted();
           if (!current()) throw Error();
-          if (event.type === "started") fields.clear();
-          else if (
-            event.type === "field" &&
-            authorized(event, fields.values())
-          )
+          if (event.type === "started") {
+            fields.clear();
+            authorized = undefined;
+          } else {
+            authorized ??= authorizer(task);
+            if (event.type !== "field" || !authorized(event, fields.values()))
+              throw Error();
             fields.set([event.part, event.index, event.field].join("/"), event);
-          else throw Error();
+          }
           setView({ task, fields: [...fields.values()], started: true });
         });
         signal.throwIfAborted();

@@ -5,6 +5,8 @@ import type { Workspace } from "../plan";
 import { experienceBlocks, type Template } from "./template";
 import {
   scanFieldLimit,
+  scanStoryCount,
+  scanStoryLimit,
   scanRole,
   scanRequest,
   scanInstructions,
@@ -110,9 +112,12 @@ export function Sharing({
       else if (group === "experience") task.experience.push(value);
       else task[group].push({ label: pairLabel ?? "", value });
     }
+  const duplicate = task.profile.some((row) => row.value === extra.trim());
   if (extra.trim())
     task.profile.push({ field: "unassigned", value: extra.trim() });
   const invalid = !!extra.trim() && !source.includes(extra.trim());
+  const storyCount = scanStoryCount(task.experience);
+  const overLimit = storyCount > scanStoryLimit;
   const input = scanRequest.safeParse({ provider, engine, task }).data;
   const valid =
     input &&
@@ -193,6 +198,9 @@ export function Sharing({
               onChange={(e) => setExtra(e.target.value)}
             />
           </label>
+          {duplicate && (
+            <small>This value is already selected. Clear the additional value.</small>
+          )}
           {invalid && (
             <small>Copy one exact value from the extracted text.</small>
           )}
@@ -216,11 +224,18 @@ export function Sharing({
             By scanning, you agree to send these values once to the selected
             provider. This may use your allowance.
           </p>
-          {dest && !valid && !invalid && selected.length > 0 && (
+          {overLimit && (
             <small>
-              Selection too large or unsupported. Select fewer excerpts.
+              You selected {storyCount} stories. Select at most {scanStoryLimit}{" "}
+              stories across all roles per scan.
             </small>
           )}
+          {dest && !valid && !invalid && !duplicate && !overLimit &&
+            selected.length > 0 && (
+              <small>
+                Selection too large or unsupported. Select fewer excerpts.
+              </small>
+            )}
           <button
             className="main"
             disabled={!valid}

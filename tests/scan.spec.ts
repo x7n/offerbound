@@ -144,6 +144,93 @@ test("scan fields are section scoped and final evidence must match the same comp
   ]);
 });
 
+test("one additional contact can fill only one unselected Profile field", () => {
+  const extra = { field: "unassigned" as const, value: "Oakland" };
+  const input = { ...task, profile: [...task.profile, extra] };
+  const profile = { ...result.profile, location: "Oakland" };
+  const pair = { label: "", value: "Oakland" };
+  expect(validateScan(input, { ...result, profile })?.profile).toEqual(profile);
+  for (const field of ["name", "authorization"]) {
+    expect(
+      validateScan(input, {
+        ...result,
+        profile: { ...result.profile, [field]: "Oakland" },
+      }),
+    ).toBeUndefined();
+  }
+  for (const field of ["email", "phone"]) {
+    expect(
+      validateScan(input, {
+        ...result,
+        profile: { ...profile, [field]: "Oakland" },
+      }),
+    ).toBeUndefined();
+  }
+  expect(fieldsFor(input, { profile: { name: "Oak" } })).toEqual([]);
+  for (const part of ["links", "custom"] as const) {
+    const selected = { field: part, value: "Selected value" };
+    expect(
+      validateScan(
+        { ...input, profile: [selected, extra] },
+        { ...result, profile: { ...result.profile, name: "" }, [part]: [pair] },
+      ),
+    ).toBeUndefined();
+    const output = { ...result, profile, [part]: [pair] };
+    expect(validateScan(input, output)).toBeUndefined();
+    expect(fieldsFor(input, { profile: { location: "Oak" }, [part]: [pair] }))
+      .toEqual([
+        { type: "field", part: "profile", index: 0, field: "location", value: "Oak" },
+      ]);
+    expect(validateScan(input, { ...result, [part]: [pair] })).toBeDefined();
+    expect(validateScan(input, { ...result, [part]: [pair, pair] })).toBeUndefined();
+  }
+  expect(validateScan(input, { ...result, links: [pair], custom: [pair] }))
+    .toBeUndefined();
+  expect(scanTask.safeParse({ ...input, profile: [extra, extra] }).success).toBe(false);
+});
+
+test("an exact unassigned single name fills an empty draft without replacing edits", () => {
+  const input: ScanTask = {
+    ...task,
+    profile: [{ field: "unassigned", value: "Ada" }],
+    experience: [],
+  };
+  const resolved = resolveScan(input, {
+    ...result,
+    profile: { ...result.profile, name: "Ada" },
+    experience: [],
+  });
+  if (!resolved) throw Error("Expected the selected name to be recognized");
+  const initial: Draft = {
+    revision: 0,
+    companies: [],
+    template: readTemplate("Ada"),
+    receipts: [],
+    findings: [],
+  };
+  expect(initial.template.name).toBe("");
+  const draft = structuredClone(initial);
+  applyScan(draft, initial, input, resolved, "Ada");
+  expect(draft.template.name).toBe("Ada");
+  draft.template.name = "Local edit";
+  applyScan(draft, initial, input, resolved, "Ada");
+  expect(draft.template.name).toBe("Local edit");
+});
+
+function storyBlock(company: string, count: number) {
+  const bullets = Array.from({ length: count }, (_, i) => "- Built dashboard " + i + ".");
+  return [company + " | Engineer", ...bullets].join("\n");
+}
+
+test("scan requests count wrapped contributions across all selected roles", () => {
+  const allowed = (experience: string[]) =>
+    scanTask.safeParse({ ...task, experience }).success;
+  expect(allowed([storyBlock("Acme", 40)])).toBe(true);
+  expect(allowed([storyBlock("Acme", 41)])).toBe(false);
+  expect(allowed([work, storyBlock("Acme", 39)])).toBe(true);
+  expect(allowed([work, storyBlock("Acme", 40)])).toBe(false);
+});
+
 test("file scans reject ambiguous roles before streaming or saving attribution", () => {
   const input = {
     ...task,
@@ -359,6 +446,17 @@ async function upload(page: Page, text = source) {
     );
   return { stream, preview, emit };
 }
+
+test("sharing explains the story limit before dispatch", async ({ page }) => {
+  const { preview, stream } = await upload(
+    page,
+    source.replace(work, storyBlock("Acme", 41)),
+  );
+  await preview.getByRole("checkbox", { name: /Experience/ }).check();
+  await expect(preview).toContainText("You selected 41 stories. Select at most 40");
+  await expect(page.getByText("Scan with Codex")).toBeDisabled();
+  expect(await stream.evaluate((s) => s.calls)).toEqual([]);
+});
 
 test("selected pairs preserve source fields, duplicate skills and edits", async ({ page }) => {
   const { preview, stream, emit } = await upload(
