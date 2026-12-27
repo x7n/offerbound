@@ -164,6 +164,12 @@ export function applyScan(
         .map((role) => ({ company, role })),
     );
     if (!matches.length) {
+      if (
+        initial.receipts.some(
+          (r) => r.task === "Resume scan" && r.outcome === "Completed",
+        )
+      )
+        continue;
       accepted.push(story);
       continue;
     }
@@ -172,6 +178,9 @@ export function applyScan(
     const current = d.companies.find((c) => c.id === company.id);
     const job = current?.roles.find((r) => r.id === role.id);
     if (!job || current?.employer !== company.employer) continue;
+    const { stories: before, ...originalRole } = role;
+    const prior = before.find((s) => s.contribution === item.contribution);
+    if (!prior?.detected || prior.approved) continue;
     if (item.employer && !company.employer) {
       if (
         company.roles.length === 1 &&
@@ -182,12 +191,9 @@ export function applyScan(
         accepted.push({ ...story, bind: current });
       continue;
     }
-    const { stories: before, ...originalRole } = role;
     const { stories: after, ...currentRole } = job;
     if (JSON.stringify(originalRole) !== JSON.stringify(currentRole)) continue;
-    const prior = before.find((s) => s.contribution === item.contribution);
     if (
-      prior &&
       JSON.stringify(prior) ===
         JSON.stringify(after.find((s) => s.id === prior.id))
     )
@@ -294,7 +300,7 @@ export function useUploadScan(
   change: (edit: Parameters<Change>[0]) => Promise<boolean>,
   requestRef: RefObject<AbortController | null>,
 ) {
-  const [initial] = useState(record);
+  const snapshot = useEffectEvent(() => record);
   const [job, setJob] = useState(entry?.approval);
   const [view, setView] = useState<Preview>();
   const [status, setStatus] = useState(entry?.message ?? "");
@@ -302,7 +308,6 @@ export function useUploadScan(
   const [review, setReview] = useState<Review>();
   const [run, setRun] = useState(0);
   const edited = useRef(false);
-  const revision = useEffectEvent(() => record.draft.revision);
   const evaluating = useRef(false);
   const commit = useEffectEvent((edit: Parameters<Change>[0]) => change(edit));
   useEffect(() => {
@@ -370,11 +375,18 @@ export function useUploadScan(
         let authorize = authorizer(task);
         const fields = new Map<string, FieldEvent>();
         let checked: ReturnType<typeof preliminary>;
-        const before = revision();
-        if (!(await currentRevision(initial.id, before).catch(() => false))) {
-          if (!mounted) return;
+        let checkedOnce = false;
+        const initial = snapshot();
+        const before = initial.draft.revision;
+        const savedRevision = await currentRevision(initial.id, before).catch(() => false);
+        if (!mounted) return;
+        if (!savedRevision) {
           setStatus("Draft changed in another tab. Reload before scanning.");
-          setView(undefined);
+          setReview(undefined);
+          return;
+        }
+        if (edited.current || snapshot().draft.revision !== before) {
+          setStatus("Draft changed. Scan skipped.");
           setReview(undefined);
           return;
         }
@@ -385,7 +397,7 @@ export function useUploadScan(
               fields.clear();
               authorize = authorizer(task);
               checked = undefined;
-              setReview({});
+              if (!edited.current) setReview({});
             } else if (
               event.type === "field" &&
               authorize(event, fields.values())
@@ -394,13 +406,20 @@ export function useUploadScan(
                 [event.part, event.index, event.field].join("/"),
                 event,
               );
-              if (
-                !edited.current &&
-                event.part === "experience" &&
-                (!checked || checked.index === event.index)
-              ) {
-                checked = preliminary(task, fields.values(), event.index);
-                setReview({ preliminary: checked?.note });
+              if (!edited.current && event.part === "experience") {
+                if (!checkedOnce) {
+                  checked = preliminary(task, fields.values(), event.index);
+                  if (checked) {
+                    checkedOnce = true;
+                    setReview({ preliminary: checked.note });
+                  }
+                } else if (
+                  checked?.index === event.index &&
+                  checked.row[event.field as keyof typeof checked.row] !== event.value
+                ) {
+                  checked = undefined;
+                  setReview({});
+                }
               }
             } else throw Error();
             setView({
@@ -415,18 +434,16 @@ export function useUploadScan(
         check();
         const result = resolveScan(task, raw);
         if (!result) throw Error();
+        if (
+          checked &&
+          JSON.stringify(checked.row) !==
+            JSON.stringify(result.data.experience[checked.index])
+        ) {
+          checked = undefined;
+          if (!edited.current) setReview({});
+        }
         const saved = await commit((d) => {
-          // Only a fresh original may replace local suggestions. A retry on an
-          // already saved or edited draft must not restore removed or approved rows.
-          if (
-            initial.draft.revision ===
-              initial.draft.receipts.filter(
-                (r) => r.task === "Resume scan" && r.outcome !== "Completed",
-              ).length &&
-            !d.receipts.some(
-              (r) => r.task === "Resume scan" && r.outcome === "Completed",
-            )
-          )
+          if (canScanOriginal(initial.draft))
             applyScan(d, initial.draft, task, result, initial.source.text);
           d.receipts.push({
             ...running,
@@ -451,12 +468,6 @@ export function useUploadScan(
           return;
         }
         if (!mounted) return;
-        if (
-          checked &&
-          JSON.stringify(checked.row) !==
-            JSON.stringify(result.data.experience[checked.index])
-        )
-          checked = undefined;
         setView(undefined);
         const completed =
           "Scan complete · " +
@@ -582,7 +593,7 @@ export function useUploadScan(
       controller.abort();
       if (requestRef.current === controller) requestRef.current = null;
     };
-  }, [job, requestRef, initial]);
+  }, [job, requestRef]);
   return {
     view,
     status,

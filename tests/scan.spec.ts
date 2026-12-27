@@ -7,6 +7,7 @@ import {
   scanTask,
   type ScanTask,
 } from "../resume/scan";
+import { prepare } from "../resume/Sharing";
 import { applyScan } from "../resume/Scanning";
 import { localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
@@ -958,4 +959,111 @@ test("a failed latest test excludes that engine even when the provider is connec
   await expect(
     page.getByLabel("Scan agent and model").locator("option"),
   ).toHaveText(["Keep everything local"]);
+});
+
+test("Profile scope excludes standalone values but keeps unrelated words", () => {
+  const text = [
+    "Location: US", "Skills", "Customer: Rust", "US: Private",
+    "Experience", "Acme | Engineer", "- Built customer tools.",
+    "Education", "Business College", "Summary", "Worked in US.",
+    "Projects", "Customer support",
+  ].join("\n");
+  for (const profile of [false, true]) {
+    const input = prepare(text, {
+      provider: "codex",
+      engine: "gpt-6.2-sol",
+      current: () => true,
+      profile,
+    }).approval?.input;
+    expect(input?.task).toEqual({
+      kind: "scan",
+      profile: profile ? [{ field: "location", value: "US" }] : [],
+      skills: [{ label: "Customer", value: "Rust" }],
+      experience: ["Acme | Engineer\n- Built customer tools."],
+      education: "Business College",
+      summary: "",
+      sections: [{ label: "Projects", value: "Customer support" }],
+    });
+  }
+});
+
+test("an edit during the saved revision read prevents dispatch", async ({ page }) => {
+  const { stream } = await upload(page);
+  await page.getByText("Stop scan").click();
+  const start = page.getByRole("button", { name: "Start scan" });
+  await expect(start).toBeVisible();
+  const read = await page.evaluateHandle(() => {
+    const get = IDBObjectStore.prototype.get;
+    const state = { release: undefined as (() => void) | undefined };
+    IDBObjectStore.prototype.get = function (key) {
+      const request = get.call(this, key);
+      if (this.name === "drafts" && this.transaction.mode === "readonly") {
+        IDBObjectStore.prototype.get = get;
+        request.addEventListener("success", (event) => {
+          event.stopImmediatePropagation();
+          state.release = () => request.dispatchEvent(new Event("success"));
+        }, { once: true });
+      }
+      return request;
+    };
+    return state;
+  });
+  await start.click();
+  await expect.poll(() => read.evaluate((r) => !!r.release)).toBe(true);
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("Local edit");
+  await read.evaluate((r) => r.release!());
+  await expect(page.getByText(/Scan skipped/)).toBeVisible();
+  expect(await stream.evaluate((s) => s.calls.length)).toBe(1);
+});
+
+test("retry fills missing proposals and reviews only safe stories in source order", async ({
+  page,
+}) => {
+  const first = "Built customer tools.";
+  const text = "Location: US\nSkills\nRust\nExperience\n" +
+    work.replace("- Built", "- " + first + "\n- Built") +
+    "\n- Launched https://example.test";
+  const { stream, emit } = await upload(page, text);
+  const feedback = {
+    ...result,
+    profile: { ...result.profile, name: "" },
+    sections: [],
+    education: "",
+    summary: "",
+  };
+  const complete = (output: unknown) =>
+    emit([{ type: "complete", data: { feedback: output, usage: {} } }], true);
+  await complete(feedback);
+  await page.getByText("Scan saved original", { exact: true }).click();
+  await page.getByRole("button", { name: "Start scan" }).click();
+  await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(2);
+  await complete({
+    ...feedback,
+    experience: [...result.experience, { ...result.experience[0], contribution: first }],
+  });
+  await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(3);
+  const review = await stream.evaluate((s) => JSON.parse(s.calls[2]).task.text);
+  expect(review.split("\n").map((line: string) => line.split(" · ").at(-1))).toEqual([
+    first, ...result.experience[0].contribution.split("\n"),
+  ]);
+  await complete({ finding: "Describe the tools.", excerpt: first });
+  await expect(page.locator(".evaluation")).toContainText("Partial review");
+  await expect(page.locator(".evaluation")).toContainText("Some experience stayed local");
+  await page.locator(".company-head").click();
+  await expect(page.getByText(/Story \d+ · Proposal/i)).toHaveCount(2);
+  await expect(page.getByText(/Story 3 ·/)).toHaveCount(0);
+});
+
+test("a restarted extraction discards its one preliminary result", async ({ page }) => {
+  const { emit } = await upload(page, source, true);
+  const stories = fieldsFor(task, result).filter((e) => e.part === "experience");
+  await emit(stories);
+  await expect(page.locator(".evaluation article")).toContainText("Preliminary");
+  await emit([{ type: "started" }, ...stories]);
+  await expect(page.locator(".evaluation article")).toHaveCount(0);
+  await emit([{ type: "complete", data: { feedback: result, usage: {} } }], true);
+  await expect(page.locator(".evaluation.running")).toBeVisible();
+  await expect(page.locator(".evaluation article")).toHaveCount(0);
+  await page.getByText("Stop scan").click();
 });

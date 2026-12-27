@@ -2,7 +2,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { providers, type Provider } from "../agents";
 import type { Workspace } from "../plan";
-import { experienceBlocks, readTemplate } from "./template";
+import { segmentExperience, readTemplate } from "./template";
 import { safeLine } from "./roles";
 import {
   scanFieldLimit,
@@ -154,13 +154,20 @@ export function prepare(
     t.authorization,
     ...t.links.map((r) => r.value),
     ...t.custom.map((r) => r.value),
-  ].filter(Boolean);
+  ].filter((value) => value && value.length <= scanFieldLimit).map((value) =>
+    new RegExp(
+      String.raw`(?<![\p{L}\p{N}\p{M}])` +
+        value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+        String.raw`(?![\p{L}\p{N}\p{M}])`,
+      "iu",
+    ),
+  );
   function eligible(value: string) {
     return (
       value.length <= scanFieldLimit &&
       text.includes(value) &&
       value.split("\n").every(safeLine) &&
-      !privateValues.some((v) => value.toLowerCase().includes(v.toLowerCase()))
+      !privateValues.some((pattern) => pattern.test(value))
     );
   }
   if (dest.profile) {
@@ -176,8 +183,9 @@ export function prepare(
         task.profile.push({ field: "links", value });
       else omitted = true;
   }
-  const blocks = experienceBlocks(text);
-  for (const block of blocks) {
+  const { blocks, partial } = segmentExperience(text);
+  if (partial) omitted = true;
+  for (const { text: block } of blocks) {
     if (scanRole(block) && eligible(block)) task.experience.push(block);
     else omitted = true;
   }
@@ -220,7 +228,7 @@ export function prepare(
       input,
       current: dest.current,
       omitted,
-      partial: blocks.length !== task.experience.length,
+      partial: partial || blocks.length !== task.experience.length,
     },
     message: "",
   };

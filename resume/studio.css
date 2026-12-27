@@ -704,9 +704,6 @@
   .scan-viewport .component:first-child {
     margin-top: 0;
   }
-  .scan-viewport .experience {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .evaluation article {
     border-left: 2px solid #c6a9f9;
   }

@@ -266,6 +266,11 @@ export function experienceBlocks(source: string) {
 }
 
 export function experienceRanges(source: string) {
+  return segmentExperience(source).blocks;
+}
+
+export function segmentExperience(source: string) {
+  let partial = false;
   const lines = source.split("\n");
   const first = lines.findIndex((line) => line.trim());
   let section = "";
@@ -281,6 +286,7 @@ export function experienceRanges(source: string) {
       rows.every(safeLine)
     )
       blocks.push({ text, start, end });
+    else partial = true;
     start = undefined;
   }
   for (let i = 0; i < lines.length; i++) {
@@ -293,6 +299,7 @@ export function experienceRanges(source: string) {
       continue;
     }
     if (!line || !safeLine(line)) {
+      if (line && section === "experience") partial = true;
       flush(i);
       continue;
     }
@@ -324,5 +331,5 @@ export function experienceRanges(source: string) {
     start ??= i;
   }
   flush(lines.length);
-  return blocks;
+  return { blocks, partial };
 }
