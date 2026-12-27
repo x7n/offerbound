@@ -440,29 +440,6 @@ test("retry feedback follows completed saves and removals in another tab", async
   await expect(page.getByText(/Link saved for retry/)).toHaveCount(0);
 });
 
-test("stored host variants share one retry and clear on capture", async ({
-  page,
-}) => {
-  await page.route(api, (route) => route.fulfill({ headers, json: job }));
-  await page.goto("/openings");
-  await page.evaluate((url) => {
-    localStorage.setItem(
-      "offerbound.plan.v2",
-      JSON.stringify({
-        companies: [],
-        selected: null,
-        attempts: [],
-        pendingLinks: ["HTTPS://BOARDS.GREENHOUSE.IO/harbor/jobs/123", url],
-      }),
-    );
-  }, url);
-  await page.reload();
-  await expect(page.getByText("Needs retry")).toHaveCount(1);
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText("Opening saved.")).toBeVisible();
-  expect((await plan(page)).pendingLinks).toEqual([]);
-});
-
 test("Add target suggests saved roles only for the matching company", async ({
   page,
 }) => {

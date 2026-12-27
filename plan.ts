@@ -10,7 +10,6 @@ import {
   reuse,
 } from "./interviews";
 import { z } from "zod";
-import { postingLink } from "./postings";
 
 export const questions = [
   {
@@ -111,12 +110,7 @@ const attempt = z.object({
 const schema = z
   .object({
     companies: z.array(company),
-    pendingLinks: z
-      .array(z.string())
-      .transform((links) => [
-        ...new Set(links.map((url) => postingLink(url)?.source ?? url)),
-      ])
-      .optional(),
+    pendingLinks: z.array(z.string()).optional(),
     standaloneRoles: z.array(role).optional(),
     selectedRole: z.uuid().optional(),
     selected: z.uuid().nullable(),
