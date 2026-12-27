@@ -6,6 +6,15 @@ import {
   type Workspace,
 } from "./plan";
 
+export function sameRole(a?: Role, b?: Role) {
+  return (
+    a?.id === b?.id &&
+    a?.title === b?.title &&
+    a?.level === b?.level &&
+    a?.location === b?.location
+  );
+}
+
 export function roleName(role: Role) {
   const value = (text: string) =>
     text.includes("·") || text.startsWith('"') ? JSON.stringify(text) : text;

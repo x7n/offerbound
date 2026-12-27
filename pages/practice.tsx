@@ -7,6 +7,7 @@ import { questions } from "../plan";
 import {
   practiceUrl,
   roleName,
+  sameRole,
   targetLink,
   type TargetNavigation,
 } from "../readiness";
@@ -49,11 +50,7 @@ export default function Practice({
   const [draftRole] = useState(role);
   const goal = (role ?? target)?.goal;
   const question = questions.find((q) => q.id === query.question);
-  const roleChanged =
-    !!question &&
-    (role?.title !== draftRole?.title ||
-      role?.level !== draftRole?.level ||
-      role?.location !== draftRole?.location);
+  const roleChanged = !!question && !sameRole(role, draftRole);
   const missing =
     company !== null &&
     (!target ||

@@ -9,6 +9,7 @@ import {
   readiness,
   proficiencyLabel,
   roleName,
+  sameRole,
   targetLink,
   targetUrl,
   type TargetNavigation,
@@ -32,6 +33,8 @@ const starterTitles = [
   "Data Scientist",
 ];
 
+type DialogMode = "add" | "edit" | "goal";
+
 export default function CompanyPage({
   plan,
   save,
@@ -52,19 +55,23 @@ export default function CompanyPage({
   const fresh = !goal && remaining.length === areas.length;
   const focus = role ? roleName(role) : "Whole company";
   const dialog = useRef<HTMLDialogElement>(null);
-  const [mode, setMode] = useState<"add" | "edit" | "goal">();
+  const [draft, setDraft] = useState<{ mode: DialogMode; role?: Role }>();
+  const mode = draft?.mode;
+  const draftRole = draft?.role;
+  const stale = !!draftRole && !sameRole(draftRole, role);
   const [error, setError] = useState("");
   const editing = mode === "edit" ? role : undefined;
-  function open(nextMode: typeof mode) {
+  function open(nextMode: DialogMode) {
     clearStatus();
     setError("");
-    setMode(nextMode);
+    setDraft({ mode: nextMode, role: nextMode === "add" ? undefined : role });
   }
   useEffect(() => {
     if (mode) dialog.current?.showModal();
   }, [mode]);
 
   function submit(data: FormData) {
+    if (!draft || stale) return;
     const field = (key: string) =>
       normalizeName(String(data.get(key) ?? ""));
     if (editing && plan.attempts.some((a) => a.role === editing.id))
@@ -296,7 +303,7 @@ export default function CompanyPage({
       <dialog
         ref={dialog}
         aria-labelledby="edit-title"
-        onClose={() => setMode(undefined)}
+        onClose={() => setDraft(undefined)}
       >
         <form
           key={mode}
@@ -314,7 +321,7 @@ export default function CompanyPage({
           </h2>
           {mode === "goal" ? (
             <>
-              <p>{focus}</p>
+              <p>{draftRole ? roleName(draftRole) : "Whole company"}</p>
               <label>
                 Ready by
                 <input
@@ -347,7 +354,7 @@ export default function CompanyPage({
               <NameLookup
                 name="title"
                 label="Role title"
-                initial={editing?.title}
+                initial={draftRole?.title}
                 known={company.roles.map((r) => r.title)}
                 suggestions={starterTitles}
                 placeholder="Try Software Engineer"
@@ -358,7 +365,7 @@ export default function CompanyPage({
                 <input
                   name="level"
                   maxLength={80}
-                  defaultValue={editing?.level}
+                  defaultValue={draftRole?.level}
                   onChange={() => setError("")}
                 />
               </label>
@@ -367,15 +374,24 @@ export default function CompanyPage({
                 <input
                   name="location"
                   maxLength={80}
-                  defaultValue={editing?.location}
+                  defaultValue={draftRole?.location}
                   onChange={() => setError("")}
                 />
               </label>
             </>
           )}
-          {error && <p role="alert">{error}</p>}
+          {stale ? (
+            <p role="alert">
+              This role changed in another tab. Copy your entries, then cancel
+              and reopen the dialog for the updated role.
+            </p>
+          ) : (
+            error && <p role="alert">{error}</p>
+          )}
           <div className="actions">
-            <button>{mode === "goal" ? "Save goal" : "Save role"}</button>
+            <button disabled={stale}>
+              {mode === "goal" ? "Save goal" : "Save role"}
+            </button>
             <button
               type="button"
               className="quiet"

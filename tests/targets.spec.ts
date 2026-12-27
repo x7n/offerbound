@@ -481,3 +481,62 @@ for (const [field, value] of [
     expect(attempts[0]).not.toHaveProperty("goal");
   });
 }
+
+for (const [action, field, value] of [
+  ["Set a goal", "Role title", "Manager"],
+  ["Edit goal", "Level (optional)", "Senior"],
+  ["Edit role", "Location (optional)", "Toronto"],
+]) {
+  test(`${action} preserves the draft and blocks saving after a remote role change`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/targets");
+    await page.getByText("Add company").click();
+    await page.getByLabel("Company name").fill("Cedar");
+    await page.getByText("Add target").click();
+    await addRole(page, "Engineer", "Staff");
+    if (action === "Edit goal") await goal(page, "2030-03-01", "3");
+
+    const editor = await context.newPage();
+    await editor.goto(page.url());
+    const open = page.getByRole("button", { name: action });
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    const editing = action === "Edit role";
+    const entries = editing
+      ? [
+          ["Role title", "Architect"],
+          ["Level (optional)", "Principal"],
+        ]
+      : [
+          ["Ready by", "2031-04-02"],
+          ["Hours per week", "7"],
+        ];
+    for (const [label, entry] of entries)
+      await dialog.getByLabel(label).fill(entry);
+
+    await editor.getByText("Edit role").click();
+    await editor.getByLabel(field).fill(value);
+    await editor.getByText("Save role").click();
+    await expect(dialog.getByRole("alert")).toContainText(/cancel.*reopen/i);
+    const save = dialog.getByText(editing ? "Save role" : "Save goal");
+    await expect(save).toBeDisabled();
+    await dialog.getByLabel(entries[1][0]).press("Enter");
+    for (const [label, entry] of entries)
+      await expect(dialog.getByLabel(label)).toHaveValue(entry);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator(".scopes [aria-current]")).toContainText(value);
+    await open.click();
+    if (editing) {
+      await expect(dialog.getByLabel(field)).toHaveValue(value);
+      await expect(dialog.getByLabel("Role title")).toHaveValue("Engineer");
+    } else {
+      await expect(dialog).toContainText(value);
+      await expect(dialog.getByLabel("Ready by")).toHaveValue(
+        action === "Edit goal" ? "2030-03-01" : "",
+      );
+    }
+    await expect(save).toBeEnabled();
+  });
+}
