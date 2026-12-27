@@ -1067,3 +1067,73 @@ test("a restarted extraction discards its one preliminary result", async ({ page
   await expect(page.locator(".evaluation article")).toHaveCount(0);
   await page.getByText("Stop scan").click();
 });
+
+test("repeated role headings defer a prefix and identify the later story by excerpt", async ({
+  page,
+}) => {
+  const short = "Built tests";
+  const long = "Built tests for 12 teams";
+  const heading = "Acme | Engineer";
+  const text = `Experience\n${heading}\n- ${short}\n\n${heading}\n- ${long}`;
+  const { emit, stream } = await upload(page, text);
+  const field = (field: string, value: string) => ({
+    type: "field", part: "experience", index: 0, field, value,
+  });
+  await emit([
+    field("employer", "Acme"),
+    field("title", "Engineer"),
+    field("contribution", short),
+  ]);
+  const preview = page.locator("[data-preview=experience]");
+  const note = page.locator(".evaluation article").first();
+  await expect(preview.locator("[data-field=contribution]")).toHaveText(short);
+  await expect(note).toHaveCount(0);
+  await emit([field("contribution", long)]);
+  await expect(preview).toContainText(long);
+  await expect(preview).not.toContainText("Story 1");
+  await expect(note).toContainText(long);
+  await expect(note).not.toContainText("Story 1");
+  const feedback = {
+    profile: { ...result.profile, name: "" },
+    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+    experience: [long, short].map((contribution) => ({
+      employer: "Acme", title: "Engineer", dates: "", team: "", contribution,
+    })),
+  };
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect(page.locator(".evaluation.running")).toBeVisible();
+  await expect(note).toContainText(long);
+  const review = await stream.evaluate((s) => JSON.parse(s.calls[1]).task.text);
+  expect(review.split("\n")).toEqual([
+    "Acme · Engineer · " + short,
+    "Acme · Engineer · " + long,
+  ]);
+  await page.getByText("Stop scan").click();
+});
+
+test("an unsafe unheaded role stays private and marks the review partial", async ({
+  page,
+}) => {
+  const safe = "Beta | Engineer\n- Built tests.";
+  const text = "Acme | Engineer\n- Launched https://example.test\n\n" + safe;
+  const { stream, emit } = await upload(page, text);
+  expect(await stream.evaluate((s) => JSON.parse(s.calls[0]).task.experience)).toEqual([safe]);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({
+    profile: { ...result.profile, name: "" },
+    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+    experience: [{
+      employer: "Beta", title: "Engineer", dates: "", team: "",
+      contribution: "Built tests.",
+    }],
+  });
+  const evaluation = page.locator(".evaluation");
+  await expect(evaluation).toContainText("Partial review");
+  await expect(evaluation).toContainText("Unrecognized experience may be omitted");
+  expect(await stream.evaluate((s) => s.calls.join(""))).not.toMatch(/Acme|example\.test/);
+  await complete({ finding: "Explain the tests.", excerpt: "Built tests." });
+  await expect(evaluation).toContainText("Explain the tests.");
+  await expect(evaluation).toContainText("Some experience stayed local");
+  await expect(evaluation).toContainText("Unrecognized experience may be omitted");
+});

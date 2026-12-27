@@ -229,9 +229,11 @@ scanning. Providers can batch fields or return only a final answer.
 
 The scan follows the active card inside the editor. Scroll or focus a
 field to pause, then choose **Follow scan** to resume. A local baseline
-checks the first complete, source-validated story during streaming.
+checks the first complete, source-validated story that cannot be a
+prefix of another submitted contribution during streaming.
 After extraction, one **Resume review v1** Overall request uses the same
-agent and all validated experience, excluding Profile. This requires at
+agent and only validated experience, excluding Profile. Unrecognized
+experience may be omitted. This requires at
 least one story, a complete match for the sent stories and at most 14,000
 characters of evidence. Only the original scan and one review use agent
 calls. Batched output may leave no time for a preliminary check.

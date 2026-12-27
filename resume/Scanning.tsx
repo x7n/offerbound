@@ -9,8 +9,6 @@ import { providers, type Receipt } from "../agents";
 import { subscribeExternalPlan } from "../plan";
 import {
   resumeRequest,
-  storyRows,
-  roleLines,
   runbook,
   validateOutput,
   type ResumeRequest,
@@ -18,6 +16,7 @@ import {
 import { readResult, type StreamEvent } from "./events";
 import {
   authorizer,
+  contributionsFor,
   scanStoryCount,
   evidence,
   resolveScan,
@@ -25,7 +24,6 @@ import {
   type Part,
   type ScanTask,
 } from "./scan";
-import { bullet } from "./roles";
 import { labels, type Entry } from "./Sharing";
 import {
   appendSection,
@@ -102,9 +100,6 @@ export function PartialCard({ view, part }: { view?: Preview; part: Part }) {
       </small>
       {[...rows].map(([id, fields]) => (
         <article key={id} className={part === "experience" ? "card" : ""}>
-          {part === "experience" && (
-            <strong>Story {fields[0].index + 1}</strong>
-          )}
           <dl>
             {fields.map(({ field, value }) => (
               <div key={field}>
@@ -257,12 +252,16 @@ function preliminary(
   });
   if (!resolved) return;
   if (
-    storyRows(roleLines(resolved.stories[0].block).slice(1)).some((line) => {
-      const text = line.replace(bullet, "");
-      return text !== row.contribution && text.startsWith(row.contribution);
-    })
+    task.experience.some((block) =>
+      contributionsFor(block).some(
+        (text) => text !== row.contribution && text.startsWith(row.contribution),
+      ),
+    )
   )
     return;
+  const excerpt = row.contribution.length > 80
+    ? row.contribution.slice(0, 80) + "…"
+    : row.contribution;
   const outcome =
     /\b(reduced|increased|saved|improved|grew|cut|lowered|avoided)\b/i.test(
       row.contribution,
@@ -271,9 +270,7 @@ function preliminary(
     index,
     row,
     note:
-      "Story " +
-      (index + 1) +
-      " · " +
+      `“${excerpt}” · ` +
       (/\d/.test(row.contribution)
         ? "Check what the quantity measures. "
         : "Clarify the scale of this work. ") +

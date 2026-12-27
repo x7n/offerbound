@@ -143,6 +143,12 @@ export function ScanFlow({
               )}
               Resume evaluation
             </h2>
+            {(review.pending || review.finding) && (
+              <small>
+                Only validated stories are reviewed. Unrecognized experience may
+                be omitted.
+              </small>
+            )}
             {review.preliminary && (
               <article className="card">
                 <strong>Preliminary · Local scope and impact check</strong>
@@ -160,8 +166,8 @@ export function ScanFlow({
                 <small>
                   {review.count} validated{" "}
                   {review.count === 1 ? "story" : "stories"}.{" "}
-                  {review.partial ? "Some experience stayed local. " : ""}Only
-                  validated stories were reviewed. This review stays in this view.
+                  {review.partial ? "Some experience stayed local. " : ""}
+                  This review stays in this view.
                 </small>
               </article>
             ) : (
@@ -170,7 +176,7 @@ export function ScanFlow({
                   (review.pending
                     ? review.partial
                       ? "Partial review · Some experience stayed local."
-                      : "Reviewing validated stories only…"
+                      : "Reviewing experience…"
                     : "Waiting for validated experience…")}
               </p>
             )}

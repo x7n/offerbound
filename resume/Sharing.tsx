@@ -98,7 +98,8 @@ export function useScope(workspace: Workspace) {
           </p>
           <small>
             Baseline · Local scope and impact checks, then one overall agent
-            review of experience only. Up to two calls may use your allowance.
+            review of validated experience only. Unrecognized experience may
+            be omitted. Up to two calls may use your allowance.
             Original file stays here.
           </small>
         </>

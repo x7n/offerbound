@@ -299,7 +299,8 @@ export function segmentExperience(source: string) {
       continue;
     }
     if (!line || !safeLine(line)) {
-      if (line && section === "experience") partial = true;
+      if (line && (section === "experience" || (!section && (job || employer))))
+        partial = true;
       flush(i);
       continue;
     }
@@ -309,9 +310,12 @@ export function segmentExperience(source: string) {
       const rows = lines.slice(i, i + 6);
       const { count, employer: company, dates } = describe(rows);
       const after = (rows[count] ?? "").trim().replace(bullet, "").trim();
+      if ((company || dates) && !safeLine(after)) {
+        partial = true;
+        continue;
+      }
       const corroborated =
         (company || dates) &&
-        safeLine(after) &&
         !heading(after) &&
         !hasRole(after) &&
         !metadataOnly(after) &&

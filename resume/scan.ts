@@ -157,7 +157,7 @@ function contactMatcher(task: ScanTask, partial: boolean) {
     return true;
   };
 }
-function contributionsFor(block: string) {
+export function contributionsFor(block: string) {
   return storyRows(roleLines(block).slice(1)).map((line) =>
     line.replace(bullet, "").trim(),
   );
