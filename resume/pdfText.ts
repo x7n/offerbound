@@ -41,14 +41,15 @@ export function pageText(runs: Run[], width: number) {
   )
     return fallback;
   function column(which: boolean) {
-    return sorted
-      .map((row) =>
-        row
-          .filter((item) => right(item) === which)
-          .map((item) => item.str.trim())
-          .join(" "),
-      )
-      .filter(Boolean)
+    const rows = sorted
+      .map((row) => row.filter((item) => right(item) === which))
+      .filter((row) => row.length);
+    const margin = rows.reduce((x, row) => Math.min(x, row[0].transform[4]), Infinity);
+    return rows
+      .map((row) => {
+        const indent = Math.min(32, Math.floor((row[0].transform[4] - margin) / 4));
+        return " ".repeat(indent) + row.map((item) => item.str.trim()).join(" ");
+      })
       .join("\n");
   }
   return column(false) + "\n\n" + column(true);

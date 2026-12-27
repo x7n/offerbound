@@ -30,12 +30,16 @@ const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
   /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
-export function profileUrl(text: string) {
-  const links = /(?:^|[\s(|·•▪●◦])((?:https?:\/\/|www\.)\S+|((?:[\w-]+\.)+[a-z]{2,})\/(\S*))/gi;
-  for (const [, url, host, path] of text.matchAll(links)) {
-    if (host && /[A-Z]/.test(host) && /^[A-Z][\w+#.]*$/.test(path) && /\s/.test(text)) continue;
-    return url;
-  }
+export function extractUrls(text: string) {
+  const links = /(?<=^|[\s(|·•▪●◦<])(?:\[([^\]]+)\]\()?((?:https?:\/\/|www\.)\S+|((?:[\w-]+\.)+[a-z]{2,})\/\S*)/gi;
+  const urls: { label: string; value: string }[] = [];
+  const plain = text.replace(links, (raw, label, target, host) => {
+    if (!label && host && /(?:\.js|^asp\.net)$/i.test(host)) return raw;
+    const value = label ? target.replace(/\)$/, "") : target;
+    urls.push({ label: label ?? "Website", value });
+    return " ";
+  });
+  return { urls, plain };
 }
 export function clean(line: string) {
   return line
@@ -134,9 +138,10 @@ export function startsRole(lines: string[], start: number, index: number) {
   if (hasRole(line)) return true;
   if (!employerBeforeTitle(line, lines[index + 1] ?? "") &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
-  if (!connective.test(lines[index - 1])) return true;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
-    if (bullet.test(lines[i - 1])) return false;
+    if (bullet.test(lines[i - 1]))
+      return !connective.test(lines[index - 1]) &&
+        lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }
 
@@ -191,7 +196,7 @@ export function describe(lines: string[]) {
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  return !privateLine.test(text) && !profileUrl(text) && phoneText(text).search(phoneCandidate) === -1;
+  return !privateLine.test(text) && !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }
 export function narrative(value: string) {
   const text = clean(value);

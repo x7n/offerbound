@@ -1096,10 +1096,11 @@ test("read text PDF and Word paragraphs locally without replacing the original",
     [
       "EXPERIENCE", "Harbor Labs", "Senior Engineer", "2020 - 2024", "- Built tests.",
       "- Led onboarding for", "the operations group", "- Migrated services to", "AWS across three regions",
+      "- Built dashboards serving", "the analytics group", "Lead Engineer", "2024 - Present", "- Managed hiring.",
     ].map((line, i) => {
       const y = 260 - 15 * i;
       const side = ["SKILLS", "Java", "EDUCATION", "Coast College"][i] ?? "";
-      const x = line.startsWith("AWS") ? 32 : 20;
+      const x = line.startsWith("AWS") || line === "the analytics group" ? 32 : 20;
       return "BT /F1 10 Tf " + x + " " + y + " Td (" + line + ") Tj ET BT /F1 10 Tf 210 " + y + " Td (" + side + ") Tj ET";
     }).join("\n");
   const objects = [
@@ -1147,7 +1148,9 @@ test("read text PDF and Word paragraphs locally without replacing the original",
       await expect(page.getByRole("heading",{name:/Seattle/})).toBeVisible();
     } else {
       await expect(page.locator(".company-head")).toContainText("Harbor Labs");
-      await expect(page.getByText("Edit story")).toHaveCount(3);
+      await expect(page.getByText("Edit role")).toHaveCount(2);
+      await expect(page.getByText("Edit story")).toHaveCount(5);
+      await expect(page.locator(".folder-body")).toContainText("Built dashboards serving the analytics group");
       await expect(page.locator(".folder-body")).toContainText("Led onboarding for the operations group");
       await expect(page.locator(".folder-body")).toContainText("Migrated services to AWS across three regions");
       await page.getByText("Skills",{exact:true}).first().click();
@@ -2117,6 +2120,8 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Cut costs by\n20%",
     "- Migrated services to\nAWS across three regions",
     "- Built tools for\n the operations group",
+    "- Built dashboards serving\n the operations group",
+    "- Built dashboards serving\n  AWS customers across\n  three regions",
     "- Built tools for\n AWS and\n the operations group",
   ]) {
     const role = "Cedar Labs\nEngineer\n2020 - 2022\n" + excerpt;
@@ -2146,7 +2151,10 @@ test("a lowercase employer before a title starts a separate job", () => {
 });
 
 test("technology pairs stay in role evidence while bare profile URLs stay out", () => {
-  for (const pair of ["Node.js/TypeScript", "ASP.NET/C#"]) {
+  for (const pair of [
+    "Node.js/TypeScript", "ASP.NET/C#", "node.js/typescript", "asp.net/c#, SQL",
+    "Node.js/TypeScript, React and SQL", "Next.js/React",
+  ]) {
     const contribution = "Built " + pair + " services";
     const text = "Experience\nCedar Labs\nEngineer\n- " + contribution + "\n- Led onboarding.\nada.dev/portfolio";
     expect(localCompanies(text)).toMatchObject([{
@@ -2155,6 +2163,25 @@ test("technology pairs stay in role evidence while bare profile URLs stay out", 
       ] }],
     }]);
   }
+});
+
+test("profile links remain outside story requests in headings and contributions", () => {
+  for (const link of ["Ada.dev/Portfolio", "https://asp.net/docs", "www.ada.dev/work", "[Work](ada.dev/projects)"]) {
+    expect(clearRole(link + "\n- Built tools.")).toBe(false);
+    expect(clearRole("Cedar Labs | Engineer\n- Built Node.js/TypeScript services " + link)).toBe(false);
+  }
+});
+
+test("mixed Markdown headers keep every inline URL in source order", () => {
+  const text = "# Ada Moreno | ada@example.test https://ada.test https://github.com/ada";
+  expect(readTemplate(text)).toMatchObject({
+    name: "Ada Moreno", email: "ada@example.test",
+    links: [{ value: "https://ada.test" }, { value: "https://github.com/ada" }],
+  });
+  expect(readTemplate("Work authorization: OPT | ada.dev/work [Code](https://github.com/ada)")).toMatchObject({
+    authorization: "OPT",
+    links: [{ value: "ada.dev/work" }, { label: "Code", value: "https://github.com/ada" }],
+  });
 });
 
 test("bare profile URLs survive Markdown headings and inline contact fragments", () => {
@@ -2167,7 +2194,7 @@ test("bare profile URLs survive Markdown headings and inline contact fragments",
 
 test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
   await page.goto("/experience");
-  const complete = "Ada Moreno | Oakland, CA | https://ada.test\nada@example.test (415) 555-0123 ada.dev/portfolio";
+  const complete = "# Ada Moreno | Oakland, CA | ada@example.test https://ada.test https://github.com/ada\nada@example.test (415) 555-0123 ada.dev/portfolio";
   const partial = "Ada Moreno | ada@example.test | Available weekends\nada@example.test (415) 555-0123 Available evenings";
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),

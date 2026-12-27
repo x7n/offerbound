@@ -249,8 +249,10 @@ export function storyRows(body: string[]) {
 export function clearRole(block: string) {
   const [header, ...body] = roleLines(block);
   if (!header.trim() || !body.length || !body[0].trim()) return false;
-  const structured = header.split("\n").some(hasRole);
+  const headings = header.split("\n");
+  const structured = headings.some(hasRole);
   return (
+    headings.every(safeLine) &&
     !bullet.test(header) &&
     !hasInlineClaim(header) &&
     storyRows(body).every(

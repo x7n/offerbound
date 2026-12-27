@@ -1,4 +1,4 @@
-import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, profileUrl, safeLine, startsRole } from "./roles";
+import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, safeLine, startsRole } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -108,18 +108,14 @@ const profileKeys = new Map<
 const linkLabel = /^(linkedin|github|portfolio|website|social|link)$/i;
 
 function contactValues(bit: string) {
-  const url = profileUrl(bit);
-  const plain = url ? bit.replace(url, "") : bit;
+  const { urls, plain } = extractUrls(bit);
   const email = plain.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i)?.[0];
   const phone = phoneText(plain).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
-  return { email, phone, url };
+  return { email, phone, urls, plain };
 }
 
 function contactPart(raw: string) {
   const bit = clean(raw).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2");
-  const link = bit.match(/^\[([^\]]+)\]\((\S+)\)$/);
-  if (link && profileUrl(link[2]) === link[2])
-    return { label: link[1], value: link[2], link: true };
   const match = bit.match(/^([^:@[]{1,48}):\s*(?!\/\/)(.+)$/);
   const label = match?.[1].trim() ?? "";
   return {
@@ -136,8 +132,8 @@ function contactParts(line: string) {
     const previous = parts[parts.length - 1];
     if (previous.label && !previous.link && !part.label &&
         (!previous.field || previous.field === "authorization")) {
-      const { email, phone, url } = contactValues(part.value);
-      if (!email && !phone && !url) {
+      const { email, phone, urls } = contactValues(part.value);
+      if (!email && !phone && !urls.length) {
         previous.value += bits[i - 1] + bits[i];
         continue;
       }
@@ -152,9 +148,10 @@ export function profileCovers(line: string, profile: Set<string>) {
   return parts.length > 0 && parts.every(({ label, value }) => {
     if (profile.has(value)) return true;
     if (label) return false;
-    const { url, email, phone } = contactValues(value);
-    let rest = value;
-    for (const span of [url, email, phone]) {
+    const { urls, email, phone, plain } = contactValues(value);
+    if (!urls.every((url) => profile.has(url.value))) return false;
+    let rest = plain;
+    for (const span of [email, phone]) {
       if (!span) continue;
       if (!profile.has(span)) return false;
       rest = rest.replace(span, "");
@@ -171,8 +168,8 @@ function readContact(result: Template, line: string, first: boolean) {
       else result.custom.push({ label, value: bit });
       continue;
     }
-    const { email, phone, url } = contactValues(bit);
-    if (url) result.links.push({ label: "Website", value: url });
+    const { email, phone, urls } = contactValues(bit);
+    result.links.push(...urls);
     if (email) result.email ||= email;
     if (phone) result.phone ||= phone;
     if (!result.location && /^[\p{L} .'-]+,\s*[A-Z]{2}$/u.test(bit))
