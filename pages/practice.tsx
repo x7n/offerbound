@@ -2,27 +2,66 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useRef, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
-import { questions, type Workspace } from "../plan";
+import { questions } from "../plan";
+
+import {
+  practiceUrl,
+  roleName,
+  sameRole,
+  targetLink,
+  type TargetNavigation,
+} from "../readiness";
 
 export default function Practice({
   plan,
   save,
   onSaved,
-}: Workspace & { onSaved: (message: string) => void }) {
+  onSaveError,
+}: TargetNavigation & { onSaved: (message: string) => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
-  const [initialCompany, setCompany] = useState(plan.selected);
-  const company = router.query.question ? initialCompany : plan.selected;
+  const [independent, setIndependent] = useState(false);
+  const query = router.query;
+  const selected = plan.companies.find((c) => c.id === plan.selected);
+  const scope = plan.selectedRole
+    ? selected?.roles.find((r) => r.id === plan.selectedRole)
+    : selected;
+  const selection = {
+    company: plan.selected,
+    role: plan.selectedRole,
+    goal: scope?.goal?.id,
+  };
+  const [draftSelection] = useState(selection);
+  const initial =
+    query.company !== undefined
+      ? {
+          company: String(query.company),
+          role: query.role?.toString(),
+          goal: query.goal?.toString(),
+        }
+      : query.question !== undefined
+        ? draftSelection
+        : selection;
+  const company = independent || query.independent ? null : initial.company;
   const target = plan.companies.find((c) => c.id === company);
-  const missing = company !== null && !target;
-  const question = questions.find((q) => q.id === router.query.question);
-  if (router.query.question !== undefined && !question)
+  const role = target?.roles.find((r) => r.id === initial.role);
+  const [draftRole] = useState(role);
+  const goal = (role ?? target)?.goal;
+  const question = questions.find((q) => q.id === query.question);
+  const roleChanged = !!question && !sameRole(role, draftRole);
+  const missing =
+    company !== null &&
+    (!target ||
+      (!!initial.role && !role) ||
+      goal?.id !== initial.goal ||
+      roleChanged);
+  if (query.question !== undefined && !question)
     return (
       <>
         <h1 tabIndex={-1}>Question unavailable</h1>
-        <Link href="/practice">All questions</Link>
+        <Link href={practiceUrl(target, role)}>All questions</Link>
       </>
     );
 
@@ -33,6 +72,12 @@ export default function Practice({
           ? "Target unavailable"
           : (target?.name ?? "Independent practice")}
       </span>
+      {target && !missing && (
+        <Link {...targetLink({ plan, save, onSaveError }, target, role)}>
+          {role ? roleName(role) : "Whole company"} ·{" "}
+          {goal ? "Goal " + goal.date : "General practice"}
+        </Link>
+      )}
       <h1 tabIndex={-1}>{question?.title ?? "Choose a question"}</h1>
       {company === null && (
         <p>
@@ -55,6 +100,8 @@ export default function Practice({
               id: crypto.randomUUID(),
               assessments: [],
               company,
+              role: role?.id,
+              goal: goal?.id,
               question: question.id,
               prompt: question.prompt,
               response,
@@ -66,6 +113,7 @@ export default function Practice({
               save({
                 ...plan,
                 selected: company,
+                selectedRole: role?.id,
                 attempts: [attempt, ...plan.attempts],
               })
             ) {
@@ -94,12 +142,15 @@ export default function Practice({
           {missing && (
             <>
               <p role="alert">
-                This company is no longer saved. Your response is still here.
+                {roleChanged && draftRole
+                  ? `Your original role (${roleName(draftRole)}) is no longer available.`
+                  : "This practice focus is no longer available."}{" "}
+                Your response is still here.
               </p>
               <button
                 type="button"
                 onClick={() => {
-                  setCompany(null);
+                  setIndependent(true);
                   setError("");
                 }}
               >
@@ -112,13 +163,15 @@ export default function Practice({
               <Check />
               Save attempt
             </button>
-            <Link href="/practice">All questions</Link>
+            <Link href={practiceUrl(target, role)}>All questions</Link>
           </div>
           <small>
             Save first, then open Attempts on Today for optional agent feedback.
           </small>
           {error && <p role="alert">{error}</p>}
         </form>
+      ) : missing ? (
+        <Link href="/targets">Choose a target</Link>
       ) : (
         <section className="panel">
           <h2>Infrastructure starter questions</h2>
@@ -126,7 +179,7 @@ export default function Practice({
           {questions.map((q) => (
             <Link
               className="row"
-              href={"/practice?question=" + q.id}
+              href={practiceUrl(target, role, q.id)}
               key={q.id}
             >
               <span>

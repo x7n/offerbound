@@ -12,25 +12,47 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   freely. Independent practice shows coverage after your first saved answer.
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
-- **Targets** lets you save a company by name or switch plans.
-  Choose **Save and practice** to select the company and open its question
-  list. Each new company starts at 0 of 3 areas attempted. Selecting a saved
-  company restores its own coverage and attempts. If you stay on Targets
-  after saving, the confirmation remains visible until you edit or resubmit
-  the name. A duplicate name or a failed
-  save or plan switch shows only the new error. If a switch fails while
-  Practice is opening, the error stays visible there. Check the company
-  above the question list before answering.
+- **Targets** lets you search your shortlist. The filter stays in memory
+  as you navigate and clears on reload. Choose **Add company** and use arrow
+  keys and Enter to choose a local suggestion, or type a private name.
+  Capitalization and extra spaces don't make a company name unique.
+  Names matching a suggestion use its spelling when saved.
+  **Add target** saves and opens the company. **Cancel** returns to the
+  shortlist. Use **View company** to reopen the overview or **Practice** to
+  browse questions for the whole company. Choose **Independent practice**
+  to practice outside all targets. Each company and role starts with no
+  goal and unassessed proficiency. Coverage appears in Targets when you
+  set a goal or save an answer. Choose **Add role** to type a title or select a
+  suggestion. Your saved titles at this company appear first. General
+  suggestions are examples only. Level and location are optional and
+  independent of the title. Choose **Set a goal** for a company or role
+  to set a date and weekly hours. Editing either value keeps the same
+  goal and its coverage.
+  Edit a role before its first attempt. Add a separate role afterward to
+  preserve history. Choose **Start practice** to work on the suggested area.
+  The link above Today's practice card returns to the selected focus.
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
-  suggestions, not claims about a company's interviews.
+  suggestions, not claims about a company's interviews. Today and the
+  question list opened from the Practice tab follow your current selection.
+  Links for a specific focus and drafts already open keep their original
+  focus even if you switch targets in another tab. If a switch fails while
+  Practice is opening, check the focus above the questions before answering.
 - **Experience** opens the [resume studio](#resume-studio) to organize
   work stories and export approved wording.
 
-A saved response counts once per area for the selected company. Repeating
-a question keeps both attempts. Viewing a question gives no credit.
-Independent practice has its own history. Proficiency stays unassessed
-and retention unknown. Applications and feeds are deferred.
+Whole-company practice, each role and independent practice have separate
+histories. Coverage counts each attempted area once for the current focus
+and goal. Viewing a question gives no credit. Attempts saved before setting
+a goal stay under **Attempts** on Today, marked **Before goal**. Expand an
+attempt and choose **Review assessment requests** to see earlier feedback.
+These attempts give no coverage or proficiency credit toward the new goal.
+For each area, readiness shows the latest finding from a completed review
+that matches the current goal, exact saved response, prompt and current
+rubric version. Reviewing the same response again still counts as one
+assessed attempt. Reviews of edited excerpts stay in assessment history.
+Feedback alone cannot establish independent proficiency.
+Retention remains unknown. Applications and feeds are deferred.
 
 ## Optional local agents
 
@@ -66,8 +88,8 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
    **Submitted work** and choose **Reuse answer** to start from a previous
    submission. You can edit the copy without changing the saved attempt.
    Compare findings and next exercises across runs. Each run keeps its
-   own receipt and any feedback. Results stay separate from coverage
-   and proficiency.
+   own receipt and any feedback. See [Run locally](#run-locally) for
+   how reviews affect readiness.
 
 Cancel stops local processing but cannot recall a sent request. A failed
 run leaves the draft editable. Return to Today for manual practice.
@@ -88,24 +110,39 @@ model in its JSON events.
 
 ## Storage limits
 
-Use a private browser profile and synthetic data. For practice and
-assessments, localStorage holds names, prompts, responses, timestamps,
-connection choices, assessment copies, receipts and the selected plan.
+Use a private browser profile and synthetic data. Offerbound stores your
+company shortlist, role titles, levels, locations, goal dates, weekly hours
+and selected focus in localStorage. It also stores prompts, responses,
+timestamps, connection choices, assessment copies and receipts there.
 See [Resume studio](#resume-studio) for Experience storage. Anyone with
 access to the profile can read this data. Clearing site data erases it.
 Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
+Close older versions before upgrading. If you have a v1 plan and no v2
+plan, Offerbound reads the v1 plan and writes v2 on the first successful
+save, preserving IDs and agent preferences. The v1 copy stays untouched.
+Later changes in an older version do not sync into v2.
+
+If another tab changes a role or its goal while you're editing either
+one, Targets keeps your entries and disables saving. The same applies
+when two tabs set or edit the same whole-company goal.
+Copy your entries before choosing **Cancel**, then reopen the dialog
+to review the latest values and reapply your changes.
 
 Practice drafts last only while the editor is open. Choose **Save attempt** and
-wait for “Attempt saved.” before leaving or reloading. If the company
-disappears while you write, choose **Move draft to independent practice**
-and then **Save attempt** to keep the answer in your independent history.
+wait for “Attempt saved.” before leaving or reloading. If another tab
+changes the role title, level or location, or sets the first goal for your
+focus, the editor keeps your response but blocks saving it under the new
+role details or goal. Whenever the original focus
+becomes unavailable, choose **Move draft to independent practice** and
+then **Save attempt** to keep the answer in your independent history.
 
 ## Verify the journey
 
 Run `npm run lint`, `npm run typecheck`, `npm run build`,
 `npx playwright install chromium` and `npm test`. Playwright starts the
 production build on port 3920 in fresh desktop and mobile contexts.
+Set `OFFERBOUND_TEST_PORT` to use a different free port.
 Find empty and reloaded screenshots under `test-results/`.
 CI simulates provider replies, cancellation timing and failure. With the
 local server running and both CLIs signed in, run
@@ -116,7 +153,8 @@ response is simulated even in this mode.
 1. Start with an empty profile. Expect **Start practice** without coverage
    or a task list. Open a starter question and return without saving.
    Reload Today and expect the same invitation.
-2. Add Cedar Harbor and open A stalled rollout. Return to Today without
+2. Add Cedar Harbor. Expect “No goal yet” and “Proficiency unassessed.”
+   Choose **Start practice** for A stalled rollout. Return to Today without
    saving. Expect 0 of 3 for the selected company starter set.
 3. Open Incident leadership, enter “Pause rollout.” and save. Reload Today.
    Expect 1 of 3, two uncovered areas and the response under Attempts.
@@ -126,6 +164,12 @@ response is simulated even in this mode.
 6. Add Lakefield and check Today for 0 of 3.
 7. The suite also simulates a failed storage write. The draft should remain
    editable and coverage should stay unchanged.
+8. Add two roles at Cedar Harbor and give each a different preparation
+   goal. Open the first role, start practice and reload. Confirm the role
+   and goal are still selected, then enter and save a response.
+   Check that only this role gains coverage. Without a matching review,
+   proficiency stays unassessed. Switch to the other role to verify zero
+   coverage, then return to Whole company to find the earlier attempts.
 
 See the [product foundation](docs/product-foundation.md),
 [information architecture](docs/information-architecture.md) and

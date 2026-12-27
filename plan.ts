@@ -6,11 +6,13 @@ export const questions = [
   {
     id: "incident",
     version: "1",
-    rubric: "Explain how you would check in-flight order safety before rollback.",
+    rubric:
+      "Explain how you would check in-flight order safety before rollback.",
     area: "Incident leadership",
     title: "A stalled rollout",
     action: "Manage",
-    preview: "Checkout latency has doubled. Would you roll back if it could strand orders?",
+    preview:
+      "Checkout latency has doubled. Would you roll back if it could strand orders?",
     prompt:
       "A routing change doubles checkout latency in one region. Rollback could strand orders in flight. How would you lead the first ten minutes, and what would make you roll back?",
     minutes: 10,
@@ -18,11 +20,13 @@ export const questions = [
   {
     id: "capacity",
     version: "1",
-    rubric: "Quantify the backlog and explain a queue limit and duplicate prevention.",
+    rubric:
+      "Quantify the backlog and explain a queue limit and duplicate prevention.",
     area: "Capacity planning",
     title: "A sudden surge",
     action: "Plan for",
-    preview: "Ticket requests are outpacing your workers. How would you keep the queue under control?",
+    preview:
+      "Ticket requests are outpacing your workers. How would you keep the queue under control?",
     prompt:
       "A ticket release brings 40,000 requests per second for five minutes. Your workers process 25,000 per second. How would you bound the queue and protect customers from duplicate orders?",
     minutes: 15,
@@ -30,11 +34,13 @@ export const questions = [
   {
     id: "recovery",
     version: "1",
-    rubric: "Explain how to reconcile conflicting writes and verify the repaired data.",
+    rubric:
+      "Explain how to reconcile conflicting writes and verify the repaired data.",
     area: "Data recovery",
     title: "The missing writes",
     action: "Recover",
-    preview: "Two replicas accepted edits during a network split. How would you reconcile them?",
+    preview:
+      "Two replicas accepted edits during a network split. How would you reconcile them?",
     prompt:
       "A replica promoted during a network split is missing seven minutes of writes. Both sides accepted edits. How would you reconcile the records and verify the repair?",
     minutes: 15,
@@ -45,9 +51,32 @@ function newestFirst(a: { date: string }, b: { date: string }) {
   return Date.parse(b.date) - Date.parse(a.date);
 }
 
+const goal = z.object({
+  id: z.uuid(),
+  date: z.iso.date(),
+  hours: z.number().min(0.5).max(80).multipleOf(0.5),
+});
+const role = z.object({
+  id: z.uuid(),
+  title: z.string().trim().min(1).max(100),
+  level: z.string().max(80),
+  location: z.string().max(80),
+  goal: goal.optional(),
+});
+const company = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  roles: z.array(role).default([]),
+  goal: goal.optional(),
+});
+export type Company = z.infer<typeof company>;
+export type Role = z.infer<typeof role>;
+
 const attempt = z.object({
   id: z.uuid(),
   company: z.uuid().nullable(),
+  role: z.uuid().optional(),
+  goal: z.uuid().optional(),
   question: z.string(),
   prompt: z.string(),
   response: z.string(),
@@ -59,7 +88,8 @@ const attempt = z.object({
 });
 const schema = z
   .object({
-    companies: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    companies: z.array(company),
+    selectedRole: z.uuid().optional(),
     selected: z.uuid().nullable(),
     attempts: z.array(attempt),
     connections: z.array(provider).default([]),
@@ -68,11 +98,19 @@ const schema = z
       .default([])
       .transform((records) => records.sort(newestFirst)),
   })
-  .refine(({ companies, selected, attempts }) => {
-    const ids = new Set(companies.map((c) => c.id));
+  .refine(({ companies, selected, selectedRole, attempts }) => {
+    const byId = new Map(companies.map((c) => [c.id, c]));
     return (
-      (selected === null || ids.has(selected)) &&
-      attempts.every((a) => a.company === null || ids.has(a.company))
+      (selected === null || byId.has(selected)) &&
+      (!selectedRole ||
+        (!!selected &&
+          byId.get(selected)?.roles.some((r) => r.id === selectedRole))) &&
+      attempts.every((a) => {
+        if (!a.company) return !a.role && !a.goal;
+        const c = byId.get(a.company);
+        const scope = a.role ? c?.roles.find((r) => r.id === a.role) : c;
+        return !!scope && (!a.goal || a.goal === scope.goal?.id);
+      })
     );
   });
 export type Plan = z.infer<typeof schema>;
@@ -82,10 +120,11 @@ export type Workspace = {
   save: (next: Plan) => boolean;
 };
 
-const key = "offerbound.plan.v1";
+const legacyKey = "offerbound.plan.v1";
+const key = "offerbound.plan.v2";
 function read() {
   try {
-    return localStorage.getItem(key);
+    return localStorage.getItem(key) ?? localStorage.getItem(legacyKey);
   } catch {
     return false;
   }
@@ -95,7 +134,7 @@ export function subscribeExternalPlan(refresh: () => void) {
   function changed(event: StorageEvent) {
     if (
       event.storageArea === localStorage &&
-      (event.key === key || event.key === null)
+      (event.key === key || event.key === legacyKey || event.key === null)
     )
       refresh();
   }
@@ -112,7 +151,9 @@ function subscribe(refresh: () => void) {
   };
 }
 
-export function readWorkspace(raw: ReturnType<typeof read> = read()): Workspace | undefined {
+export function readWorkspace(
+  raw: ReturnType<typeof read> = read(),
+): Workspace | undefined {
   if (raw === false) return;
   try {
     const plan = schema.parse(
@@ -143,7 +184,10 @@ export function readWorkspace(raw: ReturnType<typeof read> = read()): Workspace 
 
 export function usePlan(): Workspace | "loading" | "unavailable" {
   const raw = useSyncExternalStore(subscribe, read, () => undefined);
-  const [loaded, setLoaded] = useState<{ raw: string | null; workspace: Workspace }>();
+  const [loaded, setLoaded] = useState<{
+    raw: string | null;
+    workspace: Workspace;
+  }>();
   if (raw === undefined) return "loading";
   if (loaded?.raw === raw) return loaded.workspace;
   if (raw === false) return loaded?.workspace ?? "unavailable";

@@ -10,13 +10,16 @@ import {
   BookOpen,
 } from "lucide-react";
 import { questions, type Workspace } from "../plan";
+import { readiness, practiceUrl, targetUrl, roleName } from "../readiness";
 
-export default function Today({ plan }: Workspace) {
+export default function Today({ plan }: Pick<Workspace, "plan">) {
   const target = plan.companies.find((c) => c.id === plan.selected);
-  const history = plan.attempts.filter((a) => a.company === plan.selected);
-  const tried = new Set(history.map((a) => a.question));
-  const remaining = questions.filter((q) => !tried.has(q.id));
-  const next = remaining[0];
+  const role = target?.roles.find((r) => r.id === plan.selectedRole);
+  const { history, areas, remaining, goal } = readiness(plan, target, role);
+  const tried = new Set(
+    areas.filter((a) => a.attempts.length).map((a) => a.question.id),
+  );
+  const next = remaining[0]?.question;
   const empty = !target && !history.length;
   const firstVisit =
     !plan.companies.length && !plan.attempts.length && !plan.connections.length;
@@ -27,6 +30,12 @@ export default function Today({ plan }: Workspace) {
         <h1 tabIndex={-1}>Today</h1>
         {target && <Link href="/targets">{target.name} · Switch</Link>}
       </div>
+      {target && (
+        <Link href={targetUrl(target, role)}>
+          {role ? roleName(role) : "Whole company"} ·{" "}
+          {goal ? goal.date + " · " + goal.hours + " h/week" : "View readiness"}
+        </Link>
+      )}
       <section className="hero">
         <span className="caption">
           {empty
@@ -60,16 +69,14 @@ export default function Today({ plan }: Workspace) {
         <div className="actions">
           <Link
             className="primary"
-            href={
-              !empty && next ? "/practice?question=" + next.id : "/practice"
-            }
+            href={practiceUrl(target, role, empty ? undefined : next?.id)}
           >
             {empty || next ? "Start practice" : "Practice again"}
             <ArrowRight />
           </Link>
           <Link
             className="secondary"
-            href={!empty && next ? "/practice" : "/targets"}
+            href={!empty && next ? practiceUrl(target, role) : "/targets"}
           >
             {!empty && next ? <BookOpen /> : <Target />}
             {empty
@@ -93,7 +100,7 @@ export default function Today({ plan }: Workspace) {
           <section className="panel coverage">
             <h2>
               <Layers />
-              Starter set coverage
+              {goal ? "Goal coverage" : "Starter set coverage"}
             </h2>
             <p>
               {target?.name ?? "Independent practice"} ·{" "}
@@ -104,7 +111,7 @@ export default function Today({ plan }: Workspace) {
               <Link
                 key={q.id}
                 className="row"
-                href={"/practice?question=" + q.id}
+                href={practiceUrl(target, role, q.id)}
               >
                 {tried.has(q.id) ? <CircleCheck /> : <Circle />}
                 {q.area}
@@ -126,18 +133,28 @@ export default function Today({ plan }: Workspace) {
               <details key={a.id}>
                 <summary>
                   {questions.find((q) => q.id === a.question)?.title}
-                  <small>{new Date(a.date).toLocaleString()}</small>
+                  <small>
+                    {goal && !a.goal && "Before goal · "}
+                    {new Date(a.date).toLocaleString()}
+                  </small>
                 </summary>
                 <p>{a.prompt}</p>
                 <div className="response">{a.response}</div>
                 <Link href={"/assess?id=" + a.id}>
                   {a.assessments.length
-                    ? "Review assessment requests (" + a.assessments.length + ")"
+                    ? "Review assessment requests (" +
+                      a.assessments.length +
+                      ")"
                     : "Assess this attempt"}
                 </Link>
               </details>
             ))}
-            <small>Proficiency unassessed · Retention unknown</small>
+            <small>
+              {areas.some((a) => a.reviews.length)
+                ? "See target for assessment evidence"
+                : "Proficiency unassessed"}{" "}
+              · Retention unknown
+            </small>
           </section>
         </div>
       )}
