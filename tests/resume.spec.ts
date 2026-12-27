@@ -1348,13 +1348,24 @@ test("separate references and contact information from candidate fields and expe
 
 test("delete affects one resume across tabs and preserves settings after reload", async ({ page, context }) => {
   await start(page, true, "Sam Rivera\nEXPERIENCE\nHarbor Labs\nBuilt tests.");
+  const legacy = await page.evaluate(() => localStorage.getItem("offerbound.plan.v1"));
+  await page.getByRole("link", { name: "Targets", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Where would you like to work?" })).toBeVisible();
+  await page.getByRole("button", { name: "Add company" }).click();
+  await page.getByLabel("Company name").fill("Cedar Beacon");
+  await page.getByRole("button", { name: "Add target" }).click();
+  await expect(page.getByRole("heading", { name: "Cedar Beacon" })).toBeVisible();
+  const current = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"));
+  expect(JSON.parse(current!)).toMatchObject({
+    connections: ["codex", "claude"],
+    companies: [{ name: "Cedar Beacon" }],
+  });
+  await page.getByRole("link", { name: "Experience" }).click();
   await page.getByText("Import another resume").click();
   await page.getByText("Start a blank resume").click();
   const other = await context.newPage();
   await other.goto("/experience");
   await expect(other.getByText("Blank draft", {exact:true})).toBeVisible();
-  const plan = await page.evaluate(() => localStorage.getItem("offerbound.plan.v1"));
-  expect(JSON.parse(plan!).connections).toEqual(["codex", "claude"]);
   const remove = page.getByText("Delete resume");
   page.once("dialog", dialog => dialog.dismiss());
   await remove.click();
@@ -1368,7 +1379,8 @@ test("delete affects one resume across tabs and preserves settings after reload"
     await tab.reload();
     await expect(tab.getByLabel("Resume library")).toHaveCount(0);
     await expect(tab.getByLabel("Destination")).toBeVisible();
-    expect(await tab.evaluate(() => localStorage.getItem("offerbound.plan.v1"))).toBe(plan);
+    expect(await tab.evaluate(() => localStorage.getItem("offerbound.plan.v1"))).toBe(legacy);
+    expect(await tab.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBe(current);
     await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
   }
 });
