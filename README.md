@@ -21,15 +21,19 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   shortlist. Use **View company** to reopen the overview or **Practice** to
   browse questions for the whole company. Choose **Independent practice**
   to practice outside all targets. Each company and role starts with no
-  goal and unassessed proficiency. Coverage appears in Targets when you
-  set a goal or save an answer. Choose **Add role** to type a title or select a
-  suggestion. Your saved titles at this company appear first. General
-  suggestions are examples only. Level and location are optional and
-  independent of the title. Choose **Set a goal** for a company or role
+  goal and unassessed proficiency. Starter coverage appears in Targets
+  when you set a goal or save a starter answer. Choose **Add role** to
+  type a title or select a suggestion. Your saved titles at this company
+  appear first. General suggestions are examples only. Level and location
+  are optional and independent of the title.
+  Choose **Set a goal** for a company or role
   to set a date, weekly hours or both. Editing either value keeps the same
   goal and its coverage.
-  Edit a role before its first attempt. Add a separate role afterward to
-  preserve history. Choose **Start practice** to work on the suggested area.
+  **Edit role** is available until you link a question, opening,
+  application or practice work (including a draft) to the role.
+  If editing is unavailable, add a separate role to preserve history.
+  For the suggested starter area, choose **Start practice**. With a role
+  process or schedule in place, the link reads **Starter practice**.
   The link above Today's practice card returns to the selected focus.
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
@@ -64,8 +68,9 @@ In **Questions**, link a behavioral, system design or coding prompt to
 several roles or leave it available to all. The Overview selection only
 narrows preparation. The other four views include every role.
 
-Choose **Practice round** before applying. **Save draft** keeps a response
-for later without counting it. **Log practice** records an attempt.
+Choose **Practice round** before applying. Choose **Save draft** to pause
+without gaining coverage, then **Resume practice** to continue later.
+**Log practice** records an attempt.
 Previous and external practice require a source and date and can omit
 the response. To reuse a saved attempt, choose it explicitly. Only the
 linked round gains coverage. Prompt edits preserve logged work and
@@ -75,9 +80,16 @@ starter assessments stay with their original goal.
 Live collection and notifications are unavailable. After applying
 externally, confirm submission in **Record application**. Nothing is
 submitted by Offerbound. In **Applications**, update the status and next
-step or schedule a linked or different interview. The earliest upcoming
-active interview takes priority in Overview and on Today for that role.
-Cancelling or closing keeps practice history.
+step or schedule a linked or different interview. If you later link a
+different interview to an expected round, earlier work stays with the
+original interview.
+
+On Today, choose **Open preparation** to return to the recommended
+round in Overview. Both views prioritize the selected role's earliest
+interview scheduled for today or later. Cancelled interviews and
+applications marked **Closed** or **Accepted** keep their history but
+no longer affect scheduling priority. For tied dates or unscheduled
+expected rounds, saved drafts come first, then rounds with fewer attempts.
 
 ## Optional local agents
 
@@ -151,9 +163,10 @@ plan, Offerbound reads the v1 plan and writes v2 on the first successful
 save, preserving IDs and agent preferences. The v1 copy stays untouched.
 Later changes in an older version do not sync into v2.
 
-If another tab changes a role or its goal while you're editing either
-one, Targets keeps your entries and disables saving. The same applies
-when two tabs set or edit the same whole-company goal.
+If another tab changes a role's title, level, location or goal while
+you're editing the role or goal, Targets keeps your entries and disables
+saving. The same applies when two tabs set or edit the same whole-company
+goal.
 Copy your entries before choosing **Cancel**, then reopen the dialog
 to review the latest values and reapply your changes.
 
