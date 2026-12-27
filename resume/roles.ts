@@ -123,14 +123,15 @@ export function metadataOnly(line: string) {
       isPlace(part),
   );
 }
-function employerCandidate(value: string) {
-  return isName(value) && (value === "3M" || !standaloneNumber(value));
+function employerCandidate(line: string) {
+  const value = clean(line);
+  return isName(value) && (value === "3M" || !standaloneNumber(line));
 }
 
 export function employerBeforeTitle(line: string, next: string) {
   return (
     !/^#\s/.test(line.trim()) &&
-    employerCandidate(clean(line)) &&
+    employerCandidate(line) &&
     !hasRole(line) &&
     !metadata(line) &&
     hasRole(next) &&
@@ -144,7 +145,10 @@ function startsNumber(value: string) {
   return /^(?:\p{Sc}\s*)?\p{Nd}/u.test(value) || percentage.test(value);
 }
 
-function standaloneNumber(value: string) {
+function standaloneNumber(line: string) {
+  const value = clean(line);
+  if (/^\p{Nd}+\p{L}+\s+\p{Ll}/u.test(value) ||
+      (/^\s/.test(line) && /^\p{Nd}+\p{Lu}+[.,;!?]?$/u.test(value))) return true;
   if (/^\p{Nd}+\s+\p{Lu}\p{Ll}[\p{L}.-]*(?:\s+\p{Lu}[\p{L}.-]*)*$/u.test(value)) return false;
   return startsNumber(value) &&
     (!/^\p{Nd}+[-–]?\p{L}/u.test(value) ||
@@ -154,7 +158,7 @@ function standaloneNumber(value: string) {
 }
 
 const connective = /and|or|from|to|for|with|using|by|across|through|throughout|within|in|into|on|at|over|between|among/;
-const leadingConnective = new RegExp(String.raw`^\s*(?:${connective.source})\s+`, "i");
+const leadingConnective = new RegExp(String.raw`^\s*(?:${connective.source})\s+`);
 const trailingConnective = new RegExp(String.raw`(?:,|\b(?:${connective.source}))\s*$`, "i");
 
 function connects(previous: string, line: string) {
@@ -172,7 +176,7 @@ export function continuesBullet(previous: string, line: string) {
   const connected = connects(previous, line);
   const value = line.trim();
   const wrapped = connected || /^\s/.test(line);
-  const wrappedNumber = !period.test(value) && (connected ? startsNumber(value) : standaloneNumber(value));
+  const wrappedNumber = !period.test(value) && (connected ? startsNumber(value) : standaloneNumber(line));
   return (
     !/[.!?]\s*$/.test(previous) &&
     (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value)) || continuationPhrase(value)) &&
@@ -195,11 +199,11 @@ export function startsRole(lines: string[], start: number, index: number) {
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
   if (role && metadataRow(next)) return true;
-  const employer = employerBeforeTitle(line, next);
+  const employer = employerBeforeTitle(lines[index], next);
   const connected = connects(lines[index - 1], line);
   if (employer && !connected) {
     const name = clean(line);
-    if ((startsNumber(name) && !standaloneNumber(name)) || corporateSuffix.test(name)) return true;
+    if ((startsNumber(name) && !standaloneNumber(lines[index])) || corporateSuffix.test(name)) return true;
     const words = name.split(/\s+/);
     const last = words[words.length - 1];
     const properName = /^(?:AG|LLC|Inc|Corp|Ltd|Labs)$/.test(last) ||
@@ -224,7 +228,7 @@ export function describe(lines: string[]) {
   else if (
     hasRole(head) &&
     parts(head).length === 1 &&
-    employerCandidate(clean(second)) &&
+    employerCandidate(second) &&
     !hasRole(second) &&
     !metadata(second) &&
     metadataRow(lines[2] ?? "")

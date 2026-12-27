@@ -2156,8 +2156,12 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Built dashboards serving\n12 API clients",
     "- Built dashboards\n for Cedar Labs",
     "- Built dashboards\nfor Cedar Labs",
+    "- Built dashboards\non Running",
     "- Built dashboards\n with Cedar Inc.",
     "- Built dashboards\nfor Cedar Inc.",
+    "- Processed\n 10TB of data",
+    "- Processed\n10TB of data",
+    "- Processed\n 10TB",
     "- Scaled storage to\n 10TB",
     "- Scaled storage to\n10TB",
     "- Built dashboards\n using Python",
@@ -2320,6 +2324,9 @@ test("mixed-case counts stay in the final dated story", () => {
     "- Led a\n 12-person QA team",
     "- Built dashboards serving\n12 API clients",
     "- Automated deployments with\n12 GitHub Actions",
+    "- Processed\n 10TB of data",
+    "- Processed\n10TB of data",
+    "- Processed\n 10TB",
     "- Scaled storage to\n 10TB",
     "- Scaled storage to\n10TB",
   ]) {
@@ -2398,7 +2405,7 @@ test("Markdown image resources stay out of profile links and work evidence", () 
 
 test("dated roles retain a new employer instead of inheriting the previous company", () => {
   const first = "Acme | Engineer\n- Built dashboards";
-  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "adidas AG", "acme Labs", "Bank of America", "University of the Arts", "3M"]) {
+  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "adidas AG", "On Running", "acme Labs", "Bank of America", "University of the Arts", "3M"]) {
     for (const title of ["Manager\n2023 - Present", "Manager | 2023 - Present"]) {
       const second = employer + "\n" + title + "\n- Led sales.";
       for (const indent of ["", " "]) {
