@@ -189,9 +189,12 @@ Use the study's base palette consistently across the five sections.
 
 The proposed solid Accent underline measures 6.64:1 against Canvas in
 Light and 10.28:1 in Dark. Keep gradients outside the marker area.
-Reserve the 110-degree spectrum from `#75eaff` through `#ad97ff` at 47%
-to `#ffaddd` for decorative prism artwork only. Use system
-sans for controls and reading, monospace for short captions and italic
+Use the static Prism artwork beside the Offerbound wordmark and for the
+favicon. Preserve the crossing curves and negative space in both themes.
+Use blue, violet and plum on light backgrounds and cyan, lavender and pink
+on dark backgrounds.
+
+Use system sans for controls and reading, monospace for short captions and italic
 Georgia for occasional headline emphasis. The study uses 16-28 px shell
 padding, a 14 px column gap, 17 px card corners and 20 px hero corners.
 Keep refraction behind the Today headline and away from dense work.

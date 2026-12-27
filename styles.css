@@ -6,7 +6,6 @@
   --on-accent: #fff;
   --muted: #555a74;
   --line: #dfe1f0;
-  --spectrum: linear-gradient(110deg, #75eaff, #ad97ff 47%, #ffaddd);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -80,11 +79,17 @@ button.row:hover {
   letter-spacing: -0.05em;
   color: var(--ink);
 }
+/* Static Prism canvas exports at phase 1.2, with the same strands as Orbit. */
 .brand span {
-  width: 29px;
-  height: 28px;
-  background: var(--spectrum);
-  clip-path: polygon(50% 0, 100% 100%, 70% 100%, 50% 58%, 30% 100%, 0 100%);
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: url("/prism-light.png") center / contain no-repeat;
+}
+@media (prefers-color-scheme: dark) {
+  .brand span {
+    background-image: url("/prism-dark.png");
+  }
 }
 nav {
   gap: clamp(14px, 4vw, 38px);

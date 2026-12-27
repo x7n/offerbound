@@ -70,6 +70,14 @@ export default function App({ Component, router }: AppProps) {
                 : "Page unavailable")}{" "}
           | Offerbound
         </title>
+        <link rel="icon" type="image/png" sizes="32x32" href="/prism-light-small.png" />
+        <link
+          rel="icon"
+          type="image/png"
+          sizes="32x32"
+          media="(prefers-color-scheme: dark)"
+          href="/prism-dark-small.png"
+        />
       </Head>
       <a href="#main" className="skip">
         Skip to content
