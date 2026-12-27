@@ -105,15 +105,10 @@ Exporting a resume never advances the application stage.
 Let the candidate bring their own agent. Start from a named task such as
 reviewing one answer or tailoring a resume. For manual tasks, show the
 destination and selected evidence before sharing. Allow removal or
-cancellation. Share only the approved
-selection. Treat returned content as a proposal subject to the same evidence and
+cancellation. Share only the approved selection. For automatic resume
+intake, follow the [Resume studio sharing rules](../README.md#resume-studio).
+Treat returned content as a proposal subject to the same evidence and
 approval rules as any other draft.
-
-For [automatic resume intake](../README.md#resume-studio), disclose the
-tested model, shared categories and optional local mode before file
-selection, drop or paste. This action starts extraction and authorizes
-one review of validated experience. Keep Profile local unless the
-candidate opts into sharing it for that extraction.
 
 Track usage by task and category, such as practice feedback, fit analysis or
 resume tailoring. Show provider-reported units and cost where available. Mark
