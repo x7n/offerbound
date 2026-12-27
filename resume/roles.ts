@@ -31,12 +31,11 @@ export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓�
 const privateLine =
   /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
 export function extractUrls(text: string) {
-  const links = /<(https?:\/\/[^\s<>]+)>|(?<=^|[\s(|·•▪●◦<])(?:\[([^\]]+)\]\()?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
+  const links = /<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
   const urls: { label: string; value: string }[] = [];
-  const plain = text.replace(links, (raw, autolink, label, target, host) => {
-    if (!label && host && /(?:\.js|^asp\.net)$/i.test(host)) return raw;
-    const value = autolink ?? (label ? target.replace(/\)$/, "") : target);
-    urls.push({ label: label ?? "Website", value });
+  const plain = text.replace(links, (raw, autolink, label, markdown, target, host) => {
+    if (host && /(?:\.js|^asp\.net)$/i.test(host)) return raw;
+    urls.push({ label: label ?? "Website", value: autolink ?? markdown ?? target });
     return " ";
   });
   return { urls, plain };
@@ -127,7 +126,7 @@ export function continuesBullet(previous: string, line: string) {
     (/^\s*\p{Ll}/u.test(line) || /^\s+[\p{Lu}\p{Nd}]/u.test(line) ||
       (connected && /^[\p{Lu}\p{Nd}]/u.test(line))) &&
     !bullet.test(line) && !metadataOnly(line) && safeLine(line) &&
-    (!hasRole(line) || (connected && /^\s/.test(line) && !period.test(line) && parts(line).length === 1)) &&
+    (!hasRole(line) || (connected && !period.test(line) && parts(line).length === 1)) &&
     (connected || !isAction(line.trim()) || /^\s+\p{Nd}/u.test(line))
   );
 }
@@ -143,7 +142,7 @@ export function startsRole(lines: string[], start: number, index: number) {
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
-      return (role || !connective.test(lines[index - 1])) &&
+      return !connective.test(lines[index - 1]) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }

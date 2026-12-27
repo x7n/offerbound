@@ -112,7 +112,12 @@ function contactValues(bit: string) {
   const emails = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
   const email = plain.match(emails)?.[0];
   const phone = phoneText(plain.replace(emails, "|")).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
-  return { email, phone, urls, plain };
+  let rest = plain;
+  if (email) rest = rest.replace(email, " ");
+  if (phone) rest = rest.replace(phone, " ");
+  rest = rest.trim().replace(/^[,;]+|[,;]+$/g, "").trim();
+  if (urls.length && /^[\s,;.]*$/.test(rest)) rest = "";
+  return { email, phone, urls, rest };
 }
 
 function contactPart(raw: string) {
@@ -149,15 +154,11 @@ export function profileCovers(line: string, profile: Set<string>) {
   return parts.length > 0 && parts.every(({ label, value }) => {
     if (profile.has(value)) return true;
     if (label) return false;
-    const { urls, email, phone, plain } = contactValues(value);
-    if (!urls.every((url) => profile.has(url.value))) return false;
-    let rest = plain;
-    for (const span of [email, phone]) {
-      if (!span) continue;
-      if (!profile.has(span)) return false;
-      rest = rest.replace(span, "");
-    }
-    return !rest.trim();
+    const { urls, email, phone, rest } = contactValues(value);
+    return urls.every((url) => profile.has(url.value)) &&
+      (!email || profile.has(email)) &&
+      (!phone || profile.has(phone)) &&
+      (!rest || (value.includes(rest) && profile.has(rest)));
   });
 }
 
@@ -169,14 +170,15 @@ function readContact(result: Template, line: string, first: boolean) {
       else result.custom.push({ label, value: bit });
       continue;
     }
-    const { email, phone, urls } = contactValues(bit);
+    const { email, phone, urls, rest } = contactValues(bit);
     result.links.push(...urls);
     if (email) result.email ||= email;
     if (phone) result.phone ||= phone;
-    if (!result.location && /^[\p{L} .'-]+,\s*[A-Z]{2}$/u.test(bit))
-      result.location = bit;
-    else if (first && !index && !hasRole(bit) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(bit))
-      result.name = bit;
+    if (!rest || !bit.includes(rest)) continue;
+    if (!result.location && /^[\p{L} .'-]+,\s*[A-Z]{2}$/u.test(rest))
+      result.location = rest;
+    else if (first && !index && bit.startsWith(rest) && !hasRole(rest) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(rest))
+      result.name = rest;
   }
 }
 

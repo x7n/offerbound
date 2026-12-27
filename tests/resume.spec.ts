@@ -1087,7 +1087,7 @@ test("read text PDF and Word paragraphs locally without replacing the original",
   doc.file(
     "word/document.xml",
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
-      ["Ada Moreno | ada@example.test | https://ada.test", "EXPERIENCE", "NORTHWIND", "Staff Engineer", "Jan 2023 - Present | Seattle, WA", "◆ Built tests.", "Led the delivery.", "Engineer", "2020 - 2023", "▪ Improved testing."]
+      ["Ada Moreno | ada@example.test | https://ada.test", "EXPERIENCE", "NORTHWIND", "Staff Engineer", "Jan 2023 - Present | Seattle, WA", "◆ Built tests.", "- Collaborated with", "the product manager", "Led the delivery.", "Engineer", "2020 - 2023", "▪ Improved testing."]
         .map((s) => "<w:p><w:r><w:t>" + s + "</w:t></w:r></w:p>")
         .join("") +
       "</w:body></w:document>",
@@ -1149,7 +1149,8 @@ test("read text PDF and Word paragraphs locally without replacing the original",
     await page.locator(".company-head").click();
     if(name.endsWith(".docx")) {
       await expect(page.getByText("Edit role")).toHaveCount(2);
-      await expect(page.getByText("Edit story")).toHaveCount(3);
+      await expect(page.getByText("Edit story")).toHaveCount(4);
+      await expect(page.locator(".folder-body")).toContainText("Collaborated with the product manager");
       await expect(page.getByRole("heading",{name:/Seattle/})).toBeVisible();
     } else {
       await expect(page.locator(".company-head")).toContainText("Harbor Labs");
@@ -2146,16 +2147,18 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
   }
 });
 
-test("an indented collaborator stays in the bullet while a dated promotion starts a role", () => {
+test("a wrapped collaborator stays in the bullet while a dated promotion starts a role", () => {
   const header = "Cedar Labs\nEngineer\n2020 - Present";
-  const excerpt = "- Collaborated with\n the product manager";
-  const block = header + "\n" + excerpt + "\n- Led onboarding.";
-  expect(roleBlocks(block)).toEqual([block]);
-  expect(clearRole(block)).toBe(true);
-  expect(localCompanies("Experience\n" + block)).toMatchObject([{
-    employer: "Cedar Labs",
-    roles: [{ title: "Engineer", stories: [{ excerpt }, { excerpt: "- Led onboarding." }] }],
-  }]);
+  for (const indent of ["", " "]) {
+    const excerpt = "- Collaborated with\n" + indent + "the product manager";
+    const block = header + "\n" + excerpt + "\n- Led onboarding.";
+    expect(roleBlocks(block)).toEqual([block]);
+    expect(clearRole(block)).toBe(true);
+    expect(localCompanies("Experience\n" + block)).toMatchObject([{
+      employer: "Cedar Labs",
+      roles: [{ title: "Engineer", stories: [{ excerpt }, { excerpt: "- Led onboarding." }] }],
+    }]);
+  }
   const first = "Cedar Labs\nEngineer\n- Built tools to";
   const promotion = " Senior Engineer\n2022 - Present\n- Led onboarding.";
   expect(roleBlocks(first + "\n" + promotion)).toEqual([first, promotion]);
@@ -2226,9 +2229,20 @@ test("Markdown autolinks and numeric email addresses keep distinct contact value
   expect(clearRole("Cedar Labs | Engineer\n- See <https://ada.test>")).toBe(false);
 });
 
+test("space-separated headers keep names, locations and punctuated Markdown targets", () => {
+  const email = "ada@example.test";
+  expect(readTemplate("# Ada Moreno ada@example.test https://ada.test")).toMatchObject({
+    name: "Ada Moreno", email, links: [{ value: "https://ada.test" }],
+  });
+  expect(readTemplate("Oakland, CA ada@example.test")).toMatchObject({ location: "Oakland, CA", email });
+  expect(readTemplate("# Ada Moreno | [Portfolio](https://ada.test), [Code](https://github.com/ada)").links)
+    .toEqual([{ label: "Portfolio", value: "https://ada.test" }, { label: "Code", value: "https://github.com/ada" }]);
+  expect(readTemplate("ada@example.test Available weekends").name).toBe("");
+});
+
 test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
   await page.goto("/experience");
-  const complete = "# Ada Moreno | Oakland, CA | 1234567890@example.test <https://ada.test> https://github.com/ada\n1234567890@example.test (415) 555-0123 ada.dev/portfolio";
+  const complete = "# Ada Moreno 1234567890@example.test <https://ada.test> https://github.com/ada\nOakland, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
   const partial = "Ada Moreno | 1234567890@example.test | Available weekends\n1234567890@example.test (415) 555-0123 Available evenings";
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
