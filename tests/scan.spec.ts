@@ -844,6 +844,9 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
         },
       });
       expect(review.task.text).toContain(result.experience[0].contribution);
+      await expect(page.locator(".evaluation .cap").first()).toContainText(
+        review.task.version,
+      );
       expect(review.task.text).not.toMatch(/Ada|example|415|https/);
       await expect
         .poll(() =>

@@ -1,7 +1,7 @@
 import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
 
-import { bullet, describe } from "./roles";
+import { bullet, describe, readPeriod } from "./roles";
 import { clearRole, storyRows } from "./protocol";
 import {
   template,
@@ -243,12 +243,31 @@ export function resumeName({ draft, source }: Resume) {
   return draft.name?.trim() || (source.blank ? "Untitled resume" : source.name);
 }
 
+function versionCompanies(companies: Company[]) {
+  return JSON.stringify(companies.map(({ roles, ...company }) => ({
+    ...company,
+    roles: roles.map(({ location = "", period, stories, ...role }) => {
+      const { start, end, present } = period ?? readPeriod(role.dates);
+      return {
+        ...role,
+        location,
+        period: { start, end: present ? "" : end, present },
+        stories: stories.map(({ title = "", ...story }) => ({
+          ...story,
+          title,
+          detected: undefined,
+        })),
+      };
+    }),
+  })));
+}
+
 // Receipts, review findings and revision bookkeeping are not versioned content.
 export function matchesVersion(record: Resume) {
   const { latestVersion, draft } = record;
   return !!latestVersion && resumeName(record) === latestVersion.name &&
     JSON.stringify(draft.template) === JSON.stringify(latestVersion.template) &&
-    JSON.stringify(draft.companies) === JSON.stringify(latestVersion.companies);
+    versionCompanies(draft.companies) === versionCompanies(latestVersion.companies);
 }
 
 interface Library extends DBSchema {

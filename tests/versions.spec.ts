@@ -105,6 +105,41 @@ test("versions stay independent across edits, close, reopen and delete", async (
   expect(await keys(tab)).toEqual([]);
 });
 
+test("reverting imported role and story edits keeps version 1 current", async ({ page }) => {
+  await create(page);
+  await page.getByRole("button", { name: "Save as a resume" }).click();
+  await page.getByText("Open and edit").click();
+  await page.locator(".company-head").click();
+  await page.getByText("Edit role").click();
+  const save = page.getByRole("button", { name: "Save version" });
+  async function revert(label: string, temporary: string, original: string) {
+    const field = page.getByLabel(label, { exact: true });
+    await expect(field).toHaveValue(original);
+    await field.fill(temporary);
+    await expect(save).toBeEnabled();
+    await field.fill(original);
+    await expect(page.getByText("Draft matches version 1")).toBeVisible();
+    await expect(save).toBeDisabled();
+  }
+  await revert("Start date", "2021", "2020");
+  await revert("Role location", "Remote", "");
+  const present = page.getByLabel("Present", { exact: true });
+  await present.uncheck();
+  await page.getByLabel("End date").fill("2024");
+  await expect(save).toBeEnabled();
+  await present.check();
+  await expect(page.getByText("Draft matches version 1")).toBeVisible();
+  await page.getByText("Done editing").click();
+  await page.getByText("Edit story").click();
+  await revert("Story title", "Dashboard", "");
+  await page.getByRole("button", { name: "Saved resumes" }).click();
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  await expect(page.getByText(/Draft edited/)).toHaveCount(0);
+  await page.getByText("Open and edit").click();
+  await expect(save).toBeDisabled();
+  expect(await keys(page)).toHaveLength(1);
+});
+
 test("failed version transaction can retry once and stale tabs cannot duplicate it", async ({
   page,
   context,

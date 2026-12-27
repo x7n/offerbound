@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { currentPart, type useUploadScan } from "./Scanning";
+import { runbook } from "./protocol";
 
 const titles = {
   profile: "Profile",
@@ -134,7 +135,7 @@ export function ScanFlow({
             }
           >
             <span className="cap">
-              Baseline · {review.version ?? "Resume review v1"} · Experience only
+              Baseline · {review.version ?? runbook.version} · Experience only
             </span>
             <h2>
               {review.pending && (
