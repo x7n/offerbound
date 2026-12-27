@@ -1,0 +1,134 @@
+import Orbit from "../Orbit";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Circle,
+  CircleCheck,
+  History,
+  Layers,
+  Target,
+  BookOpen,
+} from "lucide-react";
+import { questions, type Workspace } from "../plan";
+
+export default function Today({ plan }: Workspace) {
+  const target = plan.companies.find((c) => c.id === plan.selected);
+  const history = plan.attempts.filter((a) => a.company === plan.selected);
+  const tried = new Set(history.map((a) => a.question));
+  const remaining = questions.filter((q) => !tried.has(q.id));
+  const next = remaining[0];
+  const empty = !target && !history.length;
+
+  return (
+    <>
+      <div className="bar">
+        <h1 tabIndex={-1}>Today</h1>
+        {target && <Link href="/targets">{target.name} · Switch</Link>}
+      </div>
+      <section className="hero">
+        <span className="caption">
+          {empty
+            ? "Getting started"
+            : next
+              ? "Up next  /  " + next.area + "  /  " + next.minutes + " min"
+              : "Starter set complete"}
+        </span>
+        <h2>
+          {empty ? (
+            <>
+              Choose your first <em>practice question.</em>
+            </>
+          ) : next ? (
+            <>
+              {next.action} <em>{next.title.toLowerCase()}.</em>
+            </>
+          ) : (
+            <>
+              You’ve tried <em>every area.</em>
+            </>
+          )}
+        </h2>
+        <p>
+          {empty
+            ? "Explore the starter set. Save your first response to see your progress here."
+            : next
+              ? next.preview
+              : "Revisit a question and try a different approach."}
+        </p>
+        <div className="actions">
+          <Link
+            className="primary"
+            href={
+              !empty && next ? "/practice?question=" + next.id : "/practice"
+            }
+          >
+            {empty || next ? "Start practice" : "Practice again"}
+            <ArrowRight />
+          </Link>
+          <Link
+            className="secondary"
+            href={!empty && next ? "/practice" : "/targets"}
+          >
+            {!empty && next ? <BookOpen /> : <Target />}
+            {empty
+              ? plan.companies.length
+                ? "Switch target"
+                : "Add a target"
+              : next
+                ? "All questions"
+                : "Targets"}
+          </Link>
+        </div>
+        <Orbit />
+      </section>
+      {!empty && (
+        <div className="grid">
+          <section className="panel coverage">
+            <h2>
+              <Layers />
+              Starter set coverage
+            </h2>
+            <p>
+              {target?.name ?? "Independent practice"} ·{" "}
+              {questions.length - remaining.length} of {questions.length} areas
+              attempted
+            </p>
+            {questions.map((q) => (
+              <Link
+                key={q.id}
+                className="row"
+                href={"/practice?question=" + q.id}
+              >
+                {tried.has(q.id) ? <CircleCheck /> : <Circle />}
+                {q.area}
+                <small>{tried.has(q.id) ? "Attempted" : "To do"}</small>
+              </Link>
+            ))}
+          </section>
+          <section className="panel">
+            <h2>
+              <History />
+              Attempts
+            </h2>
+            {!history.length && (
+              <p>
+                No attempts yet. Save a response in Practice to see it here.
+              </p>
+            )}
+            {history.map((a) => (
+              <details key={a.id}>
+                <summary>
+                  {questions.find((q) => q.id === a.question)?.title}
+                  <small>{new Date(a.date).toLocaleString()}</small>
+                </summary>
+                <p>{a.prompt}</p>
+                <div className="response">{a.response}</div>
+              </details>
+            ))}
+            <small>Proficiency unassessed · Retention unknown</small>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}

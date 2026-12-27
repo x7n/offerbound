@@ -1,0 +1,105 @@
+import { useSyncExternalStore } from "react";
+import { z } from "zod";
+
+export const questions = [
+  {
+    id: "incident",
+    area: "Incident leadership",
+    title: "A stalled rollout",
+    action: "Manage",
+    preview: "Checkout latency has doubled. Would you roll back if it could strand orders?",
+    prompt:
+      "A routing change doubles checkout latency in one region. Rollback could strand orders in flight. How would you lead the first ten minutes, and what would make you roll back?",
+    minutes: 10,
+  },
+  {
+    id: "capacity",
+    area: "Capacity planning",
+    title: "A sudden surge",
+    action: "Plan for",
+    preview: "Ticket requests are outpacing your workers. How would you keep the queue under control?",
+    prompt:
+      "A ticket release brings 40,000 requests per second for five minutes. Your workers process 25,000 per second. How would you bound the queue and protect customers from duplicate orders?",
+    minutes: 15,
+  },
+  {
+    id: "recovery",
+    area: "Data recovery",
+    title: "The missing writes",
+    action: "Recover",
+    preview: "Two replicas accepted edits during a network split. How would you reconcile them?",
+    prompt:
+      "A replica promoted during a network split is missing seven minutes of writes. Both sides accepted edits. How would you reconcile the records and verify the repair?",
+    minutes: 15,
+  },
+];
+
+const attempt = z.object({
+  id: z.uuid(),
+  company: z.uuid().nullable(),
+  question: z.string(),
+  prompt: z.string(),
+  response: z.string(),
+  date: z.iso.datetime(),
+});
+const schema = z
+  .object({
+    companies: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    selected: z.uuid().nullable(),
+    attempts: z.array(attempt),
+  })
+  .refine(({ companies, selected, attempts }) => {
+    const ids = new Set(companies.map((c) => c.id));
+    return (
+      (selected === null || ids.has(selected)) &&
+      attempts.every((a) => a.company === null || ids.has(a.company))
+    );
+  });
+export type Plan = z.infer<typeof schema>;
+export type Workspace = { plan: Plan; save: (next: Plan) => boolean };
+
+const key = "offerbound.plan.v1";
+function read() {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return false;
+  }
+}
+
+function subscribe(refresh: () => void) {
+  window.addEventListener("storage", refresh);
+  window.addEventListener("planchange", refresh);
+  return () => {
+    window.removeEventListener("storage", refresh);
+    window.removeEventListener("planchange", refresh);
+  };
+}
+
+export function usePlan(): Workspace | "loading" | "unavailable" {
+  const raw = useSyncExternalStore(subscribe, read, () => undefined);
+  if (raw === undefined) return "loading";
+  if (raw === false) return "unavailable";
+  try {
+    const plan = schema.parse(
+      raw === null
+        ? { companies: [], selected: null, attempts: [] }
+        : JSON.parse(raw),
+    );
+    return {
+      plan,
+      save(next) {
+        try {
+          if (!schema.safeParse(next).success || read() !== raw) return false;
+          localStorage.setItem(key, JSON.stringify(next));
+          window.dispatchEvent(new Event("planchange"));
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    };
+  } catch {
+    return "unavailable";
+  }
+}
