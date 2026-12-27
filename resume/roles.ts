@@ -29,7 +29,7 @@ export function readPeriod(dates: string) {
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
-  /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+  /@|https?:|\b(?:www\.|(?:linkedin|github)\.com\/)|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
 export function clean(line: string) {
   return line
     .trim()
@@ -47,7 +47,7 @@ const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
 export function isAction(text: string) {
   return (
     /^[+＋−－-]?\s*(?:\p{Nd}*[.,٫．，])?\p{Nd}+\s*[%％٪]/u.test(text) ||
-    /^(?:built|led|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i.test(text) ||
+    /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i.test(text) ||
     /^[a-zA-Z]+ed\s+[\p{Ll}\p{Nd}]/u.test(text)
   );
 }

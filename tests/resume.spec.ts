@@ -2041,22 +2041,19 @@ test("file recognition keeps contact, wrapped evidence and consent separate", as
   expect(calls).toEqual([]);
 });
 
-test("unsorted file can be corrected while preserving its original bytes", async ({ page }) => {
+test("unsorted file exposes unassigned lines and preserves original bytes", async ({ page }) => {
   const buffer = Buffer.from("Ada Moreno\nEXPERIENCE\nBuilt tests.\nCedar Labs\nEngineer");
   await page.goto("/experience");
   await page.locator("input[type=file]").setInputFiles({ name: "order.txt", mimeType: "text/plain", buffer });
   await expect(page.getByText(/No stories matched/)).toBeVisible();
-  await page.getByText("Reorder text and keep file").click();
-  await expect(page.getByLabel("Paste resume")).toBeFocused();
-  await page.getByLabel("Paste resume").fill("Built 99 tests.");
   await page.getByText("Review input").click();
-  await expect(page.locator(".drop").getByRole("alert")).toContainText("Reorder whole lines only");
-  await page.getByLabel("Paste resume").fill("Ada Moreno\nEXPERIENCE\nCedar Labs\nEngineer\nBuilt tests.");
-  await page.getByText("Review input").click();
-  await expect(page.locator(".company-head")).toContainText("Cedar Labs");
+  await expect(page.locator(".company-head")).toHaveCount(0);
+  await expect(page.getByText(/Unassigned text found/)).toBeVisible();
+  await page.getByText("Review source matches and unassigned text").click();
+  await expect(page.locator("article").filter({ hasText: "Unassigned" })).toContainText("Built tests.");
+  await expect(page.getByRole("button", { name: "Add company" })).toBeVisible();
   await page.getByText(/Show original resume/).click();
   await expect(page.locator(".intro .source").first()).toHaveText(buffer.toString());
-  await expect(page.getByText("Reordered text used for matching")).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByText("Download original").click();
   expect(await readFile(await (await download).path())).toEqual(buffer);
@@ -2067,4 +2064,15 @@ test("spaced phone numbers and independent lowercase actions stay intact", () =>
     .toMatchObject({ name: "Ada Moreno", phone: "415 - 555 - 0123", email: "ada@example.test" });
   const text = "Experience\nCedar Labs\nEngineer\n- Built dashboards\nled onboarding for 12 engineers";
   expect(localCompanies(text)[0].roles[0].stories).toHaveLength(2);
+});
+
+test("wrapped bullets keep connective phrases and exclude profile URLs", () => {
+  const header = "Cedar Labs\nEngineer\n- Built tools for";
+  const text = header + "\nmanaged services\ncut costs by 20%";
+  expect(localCompanies("Experience\n" + text)[0].roles[0].stories.map((story) => story.contribution))
+    .toEqual(["Built tools for\nmanaged services", "cut costs by 20%"]);
+  for (const link of ["github.com/ada", "linkedin.com/in/ada", "visit www.example.test"]) {
+    expect(clearRole(header + "\n" + link)).toBe(false);
+    expect(experienceBlocks("Experience\n" + header + "\n" + link).join("")).not.toContain(link);
+  }
 });

@@ -242,7 +242,7 @@ export function storyRows(body: string[]) {
     if (
       previous && bullet.test(previous) && !/[.!?]\s*$/.test(previous) &&
       /^\s*\p{Ll}/u.test(line) && !hasRole(line) && !metadataOnly(line) && safeLine(line) &&
-      (!isAction(line.trim()) || /\b(?:and|or|to)\s*$/i.test(previous))
+      (!isAction(line.trim()) || /\b(?:and|or|to|for|with|using)\s*$/i.test(previous))
     )
       rows[rows.length - 1] += "\n" + line;
     else rows.push(line);

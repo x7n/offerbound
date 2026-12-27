@@ -78,7 +78,6 @@ const draft = z.object({
   ),
 });
 const original = z.object({
-  originalText: z.string().optional(),
   name: z.string(),
   text: z.string(),
   blank: z.boolean().optional(),

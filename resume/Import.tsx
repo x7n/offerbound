@@ -10,11 +10,6 @@ export default function Import({
   onCancel?: () => void;
 }) {
   const [paste, setPaste] = useState("");
-  const [originalText, setOriginalText] = useState<string>();
-  const correction = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (originalText) correction.current?.focus();
-  }, [originalText]);
   const [extracted, setExtracted] = useState("");
   const [template, setTemplate] = useState<Recognition["template"]>();
   const [companies, setCompanies] = useState<Recognition["companies"]>();
@@ -61,7 +56,6 @@ export default function Import({
   function clear() {
     cancel();
     setFile(undefined);
-    setOriginalText(undefined);
     setTemplate(undefined);
     setCompanies(undefined);
     setExtracted("");
@@ -127,21 +121,6 @@ export default function Import({
     }
   }
   async function start(blank = false) {
-    if (originalText) {
-      const lines = (value: string) =>
-        value
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .sort()
-          .join("\n");
-      if (lines(originalText) !== lines(text)) {
-        setError(
-          "Reorder whole lines only. Add or change facts in the editor after import.",
-        );
-        return;
-      }
-    }
     setStatus("Saving original");
     setError("");
     try {
@@ -149,7 +128,7 @@ export default function Import({
         await create(
           blank
             ? { blank: true, name: "Blank draft", text: "" }
-            : { name: file?.name ?? "Pasted resume", file, text, originalText },
+            : { name: file?.name ?? "Pasted resume", file, text },
           template && companies ? { template, companies } : undefined,
         ),
       );
@@ -260,8 +239,9 @@ export default function Import({
                     </>
                   ) : (
                     <p>
-                      No stories matched. Review unassigned lines in the editor
-                      or correct the extracted text.
+                      No stories matched. Choose Review input to check unassigned
+                      lines and add companies manually, or change source to paste
+                      a corrected copy.
                     </p>
                   ))}
               </article>
@@ -281,31 +261,10 @@ export default function Import({
               <button className="link" disabled={!!status} onClick={clear}>
                 {extracted ? "Change source" : "Remove attachment"}
               </button>
-              {extracted && !status && (
-                <button
-                  className="link"
-                  onClick={() => {
-                    setOriginalText(extracted);
-                    setPaste(extracted);
-                    setExtracted("");
-                    setTemplate(undefined);
-                    setCompanies(undefined);
-                  }}
-                >
-                  Reorder text and keep file
-                </button>
-              )}
             </>
-          )}
-          {originalText && (
-            <p>
-              Reorder whole lines here. The editor will use this order for
-              matching. The original stays available.
-            </p>
           )}
           {!extracted && (
             <textarea
-              ref={correction}
               aria-label="Paste resume"
               spellCheck={false}
               placeholder="Drop a file here or paste your resume"

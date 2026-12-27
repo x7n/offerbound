@@ -184,8 +184,9 @@ Files are limited to 5 MB and text to 100,000 characters. Paste text for
 legacy .doc files.
 A local worker reads the file and previews profile details and experience
 before you save. No agent receives text during this step. Choose **Check
-extracted text** to inspect the reading order or **Reorder text and keep
-file** to reorder whole lines for matching while retaining the original.
+extracted text** to inspect the reading order. For unsorted text, keep the
+file and add missing details in the editor or choose **Change source** to
+paste a separate corrected copy.
 Only visible URLs and Markdown link targets are recognized as links.
 Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
