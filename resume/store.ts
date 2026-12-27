@@ -62,7 +62,23 @@ const company = z.object({
   employer: z.string(),
   roles: z.array(role),
 });
+const versionHeader = z.object({
+  versionId: z.string(),
+  savedAt: z.date(),
+  revision: z.number().int(),
+});
 const draft = z.object({
+  name: z.string().optional(),
+  versions: z.array(versionHeader).optional(),
+  baseline: z.object({
+    version: z.string(),
+    finding: z.string(),
+    excerpt: z.string(),
+    count: z.number(),
+    partial: z.boolean(),
+    preliminary: z.string().optional(),
+    revision: z.number().int(),
+  }).optional(),
   revision: z.number().int().nonnegative(),
   companies: z.array(company),
   contact: z.string().optional(),
@@ -206,7 +222,29 @@ export function approvedText({ source, draft }: Resume) {
     .join("\n\n");
 }
 
+export type ResumeVersion = Recognition & {
+  resumeId: string;
+  versionId: string;
+  name: string;
+  savedAt: Date;
+};
+
+export function hasResumeContent({ template, companies }: Recognition) {
+  return Object.values(template).some((field) =>
+    typeof field === "string" ? field.trim() : field.some(({ label, value }) => label.trim() || value.trim()),
+  ) || companies.some(({ employer, roles }) => employer.trim() || roles.some((role) =>
+    role.title.trim() || role.team.trim() || role.location?.trim() || role.dates.trim() ||
+    role.stories.some((story) => story.title?.trim() || story.context.trim() ||
+      story.contribution.trim() || story.outcome.trim() || story.wording.trim()),
+  ));
+}
+
+export function resumeName({ draft, source }: Resume) {
+  return draft.name?.trim() || (source.blank ? "Untitled resume" : source.name);
+}
+
 interface Library extends DBSchema {
+  versions: { key: [string, string]; value: ResumeVersion };
   originals: { key: string; value: Original };
   drafts: { key: string; value: Draft };
   copies: {
@@ -217,8 +255,10 @@ interface Library extends DBSchema {
 }
 
 function connect() {
-  return openDB<Library>("offerbound-resumes", 1, {
-    upgrade(db) {
+  return openDB<Library>("offerbound-resumes", 2, {
+    upgrade(db, oldVersion) {
+      db.createObjectStore("versions");
+      if (oldVersion >= 1) return;
       db.createObjectStore("originals");
       db.createObjectStore("drafts");
       db.createObjectStore("copies", { autoIncrement: true }).createIndex(
@@ -340,6 +380,52 @@ export async function save(id: string, next: Draft, expected: number) {
   }
 }
 
+// A new version and its history entry always commit together. Advancing the
+// draft revision also invalidates stale saves and delete confirmations.
+export async function saveVersion(record: Resume): Promise<Resume> {
+  const db = await connect();
+  try {
+    const { id, draft } = record;
+    const tx = db.transaction(["drafts", "versions"], "readwrite");
+    const drafts = tx.objectStore("drafts");
+    const stored = await drafts.get(id);
+    if (!stored || stored.revision !== draft.revision) throw Error("Draft changed");
+    if (stored.versions?.at(-1)?.revision === stored.revision)
+      throw Error("Version already saved");
+    const revision = draft.revision + 1;
+    const versionId = crypto.randomUUID();
+    const savedAt = new Date();
+    const next = {
+      ...draft,
+      baseline: draft.baseline?.revision === draft.revision
+        ? { ...draft.baseline, revision }
+        : draft.baseline,
+      revision,
+      versions: [...(stored.versions ?? []), { versionId, savedAt, revision }],
+    };
+    await Promise.all([
+      tx.objectStore("versions").add({
+        resumeId: id, versionId, savedAt, name: resumeName(record),
+        template: draft.template, companies: draft.companies,
+      }, [id, versionId]),
+      drafts.put(next, id),
+      tx.done,
+    ]);
+    return { ...record, draft: next };
+  } finally {
+    db.close();
+  }
+}
+
+export async function readVersion(resumeId: string, versionId: string) {
+  const db = await connect();
+  try {
+    return await db.get("versions", [resumeId, versionId]);
+  } finally {
+    db.close();
+  }
+}
+
 export async function preserve(record: Resume) {
   const db = await connect();
   try {
@@ -445,7 +531,7 @@ export type Change = (edit: (draft: Draft) => void) => void;
 export async function deleteResume(id: string, expected: number) {
   const db = await connect();
   try {
-    const tx = db.transaction(["originals", "drafts", "copies"], "readwrite");
+    const tx = db.transaction(["originals", "drafts", "copies", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
     const copies = tx.objectStore("copies");
     const saved = await drafts.get(id);
@@ -453,6 +539,9 @@ export async function deleteResume(id: string, expected: number) {
     const keys = await copies.index("resume").getAllKeys(id);
     await Promise.all([
       ...keys.map((key) => copies.delete(key)),
+      ...(saved?.versions ?? []).map(({ versionId }) =>
+        tx.objectStore("versions").delete([id, versionId]),
+      ),
       tx.objectStore("originals").delete(id),
       drafts.delete(id),
       tx.done,

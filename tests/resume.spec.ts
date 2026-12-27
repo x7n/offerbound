@@ -807,7 +807,7 @@ test("manual approval, reapproval, keyboard folds, history and reduced motion", 
   await expect(page.locator(".folder-body")).toBeHidden();
   await head.press("Space");
   await expect(page.locator("[data-folding=true]")).toHaveCount(0);
-  await page.getByText("Saved versions (1)").click();
+  await page.getByText("Approved text history (1)").click();
   await expect(page.locator("details .source").last()).toHaveText(
     "Built tests.",
   );

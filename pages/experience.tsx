@@ -10,12 +10,16 @@ import {
   library,
   deleteResume,
   save,
+  saveVersion,
+  resumeName,
+  hasResumeContent,
   historyFor,
   preserve,
   approvedText,
   type Change,
   type Resume,
 } from "../resume/store";
+import { Library, VersionHistory } from "../resume/Library";
 import Import from "../resume/Import";
 import { Editor } from "../resume/Editor";
 import { Requests } from "../resume/Requests";
@@ -58,13 +62,13 @@ export default function Experience(workspace: Workspace) {
       setNotice("A resume was deleted in another tab.");
     };
     library()
-      .then((rows) =>
-        setRecords(
-          rows.sort(
-            (a, b) => Number(pending.has(b.id)) - Number(pending.has(a.id)),
-          ),
-        ),
-      )
+      .then((rows) => {
+        rows.sort(
+          (a, b) => Number(pending.has(b.id)) - Number(pending.has(a.id)),
+        );
+        setRecords(rows);
+        if (rows.length && pending.has(rows[0].id)) setSelected(rows[0].id);
+      })
       .catch(() => setError(true));
     return () => {
       deletions.current = null;
@@ -72,16 +76,17 @@ export default function Experience(workspace: Workspace) {
     };
   }, []);
   const current =
-    selected === ""
-      ? undefined
-      : (records?.find((item) => item.id === selected) ?? records?.[0]);
+    selected === undefined &&
+    !records?.some(({ draft }) => draft.versions?.length || draft.baseline)
+      ? records?.[0]
+      : records?.find((item) => item.id === selected);
   const ready = !!records;
   useEffect(() => {
     if (ready)
       document
         .querySelector<HTMLElement>("main h1")
         ?.focus({ preventScroll: true });
-  }, [ready, current?.id]);
+  }, [ready, selected, current?.id]);
   if (error)
     return (
       <p role="alert">
@@ -90,6 +95,20 @@ export default function Experience(workspace: Workspace) {
       </p>
     );
   if (!records) return <p role="status">Opening resume library…</p>;
+  if (!current && records.length && selected !== "")
+    return (
+      <>
+        {notice && <p role="status">{notice}</p>}
+        <Library
+          records={records}
+          open={(id) => {
+            setSelected(id);
+            setNotice("");
+            window.scrollTo(0, 0);
+          }}
+        />
+      </>
+    );
   if (!current)
     return (
       <>
@@ -115,6 +134,12 @@ export default function Experience(workspace: Workspace) {
       }
       workspace={workspace}
       records={records}
+      back={(message) => {
+        setApprovedScan(undefined);
+        setSelected("library");
+        setNotice(message);
+        window.scrollTo(0, 0);
+      }}
       select={(i) => {
         setApprovedScan(undefined);
         setSelected(records[i]?.id ?? "");
@@ -145,6 +170,7 @@ function Studio({
   workspace,
   records,
   select,
+  back,
   onSaved,
   onDeleted,
   notice,
@@ -156,6 +182,7 @@ function Studio({
   workspace: Workspace;
   records: Resume[];
   select: (i: number) => void;
+  back: (message: string) => void;
   onSaved: (r: Resume) => void;
 }) {
   const retired = useRef(false);
@@ -196,7 +223,9 @@ function Studio({
     channel.onmessage = ({ data }) => externalSave(data);
     return () => channel.close();
   }, [revisionChannel]);
-  const busy = legacyBusy || upload.running;
+  const [snapshotting, setSnapshotting] = useState(false);
+  const [versionError, setVersionError] = useState("");
+  const busy = legacyBusy || upload.running || snapshotting;
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
       e.preventDefault();
@@ -245,6 +274,37 @@ function Studio({
   }
   const { draft, source } = record;
   const approved = approvedText(record);
+  const versions = draft.versions ?? [];
+  const empty = !hasResumeContent(draft);
+  const unchanged = versions.at(-1)?.revision === draft.revision;
+  async function snapshot() {
+    if (
+      busy ||
+      deleting ||
+      state !== "Saved" ||
+      writing.current ||
+      empty ||
+      unchanged
+    )
+      return;
+    setSnapshotting(true);
+    setVersionError("");
+    try {
+      const next = await saveVersion(record);
+      const channel = new BroadcastChannel(revisionChannel);
+      channel.postMessage(next.draft.revision);
+      channel.close();
+      onSaved(next);
+      back(
+        "Version " + next.draft.versions!.length + " saved in this browser.",
+      );
+    } catch {
+      setVersionError(
+        "Could not save a version. Check storage and retry, or reload if another tab changed this draft.",
+      );
+      setSnapshotting(false);
+    }
+  }
   async function discard() {
     if (
       state !== "Saved" ||
@@ -254,7 +314,7 @@ function Studio({
           source.name +
           "” (resume " +
           (records.findIndex((r) => r.id === record.id) + 1) +
-          ")? This cancels active requests and permanently removes its original, edits, findings, receipts and export history from this browser, including other tabs. Unsaved edits in those tabs will be lost. Downloads and sent requests cannot be recalled.",
+          ")? This cancels active requests and permanently removes its original, edits, saved versions, findings, receipts and export history from this browser, including other tabs. Unsaved edits in those tabs will be lost. Downloads and sent requests cannot be recalled.",
       )
     )
       return;
@@ -292,7 +352,7 @@ function Studio({
     }
   }
   return (
-    <div className="studio">
+    <div className="studio" inert={snapshotting}>
       {notice && <p role="status">{notice}</p>}
       <div className={upload.running ? "intro scanning" : "intro"}>
         <span className="cap">
@@ -332,6 +392,47 @@ function Studio({
               ? "Review your profile and experience in one draft."
               : "Original preserved · Check the detected fields and any unassigned text before sharing."}
           </p>
+        )}
+        {!upload.running && (
+          <>
+            <div className="actions">
+              <button
+                className="main"
+                disabled={
+                  deleting || busy || state !== "Saved" || empty || unchanged
+                }
+                onClick={snapshot}
+              >
+                {versions.length || source.blank
+                  ? "Save version"
+                  : "Save as a resume"}
+              </button>
+              <button
+                disabled={deleting || busy || state !== "Saved"}
+                onClick={() => back("")}
+              >
+                Saved resumes
+              </button>
+              {empty && <small>Add resume content to save a version.</small>}
+              {unchanged && (
+                <small>Draft matches version {versions.length}</small>
+              )}
+            </div>
+            {versionError && <p role="alert">{versionError}</p>}
+            <label>
+              Resume name
+              <input
+                value={draft.name ?? resumeName(record)}
+                placeholder={source.name}
+                onChange={(e) =>
+                  change((d) => {
+                    d.name = e.target.value;
+                  })
+                }
+              />
+            </label>
+            <VersionHistory record={record} />
+          </>
         )}
         <div className="actions">
           <button
@@ -480,7 +581,7 @@ function Studio({
             <p role="status">{message}</p>
             {!!copies.length && (
               <details>
-                <summary>Saved versions ({copies.length})</summary>
+                <summary>Approved text history ({copies.length})</summary>
                 {copies.map((entry, i) => (
                   <div key={i}>
                     <small>{entry.date.toLocaleString()}</small>

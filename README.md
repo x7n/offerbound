@@ -241,9 +241,37 @@ review snapshots, receipts and exported text history. Use a private profile,
 one editing tab and synthetic material. Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
 **Delete resume** asks for confirmation and cancels the active request.
-It removes only this resume, its original, draft, receipts, findings and
+It removes only this resume, its original, draft, versions, receipts, findings and
 local export history. Other open tabs discard this resume too. Downloads,
 clipboard contents and requests already sent are outside the browser library.
+
+### Save and reopen a resume
+
+Choose **Saved resumes** in Experience to see drafts and saved resumes.
+After a completed evaluation, returning to Experience opens this list.
+Choose **Continue review** to reopen the draft and findings without
+another agent call. From the scan screen, **Save as a resume** creates
+version 1 and replaces the draft entry with one saved resume. Saving
+does not approve wording or change shared Profile or Work Experience.
+
+Choose **Open and edit** and update the working draft. Edits save locally
+as you go. **Save version** captures a dated copy of the structured resume.
+Expand a version under **Version history** to read it without changing
+the working draft. Approved text history is separate. If a version save
+fails, check storage and retry. After a conflicting write, copy any local
+edits before reloading to inspect the other tab's changes.
+
+For future application, fit and backup work, use
+`readVersion(resumeId, versionId)` in [resume/store.ts](resume/store.ts).
+Both IDs are stable within the browser library. Use the resume's `id` and
+the chosen entry's `versionId` from `draft.versions`. The lookup returns
+a detached copy with name, save time, template (including private Profile)
+and companies with roles and stories, or `undefined` for a missing pair.
+Never fall back to the latest draft. Storage errors reject the read.
+Treat all fields as private, including source excerpts and proposals.
+Reading a version grants no permission to share it or evaluate Profile.
+Deleting the resume removes these copies. Application retention and
+backup restore are separate future work.
 
 ### Scan a resume with a connected agent
 
@@ -284,8 +312,10 @@ stories and at most 14,000 characters of evidence. **Partial review**
 means some experience may have stayed local. Check the validated story
 count against your original, since the scanner can miss jobs.
 Batched output may leave no time for a preliminary check.
-Automatic findings are temporary. Editing the draft stops automatic
-review. Use the manual runbook below to review edits.
+Only a completed, validated automatic review persists with the draft.
+Editing during evaluation stops the review. Later edits keep the original
+finding and runbook version for reference. Use the manual runbook below
+to review edits.
 
 Only a validated final extraction updates the draft. Check names, dates,
 grouping and every claim. **Stop scan**, connection changes and invalid
