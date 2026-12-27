@@ -211,15 +211,15 @@ function Shortlist({
     );
   }
 
-  const filtered = plan.companies.filter((c) =>
-    normalizeName(c.name)
-      .toLowerCase()
-      .includes(normalizeName(search).toLowerCase()),
+  const query = normalizeName(search).toLowerCase();
+  const contains = (name: string) =>
+    normalizeName(name).toLowerCase().includes(query);
+  const matchesRole = (role: Role) => contains(role.title);
+  const filtered = plan.companies.filter(
+    (c) => contains(c.name) || c.roles.some(matchesRole),
   );
   const roles = plan.standaloneRoles ?? [];
-  const visibleRoles = roles.filter((r) =>
-    r.title.toLowerCase().includes(normalizeName(search).toLowerCase()),
-  );
+  const visibleRoles = roles.filter(matchesRole);
   const count = plan.companies.length + roles.length;
   return (
     <>

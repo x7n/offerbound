@@ -52,7 +52,7 @@ test("paste on Today, open role setup and reuse canonical posting across views",
   await page.goto("/");
   await paste(
     page,
-    "https://boards.greenhouse.io/harbor/jobs/123/?source=private#apply",
+    "HTTPS://BOARDS.Greenhouse.IO/harbor/jobs/123/?source=private#apply",
   );
   await expect(page.getByText("Reading posting…")).toBeVisible();
   expect((await plan(page)).companies).toEqual([]);
@@ -180,7 +180,16 @@ test("save a company, add a role later, reuse its settings and keep standalone t
   await page.getByLabel("Company name").fill("harbor  LABS");
   await page.getByLabel("Role (optional)").fill(job.title);
   await page.getByText("Save target").click();
-  await expect(page.getByText("All targets")).toBeVisible();
+  await page.getByText("All targets").click();
+  const search = page.getByLabel("Search targets");
+  await search.fill("  platform   ENGINEER ");
+  await expect(page.getByText(job.company_name)).toBeVisible();
+  await expect(page.getByText("Role only")).toHaveCount(0);
+  await search.fill("product   MANAGER");
+  await expect(page.getByText("Role only")).toBeVisible();
+  await expect(page.getByText(job.company_name)).toHaveCount(0);
+  await search.fill("designer");
+  await expect(page.getByText(job.company_name)).toBeVisible();
   await page.evaluate(() => {
     const key = "offerbound.plan.v2";
     const data = JSON.parse(localStorage.getItem(key)!);
@@ -279,8 +288,11 @@ test("manual openings share a careers page and resolve only the matching Greenho
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await paste(page, url);
   await expect(page.getByText("Needs retry")).toHaveCount(2);
-  await add(job.title, "https://boards.greenhouse.io/harbor/jobs/123/?ref=a");
+  await expect(page.getByText(/Posting unavailable/)).toBeVisible();
+  await add(job.title, "HTTPS://BOARDS.GREENHOUSE.IO/harbor/jobs/123/?ref=a");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Already saved.")).toBeVisible();
+  await expect(page.getByText(/Link saved for retry/)).toHaveCount(0);
   const saved = await plan(page);
   expect(saved.pendingLinks).toEqual([careers]);
   expect(saved.companies[0].openings).toMatchObject([
@@ -290,7 +302,10 @@ test("manual openings share a careers page and resolve only the matching Greenho
   ]);
   await paste(page, url);
   await expect(page.getByText("Already saved.")).toBeVisible();
-  await add("Duplicate", url + "#apply");
+  await add(
+    "Duplicate",
+    "https://JOB-BOARDS.GREENHOUSE.IO/harbor/jobs/123#apply",
+  );
   await expect(page.getByText("This posting is already saved.")).toBeVisible();
 });
 
@@ -354,4 +369,81 @@ test("rejected provider responses cancel their streams", async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => sessionStorage.getItem("200")))
     .toBe("cancelled");
+});
+
+test("host case is canonical while board and path case remain significant", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route(/^https:/, (route) => {
+    requests.push(route.request().url());
+    return route.fulfill({
+      headers,
+      json: {
+        ...job,
+        absolute_url: "https://JOB-BOARDS.GREENHOUSE.IO/Harbor/jobs/123",
+      },
+    });
+  });
+  await page.goto("/openings");
+  const unsupported = "https://boards.greenhouse.io/Harbor/JOBS/123";
+  await paste(page, unsupported);
+  await expect(page.getByText("Needs retry")).toBeVisible();
+  await paste(page, url);
+  await expect(page.getByText(/Posting unavailable/)).toBeVisible();
+  await paste(page, "HTTPS://Boards.Greenhouse.io/Harbor/jobs/123");
+  await expect(page.getByText("Opening saved.")).toBeVisible();
+  expect(requests).toEqual([
+    api,
+    "https://boards-api.greenhouse.io/v1/boards/Harbor/jobs/123",
+  ]);
+  const saved = await plan(page);
+  expect(saved.pendingLinks).toEqual([url, unsupported]);
+  expect(saved.companies[0].openings).toMatchObject([
+    { source: "https://job-boards.greenhouse.io/Harbor/jobs/123" },
+  ]);
+});
+
+test("retry feedback follows completed saves and removals in another tab", async ({
+  page,
+  context,
+}) => {
+  await page.route(api, (route) => route.abort());
+  await page.goto("/openings");
+  await paste(page, url);
+  await expect(page.getByText(/Posting unavailable/)).toBeVisible();
+  const other = await context.newPage();
+  await other.route(api, (route) => route.fulfill({ headers, json: job }));
+  await other.goto("/openings");
+  await other.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText("Already saved.")).toBeVisible();
+  await expect(page.getByText("Continue company setup")).toHaveCount(1);
+  await paste(page, "https://example.org/jobs");
+  await expect(page.getByText(/Link saved for retry/)).toBeVisible();
+  await other.getByRole("button", { name: "Remove link" }).click();
+  await expect(page.getByText("Link removed.")).toBeVisible();
+  await expect(page.getByText(/Link saved for retry/)).toHaveCount(0);
+});
+
+test("stored host variants share one retry and clear on capture", async ({
+  page,
+}) => {
+  await page.route(api, (route) => route.fulfill({ headers, json: job }));
+  await page.goto("/openings");
+  await page.evaluate((url) => {
+    localStorage.setItem(
+      "offerbound.plan.v2",
+      JSON.stringify({
+        companies: [],
+        selected: null,
+        attempts: [],
+        pendingLinks: ["HTTPS://BOARDS.GREENHOUSE.IO/harbor/jobs/123", url],
+      }),
+    );
+  }, url);
+  await page.reload();
+  await expect(page.getByText("Needs retry")).toHaveCount(1);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText("Opening saved.")).toBeVisible();
+  expect((await plan(page)).pendingLinks).toEqual([]);
 });

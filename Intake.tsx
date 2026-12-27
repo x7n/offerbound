@@ -75,55 +75,58 @@ export default function Intake({
   const { plan, save } = navigation;
   const [value, setValue] = useState("");
   const [reading, setReading] = useState("");
-  const [message, setMessage] = useState("");
-  const [result, setResult] = useState("");
+  const [feedback, setFeedback] = useState<
+    string | { source: string; saved?: boolean }
+  >("");
   const pending = plan.pendingLinks ?? [];
-  const record = result && findOpening(plan, result);
+  const record =
+    typeof feedback !== "string" && findOpening(plan, feedback.source);
+
+  function status() {
+    if (typeof feedback === "string") return feedback;
+    if (record) return feedback.saved ? "Opening saved." : "Already saved.";
+    if (!pending.includes(feedback.source)) return "Link removed.";
+    return postingLink(feedback.source)?.endpoint
+      ? "Posting unavailable or incomplete. Link saved for retry."
+      : "Link saved for retry. Only Greenhouse job board links can be read.";
+  }
+  const message = status();
 
   async function capture(input: string) {
     if (reading) return;
-    setResult("");
     const link = postingLink(input);
     if (!link)
-      return setMessage(
+      return setFeedback(
         "Enter a public HTTP or HTTPS posting URL without credentials.",
       );
     const { source } = link;
     if (findOpening(plan, source)) {
       setValue("");
-      setResult(source);
-      return setMessage("Already saved.");
+      return setFeedback({ source });
     }
     if (
       !pending.includes(source) &&
       !save({ ...plan, pendingLinks: [source, ...pending] })
     )
-      return setMessage(storageError);
+      return setFeedback(storageError);
     setValue("");
-    if (!link.endpoint)
-      return setMessage(
-        "Link saved for retry. Only Greenhouse job board links can be read.",
-      );
+    if (!link.endpoint) return setFeedback({ source });
     setReading(source);
-    setMessage("Reading posting…");
+    setFeedback("Reading posting…");
     try {
       const data = await readPosting(source).catch(() => undefined);
       // The user may have edited their plan, removed this link or saved it elsewhere.
       const latest = readWorkspace();
-      if (!latest) return setMessage(storageError);
-      if (findOpening(latest.plan, source)) setMessage("Already saved.");
-      else {
-        if (!latest.plan.pendingLinks?.includes(source))
-          return setMessage("Link removed.");
-        if (!data)
-          return setMessage(
-            "Posting unavailable or incomplete. Link saved for retry.",
-          );
-        if (!latest.save(savePosting(latest.plan, source, data)))
-          return setMessage(storageError);
-        setMessage("Opening saved.");
-      }
-      setResult(source);
+      if (!latest) return setFeedback(storageError);
+      if (
+        !data ||
+        findOpening(latest.plan, source) ||
+        !latest.plan.pendingLinks?.includes(source)
+      )
+        return setFeedback({ source });
+      if (!latest.save(savePosting(latest.plan, source, data)))
+        return setFeedback(storageError);
+      setFeedback({ source, saved: true });
     } finally {
       setReading("");
     }
@@ -192,7 +195,7 @@ export default function Intake({
                 className="quiet"
                 disabled={!!reading}
                 onClick={() => {
-                  setMessage(
+                  setFeedback(
                     save({
                       ...plan,
                       pendingLinks: pending.filter((url) => url !== source),

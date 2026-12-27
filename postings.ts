@@ -8,9 +8,11 @@ export function postingLink(input: string) {
     return;
   const url = new URL(text);
   if (url.username || url.password) return;
+  const host = /^https:\/\/(?:job-)?boards\.greenhouse\.io(?=\/)/i.exec(text);
   const match =
-    /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([a-zA-Z0-9_-]{1,100})\/jobs\/([1-9]\d{0,14})\/?(?:[?#].*)?$/.exec(
-      text,
+    host &&
+    /^\/([a-zA-Z0-9_-]{1,100})\/jobs\/([1-9]\d{0,14})\/?(?:[?#].*)?$/.exec(
+      text.slice(host[0].length),
     );
   if (!match) return { source: text };
   const [, board, id] = match;
