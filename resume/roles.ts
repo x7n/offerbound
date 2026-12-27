@@ -31,15 +31,12 @@ const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
   /@|https?:|!\[[^\]]*\]\(|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+export const markdownImage = /!\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 export function extractUrls(text: string) {
-  const links = /!\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)|<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])\(?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
+  const links = /<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])\(?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
   const urls: { label: string; value: string }[] = [];
-  let hasImage = false;
-  const plain = text.replace(links, (raw, autolink, label, markdown, target, host) => {
-    if (raw.startsWith("!")) {
-      hasImage = true;
-      return "\n";
-    }
+  const visible = text.replace(markdownImage, "\n");
+  const plain = visible.replace(links, (raw, autolink, label, markdown, target, host) => {
     if (host && /(?:\.js|^asp\.net)$/i.test(host)) return raw;
     let value = autolink ?? markdown ?? target;
     let remainder = "";
@@ -58,7 +55,7 @@ export function extractUrls(text: string) {
     urls.push({ label: label ?? "Website", value });
     return "\n" + remainder;
   });
-  return { urls, plain, hasImage };
+  return { urls, plain, hasImage: visible !== text };
 }
 export function clean(line: string) {
   return line
@@ -149,6 +146,7 @@ function startsNumber(value: string) {
 function standaloneNumber(value: string) {
   return startsNumber(value) &&
     (!/^\p{Nd}+[-–]?\p{L}/u.test(value) ||
+      /^\p{Nd}+[-–]\p{Ll}+\s+\p{Ll}/u.test(value) ||
       /^\p{Nd}+(?:[xX]|ns|[µμu]s|ms|s|secs?|mins?|hrs?|h)(?![\p{L}\p{Nd}])/u.test(value) ||
       /^\p{Nd}+[kKmMbBtT]\+?(?:[.,;!?]?$|\s+(?:\p{Ll}|\p{Lu}{2}))/u.test(value));
 }
@@ -160,7 +158,8 @@ function connects(previous: string, line: string) {
 }
 
 function continuationPhrase(value: string) {
-  return /^\p{Lu}.*\s\p{Ll}[\p{Ll}'-]*[.,;!?]?$/u.test(value) && !period.test(value) && parts(value).length === 1;
+  return /^\p{Lu}.*\s\p{Ll}[\p{Ll}'-]*(?:[.,;!?]?$|\s+\p{Ll})/u.test(value) &&
+    !period.test(value) && parts(value).length === 1;
 }
 
 export function continuesBullet(previous: string, line: string) {
@@ -197,7 +196,7 @@ export function startsRole(lines: string[], start: number, index: number) {
     if (corporateSuffix.test(name)) return true;
     const words = name.split(/\s+/);
     const properName = [words[0], words[words.length - 1]].every((word) => /\p{Lu}/u.test(word) || !/\p{L}/u.test(word));
-    if (properName && describe(lines.slice(index, index + 5)).dates) return true;
+    if (properName && !continuationPhrase(name) && describe(lines.slice(index, index + 5)).dates) return true;
   }
   if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;

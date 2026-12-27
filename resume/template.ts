@@ -1,4 +1,4 @@
-import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, safeLine, startsRole } from "./roles";
+import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownImage, safeLine, startsRole } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -135,8 +135,19 @@ function candidateName(value: string) {
   return !hasRole(value) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(value);
 }
 
+const separator = /\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d)/i;
+const tokens = new RegExp(markdownImage.source + "|" + separator.source, "gi");
+
 function contactParts(line: string, first: boolean) {
-  const bits = clean(line).split(/(\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d))/i);
+  const text = clean(line);
+  const bits: string[] = [];
+  let start = 0;
+  for (const token of text.matchAll(tokens)) {
+    if (token[0].startsWith("!")) continue;
+    bits.push(text.slice(start, token.index), token[0]);
+    start = token.index + token[0].length;
+  }
+  bits.push(text.slice(start));
   const parts = [contactPart(bits[0])];
   for (let i = 2; i < bits.length; i += 2) {
     const part = contactPart(bits[i]);

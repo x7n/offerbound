@@ -2159,6 +2159,8 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Increased revenue to\n 25k+",
     "- Increased revenue to\n3M",
     "- Built dashboards serving\nAWS customers",
+    "- Built dashboards serving\nAWS customers in Europe",
+    "- Led a\n 12-person team",
     "- Improved throughput\n10x",
     "- Improved throughput\n 10X",
     "- Improved throughput\n10×",
@@ -2301,6 +2303,17 @@ test("ambiguous digit-leading headers block inheritance without losing the new r
   }
 });
 
+test("dated roles retain wrapped counts and phrases ending in a proper noun", () => {
+  for (const excerpt of ["- Led a\n 12-person team", "- Built dashboards serving\nAWS customers in Europe"]) {
+    const work = "Acme | Engineer\n2020 - Present\n" + excerpt + "\n- Built tools.";
+    expect(roleBlocks(work)).toEqual([work]);
+    expect(clearRole(work)).toBe(true);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([{
+      employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }, { excerpt: "- Built tools." }] }],
+    }]);
+  }
+});
+
 test("flush-left uppercase text between bullets stays with the unfinished claim", () => {
   const excerpt = "- Built dashboards serving\nAWS customers";
   const final = "Acme | Engineer\n2020 - Present\n" + excerpt;
@@ -2314,6 +2327,15 @@ test("flush-left uppercase text between bullets stays with the unfinished claim"
   expect(localCompanies("Experience\n" + work)).toMatchObject([{
     employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }, { excerpt: "- Led hiring." }] }],
   }]);
+});
+
+test("separators inside Markdown images cannot expose profile data", () => {
+  for (const gap of [" | ", " • ", " · ", " ▪ ", " ● ", " ◦ ", "\t", " - "]) {
+    const image = "![Ada" + gap + "portrait@example.test](https://images.example.test/1700000000000.jpg)";
+    const row = "# Ada Moreno | " + image + " | ada@example.test";
+    expect(readTemplate(row)).toMatchObject({ name: "Ada Moreno", email: "ada@example.test", phone: "", links: [] });
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", "ada@example.test"]))).toBe(false);
+  }
 });
 
 test("image destinations cannot supply contact fields or count as matched text", () => {
