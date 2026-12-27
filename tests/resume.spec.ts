@@ -2126,6 +2126,11 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Migrated services to\n AWS across three regions",
     "- Cut costs by\n 20%",
     "- Cut costs by\n20%",
+    "- Reduced churn\nfrom 40% to 20%",
+    "- Reduced churn from\n40% to 20%",
+    "- Reduced churn from 40%\nto 20%",
+    "- Reduced churn from 40% to\n20%",
+    "- Reduced churn from\n40% to\n20%",
     "- Migrated services to\nAWS across three regions",
     "- Built tools for\n the operations group",
     "- Built dashboards serving\n the operations group",
@@ -2209,6 +2214,14 @@ test("mixed Markdown headers keep every inline URL in source order", () => {
   });
 });
 
+test("plain link delimiters stay outside balanced URL targets", () => {
+  const text = "# Ada Moreno | https://ada.test, https://github.com/ada; (ada.dev/work_(2024)), (www.ada.test).";
+  expect(readTemplate(text).links.map((link) => link.value)).toEqual([
+    "https://ada.test", "https://github.com/ada", "ada.dev/work_(2024)", "www.ada.test",
+  ]);
+  expect(clearRole("Cedar Labs | Engineer\n- See (ada.dev/work_(2024)).")).toBe(false);
+});
+
 test("bare profile URLs survive Markdown headings and inline contact fragments", () => {
   for (const header of ["# Ada Moreno | ada.dev/portfolio", "# Ada Moreno | [Portfolio](ada.dev/portfolio)", "# Ada Moreno | ada@example.test ada.dev/portfolio"]) {
     expect(readTemplate(header + "\n415-555-0123")).toMatchObject({
@@ -2242,7 +2255,7 @@ test("space-separated headers keep names, locations and punctuated Markdown targ
 
 test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
   await page.goto("/experience");
-  const complete = "# Ada Moreno 1234567890@example.test <https://ada.test> https://github.com/ada\nOakland, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
+  const complete = "# Ada Moreno 1234567890@example.test <https://ada.test> https://ada.test, (https://github.com/ada)\nOakland, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
   const partial = "Ada Moreno | 1234567890@example.test | Available weekends\n1234567890@example.test (415) 555-0123 Available evenings";
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),

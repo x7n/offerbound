@@ -31,12 +31,26 @@ export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓�
 const privateLine =
   /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
 export function extractUrls(text: string) {
-  const links = /<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
+  const links = /<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])\(?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
   const urls: { label: string; value: string }[] = [];
   const plain = text.replace(links, (raw, autolink, label, markdown, target, host) => {
     if (host && /(?:\.js|^asp\.net)$/i.test(host)) return raw;
-    urls.push({ label: label ?? "Website", value: autolink ?? markdown ?? target });
-    return " ";
+    let value = autolink ?? markdown ?? target;
+    let remainder = "";
+    if (target) {
+      let depth = 0;
+      for (let i = 0; i < target.length; i++) {
+        if (target[i] === "(") depth++;
+        if (target[i] === ")" && --depth < 0) {
+          value = target.slice(0, i);
+          remainder = target.slice(i + 1);
+          break;
+        }
+      }
+      value = value.replace(/[.,;:!?]+$/, "");
+    }
+    urls.push({ label: label ?? "Website", value });
+    return " " + remainder;
   });
   return { urls, plain };
 }
@@ -117,10 +131,13 @@ export function employerBeforeTitle(line: string, next: string) {
   );
 }
 
-const connective = /\b(?:and|or|to|for|with|using|by)\s*$/i;
+function connects(previous: string, line: string) {
+  return /\b(?:and|or|from|to|for|with|using|by)\s*$/i.test(previous) ||
+    /^\s*(?:from|to)\s+\p{Nd}/iu.test(line);
+}
 
 export function continuesBullet(previous: string, line: string) {
-  const connected = connective.test(previous);
+  const connected = connects(previous, line);
   return (
     !/[.!?]\s*$/.test(previous) &&
     (/^\s*\p{Ll}/u.test(line) || /^\s+[\p{Lu}\p{Nd}]/u.test(line) ||
@@ -142,7 +159,7 @@ export function startsRole(lines: string[], start: number, index: number) {
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
-      return !connective.test(lines[index - 1]) &&
+      return !connects(lines[index - 1], line) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }
