@@ -66,9 +66,13 @@ export default function CompanyPage({
   const context = {
     ...navigation,
     company,
-    update: (updated: Company) => {
+    update: (updated: Company, resolvedPosting?: string) => {
       clearStatus();
-      const ok = save({ ...plan, companies: put(plan.companies, updated) });
+      const ok = save({
+        ...plan,
+        companies: put(plan.companies, updated),
+        pendingLinks: plan.pendingLinks?.filter((url) => url !== resolvedPosting),
+      });
       if (ok) onSaved("Saved in this browser.", false);
       else
         onSaveError(
@@ -189,7 +193,7 @@ export default function CompanyPage({
       })
     )
       return setError("Could not save. Check browser storage and try again.");
-    dialog.current?.close();
+    dialog.current?.close("saved");
     onSaved(
       mode === "goal" ? "Preparation goal saved." : "Target role saved.",
       true,
@@ -428,7 +432,14 @@ export default function CompanyPage({
       <dialog
         ref={dialog}
         aria-labelledby="edit-title"
-        onClose={() => setDraft(undefined)}
+        onClose={(event) => {
+          setDraft(undefined);
+          if (
+            router.query.addRole === "1" &&
+            event.currentTarget.returnValue !== "saved"
+          )
+            void router.replace(targetUrl(company, role));
+        }}
       >
         <form
           key={mode}

@@ -154,24 +154,27 @@ export function Openings(ctx: Context & IntakeProps) {
               submit={(get) => {
                 if (!get("title") || !get("source"))
                   return "Enter a title and source.";
-                const link = postingLink(get("source"));
-                if (link && ctx.plan.pendingLinks?.includes(link.source))
-                  return "This link is awaiting retry. Remove it before saving manually.";
-                if (link && findOpening(ctx.plan, link.source))
+                const source = get("source");
+                const link = postingLink(source);
+                const posting = link?.endpoint ? link.source : undefined;
+                if (posting && findOpening(ctx.plan, posting))
                   return "This posting is already saved.";
-                return update({
-                  ...company,
-                  openings: [
-                    ...(company.openings ?? []),
-                    {
-                      id: crypto.randomUUID(),
-                      title: get("title"),
-                      source: get("source"),
-                      date: get("date"),
-                      role: get("role"),
-                    },
-                  ],
-                });
+                return update(
+                  {
+                    ...company,
+                    openings: [
+                      ...(company.openings ?? []),
+                      {
+                        id: crypto.randomUUID(),
+                        title: get("title"),
+                        source: posting ?? source,
+                        date: get("date"),
+                        role: get("role"),
+                      },
+                    ],
+                  },
+                  posting,
+                );
               }}
             >
               <label>

@@ -108,10 +108,6 @@ export default function Intake({
     setMessage("Reading posting…");
     try {
       const data = await readPosting(source).catch(() => undefined);
-      if (!data)
-        return setMessage(
-          "Posting unavailable or incomplete. Link saved for retry.",
-        );
       // The user may have edited their plan, removed this link or saved it elsewhere.
       const latest = readWorkspace();
       if (!latest) return setMessage(storageError);
@@ -119,6 +115,10 @@ export default function Intake({
       else {
         if (!latest.plan.pendingLinks?.includes(source))
           return setMessage("Link removed.");
+        if (!data)
+          return setMessage(
+            "Posting unavailable or incomplete. Link saved for retry.",
+          );
         if (!latest.save(savePosting(latest.plan, source, data)))
           return setMessage(storageError);
         setMessage("Opening saved.");

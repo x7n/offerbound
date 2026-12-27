@@ -64,17 +64,14 @@ export async function readPosting(source: string) {
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
   });
-  if (
-    !response.ok ||
-    !response.headers.get("content-type")?.startsWith("application/json") ||
-    !response.body
-  )
-    return;
+  if (!response.body) return;
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let size = 0;
   let json = "";
   try {
+    const type = response.headers.get("content-type")?.split(";")[0].trim();
+    if (!response.ok || type?.toLowerCase() !== "application/json") return;
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -137,8 +134,10 @@ export function openings(plan: Plan) {
 }
 
 export function findOpening(plan: Plan, source: string) {
+  const link = postingLink(source);
+  if (!link?.endpoint) return;
   return openings(plan).find(
-    ({ opening }) => postingLink(opening.source)?.source === source,
+    ({ opening }) => postingLink(opening.source)?.source === link.source,
   );
 }
 

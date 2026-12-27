@@ -75,7 +75,7 @@ test("paste on Today, open role setup and reuse canonical posting across views",
     .click();
   await expect(page.getByText("Job description")).toBeVisible();
   await page.getByRole("link", { name: "All openings" }).click();
-  await expect(page.getByRole("heading", { name: "Openings" })).toBeVisible();
+  await expect(page).toHaveURL("/openings");
   await paste(page, url);
   await expect(page.getByText("Already saved.")).toBeVisible();
   await page.reload();
@@ -160,6 +160,14 @@ test("save a company, add a role later, reuse its settings and keep standalone t
   await page.getByText("All targets").click();
   await expect(page.getByText("Company only")).toBeVisible();
   await page.getByRole("link", { name: "Add role" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  const [company] = (await plan(page)).companies;
+  await expect(page).toHaveURL("/targets?company=" + company.id);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Add role" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByText("All targets").click();
+  await page.getByRole("link", { name: "Add role" }).click();
   await page.getByLabel("Role title").fill("Designer");
   await page.getByText("Save role").click();
   await page.getByText("All targets").click();
@@ -237,4 +245,113 @@ test("a late response does not overwrite work in another tab", async ({
   expect(after.companies[0].roles).toHaveLength(2);
   expect(after.companies[0].roles[0]).toEqual(before.companies[0].roles[0]);
   expect(after.selectedRole).toBe(before.selectedRole);
+});
+
+test("manual openings share a careers page and resolve only the matching Greenhouse retry", async ({
+  page,
+}) => {
+  await page.route(api, (route) => route.abort());
+  await page.goto("/targets");
+  await page.getByText("Add target").click();
+  await page.getByLabel("Company name").fill(job.company_name);
+  await page.getByLabel("Role (optional)").fill(job.title);
+  await page.getByText("Save target").click();
+  await page
+    .getByRole("navigation", { name: "Company views" })
+    .getByText("Openings")
+    .click();
+
+  async function add(title: string, source: string) {
+    await page.getByRole("button", { name: "Add opening" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Opening title").fill(title);
+    await dialog.getByLabel("Target role").selectOption({ index: 1 });
+    await dialog.getByLabel("Source or posting URL").fill(source);
+    await dialog.getByRole("button", { name: "Save opening" }).click();
+  }
+
+  const careers = "https://example.org/careers";
+  await add("Designer", careers);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await paste(page, careers);
+  await expect(page.getByText("Needs retry")).toBeVisible();
+  await add("Developer", careers);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await paste(page, url);
+  await expect(page.getByText("Needs retry")).toHaveCount(2);
+  await add(job.title, "https://boards.greenhouse.io/harbor/jobs/123/?ref=a");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const saved = await plan(page);
+  expect(saved.pendingLinks).toEqual([careers]);
+  expect(saved.companies[0].openings).toMatchObject([
+    { title: "Designer", source: careers },
+    { title: "Developer", source: careers },
+    { title: job.title, source: url },
+  ]);
+  await paste(page, url);
+  await expect(page.getByText("Already saved.")).toBeVisible();
+  await add("Duplicate", url + "#apply");
+  await expect(page.getByText("This posting is already saved.")).toBeVisible();
+});
+
+for (const action of ["Remove link", "Retry"]) {
+  test(`a failed read respects another tab's ${action} action`, async ({
+    page,
+    context,
+  }) => {
+    const gate = Promise.withResolvers<void>();
+    await page.route(api, async (route) => {
+      await gate.promise;
+      await route.abort();
+    });
+    await page.goto("/openings");
+    await paste(page, url);
+    await expect(page.getByText("Reading posting…")).toBeVisible();
+    const other = await context.newPage();
+    await other.route(api, (route) => route.fulfill({ headers, json: job }));
+    await other.goto("/openings");
+    await other.getByRole("button", { name: action }).click();
+    const removed = action === "Remove link";
+    await expect(
+      other.getByText(removed ? "Link removed." : "Opening saved."),
+    ).toBeVisible();
+    gate.resolve();
+    await expect(
+      page.getByText(removed ? "Link removed." : "Already saved."),
+    ).toBeVisible();
+    expect((await plan(page)).pendingLinks).toEqual([]);
+  });
+}
+
+test("rejected provider responses cancel their streams", async ({ page }) => {
+  await page.goto("/openings");
+  await page.getByLabel("Paste a job URL").waitFor();
+  await page.evaluate((api) => {
+    const fetch = window.fetch;
+    let attempt = 0;
+    window.fetch = async (input, init) => {
+      if (input !== api) return fetch(input, init);
+      const status = ++attempt === 1 ? 503 : 200;
+      const body = new ReadableStream({
+        cancel() {
+          sessionStorage.setItem(String(status), "cancelled");
+        },
+      });
+      return new Response(body, {
+        status,
+        headers: {
+          "Content-Type": status === 503 ? "application/json" : "text/html",
+        },
+      });
+    };
+  }, api);
+  await paste(page, url);
+  await expect(page.getByText("Needs retry")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("503"))).toBe(
+    "cancelled",
+  );
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("200")))
+    .toBe("cancelled");
 });
