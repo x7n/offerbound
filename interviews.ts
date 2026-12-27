@@ -88,11 +88,23 @@ export function expected(role: Role) {
   return (role.stages ?? []).flatMap((s) => s.interviews);
 }
 
+export function provenance(company: Company, practice: Practice) {
+  const details = [practice.kind, practice.source, practice.assistance];
+  for (const app of company.applications ?? []) {
+    const interview = app.schedule.find((s) => s.id === practice.round);
+    if (interview) {
+      details.push(app.title, interview.date);
+      break;
+    }
+  }
+  return details.join(" · ");
+}
+
 function history(plan: Plan) {
   const saved = plan.companies.flatMap((c) =>
     (c.practice ?? [])
       .filter((p) => !p.paused)
-      .map((p) => ({ ...p, company: c.id })),
+      .map((p) => ({ ...p, company: c.id, provenance: provenance(c, p) })),
   );
   const starter = plan.attempts
     .filter((a) => a.response.trim())
@@ -105,9 +117,7 @@ function history(plan: Plan) {
       date: new Date(a.date).toLocaleDateString("sv-SE"),
       prompt: a.prompt,
       notes: a.response,
-      source: "Practice",
-      assistance: "See original attempt",
-      kind: "Starter practice",
+      provenance: "Starter practice · Practice · See original attempt",
       question: undefined,
     }));
   return [...saved, ...starter];
@@ -122,6 +132,8 @@ export function preparation(company: Company, role: Role, plan: Plan) {
       a.schedule.map((s) => ({
         ...s,
         application: a.title,
+        status: a.status,
+        past: s.date < date,
         active:
           !s.cancelled &&
           a.status !== "Closed" &&

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
-import { formats, type Prompt } from "./interviews";
+import { formats, provenance, type Prompt } from "./interviews";
 import { roleName } from "./readiness";
 import type { Company } from "./plan";
 
@@ -208,6 +208,7 @@ export function Questions({ company, update }: Context) {
                     <strong>
                       {p.date} · {p.name}
                     </strong>
+                    <small>{provenance(company, p)}</small>
                     <p className="response">{p.prompt}</p>
                     <p className="response">{p.notes}</p>
                   </div>

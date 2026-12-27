@@ -213,6 +213,27 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await click("Save interview");
   await view("Overview");
   await expect(next).toContainText("Team match");
+  for (const source of ["Coach", "Peer"]) {
+    await click("Start practice");
+    await field("Activity").selectOption("External practice");
+    await field("Source").fill(source);
+    await click("Log practice");
+  }
+  await round("Intro").getByText("Practice round").click();
+  await field("Activity").selectOption("Reuse saved attempt");
+  const picker = dialog.locator("select[name=attempt]");
+  const coach = picker.getByRole("option", { name: /External practice · Coach/ });
+  await expect(coach).toContainText("Payments · 2035-10-10");
+  await expect(picker).toContainText("External practice · Peer");
+  await picker.selectOption({ label: await coach.innerText() });
+  await expect(dialog.locator("small").filter({ hasText: "Coach" })).toContainText(
+    "External practice · Coach · Unspecified · Payments · 2035-10-10",
+  );
+  await click("Log practice");
+  await round("Intro").getByText(/Practice history/).click();
+  await expect(round("Intro")).toContainText(
+    "External practice · Coach · Unspecified · Payments · 2035-10-10",
+  );
   await view("Role: Backend");
   await expect(page.getByText("Team match")).toHaveCount(0);
   await view("Role: Platform");
@@ -225,6 +246,16 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await click("Save interview");
   await view("Overview");
   await expect(next).toContainText("Architecture");
+  await expect(page.getByText(/Cancelled · 2035-10-10/)).toBeVisible();
+  await view("Applications");
+  await page.getByText("Reschedule").last().click();
+  await field("Interview cancelled").uncheck();
+  await field("Expected interview").selectOption(id);
+  await click("Save interview");
+  await view("Overview");
+  await expect(next).toContainText("2035-10-10");
+  await expect(next).toContainText("Architecture");
+  await expect(page.getByText(/Historical round · Linked to/)).toBeVisible();
   await view("Role: Backend");
   await expect(page.getByText("Team match")).toHaveCount(0);
   await view("Role: Platform");
@@ -381,7 +412,7 @@ test("closed application rounds keep their dates and separate histories", async 
   for (const [title, date] of applications) {
     const round = page.getByRole("article").filter({ hasText: date });
     await expect(
-      round.getByText(date + " · " + title + " · Team match"),
+      round.getByText(date + " · " + title + " · Team match · Closed"),
     ).toBeVisible();
     await round.getByText(/Practice history/).click();
     await expect(round.getByText(title + " answer")).toBeVisible();

@@ -5,6 +5,7 @@ import { Editor, put, type Context } from "./CompanyEditor";
 import {
   roundTypes,
   preparation,
+  provenance,
   today,
   type Stage,
   type Round,
@@ -294,14 +295,18 @@ function PracticeFields({
               <option value="">Choose prior work</option>
               {available.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {origin(plan, a)} · {a.date} · {a.name} · {a.prompt}
+                  {origin(plan, a)} · {a.date} · {a.name} · {a.provenance} ·{" "}
+                  {a.prompt}
                 </option>
               ))}
             </select>
           </label>
           {prior && (
             <>
-              <strong>{origin(plan, prior)}</strong>
+              <strong>
+                {origin(plan, prior)} · {prior.date} · {prior.name}
+              </strong>
+              <small>{prior.provenance}</small>
               <p className="response">{prior.prompt}</p>
               <p className="response">{prior.notes}</p>
             </>
@@ -460,6 +465,7 @@ export default function InterviewProcess(
   }
   function interview(r: Interview) {
     const schedule = r.original ?? r.schedule;
+    const linked = planned.find((p) => p.id === r.original?.expected);
     return (
       <article className="record" key={r.id}>
         <div className="actions spread">
@@ -473,7 +479,11 @@ export default function InterviewProcess(
         </div>
         {schedule && (
           <p>
-            {schedule.date} · {schedule.application} · {schedule.name}
+            {linked && "Historical round · Linked to " + linked.name + " · "}
+            {schedule.cancelled && "Cancelled · "}
+            {schedule.past && "Past · "}
+            {schedule.date} · {schedule.application} · {schedule.name} ·{" "}
+            {schedule.status}
           </p>
         )}
         {!!r.attempts.length && (
@@ -484,9 +494,7 @@ export default function InterviewProcess(
                 <strong>
                   {a.date} · {a.name}
                 </strong>
-                <small>
-                  {a.kind} · {a.source} · {a.assistance}
-                </small>
+                <small>{a.provenance}</small>
                 {a.round !== r.id && (
                   <small>Reused from {origin(plan, a)}</small>
                 )}
@@ -541,7 +549,8 @@ export default function InterviewProcess(
                     .slice(0, 3)
                     .map((p) => (
                       <small key={p.id}>
-                        {p.paused ? "Draft" : p.date} · {p.name}
+                        {p.paused ? "Draft" : p.date} · {p.name} ·{" "}
+                        {provenance(company, p)}
                       </small>
                     ))
                 : rounds.some((r) => r.attempts.length)
