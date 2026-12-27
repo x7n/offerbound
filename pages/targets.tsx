@@ -12,6 +12,7 @@ import {
   proficiencyLabel,
 } from "../readiness";
 import CompanyPage from "../CompanyPage";
+import { CompanyEditors } from "../CompanyEditor";
 
 const catalog = [
   "Airbnb",
@@ -84,15 +85,17 @@ export default function Targets(props: TargetsProps) {
   if (router.query.company !== undefined) {
     const company = plan.companies.find((c) => c.id === router.query.company);
     const role = company?.roles.find((r) => r.id === router.query.role);
-    if (!company || (router.query.role !== undefined && !role))
-      return (
-        <>
-          <h1 tabIndex={-1}>Target unavailable</h1>
-          <Link href="/targets">All targets</Link>
-        </>
-      );
     return (
-      <CompanyPage key={company.id} {...props} company={company} role={role} />
+      <CompanyEditors>
+        {!company || (router.query.role !== undefined && !role) ? (
+          <>
+            <h1 tabIndex={-1}>Target unavailable</h1>
+            <Link href="/targets">All targets</Link>
+          </>
+        ) : (
+          <CompanyPage {...props} company={company} role={role} />
+        )}
+      </CompanyEditors>
     );
   }
   return <Shortlist {...props} />;

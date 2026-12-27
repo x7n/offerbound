@@ -97,6 +97,14 @@ export function scheduleLabel(item: Scheduled, role?: Role) {
 
 export function provenance(company: Company, practice: Practice) {
   const details = [practice.kind, practice.source, practice.assistance];
+  const role = company.roles.find((r) => r.id === practice.role);
+  for (const [index, stage] of (role?.stages ?? []).entries()) {
+    const position = stage.interviews.findIndex((r) => r.id === practice.round);
+    if (position >= 0) {
+      details.push(`Stage ${index + 1} · ${stage.name} · Interview ${position + 1}`);
+      return details.join(" · ");
+    }
+  }
   for (const app of company.applications ?? []) {
     const interview = app.schedule.find((s) => s.id === practice.round);
     if (interview) {

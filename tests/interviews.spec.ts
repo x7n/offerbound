@@ -462,3 +462,113 @@ test("shared question history identifies the role of each attempt", async ({
     ).toBeVisible();
   }
 });
+
+test("repeated interviews retain their stage and position when reused", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, view, field, dialog } = controls(page);
+  await view("Questions");
+  await click("Add question");
+  await field("Prompt").fill("Explain the solution");
+  await click("Save question");
+  await view("Overview");
+  await click("Edit process");
+  for (const group of ["Screening", "Onsite"]) {
+    await click("Add group");
+    await field("Group name").last().fill(group);
+  }
+  for (const input of await field("Interview name").all())
+    await input.fill("Coding");
+  await click("Save process");
+  const rounds = page.locator(".process article");
+  for (const index of [0, 3]) {
+    await rounds.nth(index).getByText("Practice round").click();
+    await field("Activity").selectOption("External practice");
+    await field("Practice question").selectOption({ label: "Explain the solution" });
+    await field("Source").fill("Study group");
+    await field("Practice date").fill("2025-01-02");
+    await click("Log practice");
+  }
+  const first = "Stage 1 · Screening · Interview 1";
+  const last = "Stage 2 · Onsite · Interview 2";
+  await expect(page.getByText(first, { exact: false }).first()).toBeVisible();
+  await rounds.nth(1).getByText("Practice round").click();
+  await field("Activity").selectOption("Reuse saved attempt");
+  const picker = dialog.locator("select[name=attempt]");
+  await expect(picker).toContainText(first);
+  const option = picker.getByRole("option", { name: new RegExp(last) });
+  await picker.selectOption({ label: await option.innerText() });
+  await expect(dialog.locator("small").filter({ hasText: last })).toBeVisible();
+  await click("Log practice");
+  await rounds.nth(1).getByText(/Practice history/).click();
+  await expect(rounds.nth(1)).toContainText(last);
+  await view("Questions");
+  await page.getByText("Practice history (2)").click();
+  await expect(page.locator("details")).toContainText(first);
+  await expect(page.locator("details")).toContainText(last);
+});
+
+test("a cancelled recommendation keeps the open practice and refuses stale saves", async ({
+  page,
+  context,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, dialog, state } = controls(page);
+  await view("Applications");
+  await click("Record application");
+  await field("Application title").fill("Payments");
+  await field("Target role").selectOption(roles[0].id);
+  await field("I applied").check();
+  await click("Save application");
+  await click("Schedule interview");
+  await field("Recruiter").fill("Team match");
+  await field("Scheduled date").fill("2035-10-10");
+  await click("Save interview");
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await view("Overview");
+  await click("Start practice");
+  await field("Response").fill("Keep this answer");
+  const second = controls(other);
+  await second.click("Reschedule");
+  await second.field("Interview cancelled").check();
+  await second.click("Save interview");
+  await expect(page.locator(".process .next-up")).toHaveCount(0);
+  await expect(dialog).toHaveAccessibleName("Practice · Team match");
+  await click("Save draft");
+  await expect(dialog.getByRole("alert")).toContainText("another tab");
+  await expect(field("Response")).toHaveValue("Keep this answer");
+  expect((await state()).applications[0].schedule[0].cancelled).toBe(true);
+  await click("Cancel");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("a filtered question stays editable when another tab changes its type", async ({
+  page,
+  context,
+}) => {
+  await seed(page);
+  const { click, view, field, dialog } = controls(page);
+  await view("Questions");
+  await click("Add question");
+  await field("Prompt").fill("Original");
+  await click("Save question");
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await click("Edit question");
+  await field("Prompt").fill("Local draft");
+  const second = controls(other);
+  await second.click("Edit question");
+  await second.field("Question type").selectOption("Coding");
+  await second.field("Problem statement").fill("Remote change");
+  await second.click("Save question");
+  await expect(page.getByText("No questions in this view.")).toBeVisible();
+  await click("Save question");
+  await expect(dialog.getByRole("alert")).toContainText("another tab");
+  await expect(field("Prompt")).toHaveValue("Local draft");
+  await dialog.press("Escape");
+  await page.getByLabel("Filter by type").selectOption("Coding");
+  await expect(page.getByText("Remote change")).toBeVisible();
+});
