@@ -44,8 +44,16 @@ version aligned with the version bundled in the action.
 
 ## Using No Mistakes safely
 
-The [official workflow](https://github.com/kunchenguid/no-mistakes) can automate
-the gate. This repository does not enforce it on GitHub. Confirm a trusted
+Every contributor and agent must publish every change (including code, docs,
+tests, configuration and assets) through the full [No Mistakes
+pipeline](https://github.com/kunchenguid/no-mistakes). For each new PR and
+every update, including fix commits, run the gate on the feature branch, let
+it open or update the PR, then verify hosted checks on the new head. Never
+bypass the gate, skip steps, use `no_ci` or push directly to the default or
+a protected branch. If the gate is unavailable, hold changes locally and
+report the blocker.
+
+GitHub does not enforce this requirement here. Confirm a trusted
 installation, Git worktree support, a verified origin and default branch,
 authenticated GitHub access with push, PR and checks permissions, and an
 approved runnable agent. Review agent data access, cost, telemetry and automatic
