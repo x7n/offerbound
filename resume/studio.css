@@ -754,3 +754,9 @@
     }
   }
 }
+
+/* Keep the browser from anchoring the document to controls below the scan
+   when the activity banner or manual review tools change height. */
+html:has(.studio) {
+  overflow-anchor: none;
+}

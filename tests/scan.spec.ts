@@ -1487,3 +1487,21 @@ for (const [format, newline, contact] of [
     expect(await page.locator(".intro .source").textContent()).toBe(text);
   });
 }
+
+test("clipboard scan keeps the outer page still through the final review", async ({ page }) => {
+  const { emit } = await upload(page, source, true, "paste");
+  const outer = () => page.evaluate(() => window.scrollY);
+  const y = await outer();
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await emit(fieldsFor(task, result).filter((e) => e.part === "experience"));
+  await expect(page.locator(".evaluation article")).toContainText("Preliminary");
+  expect.soft(await outer()).toBe(y);
+  await complete(result);
+  await expect(page.locator(".evaluation.running")).toBeVisible();
+  expect.soft(await outer()).toBe(y);
+  await complete({ finding: "Explain the release process.", excerpt: "Cedar Labs" });
+  await expect(page.locator(".evaluation")).toContainText("Validated experience review");
+  await expect(page.getByText("Extract stories", { exact: true })).toBeVisible();
+  expect(await outer()).toBe(y);
+});
