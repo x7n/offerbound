@@ -5,7 +5,7 @@ import { matchingBlock } from "./protocol";
 import { readResult } from "./events";
 import {
   asStory,
-  authorized,
+  authorizer,
   evidence,
   validateScan,
   type FieldEvent,
@@ -103,22 +103,14 @@ function applyScan(
   for (const key of ["summary", "education"] as const) {
     if (result[key] && t[key] === initial.template[key]) t[key] = result[key];
   }
-  for (const key of ["links", "custom", "skills", "sections"] as const) {
+  for (const key of ["links", "custom"] as const) {
     for (const row of result[key]) {
-      const prior = t[key].find((r) => r.value === row.value);
-      const original = initial.template[key].find((r) => r.value === row.value);
       if (
-        !prior &&
-        !original &&
-        !initial.template[key].some(
-          (r) =>
-            r.value.includes(row.value) &&
-            !t[key].some((s) => s.value === r.value),
-        )
+        task.profile.some((p) => p.field === "unassigned" && p.value === row.value) &&
+        !initial.template[key].some((r) => r.value.includes(row.value)) &&
+        !t[key].some((r) => r.value === row.value)
       )
         t[key].push(row);
-      else if (prior && original && !prior.label && !original.label)
-        prior.label = row.label;
     }
   }
   const selection = task.experience.join("\n\n");
@@ -213,6 +205,7 @@ export function useUploadScan(
           redirect: "error",
         });
         if (!response.ok) throw Error();
+        const authorized = authorizer(task);
         const fields = new Map<string, FieldEvent>();
         const data = await readResult(response, (event) => {
           signal.throwIfAborted();
@@ -220,7 +213,7 @@ export function useUploadScan(
           if (event.type === "started") fields.clear();
           else if (
             event.type === "field" &&
-            authorized(task, event, fields.values())
+            authorized(event, fields.values())
           )
             fields.set([event.part, event.index, event.field].join("/"), event);
           else throw Error();

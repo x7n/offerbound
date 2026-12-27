@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { validateScan, fieldsFor, type ScanTask } from "../resume/scan";
-import { observe } from "../local/progress";
+import { validateScan, fieldsFor, scanTask, type ScanTask } from "../resume/scan";
+import { observe, project } from "../local/progress";
 
 const work =
   "Cedar Labs\nSenior Software Engineer\nMarch 2021 – Present\n- Built a release dashboard for 12 teams and\n  the operations group across regions";
@@ -21,10 +21,10 @@ const task: ScanTask = {
   kind: "scan",
   profile: [{ field: "name", value: "Ada Moreno" }],
   experience: [work],
-  skills: ["Rust"],
+  skills: [{ label: "", value: "Rust" }],
   education: "Pacific College",
   summary: "Built reliable services.",
-  sections: ["Projects\nAtlas"],
+  sections: [{ label: "Projects", value: "Atlas" }],
 };
 const result = {
   profile: {
@@ -58,7 +58,7 @@ test("scan fields are section scoped and final evidence must match the same comp
   ).toEqual([]);
   expect(
     validateScan(
-      { ...task, skills: ["Languages: Rust"] },
+      { ...task, skills: [{ label: "Languages", value: "Rust" }] },
       { ...result, skills: [{ label: "", value: "Languages: Rust" }] },
     ),
   ).toBeUndefined();
@@ -135,6 +135,44 @@ test("scan fields are section scoped and final evidence must match the same comp
   ]);
 });
 
+test("file scans reject ambiguous roles before streaming or saving attribution", () => {
+  const input = {
+    ...task,
+    experience: ["Acme | Pilot | 2021 - Present\n- Flew cargo flights."],
+  };
+  const experience = [
+    {
+      employer: "Pilot",
+      title: "Acme",
+      dates: "2021 - Present",
+      team: "",
+      contribution: "Flew cargo flights.",
+    },
+  ];
+  expect(scanTask.safeParse(input).success).toBe(false);
+  expect(fieldsFor(input, { experience })).toEqual([]);
+  expect(validateScan(input, { ...result, experience })).toBeUndefined();
+});
+
+test("scan projection emits only changed values grounded in the same role", () => {
+  const events: unknown[] = [];
+  const send = project(
+    { ...task, experience: [work, "Acme | Manager\n- Led hiring."] },
+    (event) => events.push(event),
+  );
+  const prefix = '{"experience":[{"employer":"Cedar Labs","contribution":"';
+  send(prefix + "Built");
+  send(prefix + "Built");
+  send(prefix + "Led hiring.");
+  send(prefix + "Built a release");
+  const row = { type: "field", part: "experience", index: 0 };
+  expect(events).toEqual([
+    { ...row, field: "employer", value: "Cedar Labs" },
+    { ...row, field: "contribution", value: "Built" },
+    { ...row, field: "contribution", value: "Built a release" },
+  ]);
+});
+
 test("title-first headings bind product roles and numeric company names", () => {
   for (const [heading, title, employer, dates] of [
     ...[" at ", " · ", "\t"].map((separator) => [
@@ -166,7 +204,7 @@ test("title-first headings bind product roles and numeric company names", () => 
   }
 });
 
-async function upload(page: Page) {
+async function upload(page: Page, text = source) {
   await page.goto("/experience");
   await page.evaluate(() =>
     localStorage.setItem(
@@ -183,7 +221,7 @@ async function upload(page: Page) {
   await page.locator("input[type=file]").setInputFiles({
     name: "ada.md",
     mimeType: "text/markdown",
-    buffer: Buffer.from(source),
+    buffer: Buffer.from(text),
   });
   const preview = page.getByLabel("Sharing preview");
   await expect(preview).toBeVisible();
@@ -233,6 +271,48 @@ async function upload(page: Page) {
     );
   return { stream, preview, emit };
 }
+
+test("selected pairs preserve source fields, duplicate skills and edits", async ({ page }) => {
+  const { preview, stream, emit } = await upload(
+    page,
+    "Ada Moreno | ada@example.test\nSkills\nRust\nGo\nLanguages:Rust\n## Projects\n\nAtlas",
+  );
+  await preview.getByRole("checkbox", { name: /Languages/ }).check();
+  await preview.getByRole("checkbox", { name: /Other sections/ }).check();
+  await page.getByText("Scan with Codex").click();
+  const skills = [{ label: "Languages", value: "Rust" }];
+  const sections = [{ label: "Projects", value: "Atlas" }];
+  await page.getByText("Edit skills").click();
+  expect(await stream.evaluate((s) => JSON.parse(s.calls[0]).task)).toEqual({
+    kind: "scan",
+    skills,
+    sections,
+    profile: [],
+    experience: [],
+    summary: "",
+    education: "",
+  });
+  const values = page.getByLabel("Skill", { exact: true });
+  await values.nth(1).fill("Rust");
+  await values.nth(2).fill("Python");
+  const feedback = {
+    ...result,
+    skills,
+    sections,
+    experience: [],
+    education: "",
+    summary: "",
+    profile: { ...result.profile, name: "" },
+  };
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect(page.getByText(/Scan complete/)).toBeVisible();
+  const categories = page.getByLabel("Category", { exact: true });
+  await expect(categories).toHaveCount(3);
+  await expect(categories.first()).toHaveValue("");
+  await expect(categories.nth(1)).toHaveValue("");
+  await expect(categories.nth(2)).toHaveValue("Languages");
+  await expect(values.nth(2)).toHaveValue("Python");
+});
 
 test("file scan streams inside the editor before completion and protects focused edits", async ({
   page,

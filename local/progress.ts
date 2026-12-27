@@ -1,5 +1,5 @@
 import {
-  fieldsFor,
+  fieldProjection,
   type FieldEvent,
   type ScanRequest,
   type ScanTask,
@@ -12,7 +12,7 @@ import { section, type ResumeRequest } from "../resume/protocol.ts";
 // text, reasoning, tools, raw JSON nor diagnostics cross this boundary.
 export type Send = (event: Progress | FieldEvent) => void;
 export function project(task: ScanTask, send: Send) {
-  const seen = new Map<string, string>();
+  const fields = fieldProjection(task);
   return (fragment: string) => {
     if (fragment.length > 64000) throw Error();
     let value;
@@ -21,12 +21,7 @@ export function project(task: ScanTask, send: Send) {
     } catch {
       return;
     }
-    for (const event of fieldsFor(task, value)) {
-      const key = [event.part, event.index, event.field].join("/");
-      if (seen.get(key) === event.value) continue;
-      seen.set(key, event.value);
-      send(event);
-    }
+    for (const event of fields(value)) send(event);
   };
 }
 export function observe(input: ResumeRequest | ScanRequest, send: Send) {

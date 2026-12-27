@@ -3,8 +3,8 @@ import { useMemo, useState } from "react";
 import { providers, type Provider } from "../agents";
 import type { Workspace } from "../plan";
 import { experienceBlocks, type Template } from "./template";
-import { clearRole } from "./protocol";
 import {
+  scanRole,
   scanRequest,
   scanInstructions,
   type ScanRequest,
@@ -25,6 +25,7 @@ function choices(source: string, t: Template) {
     group: keyof Omit<ScanTask, "kind">;
     field: ContactField;
     label: string;
+    pairLabel?: string;
     value: string;
   }[] = [];
   function add(
@@ -33,7 +34,8 @@ function choices(source: string, t: Template) {
     value: string,
     field: ContactField = "unassigned",
   ) {
-    if (value.trim()) rows.push({ group, label, value, field });
+    if (value.trim() && source.includes(value))
+      rows.push({ group, label, value, field });
   }
   for (const [key, label] of Object.entries(labels))
     add(
@@ -45,15 +47,29 @@ function choices(source: string, t: Template) {
   for (const field of ["links", "custom"] as const)
     for (const row of t[field])
       add("profile", row.label || "Profile", row.value, field);
-  for (const row of t.skills)
-    add("skills", "Skills", [row.label, row.value].filter(Boolean).join(": "));
-  for (const text of experienceBlocks(source).filter(clearRole))
-    add("experience", "Experience", text);
+  function pairs(group: "skills" | "sections", label: string) {
+    for (const row of t[group])
+      if (
+        row.value.trim() &&
+        source.includes(row.label) &&
+        source.includes(row.value)
+      )
+        rows.push({
+          group,
+          label,
+          pairLabel: row.label,
+          value: row.value,
+          field: "unassigned",
+        });
+  }
+  pairs("skills", "Skills");
+  const blocks = experienceBlocks(source);
+  const roles = blocks.filter(scanRole);
+  for (const text of roles) add("experience", "Experience", text);
   add("education", "Education", t.education);
   add("summary", "Summary", t.summary);
-  for (const row of t.sections)
-    add("sections", "Other sections", row.label + "\n" + row.value);
-  return rows;
+  pairs("sections", "Other sections");
+  return { rows, skipped: blocks.length > roles.length };
 }
 
 export function Sharing({
@@ -71,7 +87,10 @@ export function Sharing({
   const [dest, setDest] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [extra, setExtra] = useState("");
-  const rows = useMemo(() => choices(source, template), [source, template]);
+  const { rows, skipped } = useMemo(
+    () => choices(source, template),
+    [source, template],
+  );
   const [provider, engine] = dest.split("/") as [Provider, string];
   const task: ScanTask = {
     kind: "scan",
@@ -83,11 +102,12 @@ export function Sharing({
     summary: "",
   };
   const key = (i: number) => JSON.stringify([i, rows[i]]);
-  for (const [i, { group, value, field }] of rows.entries())
+  for (const [i, { group, value, field, pairLabel }] of rows.entries())
     if (selected.includes(key(i))) {
       if (group === "education" || group === "summary") task[group] = value;
       else if (group === "profile") task.profile.push({ field, value });
-      else task[group].push(value);
+      else if (group === "experience") task.experience.push(value);
+      else task[group].push({ label: pairLabel ?? "", value });
     }
   if (extra.trim())
     task.profile.push({ field: "unassigned", value: extra.trim() });
@@ -135,7 +155,7 @@ export function Sharing({
             it local. Check every excerpt for personal details. Evaluation
             excludes Profile.
           </p>
-          {rows.map(({ group, label, value }, i) => (
+          {rows.map(({ group, label, value, pairLabel }, i) => (
             <label className="choice" key={i}>
               <input
                 type="checkbox"
@@ -153,6 +173,7 @@ export function Sharing({
                   {group === "profile" ? "Profile · " : ""}
                   {label}
                 </strong>
+                {pairLabel && <span className="excerpt">{pairLabel}</span>}
                 <span className="excerpt">{value}</span>
               </span>
             </label>
@@ -168,10 +189,10 @@ export function Sharing({
           {invalid && (
             <small>Copy one exact value from the extracted text.</small>
           )}
-          {!rows.some((r) => r.group === "experience") && (
+          {(skipped || !rows.some((r) => r.group === "experience")) && (
             <p>
-              No clear role excerpts. Review unassigned text locally or correct
-              the source.
+              {skipped ? "Unclear roles stay local." : "No clear role excerpts."}{" "}
+              Review unassigned text locally or correct the source.
             </p>
           )}
           <details>
