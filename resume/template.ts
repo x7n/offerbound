@@ -104,7 +104,10 @@ const profileKeys = new Map<
 // Parse each header fragment independently. A URL scheme in one fragment
 // must not turn the entire row into a custom "label: value" field.
 function readContact(result: Template, line: string, first: boolean) {
-  const bits = clean(line).split(/\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d)/i);
+  const label = clean(line).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2")
+    .match(/^([\p{L} .'-]{1,48}):\s*(?!\/\/)(.+)$/u)?.[1];
+  const preserve = label && !/^(?:full name|name|email|phone|location|linkedin|github|portfolio|website|social|link)$/i.test(label.trim());
+  const bits = preserve ? [line] : clean(line).split(/\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d)/i);
   for (const [index, raw] of bits.entries()) {
     const bit = clean(raw).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2");
     const link = bit.match(/^\[([^\]]+)\]\((https?:\/\/\S+)\)$/i);

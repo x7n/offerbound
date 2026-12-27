@@ -2046,7 +2046,7 @@ test("unsorted file exposes unassigned lines and preserves original bytes", asyn
   await page.goto("/experience");
   await page.locator("input[type=file]").setInputFiles({ name: "order.txt", mimeType: "text/plain", buffer });
   await expect(page.getByText(/No stories matched/)).toBeVisible();
-  await page.getByText("Review input").click();
+  await page.getByRole("button", { name: "Review input" }).click();
   await expect(page.locator(".company-head")).toHaveCount(0);
   await expect(page.getByText(/Unassigned text found/)).toBeVisible();
   await page.getByText("Review source matches and unassigned text").click();
@@ -2071,8 +2071,13 @@ test("wrapped bullets keep connective phrases and exclude profile URLs", () => {
   const text = header + "\nmanaged services\ncut costs by 20%";
   expect(localCompanies("Experience\n" + text)[0].roles[0].stories.map((story) => story.contribution))
     .toEqual(["Built tools for\nmanaged services", "cut costs by 20%"]);
-  for (const link of ["github.com/ada", "linkedin.com/in/ada", "visit www.example.test"]) {
+  for (const link of ["github.com/ada", "linkedin.com/in/ada", "visit www.example.test", "ada.dev/portfolio", "gitlab.com/ada"]) {
     expect(clearRole(header + "\n" + link)).toBe(false);
     expect(experienceBlocks("Experience\n" + header + "\n" + link).join("")).not.toContain(link);
   }
+});
+
+test("profile separators preserve authorization qualifications and custom values", () => {
+  expect(readTemplate("Work authorization: F-1 OPT | Requires sponsorship\nAvailability: May • June"))
+    .toMatchObject({ authorization: "F-1 OPT | Requires sponsorship", custom: [{ label: "Availability", value: "May • June" }] });
 });
