@@ -2153,6 +2153,7 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Expanded service coverage across\n North America",
     "- Expanded service coverage across\nNorth America",
     "- Built dashboards serving\n12 teams",
+    "- Built dashboards serving\n12 API clients",
     "- Built dashboards serving\n10M users",
     "- Built dashboards serving\n10M MAUs",
     "- Increased revenue to\n10M",
@@ -2304,13 +2305,14 @@ test("ambiguous digit-leading headers block inheritance without losing the new r
   }
 });
 
-test("mixed-case team counts stay in the final dated story", () => {
-  const excerpt = "- Led a\n 12-person QA team";
-  const work = "Acme | Engineer\n2020 - Present\n" + excerpt;
-  expect(clearRole(work)).toBe(true);
-  expect(localCompanies("Experience\n" + work)).toMatchObject([{
-    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }] }],
-  }]);
+test("mixed-case counts stay in the final dated story", () => {
+  for (const excerpt of ["- Led a\n 12-person QA team", "- Built dashboards serving\n12 API clients"]) {
+    const work = "Acme | Engineer\n2020 - Present\n" + excerpt;
+    expect(clearRole(work)).toBe(true);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([{
+      employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }] }],
+    }]);
+  }
 });
 
 test("dated roles retain wrapped counts and phrases ending in a proper noun", () => {
@@ -2378,18 +2380,20 @@ test("Markdown image resources stay out of profile links and work evidence", () 
   }
 });
 
-test("dated roles retain an indented employer instead of inheriting the previous company", () => {
+test("dated roles retain a new employer instead of inheriting the previous company", () => {
   const first = "Acme | Engineer\n- Built dashboards";
-  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "Bank of America", "University of the Arts", "3M"]) {
+  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "adidas AG", "acme Labs", "Bank of America", "University of the Arts", "3M"]) {
     for (const title of ["Manager\n2023 - Present", "Manager | 2023 - Present"]) {
       const second = employer + "\n" + title + "\n- Led sales.";
-      const work = first + "\n " + second;
-      expect(roleBlocks(work)).toEqual([first, " " + second]);
-      expect(experienceBlocks("Experience\n" + work)).toEqual([first, second]);
-      expect(localCompanies("Experience\n" + work)).toMatchObject([
-        { employer: "Acme", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
-        { employer, roles: [{ title: "Manager", dates: "2023 - Present", stories: [{ excerpt: "- Led sales." }] }] },
-      ]);
+      for (const indent of ["", " "]) {
+        const work = first + "\n" + indent + second;
+        expect(roleBlocks(work)).toEqual([first, indent + second]);
+        expect(experienceBlocks("Experience\n" + work)).toEqual([first, second]);
+        expect(localCompanies("Experience\n" + work)).toMatchObject([
+          { employer: "Acme", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
+          { employer, roles: [{ title: "Manager", dates: "2023 - Present", stories: [{ excerpt: "- Led sales." }] }] },
+        ]);
+      }
     }
   }
 });

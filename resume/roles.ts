@@ -146,7 +146,7 @@ function startsNumber(value: string) {
 
 function standaloneNumber(value: string) {
   return startsNumber(value) &&
-    (!/^\p{Nd}+(?:[-–]?\p{L}|\s+\p{Lu})/u.test(value) ||
+    (!/^\p{Nd}+(?:[-–]?\p{L}|\s+\p{Lu}\p{Ll}[\p{L}.-]*(?:\s+\p{Lu}[\p{L}.-]*)*$)/u.test(value) ||
       /^\p{Nd}+[-–]\p{Ll}+\s+\p{L}/u.test(value) ||
       /^\p{Nd}+(?:[xX]|ns|[µμu]s|ms|s|secs?|mins?|hrs?|h)(?![\p{L}\p{Nd}])/u.test(value) ||
       /^\p{Nd}+[kKmMbBtT]\+?(?:[.,;!?]?$|\s+(?:\p{Ll}|\p{Lu}{2}))/u.test(value));
@@ -198,7 +198,8 @@ export function startsRole(lines: string[], start: number, index: number) {
     const name = clean(line);
     if (corporateSuffix.test(name)) return true;
     const words = name.split(/\s+/);
-    const properName = [words[0], words[words.length - 1]].every((word) => /\p{Lu}/u.test(word) || !/\p{L}/u.test(word));
+    const last = words[words.length - 1];
+    const properName = /\p{Lu}/u.test(last) || (!/\p{L}/u.test(last) && /\p{Lu}/u.test(words[0]));
     if (properName && !continuationPhrase(name) && describe(lines.slice(index, index + 5)).dates) return true;
   }
   if (!role && !employer &&
