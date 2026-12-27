@@ -147,10 +147,10 @@ export function prepare(
     education: "",
     summary: "",
   };
-  const { blocks, partial, headlineName } = segmentExperience(text);
+  const { blocks, partial, headlineNames } = segmentExperience(text);
   let omitted = partial;
   const privateValues = [
-    headlineName,
+    ...headlineNames,
     t.name,
     t.email,
     t.phone,

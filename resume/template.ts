@@ -274,7 +274,8 @@ export function experienceRanges(source: string) {
 
 export function segmentExperience(source: string) {
   let partial = false;
-  let headlineName = "";
+  const headlineNames: string[] = [];
+  let inferred = false;
   const lines = source.split("\n");
   const first = lines.findIndex((line) => line.trim());
   let section = "";
@@ -284,13 +285,22 @@ export function segmentExperience(source: string) {
     if (start === undefined) return;
     const text = lines.slice(start, end).join("\n").trim();
     const rows = text.split("\n");
-    const body = rows.slice(describe(rows).count);
+    const { count, employer, dates } = describe(rows);
+    const body = rows.slice(count);
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
       rows.every(safeLine)
     ) {
       let scanText = text;
-      if (unsafeContinuation) {
+      if (
+        inferred &&
+        (/^I\b/i.test(clean(body[0].replace(bullet, ""))) ||
+          (!bullet.test(body[0]) && !dates && candidateName(employer) &&
+            !companySuffix.test(employer)))
+      ) {
+        if (employer) headlineNames.push(employer);
+        scanText = "";
+      } else if (unsafeContinuation) {
         const last = storyRows(body).at(-1)!;
         scanText = text.slice(0, -last.length).trimEnd();
       }
@@ -304,6 +314,7 @@ export function segmentExperience(source: string) {
     const { title: h, job, employer } = classify(line, next, section, i === first);
     if (h) {
       flush(i);
+      inferred = false;
       section = h;
       continue;
     }
@@ -319,13 +330,6 @@ export function segmentExperience(source: string) {
       const rows = lines.slice(i, i + 6);
       const { count, employer: company, dates } = describe(rows);
       const after = (rows[count] ?? "").trim().replace(bullet, "").trim();
-      if (
-        i === first &&
-        candidateName(company) &&
-        !companySuffix.test(company) &&
-        (!dates || /^I\b/i.test(after))
-      )
-        headlineName = company;
       if ((company || dates) && !safeLine(after)) {
         partial = true;
         continue;
@@ -336,13 +340,15 @@ export function segmentExperience(source: string) {
         !hasRole(after) &&
         !metadataOnly(after) &&
         isAction(clean(after));
-      if (corroborated && (job || i > first || companySuffix.test(line)))
+      if (corroborated && (job || i > first || companySuffix.test(line))) {
+        inferred = true;
         section = "experience";
+      }
     }
     if (section !== "experience") continue;
     if (start !== undefined && startsRole(lines, start, i)) flush(i);
     start ??= i;
   }
   flush(lines.length);
-  return { blocks, partial, headlineName };
+  return { blocks, partial, headlineNames };
 }
