@@ -65,13 +65,11 @@ const company = z.object({
 const versionHeader = z.object({
   versionId: z.string(),
   savedAt: z.date(),
-  revision: z.number().int(),
 });
 const draft = z.object({
   name: z.string().optional(),
   versions: z.array(versionHeader).optional(),
   metadataWrites: z.number().int().nonnegative().optional(),
-  contentRevision: z.number().int().nonnegative().optional(),
   baseline: z.object({
     version: z.string(),
     finding: z.string(),
@@ -79,7 +77,7 @@ const draft = z.object({
     count: z.number(),
     partial: z.boolean(),
     preliminary: z.string().optional(),
-    revision: z.number().int(),
+    changed: z.boolean().optional(),
   }).optional(),
   revision: z.number().int().nonnegative(),
   companies: z.array(company),
@@ -109,7 +107,7 @@ export type Draft = z.infer<typeof draft> & {
   template: z.infer<typeof template>;
 };
 export type Original = z.infer<typeof original>;
-export type Resume = { id: string; source: Original; draft: Draft };
+export type Resume = { id: string; source: Original; draft: Draft; latestVersion?: ResumeVersion };
 
 function restoreDraft(value: unknown) {
   const saved = draft.parse(value);
@@ -246,12 +244,11 @@ export function resumeName({ draft, source }: Resume) {
 }
 
 // Receipts, review findings and revision bookkeeping are not versioned content.
-export function versionContent(record: Resume) {
-  return JSON.stringify([resumeName(record), record.draft.template, record.draft.companies]);
-}
-
-export function matchesVersion(draft: Draft) {
-  return !!draft.versions?.length && draft.versions.at(-1)?.revision === draft.contentRevision;
+export function matchesVersion(record: Resume) {
+  const { latestVersion, draft } = record;
+  return !!latestVersion && resumeName(record) === latestVersion.name &&
+    JSON.stringify(draft.template) === JSON.stringify(latestVersion.template) &&
+    JSON.stringify(draft.companies) === JSON.stringify(latestVersion.companies);
 }
 
 interface Library extends DBSchema {
@@ -283,14 +280,18 @@ function connect() {
 export async function library() {
   const db = await connect();
   try {
-    const tx = db.transaction(["originals", "drafts"]);
+    const tx = db.transaction(["originals", "drafts", "versions"]);
     const ids = await tx.objectStore("originals").getAllKeys();
     const records = await Promise.all(
-      ids.map(async (id) => ({
-        id,
-        source: original.parse(await tx.objectStore("originals").get(id)),
-        draft: restoreDraft(await tx.objectStore("drafts").get(id)),
-      })),
+      ids.map(async (id) => {
+        const source = original.parse(await tx.objectStore("originals").get(id));
+        const draft = restoreDraft(await tx.objectStore("drafts").get(id));
+        const latest = draft.versions?.at(-1);
+        const latestVersion = latest
+          ? await tx.objectStore("versions").get([id, latest.versionId])
+          : undefined;
+        return { id, source, draft, latestVersion };
+      }),
     );
     await tx.done;
     return records.sort((a, b) => b.id.localeCompare(a.id));
@@ -401,7 +402,7 @@ export async function saveVersion(record: Resume): Promise<Resume> {
     const drafts = tx.objectStore("drafts");
     const stored = await drafts.get(id);
     if (!stored || stored.revision !== draft.revision) throw Error("Draft changed");
-    if (matchesVersion(stored))
+    if (matchesVersion(record))
       throw Error("Version already saved");
     const revision = draft.revision + 1;
     const versionId = crypto.randomUUID();
@@ -409,22 +410,21 @@ export async function saveVersion(record: Resume): Promise<Resume> {
     const next = {
       ...draft,
       metadataWrites: (draft.metadataWrites ?? 0) + 1,
-      contentRevision: revision,
-      baseline: draft.baseline?.revision === draft.revision
-        ? { ...draft.baseline, revision }
-        : draft.baseline,
       revision,
-      versions: [...(stored.versions ?? []), { versionId, savedAt, revision }],
+      versions: [...(stored.versions ?? []), { versionId, savedAt }],
+    };
+    // Use the same field order as restored drafts for content comparisons.
+    const normalized = restoreDraft(draft);
+    const latestVersion = {
+      resumeId: id, versionId, savedAt, name: resumeName(record),
+      template: normalized.template, companies: normalized.companies,
     };
     await Promise.all([
-      tx.objectStore("versions").add({
-        resumeId: id, versionId, savedAt, name: resumeName(record),
-        template: draft.template, companies: draft.companies,
-      }, [id, versionId]),
+      tx.objectStore("versions").add(latestVersion, [id, versionId]),
       drafts.put(next, id),
       tx.done,
     ]);
-    return { ...record, draft: next };
+    return { ...record, draft: next, latestVersion };
   } finally {
     db.close();
   }

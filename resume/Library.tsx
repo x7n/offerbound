@@ -47,7 +47,7 @@ export function Library({
               <small>
                 {latest
                   ? latest.savedAt.toLocaleString() +
-                    (!matchesVersion(draft) ? " · Draft edited" : "")
+                    (!matchesVersion(record) ? " · Draft edited" : "")
                   : draft.baseline
                     ? draft.baseline.version + " · Findings saved"
                     : "No saved versions"}

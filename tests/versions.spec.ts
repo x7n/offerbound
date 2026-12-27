@@ -53,6 +53,12 @@ test("versions stay independent across edits, close, reopen and delete", async (
   await page.getByText("Open and edit").click();
   const [first] = await keys(page);
   await expect(page.getByText("Save version", { exact: true })).toBeDisabled();
+  await page.getByLabel("Resume name").fill("Temporary");
+  await page.getByLabel("Resume name").fill("Pasted resume");
+  await expect(
+    page.getByText("Saved in this browser", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Save version", { exact: true })).toBeDisabled();
   await page.getByLabel("Resume name").fill("Platform engineer");
   await page.getByText("Edit profile").click();
   await page.getByLabel("Full name").fill("Riley Taylor");

@@ -14,7 +14,6 @@ import {
   resumeName,
   hasResumeContent,
   matchesVersion,
-  versionContent,
   historyFor,
   preserve,
   approvedText,
@@ -91,14 +90,14 @@ export default function Experience(workspace: Workspace) {
     selected === undefined
       ? records?.[0]
       : records?.find((item) => item.id === selected);
-  async function open(id: string) {
-    setNotice("");
-    if (id && id !== "library") {
+  async function open(id: string, message = "") {
+    setNotice(message);
+    if (id) {
       setRecords(undefined);
       try {
         const rows = await library();
         setRecords(rows);
-        if (!rows.some((row) => row.id === id)) {
+        if (id !== "library" && !rows.some((row) => row.id === id)) {
           setSelected("library");
           setNotice("This resume is no longer available.");
           return;
@@ -162,9 +161,7 @@ export default function Experience(workspace: Workspace) {
       records={records}
       back={(message) => {
         setApprovedScan(undefined);
-        setSelected("library");
-        setNotice(message);
-        window.scrollTo(0, 0);
+        void open("library", message);
       }}
       select={(i) => {
         setApprovedScan(undefined);
@@ -295,10 +292,11 @@ function Studio({
       draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
     draft.revision++;
     if (
-      draft.versions?.length &&
-      versionContent(previous) !== versionContent({ ...previous, draft })
+      draft.baseline &&
+      JSON.stringify(draft.companies) !==
+        JSON.stringify(previous.draft.companies)
     )
-      draft.contentRevision = draft.revision;
+      draft.baseline.changed = true;
     latest.current = { ...latest.current, draft };
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
@@ -309,7 +307,7 @@ function Studio({
   const approved = approvedText(record);
   const versions = draft.versions ?? [];
   const empty = !hasResumeContent(draft);
-  const unchanged = matchesVersion(draft);
+  const unchanged = matchesVersion(record);
   async function snapshot() {
     if (
       busy ||
@@ -531,8 +529,7 @@ function Studio({
           {!source.blank &&
             !busy &&
             state === "Saved" &&
-            canScanOriginal(draft) &&
-            !upload.review?.finding && (
+            canScanOriginal(draft) && (
               <details className="restart" open={upload.retry}>
                 <summary>
                   {upload.retry

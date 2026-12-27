@@ -204,7 +204,6 @@ export function applyScan(
 
 export type Review = {
   version?: string;
-  revision?: number;
   preliminary?: string;
   count?: number;
   partial?: boolean;
@@ -544,7 +543,6 @@ export function useUploadScan(
           count: result.stories.length,
           partial: !!job?.partial,
           preliminary: checked?.note,
-          revision: before + 2,
         };
         // Validation is the acceptance boundary. End the cancellable operation
         // before queuing the result through normal draft save and retry.
@@ -623,7 +621,7 @@ export function useUploadScan(
     status,
     retry,
     review,
-    changed: !!record.draft.baseline && record.draft.baseline.revision !== record.draft.revision,
+    changed: record.draft.baseline?.changed,
     running: !!job,
     run,
     invalidate,
