@@ -118,10 +118,11 @@ the existing v1 plan into v2, preserving IDs and leaving v1 untouched.
 Later changes in an older version do not sync into v2.
 
 Practice drafts last only while the editor is open. Choose **Save attempt** and
-wait for “Attempt saved.” before leaving or reloading. If your practice
-focus becomes unavailable while you write, choose **Move draft to
-independent practice** and then **Save attempt** to keep the answer in
-your independent history.
+wait for “Attempt saved.” before leaving or reloading. If another tab
+changes the role title, level or location, the editor keeps your response
+but blocks saving it under the changed role. Whenever the original focus
+becomes unavailable, choose **Move draft to independent practice** and
+then **Save attempt** to keep the answer in your independent history.
 
 ## Verify the journey
 
