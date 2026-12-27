@@ -309,7 +309,7 @@ export function useUploadScan(
   const commit = useEffectEvent((edit: Parameters<Change>[0]) => change(edit));
   useEffect(() => {
     if (!job) return;
-    const { input, current } = job,
+    const { input, current, localBlocks } = job,
       { provider, engine, task } = input;
     const controller = new AbortController(),
       signal = controller.signal;
@@ -440,8 +440,19 @@ export function useUploadScan(
           if (!edited.current) setReview({});
         }
         const saved = await commit((d) => {
-          if (canScanOriginal(initial.draft))
-            applyScan(d, initial.draft, task, result, initial.source.text);
+          if (canScanOriginal(initial.draft)) {
+            const stories = result.stories.map(({ block, item }) => ({
+              block: localBlocks.get(block) ?? block,
+              item,
+            }));
+            applyScan(
+              d,
+              initial.draft,
+              task,
+              { ...result, stories },
+              initial.source.text,
+            );
+          }
           d.receipts.push({
             ...running,
             outcome: "Completed",
@@ -458,7 +469,7 @@ export function useUploadScan(
           if (!mounted) return;
           setStatus(
             edited.current
-              ? "Scan complete · Draft changed. Use the runbook below for a new review."
+              ? "Scan complete · Automatic review skipped. Draft changed. Use the runbook below for a new review."
               : "Scan complete · Automatic review skipped. Check saved changes and connection.",
           );
           setReview(undefined);
@@ -591,6 +602,19 @@ export function useUploadScan(
       if (requestRef.current === controller) requestRef.current = null;
     };
   }, [job, requestRef]);
+  function invalidate() {
+    edited.current = true;
+    if (evaluating.current) requestRef.current?.abort();
+    if (review) {
+      if (!job) {
+        setStatus("Draft changed. Use the runbook below for a new review.");
+        setReview(undefined);
+      } else
+        setReview({
+          note: "Draft changed. Use the runbook below for a new review.",
+        });
+    }
+  }
   return {
     view,
     status,
@@ -598,18 +622,9 @@ export function useUploadScan(
     review,
     running: !!job,
     run,
+    invalidate,
     edit: (edit: Parameters<Change>[0]) => {
-      edited.current = true;
-      if (evaluating.current) requestRef.current?.abort();
-      if (review) {
-        if (!job) {
-          setStatus("Draft changed. Use the runbook below for a new review.");
-          setReview(undefined);
-        } else
-          setReview({
-            note: "Draft changed. Use the runbook below for a new review.",
-          });
-      }
+      invalidate();
       change(edit);
     },
     start: (entry: Entry) => {

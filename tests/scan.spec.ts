@@ -878,6 +878,10 @@ test("connected drop cannot review a stale draft after a concurrent edit", async
   await other.getByText("Edit profile").click();
   await other.getByLabel("Full name").fill("New Name");
   await expect(other.getByText("Saved in this browser")).toBeVisible();
+  await expect(page.locator(".evaluation")).toContainText("Draft changed");
+  await emit(fieldsFor(task, result).filter((e) => e.part === "experience"));
+  await expect(page.locator("[data-field=contribution]")).toContainText("Built a release");
+  await expect(page.locator(".evaluation article")).toHaveCount(0);
   await emit(
     [
       {
@@ -1137,3 +1141,75 @@ test("an unsafe unheaded role stays private and marks the review partial", async
   await expect(evaluation).toContainText("Some experience stayed local");
   await expect(evaluation).toContainText("Unrecognized experience may be omitted");
 });
+
+test("an unsafe continuation excludes the entire wrapped story only from scanning", async ({
+  page,
+}) => {
+  const text = source.replace(
+    work,
+    work + "\n- Built a dashboard for\n  regional teams and\n  users at https://example.test",
+  );
+  const { stream, emit } = await upload(page, text, true);
+  expect(await stream.evaluate((s) => JSON.parse(s.calls[0]).task.experience)).toEqual([work]);
+  await emit(fieldsFor(task, result));
+  await expect(page.locator(".evaluation article")).toContainText("Built a release");
+  await emit([{ type: "complete", data: { feedback: result, usage: {} } }], true);
+  await expect(page.locator(".evaluation")).toContainText("Partial review");
+  const calls = await stream.evaluate((s) => s.calls);
+  expect(calls).toHaveLength(2);
+  expect(calls.join("")).not.toMatch(/Built a dashboard|regional teams|users at https/);
+  await page.getByText("Stop scan").click();
+  await page.locator(".company-head").click();
+  await expect(page.getByText(/Story 1 · Proposal/i)).toHaveCount(1);
+  await expect(page.getByText(/Story 2 · From original/i)).toHaveCount(1);
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source")).toHaveText(text);
+});
+
+test("a lone truncated contribution never qualifies as automatic experience", () => {
+  const role = "Acme | Engineer\n- Built a dashboard for\n users at https://example.test";
+  for (const prefix of ["Experience\n", ""]) {
+    const text = prefix + role;
+    const entry = prepare(text, {
+      provider: "codex",
+      engine: "gpt-6.2-sol",
+      current: () => true,
+      profile: false,
+    });
+    expect(entry.approval).toBeUndefined();
+    expect(localCompanies(text)[0].roles[0].stories[0].contribution).toBe("Built a dashboard for");
+  }
+});
+
+for (const phase of ["preliminary", "pending", "final"]) {
+  test("another tab's save clears " + phase + " feedback", async ({ page, context }) => {
+    const { stream, emit } = await upload(page, source, true);
+    const complete = (feedback: unknown) =>
+      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await emit(fieldsFor(task, result));
+    const evaluation = page.locator(".evaluation");
+    await expect(evaluation).toContainText("Preliminary");
+    if (phase !== "preliminary") {
+      await complete(result);
+      await expect(page.locator(".evaluation.running")).toBeVisible();
+    }
+    if (phase === "final") {
+      await complete({ finding: "Lead with this dashboard.", excerpt: "Cedar Labs" });
+      await expect(evaluation).toContainText("Lead with this dashboard.");
+    }
+    const other = await context.newPage();
+    await other.goto("/experience");
+    await other.getByText("Edit profile").click();
+    await other.getByLabel("Full name").fill("New Name");
+    await expect(other.getByText("Saved in this browser")).toBeVisible();
+    await expect(page.getByText(/Draft changed/).first()).toBeVisible();
+    await expect(evaluation.locator("article")).toHaveCount(0);
+    if (phase === "preliminary") {
+      await complete(result);
+      await expect(page.getByText(/Automatic review skipped/)).toBeVisible();
+    }
+    if (phase === "pending")
+      await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
+    expect(await stream.evaluate((s) => s.calls.length)).toBe(phase === "preliminary" ? 1 : 2);
+  });
+}

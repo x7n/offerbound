@@ -29,6 +29,7 @@ type Destination = {
 };
 export type Approval = {
   input: ScanRequest;
+  localBlocks: Map<string, string>;
   current: () => boolean;
   omitted: boolean;
   partial: boolean;
@@ -186,9 +187,12 @@ export function prepare(
   }
   const { blocks, partial } = segmentExperience(text);
   if (partial) omitted = true;
-  for (const { text: block } of blocks) {
-    if (scanRole(block) && eligible(block)) task.experience.push(block);
-    else omitted = true;
+  const localBlocks = new Map<string, string>();
+  for (const { text, scanText } of blocks) {
+    if (eligible(text) && scanRole(text) && (scanText === text || scanRole(scanText))) {
+      task.experience.push(scanText);
+      if (scanText !== text) localBlocks.set(scanText, text);
+    } else omitted = true;
   }
   for (const part of ["education", "summary"] as const) {
     if (eligible(t[part])) task[part] = t[part];
@@ -227,6 +231,7 @@ export function prepare(
   return {
     approval: {
       input,
+      localBlocks,
       current: dest.current,
       omitted,
       partial: partial || blocks.length !== task.experience.length,

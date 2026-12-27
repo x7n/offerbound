@@ -3,7 +3,7 @@ import { ScanFlow } from "../resume/ScanFlow";
 import { canScanOriginal, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useState, useRef } from "react";
 import type { Workspace } from "../plan";
 import { ReceiptView } from "../AgentControls";
 import {
@@ -187,6 +187,15 @@ function Studio({
       .catch(() => setMessage("Copy history unavailable."));
   }, [initial.id]);
   const upload = useUploadScan(record, approval, change, request);
+  const revisionChannel = "offerbound-resume-revisions-" + initial.id;
+  const externalSave = useEffectEvent((revision: number) => {
+    if (revision > saved.current) upload.invalidate();
+  });
+  useEffect(() => {
+    const channel = new BroadcastChannel(revisionChannel);
+    channel.onmessage = ({ data }) => externalSave(data);
+    return () => channel.close();
+  }, [revisionChannel]);
   const busy = legacyBusy || upload.running;
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
@@ -206,6 +215,9 @@ function Studio({
         const next = latest.current;
         await save(next.id, next.draft, saved.current);
         saved.current = next.draft.revision;
+        const channel = new BroadcastChannel(revisionChannel);
+        channel.postMessage(saved.current);
+        channel.close();
         const waiting = pending.get(next.id);
         if (waiting?.record === next) pending.delete(next.id);
         else if (waiting) waiting.expected = saved.current;

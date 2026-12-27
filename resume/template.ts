@@ -1,5 +1,6 @@
 import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles";
 import { z } from "zod";
+import { storyRows } from "./protocol";
 
 const pair = z.object({ label: z.string(), value: z.string() });
 export const template = z.object({
@@ -275,7 +276,7 @@ export function segmentExperience(source: string) {
   const first = lines.findIndex((line) => line.trim());
   let section = "";
   let start: number | undefined;
-  const blocks: { text: string; start: number; end: number }[] = [];
+  const blocks: { text: string; scanText: string; start: number; end: number }[] = [];
   function flush(end: number) {
     if (start === undefined) return;
     const text = lines.slice(start, end).join("\n").trim();
@@ -284,9 +285,16 @@ export function segmentExperience(source: string) {
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
       rows.every(safeLine)
-    )
-      blocks.push({ text, start, end });
-    else partial = true;
+    ) {
+      const next = lines[end];
+      let scanText = text;
+      if (next && !safeLine(next) && !bullet.test(next) && !/[.!?]$/.test(text)) {
+        const last = storyRows(body).at(-1)!;
+        scanText = text.slice(0, -last.length).trimEnd();
+        partial = true;
+      }
+      blocks.push({ text, scanText, start, end });
+    } else partial = true;
     start = undefined;
   }
   for (let i = 0; i < lines.length; i++) {
