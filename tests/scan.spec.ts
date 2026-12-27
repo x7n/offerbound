@@ -462,7 +462,7 @@ async function upload(
   page: Page,
   text = source,
   profile = false,
-  method: "file" | "drop" | "paste" | "local" | "oversize" = "file",
+  method: "file" | "drop" | "paste" | "rawPaste" | "local" | "oversize" = "file",
 ) {
   await page.goto("/experience");
   await page.evaluate(() =>
@@ -532,6 +532,14 @@ async function upload(
       return dt;
     }, text);
     await page.locator(".drop").dispatchEvent("drop", { dataTransfer });
+  } else if (method === "rawPaste") {
+    await page.getByLabel("Paste resume").evaluate((field, text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      field.dispatchEvent(new ClipboardEvent("paste", {
+        bubbles: true, cancelable: true, clipboardData,
+      }));
+    }, text);
   } else if (method === "paste") {
     await page
       .context()
@@ -1080,7 +1088,7 @@ test("retry fills missing proposals and reviews only safe stories in source orde
   ]);
   await complete({ finding: "Describe the tools.", excerpt: first });
   await expect(page.locator(".evaluation")).toContainText("Partial review");
-  await expect(page.locator(".evaluation")).toContainText("Some experience stayed local");
+  await expect(page.locator(".evaluation")).toContainText("Some information may have stayed local");
   await page.locator(".company-head").click();
   await expect(page.getByText(/Story \d+ · Proposal/i)).toHaveCount(2);
   await expect(page.getByText(/Story 3 ·/)).toHaveCount(0);
@@ -1165,7 +1173,7 @@ test("an unsafe unheaded role stays private and marks the review partial", async
   expect(await stream.evaluate((s) => s.calls.join(""))).not.toMatch(/Acme|example\.test/);
   await complete({ finding: "Explain the tests.", excerpt: "Built tests." });
   await expect(evaluation).toContainText("Explain the tests.");
-  await expect(evaluation).toContainText("Some experience stayed local");
+  await expect(evaluation).toContainText("Some information may have stayed local");
   await expect(evaluation).toContainText("Unrecognized experience may be omitted");
 });
 
@@ -1439,5 +1447,43 @@ for (const state of ["skipped", "stopped", "paused"]) {
         return note.top >= area.top && note.bottom <= area.bottom;
       })).toBe(true);
     }
+  });
+}
+
+for (const [format, newline, contact] of [
+  ["CRLF", "\r\n", "Ada Rivera | Senior Engineer | ada@example.test"],
+  ["CR", "\r", "Ada Rivera | Senior Engineer\nada@example.test"],
+]) {
+  test(format + " paste preserves multiline evidence without counting contact as omitted work", async ({ page }) => {
+    const education = "Pacific College\nComputer Science";
+    const summary = "Built reliable services.\nLed release teams.";
+    const text = [contact, "Experience", work, "Education", education, "Summary", summary].join("\n");
+    const { stream, emit } = await upload(page, text.replaceAll("\n", newline), false, "rawPaste");
+    const input = await stream.evaluate((s) => JSON.parse(s.calls[0]).task);
+    expect(input).toEqual({
+      kind: "scan", profile: [], skills: [], sections: [],
+      experience: [work], education, summary,
+    });
+    const feedback = {
+      ...result, profile: { ...result.profile, name: "" },
+      skills: [], sections: [], education, summary,
+    };
+    await emit(fieldsFor(task, result).filter((e) => e.part === "experience"));
+    const evaluation = page.locator(".evaluation");
+    await expect(evaluation).toContainText("Preliminary");
+    const complete = (feedback: unknown) =>
+      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await complete(feedback);
+    await expect(evaluation).toContainText("Reviewing experience");
+    const review = await stream.evaluate((s) => JSON.parse(s.calls[1]).task);
+    expect(review.text).toBe(
+      "Cedar Labs · Senior Software Engineer · March 2021 – Present · " +
+      "Built a release dashboard for 12 teams and\n  the operations group across regions",
+    );
+    await complete({ finding: "Explain the release process.", excerpt: "Cedar Labs" });
+    await expect(evaluation).toContainText("Validated experience review");
+    await expect(evaluation).not.toContainText("Partial review");
+    await page.getByText(/Show original resume/).click();
+    expect(await page.locator(".intro .source").textContent()).toBe(text);
   });
 }

@@ -206,7 +206,7 @@ export default function Import({
               disabled={!!status}
               value={paste}
               onPaste={(e) => {
-                const text = e.clipboardData.getData("text/plain");
+                const text = e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
                 if (!paste && text.trim()) {
                   e.preventDefault();
                   void start(text, file, undefined, destination);

@@ -332,20 +332,15 @@ export function segmentExperience(source: string) {
       section = h;
       continue;
     }
-    if (!line || !safeLine(line)) {
-      if (line && (section === "experience" || (!section && (job || employer))))
-        partial = true;
-      flush(i, !!line);
-      continue;
-    }
     // An isolated title is often the candidate headline. Never reinterpret
     // an explicit profile, contact, summary or other named section as work.
     if (!section && (job || employer)) {
       const rows = lines.slice(i, i + 6);
       const { count, employer: company, dates } = describe(rows);
-      const after = (rows[count] ?? "").trim().replace(bullet, "").trim();
-      if ((company || dates) && !safeLine(after)) {
-        partial = true;
+      const body = rows[count] ?? "";
+      const after = body.trim().replace(bullet, "").trim();
+      if (!safeLine(line) || !safeLine(after)) {
+        if (bullet.test(body) || isAction(clean(after))) partial = true;
         continue;
       }
       const corroborated =
@@ -360,6 +355,11 @@ export function segmentExperience(source: string) {
       }
     }
     if (section !== "experience") continue;
+    if (!line || !safeLine(line)) {
+      if (line) partial = true;
+      flush(i, !!line);
+      continue;
+    }
     if (start !== undefined && startsRole(lines, start, i)) flush(i);
     start ??= i;
   }

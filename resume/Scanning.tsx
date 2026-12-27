@@ -478,7 +478,7 @@ export function useUploadScan(
         const completed =
           "Scan complete · " +
           (fields.size ? "" : "Final answer only. ") +
-          (job?.omitted ? "Some fields stayed local. " : "");
+          (job?.omitted ? "Some information may have stayed local. " : "");
         const evidence = result.stories
           .map(({ item }) =>
             [

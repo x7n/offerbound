@@ -165,7 +165,7 @@ export function ScanFlow({
                 <small>
                   {review.count} validated{" "}
                   {review.count === 1 ? "story" : "stories"}.{" "}
-                  {review.partial ? "Some experience stayed local. " : ""}
+                  {review.partial ? "Some information may have stayed local. " : ""}
                   This review stays in this view.
                 </small>
               </article>
@@ -174,7 +174,7 @@ export function ScanFlow({
                 {review.note ??
                   (review.pending
                     ? review.partial
-                      ? "Partial review · Some experience stayed local."
+                      ? "Partial review · Some information may have stayed local."
                       : "Reviewing experience…"
                     : "Waiting for validated experience…")}
               </p>
