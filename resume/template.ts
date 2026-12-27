@@ -105,7 +105,7 @@ const profileKeys = new Map<
 // must not turn the entire row into a custom "label: value" field.
 function readContact(result: Template, line: string, first: boolean) {
   const label = clean(line).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2")
-    .match(/^([\p{L} .'-]{1,48}):\s*(?!\/\/)(.+)$/u)?.[1];
+    .match(/^([^:@[|·•▪●◦\t]{1,48}):\s*(?!\/\/)(.+)$/)?.[1];
   const preserve = label && !/^(?:full name|name|email|phone|location|linkedin|github|portfolio|website|social|link)$/i.test(label.trim());
   const bits = preserve ? [line] : clean(line).split(/\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d)/i);
   for (const [index, raw] of bits.entries()) {

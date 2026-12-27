@@ -2078,6 +2078,6 @@ test("wrapped bullets keep connective phrases and exclude profile URLs", () => {
 });
 
 test("profile separators preserve authorization qualifications and custom values", () => {
-  expect(readTemplate("Work authorization: F-1 OPT | Requires sponsorship\nAvailability: May • June"))
-    .toMatchObject({ authorization: "F-1 OPT | Requires sponsorship", custom: [{ label: "Availability", value: "May • June" }] });
+  expect(readTemplate("Work authorization: F-1 OPT | Requires sponsorship\nR&D: May • June\nPreference 1: Remote | Hybrid"))
+    .toMatchObject({ authorization: "F-1 OPT | Requires sponsorship", custom: [{ label: "R&D", value: "May • June" }, { label: "Preference 1", value: "Remote | Hybrid" }] });
 });
