@@ -271,7 +271,7 @@ export function describe(lines: string[]) {
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
       else if (title.test(part) && isName(part)) job = part;
-      else if (startsNumber(part) && part !== "3M" && !/^\d+[A-Z][a-z]+$/.test(part)) canInherit = false;
+      else if (startsNumber(part) && part !== "3M") canInherit = false;
       else if (!employer && isName(part) && (!metadata(row) || hasRole(row)))
         employer = part;
     }

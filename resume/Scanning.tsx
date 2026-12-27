@@ -143,6 +143,20 @@ function applyScan(
     }
     return true;
   });
+  // An explicit numeric company name can be absent from the conservative
+  // local match. Bind only a single untouched, ungrouped role to that name.
+  for (const item of stories) {
+    if (!item.employer) continue;
+    const block = matchingBlock(selection, item, item);
+    const matches = d.companies.filter(
+      (c) =>
+        !c.employer && c.roles.length === 1 && c.roles[0].sourceBlock === block,
+    );
+    if (matches.length === 1 && matches[0].roles[0].title === item.title) {
+      matches[0].employer = item.employer;
+      matches[0].roles[0].sourceEmployer = item.employer;
+    }
+  }
   appendSection(d, { stories }, selection, source);
 }
 

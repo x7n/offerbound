@@ -134,6 +134,12 @@ function roleEvidence(
   // A recognized heading binds each field. Unparsed headings still permit
   // verbatim agent extraction, but never borrow from a contribution.
   if (known[field]) return matches(known[field]);
+  if (field === "employer" && !known.canInherit && value)
+    return header
+      .split(/[|\n]/)
+      .some(
+        (part) => /^\d+[A-Z][a-z]+$/.test(part.trim()) && matches(part.trim()),
+      );
   return !value || (!known.title && header.includes(value));
 }
 export function authorized(
