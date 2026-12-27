@@ -1,4 +1,5 @@
-import { Sharing, type Approval } from "../resume/Sharing";
+import { ResumeScan, type Entry } from "../resume/Sharing";
+import { ScanFlow } from "../resume/ScanFlow";
 import { useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
@@ -35,7 +36,7 @@ function download(blob: Blob, name: string) {
 export default function Experience(workspace: Workspace) {
   const [approvedScan, setApprovedScan] = useState<{
     id: string;
-    approval: Approval;
+    approval: Entry;
   }>();
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string>();
@@ -151,7 +152,7 @@ function Studio({
   onDeleted: () => void;
   notice: string;
   initial: Resume;
-  approval?: Approval;
+  approval?: Entry;
   workspace: Workspace;
   records: Resume[];
   select: (i: number) => void;
@@ -186,10 +187,6 @@ function Studio({
       .catch(() => setMessage("Copy history unavailable."));
   }, [initial.id]);
   const upload = useUploadScan(initial, approval, change, request);
-  const banner = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (upload.running) banner.current?.scrollIntoView({ block: "start" });
-  }, [upload.running]);
   const busy = legacyBusy || upload.running;
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
@@ -283,12 +280,20 @@ function Studio({
   return (
     <div className="studio">
       {notice && <p role="status">{notice}</p>}
-      <div className="intro">
+      <div className={upload.running ? "intro scanning" : "intro"}>
         <span className="cap">
-          {scan ? "Resume scan" : "Experience · Resume studio"}
+          {upload.running
+            ? source.name
+            : scan
+              ? "Resume scan"
+              : "Experience · Resume studio"}
         </span>
         <h1 tabIndex={-1}>
-          {scan ? (
+          {upload.running ? (
+            <>
+              Your <em>structured resume.</em>
+            </>
+          ) : scan ? (
             <>
               Watch your resume <em>take shape.</em>
             </>
@@ -298,7 +303,7 @@ function Studio({
             </>
           )}
         </h1>
-        {scan ? (
+        {upload.running ? null : scan ? (
           <div className="section running actions">
             <span className="orb3" aria-hidden="true" />
             <div>
@@ -348,7 +353,7 @@ function Studio({
             </select>
           </label>
         )}
-        {!source.blank && <SourceReview record={record} />}
+        {!source.blank && !upload.running && <SourceReview record={record} />}
         {source.blank ? (
           <span className="pill">Blank draft</span>
         ) : (
@@ -375,39 +380,40 @@ function Studio({
         <p role="status">Deleting resume…</p>
       ) : (
         <>
-          {upload.running ? (
-            <div
-              ref={banner}
-              className="section running actions"
-              role="status"
-            >
-              <span className="orb3" aria-hidden="true" />
-              <strong>
-                {upload.status} ·{" "}
-                {upload.view?.started ? "Scanning resume" : "Starting scan"}
-              </strong>
-              <button onClick={() => request.current?.abort()}>
-                Cancel scan
-              </button>
-            </div>
-          ) : (
-            upload.status && <p role="status">{upload.status}</p>
-          )}
-          {upload.retry && !busy && state === "Saved" && (
-            <Sharing
-              key={workspace.plan.connections.join("/")}
-              workspace={workspace}
-              template={upload.originalTemplate}
-              source={source.text}
-              approve={upload.start}
+          {!source.blank &&
+            !busy &&
+            state === "Saved" &&
+            !upload.review?.finding && (
+              <details className="restart" open={upload.retry}>
+                <summary>
+                  {upload.retry
+                    ? "Connect or resume scan"
+                    : "Scan saved original"}
+                </summary>
+                <ResumeScan
+                  key={
+                    workspace.plan.tests.map((t) => t.id).join("/") +
+                    workspace.plan.connections.join("/")
+                  }
+                  workspace={workspace}
+                  source={source.text}
+                  start={upload.start}
+                />
+              </details>
+            )}
+          <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
+            <Editor
+              record={record}
+              change={upload.edit}
+              scan={scan}
+              preview={upload.view}
             />
-          )}
-          <Editor {...{ record, change, scan }} preview={upload.view} />
+          </ScanFlow>
           {!upload.running && (
             <Requests
               {...{
                 record,
-                change,
+                change: upload.edit,
                 workspace,
                 busy,
                 setBusy,

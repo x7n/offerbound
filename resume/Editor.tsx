@@ -150,7 +150,7 @@ export function Editor({
   return (
     <div className="columns">
       <Details preview={preview} data={draft.template} change={change}>
-        <details
+        <details data-section="experience"
           className={
             "section component" +
             (active(preview, "experience") ? " running" : "")
