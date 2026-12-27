@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useState } from "react";
-import { readWorkspace, type Workspace } from "./plan";
-import { targetLink } from "./readiness";
+import { readWorkspace } from "./plan";
+import { targetLink, type TargetNavigation } from "./readiness";
 import {
   postingLink,
   findOpening,
@@ -10,9 +10,6 @@ import {
   savePosting,
 } from "./postings";
 
-export type IntakeProps = Pick<Workspace, "plan" | "save"> & {
-  onSaveError: (message: string) => void;
-};
 type Record = ReturnType<typeof openings>[number];
 
 export function PostingDetails({ opening }: Pick<Record, "opening">) {
@@ -42,7 +39,7 @@ export function OpeningCard({
   navigation,
 }: {
   record: Record;
-  navigation: IntakeProps;
+  navigation: TargetNavigation;
 }) {
   const { company, role, opening } = record;
   return (
@@ -68,7 +65,7 @@ export default function Intake({
   inbox = false,
   companyId,
 }: {
-  navigation: IntakeProps;
+  navigation: TargetNavigation;
   inbox?: boolean;
   companyId?: string;
 }) {

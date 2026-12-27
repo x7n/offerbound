@@ -1,4 +1,4 @@
-import Intake, { PostingDetails, type IntakeProps } from "./Intake";
+import Intake, { PostingDetails } from "./Intake";
 import { findOpening, postingLink } from "./postings";
 import { useState } from "react";
 import { useLocalDate } from "./LocalDate";
@@ -12,7 +12,7 @@ import {
   type Application,
   type Scheduled,
 } from "./interviews";
-import { roleLabel, roleName } from "./readiness";
+import { roleLabel, roleName, type TargetNavigation } from "./readiness";
 import type { Company, Role } from "./plan";
 
 type Opening = NonNullable<Company["openings"]>[number];
@@ -116,7 +116,7 @@ function DateSeen() {
   );
 }
 
-export function Openings(ctx: Context & IntakeProps) {
+export function Openings(ctx: Context & TargetNavigation) {
   const { company, update } = ctx;
   return (
     <div className="stack">

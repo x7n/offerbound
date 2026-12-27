@@ -11,11 +11,17 @@ import {
   Target,
   BookOpen,
 } from "lucide-react";
-import Intake, { type IntakeProps } from "../Intake";
+import Intake from "../Intake";
 import { questions } from "../plan";
-import { readiness, practiceUrl, targetUrl, roleName } from "../readiness";
+import {
+  readiness,
+  practiceUrl,
+  targetUrl,
+  roleName,
+  type TargetNavigation,
+} from "../readiness";
 
-export default function Today(props: IntakeProps) {
+export default function Today(props: TargetNavigation) {
   const { plan } = props;
   const today = useLocalDate();
   const target = plan.companies.find((c) => c.id === plan.selected);

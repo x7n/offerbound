@@ -1,6 +1,7 @@
-import Intake, { type IntakeProps } from "../Intake";
+import Intake from "../Intake";
+import type { TargetNavigation } from "../readiness";
 
-export default function Openings(props: IntakeProps) {
+export default function Openings(props: TargetNavigation) {
   return (
     <>
       <h1 tabIndex={-1}>Openings</h1>

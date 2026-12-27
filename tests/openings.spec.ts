@@ -17,6 +17,14 @@ const job = {
     "&lt;img src='https://pixel.invalid/'&gt;&lt;script&gt;alert(1)&lt;/script&gt;",
 };
 
+function observeHttpsRequests(page: Page) {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith("https:")) requests.push(request.url());
+  });
+  return requests;
+}
+
 async function paste(page: Page, text: string) {
   await page.getByLabel("Paste a job URL").evaluate((input, text) => {
     const clipboardData = new DataTransfer();
@@ -41,10 +49,9 @@ test("paste on Today, open role setup and reuse canonical posting across views",
   context,
 }) => {
   const gate = Promise.withResolvers<void>();
-  const external: string[] = [];
+  const external = observeHttpsRequests(page);
   await context.addCookies([{ url: api, name: "private", value: "secret" }]);
   await page.route(/^https:/, async (route) => {
-    external.push(route.request().url());
     if (route.request().url() !== api) return route.abort();
     const requestHeaders = await route.request().allHeaders();
     expect(requestHeaders.cookie).toBeUndefined();
@@ -103,11 +110,11 @@ test("paste on Today, open role setup and reuse canonical posting across views",
 test("unsupported links stay local, failed verification and redirects retain one retry", async ({
   page,
 }) => {
-  const requests: string[] = [];
+  const requests = observeHttpsRequests(page);
+  let attempt = 0;
   await page.route(/^https:/, async (route) => {
-    requests.push(route.request().url());
     if (route.request().url() !== api) return route.abort();
-    switch (requests.length) {
+    switch (++attempt) {
       case 1:
         return route.fulfill({
           status: 302,
@@ -153,6 +160,7 @@ test("unsupported links stay local, failed verification and redirects retain one
     await page.getByRole("button", { name: "Retry" }).click();
   }
   await expect(page.getByText("Opening saved.")).toBeVisible();
+  expect(requests).not.toContain("https://pixel.invalid/");
   expect(requests).toEqual(Array(7).fill(api));
   expect((await plan(page)).pendingLinks).toEqual([]);
 });
@@ -397,9 +405,8 @@ test("rejected provider responses cancel their streams", async ({ page }) => {
 test("host case is canonical while board and path case remain significant", async ({
   page,
 }) => {
-  const requests: string[] = [];
+  const requests = observeHttpsRequests(page);
   await page.route(/^https:/, (route) => {
-    requests.push(route.request().url());
     return route.fulfill({
       headers,
       json: {
