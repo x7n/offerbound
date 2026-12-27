@@ -112,6 +112,13 @@ export function applicationLabel(company: Company, app: Application) {
   return `${app.title} · Application ${index + 1}`;
 }
 
+export function hasRoundHistory(company: Company, id: string) {
+  return (
+    company.practice?.some((p) => p.round === id) ||
+    company.reuse?.some((l) => l.round === id)
+  );
+}
+
 export function scheduleLabels(
   company: Company,
   app: Application,
@@ -127,6 +134,7 @@ export function scheduleLabels(
   const linked = link(item);
   const name = item.name ?? linked ?? "Interview unavailable";
   const repeated =
+    (linked === name && hasRoundHistory(company, item.id)) ||
     rounds?.some((r) => r.id !== item.expected && r.name === name) ||
     company.applications?.some(
       (a) =>
@@ -204,12 +212,7 @@ export function preparation(company: Company, role: Role, plan: Plan) {
       stage.interviews.map((r) => ({ ...r, label: roundLabel(role, r) })),
     ),
     ...dates
-      .filter(
-        (s) =>
-          !s.expected ||
-          company.practice?.some((p) => p.round === s.id) ||
-          company.reuse?.some((l) => l.round === s.id),
-      )
+      .filter((s) => !s.expected || hasRoundHistory(company, s.id))
       .map((s) => ({
         id: s.id,
         name: s.name,
@@ -257,6 +260,6 @@ export function recommendation(
     return `Upcoming interview · ${round.schedule.date} · ${round.schedule.context}`;
   if (round.draft) return "Resume your saved draft.";
   return round.attempts.length
-    ? "Revisit a less practiced round."
+    ? "Revisit this round."
     : "No attempts yet for this round.";
 }

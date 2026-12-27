@@ -569,6 +569,11 @@ test("a cancelled recommendation keeps the open practice and refuses stale saves
   expect((await state()).applications[0].schedule[0].cancelled).toBe(true);
   await click("Cancel");
   await expect(dialog).toHaveCount(0);
+  await click("Practice round");
+  await field("Response").fill("Keep this answer");
+  await click("Save draft");
+  await expect(page.getByRole("status")).toContainText("Saved in this browser.");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
 });
 
 test("a filtered question stays editable when another tab changes its type", async ({
@@ -647,6 +652,11 @@ test("coding prompts, examples and responses preserve whitespace through resume"
     notes: answer,
     paused: false,
   });
+  await expect(page.locator(".process .next-up")).toContainText(
+    "Revisit this round.",
+  );
+  await view("Today");
+  await expect(page.locator(".hero")).toContainText("Revisit this round.");
 });
 
 test("same-day application interviews keep distinct labels and evidence", async ({
@@ -735,4 +745,54 @@ test("a saved draft explains priority over an unpracticed round", async ({
   await view("Today");
   await expect(page.locator(".hero h2")).toContainText("Design");
   await expect(page.locator(".hero")).toContainText("Resume your saved draft.");
+});
+
+test("a relinked interview keeps its own identity beside its namesake", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, dialog } = controls(page);
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Coding");
+  await click("Save process");
+  await view("Applications");
+  await click("Record application");
+  await field("Application title").fill("Core");
+  await field("Target role").selectOption(roles[0].id);
+  await field("I applied").check();
+  await click("Save application");
+  await click("Schedule interview");
+  await field("Recruiter").fill("Coding");
+  await field("Scheduled date").fill("2035-10-10");
+  await click("Save interview");
+  await view("Overview");
+  await click("Start practice");
+  await field("Response").fill("Original work");
+  await click("Log practice");
+  await view("Applications");
+  await click("Reschedule");
+  await field("Expected interview").selectOption({ label: "Coding" });
+  await click("Save interview");
+  await view("Overview");
+  await page.reload();
+  const historical = page
+    .getByRole("article")
+    .filter({ hasText: "Historical round" });
+  const label = "Coding · Core · Interview 1";
+  await expect(historical.locator("strong").first()).toHaveText(label);
+  await historical.getByText("Practice round").click();
+  await expect(dialog).toHaveAccessibleName("Practice · " + label);
+  await click("Cancel");
+  await expect(page.locator(".process .next-up h2")).toHaveText("Coding");
+  await click("Start practice");
+  await expect(dialog).toHaveAccessibleName("Practice · Coding");
+  await field("Activity").selectOption("Reuse saved attempt");
+  await expect(dialog.locator("select[name=attempt]")).toContainText(
+    "Core · Interview 1 · 2035-10-10",
+  );
+  await click("Cancel");
+  await view("Today");
+  await expect(page.locator(".hero h2")).toHaveText("Practice Coding");
+  await expect(page.locator(".hero")).toContainText("Core · Interview 1");
 });

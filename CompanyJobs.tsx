@@ -1,6 +1,7 @@
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   applicationLabel,
+  hasRoundHistory,
   roundLabel,
   scheduleLabels,
   statuses,
@@ -195,10 +196,7 @@ function Schedule({
 }: Context & { app: Application; item?: Scheduled }) {
   const role = company.roles.find((r) => r.id === app.role);
   if (!role) return null;
-  const hasHistory =
-    !!item &&
-    (company.practice?.some((p) => p.round === item.id) ||
-      company.reuse?.some((l) => l.round === item.id));
+  const hasHistory = !!item && hasRoundHistory(company, item.id);
   return (
     <Editor
       title={item ? "Reschedule" : "Schedule interview"}

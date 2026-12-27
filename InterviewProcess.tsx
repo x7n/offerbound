@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
+  hasRoundHistory,
   roundTypes,
   preparation,
   recommendation,
@@ -64,8 +65,7 @@ function moved<T>(items: T[], i: number, delta: number) {
 function ProcessForm({ role, company }: Props) {
   const [stages, setStages] = useState(role.stages ?? []);
   const locked = (id: string) =>
-    company.practice?.some((p) => p.round === id) ||
-    company.reuse?.some((l) => l.round === id) ||
+    hasRoundHistory(company, id) ||
     company.applications?.some((a) =>
       a.schedule.some((s) => s.expected === id),
     );

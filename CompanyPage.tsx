@@ -65,6 +65,7 @@ export default function CompanyPage({
     company,
     plan,
     update: (updated: Company) => {
+      clearStatus();
       const ok = save({ ...plan, companies: put(plan.companies, updated) });
       if (ok) onSaved("Saved in this browser.");
       else
