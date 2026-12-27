@@ -162,6 +162,8 @@ const trailingConnective = new RegExp(String.raw`(?:,|\b(?:${connective.source})
 
 function connects(previous: string, line: string) {
   return leadingConnective.test(line) || trailingConnective.test(previous) ||
+    /\b(?:that|which|who)\s*$/.test(previous) ||
+    /^\s*\p{Ll}+ed\s+by\s+/u.test(line) ||
     (/\b(?:a|an|the)\s*$/i.test(previous) && hasRole(line) && !period.test(line)) ||
     (compactAmount.test(line.trim()) && followsMeasurementVerb(previous, line));
 }

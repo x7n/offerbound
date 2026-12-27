@@ -2098,6 +2098,37 @@ test("spaced phone numbers and independent lowercase actions stay intact", () =>
   expect(localCompanies(text)[0].roles[0].stories).toHaveLength(2);
 });
 
+test("wrapped dependent clauses stay in one story while independent actions remain separate", () => {
+  const header = "Acme | Engineer\n2020 - Present\n";
+  for (const [start, end] of [
+    ["Built dashboards that", "reduced reporting time by 20%"],
+    ["Built dashboards which", "cut costs by 20%"],
+    ["Mentored engineers who", "led onboarding"],
+    ["Built dashboards", "used by 12 teams"],
+    ["Built dashboards", "adopted by 12 teams"],
+  ]) {
+    for (const gap of ["\n", "\n "]) {
+      const contribution = start + gap + end;
+      const excerpt = "- " + contribution;
+      const role = header + excerpt;
+      const promotion = "Senior Engineer\n2023 - Present\n- Led hiring.";
+      const work = role + "\n" + promotion;
+      expect(roleBlocks(work)).toEqual([role, promotion]);
+      expect(experienceBlocks("Experience\n" + work)).toEqual([role, promotion]);
+      expect(clearRole(role)).toBe(true);
+      expect(localCompanies("Experience\n" + work)).toMatchObject([{
+        employer: "Acme", roles: [
+          { title: "Engineer", stories: [{ excerpt, contribution }] },
+          { title: "Senior Engineer", stories: [{ excerpt: "- Led hiring." }] },
+        ],
+      }]);
+    }
+  }
+  const work = header + "- Built dashboards\n reduced costs by 20%";
+  expect(localCompanies("Experience\n" + work)[0].roles[0].stories.map((story) => story.contribution))
+    .toEqual(["Built dashboards", "reduced costs by 20%"]);
+});
+
 test("wrapped bullets keep connective phrases and exclude profile URLs", () => {
   const header = "Cedar Labs\nEngineer\n- Built tools for";
   const text = header + "\nmanaged services\ncut costs by 20%";
