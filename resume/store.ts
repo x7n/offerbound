@@ -244,18 +244,27 @@ export function resumeName({ draft, source }: Resume) {
 }
 
 function versionCompanies(companies: Company[]) {
-  return JSON.stringify(companies.map(({ roles, ...company }) => ({
-    ...company,
-    roles: roles.map(({ location = "", dates, period, stories, ...role }) => {
-      const { start, end, present } = period ?? readPeriod(dates);
+  return JSON.stringify(companies.map(({ employer, roles }) => ({
+    employer,
+    roles: roles.map((role) => {
+      const { start, end, present } = role.period ?? readPeriod(role.dates);
       return {
-        ...role,
-        location,
+        title: role.title,
+        team: role.team,
+        location: role.location ?? "",
+        sourceBlock: role.sourceBlock,
+        sourceEmployer: role.sourceEmployer,
         period: { start, end: present ? "" : end, present },
-        stories: stories.map(({ title = "", ...story }) => ({
-          ...story,
-          title,
-          detected: undefined,
+        stories: role.stories.map((story) => ({
+          title: story.title ?? "",
+          context: story.context,
+          contribution: story.contribution,
+          outcome: story.outcome,
+          excerpt: story.excerpt,
+          wording: story.wording,
+          approved: story.approved,
+          proposal: story.proposal,
+          origin: story.origin,
         })),
       };
     }),

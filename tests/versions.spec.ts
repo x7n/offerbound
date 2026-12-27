@@ -109,9 +109,20 @@ test("reverting imported role and story edits keeps version 1 current", async ({
   await create(page);
   await page.getByRole("button", { name: "Save as a resume" }).click();
   await page.getByText("Open and edit").click();
+  const history = await keys(page);
+  expect(history).toHaveLength(1);
+  const save = page.getByRole("button", { name: "Save version" });
   await page.locator(".company-head").click();
   await page.getByText("Edit role").click();
-  const save = page.getByRole("button", { name: "Save version" });
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByText("Remove company").click();
+  await expect(save).toBeEnabled();
+  await page.getByText("Find roles in saved text").click();
+  await expect(page.locator(".company-head")).toContainText("Cedar Labs");
+  await expect(page.getByText("Draft matches version 1")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.locator(".company-head").click();
+  await page.getByText("Edit role").click();
   async function revert(label: string, temporary: string, original: string) {
     const field = page.getByLabel(label, { exact: true });
     await expect(field).toHaveValue(original);
@@ -137,7 +148,7 @@ test("reverting imported role and story edits keeps version 1 current", async ({
   await expect(page.getByText(/Draft edited/)).toHaveCount(0);
   await page.getByText("Open and edit").click();
   await expect(save).toBeDisabled();
-  expect(await keys(page)).toHaveLength(1);
+  expect(await keys(page)).toEqual(history);
 });
 
 test("reverting compact dates and ongoing roles preserves the saved version", async ({ page }) => {
