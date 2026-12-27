@@ -42,6 +42,14 @@ export function ScanFlow({
     const offset = node.getBoundingClientRect().top;
     let top = panel.getBoundingClientRect().top - offset + node.scrollTop - 6;
     if (panel instanceof HTMLDetailsElement) panel.open = true;
+    if (review?.finding) {
+      const final = panel.querySelector("article:last-child");
+      if (final)
+        top = Math.max(
+          top,
+          final.getBoundingClientRect().top - offset + node.scrollTop - 6,
+        );
+    }
     const field = Array.from(
       panel.querySelectorAll<HTMLElement>("[data-preview] dd"),
     ).at(-1);
@@ -143,11 +151,17 @@ export function ScanFlow({
             )}
             {review.finding ? (
               <article className="card">
-                <strong>Whole-resume review · Overall</strong>
+                <strong>
+                  {review.partial ? "Partial review" : "Whole-resume review"} ·
+                  Overall
+                </strong>
                 <p>{review.finding}</p>
                 <q>{review.excerpt}</q>
                 <small>
-                  Based on validated experience. This review stays in this view.
+                  {review.count} validated{" "}
+                  {review.count === 1 ? "story" : "stories"}.{" "}
+                  {review.partial ? "Some experience stayed local. " : ""}This
+                  review stays in this view.
                 </small>
               </article>
             ) : (

@@ -9,6 +9,8 @@ import { providers, type Receipt } from "../agents";
 import { subscribeExternalPlan } from "../plan";
 import {
   resumeRequest,
+  storyRows,
+  roleLines,
   runbook,
   validateOutput,
   type ResumeRequest,
@@ -23,9 +25,11 @@ import {
   type Part,
   type ScanTask,
 } from "./scan";
+import { bullet } from "./roles";
 import { labels, type Entry } from "./Sharing";
 import {
   appendSection,
+  currentRevision,
   uniqueBlock,
   type Change,
   type Company,
@@ -200,6 +204,8 @@ export function applyScan(
 
 export type Review = {
   preliminary?: string;
+  count?: number;
+  partial?: boolean;
   pending?: boolean;
   finding?: string;
   excerpt?: string;
@@ -244,27 +250,48 @@ function preliminary(
     sections: [],
   });
   if (!resolved) return;
+  if (
+    storyRows(roleLines(resolved.stories[0].block).slice(1)).some((line) => {
+      const text = line.replace(bullet, "");
+      return text !== row.contribution && text.startsWith(row.contribution);
+    })
+  )
+    return;
   const outcome =
     /\b(reduced|increased|saved|improved|grew|cut|lowered|avoided)\b/i.test(
       row.contribution,
     );
+  return {
+    index,
+    row,
+    note:
+      "Story " +
+      (index + 1) +
+      " · " +
+      (/\d/.test(row.contribution)
+        ? "Check what the quantity measures. "
+        : "Clarify the scale of this work. ") +
+      (outcome
+        ? "Explain how you measured the outcome."
+        : "What changed as a result of your contribution?"),
+  };
+}
+
+// Only scan receipts are added automatically. Any other revision might
+// contain user edits. Never send an original again as if it were that draft.
+export function canScanOriginal(draft: Draft) {
   return (
-    "Story " +
-    (index + 1) +
-    " · " +
-    (/\d/.test(row.contribution)
-      ? "Check what the quantity measures. "
-      : "Clarify the scale of this work. ") +
-    (outcome
-      ? "Explain how you measured the outcome."
-      : "What changed as a result of your contribution?")
+    draft.revision ===
+    draft.receipts.filter(
+      (r) => r.task === "Resume scan" || r.task === "Baseline review",
+    ).length
   );
 }
 
 export function useUploadScan(
   record: Resume,
   entry: Entry | undefined,
-  change: Change,
+  change: (edit: Parameters<Change>[0]) => Promise<boolean>,
   requestRef: RefObject<AbortController | null>,
 ) {
   const [initial] = useState(record);
@@ -274,14 +301,8 @@ export function useUploadScan(
   const [retry, setRetry] = useState(!!entry && !entry.approval);
   const [review, setReview] = useState<Review>();
   const [run, setRun] = useState(0);
-  // Every edit and every receipt advances the revision once. A reload after
-  // receipts alone is safe to retry. Never review original text as an edited draft.
-  const edited = useRef(
-    initial.draft.revision !==
-      initial.draft.receipts.filter(
-        (r) => r.task === "Resume scan" || r.task === "Baseline review",
-      ).length,
-  );
+  const edited = useRef(false);
+  const revision = useEffectEvent(() => record.draft.revision);
   const evaluating = useRef(false);
   const commit = useEffectEvent((edit: Parameters<Change>[0]) => change(edit));
   useEffect(() => {
@@ -348,14 +369,22 @@ export function useUploadScan(
         setReview({});
         let authorize = authorizer(task);
         const fields = new Map<string, FieldEvent>();
-        let checked = false;
+        let checked: ReturnType<typeof preliminary>;
+        const before = revision();
+        if (!(await currentRevision(initial.id, before).catch(() => false))) {
+          if (!mounted) return;
+          setStatus("Draft changed in another tab. Reload before scanning.");
+          setView(undefined);
+          setReview(undefined);
+          return;
+        }
         const raw = await call(
           input,
           (event) => {
             if (event.type === "started") {
               fields.clear();
               authorize = authorizer(task);
-              checked = false;
+              checked = undefined;
               setReview({});
             } else if (
               event.type === "field" &&
@@ -365,12 +394,13 @@ export function useUploadScan(
                 [event.part, event.index, event.field].join("/"),
                 event,
               );
-              if (!checked && !edited.current && event.part === "experience") {
-                const note = preliminary(task, fields.values(), event.index);
-                if (note) {
-                  checked = true;
-                  setReview({ preliminary: note });
-                }
+              if (
+                !edited.current &&
+                event.part === "experience" &&
+                (!checked || checked.index === event.index)
+              ) {
+                checked = preliminary(task, fields.values(), event.index);
+                setReview({ preliminary: checked?.note });
               }
             } else throw Error();
             setView({
@@ -385,7 +415,7 @@ export function useUploadScan(
         check();
         const result = resolveScan(task, raw);
         if (!result) throw Error();
-        commit((d) => {
+        const saved = await commit((d) => {
           // Only a fresh original may replace local suggestions. A retry on an
           // already saved or edited draft must not restore removed or approved rows.
           if (
@@ -404,7 +434,29 @@ export function useUploadScan(
             task: "Resume scan",
           });
         });
+        if (!mounted) return;
         extracted = true;
+        const unchanged =
+          saved &&
+          !edited.current &&
+          (await currentRevision(initial.id, before + 1).catch(() => false));
+        if (!unchanged || edited.current || signal.aborted || !current()) {
+          if (!mounted) return;
+          setStatus(
+            edited.current
+              ? "Scan complete · Draft changed. Use the runbook below for a new review."
+              : "Scan complete · Automatic review skipped. Check saved changes and connection.",
+          );
+          setReview(undefined);
+          return;
+        }
+        if (!mounted) return;
+        if (
+          checked &&
+          JSON.stringify(checked.row) !==
+            JSON.stringify(result.data.experience[checked.index])
+        )
+          checked = undefined;
         setView(undefined);
         const completed =
           "Scan complete · " +
@@ -436,23 +488,25 @@ export function useUploadScan(
           },
         }).data;
         if (
-          edited.current ||
           !result.stories.length ||
           !evaluation ||
           result.stories.length !== scanStoryCount(task.experience)
         ) {
           setStatus(completed + "Review your draft below.");
           setReview({
-            note: edited.current
-              ? "Draft changed. Use the runbook below for a new review."
-              : "Not enough complete experience for an overall review, or the selection exceeds the review limit.",
+            note: "Not enough complete experience for an overall review, or the selection exceeds the review limit.",
           });
           return;
         }
         evaluating.current = true;
         running = receipt();
         setStatus(label + " · Finishing evaluation");
-        setReview((previous) => ({ ...previous, pending: true }));
+        setReview({
+          preliminary: checked?.note,
+          pending: true,
+          count: result.stories.length,
+          partial: job?.partial,
+        });
         const answer = await call(
           evaluation,
           (event) => {
@@ -464,13 +518,19 @@ export function useUploadScan(
         check();
         const final = validateOutput(evaluation.task, answer);
         if (edited.current || !final || !("finding" in final)) throw Error();
-        commit((d) =>
+        const recorded = await commit((d) =>
           d.receipts.push({
             ...running,
             outcome: "Completed",
             task: "Baseline review",
           }),
         );
+        if (!mounted) return;
+        if (!recorded || edited.current || signal.aborted || !current()) {
+          setStatus("Review discarded. Check saved changes and connection.");
+          setReview(undefined);
+          return;
+        }
         setReview((previous) => ({
           ...previous,
           pending: false,

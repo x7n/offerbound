@@ -1,6 +1,6 @@
 import { ResumeScan, type Entry } from "../resume/Sharing";
 import { ScanFlow } from "../resume/ScanFlow";
-import { useUploadScan } from "../resume/Scanning";
+import { canScanOriginal, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
 import { useEffect, useState, useRef } from "react";
@@ -186,7 +186,7 @@ function Studio({
       .then(setCopies)
       .catch(() => setMessage("Copy history unavailable."));
   }, [initial.id]);
-  const upload = useUploadScan(initial, approval, change, request);
+  const upload = useUploadScan(record, approval, change, request);
   const busy = legacyBusy || upload.running;
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
@@ -198,7 +198,7 @@ function Studio({
     return () => window.removeEventListener("beforeunload", warn);
   }, [state, busy]);
   async function flush() {
-    if (writing.current) return;
+    if (writing.current) return false;
     writing.current = true;
     setState("Saving");
     try {
@@ -212,14 +212,16 @@ function Studio({
         onSaved(next);
       }
       setState("Saved");
+      return true;
     } catch {
       setState("Unsaved");
+      return false;
     } finally {
       writing.current = false;
     }
   }
-  function change(edit: Parameters<Change>[0]) {
-    if (retired.current) return;
+  async function change(edit: Parameters<Change>[0]) {
+    if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     draft.revision++;
@@ -227,7 +229,7 @@ function Studio({
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
     setMessage("");
-    void flush();
+    return flush();
   }
   const { draft, source } = record;
   const approved = approvedText(record);
@@ -383,6 +385,7 @@ function Studio({
           {!source.blank &&
             !busy &&
             state === "Saved" &&
+            canScanOriginal(draft) &&
             !upload.review?.finding && (
               <details className="restart" open={upload.retry}>
                 <summary>

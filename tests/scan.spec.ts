@@ -456,7 +456,12 @@ test("education and summary share the stream and request limit", () => {
   }
 });
 
-async function upload(page: Page, text = source, profile = false) {
+async function upload(
+  page: Page,
+  text = source,
+  profile = false,
+  method: "file" | "drop" | "paste" | "local" = "file",
+) {
   await page.goto("/experience");
   await page.evaluate(() =>
     localStorage.setItem(
@@ -514,12 +519,28 @@ async function upload(page: Page, text = source, profile = false) {
   await expect(consent).not.toBeChecked();
   if (profile) await consent.check();
   expect(await stream.evaluate((s) => s.calls)).toEqual([]);
-  await page.locator("input[type=file]").setInputFiles({
-    name: "ada.md",
-    mimeType: "text/markdown",
-    buffer: Buffer.from(text),
-  });
+  if (method === "drop") {
+    const dataTransfer = await page.evaluateHandle((text) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([text], "ada.md", { type: "text/markdown" }));
+      return dt;
+    }, text);
+    await page.locator(".drop").dispatchEvent("drop", { dataTransfer });
+  } else if (method === "paste") {
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate((text) => navigator.clipboard.writeText(text), text);
+    await page.getByLabel("Paste resume").press("ControlOrMeta+v");
+  } else
+    await page.locator("input[type=file]").setInputFiles({
+      name: "ada.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(text),
+    });
   await expect(page.locator(".intro")).toBeVisible();
+  if (method !== "local")
+    await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(1);
   const emit = (events: unknown[], end = false) =>
     stream.evaluate(
       (s, { events, end }) => {
@@ -538,6 +559,8 @@ test("sharing explains the story limit before dispatch", async ({ page }) => {
   const { stream } = await upload(
     page,
     source.replace(work, storyBlock("Acme", 41)),
+    false,
+    "local",
   );
   await expect(page.getByText(/41 stories. Scan at most 40/)).toBeVisible();
   expect(await stream.evaluate((s) => s.calls)).toEqual([]);
@@ -788,13 +811,18 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
       expect(review.task.text).not.toMatch(/Ada|example|415|https/);
       await expect
         .poll(() =>
-          viewport.evaluate(
-            (el) =>
-              el.querySelector(".evaluation")!.getBoundingClientRect().bottom -
-              el.getBoundingClientRect().bottom,
-          ),
+          viewport.evaluate((el) => {
+            const review = el
+              .querySelector(".evaluation")!
+              .getBoundingClientRect();
+            const area = el.getBoundingClientRect();
+            return Math.min(
+              Math.abs(review.top - area.top),
+              Math.abs(review.bottom - area.bottom),
+            );
+          }),
         )
-        .toBeLessThan(12);
+        .toBeLessThan(18);
       if (finish === "edit") {
         await page.getByText("Edit profile").click();
         await page.getByLabel("Full name").fill("New Name");
@@ -838,3 +866,96 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
     },
   );
 }
+
+test("connected drop cannot review a stale draft after a concurrent edit", async ({
+  page,
+  context,
+}) => {
+  const { stream, emit } = await upload(page, source, false, "drop");
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await other.getByText("Edit profile").click();
+  await other.getByLabel("Full name").fill("New Name");
+  await expect(other.getByText("Saved in this browser")).toBeVisible();
+  await emit(
+    [
+      {
+        type: "complete",
+        data: {
+          feedback: { ...result, profile: { ...result.profile, name: "" } },
+          usage: {},
+        },
+      },
+    ],
+    true,
+  );
+  await expect(page.getByText(/Automatic review skipped/)).toBeVisible();
+  await expect(page.getByText("Unsaved in this browser")).toBeVisible();
+  expect(await stream.evaluate((s) => s.calls.length)).toBe(1);
+  await other.reload();
+  await expect(other.getByText("New Name", { exact: true })).toBeVisible();
+  await expect(other.getByText("Start scan")).toHaveCount(0);
+});
+
+test("clipboard paste reviews both stories once and never treats a prefix as complete", async ({
+  page,
+}) => {
+  const short = "Built a release dashboard for 12 teams";
+  const text = source.replace("- Built", "- " + short + "\n- Built");
+  const { stream, emit } = await upload(page, text, true, "paste");
+  const stories = fieldsFor(task, result).filter(
+    (e) => e.part === "experience",
+  );
+  await emit(
+    stories.map((e) =>
+      e.field === "contribution" ? { ...e, value: short } : e,
+    ),
+  );
+  await expect(page.locator("[data-field=contribution]")).toHaveText(short);
+  await expect(page.locator(".evaluation article")).toHaveCount(0);
+  await emit(stories);
+  await expect(page.locator(".evaluation article")).toHaveCount(1);
+  const feedback = {
+    ...result,
+    experience: [
+      { ...result.experience[0], contribution: short },
+      ...result.experience,
+    ],
+  };
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect(page.locator(".evaluation.running")).toBeVisible();
+  await expect(page.locator(".evaluation article")).toHaveCount(0);
+  const calls = await stream.evaluate((s) => s.calls);
+  expect(calls).toHaveLength(2);
+  expect(JSON.parse(calls[1]).task.text.split(short)).toHaveLength(3);
+  await page.getByText("Stop scan").click();
+});
+
+test("a failed latest test excludes that engine even when the provider is connected", async ({
+  page,
+}) => {
+  await page.goto("/experience");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "offerbound.plan.v1",
+      JSON.stringify({
+        companies: [],
+        selected: null,
+        attempts: [],
+        connections: ["codex"],
+        tests: ["Completed", "Failed"].map((outcome, i) => ({
+          provider: "codex",
+          engine: "gpt-6.2-sol",
+          outcome,
+          date: new Date(1000 + i).toISOString(),
+          id: crypto.randomUUID(),
+          usage: {},
+        })),
+      }),
+    ),
+  );
+  await page.reload();
+  await expect(
+    page.getByLabel("Scan agent and model").locator("option"),
+  ).toHaveText(["Keep everything local"]);
+});

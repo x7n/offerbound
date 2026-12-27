@@ -156,11 +156,15 @@ attempt” or “Compare with posting.” Keep the result with that task.
 
 1. **Agent** lets the candidate choose their own provider and model or
    work manually. Offer explicit copy and paste for external tools.
-2. **Privacy** controls saved history and deletion. Before each transfer,
+2. **Privacy** controls saved history and deletion. For manual transfers,
    show the destination and exact selected excerpts, including any prompt,
    posting or response. Start with no evidence selected. Let the candidate
    remove items, preview and cancel. A record link grants no access to
    related notes. Reconfirm changes to the selection or destination.
+   For automatic resume intake, show the tested destination, categories,
+   review scope and local-only choice before the upload, drop or paste.
+   The entry action starts extraction and permits one experience review.
+   Profile is opt-in for extraction only. See [Resume studio](../README.md#resume-studio).
 3. **Usage** shows a receipt per request with task, time, provider, model,
    outcome and separate input and output token counts. Display a reported
    zero as 0 and missing counts as “Unreported.” For example, 800 input

@@ -31,6 +31,7 @@ export type Approval = {
   input: ScanRequest;
   current: () => boolean;
   omitted: boolean;
+  partial: boolean;
 };
 export type Entry = { approval?: Approval; message: string };
 
@@ -175,7 +176,8 @@ export function prepare(
         task.profile.push({ field: "links", value });
       else omitted = true;
   }
-  for (const block of experienceBlocks(text)) {
+  const blocks = experienceBlocks(text);
+  for (const block of blocks) {
     if (scanRole(block) && eligible(block)) task.experience.push(block);
     else omitted = true;
   }
@@ -213,7 +215,15 @@ export function prepare(
       message:
         "Saved locally. No supported selection fits this scan. Check unassigned text, shorten the source or edit manually.",
     };
-  return { approval: { input, current: dest.current, omitted }, message: "" };
+  return {
+    approval: {
+      input,
+      current: dest.current,
+      omitted,
+      partial: blocks.length !== task.experience.length,
+    },
+    message: "",
+  };
 }
 
 export function ResumeScan({
@@ -230,8 +240,7 @@ export function ResumeScan({
     <section className="section resume-scan">
       <h2>Scan the saved original</h2>
       <small>
-        Editor changes stay local. Scanning uses the original text. Previously
-        edited drafts keep their changes and skip automatic evaluation.
+        Scanning uses the original text. Existing approved stories stay intact.
       </small>
       {controls}
       <button

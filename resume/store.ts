@@ -319,6 +319,15 @@ export async function create(source: Original, detected?: Recognition) {
   }
 }
 
+export async function currentRevision(id: string, revision: number) {
+  const db = await connect();
+  try {
+    return (await db.get("drafts", id))?.revision === revision;
+  } finally {
+    db.close();
+  }
+}
+
 export async function save(id: string, next: Draft, expected: number) {
   const db = await connect();
   try {
