@@ -118,7 +118,7 @@ export function Questions({ company, update }: Context) {
         quiet={!!q}
         action="Save question"
         submit={(get, data) => {
-          if (!get("text")) return "Enter a prompt.";
+          if (!get("text").trim()) return "Enter a prompt.";
           const saved = update({
             ...company,
             questions: put(company.questions, {

@@ -76,7 +76,7 @@ test("shared library, all-role watch preferences and explicit question links sur
   await click("Add signal");
   await field("Culture").fill("Own outcomes");
   await field("Source").fill("Public handbook");
-  await field("Private notes").fill("Follow up");
+  await field("Private notes").fill("  Follow up\n  Tomorrow\n");
   await click("Save signal");
   await view("Questions");
   await click("Add question");
@@ -98,7 +98,7 @@ test("shared library, all-role watch preferences and explicit question links sur
   await expect(page.getByText("Lead a project")).toBeVisible();
   await view("Runbook");
   await click("Edit signal");
-  await expect(field("Private notes")).toHaveValue("Follow up");
+  await expect(field("Private notes")).toHaveValue("  Follow up\n  Tomorrow\n");
   await dialog.press("Escape");
   await view("Openings");
   await page.getByLabel("Role: Platform").check();
@@ -114,12 +114,15 @@ test("shared library, all-role watch preferences and explicit question links sur
   await field("Source").fill("Official board");
   await click("Save opening");
   await click("Record application");
+  await field("Notes").fill("  Follow up\n  Tomorrow\n");
   await click("Save application");
   await expect(dialog).toBeVisible();
   await field("I applied").check();
   await click("Save application");
   await view("Applications");
   await expect(page.getByText("Core · Applied")).toBeVisible();
+  await click("Edit application");
+  await expect(field("Notes")).toHaveValue("  Follow up\n  Tomorrow\n");
 });
 test("ordered groups, practice before applying, prior evidence and actual schedules stay role scoped", async ({
   page,
@@ -466,8 +469,8 @@ test("shared question history identifies the role of each attempt", async ({
 test("repeated interviews retain their stage and position when reused", async ({
   page,
 }) => {
-  await seed(page);
-  const { click, view, field, dialog } = controls(page);
+  const roles = await seed(page);
+  const { click, view, field, dialog, state } = controls(page);
   await view("Questions");
   await click("Add question");
   await field("Prompt").fill("Explain the solution");
@@ -507,6 +510,30 @@ test("repeated interviews retain their stage and position when reused", async ({
   await page.getByText("Practice history (2)").click();
   await expect(page.locator("details")).toContainText(first);
   await expect(page.locator("details")).toContainText(last);
+  await view("Applications");
+  await click("Record application");
+  await field("Application title").fill("Payments");
+  await field("Target role").selectOption(roles[0].id);
+  await field("I applied").check();
+  await click("Save application");
+  await click("Schedule interview");
+  const label = "Coding · " + last;
+  await field("Expected interview").selectOption({ label });
+  await field("Scheduled date").fill("2035-10-10");
+  await click("Save interview");
+  const saved = await state();
+  expect(saved.applications[0].schedule[0].expected).toBe(
+    saved.roles[0].stages[1].interviews[1].id,
+  );
+  await expect(page.getByText("Linked to " + label)).toBeVisible();
+  await view("Overview");
+  await expect(rounds.nth(3).locator("strong").first()).toHaveText(label);
+  await expect(page.locator(".process .next-up h2")).toHaveText(label);
+  await click("Start practice");
+  await expect(dialog).toHaveAccessibleName("Practice · " + label);
+  await click("Cancel");
+  await view("Today");
+  await expect(page.locator(".hero")).toContainText(label);
 });
 
 test("a cancelled recommendation keeps the open practice and refuses stale saves", async ({
@@ -571,4 +598,53 @@ test("a filtered question stays editable when another tab changes its type", asy
   await dialog.press("Escape");
   await page.getByLabel("Filter by type").selectOption("Coding");
   await expect(page.getByText("Remote change")).toBeVisible();
+});
+
+test("coding prompts, examples and responses preserve whitespace through resume", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, view, field, dialog, state } = controls(page);
+  const text = "    def solve(self):\n        pass\n";
+  const detail = "    assert solve() == 1  \n";
+  const answer = "    value = 1\n    return value\n";
+  await view("Questions");
+  await click("Add question");
+  await field("Question type").selectOption("Coding");
+  await field("Problem statement").fill("   \n");
+  await click("Save question");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await field("Problem statement").fill(text);
+  await field("Format, examples").fill(detail);
+  await click("Save question");
+  await page.reload();
+  await click("Edit question");
+  await expect(field("Problem statement")).toHaveValue(text);
+  await expect(field("Format, examples")).toHaveValue(detail);
+  await click("Cancel");
+  await view("Overview");
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Pairing");
+  await field("Interview format").selectOption("Coding");
+  await click("Save process");
+  await click("Start practice");
+  await field("Response").fill("  \n");
+  await click("Save draft");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await field("Response").fill(answer);
+  await click("Save draft");
+  await page.reload();
+  await page.locator(".process .next-up").getByText("Resume practice").click();
+  await expect(field("Response")).toHaveValue(answer);
+  await expect(dialog.locator(".response")).toHaveJSProperty(
+    "textContent",
+    text + "\n" + detail,
+  );
+  await click("Log practice");
+  expect((await state()).practice[0]).toMatchObject({
+    prompt: text + "\n" + detail,
+    notes: answer,
+    paused: false,
+  });
 });

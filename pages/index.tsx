@@ -55,7 +55,7 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
         <h2>
           {round ? (
             <>
-              Practice <em>{round.name}</em>
+              Practice <em>{round.label}</em>
             </>
           ) : empty ? (
             <>

@@ -406,7 +406,7 @@ export default function InterviewProcess(
   function practice(r: Interview, primary = false) {
     return (
       <Editor
-        title={"Practice · " + r.name}
+        title={"Practice · " + r.label}
         label={
           r.draft
             ? "Resume practice"
@@ -431,8 +431,8 @@ export default function InterviewProcess(
             draft?.prompt ??
             (q ? [q.text, q.detail].filter(Boolean).join("\n") : get("prompt"));
           if (
-            !prompt ||
-            (get("kind") === "New practice" && !get("notes")) ||
+            !prompt.trim() ||
+            (get("kind") === "New practice" && !get("notes").trim()) ||
             (get("kind") !== "New practice" && !get("source"))
           )
             return "Complete the required fields.";
@@ -465,12 +465,12 @@ export default function InterviewProcess(
   }
   function interview(r: Interview) {
     const schedule = r.original ?? r.schedule;
-    const linked = planned.find((p) => p.id === r.original?.expected);
+    const linked = r.original?.linked;
     return (
       <article className="record" key={r.id}>
         <div className="actions spread">
           <div>
-            <strong>{r.name}</strong>
+            <strong>{r.label}</strong>
             <small>
               {r.type} · {r.attempts.length ? "Practiced" : "No attempts"}
             </small>
@@ -479,7 +479,7 @@ export default function InterviewProcess(
         </div>
         {schedule && (
           <p>
-            {linked && "Historical round · Linked to " + linked.name + " · "}
+            {linked && "Historical round · Linked to " + linked + " · "}
             {schedule.cancelled && "Cancelled · "}
             {schedule.past && "Past · "}
             {schedule.date} · {schedule.application} · {schedule.name} ·{" "}
@@ -520,7 +520,7 @@ export default function InterviewProcess(
             {next && (
               <div className="next-up share">
                 <span className="caption">Next practice</span>
-                <h2>{next.name}</h2>
+                <h2>{next.label}</h2>
                 <p>
                   {next.schedule
                     ? "Upcoming interview · " +

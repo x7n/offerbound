@@ -12,6 +12,7 @@ export const statuses = [
   "Closed",
 ] as const;
 const name = z.string().trim().min(1);
+const nonblank = z.string().regex(/\S/);
 const round = z.object({ id: z.uuid(), name, type: z.enum(roundTypes) });
 export const stage = z
   .object({
@@ -30,7 +31,7 @@ export const signal = z.object({
 export const prompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
-  text: name,
+  text: nonblank,
   detail: z.string(),
   roles: z.array(z.uuid()),
 });
@@ -67,7 +68,7 @@ export const practice = z.object({
   name,
   question: z.uuid().optional(),
   paused: z.boolean().optional(),
-  prompt: name,
+  prompt: nonblank,
   kind: z.enum(["New practice", "Previous practice", "External practice"]),
   source: name,
   date: z.iso.date(),
@@ -86,25 +87,34 @@ export function today() {
   return new Date().toLocaleDateString("sv-SE");
 }
 
-export function expected(role: Role) {
-  return (role.stages ?? []).flatMap((s) => s.interviews);
+function position(role: Role, id: string) {
+  for (const [index, stage] of (role.stages ?? []).entries()) {
+    const interview = stage.interviews.findIndex((r) => r.id === id);
+    if (interview >= 0)
+      return `Stage ${index + 1} · ${stage.name} · Interview ${interview + 1}`;
+  }
 }
 
-export function scheduleLabel(item: Scheduled, role?: Role) {
-  const linked = role && expected(role).find((r) => r.id === item.expected);
-  return item.name ?? linked?.name ?? "Interview unavailable";
+export function roundLabel(role: Role, round: Round) {
+  const repeated = role.stages?.some((stage) =>
+    stage.interviews.some((r) => r.id !== round.id && r.name === round.name),
+  );
+  return repeated ? round.name + " · " + position(role, round.id) : round.name;
+}
+
+export function scheduleLabels(item: Scheduled, role?: Role) {
+  const round = role?.stages
+    ?.flatMap((stage) => stage.interviews)
+    .find((r) => r.id === item.expected);
+  const linked = role && round && roundLabel(role, round);
+  return { name: item.name ?? linked ?? "Interview unavailable", linked };
 }
 
 export function provenance(company: Company, practice: Practice) {
   const details = [practice.kind, practice.source, practice.assistance];
   const role = company.roles.find((r) => r.id === practice.role);
-  for (const [index, stage] of (role?.stages ?? []).entries()) {
-    const position = stage.interviews.findIndex((r) => r.id === practice.round);
-    if (position >= 0) {
-      details.push(`Stage ${index + 1} · ${stage.name} · Interview ${position + 1}`);
-      return details.join(" · ");
-    }
-  }
+  const location = role && position(role, practice.round);
+  if (location) return [...details, location].join(" · ");
   for (const app of company.applications ?? []) {
     const interview = app.schedule.find((s) => s.id === practice.round);
     if (interview) {
@@ -146,7 +156,7 @@ export function preparation(company: Company, role: Role, plan: Plan) {
     .flatMap((a) =>
       a.schedule.map((s) => ({
         ...s,
-        name: scheduleLabel(s, role),
+        ...scheduleLabels(s, role),
         application: a.title,
         status: a.status,
         past: s.date < date,
@@ -158,7 +168,9 @@ export function preparation(company: Company, role: Role, plan: Plan) {
       })),
     );
   const rounds = [
-    ...expected(role),
+    ...(role.stages ?? []).flatMap((stage) =>
+      stage.interviews.map((r) => ({ ...r, label: roundLabel(role, r) })),
+    ),
     ...dates
       .filter(
         (s) =>
@@ -166,7 +178,12 @@ export function preparation(company: Company, role: Role, plan: Plan) {
           company.practice?.some((p) => p.round === s.id) ||
           company.reuse?.some((l) => l.round === s.id),
       )
-      .map((s) => ({ id: s.id, name: s.name, type: "Other" as const })),
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        label: s.name,
+        type: "Other" as const,
+      })),
   ].map((r) => {
     const links = new Set(
       company.reuse?.filter((l) => l.round === r.id).map((l) => l.attempt),

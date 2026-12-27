@@ -1,7 +1,7 @@
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
-  expected,
-  scheduleLabel,
+  roundLabel,
+  scheduleLabels,
   statuses,
   today,
   type Application,
@@ -235,7 +235,7 @@ function Schedule({
             <optgroup key={s.id} label={s.name}>
               {s.interviews.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.name}
+                  {roundLabel(role, r)}
                 </option>
               ))}
             </optgroup>
@@ -295,21 +295,21 @@ export function Applications(ctx: Context) {
             <small>{roleLabel(company, a.role)}</small>
             <p>Next step · {a.next || "Undecided"}</p>
             <p className="response">{a.notes}</p>
-            {a.schedule.map((s) => (
-              <div className="actions spread" key={s.id}>
-                <div>
-                  {s.cancelled && "Cancelled · "}
-                  {s.date} · {scheduleLabel(s, role)}
-                  <small>
-                    {s.expected && role
-                      ? "Linked to " +
-                        expected(role).find((r) => r.id === s.expected)?.name
-                      : "Different round"}
-                  </small>
+            {a.schedule.map((s) => {
+              const { name, linked } = scheduleLabels(s, role);
+              return (
+                <div className="actions spread" key={s.id}>
+                  <div>
+                    {s.cancelled && "Cancelled · "}
+                    {s.date} · {name}
+                    <small>
+                      {linked ? "Linked to " + linked : "Different round"}
+                    </small>
+                  </div>
+                  <Schedule {...ctx} app={a} item={s} />
                 </div>
-                <Schedule {...ctx} app={a} item={s} />
-              </div>
-            ))}
+              );
+            })}
             <Schedule {...ctx} app={a} />
           </article>
         );

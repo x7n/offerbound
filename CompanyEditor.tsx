@@ -67,10 +67,11 @@ export function CompanyEditors({ children }: { children: ReactNode }) {
                 e.currentTarget,
                 (e.nativeEvent as SubmitEvent).submitter,
               );
-              const result = draft.submit(
-                (k) => String(data.get(k) ?? "").trim(),
-                data,
-              );
+              const result = draft.submit((key) => {
+                const value = String(data.get(key) ?? "");
+                const field = e.currentTarget.elements.namedItem(key);
+                return field instanceof HTMLTextAreaElement ? value : value.trim();
+              }, data);
               if (result === true) dialog.current?.close();
               else
                 setError(
