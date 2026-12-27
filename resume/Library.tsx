@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   readVersion,
+  matchesVersion,
   resumeName,
   type Resume,
   type ResumeVersion,
@@ -46,9 +47,7 @@ export function Library({
               <small>
                 {latest
                   ? latest.savedAt.toLocaleString() +
-                    (latest.revision !== draft.revision
-                      ? " · Draft edited"
-                      : "")
+                    (!matchesVersion(draft) ? " · Draft edited" : "")
                   : draft.baseline
                     ? draft.baseline.version + " · Findings saved"
                     : "No saved versions"}

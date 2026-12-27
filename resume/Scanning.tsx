@@ -285,7 +285,7 @@ function preliminary(
 // contain user edits. Never send an original again as if it were that draft.
 export function canScanOriginal(draft: Draft) {
   return (
-    draft.revision ===
+    draft.revision - (draft.metadataWrites ?? 0) ===
     draft.receipts.filter(
       (r) => r.task === "Resume scan" || r.task === "Baseline review",
     ).length
@@ -546,7 +546,13 @@ export function useUploadScan(
           preliminary: checked?.note,
           revision: before + 2,
         };
-        const recorded = await commit((d) => {
+        // Validation is the acceptance boundary. End the cancellable operation
+        // before queuing the result through normal draft save and retry.
+        evaluating.current = false;
+        setJob(undefined);
+        setReview(baseline);
+        setStatus(completed + "Evaluation complete.");
+        void commit((d) => {
           d.baseline = baseline;
           d.receipts.push({
             ...running,
@@ -554,14 +560,6 @@ export function useUploadScan(
             task: "Baseline review",
           });
         });
-        if (!mounted) return;
-        if (!recorded || edited.current || signal.aborted || !current()) {
-          setStatus("Review discarded. Check saved changes and connection.");
-          setReview(undefined);
-          return;
-        }
-        setReview(baseline);
-        setStatus(completed + "Evaluation complete.");
       } catch {
         if (!mounted) return;
         if (signal.aborted) running.outcome = "Canceled";

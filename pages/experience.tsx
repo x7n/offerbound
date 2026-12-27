@@ -13,6 +13,8 @@ import {
   saveVersion,
   resumeName,
   hasResumeContent,
+  matchesVersion,
+  versionContent,
   historyFor,
   preserve,
   approvedText,
@@ -35,6 +37,12 @@ function download(blob: Blob, name: string) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function initialSelection(rows: Resume[]) {
+  if (rows.some(({ draft }) => draft.versions?.length || draft.baseline))
+    return "library";
+  return rows[0]?.id;
 }
 
 export default function Experience(workspace: Workspace) {
@@ -67,7 +75,11 @@ export default function Experience(workspace: Workspace) {
           (a, b) => Number(pending.has(b.id)) - Number(pending.has(a.id)),
         );
         setRecords(rows);
-        if (rows.length && pending.has(rows[0].id)) setSelected(rows[0].id);
+        setSelected(
+          rows.length && pending.has(rows[0].id)
+            ? rows[0].id
+            : initialSelection(rows),
+        );
       })
       .catch(() => setError(true));
     return () => {
@@ -76,10 +88,29 @@ export default function Experience(workspace: Workspace) {
     };
   }, []);
   const current =
-    selected === undefined &&
-    !records?.some(({ draft }) => draft.versions?.length || draft.baseline)
+    selected === undefined
       ? records?.[0]
       : records?.find((item) => item.id === selected);
+  async function open(id: string) {
+    setNotice("");
+    if (id && id !== "library") {
+      setRecords(undefined);
+      try {
+        const rows = await library();
+        setRecords(rows);
+        if (!rows.some((row) => row.id === id)) {
+          setSelected("library");
+          setNotice("This resume is no longer available.");
+          return;
+        }
+      } catch {
+        setError(true);
+        return;
+      }
+    }
+    setSelected(id);
+    window.scrollTo(0, 0);
+  }
   const ready = !!records;
   useEffect(() => {
     if (ready)
@@ -99,14 +130,7 @@ export default function Experience(workspace: Workspace) {
     return (
       <>
         {notice && <p role="status">{notice}</p>}
-        <Library
-          records={records}
-          open={(id) => {
-            setSelected(id);
-            setNotice("");
-            window.scrollTo(0, 0);
-          }}
-        />
+        <Library records={records} open={open} />
       </>
     );
   if (!current)
@@ -114,7 +138,9 @@ export default function Experience(workspace: Workspace) {
       <>
         {notice && <p role="status">{notice}</p>}
         <Import
-          onCancel={records.length ? () => setSelected(undefined) : undefined}
+          onCancel={
+            records.length ? () => open(initialSelection(records)!) : undefined
+          }
           workspace={workspace}
           onCreate={(r, approval) => {
             setApprovedScan(approval ? { id: r.id, approval } : undefined);
@@ -142,8 +168,7 @@ export default function Experience(workspace: Workspace) {
       }}
       select={(i) => {
         setApprovedScan(undefined);
-        setSelected(records[i]?.id ?? "");
-        setNotice("");
+        void open(records[i]?.id ?? "");
       }}
       notice={notice}
       onDeleted={() => {
@@ -265,7 +290,15 @@ function Studio({
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
+    const previous = latest.current;
+    if (draft.name !== previous.draft.name)
+      draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
     draft.revision++;
+    if (
+      draft.versions?.length &&
+      versionContent(previous) !== versionContent({ ...previous, draft })
+    )
+      draft.contentRevision = draft.revision;
     latest.current = { ...latest.current, draft };
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
@@ -276,7 +309,7 @@ function Studio({
   const approved = approvedText(record);
   const versions = draft.versions ?? [];
   const empty = !hasResumeContent(draft);
-  const unchanged = versions.at(-1)?.revision === draft.revision;
+  const unchanged = matchesVersion(draft);
   async function snapshot() {
     if (
       busy ||

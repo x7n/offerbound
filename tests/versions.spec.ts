@@ -181,3 +181,32 @@ test("a v1 library retains its original, legacy contact and export when versione
   await expect(page.getByText("Earlier approved text")).toBeVisible();
   expect((await keys(page))[0][0]).toBe("early");
 });
+
+test("saving and naming a local import preserves scan access and another tab opens the latest draft", async ({
+  page,
+  context,
+}) => {
+  await create(page);
+  await page.getByLabel("Resume name").fill("Local resume");
+  await page.getByText("Save as a resume").click();
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await other.getByText("Open and edit").click();
+  await expect(other.getByText("Scan saved original")).toBeVisible();
+  await other.getByLabel("Resume name").fill("Renamed resume");
+  await other.getByText("Save version", { exact: true }).click();
+  await expect(other.getByText("Open and edit")).toBeVisible();
+  await page.getByText("Open and edit").click();
+  await expect(page.getByLabel("Resume name")).toHaveValue("Renamed resume");
+  await expect(
+    page.getByRole("button", { name: /^Version 2 ·/ }),
+  ).toBeVisible();
+  await expect(page.getByText("Scan saved original")).toBeVisible();
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("Riley Taylor");
+  await expect(
+    page.getByText("Saved in this browser", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Scan saved original")).toHaveCount(0);
+});

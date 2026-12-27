@@ -70,6 +70,8 @@ const versionHeader = z.object({
 const draft = z.object({
   name: z.string().optional(),
   versions: z.array(versionHeader).optional(),
+  metadataWrites: z.number().int().nonnegative().optional(),
+  contentRevision: z.number().int().nonnegative().optional(),
   baseline: z.object({
     version: z.string(),
     finding: z.string(),
@@ -243,6 +245,15 @@ export function resumeName({ draft, source }: Resume) {
   return draft.name?.trim() || (source.blank ? "Untitled resume" : source.name);
 }
 
+// Receipts, review findings and revision bookkeeping are not versioned content.
+export function versionContent(record: Resume) {
+  return JSON.stringify([resumeName(record), record.draft.template, record.draft.companies]);
+}
+
+export function matchesVersion(draft: Draft) {
+  return !!draft.versions?.length && draft.versions.at(-1)?.revision === draft.contentRevision;
+}
+
 interface Library extends DBSchema {
   versions: { key: [string, string]; value: ResumeVersion };
   originals: { key: string; value: Original };
@@ -390,13 +401,15 @@ export async function saveVersion(record: Resume): Promise<Resume> {
     const drafts = tx.objectStore("drafts");
     const stored = await drafts.get(id);
     if (!stored || stored.revision !== draft.revision) throw Error("Draft changed");
-    if (stored.versions?.at(-1)?.revision === stored.revision)
+    if (matchesVersion(stored))
       throw Error("Version already saved");
     const revision = draft.revision + 1;
     const versionId = crypto.randomUUID();
     const savedAt = new Date();
     const next = {
       ...draft,
+      metadataWrites: (draft.metadataWrites ?? 0) + 1,
+      contentRevision: revision,
       baseline: draft.baseline?.revision === draft.revision
         ? { ...draft.baseline, revision }
         : draft.baseline,
