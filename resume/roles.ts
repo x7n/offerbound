@@ -51,7 +51,7 @@ export function extractUrls(text: string) {
       value = value.replace(/[.,;:!?]+$/, "");
     }
     urls.push({ label: label ?? "Website", value });
-    return " " + remainder;
+    return "\n" + remainder;
   });
   return { urls, plain };
 }
@@ -134,7 +134,7 @@ export function employerBeforeTitle(line: string, next: string) {
 }
 
 function startsNumber(value: string) {
-  return /^\p{Nd}/u.test(value) || percentage.test(value);
+  return /^(?:\p{Sc}\s*)?\p{Nd}/u.test(value) || percentage.test(value);
 }
 
 function connects(previous: string, line: string) {
@@ -178,6 +178,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
       return !connects(lines[index - 1], line) &&
+        !(employer && /^\p{Ll}+\s/u.test(line)) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }

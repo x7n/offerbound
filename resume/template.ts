@@ -113,11 +113,12 @@ function contactValues(bit: string) {
   const email = plain.match(emails)?.[0];
   const phone = phoneText(plain.replace(emails, "|")).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
   let rest = plain;
-  if (email) rest = rest.replace(email, " ");
-  if (phone) rest = rest.replace(phone, " ");
-  rest = rest.trim().replace(/^[,;]+|[,;]+$/g, "").trim();
-  if (urls.length && /^[\s,;.]*$/.test(rest)) rest = "";
-  return { email, phone, urls, rest };
+  if (email) rest = rest.replace(email, "\n");
+  if (phone) rest = rest.replace(phone, "\n");
+  const fragments = rest.split("\n")
+    .map((part) => part.trim().replace(/^[,;]+|[,;]+$/g, "").trim())
+    .filter((part) => part && !(urls.length && /^[\s,;.]*$/.test(part)));
+  return { email, phone, urls, fragments };
 }
 
 function contactPart(raw: string) {
@@ -154,7 +155,7 @@ function contactParts(line: string, first: boolean) {
   const initial = fields[0];
   if (first && initial && !initial.label) {
     const gap = initial.value.match(/^(.+?)\s{2,}(.+)$/);
-    if (gap && candidateName(gap[1]) && cityState.test(contactValues(gap[2]).rest))
+    if (gap && candidateName(gap[1]) && cityState.test(contactValues(gap[2]).fragments[0] ?? ""))
       fields.splice(0, 1, contactPart(gap[1]), contactPart(gap[2]));
   }
   return fields;
@@ -165,11 +166,11 @@ export function profileCovers(line: string, profile: Set<string>, first: boolean
   return parts.length > 0 && parts.every(({ label, value }) => {
     if (profile.has(value)) return true;
     if (label) return false;
-    const { urls, email, phone, rest } = contactValues(value);
+    const { urls, email, phone, fragments } = contactValues(value);
     return urls.every((url) => profile.has(url.value)) &&
       (!email || profile.has(email)) &&
       (!phone || profile.has(phone)) &&
-      (!rest || (value.includes(rest) && profile.has(rest)));
+      fragments.every((part) => profile.has(part));
   });
 }
 
@@ -181,16 +182,17 @@ function readContact(result: Template, line: string, first: boolean) {
       else result.custom.push({ label, value: bit });
       continue;
     }
-    const { email, phone, urls, rest } = contactValues(bit);
+    const { email, phone, urls, fragments } = contactValues(bit);
     result.links.push(...urls);
     if (email) result.email ||= email;
     if (phone) result.phone ||= phone;
-    if (!rest || !bit.includes(rest)) continue;
-    const city = rest.match(cityState)?.[1];
-    if (!result.location && city && (result.name || city.split(/\s+/).length <= 2))
-      result.location = rest;
-    else if (first && !index && bit.startsWith(rest) && candidateName(rest))
-      result.name = rest;
+    for (const part of fragments) {
+      const city = part.match(cityState)?.[1];
+      if (!result.location && city && (result.name || city.split(/\s+/).length <= 2))
+        result.location = part;
+      else if (first && !index && part === fragments[0] && bit.startsWith(part) && candidateName(part))
+        result.name = part;
+    }
   }
 }
 

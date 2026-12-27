@@ -2143,6 +2143,10 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Migrated services to\nAWS across three regions",
     "- Built tools for\n the operations group",
     "- Built dashboards serving\n the operations group",
+    "- Built dashboards serving\nthe operations group",
+    "- Reduced costs by\n $2 million",
+    "- Reduced costs from\n€3 million to €2 million",
+    "- Reduced costs from £3 million\nto £2 million",
     "- Built dashboards serving\n  AWS customers across\n  three regions",
     "- Built tools for\n AWS and\n the operations group",
   ]) {
@@ -2289,6 +2293,11 @@ test("space-separated headers keep names, locations and punctuated Markdown targ
   expect(readTemplate("# Ada Moreno ada@example.test https://ada.test")).toMatchObject({
     name: "Ada Moreno", email, links: [{ value: "https://ada.test" }],
   });
+  for (const contact of [email, "(415) 555-0123", "https://ada.test"]) {
+    expect(readTemplate(`# Ada Moreno ${contact} Oakland, CA`)).toMatchObject({
+      name: "Ada Moreno", location: "Oakland, CA",
+    });
+  }
   expect(readTemplate("Oakland, CA ada@example.test")).toMatchObject({ location: "Oakland, CA", email });
   expect(readTemplate("# Ada Moreno | [Portfolio](https://ada.test), [Code](https://github.com/ada)").links)
     .toEqual([{ label: "Portfolio", value: "https://ada.test" }, { label: "Code", value: "https://github.com/ada" }]);
@@ -2317,7 +2326,7 @@ test("wide spaces inside an existing location preserve the entire city", () => {
 
 test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
   await page.goto("/experience");
-  const complete = "# Ada Moreno    San  Francisco, CA 1234567890@example.test <https://ada.test> https://ada.test, (https://github.com/ada)\nSan  Francisco, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
+  const complete = "# Ada Moreno 1234567890@example.test San  Francisco, CA <https://ada.test> https://ada.test, (https://github.com/ada)\nSan  Francisco, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
   const partial = "Ada Moreno Oakland, CA 1234567890@example.test\nAda Moreno | 1234567890@example.test | Available weekends\n1234567890@example.test (415) 555-0123 Available evenings";
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
