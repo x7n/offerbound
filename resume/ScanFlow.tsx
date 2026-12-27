@@ -152,7 +152,7 @@ export function ScanFlow({
             {review.finding ? (
               <article className="card">
                 <strong>
-                  {review.partial ? "Partial review" : "Whole-resume review"} ·
+                  {review.partial ? "Partial review" : "Validated experience review"} ·
                   Overall
                 </strong>
                 <p>{review.finding}</p>
