@@ -1,4 +1,4 @@
-import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, safeLine, startsRole } from "./roles";
+import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, safeLine, startsRole } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -58,8 +58,6 @@ function markdownHeading(line: string) {
 export function heading(line: string, first = false) {
   return classify(line, "", "", first).title;
 }
-
-const cityState = /^([\p{L} .'-]+),\s*[A-Z]{2}$/u;
 
 function classify(line: string, next: string, section: string, first: boolean) {
   const title = knownHeading(line);
@@ -132,7 +130,11 @@ function contactPart(raw: string) {
   };
 }
 
-function contactParts(line: string) {
+function candidateName(value: string) {
+  return !hasRole(value) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(value);
+}
+
+function contactParts(line: string, first: boolean) {
   const bits = clean(line).split(/(\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d))/i);
   const parts = [contactPart(bits[0])];
   for (let i = 2; i < bits.length; i += 2) {
@@ -148,16 +150,18 @@ function contactParts(line: string) {
     }
     parts.push(part);
   }
-  return parts.filter((part) => part.value).flatMap((part) => {
-    if (part.label) return part;
-    const gap = part.value.match(/^(.+?)\s{2,}(.+)$/);
-    if (!gap || !cityState.test(contactValues(gap[2]).rest)) return part;
-    return [contactPart(gap[1]), contactPart(gap[2])];
-  });
+  const fields = parts.filter((part) => part.value);
+  const initial = fields[0];
+  if (first && initial && !initial.label) {
+    const gap = initial.value.match(/^(.+?)\s{2,}(.+)$/);
+    if (gap && candidateName(gap[1]) && cityState.test(contactValues(gap[2]).rest))
+      fields.splice(0, 1, contactPart(gap[1]), contactPart(gap[2]));
+  }
+  return fields;
 }
 
-export function profileCovers(line: string, profile: Set<string>) {
-  const parts = contactParts(line);
+export function profileCovers(line: string, profile: Set<string>, first: boolean) {
+  const parts = contactParts(line, first);
   return parts.length > 0 && parts.every(({ label, value }) => {
     if (profile.has(value)) return true;
     if (label) return false;
@@ -170,7 +174,7 @@ export function profileCovers(line: string, profile: Set<string>) {
 }
 
 function readContact(result: Template, line: string, first: boolean) {
-  for (const [index, { label, value: bit, field, link }] of contactParts(line).entries()) {
+  for (const [index, { label, value: bit, field, link }] of contactParts(line, first).entries()) {
     if (label) {
       if (field && !result[field]) result[field] = bit;
       else if (link) result.links.push({ label, value: bit });
@@ -185,7 +189,7 @@ function readContact(result: Template, line: string, first: boolean) {
     const city = rest.match(cityState)?.[1];
     if (!result.location && city && (result.name || city.split(/\s+/).length <= 2))
       result.location = rest;
-    else if (first && !index && bit.startsWith(rest) && !hasRole(rest) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(rest))
+    else if (first && !index && bit.startsWith(rest) && candidateName(rest))
       result.name = rest;
   }
 }

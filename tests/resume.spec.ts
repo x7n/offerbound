@@ -2124,6 +2124,9 @@ test("mixed profile labels retain each qualification up to the next field", () =
 test("wrapped role evidence stays with its employer before a promotion", () => {
   for (const excerpt of [
     "- Migrated services to\n AWS across three regions",
+    "- Migrated services to\n AWS",
+    "- Migrated services to\nGoogle Cloud",
+    "- Built tools for\n Contoso Inc.",
     "- Cut costs by\n 20%",
     "- Cut costs by\n20%",
     "- Reduced churn by\n .5%",
@@ -2156,6 +2159,23 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
       ],
     }]);
   }
+});
+
+test("a connected technology list stays in the dated role without absorbing metadata", () => {
+  const header = "Acme | Engineer\n2020 - Present\nSeattle, WA";
+  for (const indent of ["", " "]) {
+    const excerpt = "- Built services using\n" + indent + "Python, Java and Go";
+    const block = header + "\n" + excerpt + "\n- Led hiring.";
+    expect(clearRole(block)).toBe(true);
+    expect(localCompanies("Experience\n" + block)).toMatchObject([{
+      employer: "Acme", roles: [{
+        title: "Engineer", dates: "2020 - Present", location: "Seattle, WA",
+        stories: [{ excerpt }, { excerpt: "- Led hiring." }],
+      }],
+    }]);
+  }
+  for (const metadata of ["2023 - Present", "Location: London", "Remote", "Seattle, WA"])
+    expect(clearRole(header + "\n- Built services using\n " + metadata)).toBe(false);
 });
 
 test("a wrapped collaborator stays in the bullet while a dated promotion starts a role", () => {
@@ -2286,9 +2306,18 @@ test("wide contact gaps separate a name from a city without guessing at a single
   });
 });
 
+test("wide spaces inside an existing location preserve the entire city", () => {
+  for (const prefix of ["", "Ada Moreno | ", "Ada Moreno\n", "Name: Ada Moreno | "]) {
+    expect(readTemplate(prefix + "San  Francisco, CA | ada@example.test")).toMatchObject({
+      name: prefix ? "Ada Moreno" : "", location: "San  Francisco, CA", email: "ada@example.test",
+    });
+  }
+  expect(readTemplate("Ada Moreno\nSalt Lake  City, UT").location).toBe("Salt Lake  City, UT");
+});
+
 test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
   await page.goto("/experience");
-  const complete = "# Ada Moreno    Oakland, CA 1234567890@example.test <https://ada.test> https://ada.test, (https://github.com/ada)\nOakland, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
+  const complete = "# Ada Moreno    San  Francisco, CA 1234567890@example.test <https://ada.test> https://ada.test, (https://github.com/ada)\nSan  Francisco, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
   const partial = "Ada Moreno Oakland, CA 1234567890@example.test\nAda Moreno | 1234567890@example.test | Available weekends\n1234567890@example.test (415) 555-0123 Available evenings";
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),

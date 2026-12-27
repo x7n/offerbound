@@ -26,6 +26,7 @@ export function readPeriod(dates: string) {
     present,
   };
 }
+export const cityState = /^([\p{L} .'-]+),\s*[A-Z]{2}$/u;
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
@@ -150,7 +151,9 @@ export function continuesBullet(previous: string, line: string) {
   return (
     !/[.!?]\s*$/.test(previous) &&
     (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value))) &&
-    !bullet.test(line) && !metadataOnly(line) && safeLine(line) &&
+    !bullet.test(line) && safeLine(line) &&
+    (!metadataOnly(line) ||
+      (connected && value.includes(",") && isPlace(value) && !cityState.test(value))) &&
     (!hasRole(line) || (connected && !period.test(line) && parts(line).length === 1)) &&
     (connected || wrappedNumber || !isAction(value))
   );
@@ -164,7 +167,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   const next = lines[index + 1] ?? "";
   if (role && !bullet.test(next) && metadata(next)) return true;
   const employer = employerBeforeTitle(line, next);
-  if (employer) {
+  if (employer && !connects(lines[index - 1], line)) {
     const name = clean(line);
     if (corporateSuffix.test(name)) return true;
     const properName = name.split(/\s+/).every((word) => /\p{Lu}/u.test(word) || !/\p{L}/u.test(word));

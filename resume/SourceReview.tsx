@@ -46,7 +46,7 @@ function sourceRows({ source, draft }: Resume) {
     if (!text) continue;
     const label =
       labels.get(text) ??
-      (profileCovers(text, profile)
+      (profileCovers(text, profile, index === first)
         ? "Profile"
         : heading(text, index === first)
           ? "Heading"
