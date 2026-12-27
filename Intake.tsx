@@ -89,7 +89,7 @@ export default function Intake({
   }
   const message = status();
 
-  async function capture(input: string) {
+  async function capture(input: string, action: "submit" | "retry") {
     if (reading) return;
     const link = postingLink(input);
     if (!link)
@@ -97,17 +97,15 @@ export default function Intake({
         "Enter a public HTTP or HTTPS posting URL without credentials.",
       );
     const { source } = link;
-    if (findOpening(plan, source)) {
-      setValue("");
-      return setFeedback({ source });
-    }
+    const existing = findOpening(plan, source);
     if (
+      !existing &&
       !pending.includes(source) &&
       !save({ ...plan, pendingLinks: [source, ...pending] })
     )
       return setFeedback(storageError);
-    setValue("");
-    if (!link.endpoint) return setFeedback({ source });
+    if (action === "submit") setValue("");
+    if (existing || !link.endpoint) return setFeedback({ source });
     setReading(source);
     setFeedback("Reading posting…");
     try {
@@ -134,7 +132,7 @@ export default function Intake({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void capture(value);
+          void capture(value, "submit");
         }}
       >
         <label htmlFor="posting">Paste a job URL</label>
@@ -154,7 +152,7 @@ export default function Intake({
               if (!postingLink(text)) return;
               event.preventDefault();
               setValue(text);
-              void capture(text);
+              void capture(text, "submit");
             }}
           />
           <button disabled={!!reading}>Save link</button>
@@ -183,7 +181,7 @@ export default function Intake({
               <button
                 type="button"
                 disabled={!!reading}
-                onClick={() => void capture(source)}
+                onClick={() => void capture(source, "retry")}
               >
                 Retry
               </button>

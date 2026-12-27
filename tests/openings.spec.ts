@@ -89,6 +89,9 @@ test("paste on Today, open role setup and reuse canonical posting across views",
   expect(await page.locator(".response").innerText()).toBe(description);
   await page.getByRole("link", { name: "All openings" }).click();
   await expect(page).toHaveURL("/openings");
+  await expect(
+    page.getByRole("heading", { name: "Openings", level: 1, exact: true }),
+  ).toBeVisible();
   await paste(page, url);
   await expect(page.getByText("Already saved.")).toBeVisible();
   await page.reload();
@@ -145,21 +148,32 @@ test("unsupported links stay local, failed verification and redirects retain one
   });
   await page.goto("/openings");
   const other = "https://boards.greenhouse.io.example.org/harbor/jobs/123";
+  const input = page.getByLabel("Paste a job URL");
+  const draft = "https://example.org/draft";
   await paste(page, other);
   await paste(page, other);
   await expect(page.getByText("Needs retry")).toHaveCount(1);
   await page.reload();
   await expect(page.getByText(other)).toBeVisible();
+  await input.fill(draft);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(input).toHaveValue(draft);
   await page.getByText("Remove link").click();
+  await expect(input).toHaveValue(draft);
   expect(requests).toEqual([]);
   await paste(page, url);
+  await expect(input).toHaveValue("");
+  await expect(page.getByText("Needs retry")).toBeVisible();
+  await input.fill(draft);
   for (let i = 0; i < 6; i++) {
     await expect(page.getByText("Needs retry")).toBeVisible();
     expect((await plan(page)).companies).toEqual([]);
     expect((await plan(page)).pendingLinks).toEqual([url]);
     await page.getByRole("button", { name: "Retry" }).click();
+    await expect(input).toHaveValue(draft);
   }
   await expect(page.getByText("Opening saved.")).toBeVisible();
+  await expect(input).toHaveValue(draft);
   expect(requests).not.toContain("https://pixel.invalid/");
   expect(requests).toEqual(Array(7).fill(api));
   expect((await plan(page)).pendingLinks).toEqual([]);
