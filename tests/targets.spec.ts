@@ -585,3 +585,47 @@ for (const scope of ["company", "role"]) {
     });
   }
 }
+
+for (const action of ["Set a goal", "Edit goal"]) {
+  test(`Edit role keeps the draft when another tab uses ${action}`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/targets");
+    await page.getByText("Add company").click();
+    await page.getByLabel("Company name").fill("Cedar");
+    await page.getByText("Add target").click();
+    await addRole(page, "Engineer");
+    if (action === "Edit goal") await goal(page, "2030-03-01", "3");
+
+    const edit = page.getByRole("button", { name: "Edit role" });
+    await edit.click();
+    const dialog = page.getByRole("dialog");
+    const title = dialog.getByLabel("Role title");
+    await title.fill("Manager");
+    const level = dialog.getByLabel("Level (optional)");
+    await level.fill("Senior");
+
+    const editor = await context.newPage();
+    await editor.goto(page.url());
+    await editor.getByRole("button", { name: action }).click();
+    await editor.getByLabel("Ready by").fill("2030-03-01");
+    await editor.getByLabel("Hours per week").fill("6");
+    await editor.getByText("Save goal").click();
+
+    await expect(dialog.getByRole("alert")).toContainText(
+      /goal changed.*cancel.*reopen/i,
+    );
+    const save = dialog.getByRole("button", { name: "Save role" });
+    await expect(save).toBeDisabled();
+    await level.press("Enter");
+    await expect(title).toHaveValue("Manager");
+    await expect(level).toHaveValue("Senior");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator(".goal-status")).toContainText("6 hours per week");
+    await edit.click();
+    await expect(title).toHaveValue("Engineer");
+    await expect(level).toHaveValue("");
+    await expect(save).toBeEnabled();
+  });
+}

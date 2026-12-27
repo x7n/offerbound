@@ -66,7 +66,8 @@ export default function CompanyPage({
   const roleChanged = !!draftRole && !sameRole(draftRole, role);
   const stale =
     roleChanged ||
-    (mode === "goal" &&
+    (!!draft &&
+      mode !== "add" &&
       (draftGoal?.id !== goal?.id ||
         draftGoal?.date !== goal?.date ||
         draftGoal?.hours !== goal?.hours));
@@ -75,11 +76,9 @@ export default function CompanyPage({
   function open(nextMode: DialogMode) {
     clearStatus();
     setError("");
-    setDraft({
-      mode: nextMode,
-      role: nextMode === "add" ? undefined : role,
-      goal: nextMode === "goal" ? goal : undefined,
-    });
+    setDraft(
+      nextMode === "add" ? { mode: nextMode } : { mode: nextMode, role, goal },
+    );
   }
   useEffect(() => {
     if (mode) dialog.current?.showModal();
