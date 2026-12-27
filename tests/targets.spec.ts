@@ -95,12 +95,13 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
     page.getByRole("heading", { name: "Lakefield Labs" }),
   ).toBeVisible();
   await page.getByText("All targets").click();
+  const search = page.getByLabel("Search followed companies");
+  await expect(search).toBeVisible();
   await fit(page);
   await page.screenshot({
     path: info.outputPath("shortlist.png"),
     fullPage: true,
   });
-  const search = page.getByLabel("Search followed companies");
   await search.fill("harb");
   await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
   await page.getByRole("button", { name: /Practice for Cedar Harbor/ }).click();

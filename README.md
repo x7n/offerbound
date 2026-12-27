@@ -41,10 +41,12 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 - **Experience** opens the [resume studio](#resume-studio) to organize
   work stories and export approved wording.
 
-Coverage counts each attempted area once for the current focus and goal.
-Viewing a question gives no credit. Attempts saved before setting a goal
-stay in that focus's history on Today with any general feedback. They
-give no coverage or proficiency credit toward the new goal.
+Whole-company practice, each role and independent practice have separate
+histories. Coverage counts each attempted area once for the current focus
+and goal. Viewing a question gives no credit. Attempts saved before setting
+a goal stay under **Attempts** on Today, marked **Before goal**. Expand an
+attempt and choose **Review assessment requests** to see earlier feedback.
+These attempts give no coverage or proficiency credit toward the new goal.
 For each area, readiness shows the latest finding from a completed review
 that matches the current goal, exact saved response, prompt and current
 rubric version. Reviewing the same response again still counts as one
@@ -129,8 +131,9 @@ to review the latest values and reapply your changes.
 
 Practice drafts last only while the editor is open. Choose **Save attempt** and
 wait for “Attempt saved.” before leaving or reloading. If another tab
-changes the role title, level or location, the editor keeps your response
-but blocks saving it under the changed role. Whenever the original focus
+changes the role title, level or location, or sets the first goal for your
+focus, the editor keeps your response but blocks saving it under the new
+role details or goal. Whenever the original focus
 becomes unavailable, choose **Move draft to independent practice** and
 then **Save attempt** to keep the answer in your independent history.
 
