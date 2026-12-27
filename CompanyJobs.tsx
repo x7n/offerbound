@@ -198,6 +198,10 @@ function Schedule({
   const role = company.roles.find((r) => r.id === app.role);
   if (!role) return null;
   const rounds = expected(role);
+  const hasHistory =
+    !!item &&
+    (company.practice?.some((p) => p.round === item.id) ||
+      company.reuse?.some((l) => l.round === item.id));
   return (
     <Editor
       title={item ? "Reschedule" : "Schedule interview"}
@@ -253,7 +257,13 @@ function Schedule({
       )}
       <label>
         Recruiter’s label
-        <input name="name" defaultValue={item?.name} />
+        <input name="name" readOnly={hasHistory} defaultValue={item?.name} />
+        {hasHistory && (
+          <small>
+            Practice is linked to this name. Schedule a separate interview for
+            another round.
+          </small>
+        )}
       </label>
       <label>
         Scheduled date

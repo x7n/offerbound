@@ -155,7 +155,8 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
             </h2>
             {!history.length && (
               <p>
-                No attempts yet. Save a response in Practice to see it here.
+                No starter attempts yet. Save a response in Practice to see it
+                here.
               </p>
             )}
             {history.map((a) => (

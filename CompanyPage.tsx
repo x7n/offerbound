@@ -104,6 +104,7 @@ export default function CompanyPage({
     role &&
     (plan.attempts.some((a) => a.role === role.id) ||
       company.practice?.some((a) => a.role === role.id) ||
+      company.questions?.some((q) => q.roles.includes(role.id)) ||
       company.openings?.some((o) => o.role === role.id) ||
       company.applications?.some((a) => a.role === role.id) ||
       role.stages?.some((s) =>
