@@ -253,7 +253,7 @@ export function localCompanies(text: string) {
   let previous: { company: Company; end: number } | undefined;
   for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
     const lines = block.split("\n");
-    const { employer, title, dates, team, location, count } = describe(lines);
+    const { employer, canInherit, title, dates, team, location, count } = describe(lines);
     if (!title || !clearRole(block)) continue;
     const bodies = storyRows(lines.slice(count));
     if (bodies.length > 80) continue;
@@ -261,7 +261,7 @@ export function localCompanies(text: string) {
     // Only carry the company inside the same uninterrupted source group.
     const company = employer
       ? groups.find((c) => c.employer === employer)
-      : previous?.end === start
+      : canInherit && previous?.end === start
         ? previous.company
         : undefined;
     const group: Company = company ?? {

@@ -2282,10 +2282,37 @@ test("a lowercase employer before a title starts a separate job", () => {
   ]);
 });
 
-test("ambiguous digit-leading fragments cannot supply an employer", () => {
-  for (const header of ["42abc\nEngineer", "Engineer\n42abc", "42abc | Engineer", "Engineer | 42abc"]) {
-    const companies = localCompanies("Experience\n" + header + "\n2023 - Present\n- Led hiring.");
-    expect(companies.map((company) => company.employer)).not.toContain("42abc");
+test("ambiguous digit-leading headers block inheritance without losing the new role", () => {
+  const first = "Acme | Engineer\n- Built dashboards";
+  for (const header of [" 1Password\nManager", "42abc\nManager", "Manager\n42abc", "42abc | Manager", "Manager | 42abc"]) {
+    const second = header + "\n2023 - Present\n- Led hiring.";
+    const work = first + "\n" + second;
+    expect(roleBlocks(work)).toEqual([first, second]);
+    expect(experienceBlocks("Experience\n" + work)).toEqual([first, second.trim()]);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([
+      { employer: "Acme", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
+      { employer: "", roles: [{ sourceEmployer: "", title: "Manager", dates: "2023 - Present",
+        stories: [{ excerpt: "- Led hiring." }] }] },
+    ]);
+  }
+});
+
+test("flush-left uppercase text between bullets stays with the unfinished claim", () => {
+  const excerpt = "- Built dashboards serving\nAWS customers";
+  const work = "Acme | Engineer\n2020 - Present\n" + excerpt + "\n- Led hiring.";
+  expect(roleBlocks(work)).toEqual([work]);
+  expect(clearRole(work)).toBe(true);
+  expect(localCompanies("Experience\n" + work)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }, { excerpt: "- Led hiring." }] }],
+  }]);
+});
+
+test("Markdown image resources stay out of profile links and work evidence", () => {
+  for (const image of ["![Portrait](https://images.example.test/ada.jpg)", "![](images.example.test/ada.jpg)"]) {
+    const row = "# Ada Moreno | " + image + " | [Site](https://ada.test)";
+    expect(readTemplate(row).links).toEqual([{ label: "Site", value: "https://ada.test" }]);
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", "https://ada.test"]))).toBe(false);
+    expect(clearRole("Acme | Engineer\n- Built " + image)).toBe(false);
   }
 });
 

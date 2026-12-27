@@ -30,11 +30,12 @@ export const cityState = /^([\p{L} .'-]+),\s*[A-Z]{2}$/u;
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
-  /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+  /@|https?:|!\[[^\]]*\]\(|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
 export function extractUrls(text: string) {
-  const links = /<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])\(?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
+  const links = /!\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)|<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])\(?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
   const urls: { label: string; value: string }[] = [];
   const plain = text.replace(links, (raw, autolink, label, markdown, target, host) => {
+    if (raw.startsWith("!")) return raw;
     if (host && /(?:\.js|^asp\.net)$/i.test(host)) return raw;
     let value = autolink ?? markdown ?? target;
     let remainder = "";
@@ -120,14 +121,14 @@ export function metadataOnly(line: string) {
       isPlace(part),
   );
 }
-function employerName(value: string) {
-  return isName(value) && (!startsNumber(value) || value === "3M");
+function employerCandidate(value: string) {
+  return isName(value) && !standaloneNumber(value);
 }
 
 export function employerBeforeTitle(line: string, next: string) {
   return (
     !/^#\s/.test(line.trim()) &&
-    employerName(clean(line)) &&
+    employerCandidate(clean(line)) &&
     !hasRole(line) &&
     !metadata(line) &&
     hasRole(next) &&
@@ -154,14 +155,15 @@ function connects(previous: string, line: string) {
     (!!comparison && startsNumber(comparison));
 }
 
-export function continuesBullet(previous: string, line: string) {
+export function continuesBullet(previous: string, line: string, next: string) {
   const connected = connects(previous, line);
   const value = line.trim();
   const wrapped = connected || /^\s/.test(line);
+  const betweenBullets = bullet.test(next) && !period.test(value) && parts(value).length === 1;
   const wrappedNumber = !period.test(value) && (wrapped ? startsNumber(value) : standaloneNumber(value));
   return (
     !/[.!?]\s*$/.test(previous) &&
-    (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value))) &&
+    (wrappedNumber || /^\p{Ll}/u.test(value) || ((wrapped || betweenBullets) && /^\p{Lu}/u.test(value))) &&
     !bullet.test(line) && safeLine(line) &&
     (!metadataOnly(line) ||
       (connected && value.includes(",") && isPlace(value) && !cityState.test(value))) &&
@@ -182,6 +184,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   const next = lines[index + 1] ?? "";
   if (role && metadataRow(next)) return true;
   const employer = employerBeforeTitle(line, next);
+  if (employer && startsNumber(clean(line))) return true;
   if (employer && !connects(lines[index - 1], line)) {
     const name = clean(line);
     if (corporateSuffix.test(name)) return true;
@@ -191,7 +194,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   }
   if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
-  for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
+  for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i], lines[i + 1] ?? ""); i--)
     if (bullet.test(lines[i - 1]))
       return !connects(lines[index - 1], line) &&
         !(employer && /^\p{Ll}+\s/u.test(line)) &&
@@ -207,7 +210,7 @@ export function describe(lines: string[]) {
   else if (
     hasRole(head) &&
     parts(head).length === 1 &&
-    employerName(clean(second)) &&
+    employerCandidate(clean(second)) &&
     !hasRole(second) &&
     !metadata(second) &&
     metadataRow(lines[2] ?? "")
@@ -221,6 +224,7 @@ export function describe(lines: string[]) {
     safeLine(lines[count])
   )
     count++;
+  let canInherit = true;
   let employer = "",
     job = "",
     dates = "",
@@ -238,11 +242,12 @@ export function describe(lines: string[]) {
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
       else if (title.test(part) && isName(part)) job = part;
-      else if (!employer && employerName(part) && (!metadata(row) || hasRole(row)))
+      else if (startsNumber(part) && part !== "3M") canInherit = false;
+      else if (!employer && isName(part) && (!metadata(row) || hasRole(row)))
         employer = part;
     }
   }
-  return { employer, title: job, dates, location, team, count };
+  return { employer, canInherit, title: job, dates, location, team, count };
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
