@@ -1,0 +1,908 @@
+import { test, expect, type Page } from "@playwright/test";
+const key = "offerbound.plan.v2";
+async function seed(page: Page) {
+  const roles = ["Platform", "Backend"].map((title) => ({
+    id: crypto.randomUUID(),
+    title,
+    level: "",
+    location: "",
+  }));
+  const company = { id: crypto.randomUUID(), name: "Harbor Labs", roles };
+  const legacy = JSON.stringify({
+    companies: [company],
+    selected: company.id,
+    selectedRole: roles[0].id,
+    attempts: [
+      {
+        id: crypto.randomUUID(),
+        company: company.id,
+        question: "incident",
+        response: "Check the queue",
+        prompt: "Rollback?",
+        date: "2026-01-02T20:00:00Z",
+        assessments: [
+          {
+            id: crypto.randomUUID(),
+            date: "2026-01-02T20:03:00Z",
+            provider: "codex",
+            engine: "synthetic",
+            outcome: "Completed",
+            usage: {},
+            version: "1",
+            assistance: "Unaided",
+            evidence: {
+              question: "Rollback?",
+              answer: "Check the queue",
+              rubric: "Verify safety",
+            },
+            feedback: { finding: "Checked backlog", exercise: "Try again" },
+          },
+        ],
+      },
+    ],
+  });
+  await page.goto("/targets");
+  await page.evaluate(
+    ([key, legacy]) => localStorage.setItem(key, legacy),
+    [key, legacy],
+  );
+  await page.goto("/targets?company=" + company.id + "&role=" + roles[0].id);
+  await expect(
+    page.getByRole("heading", { name: "Harbor Labs" }),
+  ).toBeVisible();
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(legacy);
+  return roles;
+}
+function controls(page: Page) {
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const view = (name: string) =>
+    page.getByRole("link", { name, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const field = (name: string) => dialog.getByLabel(name);
+  const state = () =>
+    page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
+      key,
+    );
+  return { click, view, field, dialog, state };
+}
+test("shared library, all-role watch preferences and explicit question links survive reload", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, state, dialog } = controls(page);
+  await view("Runbook");
+  await click("Add signal");
+  await field("Culture").fill("Own outcomes");
+  await field("Source").fill("Public handbook");
+  await field("Private notes").fill("  Follow up\n  Tomorrow\n");
+  await click("Save signal");
+  const status = page.getByRole("status");
+  await expect(status).toHaveText("Saved in this browser.");
+  await view("Questions");
+  await expect(status).toBeEmpty();
+  await click("Add question");
+  await field("Question type").selectOption("Coding");
+  await field("Problem statement").fill("Merge intervals");
+  await field("Format, examples").fill("Empty ranges");
+  await field("Role: Platform").check();
+  await field("Role: Backend").check();
+  await click("Save question");
+  expect((await state()).questions[0].roles).toEqual(roles.map((r) => r.id));
+  await click("Add question");
+  await field("Prompt").fill("Lead a project");
+  await click("Save question");
+  await view("Overview");
+  await view("Role: Backend");
+  await view("Questions");
+  await expect(page.getByText("Merge intervals")).toBeVisible();
+  await page.getByLabel("Filter by role").selectOption(roles[1].id);
+  await expect(page.getByText("Lead a project")).toBeVisible();
+  await view("Runbook");
+  await click("Edit signal");
+  await expect(field("Private notes")).toHaveValue("  Follow up\n  Tomorrow\n");
+  await dialog.press("Escape");
+  await view("Openings");
+  await page.getByLabel("Role: Platform").check();
+  await expect(status).toHaveText("Saved in this browser.");
+  await view("Runbook");
+  await expect(status).toBeEmpty();
+  await view("Openings");
+  await page.reload();
+  await expect(page.getByLabel("Role: Platform")).toBeChecked();
+  await expect(page.getByLabel("Role: Backend")).not.toBeChecked();
+  await expect(
+    page.getByText(/monitoring and alerts are unavailable/),
+  ).toBeVisible();
+  await click("Add opening");
+  await field("Opening title").fill("Core");
+  await field("Target role").selectOption(roles[0].id);
+  await field("Source").fill("Official board");
+  await click("Save opening");
+  await click("Record application");
+  await field("Notes").fill("  Follow up\n  Tomorrow\n");
+  await click("Save application");
+  await expect(dialog).toBeVisible();
+  await field("I applied").check();
+  await click("Save application");
+  await view("Applications");
+  await expect(page.getByText("Core · Applied")).toBeVisible();
+  await click("Edit application");
+  await expect(field("Notes")).toHaveValue("  Follow up\n  Tomorrow\n");
+});
+test("ordered groups, practice before applying, prior evidence and actual schedules stay role scoped", async ({
+  page,
+}, info) => {
+  const roles = await seed(page);
+  const { click, view, field, state, dialog } = controls(page);
+  await view("Questions");
+  await click("Add question");
+  await field("Question type").selectOption("System design");
+  await field("Design prompt").fill("Design a queue");
+  await field("Constraints").fill("Bound latency");
+  await click("Save question");
+  await view("Overview");
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Intro");
+  await click("Add group");
+  await field("Group name").fill("Onsite");
+  await field("Group order").selectOption("Flexible");
+  await field("Interview name").nth(1).fill("Architecture");
+  await field("Interview format").nth(1).selectOption("System design");
+  await field("Interview name").nth(2).fill("Pairing");
+  await click("Save process");
+  const id = (await state()).roles[0].stages[1].interviews[0].id;
+  await click("Edit process");
+  await click("Move stage 2 up");
+  await click("Move interview 1 down");
+  await click("Save process");
+  expect((await state()).roles[0].stages[0].interviews[1].id).toBe(id);
+  const round = (name: string) =>
+    page.getByRole("article").filter({ hasText: name });
+  await round("Architecture").getByText("Practice round").click();
+  await expect(dialog.getByText(/Bound latency/)).toBeVisible();
+  await field("Response").fill("Measure backlog");
+  await click("Save draft");
+  await page.reload();
+  await expect(page.getByText(/0 of 3 expected/)).toBeVisible();
+  await round("Architecture").getByText("Resume practice").click();
+  await expect(field("Response")).toHaveValue("Measure backlog");
+  await click("Log practice");
+  await expect(page.getByText(/1 of 3 expected/)).toBeVisible();
+  await round("Intro").getByText("Practice round").click();
+  await field("Activity").selectOption("Reuse saved attempt");
+  await dialog.locator("select[name=attempt]").selectOption({ index: 2 });
+  await expect(dialog.getByText("Check the queue")).toBeVisible();
+  await click("Log practice");
+  await round("Pairing").getByText("Practice round").click();
+  await field("Activity").selectOption("External practice");
+  await field("Source").fill("Study group");
+  await click("Log practice");
+  await expect(page.getByText(/3 of 3 expected/)).toBeVisible();
+  await expect(page.getByText("Checked backlog")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      (k) =>
+        JSON.parse(localStorage.getItem(k)!).attempts[0].assessments[0].feedback
+          .finding,
+      key,
+    ),
+  ).toBe("Checked backlog");
+  expect((await state()).practice[0].question).toBeUndefined();
+  await click("Edit process");
+  await expect(field("Interview format").first()).toBeDisabled();
+  await dialog.press("Escape");
+  await view("Applications");
+  await click("Record application");
+  await field("Application title").fill("Payments");
+  await field("Target role").selectOption(roles[0].id);
+  await field("I applied").check();
+  await click("Save application");
+  await click("Schedule interview");
+  await field("Expected interview").selectOption({ label: "Intro" });
+  await field("Scheduled date").fill("2035-10-11");
+  await click("Save interview");
+  await page.reload();
+  await click("Reschedule");
+  await expect(field("Recruiter")).toHaveValue("");
+  await field("Expected interview").selectOption(id);
+  await click("Save interview");
+  await expect(page.getByText("2035-10-11 · Architecture")).toBeVisible();
+  await view("Overview");
+  await page.reload();
+  const next = page.locator(".process .next-up");
+  await expect(next).toContainText("Architecture");
+  await expect(round("Architecture")).toContainText(
+    "2035-10-11 · Payments · Architecture",
+  );
+  await round("Architecture")
+    .getByText(/Practice history/)
+    .click();
+  await expect(round("Architecture")).toContainText("Measure backlog");
+  await page.screenshot({
+    path: info.outputPath("process.png"),
+    fullPage: true,
+  });
+  await view("Applications");
+  await click("Schedule interview");
+  await field("Recruiter").fill("Team match");
+  await field("Scheduled date").fill("2035-10-10");
+  await click("Save interview");
+  await view("Overview");
+  await expect(next).toContainText("Team match");
+  for (const source of ["Coach", "Peer"]) {
+    await click("Start practice");
+    await field("Activity").selectOption("External practice");
+    await field("Source").fill(source);
+    await click("Log practice");
+  }
+  await round("Intro").getByText("Practice round").click();
+  await field("Activity").selectOption("Reuse saved attempt");
+  const picker = dialog.locator("select[name=attempt]");
+  const coach = picker.getByRole("option", { name: /External practice · Coach/ });
+  await expect(coach).toContainText("Payments · 2035-10-10");
+  await expect(picker).toContainText("External practice · Peer");
+  await picker.selectOption({ label: await coach.innerText() });
+  await expect(dialog.locator("small").filter({ hasText: "Coach" })).toContainText(
+    "External practice · Coach · Unspecified · Payments · 2035-10-10",
+  );
+  await click("Log practice");
+  await round("Intro").getByText(/Practice history/).click();
+  await expect(round("Intro")).toContainText(
+    "External practice · Coach · Unspecified · Payments · 2035-10-10",
+  );
+  await view("Role: Backend");
+  await expect(page.getByText("Team match")).toHaveCount(0);
+  await view("Role: Platform");
+  await view("Today");
+  await expect(page.locator(".hero")).toContainText("Team match");
+  await view("Open preparation");
+  await view("Applications");
+  await page.getByText("Reschedule").last().click();
+  await field("Interview cancelled").check();
+  await click("Save interview");
+  await view("Overview");
+  await expect(next).toContainText("Architecture");
+  await expect(page.getByText(/Cancelled · 2035-10-10/)).toBeVisible();
+  await view("Applications");
+  await page.getByText("Reschedule").last().click();
+  await field("Interview cancelled").uncheck();
+  await field("Expected interview").selectOption(id);
+  await click("Save interview");
+  await view("Overview");
+  await expect(next).toContainText("2035-10-10");
+  await expect(next).toContainText("Architecture");
+  await expect(page.getByText(/Historical round · Linked to/)).toBeVisible();
+  await expect(round("Architecture").filter({ hasText: "Measure backlog" }))
+    .toContainText("2035-10-10 · Payments · Team match");
+  await view("Role: Backend");
+  await expect(page.getByText("Team match")).toHaveCount(0);
+  await view("Role: Platform");
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await click("Edit process");
+  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(
+    true,
+  );
+});
+
+test("partial goals, parallel interviews and draft-safe outside practice", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, field, dialog, state } = controls(page);
+  await click("Set a goal");
+  await click("Save goal");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await field("Hours per week").fill("2");
+  await click("Save goal");
+  await expect(page.getByText(/Flexible date/)).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Preparation goal saved.");
+  await click("Edit process");
+  await click("Add group");
+  await field("Group name").fill("Final");
+  await field("Interview name").first().fill("Coding");
+  await field("Interview name").last().fill("Review");
+  await click("Save process");
+  await expect(page.getByText(/Stage 1 · Parallel/)).toBeVisible();
+  await click("Start practice");
+  await field("Response").fill("Partial solution");
+  await click("Save draft");
+  await page
+    .locator(".process article")
+    .first()
+    .getByText("Resume practice")
+    .click();
+  await field("Response").fill("In-progress revision");
+  await field("Activity").selectOption("Previous practice");
+  await expect(field("Response")).toHaveValue("");
+  await field("Activity").selectOption("New practice");
+  await expect(field("Response")).toHaveValue("In-progress revision");
+  await field("Activity").selectOption("Previous practice");
+  await expect(field("Response")).toHaveValue("");
+  await field("Source").fill("Mock lab");
+  await click("Log practice");
+  expect((await state()).practice).toHaveLength(2);
+  await page.reload();
+  await page
+    .locator(".process article")
+    .first()
+    .getByText("Resume practice")
+    .click();
+  await expect(field("Response")).toHaveValue("Partial solution");
+});
+
+test("dialog edits stay with their activity and exercise", async ({ page }) => {
+  await seed(page);
+  const { click, view, field, state } = controls(page);
+  await view("Questions");
+  for (const prompt of ["Lead a project", "Resolve a conflict"]) {
+    await click("Add question");
+    await field("Prompt").fill(prompt);
+    await click("Save question");
+  }
+  await view("Overview");
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Intro");
+  await click("Save process");
+  await click("Start practice");
+  const activity = field("Activity");
+  const question = field("Practice question");
+  const response = field("Response");
+  await question.selectOption({ label: "Lead a project" });
+  await response.fill("Led a migration");
+  await question.selectOption({ label: "Resolve a conflict" });
+  await expect(response).toHaveValue("");
+  await response.fill("Negotiated a deadline");
+  await activity.selectOption("External practice");
+  await page.getByRole("textbox", { name: "Exercise" }).fill("Mock screen");
+  await field("Source").fill("Peer group");
+  await field("Practice date").fill("2025-01-02");
+  await field("Assistance").selectOption("Unaided");
+  await response.fill("Peer notes");
+  await activity.selectOption("Previous practice");
+  await expect(field("Source")).toHaveValue("");
+  await expect(response).toHaveValue("");
+  await activity.selectOption("Reuse saved attempt");
+  await page.locator("dialog[open] select[name=attempt]").selectOption({ index: 1 });
+  await activity.selectOption("External practice");
+  await expect(page.getByRole("textbox", { name: "Exercise" })).toHaveValue("Mock screen");
+  await expect(field("Source")).toHaveValue("Peer group");
+  await expect(field("Practice date")).toHaveValue("2025-01-02");
+  await expect(field("Assistance")).toHaveValue("Unaided");
+  await expect(response).toHaveValue("Peer notes");
+  await activity.selectOption("New practice");
+  const { questions } = await state();
+  const conflict = questions.find(
+    (q: { text: string }) => q.text === "Resolve a conflict",
+  );
+  await expect(question).toHaveValue(conflict.id);
+  await expect(response).toHaveValue("Negotiated a deadline");
+  await question.selectOption({ label: "Own exercise" });
+  await expect(response).toHaveValue("");
+  await question.selectOption({ label: "Lead a project" });
+  await expect(response).toHaveValue("Led a migration");
+  await question.selectOption(conflict.id);
+  await click("Log practice");
+  expect((await state()).practice[0]).toMatchObject({
+    question: conflict.id,
+    prompt: "Resolve a conflict",
+    notes: "Negotiated a deadline",
+    kind: "New practice",
+  });
+});
+
+test("closed application rounds keep their dates and separate histories", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field } = controls(page);
+  const applications = [
+    ["Payments", "2035-10-10"],
+    ["Search", "2035-10-11"],
+  ];
+  for (const [title, date] of applications) {
+    await view("Applications");
+    await click("Record application");
+    await field("Application title").fill(title);
+    await field("Target role").selectOption(roles[0].id);
+    await field("I applied").check();
+    await click("Save application");
+    const app = page.getByRole("article").filter({ hasText: title });
+    await app.getByText("Schedule interview").click();
+    await field("Recruiter").fill("Team match");
+    await field("Scheduled date").fill(date);
+    await click("Save interview");
+    await view("Overview");
+    await click("Start practice");
+    await field("Response").fill(title + " answer");
+    await click("Log practice");
+    await view("Applications");
+    await app.getByText("Edit application").click();
+    await field("Status").selectOption("Closed");
+    await click("Save application");
+    await view("Overview");
+  }
+  await page.reload();
+  for (const [title, date] of applications) {
+    const round = page.getByRole("article").filter({ hasText: date });
+    await expect(
+      round.getByText(date + " · " + title + " · Team match · Closed"),
+    ).toBeVisible();
+    await round.getByText(/Practice history/).click();
+    await expect(round.getByText(title + " answer")).toBeVisible();
+  }
+  await expect(page.locator(".process .next-up")).toHaveCount(0);
+});
+
+test("shared question history identifies the role of each attempt", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, view, field } = controls(page);
+  await view("Questions");
+  await click("Add question");
+  await field("Prompt").fill("Lead a project");
+  await click("Save question");
+  await view("Overview");
+  for (const role of ["Platform", "Backend"]) {
+    if (role === "Backend") await view("Role: Backend");
+    await click("Edit process");
+    await click("Add round");
+    await field("Interview name").fill("Intro");
+    await click("Save process");
+    await click("Start practice");
+    await field("Practice date").fill("2025-01-02");
+    await field("Response").fill("Led a migration");
+    await click("Log practice");
+  }
+  await view("Questions");
+  await page.reload();
+  await page.getByText("Practice history (2)").click();
+  const history = page.locator("details");
+  for (const role of ["Platform", "Backend"]) {
+    await expect(
+      history.getByText("2025-01-02 · Intro · Role: " + role),
+    ).toBeVisible();
+  }
+});
+
+test("repeated interviews retain their stage and position when reused", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, dialog, state } = controls(page);
+  await view("Questions");
+  await click("Add question");
+  await field("Prompt").fill("Explain the solution");
+  await click("Save question");
+  await view("Overview");
+  await click("Edit process");
+  for (const group of ["Screening", "Onsite"]) {
+    await click("Add group");
+    await field("Group name").last().fill(group);
+  }
+  for (const input of await field("Interview name").all())
+    await input.fill("Coding");
+  await click("Save process");
+  const rounds = page.locator(".process article");
+  for (const index of [0, 3]) {
+    await rounds.nth(index).getByText("Practice round").click();
+    await field("Activity").selectOption("External practice");
+    await field("Practice question").selectOption({ label: "Explain the solution" });
+    await field("Source").fill("Study group");
+    await field("Practice date").fill("2025-01-02");
+    await click("Log practice");
+  }
+  const first = "Stage 1 · Screening · Interview 1";
+  const last = "Stage 2 · Onsite · Interview 2";
+  await expect(page.getByText(first, { exact: false }).first()).toBeVisible();
+  await rounds.nth(1).getByText("Practice round").click();
+  await field("Activity").selectOption("Reuse saved attempt");
+  const picker = dialog.locator("select[name=attempt]");
+  await expect(picker).toContainText(first);
+  const option = picker.getByRole("option", { name: new RegExp(last) });
+  await picker.selectOption({ label: await option.innerText() });
+  await expect(dialog.locator("small").filter({ hasText: last })).toBeVisible();
+  await click("Log practice");
+  await rounds.nth(1).getByText(/Practice history/).click();
+  await expect(rounds.nth(1)).toContainText(last);
+  await view("Questions");
+  await page.getByText("Practice history (2)").click();
+  await expect(page.locator("details")).toContainText(first);
+  await expect(page.locator("details")).toContainText(last);
+  await view("Applications");
+  await click("Record application");
+  await field("Application title").fill("Payments");
+  await field("Target role").selectOption(roles[0].id);
+  await field("I applied").check();
+  await click("Save application");
+  await click("Schedule interview");
+  const label = "Coding · " + last;
+  await field("Expected interview").selectOption({ label });
+  await field("Scheduled date").fill("2035-10-10");
+  await click("Save interview");
+  const saved = await state();
+  expect(saved.applications[0].schedule[0].expected).toBe(
+    saved.roles[0].stages[1].interviews[1].id,
+  );
+  await expect(page.getByText("Linked to " + label)).toBeVisible();
+  await view("Overview");
+  await expect(rounds.nth(3).locator("strong").first()).toHaveText(label);
+  await expect(page.locator(".process .next-up h2")).toHaveText(label);
+  await click("Start practice");
+  await expect(dialog).toHaveAccessibleName("Practice · " + label);
+  await click("Cancel");
+  await view("Today");
+  await expect(page.locator(".hero")).toContainText(label);
+});
+
+test("a cancelled recommendation keeps the open practice and refuses stale saves", async ({
+  page,
+  context,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, dialog, state } = controls(page);
+  await view("Applications");
+  await click("Record application");
+  await field("Application title").fill("Payments");
+  await field("Target role").selectOption(roles[0].id);
+  await field("I applied").check();
+  await click("Save application");
+  await click("Schedule interview");
+  await field("Recruiter").fill("Team match");
+  await field("Scheduled date").fill("2035-10-10");
+  await click("Save interview");
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await view("Overview");
+  await click("Start practice");
+  await field("Response").fill("Keep this answer");
+  const second = controls(other);
+  await second.click("Reschedule");
+  await second.field("Interview cancelled").check();
+  await second.click("Save interview");
+  await expect(page.locator(".process .next-up")).toHaveCount(0);
+  await expect(dialog).toHaveAccessibleName("Practice · Team match");
+  await click("Save draft");
+  await expect(dialog.getByRole("alert")).toContainText("another tab");
+  await expect(field("Response")).toHaveValue("Keep this answer");
+  expect((await state()).applications[0].schedule[0].cancelled).toBe(true);
+  await click("Cancel");
+  await expect(dialog).toHaveCount(0);
+  await click("Practice round");
+  await field("Response").fill("Keep this answer");
+  await click("Save draft");
+  await expect(page.getByRole("status")).toContainText("Saved in this browser.");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});
+
+test("a filtered question stays editable when another tab changes its type", async ({
+  page,
+  context,
+}) => {
+  await seed(page);
+  const { click, view, field, dialog } = controls(page);
+  await view("Questions");
+  await click("Add question");
+  await field("Prompt").fill("Original");
+  await click("Save question");
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await click("Edit question");
+  await field("Prompt").fill("Local draft");
+  const second = controls(other);
+  await second.click("Edit question");
+  await second.field("Question type").selectOption("Coding");
+  await second.field("Problem statement").fill("Remote change");
+  await second.click("Save question");
+  await expect(page.getByText("No questions in this view.")).toBeVisible();
+  await click("Save question");
+  await expect(dialog.getByRole("alert")).toContainText("another tab");
+  await expect(field("Prompt")).toHaveValue("Local draft");
+  await dialog.press("Escape");
+  await page.getByLabel("Filter by type").selectOption("Coding");
+  await expect(page.getByText("Remote change")).toBeVisible();
+});
+
+test("coding prompts, examples and responses preserve whitespace through resume", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, view, field, dialog, state } = controls(page);
+  const text = "    def solve(self):\n        pass\n";
+  const detail = "    assert solve() == 1  \n";
+  const answer = "    value = 1\n    return value\n";
+  await view("Questions");
+  await click("Add question");
+  await field("Question type").selectOption("Coding");
+  await field("Problem statement").fill("   \n");
+  await click("Save question");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await field("Problem statement").fill(text);
+  await field("Format, examples").fill(detail);
+  await click("Save question");
+  await page.reload();
+  await click("Edit question");
+  await expect(field("Problem statement")).toHaveValue(text);
+  await expect(field("Format, examples")).toHaveValue(detail);
+  await click("Cancel");
+  await view("Overview");
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Pairing");
+  await field("Interview format").selectOption("Coding");
+  await click("Save process");
+  await click("Start practice");
+  await field("Response").fill("  \n");
+  await click("Save draft");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await field("Response").fill(answer);
+  await click("Save draft");
+  await page.reload();
+  await page.locator(".process .next-up").getByText("Resume practice").click();
+  await expect(field("Response")).toHaveValue(answer);
+  await expect(dialog.locator(".response")).toHaveJSProperty(
+    "textContent",
+    text + "\n" + detail,
+  );
+  await click("Log practice");
+  expect((await state()).practice[0]).toMatchObject({
+    prompt: text + "\n" + detail,
+    notes: answer,
+    paused: false,
+  });
+  await expect(page.locator(".process .next-up")).toContainText(
+    "Revisit this round.",
+  );
+  await view("Today");
+  await expect(page.locator(".hero")).toContainText("Revisit this round.");
+});
+
+test("same-day application interviews keep distinct labels and evidence", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, dialog, state } = controls(page);
+  await view("Applications");
+  for (const count of [2, 1]) {
+    await click("Record application");
+    await field("Application title").fill("Core");
+    await field("Target role").selectOption(roles[0].id);
+    await field("I applied").check();
+    await click("Save application");
+    const app = page.getByRole("article").last();
+    for (let i = 0; i < count; i++) {
+      await app.getByText("Schedule interview").click();
+      await field("Recruiter").fill("Coding");
+      await field("Scheduled date").fill("2035-10-10");
+      await click("Save interview");
+    }
+  }
+  const first = "Core · Application 1 · Interview 1";
+  const second = "Core · Application 1 · Interview 2";
+  const third = "Core · Application 2 · Interview 1";
+  await expect(page.getByText("2035-10-10 · Coding · " + second)).toBeVisible();
+  await page.getByText("Reschedule").nth(1).click();
+  await expect(dialog).toContainText(second);
+  await click("Cancel");
+  await view("Overview");
+  const cards = page.locator(".process article");
+  for (const [index, label] of [first, second].entries()) {
+    await cards.nth(index).getByText("Practice round").click();
+    await expect(dialog).toHaveAccessibleName("Practice · Coding · " + label);
+    await field("Activity").selectOption("External practice");
+    await field("Source").fill("Coach");
+    await click("Log practice");
+  }
+  await expect(page.locator(".process .next-up h2")).toHaveText(
+    "Coding · " + third,
+  );
+  await view("Today");
+  await expect(page.locator(".hero h2")).toContainText("Coding · " + third);
+  await view("Open preparation");
+  await click("Start practice");
+  await field("Activity").selectOption("Reuse saved attempt");
+  const picker = dialog.locator("select[name=attempt]");
+  await expect(picker).toContainText(first);
+  const option = picker.getByRole("option", { name: new RegExp(second) });
+  await picker.selectOption({ label: await option.innerText() });
+  await expect(dialog.locator("small").filter({ hasText: second })).toBeVisible();
+  await click("Log practice");
+  const saved = await state();
+  const reused = saved.practice.find(
+    (p: { id: string }) => p.id === saved.reuse[0].attempt,
+  );
+  expect(reused.round).toBe(saved.applications[0].schedule[1].id);
+  expect(saved.reuse[0].round).toBe(saved.applications[1].schedule[0].id);
+  await cards.nth(2).getByText(/Practice history/).click();
+  await expect(cards.nth(2).locator("details")).toContainText(second);
+});
+
+test("a saved draft explains priority over an unpracticed round", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, view, field } = controls(page);
+  await click("Edit process");
+  await click("Add group");
+  await field("Group name").fill("Onsite");
+  await field("Interview name").first().fill("Design");
+  await field("Interview name").last().fill("Coding");
+  await click("Save process");
+  for (const action of ["Log practice", "Log practice", "Save draft"]) {
+    await page
+      .locator(".process article")
+      .first()
+      .getByText("Practice round")
+      .click();
+    await field("Response").fill("Sketch the queue");
+    await click(action);
+  }
+  const next = page.locator(".process .next-up");
+  await expect(next.locator("h2")).toHaveText("Design");
+  await expect(next).toContainText("Resume your saved draft.");
+  await view("Today");
+  await expect(page.locator(".hero h2")).toContainText("Design");
+  await expect(page.locator(".hero")).toContainText("Resume your saved draft.");
+});
+
+test("a relinked interview keeps its own identity beside its namesake", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, dialog } = controls(page);
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Coding");
+  await click("Save process");
+  await view("Applications");
+  await click("Record application");
+  await field("Application title").fill("Core");
+  await field("Target role").selectOption(roles[0].id);
+  await field("I applied").check();
+  await click("Save application");
+  await click("Schedule interview");
+  await field("Recruiter").fill("Coding");
+  await field("Scheduled date").fill("2035-10-10");
+  await click("Save interview");
+  await view("Overview");
+  await click("Start practice");
+  await field("Response").fill("Original work");
+  await click("Log practice");
+  await view("Applications");
+  await click("Reschedule");
+  await field("Expected interview").selectOption({ label: "Coding" });
+  await click("Save interview");
+  await view("Overview");
+  await page.reload();
+  const historical = page
+    .getByRole("article")
+    .filter({ hasText: "Historical round" });
+  const label = "Coding · Core · Interview 1";
+  await expect(historical.locator("strong").first()).toHaveText(label);
+  await historical.getByText("Practice round").click();
+  await expect(dialog).toHaveAccessibleName("Practice · " + label);
+  await click("Cancel");
+  await expect(page.locator(".process .next-up h2")).toHaveText("Coding");
+  await click("Start practice");
+  await expect(dialog).toHaveAccessibleName("Practice · Coding");
+  await field("Activity").selectOption("Reuse saved attempt");
+  await expect(dialog.locator("select[name=attempt]")).toContainText(
+    "Core · Interview 1 · 2035-10-10",
+  );
+  await click("Cancel");
+  await view("Today");
+  await expect(page.locator(".hero h2")).toHaveText("Practice Coding");
+  await expect(page.locator(".hero")).toContainText("Core · Interview 1");
+});
+
+test.describe("local day changes", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+
+  test("untouched evidence dates stay on the day the editor opened", async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date("2035-10-10T23:55:00-07:00") });
+    const roles = await seed(page);
+    const { click, view, field, state } = controls(page);
+    await click("Edit process");
+    await click("Add round");
+    await field("Interview name").fill("Intro");
+    await click("Save process");
+    await click("Start practice");
+    await field("Response").fill("My answer");
+    await expect(field("Practice date")).toHaveValue("2035-10-10");
+    await page.clock.fastForward("10:00");
+    await expect(field("Practice date")).toHaveAttribute("max", "2035-10-11");
+    for (const activity of ["Previous practice", "External practice", "New practice"]) {
+      await field("Activity").selectOption(activity);
+      await expect(field("Practice date")).toHaveValue("2035-10-10");
+    }
+    await click("Save draft");
+    expect((await state()).practice[0].date).toBe("2035-10-10");
+    await page.locator(".process .next-up").getByText("Resume practice").click();
+    await expect(field("Practice date")).toHaveValue("2035-10-10");
+    await click("Log practice");
+    expect((await state()).practice[0].date).toBe("2035-10-10");
+    await view("Openings");
+    await click("Add opening");
+    await field("Opening title").fill("Core");
+    await field("Target role").selectOption(roles[0].id);
+    await field("Source").fill("Official board");
+    await expect(field("Date seen")).toHaveValue("2035-10-11");
+    await page.clock.fastForward("24:00:00");
+    await expect(field("Date seen")).toHaveAttribute("max", "2035-10-12");
+    await expect(field("Date seen")).toHaveValue("2035-10-11");
+    await click("Save opening");
+    expect((await state()).openings[0].date).toBe("2035-10-11");
+    await click("Add opening");
+    await expect(field("Date seen")).toHaveValue("2035-10-12");
+  });
+
+  test("midnight and returning to the tab refresh schedules without losing edits", async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date("2035-10-10T23:55:00-07:00") });
+    const roles = await seed(page);
+    const { click, view, field, dialog } = controls(page);
+    await view("Applications");
+    await click("Record application");
+    await field("Application title").fill("Core");
+    await field("Target role").selectOption(roles[0].id);
+    await field("I applied").check();
+    await click("Save application");
+    for (const [name, date] of [
+      ["Intro", "2035-10-10"],
+      ["Design", "2035-10-11"],
+      ["Coding", "2035-10-12"],
+    ]) {
+      await click("Schedule interview");
+      await field("Recruiter").fill(name);
+      await field("Scheduled date").fill(date);
+      await click("Save interview");
+    }
+    await view("Overview");
+    const next = page.locator(".process .next-up h2");
+    await expect(next).toHaveText("Intro");
+    await click("Start practice");
+    await field("Response").fill("My draft");
+    await field("Practice date").fill("2035-10-09");
+    await page.clock.fastForward("10:00");
+    await expect(next).toHaveText("Design");
+    await expect(page.getByText(/Past · 2035-10-10/)).toBeVisible();
+    await expect(dialog).toHaveAccessibleName("Practice · Intro");
+    await expect(field("Response")).toHaveValue("My draft");
+    await expect(field("Practice date")).toHaveValue("2035-10-09");
+    await expect(field("Practice date")).toHaveAttribute("max", "2035-10-11");
+    await click("Save draft");
+    await click("Start practice");
+    await expect(field("Practice date")).toHaveValue("2035-10-11");
+    await click("Cancel");
+    await view("Today");
+    const hero = page.locator(".hero h2");
+    await expect(hero).toContainText("Design");
+    await page.clock.setSystemTime(new Date("2035-10-12T09:00:00-07:00"));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(hero).toContainText("Coding");
+    await view("Open preparation");
+    await view("Openings");
+    await click("Add opening");
+    await expect(field("Date seen")).toHaveValue("2035-10-12");
+    await field("Date seen").fill("2035-10-08");
+    await page.clock.fastForward("16:00:00");
+    await expect(field("Date seen")).toHaveAttribute("max", "2035-10-13");
+    await expect(field("Date seen")).toHaveValue("2035-10-08");
+    await click("Cancel");
+    await click("Add opening");
+    await expect(field("Date seen")).toHaveValue("2035-10-13");
+  });
+});

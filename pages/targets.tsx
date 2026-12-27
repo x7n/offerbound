@@ -12,6 +12,7 @@ import {
   proficiencyLabel,
 } from "../readiness";
 import CompanyPage from "../CompanyPage";
+import { CompanyEditors } from "../CompanyEditor";
 
 const catalog = [
   "Airbnb",
@@ -73,7 +74,7 @@ const catalog = [
 type TargetsProps = Workspace & {
   search: string;
   setSearch: (value: string) => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, pendingNavigation: boolean) => void;
   onSaveError: (message: string) => void;
   clearStatus: () => void;
 };
@@ -84,14 +85,18 @@ export default function Targets(props: TargetsProps) {
   if (router.query.company !== undefined) {
     const company = plan.companies.find((c) => c.id === router.query.company);
     const role = company?.roles.find((r) => r.id === router.query.role);
-    if (!company || (router.query.role !== undefined && !role))
-      return (
-        <>
-          <h1 tabIndex={-1}>Target unavailable</h1>
-          <Link href="/targets">All targets</Link>
-        </>
-      );
-    return <CompanyPage {...props} company={company} role={role} />;
+    return (
+      <CompanyEditors>
+        {!company || (router.query.role !== undefined && !role) ? (
+          <>
+            <h1 tabIndex={-1}>Target unavailable</h1>
+            <Link href="/targets">All targets</Link>
+          </>
+        ) : (
+          <CompanyPage {...props} company={company} role={role} />
+        )}
+      </CompanyEditors>
+    );
   }
   return <Shortlist {...props} />;
 }
@@ -156,7 +161,7 @@ function Shortlist({
     )
       return setError("Could not save. Check browser storage and try again.");
     setSaving(true);
-    onSaved("Saved target " + name + ".");
+    onSaved("Saved target " + name + ".", true);
     void router
       .push(targetUrl(company))
       .catch(() => onSaveError("Saved, but could not open the company."))
@@ -171,7 +176,13 @@ function Shortlist({
     return (
       <span className="scope-summary">
         <span>{role ? roleName(role) : "Whole company"}</span>
-        <span>{goal ? "Ready by " + goal.date : "No goal yet"}</span>
+        <span>
+          {goal
+            ? goal.date
+              ? "Ready by " + goal.date
+              : "Flexible date"
+            : "No goal yet"}
+        </span>
         {(goal || remaining.length < areas.length) && (
           <span>
             {areas.length - remaining.length} of {areas.length} areas practiced

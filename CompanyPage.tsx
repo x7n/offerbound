@@ -1,3 +1,8 @@
+import { useLocalDate } from "./LocalDate";
+import { Runbook, Questions } from "./CompanyLibrary";
+import { Openings, Applications } from "./CompanyJobs";
+import InterviewProcess from "./InterviewProcess";
+import { put } from "./CompanyEditor";
 import Link from "next/link";
 import NameLookup, { normalizeName } from "./NameLookup";
 import { useRouter } from "next/router";
@@ -46,12 +51,38 @@ export default function CompanyPage({
 }: TargetNavigation & {
   company: Company;
   role?: Role;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, pendingNavigation: boolean) => void;
   clearStatus: () => void;
 }) {
+  const today = useLocalDate();
   const navigation = { plan, save, onSaveError };
   const router = useRouter();
   const { areas, remaining, next, goal } = readiness(plan, company, role);
+  const views = { Runbook, Questions, Openings, Applications };
+  const view = String(router.query.view ?? "Overview");
+  const View = Object.hasOwn(views, view)
+    ? views[view as keyof typeof views]
+    : null;
+  const context = {
+    company,
+    plan,
+    update: (updated: Company) => {
+      clearStatus();
+      const ok = save({ ...plan, companies: put(plan.companies, updated) });
+      if (ok) onSaved("Saved in this browser.", false);
+      else
+        onSaveError(
+          "Could not save. Check storage and reopen after changes in another tab.",
+        );
+      return ok;
+    },
+  };
+  const hasProcess =
+    role &&
+    (role.stages?.length ||
+      company.applications?.some(
+        (a) => a.role === role.id && a.schedule.length,
+      ));
   const fresh = !goal && remaining.length === areas.length;
   const focus = role ? roleName(role) : "Whole company";
   const dialog = useRef<HTMLDialogElement>(null);
@@ -72,6 +103,16 @@ export default function CompanyPage({
         draftGoal?.date !== goal?.date ||
         draftGoal?.hours !== goal?.hours));
   const [error, setError] = useState("");
+  const linked =
+    role &&
+    (plan.attempts.some((a) => a.role === role.id) ||
+      company.practice?.some((a) => a.role === role.id) ||
+      company.questions?.some((q) => q.roles.includes(role.id)) ||
+      company.openings?.some((o) => o.role === role.id) ||
+      company.applications?.some((a) => a.role === role.id) ||
+      role.stages?.some((s) =>
+        s.interviews.some((r) => company.reuse?.some((l) => l.round === r.id)),
+      ));
   const editing = mode === "edit" ? role : undefined;
   function open(nextMode: DialogMode) {
     clearStatus();
@@ -86,19 +127,22 @@ export default function CompanyPage({
 
   function submit(data: FormData) {
     if (!draft || stale) return;
-    const field = (key: string) =>
-      normalizeName(String(data.get(key) ?? ""));
-    if (editing && plan.attempts.some((a) => a.role === editing.id))
+    const field = (key: string) => normalizeName(String(data.get(key) ?? ""));
+    if (editing && linked)
       return setError(
-        "This role has practice history. Add a separate role instead.",
+        "This role has linked history. Add a separate role instead.",
       );
     let updated = company;
     let selected = role;
     if (mode === "goal") {
+      if (!field("date") && !field("hours"))
+        return setError(
+          "Choose a date or a weekly budget, or cancel to keep your current plan.",
+        );
       const value = {
         id: draftGoal?.id ?? crypto.randomUUID(),
-        date: field("date"),
-        hours: Number(field("hours")),
+        date: field("date") || undefined,
+        hours: Number(field("hours")) || undefined,
       };
       if (role) selected = { ...role, goal: value };
       else updated = { ...company, goal: value };
@@ -146,174 +190,241 @@ export default function CompanyPage({
     )
       return setError("Could not save. Check browser storage and try again.");
     dialog.current?.close();
-    onSaved(mode === "goal" ? "Preparation goal saved." : "Target role saved.");
+    onSaved(
+      mode === "goal" ? "Preparation goal saved." : "Target role saved.",
+      true,
+    );
     void router.replace(targetUrl(updated, selected));
   }
 
+  const goalPanel = (
+    <div className="goal-status">
+      {goal ? (
+        <strong>
+          {goal.date ? (
+            <>
+              Ready by{" "}
+              <time dateTime={goal.date}>
+                {new Date(goal.date + "T00:00:00").toLocaleDateString(
+                  undefined,
+                  { dateStyle: "medium" },
+                )}
+              </time>
+            </>
+          ) : (
+            "Flexible date"
+          )}{" "}
+          ·{" "}
+          {goal.hours ? (
+            <>
+              {goal.hours} {goal.hours === 1 ? "hour" : "hours"} per week
+            </>
+          ) : (
+            "Flexible budget"
+          )}
+        </strong>
+      ) : (
+        <strong>No goal yet</strong>
+      )}
+      <p>
+        {hasProcess
+          ? "Interview proficiency unassessed"
+          : proficiencyLabel(areas)}
+      </p>
+      {!goal && <p>A target date and weekly time budget are optional.</p>}
+      <button className={goal ? "quiet" : ""} onClick={() => open("goal")}>
+        {goal ? "Edit goal" : "Set a goal"}
+      </button>
+    </div>
+  );
   return (
     <>
       <Link href="/targets">
         <ArrowLeft />
         All targets
       </Link>
-      <h1 className="target-title" tabIndex={-1}>
-        {company.name}
-      </h1>
-      <div className="actions scopes">
-        <Link
-          {...targetLink(navigation, company)}
-          aria-current={!role ? "page" : undefined}
+      <div className="actions identity">
+        <span
+          className="monogram"
+          aria-hidden="true"
+          style={
+            company.logo
+              ? { backgroundImage: "url(" + company.logo + ")" }
+              : undefined
+          }
         >
-          Whole company
-        </Link>
-        {company.roles.map((r) => (
-          <Link
-            key={r.id}
-            {...targetLink(navigation, company, r)}
-            aria-current={role?.id === r.id ? "page" : undefined}
-          >
-            {roleName(r)}
-          </Link>
-        ))}
+          {!company.logo &&
+            company.name
+              .trim()
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((w) => Array.from(w)[0])
+              .join("")
+              .toUpperCase()}
+        </span>
+        <h1 className="target-title" tabIndex={-1}>
+          {company.name}
+        </h1>
         <button className="quiet" onClick={() => open("add")}>
           <Plus />
           Add role
         </button>
       </div>
-      <div className="grid shortlist">
-        <section className="panel">
-          <h2>
-            <Layers />
-            {role ? "Role" : "Company"} readiness
-          </h2>
-          <div className="actions">
-            <strong>{focus}</strong>
-            {role && !plan.attempts.some((a) => a.role === role.id) && (
-              <button className="quiet" onClick={() => open("edit")}>
-                Edit role
-              </button>
-            )}
-          </div>
-          <div className="goal-status">
-            {goal ? (
-              <strong>
-                Ready by{" "}
-                <time dateTime={goal.date}>
-                  {new Date(goal.date + "T00:00:00").toLocaleDateString(
-                    undefined,
-                    { dateStyle: "medium" },
-                  )}
-                </time>{" "}
-                · {goal.hours} {goal.hours === 1 ? "hour" : "hours"} per week
-              </strong>
-            ) : (
-              <strong>No goal yet</strong>
-            )}
-            <p>{proficiencyLabel(areas)}</p>
-            {!goal && (
-              <p>
-                Choose a date and weekly time budget to track new practice for
-                this focus.
-              </p>
-            )}
-            <button
-              className={goal ? "quiet" : ""}
-              onClick={() => open("goal")}
-            >
-              {goal ? "Edit goal" : "Set a goal"}
-            </button>
-          </div>
-          {!fresh && (
-            <>
-              <strong>
-                Practice coverage · {areas.length - remaining.length} of{" "}
-                {areas.length} areas
-              </strong>
-              <div className="meter" aria-hidden="true">
-                {areas.map((a) => (
-                  <span
-                    key={a.question.id}
-                    className={a.attempts.length ? "filled" : ""}
-                  />
-                ))}
-              </div>
-              <small>
-                Infrastructure starter set · Only saved responses count.
-              </small>
-              {areas.map(({ question, attempts, reviews, feedback }) => (
-                <div key={question.id} className="area">
-                  <strong>{question.area}</strong>
-                  <small>
-                    {attempts.length
-                      ? attempts.length + " attempted"
-                      : "Not attempted"}
-                  </small>
-                  {!reviews.length ? (
-                    <small>Proficiency unassessed</small>
-                  ) : (
-                    <>
-                      <small>
-                        Proficiency · {reviews.length} with agent feedback
-                      </small>
-                      <p>{reviews[0].review.feedback?.finding}</p>
-                      <small>
-                        {reviews[0].review.assistance} ·{" "}
-                        {new Date(reviews[0].review.date).toLocaleDateString()}
-                      </small>
-                    </>
-                  )}
-                  {!goal && !!feedback.length && (
-                    <small>
-                      General feedback on {feedback.length}{" "}
-                      {feedback.length === 1 ? "attempt" : "attempts"} · See
-                      review history
-                    </small>
-                  )}
-                  {!!attempts.length && (
-                    <details>
-                      <summary>Review attempts ({attempts.length})</summary>
-                      {attempts.map((a) => (
-                        <Link key={a.id} href={"/assess?id=" + a.id}>
-                          {question.title} · {new Date(a.date).toLocaleString()}
-                        </Link>
-                      ))}
-                    </details>
-                  )}
-                </div>
-              ))}
-              <small>
-                Retention unknown. Feedback applies to the submitted answer and
-                does not establish independent proficiency.
-              </small>
-            </>
-          )}
-        </section>
-        <div className="stack">
-          <section className="panel next-up">
-            <span className="caption">
-              Next practice · {next.question.minutes} min
-            </span>
-            <h2>{next.question.title}</h2>
-            <p>
-              {remaining.length
-                ? next.question.area +
-                  (goal
-                    ? " has no saved response for the current goal."
-                    : " has no saved response for this focus.")
-                : next.reviews.length
-                  ? "Revisit this area after feedback."
-                  : "Try this area again, then review your response on Today."}
-            </p>
+      <nav aria-label="Company views" className="company-views">
+        {["Overview", ...Object.keys(views)].map((v) => (
+          <Link
+            key={v}
+            href={
+              targetUrl(company, role) + (v === "Overview" ? "" : "&view=" + v)
+            }
+            aria-current={v === (View ? view : "Overview") ? "page" : undefined}
+          >
+            {v}
+          </Link>
+        ))}
+      </nav>
+      {View ? (
+        <View key={company.id} {...context} />
+      ) : (
+        <>
+          <div className="actions scopes">
             <Link
-              className={goal ? "primary" : ""}
-              href={practiceUrl(company, role, next.question.id)}
+              {...targetLink(navigation, company)}
+              aria-current={!role ? "page" : undefined}
             >
-              Start practice
-              <ArrowRight />
+              Whole company
             </Link>
-          </section>
-        </div>
-      </div>
+            {company.roles.map((r) => (
+              <Link
+                key={r.id}
+                {...targetLink(navigation, company, r)}
+                aria-current={role?.id === r.id ? "page" : undefined}
+              >
+                {roleName(r)}
+              </Link>
+            ))}
+          </div>
+          {role && (
+            <InterviewProcess
+              key={role.id}
+              {...context}
+              role={role}
+              goalPanel={goalPanel}
+            />
+          )}
+          <div className="grid shortlist">
+            <section className="panel">
+              <h2>
+                <Layers />
+                {hasProcess ? "Starter set" : role ? "Role" : "Company"}{" "}
+                readiness
+              </h2>
+              <div className="actions">
+                <strong>{focus}</strong>
+                {role && !linked && (
+                  <button className="quiet" onClick={() => open("edit")}>
+                    Edit role
+                  </button>
+                )}
+              </div>
+              {!hasProcess && goalPanel}{" "}
+              {!fresh && (
+                <>
+                  <strong>
+                    Practice coverage · {areas.length - remaining.length} of{" "}
+                    {areas.length} areas
+                  </strong>
+                  <div className="meter" aria-hidden="true">
+                    {areas.map((a) => (
+                      <span
+                        key={a.question.id}
+                        className={a.attempts.length ? "filled" : ""}
+                      />
+                    ))}
+                  </div>
+                  <small>
+                    Infrastructure starter set · Only saved responses count.
+                  </small>
+                  {areas.map(({ question, attempts, reviews, feedback }) => (
+                    <div key={question.id} className="area">
+                      <strong>{question.area}</strong>
+                      <small>
+                        {attempts.length
+                          ? attempts.length + " attempted"
+                          : "Not attempted"}
+                      </small>
+                      {!reviews.length ? (
+                        <small>Proficiency unassessed</small>
+                      ) : (
+                        <>
+                          <small>
+                            Proficiency · {reviews.length} with agent feedback
+                          </small>
+                          <p>{reviews[0].review.feedback?.finding}</p>
+                          <small>
+                            {reviews[0].review.assistance} ·{" "}
+                            {new Date(
+                              reviews[0].review.date,
+                            ).toLocaleDateString()}
+                          </small>
+                        </>
+                      )}
+                      {!goal && !!feedback.length && (
+                        <small>
+                          General feedback on {feedback.length}{" "}
+                          {feedback.length === 1 ? "attempt" : "attempts"} · See
+                          review history
+                        </small>
+                      )}
+                      {!!attempts.length && (
+                        <details>
+                          <summary>Review attempts ({attempts.length})</summary>
+                          {attempts.map((a) => (
+                            <Link key={a.id} href={"/assess?id=" + a.id}>
+                              {question.title} ·{" "}
+                              {new Date(a.date).toLocaleString()}
+                            </Link>
+                          ))}
+                        </details>
+                      )}
+                    </div>
+                  ))}
+                  <small>
+                    Retention unknown. Feedback applies to the submitted answer
+                    and does not establish independent proficiency.
+                  </small>
+                </>
+              )}
+            </section>
+            <div className="stack">
+              <section className="panel next-up">
+                <span className="caption">
+                  {hasProcess ? "Infrastructure starter" : "Next practice"} ·{" "}
+                  {next.question.minutes} min
+                </span>
+                <h2>{next.question.title}</h2>
+                <p>
+                  {remaining.length
+                    ? next.question.area +
+                      (goal
+                        ? " has no saved response for the current goal."
+                        : " has no saved response for this focus.")
+                    : next.reviews.length
+                      ? "Revisit this area after feedback."
+                      : "Try this area again, then review your response on Today."}
+                </p>
+                <Link
+                  className={goal ? "primary" : ""}
+                  href={practiceUrl(company, role, next.question.id)}
+                >
+                  {hasProcess ? "Starter practice" : "Start practice"}
+                  <ArrowRight />
+                </Link>
+              </section>
+            </div>
+          </div>
+        </>
+      )}
       <dialog
         ref={dialog}
         aria-labelledby="edit-title"
@@ -341,8 +452,7 @@ export default function CompanyPage({
                 <input
                   type="date"
                   name="date"
-                  min={new Date().toLocaleDateString("sv-SE")}
-                  required
+                  min={today}
                   defaultValue={draftGoal?.date}
                 />
               </label>
@@ -354,8 +464,7 @@ export default function CompanyPage({
                   min="0.5"
                   max="80"
                   step="0.5"
-                  required
-                  defaultValue={draftGoal?.hours ?? 4}
+                  defaultValue={draftGoal?.hours}
                 />
               </label>
             </>
@@ -396,9 +505,9 @@ export default function CompanyPage({
           )}
           {stale ? (
             <p role="alert">
-              This {roleChanged ? "role" : "goal"} changed in another tab.
-              Copy your entries, then cancel and reopen the dialog to see the
-              latest values.
+              This {roleChanged ? "role" : "goal"} changed in another tab. Copy
+              your entries, then cancel and reopen the dialog to see the latest
+              values.
             </p>
           ) : (
             error && <p role="alert">{error}</p>

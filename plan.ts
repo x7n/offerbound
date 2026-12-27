@@ -1,5 +1,14 @@
 import { useState, useSyncExternalStore } from "react";
 import { assessment, provider, receipt } from "./agents";
+import {
+  stage,
+  signal,
+  prompt,
+  opening,
+  application,
+  practice,
+  reuse,
+} from "./interviews";
 import { z } from "zod";
 
 export const questions = [
@@ -53,11 +62,13 @@ function newestFirst(a: { date: string }, b: { date: string }) {
 
 const goal = z.object({
   id: z.uuid(),
-  date: z.iso.date(),
-  hours: z.number().min(0.5).max(80).multipleOf(0.5),
+  date: z.iso.date().optional(),
+  hours: z.number().min(0.5).max(80).multipleOf(0.5).optional(),
 });
 const role = z.object({
   id: z.uuid(),
+  stages: z.array(stage).optional(),
+  watch: z.boolean().optional(),
   title: z.string().trim().min(1).max(100),
   level: z.string().max(80),
   location: z.string().max(80),
@@ -66,6 +77,16 @@ const role = z.object({
 const company = z.object({
   id: z.uuid(),
   name: z.string(),
+  logo: z
+    .string()
+    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/)
+    .optional(),
+  signals: z.array(signal).optional(),
+  questions: z.array(prompt).optional(),
+  openings: z.array(opening).optional(),
+  applications: z.array(application).optional(),
+  practice: z.array(practice).optional(),
+  reuse: z.array(reuse).optional(),
   roles: z.array(role).default([]),
   goal: goal.optional(),
 });

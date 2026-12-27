@@ -27,6 +27,11 @@ export function roleName(role: Role) {
     .join(" · ");
 }
 
+export function roleLabel(company: Company, id: string) {
+  const role = company.roles.find((r) => r.id === id);
+  return role ? roleName(role) : "Role unavailable";
+}
+
 export function targetUrl(company: Company, role?: Role) {
   return "/targets?company=" + company.id + (role ? "&role=" + role.id : "");
 }

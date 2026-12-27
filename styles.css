@@ -663,3 +663,29 @@ a .scope-summary > span:first-child { color: var(--accent); }
   .scope-summary { flex-direction: column; }
   .scope-summary > span:first-child { flex: none; }
 }
+
+.identity { gap: 12px; margin: 10px 0 16px; }
+.identity h1 { flex: 1; min-width: 7rem; margin: 0; }
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px 15px 15px 4px;
+  background: linear-gradient(140deg, #d2c6ff, #99deee) center / cover;
+  color: #24214e;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.company-views { gap: 0 1.25rem; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.spread { justify-content: space-between; gap: 8px; }
+.record { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.check { display: flex; gap: 12px; min-height: 44px; align-items: center; margin-bottom: 6px; }
+.check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.process { margin-bottom: 14px; }
+.stage { padding: 14px 0 14px 16px; border-left: 3px solid var(--line); margin-top: 14px; }
+.stage h3 { margin: 6px 0; }
+.record button:disabled { opacity: 0.4; cursor: default; }
+dialog form > small { margin-bottom: 16px; }
+dialog .share { padding: 12px; }
+dialog select, dialog input { min-width: 0; max-width: 100%; }

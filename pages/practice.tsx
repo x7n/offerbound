@@ -17,7 +17,7 @@ export default function Practice({
   save,
   onSaved,
   onSaveError,
-}: TargetNavigation & { onSaved: (message: string) => void }) {
+}: TargetNavigation & { onSaved: (message: string, pendingNavigation: boolean) => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -75,7 +75,9 @@ export default function Practice({
       {target && !missing && (
         <Link {...targetLink({ plan, save, onSaveError }, target, role)}>
           {role ? roleName(role) : "Whole company"} ·{" "}
-          {goal ? "Goal " + goal.date : "General practice"}
+          {goal
+            ? "Goal " + (goal.date ?? "· flexible date")
+            : "General practice"}
         </Link>
       )}
       <h1 tabIndex={-1}>{question?.title ?? "Choose a question"}</h1>
@@ -118,7 +120,7 @@ export default function Practice({
               })
             ) {
               setError("");
-              onSaved("Attempt saved.");
+              onSaved("Attempt saved.", true);
               void router
                 .push("/")
                 .catch(() => setError("Could not open Today."));

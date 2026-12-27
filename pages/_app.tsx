@@ -5,6 +5,7 @@ import { ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck 
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { questions, usePlan } from "../plan";
+import { LocalDateProvider } from "../LocalDate";
 import "../styles.css";
 import "../resume/studio.css";
 
@@ -60,7 +61,7 @@ export default function App({ Component, router }: AppProps) {
   }, [router.asPath, ready]);
 
   return (
-    <>
+    <LocalDateProvider>
       <Head>
         <title>
           {section ??
@@ -144,14 +145,14 @@ export default function App({ Component, router }: AppProps) {
               setStatus(null);
               setSaveError(message);
             }}
-            onSaved={(message: string) =>
-              setStatus({ message, pendingNavigation: true })
+            onSaved={(message: string, pendingNavigation: boolean) =>
+              setStatus({ message, pendingNavigation })
             }
           />
         ) : (
           <p role="status">Loading plan…</p>
         )}
       </main>
-    </>
+    </LocalDateProvider>
   );
 }
