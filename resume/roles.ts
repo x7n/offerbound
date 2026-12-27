@@ -163,7 +163,14 @@ const trailingConnective = new RegExp(String.raw`(?:,|\b(?:${connective.source})
 function connects(previous: string, line: string) {
   return leadingConnective.test(line) || trailingConnective.test(previous) ||
     (/\b(?:a|an|the)\s*$/i.test(previous) && hasRole(line) && !period.test(line)) ||
-    (compactAmount.test(line.trim()) && /\b(?:processed|stored|transferred|saved|reduced|increased)\s*$/i.test(previous));
+    (compactAmount.test(line.trim()) && followsMeasurementVerb(previous, line));
+}
+
+function followsMeasurementVerb(previous: string, line: string) {
+  if (/\b(?:processed|stored|transferred|saved|reduced|increased)\s*$/i.test(previous)) return true;
+  if (!/^\s/.test(line) || !bullet.test(previous)) return false;
+  const verb = previous.replace(bullet, "").trim();
+  return /^\p{L}+$/u.test(verb) && isAction(verb + " " + line.trim());
 }
 
 function continuationPhrase(value: string) {
@@ -202,7 +209,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   const next = lines[index + 1] ?? "";
   if (role && metadataRow(next)) return true;
   const employer = employerBeforeTitle(line, next);
-  const connected = connects(lines[index - 1], line);
+  const connected = connects(lines[index - 1], lines[index]);
   if (employer && !connected) {
     const name = clean(line);
     if ((startsNumber(name) && !standaloneNumber(name)) || corporateSuffix.test(name)) return true;

@@ -2161,6 +2161,8 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Built dashboards\nfor Cedar Inc.",
     "- Processed\n 10TB of data",
     "- Processed\n10TB of data",
+    "- Archived\n 10TB",
+    "- Cut\n 20GB",
     "- Processed\n 10TB",
     "- Processed\n10TB",
     "- Scaled storage to\n 10TB",
@@ -2221,6 +2223,7 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     const promotion = "Senior Engineer\n2022 - Present\n- Led onboarding.";
     const work = role + "\n" + promotion;
     expect(roleBlocks(work)).toEqual([role, promotion]);
+    expect(experienceBlocks("Experience\n" + work)).toEqual([role, promotion]);
     expect(clearRole(role)).toBe(true);
     expect(localCompanies("Experience\n" + work)).toMatchObject([{
       employer: "Cedar Labs",
@@ -2348,6 +2351,8 @@ test("mixed-case counts stay in the final dated story", () => {
     "- Automated deployments with\n12 GitHub Actions",
     "- Processed\n 10TB of data",
     "- Processed\n10TB of data",
+    "- Archived\n 10TB",
+    "- Cut\n 20GB",
     "- Processed\n 10TB",
     "- Processed\n10TB",
     "- Scaled storage to\n 10TB",
