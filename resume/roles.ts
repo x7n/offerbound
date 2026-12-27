@@ -31,7 +31,8 @@ const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
   /@|https?:|!\[[^\]]*\]\(|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
-export const markdownImage = /!\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
+export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
+const markdownImage = new RegExp("!" + markdownLink.source, "g");
 export function extractUrls(text: string) {
   const links = /<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(((?=https?:\/\/|www\.|(?:[\w-]+\.)+[a-z]{2,}\/)(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(?<=^|[\s(|·•▪●◦<])\(?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
   const urls: { label: string; value: string }[] = [];
@@ -145,8 +146,8 @@ function startsNumber(value: string) {
 
 function standaloneNumber(value: string) {
   return startsNumber(value) &&
-    (!/^\p{Nd}+[-–]?\p{L}/u.test(value) ||
-      /^\p{Nd}+[-–]\p{Ll}+\s+\p{Ll}/u.test(value) ||
+    (!/^\p{Nd}+(?:[-–]?\p{L}|\s+\p{Lu})/u.test(value) ||
+      /^\p{Nd}+[-–]\p{Ll}+\s+\p{L}/u.test(value) ||
       /^\p{Nd}+(?:[xX]|ns|[µμu]s|ms|s|secs?|mins?|hrs?|h)(?![\p{L}\p{Nd}])/u.test(value) ||
       /^\p{Nd}+[kKmMbBtT]\+?(?:[.,;!?]?$|\s+(?:\p{Ll}|\p{Lu}{2}))/u.test(value));
 }
@@ -158,8 +159,10 @@ function connects(previous: string, line: string) {
 }
 
 function continuationPhrase(value: string) {
-  return /^\p{Lu}.*\s\p{Ll}[\p{Ll}'-]*(?:[.,;!?]?$|\s+\p{Ll})/u.test(value) &&
-    !period.test(value) && parts(value).length === 1;
+  if (!/^\p{Lu}/u.test(value) || period.test(value) || parts(value).length !== 1) return false;
+  if (/\s\p{Ll}[\p{Ll}'-]*[.,;!?]?$/u.test(value)) return true;
+  const prefix = value.match(/^(.+\s\p{Ll}[\p{Ll}'-]*\s+\p{Ll}+)\s+\p{Lu}/u)?.[1];
+  return !!prefix && connects(prefix, value);
 }
 
 export function continuesBullet(previous: string, line: string) {

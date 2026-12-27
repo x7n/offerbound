@@ -2161,6 +2161,7 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Built dashboards serving\nAWS customers",
     "- Built dashboards serving\nAWS customers in Europe",
     "- Led a\n 12-person team",
+    "- Led a\n 12-person QA team",
     "- Improved throughput\n10x",
     "- Improved throughput\n 10X",
     "- Improved throughput\n10×",
@@ -2290,7 +2291,7 @@ test("a lowercase employer before a title starts a separate job", () => {
 
 test("ambiguous digit-leading headers block inheritance without losing the new role", () => {
   const first = "Acme | Engineer\n- Built dashboards";
-  for (const header of ["7-Eleven\nManager", " 7-Eleven\nManager", "Manager\n7-Eleven", " 1Password\nManager", "42abc\nManager", "Manager\n42abc", "42abc | Manager", "Manager | 42abc"]) {
+  for (const header of ["500 Global\nManager", "Manager\n500 Global", "7-Eleven\nManager", " 7-Eleven\nManager", "Manager\n7-Eleven", " 1Password\nManager", "42abc\nManager", "Manager\n42abc", "42abc | Manager", "Manager | 42abc"]) {
     const second = header + "\n2023 - Present\n- Led hiring.";
     const work = first + "\n" + second;
     expect(roleBlocks(work)).toEqual([first, second]);
@@ -2301,6 +2302,15 @@ test("ambiguous digit-leading headers block inheritance without losing the new r
         stories: [{ excerpt: "- Led hiring." }] }] },
     ]);
   }
+});
+
+test("mixed-case team counts stay in the final dated story", () => {
+  const excerpt = "- Led a\n 12-person QA team";
+  const work = "Acme | Engineer\n2020 - Present\n" + excerpt;
+  expect(clearRole(work)).toBe(true);
+  expect(localCompanies("Experience\n" + work)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }] }],
+  }]);
 });
 
 test("dated roles retain wrapped counts and phrases ending in a proper noun", () => {
@@ -2327,6 +2337,16 @@ test("flush-left uppercase text between bullets stays with the unfinished claim"
   expect(localCompanies("Experience\n" + work)).toMatchObject([{
     employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }, { excerpt: "- Led hiring." }] }],
   }]);
+});
+
+test("separators inside Markdown links preserve the profile label and destination", () => {
+  const value = "https://ada.test/work";
+  for (const gap of [" | ", " • ", " · ", " ▪ ", " ● ", " ◦ ", "\t", " - "]) {
+    const label = "Portfolio" + gap + "GitHub";
+    const link = "[" + label + "](" + value + ")";
+    expect(readTemplate(link).links).toEqual([{ label, value }]);
+    expect(profileMatcher(link, true)(new Set([value]))).toBe(true);
+  }
 });
 
 test("separators inside Markdown images cannot expose profile data", () => {
@@ -2360,7 +2380,7 @@ test("Markdown image resources stay out of profile links and work evidence", () 
 
 test("dated roles retain an indented employer instead of inheriting the previous company", () => {
   const first = "Acme | Engineer\n- Built dashboards";
-  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "Bank of America", "3M"]) {
+  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "Bank of America", "University of the Arts", "3M"]) {
     for (const title of ["Manager\n2023 - Present", "Manager | 2023 - Present"]) {
       const second = employer + "\n" + title + "\n- Led sales.";
       const work = first + "\n " + second;

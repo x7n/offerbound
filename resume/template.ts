@@ -1,4 +1,4 @@
-import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownImage, safeLine, startsRole } from "./roles";
+import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -136,14 +136,14 @@ function candidateName(value: string) {
 }
 
 const separator = /\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d)/i;
-const tokens = new RegExp(markdownImage.source + "|" + separator.source, "gi");
+const tokens = new RegExp(markdownLink.source + "|" + separator.source, "gi");
 
 function contactParts(line: string, first: boolean) {
   const text = clean(line);
   const bits: string[] = [];
   let start = 0;
   for (const token of text.matchAll(tokens)) {
-    if (token[0].startsWith("!")) continue;
+    if (token[0].startsWith("[")) continue;
     bits.push(text.slice(start, token.index), token[0]);
     start = token.index + token[0].length;
   }
