@@ -3,7 +3,22 @@ type Run = { str: string; transform: number[]; width: number; hasEOL: boolean };
 // PDF text order can interleave a sidebar with every experience line. Split
 // only at a repeated wide gutter with a recognizable section on either side.
 export function pageText(runs: Run[], width: number) {
-  const fallback = runs.map((r) => r.str + (r.hasEOL ? "\n" : "")).join("");
+  function render(lines: Run[][], join: (line: Run[]) => string) {
+    const margin = lines.reduce((x, line) => Math.min(x, line[0]?.transform[4] ?? Infinity), Infinity);
+    return lines.map((line) => {
+      if (!line.length) return "";
+      const indent = Math.min(32, Math.floor((line[0].transform[4] - margin) / 4));
+      return " ".repeat(indent) + join(line);
+    }).join("\n");
+  }
+  function fallback() {
+    const lines: Run[][] = [[]];
+    for (const run of runs) {
+      if (run.str) lines[lines.length - 1].push(run);
+      if (run.hasEOL) lines.push([]);
+    }
+    return render(lines, (line) => line.map((item) => item.str).join(""));
+  }
   const rows = new Map<number, Run[]>();
   for (const run of runs) {
     if (!run.str.trim()) continue;
@@ -29,7 +44,7 @@ export function pageText(runs: Run[], width: number) {
   const counts = new Map<number, number>();
   for (const x of gutters) counts.set(x, (counts.get(x) ?? 0) + 1);
   const split = [...counts].sort((a, b) => b[1] - a[1])[0];
-  if (!split || split[1] < 3) return fallback;
+  if (!split || split[1] < 3) return fallback();
   const right = (item: Run) => item.transform[4] >= split[0] - 3;
   const side = sorted.flat().filter(right);
   if (
@@ -39,18 +54,12 @@ export function pageText(runs: Run[], width: number) {
       ),
     )
   )
-    return fallback;
+    return fallback();
   function column(which: boolean) {
     const rows = sorted
       .map((row) => row.filter((item) => right(item) === which))
       .filter((row) => row.length);
-    const margin = rows.reduce((x, row) => Math.min(x, row[0].transform[4]), Infinity);
-    return rows
-      .map((row) => {
-        const indent = Math.min(32, Math.floor((row[0].transform[4] - margin) / 4));
-        return " ".repeat(indent) + row.map((item) => item.str.trim()).join(" ");
-      })
-      .join("\n");
+    return render(rows, (row) => row.map((item) => item.str.trim()).join(" "));
   }
   return column(false) + "\n\n" + column(true);
 }

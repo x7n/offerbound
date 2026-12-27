@@ -31,11 +31,11 @@ export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓�
 const privateLine =
   /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
 export function extractUrls(text: string) {
-  const links = /(?<=^|[\s(|·•▪●◦<])(?:\[([^\]]+)\]\()?((?:https?:\/\/|www\.)\S+|((?:[\w-]+\.)+[a-z]{2,})\/\S*)/gi;
+  const links = /<(https?:\/\/[^\s<>]+)>|(?<=^|[\s(|·•▪●◦<])(?:\[([^\]]+)\]\()?((?:https?:\/\/|www\.)[^\s<>]+|((?:[\w-]+\.)+[a-z]{2,})\/[^\s<>]*)/gi;
   const urls: { label: string; value: string }[] = [];
-  const plain = text.replace(links, (raw, label, target, host) => {
+  const plain = text.replace(links, (raw, autolink, label, target, host) => {
     if (!label && host && /(?:\.js|^asp\.net)$/i.test(host)) return raw;
-    const value = label ? target.replace(/\)$/, "") : target;
+    const value = autolink ?? (label ? target.replace(/\)$/, "") : target);
     urls.push({ label: label ?? "Website", value });
     return " ";
   });
@@ -126,7 +126,8 @@ export function continuesBullet(previous: string, line: string) {
     !/[.!?]\s*$/.test(previous) &&
     (/^\s*\p{Ll}/u.test(line) || /^\s+[\p{Lu}\p{Nd}]/u.test(line) ||
       (connected && /^[\p{Lu}\p{Nd}]/u.test(line))) &&
-    !bullet.test(line) && !hasRole(line) && !metadataOnly(line) && safeLine(line) &&
+    !bullet.test(line) && !metadataOnly(line) && safeLine(line) &&
+    (!hasRole(line) || (connected && /^\s/.test(line) && !period.test(line) && parts(line).length === 1)) &&
     (connected || !isAction(line.trim()) || /^\s+\p{Nd}/u.test(line))
   );
 }
@@ -135,12 +136,14 @@ export function startsRole(lines: string[], start: number, index: number) {
   const line = lines[index].trim();
   if (bullet.test(line)) return false;
   if (index === start + 1 && employerBeforeTitle(lines[start], line)) return false;
-  if (hasRole(line)) return true;
-  if (!employerBeforeTitle(line, lines[index + 1] ?? "") &&
+  const role = hasRole(line);
+  const next = lines[index + 1] ?? "";
+  if (role && !bullet.test(next) && metadata(next)) return true;
+  if (!role && !employerBeforeTitle(line, next) &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
-      return !connective.test(lines[index - 1]) &&
+      return (role || !connective.test(lines[index - 1])) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
 }

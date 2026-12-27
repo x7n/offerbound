@@ -1092,40 +1092,45 @@ test("read text PDF and Word paragraphs locally without replacing the original",
         .join("") +
       "</w:body></w:document>",
   );
-  const content = "BT /F1 9 Tf 20 280 Td (Ada Moreno | ada@example.test | https://ada.test) Tj ET\n" +
-    [
-      "EXPERIENCE", "Harbor Labs", "Senior Engineer", "2020 - 2024", "- Built tests.",
-      "- Led onboarding for", "the operations group", "- Migrated services to", "AWS across three regions",
-      "- Built dashboards serving", "the analytics group", "Lead Engineer", "2024 - Present", "- Managed hiring.",
-    ].map((line, i) => {
-      const y = 260 - 15 * i;
-      const side = ["SKILLS", "Java", "EDUCATION", "Coast College"][i] ?? "";
-      const x = line.startsWith("AWS") || line === "the analytics group" ? 32 : 20;
-      return "BT /F1 10 Tf " + x + " " + y + " Td (" + line + ") Tj ET BT /F1 10 Tf 210 " + y + " Td (" + side + ") Tj ET";
-    }).join("\n");
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream",
-  ];
-  let pdf = "%PDF-1.4\n";
-  const offsets = objects.map((obj, i) => {
-    const position = pdf.length;
-    pdf += i + 1 + " 0 obj\n" + obj + "\nendobj\n";
-    return String(position).padStart(10, "0") + " 00000 n \n";
-  });
-  const startXref = pdf.length;
-  pdf +=
-    "xref\n0 6\n0000000000 65535 f \n" +
-    offsets.join("") +
-    "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" +
-    startXref +
-    "\n%%EOF";
+  function samplePdf(sidebar: boolean) {
+    const content = "BT /F1 9 Tf 20 280 Td (Ada Moreno | ada@example.test | https://ada.test) Tj ET\n" +
+      [
+        "EXPERIENCE", "Harbor Labs", "Senior Engineer", "2020 - 2024", "- Built tests.",
+        "- Led onboarding for", "the operations group", "- Migrated services to", "AWS across three regions",
+        "- Built dashboards serving", "the analytics group", "Lead Engineer", "2024 - Present", "- Managed hiring.",
+      ].map((line, i) => {
+        const y = 260 - 15 * i;
+        const side = ["SKILLS", "Java", "EDUCATION", "Coast College"][i] ?? "";
+        const x = line.startsWith("AWS") || line === "the analytics group" ? 32 : 20;
+        const row = "BT /F1 10 Tf " + x + " " + y + " Td (" + line + ") Tj ET";
+        return sidebar ? row + " BT /F1 10 Tf 210 " + y + " Td (" + side + ") Tj ET" : row;
+      }).join("\n");
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream",
+    ];
+    let pdf = "%PDF-1.4\n";
+    const offsets = objects.map((obj, i) => {
+      const position = pdf.length;
+      pdf += i + 1 + " 0 obj\n" + obj + "\nendobj\n";
+      return String(position).padStart(10, "0") + " 00000 n \n";
+    });
+    const startXref = pdf.length;
+    pdf +=
+      "xref\n0 6\n0000000000 65535 f \n" +
+      offsets.join("") +
+      "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" +
+      startXref +
+      "\n%%EOF";
+    return Buffer.from(pdf);
+  }
   await page.goto("/experience");
   for (const [name, buffer] of [
-    ["sample.pdf", Buffer.from(pdf)],
+    ["sample.pdf", samplePdf(true)],
+    ["single.pdf", samplePdf(false)],
     ["sample.docx", await doc.generateAsync({ type: "nodebuffer" })],
   ] as const) {
     await page
@@ -1153,8 +1158,10 @@ test("read text PDF and Word paragraphs locally without replacing the original",
       await expect(page.locator(".folder-body")).toContainText("Built dashboards serving the analytics group");
       await expect(page.locator(".folder-body")).toContainText("Led onboarding for the operations group");
       await expect(page.locator(".folder-body")).toContainText("Migrated services to AWS across three regions");
-      await page.getByText("Skills",{exact:true}).first().click();
-      await expect(page.getByText("Java",{exact:true})).toBeVisible();
+      if (name === "sample.pdf") {
+        await page.getByText("Skills",{exact:true}).first().click();
+        await expect(page.getByText("Java",{exact:true})).toBeVisible();
+      }
     }
     await page.getByText(/Show original resume/).click();
     const file = page.waitForEvent("download");
@@ -2139,6 +2146,21 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
   }
 });
 
+test("an indented collaborator stays in the bullet while a dated promotion starts a role", () => {
+  const header = "Cedar Labs\nEngineer\n2020 - Present";
+  const excerpt = "- Collaborated with\n the product manager";
+  const block = header + "\n" + excerpt + "\n- Led onboarding.";
+  expect(roleBlocks(block)).toEqual([block]);
+  expect(clearRole(block)).toBe(true);
+  expect(localCompanies("Experience\n" + block)).toMatchObject([{
+    employer: "Cedar Labs",
+    roles: [{ title: "Engineer", stories: [{ excerpt }, { excerpt: "- Led onboarding." }] }],
+  }]);
+  const first = "Cedar Labs\nEngineer\n- Built tools to";
+  const promotion = " Senior Engineer\n2022 - Present\n- Led onboarding.";
+  expect(roleBlocks(first + "\n" + promotion)).toEqual([first, promotion]);
+});
+
 test("a lowercase employer before a title starts a separate job", () => {
   const first = "Cedar Labs\nEngineer\n2020 - 2022\n- Built dashboards";
   const second = "eBay\nSenior Engineer\n2022 - Present\n- Led onboarding.";
@@ -2192,10 +2214,22 @@ test("bare profile URLs survive Markdown headings and inline contact fragments",
   }
 });
 
+test("Markdown autolinks and numeric email addresses keep distinct contact values", () => {
+  const email = "1234567890@example.test";
+  const phone = "(415) 555-0123";
+  for (const contacts of [email + " | " + phone, email + " " + phone, phone + " " + email]) {
+    expect(readTemplate("# Ada Moreno | <https://ada.test> | " + contacts)).toMatchObject({
+      name: "Ada Moreno", email, phone, links: [{ value: "https://ada.test" }],
+    });
+  }
+  expect(readTemplate(email).phone).toBe("");
+  expect(clearRole("Cedar Labs | Engineer\n- See <https://ada.test>")).toBe(false);
+});
+
 test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
   await page.goto("/experience");
-  const complete = "# Ada Moreno | Oakland, CA | ada@example.test https://ada.test https://github.com/ada\nada@example.test (415) 555-0123 ada.dev/portfolio";
-  const partial = "Ada Moreno | ada@example.test | Available weekends\nada@example.test (415) 555-0123 Available evenings";
+  const complete = "# Ada Moreno | Oakland, CA | 1234567890@example.test <https://ada.test> https://github.com/ada\n1234567890@example.test (415) 555-0123 ada.dev/portfolio";
+  const partial = "Ada Moreno | 1234567890@example.test | Available weekends\n1234567890@example.test (415) 555-0123 Available evenings";
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
   });

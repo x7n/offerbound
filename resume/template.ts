@@ -109,8 +109,9 @@ const linkLabel = /^(linkedin|github|portfolio|website|social|link)$/i;
 
 function contactValues(bit: string) {
   const { urls, plain } = extractUrls(bit);
-  const email = plain.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i)?.[0];
-  const phone = phoneText(plain).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
+  const emails = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+  const email = plain.match(emails)?.[0];
+  const phone = phoneText(plain.replace(emails, "|")).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
   return { email, phone, urls, plain };
 }
 
