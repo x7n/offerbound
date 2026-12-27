@@ -1213,3 +1213,76 @@ for (const phase of ["preliminary", "pending", "final"]) {
     expect(await stream.evaluate((s) => s.calls.length)).toBe(phase === "preliminary" ? 1 : 2);
   });
 }
+
+const scanDestination = {
+  provider: "codex",
+  engine: "gpt-6.2-sol",
+  current: () => true,
+  profile: false,
+} as const;
+
+test("automatic selection keeps candidate headlines out of experience and review", () => {
+  const role = "Acme | Engineer\n- Built tests.";
+  for (const heading of ["Sam Rivera | Senior Engineer", "Senior Engineer | Sam Rivera"]) {
+    const text = `\n${heading}\nI build reliable systems.\nExperience\n${role}\nSummary\nSam Rivera builds systems.`;
+    const detected = readTemplate(text);
+    expect(localCompanies(text).map((c) => c.employer)).toEqual(["Sam Rivera", "Acme"]);
+    for (const profile of [false, true]) {
+      for (const template of [undefined, detected]) {
+        const task = prepare(text, { ...scanDestination, profile }, template).approval!.input.task;
+        expect(task.experience).toEqual([role]);
+        expect(task.summary).toBe("");
+        if (!profile) expect(task.profile).toEqual([]);
+        const feedback = {
+          profile: { ...result.profile, name: "" },
+          links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+          experience: [{
+            employer: "Sam Rivera", title: "Senior Engineer", dates: "", team: "",
+            contribution: "I build reliable systems.",
+          }],
+        };
+        expect(resolveScan(task, feedback)).toBeUndefined();
+      }
+    }
+  }
+});
+
+test("automatic selection retains clear unheaded employment", () => {
+  for (const header of [
+    "Acme | Engineer",
+    "Cedar Labs | Engineer",
+    "North Wind | Engineer | 2020–2024",
+  ]) {
+    const role = header + "\n- Built tests.";
+    expect(prepare(role, scanDestination).approval?.input.task.experience).toEqual([role]);
+  }
+});
+
+test("automatic selection preserves a complete story before headings and unsafe bullets", () => {
+  const role = "Acme | Engineer\n- Built tests";
+  for (const boundary of [
+    "References", "Contact", "Contact Information", "### References",
+    "- Launched https://example.test", "• Launched https://example.test",
+  ]) {
+    const text = `Experience\n${role}\n${boundary}\nAvailable upon request`;
+    const approval = prepare(text, scanDestination).approval!;
+    expect(approval.input.task.experience).toEqual([role]);
+    expect(approval.partial).toBe(boundary.includes("https"));
+  }
+});
+
+test("automatic selection drops a story cut off after an abbreviation", () => {
+  const role = "Acme | Engineer";
+  const cut = "- Built dashboards for U.S.\n customers using https://example.test";
+  for (const prefix of ["", "Experience\n"]) {
+    expect(prepare(prefix + role + "\n" + cut, scanDestination).approval).toBeUndefined();
+    const complete = role + "\n- Built tests.";
+    const text = prefix + complete + "\n" + cut;
+    const approval = prepare(text, scanDestination).approval!;
+    expect(approval.input.task.experience).toEqual([complete]);
+    expect(approval.partial).toBe(true);
+    expect(localCompanies(text)[0].roles[0].stories.map((s) => s.contribution)).toEqual([
+      "Built tests.", "Built dashboards for U.S.",
+    ]);
+  }
+});

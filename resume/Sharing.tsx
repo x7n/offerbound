@@ -147,8 +147,10 @@ export function prepare(
     education: "",
     summary: "",
   };
-  let omitted = false;
+  const { blocks, partial, headlineName } = segmentExperience(text);
+  let omitted = partial;
   const privateValues = [
+    headlineName,
     t.name,
     t.email,
     t.phone,
@@ -185,8 +187,6 @@ export function prepare(
         task.profile.push({ field: "links", value });
       else omitted = true;
   }
-  const { blocks, partial } = segmentExperience(text);
-  if (partial) omitted = true;
   const localBlocks = new Map<string, string>();
   for (const { text, scanText } of blocks) {
     if (eligible(text) && scanRole(text) && (scanText === text || scanRole(scanText))) {

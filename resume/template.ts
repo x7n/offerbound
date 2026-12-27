@@ -18,6 +18,8 @@ export const template = z.object({
 });
 export type Template = z.infer<typeof template>;
 
+const companySuffix =
+  /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies)\.?$/i;
 const experienceHeading =
   /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
 function knownHeading(line: string) {
@@ -272,12 +274,13 @@ export function experienceRanges(source: string) {
 
 export function segmentExperience(source: string) {
   let partial = false;
+  let headlineName = "";
   const lines = source.split("\n");
   const first = lines.findIndex((line) => line.trim());
   let section = "";
   let start: number | undefined;
   const blocks: { text: string; scanText: string; start: number; end: number }[] = [];
-  function flush(end: number) {
+  function flush(end: number, unsafeContinuation = false) {
     if (start === undefined) return;
     const text = lines.slice(start, end).join("\n").trim();
     const rows = text.split("\n");
@@ -286,12 +289,10 @@ export function segmentExperience(source: string) {
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
       rows.every(safeLine)
     ) {
-      const next = lines[end];
       let scanText = text;
-      if (next && !safeLine(next) && !bullet.test(next) && !/[.!?]$/.test(text)) {
+      if (unsafeContinuation) {
         const last = storyRows(body).at(-1)!;
         scanText = text.slice(0, -last.length).trimEnd();
-        partial = true;
       }
       blocks.push({ text, scanText, start, end });
     } else partial = true;
@@ -309,7 +310,7 @@ export function segmentExperience(source: string) {
     if (!line || !safeLine(line)) {
       if (line && (section === "experience" || (!section && (job || employer))))
         partial = true;
-      flush(i);
+      flush(i, !!line && !bullet.test(line));
       continue;
     }
     // An isolated title is often the candidate headline. Never reinterpret
@@ -318,6 +319,13 @@ export function segmentExperience(source: string) {
       const rows = lines.slice(i, i + 6);
       const { count, employer: company, dates } = describe(rows);
       const after = (rows[count] ?? "").trim().replace(bullet, "").trim();
+      if (
+        i === first &&
+        candidateName(company) &&
+        !companySuffix.test(company) &&
+        (!dates || /^I\b/i.test(after))
+      )
+        headlineName = company;
       if ((company || dates) && !safeLine(after)) {
         partial = true;
         continue;
@@ -328,14 +336,7 @@ export function segmentExperience(source: string) {
         !hasRole(after) &&
         !metadataOnly(after) &&
         isAction(clean(after));
-      if (
-        corroborated &&
-        (job ||
-          i > first ||
-          /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies)\.?$/i.test(
-            line,
-          ))
-      )
+      if (corroborated && (job || i > first || companySuffix.test(line)))
         section = "experience";
     }
     if (section !== "experience") continue;
@@ -343,5 +344,5 @@ export function segmentExperience(source: string) {
     start ??= i;
   }
   flush(lines.length);
-  return { blocks, partial };
+  return { blocks, partial, headlineName };
 }
