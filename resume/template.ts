@@ -295,11 +295,14 @@ export function segmentExperience(source: string) {
       if (
         inferred &&
         (hasWorkHeading ||
-          body.some((line) => /\b(?:I|my|myself|we|our)\b/i.test(line)) ||
+          body.some((line) =>
+            /(?:^|[.!?]\s+)(?:I|my|myself|we|our)\b/i.test(clean(line.replace(bullet, ""))),
+          ) ||
           (!bullet.test(body[0]) && !dates && candidateName(employer) &&
             !companySuffix.test(employer)))
       ) {
-        if (employer) headlineNames.push(employer);
+        if (employer && (hasWorkHeading || (!dates && !companySuffix.test(employer))))
+          headlineNames.push(employer);
         scanText = "";
       } else if (unsafeContinuation) {
         const last = body.findLastIndex((line) => bullet.test(line));

@@ -38,7 +38,6 @@ import {
 export type Preview = {
   task: ScanTask;
   fields: FieldEvent[];
-  started: boolean;
   part?: Part;
 };
 export function currentPart(view?: Preview) {
@@ -367,7 +366,7 @@ export function useUploadScan(
           throw Error();
         check();
         setStatus(label);
-        setView({ task, fields: [], started: false });
+        setView({ task, fields: [] });
         setReview({});
         let authorize = authorizer(task);
         const fields = new Map<string, FieldEvent>();
@@ -422,7 +421,6 @@ export function useUploadScan(
             setView({
               task,
               fields: [...fields.values()],
-              started: true,
               part: event.type === "field" ? event.part : undefined,
             });
           },

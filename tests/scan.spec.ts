@@ -1283,6 +1283,7 @@ test("automatic selection keeps inferred preambles and later personal introducti
       ["- Built reliable systems.", "## Professional Experience"],
       ["- Built reliable systems.\n- I mentor engineers.", "Experience"],
       ["- Built reliable systems.\n- I mentor engineers.", ""],
+      ["- Built reliable systems. I mentor engineers.", ""],
       ["- Built systems where\n  I mentor engineers.", ""],
     ]) {
       const text = [
@@ -1341,8 +1342,11 @@ test("automatic selection drops a story cut off after an abbreviation", () => {
       expect(approval.input.task.experience).toEqual([complete]);
       expect(approval.partial).toBe(true);
       const stories = localCompanies(text)[0].roles[0].stories;
-      expect(stories.slice(0, 2).map((s) => s.contribution)).toEqual([
-        "Built tests.", "Built dashboards for U.S.",
+      expect(stories.map((s) => s.contribution)).toEqual([
+        "Built tests.",
+        cut.includes("U.K.")
+          ? "Built dashboards for U.S.\n customers in the U.K."
+          : "Built dashboards for U.S.",
       ]);
     }
   }
@@ -1351,4 +1355,53 @@ test("automatic selection drops a story cut off after an abbreviation", () => {
 test("automatic selection omits an unsafe wrapped narrative without a bullet boundary", () => {
   const text = "Experience\nAcme | Engineer\nBuilt dashboards for U.S.\n customers in the U.K.\n using https://example.test";
   expect(prepare(text, scanDestination).approval).toBeUndefined();
+});
+
+test("a wrapped abbreviation requires the full bullet for preliminary and Overall review", async ({
+  page,
+}) => {
+  const prefix = "Built dashboards for U.S.";
+  const contribution = prefix + "\n customers in the U.K.";
+  const text = "Experience\nAcme | Engineer\n- " + contribution;
+  const { stream, emit } = await upload(page, text);
+  const row = { employer: "Acme", title: "Engineer", team: "", dates: "", contribution };
+  const fields = Object.entries({ ...row, contribution: prefix })
+    .filter(([, value]) => value)
+    .map(([field, value]) => ({ type: "field", part: "experience", index: 0, field, value }));
+  await emit(fields);
+  await expect(page.locator("[data-field=contribution]")).toHaveText(prefix);
+  await expect(page.locator(".evaluation article")).toHaveCount(0);
+  await emit([{ type: "field", part: "experience", index: 0, field: "contribution", value: contribution }]);
+  await expect(page.locator(".evaluation article")).toContainText("customers in the U.K.");
+  const feedback = {
+    profile: { ...result.profile, name: "" },
+    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+    experience: [row],
+  };
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect(page.locator(".evaluation.running")).toBeVisible();
+  const review = await stream.evaluate((s) => JSON.parse(s.calls[1]).task.text);
+  expect(review).toBe("Acme · Engineer · " + contribution);
+  await page.getByText("Stop scan").click();
+});
+
+test("an abbreviation does not absorb an independent action or new bullet", () => {
+  for (const marker of [" ", "- "]) {
+    const text = "Experience\nAcme | Engineer\n- Built tools for the U.S.\n" + marker + "reduced costs by 20%.";
+    expect(localCompanies(text)[0].roles[0].stories.map((s) => s.contribution)).toEqual([
+      "Built tools for the U.S.", "reduced costs by 20%.",
+    ]);
+  }
+});
+
+test("automatic selection retains Phase I and other roles at the same employer", () => {
+  const first = "Cedar Labs | Engineer | 2020–2024\n- Built the Phase I dashboard.";
+  const second = "Cedar Labs | Senior Engineer\n- Improved our tools.";
+  expect(prepare(first, scanDestination).approval?.input.task.experience).toEqual([first]);
+  const text = first + "\n\n" + second + "\nSummary\nBuilt tools at Cedar Labs.";
+  const task = prepare(text, scanDestination).approval!.input.task;
+  expect(task.experience).toEqual([first, second]);
+  expect(task.summary).toBe("Built tools at Cedar Labs.");
+  const intro = first + " I mentor engineers.";
+  expect(prepare(intro + "\n\n" + second, scanDestination).approval?.input.task.experience).toEqual([second]);
 });
