@@ -29,7 +29,14 @@ export function readPeriod(dates: string) {
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
 const privateLine =
-  /@|https?:|\b(?:www\.|[\w-]+\.(?!js\/)[a-z]{2,}\/)|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+  /@|https?:|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+export function profileUrl(text: string) {
+  const links = /(?:^|[\s(|·•▪●◦])((?:https?:\/\/|www\.)\S+|((?:[\w-]+\.)+[a-z]{2,})\/(\S*))/gi;
+  for (const [, url, host, path] of text.matchAll(links)) {
+    if (host && /[A-Z]/.test(host) && /^[A-Z][\w+#.]*$/.test(path) && /\s/.test(text)) continue;
+    return url;
+  }
+}
 export function clean(line: string) {
   return line
     .trim()
@@ -107,12 +114,16 @@ export function employerBeforeTitle(line: string, next: string) {
   );
 }
 
+const connective = /\b(?:and|or|to|for|with|using|by)\s*$/i;
+
 export function continuesBullet(previous: string, line: string) {
+  const connected = connective.test(previous);
   return (
     !/[.!?]\s*$/.test(previous) &&
-    (/^\s*\p{Ll}/u.test(line) || /^\s+[\p{Lu}\p{Nd}]/u.test(line)) &&
+    (/^\s*\p{Ll}/u.test(line) || /^\s+[\p{Lu}\p{Nd}]/u.test(line) ||
+      (connected && /^[\p{Lu}\p{Nd}]/u.test(line))) &&
     !bullet.test(line) && !hasRole(line) && !metadataOnly(line) && safeLine(line) &&
-    (!isAction(line.trim()) || /^\s+\p{Nd}/u.test(line) || /\b(?:and|or|to|for|with|using|by)\s*$/i.test(previous))
+    (connected || !isAction(line.trim()) || /^\s+\p{Nd}/u.test(line))
   );
 }
 
@@ -123,6 +134,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   if (hasRole(line)) return true;
   if (!employerBeforeTitle(line, lines[index + 1] ?? "") &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
+  if (!connective.test(lines[index - 1])) return true;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1])) return false;
   return true;
@@ -179,7 +191,7 @@ export function describe(lines: string[]) {
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  return !privateLine.test(text) && phoneText(text).search(phoneCandidate) === -1;
+  return !privateLine.test(text) && !profileUrl(text) && phoneText(text).search(phoneCandidate) === -1;
 }
 export function narrative(value: string) {
   const text = clean(value);

@@ -1,4 +1,4 @@
-import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, safeLine, startsRole } from "./roles";
+import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, profileUrl, safeLine, startsRole } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -108,7 +108,7 @@ const profileKeys = new Map<
 const linkLabel = /^(linkedin|github|portfolio|website|social|link)$/i;
 
 function contactValues(bit: string) {
-  const url = bit.match(/(?:^|\s)(https?:\/\/\S+)/i)?.[1];
+  const url = profileUrl(bit);
   const plain = url ? bit.replace(url, "") : bit;
   const email = plain.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i)?.[0];
   const phone = phoneText(plain).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
@@ -117,9 +117,9 @@ function contactValues(bit: string) {
 
 function contactPart(raw: string) {
   const bit = clean(raw).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2");
-  const link = bit.match(/^\[([^\]]+)\]\((https?:\/\/\S+)\)$/i);
-  if (link || /^(?:https?:\/\/|www\.|(?:linkedin|github)\.com\/)\S+$/i.test(bit))
-    return { label: link?.[1] ?? "Website", value: link?.[2] ?? bit, link: true };
+  const link = bit.match(/^\[([^\]]+)\]\((\S+)\)$/);
+  if (link && profileUrl(link[2]) === link[2])
+    return { label: link[1], value: link[2], link: true };
   const match = bit.match(/^([^:@[]{1,48}):\s*(?!\/\/)(.+)$/);
   const label = match?.[1].trim() ?? "";
   return {
@@ -128,7 +128,7 @@ function contactPart(raw: string) {
   };
 }
 
-export function contactParts(line: string) {
+function contactParts(line: string) {
   const bits = clean(line).split(/(\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d))/i);
   const parts = [contactPart(bits[0])];
   for (let i = 2; i < bits.length; i += 2) {
@@ -145,6 +145,22 @@ export function contactParts(line: string) {
     parts.push(part);
   }
   return parts.filter((part) => part.value);
+}
+
+export function profileCovers(line: string, profile: Set<string>) {
+  const parts = contactParts(line);
+  return parts.length > 0 && parts.every(({ label, value }) => {
+    if (profile.has(value)) return true;
+    if (label) return false;
+    const { url, email, phone } = contactValues(value);
+    let rest = value;
+    for (const span of [url, email, phone]) {
+      if (!span) continue;
+      if (!profile.has(span)) return false;
+      rest = rest.replace(span, "");
+    }
+    return !rest.trim();
+  });
 }
 
 function readContact(result: Template, line: string, first: boolean) {

@@ -1093,7 +1093,15 @@ test("read text PDF and Word paragraphs locally without replacing the original",
       "</w:body></w:document>",
   );
   const content = "BT /F1 9 Tf 20 280 Td (Ada Moreno | ada@example.test | https://ada.test) Tj ET\n" +
-    ["EXPERIENCE","Harbor Labs","Senior Engineer","2020 - 2024","- Built tests.","- Led onboarding for","the operations group"].map((s,i)=>"BT /F1 10 Tf 20 "+(260-15*i)+" Td ("+s+") Tj ET BT /F1 10 Tf 210 "+(260-15*i)+" Td ("+["SKILLS","Java","EDUCATION","Coast College","","",""][i]+") Tj ET").join("\n");
+    [
+      "EXPERIENCE", "Harbor Labs", "Senior Engineer", "2020 - 2024", "- Built tests.",
+      "- Led onboarding for", "the operations group", "- Migrated services to", "AWS across three regions",
+    ].map((line, i) => {
+      const y = 260 - 15 * i;
+      const side = ["SKILLS", "Java", "EDUCATION", "Coast College"][i] ?? "";
+      const x = line.startsWith("AWS") ? 32 : 20;
+      return "BT /F1 10 Tf " + x + " " + y + " Td (" + line + ") Tj ET BT /F1 10 Tf 210 " + y + " Td (" + side + ") Tj ET";
+    }).join("\n");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -1139,8 +1147,9 @@ test("read text PDF and Word paragraphs locally without replacing the original",
       await expect(page.getByRole("heading",{name:/Seattle/})).toBeVisible();
     } else {
       await expect(page.locator(".company-head")).toContainText("Harbor Labs");
-      await expect(page.getByText("Edit story")).toHaveCount(2);
+      await expect(page.getByText("Edit story")).toHaveCount(3);
       await expect(page.locator(".folder-body")).toContainText("Led onboarding for the operations group");
+      await expect(page.locator(".folder-body")).toContainText("Migrated services to AWS across three regions");
       await page.getByText("Skills",{exact:true}).first().click();
       await expect(page.getByText("Java",{exact:true})).toBeVisible();
     }
@@ -2105,6 +2114,8 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
   for (const excerpt of [
     "- Migrated services to\n AWS across three regions",
     "- Cut costs by\n 20%",
+    "- Cut costs by\n20%",
+    "- Migrated services to\nAWS across three regions",
     "- Built tools for\n the operations group",
     "- Built tools for\n AWS and\n the operations group",
   ]) {
@@ -2123,19 +2134,41 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
   }
 });
 
+test("a lowercase employer before a title starts a separate job", () => {
+  const first = "Cedar Labs\nEngineer\n2020 - 2022\n- Built dashboards";
+  const second = "eBay\nSenior Engineer\n2022 - Present\n- Led onboarding.";
+  const work = first + "\n" + second;
+  expect(roleBlocks(work)).toEqual([first, second]);
+  expect(localCompanies("Experience\n" + work)).toMatchObject([
+    { employer: "Cedar Labs", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
+    { employer: "eBay", roles: [{ title: "Senior Engineer", stories: [{ excerpt: "- Led onboarding." }] }] },
+  ]);
+});
+
 test("technology pairs stay in role evidence while bare profile URLs stay out", () => {
-  const text = "Experience\nCedar Labs\nEngineer\n- Built Node.js/TypeScript services\n- Led onboarding.\nada.dev/portfolio";
-  expect(localCompanies(text)).toMatchObject([{
-    employer: "Cedar Labs", roles: [{ stories: [
-      { contribution: "Built Node.js/TypeScript services" }, { contribution: "Led onboarding." },
-    ] }],
-  }]);
+  for (const pair of ["Node.js/TypeScript", "ASP.NET/C#"]) {
+    const contribution = "Built " + pair + " services";
+    const text = "Experience\nCedar Labs\nEngineer\n- " + contribution + "\n- Led onboarding.\nada.dev/portfolio";
+    expect(localCompanies(text)).toMatchObject([{
+      employer: "Cedar Labs", roles: [{ stories: [
+        { contribution }, { contribution: "Led onboarding." },
+      ] }],
+    }]);
+  }
+});
+
+test("bare profile URLs survive Markdown headings and inline contact fragments", () => {
+  for (const header of ["# Ada Moreno | ada.dev/portfolio", "# Ada Moreno | [Portfolio](ada.dev/portfolio)", "# Ada Moreno | ada@example.test ada.dev/portfolio"]) {
+    expect(readTemplate(header + "\n415-555-0123")).toMatchObject({
+      name: "Ada Moreno", phone: "415-555-0123", links: [{ value: "ada.dev/portfolio" }],
+    });
+  }
 });
 
 test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
   await page.goto("/experience");
-  const complete = "Ada Moreno | Oakland, CA | https://ada.test";
-  const partial = "Ada Moreno | ada@example.test | Available weekends";
+  const complete = "Ada Moreno | Oakland, CA | https://ada.test\nada@example.test (415) 555-0123 ada.dev/portfolio";
+  const partial = "Ada Moreno | ada@example.test | Available weekends\nada@example.test (415) 555-0123 Available evenings";
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
   });
@@ -2144,5 +2177,5 @@ test("source review warns only when a mixed profile row has unmatched text", asy
   await expect(page.getByText(/Unassigned text found/)).toBeVisible();
   await page.getByText("Review source matches and unassigned text").click();
   await expect(page.locator("article").filter({ hasText: "Profile · Line 1" })).toContainText(complete);
-  await expect(page.locator("article").filter({ hasText: "Unassigned · Line 2" })).toContainText(partial);
+  await expect(page.locator("article").filter({ hasText: "Unassigned · Line 3" })).toContainText(partial);
 });

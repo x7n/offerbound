@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { contactParts, heading } from "./template";
+import { heading, profileCovers } from "./template";
 import type { Resume } from "./store";
 
 function sourceRows({ source, draft }: Resume) {
@@ -44,10 +44,9 @@ function sourceRows({ source, draft }: Resume) {
   for (const [index, row] of lines.entries()) {
     const text = row.trim();
     if (!text) continue;
-    const parts = contactParts(text);
     const label =
       labels.get(text) ??
-      (parts.length && parts.every(({ value }) => profile.has(value))
+      (profileCovers(text, profile)
         ? "Profile"
         : heading(text, index === first)
           ? "Heading"
