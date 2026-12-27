@@ -59,6 +59,8 @@ export function heading(line: string, first = false) {
   return classify(line, "", "", first).title;
 }
 
+const cityState = /^([\p{L} .'-]+),\s*[A-Z]{2}$/u;
+
 function classify(line: string, next: string, section: string, first: boolean) {
   const title = knownHeading(line);
   if (title) return { title, job: false, employer: false };
@@ -66,7 +68,7 @@ function classify(line: string, next: string, section: string, first: boolean) {
     const contact = emptyTemplate();
     readContact(contact, line, true);
     if (contact.email || contact.phone || contact.location || contact.links.length ||
-        contact.authorization || (contact.name && line.startsWith("# ")))
+        contact.authorization || cityState.test(clean(line)) || (contact.name && line.startsWith("# ")))
       return { job: false, employer: false };
   }
   const job = hasRole(line);
@@ -146,7 +148,12 @@ function contactParts(line: string) {
     }
     parts.push(part);
   }
-  return parts.filter((part) => part.value);
+  return parts.filter((part) => part.value).flatMap((part) => {
+    if (part.label) return part;
+    const gap = part.value.match(/^(.+?)\s{2,}(.+)$/);
+    if (!gap || !cityState.test(contactValues(gap[2]).rest)) return part;
+    return [contactPart(gap[1]), contactPart(gap[2])];
+  });
 }
 
 export function profileCovers(line: string, profile: Set<string>) {
@@ -175,7 +182,8 @@ function readContact(result: Template, line: string, first: boolean) {
     if (email) result.email ||= email;
     if (phone) result.phone ||= phone;
     if (!rest || !bit.includes(rest)) continue;
-    if (!result.location && /^[\p{L} .'-]+,\s*[A-Z]{2}$/u.test(rest))
+    const city = rest.match(cityState)?.[1];
+    if (!result.location && city && (result.name || city.split(/\s+/).length <= 2))
       result.location = rest;
     else if (first && !index && bit.startsWith(rest) && !hasRole(rest) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(rest))
       result.name = rest;

@@ -2126,6 +2126,12 @@ test("wrapped role evidence stays with its employer before a promotion", () => {
     "- Migrated services to\n AWS across three regions",
     "- Cut costs by\n 20%",
     "- Cut costs by\n20%",
+    "- Reduced churn by\n .5%",
+    "- Reduced churn by\n −0.5%",
+    "- Reduced churn by\n-.5%",
+    "- Improved retention by\n＋０．５％",
+    "- Changed growth from\n−0.5% to +.5%",
+    "- Changed growth from −0.5%\nto +.5%",
     "- Reduced churn\nfrom 40% to 20%",
     "- Reduced churn from\n40% to 20%",
     "- Reduced churn from 40%\nto 20%",
@@ -2178,6 +2184,22 @@ test("a lowercase employer before a title starts a separate job", () => {
     { employer: "Cedar Labs", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
     { employer: "eBay", roles: [{ title: "Senior Engineer", stories: [{ excerpt: "- Led onboarding." }] }] },
   ]);
+});
+
+test("dated roles retain an indented employer instead of inheriting the previous company", () => {
+  const first = "Acme | Engineer\n- Built dashboards";
+  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay"]) {
+    for (const title of ["Manager\n2023 - Present", "Manager | 2023 - Present"]) {
+      const second = employer + "\n" + title + "\n- Led sales.";
+      const work = first + "\n " + second;
+      expect(roleBlocks(work)).toEqual([first, " " + second]);
+      expect(experienceBlocks("Experience\n" + work)).toEqual([first, second]);
+      expect(localCompanies("Experience\n" + work)).toMatchObject([
+        { employer: "Acme", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
+        { employer, roles: [{ title: "Manager", dates: "2023 - Present", stories: [{ excerpt: "- Led sales." }] }] },
+      ]);
+    }
+  }
 });
 
 test("technology pairs stay in role evidence while bare profile URLs stay out", () => {
@@ -2253,10 +2275,21 @@ test("space-separated headers keep names, locations and punctuated Markdown targ
   expect(readTemplate("ada@example.test Available weekends").name).toBe("");
 });
 
+test("wide contact gaps separate a name from a city without guessing at a single space", () => {
+  for (const gap of ["  ", "    ", "\t"]) {
+    expect(readTemplate("# Ada Moreno" + gap + "San Francisco, CA ada@example.test")).toMatchObject({
+      name: "Ada Moreno", location: "San Francisco, CA", email: "ada@example.test",
+    });
+  }
+  expect(readTemplate("# Ada Moreno Oakland, CA ada@example.test")).toMatchObject({
+    name: "", location: "", email: "ada@example.test",
+  });
+});
+
 test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
   await page.goto("/experience");
-  const complete = "# Ada Moreno 1234567890@example.test <https://ada.test> https://ada.test, (https://github.com/ada)\nOakland, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
-  const partial = "Ada Moreno | 1234567890@example.test | Available weekends\n1234567890@example.test (415) 555-0123 Available evenings";
+  const complete = "# Ada Moreno    Oakland, CA 1234567890@example.test <https://ada.test> https://ada.test, (https://github.com/ada)\nOakland, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
+  const partial = "Ada Moreno Oakland, CA 1234567890@example.test\nAda Moreno | 1234567890@example.test | Available weekends\n1234567890@example.test (415) 555-0123 Available evenings";
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
   });

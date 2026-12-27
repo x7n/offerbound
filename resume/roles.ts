@@ -68,9 +68,10 @@ function parts(line: string) {
     .filter(Boolean);
 }
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
+const percentage = /^[+＋−－-]?\s*(?:\p{Nd}*[.,٫．，])?\p{Nd}+\s*[%％٪]/u;
 export function isAction(text: string) {
   return (
-    /^[+＋−－-]?\s*(?:\p{Nd}*[.,٫．，])?\p{Nd}+\s*[%％٪]/u.test(text) ||
+    percentage.test(text) ||
     /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i.test(text) ||
     /^[a-zA-Z]+ed\s+[\p{Ll}\p{Nd}]/u.test(text)
   );
@@ -131,20 +132,27 @@ export function employerBeforeTitle(line: string, next: string) {
   );
 }
 
+function startsNumber(value: string) {
+  return /^\p{Nd}/u.test(value) || percentage.test(value);
+}
+
 function connects(previous: string, line: string) {
+  const comparison = line.match(/^\s*(?:from|to)\s+(.+)/i)?.[1];
   return /\b(?:and|or|from|to|for|with|using|by)\s*$/i.test(previous) ||
-    /^\s*(?:from|to)\s+\p{Nd}/iu.test(line);
+    (!!comparison && startsNumber(comparison));
 }
 
 export function continuesBullet(previous: string, line: string) {
   const connected = connects(previous, line);
+  const value = line.trim();
+  const wrapped = connected || /^\s/.test(line);
+  const wrappedNumber = wrapped && startsNumber(value);
   return (
     !/[.!?]\s*$/.test(previous) &&
-    (/^\s*\p{Ll}/u.test(line) || /^\s+[\p{Lu}\p{Nd}]/u.test(line) ||
-      (connected && /^[\p{Lu}\p{Nd}]/u.test(line))) &&
+    (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value))) &&
     !bullet.test(line) && !metadataOnly(line) && safeLine(line) &&
     (!hasRole(line) || (connected && !period.test(line) && parts(line).length === 1)) &&
-    (connected || !isAction(line.trim()) || /^\s+\p{Nd}/u.test(line))
+    (connected || wrappedNumber || !isAction(value))
   );
 }
 
@@ -155,7 +163,14 @@ export function startsRole(lines: string[], start: number, index: number) {
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
   if (role && !bullet.test(next) && metadata(next)) return true;
-  if (!role && !employerBeforeTitle(line, next) &&
+  const employer = employerBeforeTitle(line, next);
+  if (employer) {
+    const name = clean(line);
+    if (corporateSuffix.test(name)) return true;
+    const properName = name.split(/\s+/).every((word) => /\p{Lu}/u.test(word) || !/\p{L}/u.test(word));
+    if (properName && describe(lines.slice(index, index + 5)).dates) return true;
+  }
+  if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
   for (let i = index; i > start && continuesBullet(lines[i - 1], lines[i]); i--)
     if (bullet.test(lines[i - 1]))
