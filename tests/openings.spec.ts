@@ -307,6 +307,21 @@ test("manual openings share a careers page and resolve only the matching Greenho
     "https://JOB-BOARDS.GREENHOUSE.IO/harbor/jobs/123#apply",
   );
   await expect(page.getByText("This posting is already saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  async function checkSources() {
+    for (const title of ["Designer", "Developer"]) {
+      const card = page.getByRole("article").filter({ hasText: title });
+      await expect(card.getByText(careers, { exact: true })).toBeVisible();
+      await expect(card.locator(`a[href="${careers}"]`)).toHaveCount(0);
+    }
+    await expect(
+      page.getByRole("link", { name: "Original posting" }),
+    ).toHaveAttribute("href", url);
+  }
+  await checkSources();
+  await page.goto("/openings");
+  await checkSources();
 });
 
 for (const action of ["Remove link", "Retry"]) {
@@ -446,4 +461,44 @@ test("stored host variants share one retry and clear on capture", async ({
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByText("Opening saved.")).toBeVisible();
   expect((await plan(page)).pendingLinks).toEqual([]);
+});
+
+test("Add target suggests saved roles only for the matching company", async ({
+  page,
+}) => {
+  const title = "Cloud Systems Builder";
+  const company = page.getByLabel("Company name");
+  const role = page.getByLabel("Role (optional)");
+  const saved = page.getByRole("option", { name: /Cloud Systems Builder/ });
+  await page.goto("/targets");
+  await page.getByText("Add target").click();
+  await company.fill("Stripe");
+  await role.fill(title);
+  await page.getByText("Save target").click();
+  await page.getByText("All targets").click();
+  await page.getByText("Add target").click();
+  await company.fill("  sTRIPE ");
+  await role.fill("Cloud");
+  await expect(saved).toContainText("Saved at this company");
+  await company.fill("Airbnb");
+  await role.fill("Clo");
+  await expect(saved).toHaveCount(0);
+  await company.fill("Stri");
+  await page.getByRole("option", { name: "Stripe" }).click();
+  await role.fill("Cloud");
+  await expect(saved).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByText("Add target").click();
+  await role.fill("Cloud");
+  await expect(saved).toHaveCount(0);
+  await company.fill("Stripe");
+  await role.fill("Clo");
+  await saved.click();
+  await expect(role).toHaveValue(title);
+  await page.getByText("Save target").click();
+  await expect(page.getByText("All targets")).toBeVisible();
+  const after = await plan(page);
+  expect(after.companies).toHaveLength(1);
+  expect(after.companies[0].roles).toHaveLength(1);
+  expect(after.selectedRole).toBe(after.companies[0].roles[0].id);
 });

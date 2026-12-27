@@ -112,7 +112,11 @@ function Shortlist({
   setSearch,
 }: TargetsProps) {
   const router = useRouter();
-  const [adding, setAdding] = useState(false);
+  const [companyName, setCompanyName] = useState<string>();
+  const adding = companyName !== undefined;
+  const existing = companyName
+    ? plan.companies.find((c) => matches(c.name, companyName))
+    : undefined;
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -122,7 +126,7 @@ function Shortlist({
       document.querySelector<HTMLInputElement>("#add-company input")?.focus();
   }, [adding]);
   function cancel() {
-    setAdding(false);
+    setCompanyName(undefined);
     setError("");
     opener.current?.focus();
   }
@@ -143,7 +147,7 @@ function Shortlist({
   function add(data: FormData) {
     if (saving) return;
     clearStatus();
-    const value = normalizeName(String(data.get("company") ?? ""));
+    const value = normalizeName(companyName ?? "");
     const query = value.toLowerCase();
     const title = normalizeName(String(data.get("title") ?? ""));
     if (!value) {
@@ -159,7 +163,6 @@ function Shortlist({
       onSaved("Saved target " + title + ".", false);
       return;
     }
-    const existing = plan.companies.find((c) => matches(c.name, value));
     if (existing && !title)
       return setError("Already on your list. Choose the saved company.");
     const name = catalog.find((n) => n.toLowerCase() === query) ?? value;
@@ -185,7 +188,7 @@ function Shortlist({
       .catch(() => onSaveError("Saved, but could not open the company."))
       .finally(() => {
         setSaving(false);
-        setAdding(false);
+        setCompanyName(undefined);
       });
   }
 
@@ -235,7 +238,7 @@ function Shortlist({
           onClick={() => {
             if (adding) return cancel();
             clearStatus();
-            setAdding(true);
+            setCompanyName("");
           }}
         >
           <Plus />
@@ -266,7 +269,8 @@ function Shortlist({
                   suggestions={catalog}
                   placeholder="Try Stripe"
                   readOnly={saving}
-                  onChange={() => {
+                  onChange={(value) => {
+                    setCompanyName(value);
                     clearStatus();
                     setError("");
                   }}
@@ -277,6 +281,7 @@ function Shortlist({
                   label="Role (optional)"
                   name="title"
                   required={false}
+                  known={existing?.roles.map((r) => r.title)}
                   suggestions={starterTitles}
                   placeholder="Try Software Engineer"
                   readOnly={saving}

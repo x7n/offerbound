@@ -26,7 +26,7 @@ export function PostingDetails({ opening }: Pick<Record, "opening">) {
           <div className="response">{opening.description}</div>
         </details>
       )}
-      {link ? (
+      {link?.endpoint ? (
         <a href={link.source} rel="noreferrer" target="_blank">
           Original posting ↗
         </a>

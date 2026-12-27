@@ -21,7 +21,7 @@ export default function NameLookup({
   known?: string[];
   initial?: string;
   placeholder: string;
-  onChange: () => void;
+  onChange: (value: string) => void;
   readOnly?: boolean;
   required?: boolean;
 }) {
@@ -66,7 +66,7 @@ export default function NameLookup({
     setValue(text);
     setOpen(show);
     setHighlight(undefined);
-    onChange();
+    onChange(text);
   }
   function close() {
     setOpen(false);
