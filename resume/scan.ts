@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
 import { clearRole, matchingBlock, roleLines, storyRows } from "./protocol.ts";
-import { bullet } from "./roles.ts";
+import { bullet, describe } from "./roles.ts";
 
 const text = z.string();
 const pair = z.strictObject({ label: text, value: text });
@@ -110,6 +110,32 @@ function contactEvidence(task: ScanTask, field: string) {
     )
     .map((row) => row.value);
 }
+function roleEvidence(
+  block: string,
+  field: string,
+  value: string,
+  partial: boolean,
+) {
+  const [header, ...body] = roleLines(block);
+  const matches = (text: string) =>
+    partial ? text.startsWith(value) : text === value;
+  if (field === "contribution")
+    return storyRows(body).some((line) =>
+      matches(line.replace(bullet, "").trim()),
+    );
+  if (
+    field !== "employer" &&
+    field !== "title" &&
+    field !== "team" &&
+    field !== "dates"
+  )
+    return false;
+  const known = describe(block.split("\n"));
+  // A recognized heading binds each field. Unparsed headings still permit
+  // verbatim agent extraction, but never borrow from a contribution.
+  if (known[field]) return matches(known[field]);
+  return !value || (!known.title && header.includes(value));
+}
 export function authorized(
   task: ScanTask,
   event: FieldEvent,
@@ -129,7 +155,8 @@ export function authorized(
     if (
       !task.experience.some(
         (block) =>
-          block.includes(value) && peers.every((f) => block.includes(f.value)),
+          roleEvidence(block, field, value, true) &&
+          peers.every((f) => roleEvidence(block, f.field, f.value, true)),
       )
     )
       return false;
@@ -190,6 +217,9 @@ export function validateScan(task: ScanTask, raw: unknown) {
         ({ label, value }) =>
           !value.trim() ||
           ((part === "links" || part === "custom") && !!label) ||
+          (part === "sections" && (!label || label.includes("\n"))) ||
+          (part === "skills" &&
+            (label.includes(": ") || (!label && value.includes(": ")))) ||
           !evidence(task, part).includes(
             label ? label + (part === "sections" ? "\n" : ": ") + value : value,
           ),
@@ -198,6 +228,7 @@ export function validateScan(task: ScanTask, raw: unknown) {
       return;
   }
   if (experience.length > 40) return;
+  const seen = new Set<string>();
   for (const row of experience) {
     const item = asStory(row);
     const block = matchingBlock(task.experience.join("\n\n"), item, item);
@@ -205,11 +236,14 @@ export function validateScan(task: ScanTask, raw: unknown) {
       !block ||
       !task.experience.includes(block) ||
       !row.contribution.trim() ||
-      !storyRows(roleLines(block).slice(1)).some(
-        (line) => line.replace(bullet, "").trim() === row.contribution,
+      !Object.entries(row).every(([field, value]) =>
+        roleEvidence(block, field, value, false),
       )
     )
       return;
+    const key = JSON.stringify([block, row.contribution]);
+    if (seen.has(key)) return;
+    seen.add(key);
   }
   if (fieldsFor(task, data).length) return data;
 }

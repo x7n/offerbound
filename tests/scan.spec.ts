@@ -53,7 +53,26 @@ const result = {
 
 test("scan fields are section scoped and final evidence must match the same complete story", () => {
   expect(validateScan(task, result)).toEqual(result);
+  expect(
+    fieldsFor(task, { experience: [{ employer: "Built a release" }] }),
+  ).toEqual([]);
+  expect(
+    validateScan(
+      { ...task, skills: ["Languages: Rust"] },
+      { ...result, skills: [{ label: "", value: "Languages: Rust" }] },
+    ),
+  ).toBeUndefined();
   for (const patch of [
+    { experience: [...result.experience, ...result.experience] },
+    {
+      experience: [
+        {
+          ...result.experience[0],
+          employer: "Senior Software Engineer",
+          title: "Cedar Labs",
+        },
+      ],
+    },
     { profile: { ...result.profile, authorization: "Ada Moreno" } },
     { profile: { ...result.profile, email: "ada@example.test" } },
     { experience: [{ ...result.experience[0], employer: "Pacific College" }] },
