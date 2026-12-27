@@ -648,3 +648,91 @@ test("coding prompts, examples and responses preserve whitespace through resume"
     paused: false,
   });
 });
+
+test("same-day application interviews keep distinct labels and evidence", async ({
+  page,
+}) => {
+  const roles = await seed(page);
+  const { click, view, field, dialog, state } = controls(page);
+  await view("Applications");
+  for (const count of [2, 1]) {
+    await click("Record application");
+    await field("Application title").fill("Core");
+    await field("Target role").selectOption(roles[0].id);
+    await field("I applied").check();
+    await click("Save application");
+    const app = page.getByRole("article").last();
+    for (let i = 0; i < count; i++) {
+      await app.getByText("Schedule interview").click();
+      await field("Recruiter").fill("Coding");
+      await field("Scheduled date").fill("2035-10-10");
+      await click("Save interview");
+    }
+  }
+  const first = "Core · Application 1 · Interview 1";
+  const second = "Core · Application 1 · Interview 2";
+  const third = "Core · Application 2 · Interview 1";
+  await expect(page.getByText("2035-10-10 · Coding · " + second)).toBeVisible();
+  await page.getByText("Reschedule").nth(1).click();
+  await expect(dialog).toContainText(second);
+  await click("Cancel");
+  await view("Overview");
+  const cards = page.locator(".process article");
+  for (const [index, label] of [first, second].entries()) {
+    await cards.nth(index).getByText("Practice round").click();
+    await expect(dialog).toHaveAccessibleName("Practice · Coding · " + label);
+    await field("Activity").selectOption("External practice");
+    await field("Source").fill("Coach");
+    await click("Log practice");
+  }
+  await expect(page.locator(".process .next-up h2")).toHaveText(
+    "Coding · " + third,
+  );
+  await view("Today");
+  await expect(page.locator(".hero h2")).toContainText("Coding · " + third);
+  await view("Open preparation");
+  await click("Start practice");
+  await field("Activity").selectOption("Reuse saved attempt");
+  const picker = dialog.locator("select[name=attempt]");
+  await expect(picker).toContainText(first);
+  const option = picker.getByRole("option", { name: new RegExp(second) });
+  await picker.selectOption({ label: await option.innerText() });
+  await expect(dialog.locator("small").filter({ hasText: second })).toBeVisible();
+  await click("Log practice");
+  const saved = await state();
+  const reused = saved.practice.find(
+    (p: { id: string }) => p.id === saved.reuse[0].attempt,
+  );
+  expect(reused.round).toBe(saved.applications[0].schedule[1].id);
+  expect(saved.reuse[0].round).toBe(saved.applications[1].schedule[0].id);
+  await cards.nth(2).getByText(/Practice history/).click();
+  await expect(cards.nth(2).locator("details")).toContainText(second);
+});
+
+test("a saved draft explains priority over an unpracticed round", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, view, field } = controls(page);
+  await click("Edit process");
+  await click("Add group");
+  await field("Group name").fill("Onsite");
+  await field("Interview name").first().fill("Design");
+  await field("Interview name").last().fill("Coding");
+  await click("Save process");
+  for (const action of ["Log practice", "Log practice", "Save draft"]) {
+    await page
+      .locator(".process article")
+      .first()
+      .getByText("Practice round")
+      .click();
+    await field("Response").fill("Sketch the queue");
+    await click(action);
+  }
+  const next = page.locator(".process .next-up");
+  await expect(next.locator("h2")).toHaveText("Design");
+  await expect(next).toContainText("Resume your saved draft.");
+  await view("Today");
+  await expect(page.locator(".hero h2")).toContainText("Design");
+  await expect(page.locator(".hero")).toContainText("Resume your saved draft.");
+});

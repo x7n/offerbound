@@ -1,5 +1,6 @@
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
+  applicationLabel,
   roundLabel,
   scheduleLabels,
   statuses,
@@ -225,7 +226,10 @@ function Schedule({
       }}
     >
       <p>
-        {app.title} · {roleName(role)}
+        {item
+          ? scheduleLabels(company, app, item).context
+          : applicationLabel(company, app)}{" "}
+        · {roleName(role)}
       </p>
       <label>
         Expected interview
@@ -283,12 +287,11 @@ export function Applications(ctx: Context) {
           : "Add a role before recording an application."}
       </p>
       {company.applications?.map((a) => {
-        const role = company.roles.find((r) => r.id === a.role);
         return (
           <article key={a.id} className="record">
             <div className="actions spread">
               <strong>
-                {a.title} · {a.status}
+                {applicationLabel(company, a)} · {a.status}
               </strong>
               <ApplicationEditor {...ctx} app={a} />
             </div>
@@ -296,12 +299,12 @@ export function Applications(ctx: Context) {
             <p>Next step · {a.next || "Undecided"}</p>
             <p className="response">{a.notes}</p>
             {a.schedule.map((s) => {
-              const { name, linked } = scheduleLabels(s, role);
+              const { label, linked } = scheduleLabels(company, a, s);
               return (
                 <div className="actions spread" key={s.id}>
                   <div>
                     {s.cancelled && "Cancelled · "}
-                    {s.date} · {name}
+                    {s.date} · {label}
                     <small>
                       {linked ? "Linked to " + linked : "Different round"}
                     </small>

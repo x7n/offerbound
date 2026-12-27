@@ -5,6 +5,7 @@ import { Editor, put, type Context } from "./CompanyEditor";
 import {
   roundTypes,
   preparation,
+  recommendation,
   provenance,
   today,
   type Stage,
@@ -482,7 +483,8 @@ export default function InterviewProcess(
             {linked && "Historical round · Linked to " + linked + " · "}
             {schedule.cancelled && "Cancelled · "}
             {schedule.past && "Past · "}
-            {schedule.date} · {schedule.application} · {schedule.name} ·{" "}
+            {schedule.date} · {r.original ? schedule.application : schedule.context} ·{" "}
+            {schedule.name} ·{" "}
             {schedule.status}
           </p>
         )}
@@ -521,16 +523,7 @@ export default function InterviewProcess(
               <div className="next-up share">
                 <span className="caption">Next practice</span>
                 <h2>{next.label}</h2>
-                <p>
-                  {next.schedule
-                    ? "Upcoming interview · " +
-                      next.schedule.date +
-                      " · " +
-                      next.schedule.application
-                    : next.attempts.length
-                      ? "Revisit a less practiced round."
-                      : "No attempts yet for this round."}
-                </p>
+                <p>{recommendation(next)}</p>
                 {next.draft ? (
                   <p>Draft · {next.draft.prompt}</p>
                 ) : (

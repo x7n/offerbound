@@ -102,12 +102,44 @@ export function roundLabel(role: Role, round: Round) {
   return repeated ? round.name + " · " + position(role, round.id) : round.name;
 }
 
-export function scheduleLabels(item: Scheduled, role?: Role) {
-  const round = role?.stages
-    ?.flatMap((stage) => stage.interviews)
-    .find((r) => r.id === item.expected);
-  const linked = role && round && roundLabel(role, round);
-  return { name: item.name ?? linked ?? "Interview unavailable", linked };
+export function applicationLabel(company: Company, app: Application) {
+  const applications = company.applications ?? [];
+  const repeated = applications.some(
+    (a) => a.id !== app.id && a.role === app.role && a.title === app.title,
+  );
+  if (!repeated) return app.title;
+  const index = applications.findIndex((a) => a.id === app.id);
+  return `${app.title} · Application ${index + 1}`;
+}
+
+export function scheduleLabels(
+  company: Company,
+  app: Application,
+  item: Scheduled,
+) {
+  const role = company.roles.find((r) => r.id === app.role);
+  const rounds = role?.stages?.flatMap((stage) => stage.interviews);
+  function link(s: Scheduled) {
+    if (!role || !s.expected) return;
+    const round = rounds?.find((r) => r.id === s.expected);
+    return round && roundLabel(role, round);
+  }
+  const linked = link(item);
+  const name = item.name ?? linked ?? "Interview unavailable";
+  const repeated =
+    rounds?.some((r) => r.id !== item.expected && r.name === name) ||
+    company.applications?.some(
+      (a) =>
+        a.role === app.role &&
+        a.schedule.some((s) => s.id !== item.id && (s.name ?? link(s)) === name),
+    );
+  const application = applicationLabel(company, app);
+  const index = app.schedule.findIndex((s) => s.id === item.id);
+  const context = repeated
+    ? `${application} · Interview ${index + 1}`
+    : application;
+  const label = repeated ? name + " · " + context : name;
+  return { name, linked, application, context, label };
 }
 
 export function provenance(company: Company, practice: Practice) {
@@ -118,7 +150,8 @@ export function provenance(company: Company, practice: Practice) {
   for (const app of company.applications ?? []) {
     const interview = app.schedule.find((s) => s.id === practice.round);
     if (interview) {
-      details.push(app.title, interview.date);
+      const { context } = scheduleLabels(company, app, interview);
+      details.push(context, interview.date);
       break;
     }
   }
@@ -156,8 +189,7 @@ export function preparation(company: Company, role: Role, plan: Plan) {
     .flatMap((a) =>
       a.schedule.map((s) => ({
         ...s,
-        ...scheduleLabels(s, role),
-        application: a.title,
+        ...scheduleLabels(company, a, s),
         status: a.status,
         past: s.date < date,
         active:
@@ -181,7 +213,7 @@ export function preparation(company: Company, role: Role, plan: Plan) {
       .map((s) => ({
         id: s.id,
         name: s.name,
-        label: s.name,
+        label: s.label,
         type: "Other" as const,
       })),
   ].map((r) => {
@@ -216,4 +248,15 @@ export function preparation(company: Company, role: Role, plan: Plan) {
         a.attempts.length - b.attempts.length,
     )[0];
   return { rounds, next, records };
+}
+
+export function recommendation(
+  round: ReturnType<typeof preparation>["rounds"][number],
+) {
+  if (round.schedule)
+    return `Upcoming interview · ${round.schedule.date} · ${round.schedule.context}`;
+  if (round.draft) return "Resume your saved draft.";
+  return round.attempts.length
+    ? "Revisit a less practiced round."
+    : "No attempts yet for this round.";
 }

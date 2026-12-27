@@ -1,4 +1,4 @@
-import { preparation } from "../interviews";
+import { preparation, recommendation } from "../interviews";
 import Orbit from "../Orbit";
 import Link from "next/link";
 import {
@@ -73,14 +73,7 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
         </h2>
         <p>
           {round
-            ? round.schedule
-              ? "Upcoming interview · " +
-                round.schedule.date +
-                " · " +
-                round.schedule.application
-              : round.attempts.length
-                ? "Revisit a less practiced interview."
-                : "No practice logged for this round yet."
+            ? recommendation(round)
             : empty
               ? "Explore the starter set. Save your first response to see your progress here."
               : next
