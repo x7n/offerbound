@@ -1,19 +1,16 @@
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   expected,
+  scheduleLabel,
   statuses,
   today,
   type Application,
   type Scheduled,
 } from "./interviews";
-import { roleName } from "./readiness";
+import { roleLabel, roleName } from "./readiness";
 import type { Company, Role } from "./plan";
 
 type Opening = NonNullable<Company["openings"]>[number];
-function roleLabel(company: Company, id: string) {
-  const role = company.roles.find((r) => r.id === id);
-  return role ? roleName(role) : "Role unavailable";
-}
 function Roles({ roles }: { roles: Role[] }) {
   return (
     <label>
@@ -197,7 +194,6 @@ function Schedule({
 }: Context & { app: Application; item?: Scheduled }) {
   const role = company.roles.find((r) => r.id === app.role);
   if (!role) return null;
-  const rounds = expected(role);
   const hasHistory =
     !!item &&
     (company.practice?.some((p) => p.round === item.id) ||
@@ -210,8 +206,9 @@ function Schedule({
       submit={(get) => {
         const id = item?.id ?? crypto.randomUUID();
         const expected = get("expected") || undefined;
-        const name = get("name") || rounds.find((r) => r.id === expected)?.name;
-        if (!name) return "Select a round or name the different interview.";
+        const name = get("name") || undefined;
+        if (!expected && !name)
+          return "Select a round or name the different interview.";
         return update({
           ...company,
           applications: put(company.applications, {
@@ -302,7 +299,7 @@ export function Applications(ctx: Context) {
               <div className="actions spread" key={s.id}>
                 <div>
                   {s.cancelled && "Cancelled · "}
-                  {s.date} · {s.name}
+                  {s.date} · {scheduleLabel(s, role)}
                   <small>
                     {s.expected && role
                       ? "Linked to " +

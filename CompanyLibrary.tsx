@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import { formats, provenance, type Prompt } from "./interviews";
-import { roleName } from "./readiness";
+import { roleLabel, roleName } from "./readiness";
 import type { Company } from "./plan";
 
 type Signal = NonNullable<Company["signals"]>[number];
@@ -206,7 +206,7 @@ export function Questions({ company, update }: Context) {
                 {past.map((p) => (
                   <div key={p.id}>
                     <strong>
-                      {p.date} · {p.name}
+                      {p.date} · {p.name} · {roleLabel(company, p.role)}
                     </strong>
                     <small>{provenance(company, p)}</small>
                     <p className="response">{p.prompt}</p>

@@ -191,13 +191,22 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await field("I applied").check();
   await click("Save application");
   await click("Schedule interview");
-  await field("Expected interview").selectOption(id);
+  await field("Expected interview").selectOption({ label: "Intro" });
   await field("Scheduled date").fill("2035-10-11");
   await click("Save interview");
+  await page.reload();
+  await click("Reschedule");
+  await expect(field("Recruiter")).toHaveValue("");
+  await field("Expected interview").selectOption(id);
+  await click("Save interview");
+  await expect(page.getByText("2035-10-11 · Architecture")).toBeVisible();
   await view("Overview");
   await page.reload();
   const next = page.locator(".process .next-up");
   await expect(next).toContainText("Architecture");
+  await expect(round("Architecture")).toContainText(
+    "2035-10-11 · Payments · Architecture",
+  );
   await round("Architecture")
     .getByText(/Practice history/)
     .click();
@@ -256,6 +265,8 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await expect(next).toContainText("2035-10-10");
   await expect(next).toContainText("Architecture");
   await expect(page.getByText(/Historical round · Linked to/)).toBeVisible();
+  await expect(round("Architecture").filter({ hasText: "Measure backlog" }))
+    .toContainText("2035-10-10 · Payments · Team match");
   await view("Role: Backend");
   await expect(page.getByText("Team match")).toHaveCount(0);
   await view("Role: Platform");
@@ -418,4 +429,36 @@ test("closed application rounds keep their dates and separate histories", async 
     await expect(round.getByText(title + " answer")).toBeVisible();
   }
   await expect(page.locator(".process .next-up")).toHaveCount(0);
+});
+
+test("shared question history identifies the role of each attempt", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, view, field } = controls(page);
+  await view("Questions");
+  await click("Add question");
+  await field("Prompt").fill("Lead a project");
+  await click("Save question");
+  await view("Overview");
+  for (const role of ["Platform", "Backend"]) {
+    if (role === "Backend") await view("Role: Backend");
+    await click("Edit process");
+    await click("Add round");
+    await field("Interview name").fill("Intro");
+    await click("Save process");
+    await click("Start practice");
+    await field("Practice date").fill("2025-01-02");
+    await field("Response").fill("Led a migration");
+    await click("Log practice");
+  }
+  await view("Questions");
+  await page.reload();
+  await page.getByText("Practice history (2)").click();
+  const history = page.locator("details");
+  for (const role of ["Platform", "Backend"]) {
+    await expect(
+      history.getByText("2025-01-02 · Intro · Role: " + role),
+    ).toBeVisible();
+  }
 });

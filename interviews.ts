@@ -41,13 +41,15 @@ export const opening = z.object({
   source: name,
   date: z.iso.date(),
 });
-const scheduled = z.object({
-  id: z.uuid(),
-  expected: z.uuid().optional(),
-  cancelled: z.boolean().optional(),
-  name,
-  date: z.iso.date(),
-});
+const scheduled = z
+  .object({
+    id: z.uuid(),
+    expected: z.uuid().optional(),
+    cancelled: z.boolean().optional(),
+    name: name.optional(),
+    date: z.iso.date(),
+  })
+  .refine((s) => !!s.expected || !!s.name);
 export const application = z.object({
   id: z.uuid(),
   title: name,
@@ -86,6 +88,11 @@ export function today() {
 
 export function expected(role: Role) {
   return (role.stages ?? []).flatMap((s) => s.interviews);
+}
+
+export function scheduleLabel(item: Scheduled, role?: Role) {
+  const linked = role && expected(role).find((r) => r.id === item.expected);
+  return item.name ?? linked?.name ?? "Interview unavailable";
 }
 
 export function provenance(company: Company, practice: Practice) {
@@ -131,6 +138,7 @@ export function preparation(company: Company, role: Role, plan: Plan) {
     .flatMap((a) =>
       a.schedule.map((s) => ({
         ...s,
+        name: scheduleLabel(s, role),
         application: a.title,
         status: a.status,
         past: s.date < date,
