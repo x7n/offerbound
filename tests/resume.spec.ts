@@ -1,4 +1,4 @@
-import { emptyTemplate, experienceBlocks, readTemplate } from "../resume/template";
+import { emptyTemplate, experienceBlocks, profileMatcher, readTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
 import { appendSection, approvedText, localCompanies, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
@@ -1087,35 +1087,50 @@ test("read text PDF and Word paragraphs locally without replacing the original",
   doc.file(
     "word/document.xml",
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
-      ["EXPERIENCE", "NORTHWIND", "Staff Engineer", "Jan 2023 - Present | Seattle, WA", "◆ Built tests.", "Led the delivery.", "Engineer", "2020 - 2023", "▪ Improved testing."]
+      ["Ada Moreno | ada@example.test | https://ada.test", "EXPERIENCE", "NORTHWIND", "Staff Engineer", "Jan 2023 - Present | Seattle, WA", "◆ Built tests.", "- Collaborated with", "the product manager", "Led the delivery.", "Engineer", "2020 - 2023", "▪ Improved testing."]
         .map((s) => "<w:p><w:r><w:t>" + s + "</w:t></w:r></w:p>")
         .join("") +
       "</w:body></w:document>",
   );
-const content=["EXPERIENCE","Harbor Labs","Senior Engineer","2020 - 2024","Built tests."].map((s,i)=>"BT /F1 10 Tf 20 "+(260-15*i)+" Td ("+s+") Tj ET BT /F1 10 Tf 210 "+(260-15*i)+" Td ("+["SKILLS","Java","EDUCATION","Coast College",""][i]+") Tj ET").join("\n");
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream",
-  ];
-  let pdf = "%PDF-1.4\n";
-  const offsets = objects.map((obj, i) => {
-    const position = pdf.length;
-    pdf += i + 1 + " 0 obj\n" + obj + "\nendobj\n";
-    return String(position).padStart(10, "0") + " 00000 n \n";
-  });
-  const startXref = pdf.length;
-  pdf +=
-    "xref\n0 6\n0000000000 65535 f \n" +
-    offsets.join("") +
-    "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" +
-    startXref +
-    "\n%%EOF";
+  function samplePdf(sidebar: boolean) {
+    const content = "BT /F1 9 Tf 20 280 Td (Ada Moreno | ada@example.test | https://ada.test) Tj ET\n" +
+      [
+        "EXPERIENCE", "Harbor Labs", "Senior Engineer", "2020 - 2024", "- Built tests.",
+        "- Led onboarding for", "the operations group", "- Migrated services to", "AWS across three regions",
+        "- Built dashboards serving", "the analytics group", "Lead Engineer", "2024 - Present", "- Managed hiring.",
+      ].map((line, i) => {
+        const y = 260 - 15 * i;
+        const side = ["SKILLS", "Java", "EDUCATION", "Coast College"][i] ?? "";
+        const x = line.startsWith("AWS") || line === "the analytics group" ? 32 : 20;
+        const row = "BT /F1 10 Tf " + x + " " + y + " Td (" + line + ") Tj ET";
+        return sidebar ? row + " BT /F1 10 Tf 210 " + y + " Td (" + side + ") Tj ET" : row;
+      }).join("\n");
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream",
+    ];
+    let pdf = "%PDF-1.4\n";
+    const offsets = objects.map((obj, i) => {
+      const position = pdf.length;
+      pdf += i + 1 + " 0 obj\n" + obj + "\nendobj\n";
+      return String(position).padStart(10, "0") + " 00000 n \n";
+    });
+    const startXref = pdf.length;
+    pdf +=
+      "xref\n0 6\n0000000000 65535 f \n" +
+      offsets.join("") +
+      "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" +
+      startXref +
+      "\n%%EOF";
+    return Buffer.from(pdf);
+  }
   await page.goto("/experience");
   for (const [name, buffer] of [
-    ["sample.pdf", Buffer.from(pdf)],
+    ["sample.pdf", samplePdf(true)],
+    ["single.pdf", samplePdf(false)],
     ["sample.docx", await doc.generateAsync({ type: "nodebuffer" })],
   ] as const) {
     await page
@@ -1129,15 +1144,25 @@ const content=["EXPERIENCE","Harbor Labs","Senior Engineer","2020 - 2024","Built
       );
     await page.getByText("Review input").click();
     await expect(page.locator(".company-head")).toHaveCount(1);
+    await expect(page.getByText("ada@example.test", { exact: true })).toBeVisible();
+    await expect(page.getByText("https://ada.test", { exact: true })).toBeVisible();
     await page.locator(".company-head").click();
     if(name.endsWith(".docx")) {
       await expect(page.getByText("Edit role")).toHaveCount(2);
-      await expect(page.getByText("Edit story")).toHaveCount(3);
+      await expect(page.getByText("Edit story")).toHaveCount(4);
+      await expect(page.locator(".folder-body")).toContainText("Collaborated with the product manager");
       await expect(page.getByRole("heading",{name:/Seattle/})).toBeVisible();
     } else {
       await expect(page.locator(".company-head")).toContainText("Harbor Labs");
-      await page.getByText("Skills",{exact:true}).first().click();
-      await expect(page.getByText("Java",{exact:true})).toBeVisible();
+      await expect(page.getByText("Edit role")).toHaveCount(2);
+      await expect(page.getByText("Edit story")).toHaveCount(5);
+      await expect(page.locator(".folder-body")).toContainText("Built dashboards serving the analytics group");
+      await expect(page.locator(".folder-body")).toContainText("Led onboarding for the operations group");
+      await expect(page.locator(".folder-body")).toContainText("Migrated services to AWS across three regions");
+      if (name === "sample.pdf") {
+        await page.getByText("Skills",{exact:true}).first().click();
+        await expect(page.getByText("Java",{exact:true})).toBeVisible();
+      }
     }
     await page.getByText(/Show original resume/).click();
     const file = page.waitForEvent("download");
@@ -1504,7 +1529,8 @@ test("source review retains unassigned lines without a story action", async ({ p
   await start(page, false, "Sam Rivera\nSenior Engineer\nSeattle, WA\nsam@example.test");
   await page.getByText("Review source matches and unassigned text").click();
   const row = page.locator("article").filter({ hasText: "Unassigned" });
-  await expect(row.locator(".response")).toHaveText("Senior Engineer\nSeattle, WA");
+  await expect(row.locator(".response")).toHaveText("Senior Engineer");
+  await expect(page.locator("dd")).toContainText(["Seattle, WA"]);
   await expect(row.getByRole("button")).toHaveCount(0);
   await expect(page.locator(".company-head")).toHaveCount(0);
   await expect(page.getByText("sam@example.test", { exact: true }).first()).toBeVisible();
@@ -1987,4 +2013,636 @@ test("recover roles from a saved source without resetting profile or original",a
   await expect(page.getByText("River Chen",{exact:true})).toBeVisible();
   await page.getByText(/Show original resume/).click();
   await expect(page.locator(".intro .source")).toHaveText(original);
+});
+
+test("file recognition keeps contact, wrapped evidence and consent separate", async ({ page }, info) => {
+  const text = [
+    "# Ada Moreno | Oakland, CA • ada@example.test • (415) 555-0123 • [Portfolio](https://ada.test)",
+    "## Professional Experience", "Cedar Labs", "Senior Software Engineer", "March 2021 – Present",
+    "- Built a release dashboard for 12 teams and", "  the operations group across regions",
+    "- Led onboarding for new engineers.", "## References", "ref@example.test",
+  ].join("\n");
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST") calls.push(request.url());
+  });
+  await page.goto("/experience");
+  const reduced = info.project.name === "mobile";
+  await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+  await page.locator(".drop").evaluate((drop) => {
+    const stages = new Set<string>();
+    new MutationObserver(() => {
+      const panel = drop.querySelector("article.running");
+      const orb = panel?.querySelector(".orb3");
+      if (panel && orb) stages.add([
+        panel.textContent, getComputedStyle(panel).animationName, getComputedStyle(orb).animationName,
+      ].join("/"));
+      drop.setAttribute("data-stages", Array.from(stages).join(","));
+    }).observe(drop, { childList: true, characterData: true, subtree: true });
+  });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "ada.md", mimeType: "text/markdown", buffer: Buffer.from(text),
+  });
+  await expect(page.getByText(/Local review ready/)).toBeVisible();
+  const motion = reduced ? "/none/none" : "/beam/breathe";
+  await expect(page.locator(".drop")).toHaveAttribute("data-stages", "Profile" + motion + ",Experience" + motion);
+  await expect(page.locator(".recognition")).toContainText("1 role · 2 stories");
+  await expect(page.locator(".recognition")).toContainText("ada@example.test");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText("Review input").click();
+  for (const value of ["Ada Moreno", "Oakland, CA", "ada@example.test", "(415) 555-0123", "https://ada.test"])
+    await expect(page.getByText(value, { exact: true })).toBeVisible();
+  await page.locator(".company-head").click();
+  await expect(page.getByText("Edit story")).toHaveCount(2);
+  await expect(page.locator(".folder-body")).toContainText("12 teams and the operations group across regions");
+  await expect(page.locator(".folder-body [role=alert]")).toHaveCount(0);
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source")).toHaveText(text);
+  expect(calls).toEqual([]);
+});
+
+test("unsorted file exposes unassigned lines and preserves original bytes", async ({ page }) => {
+  const buffer = Buffer.from("Ada Moreno\nEXPERIENCE\nBuilt tests.\nCedar Labs\nEngineer");
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles({ name: "order.txt", mimeType: "text/plain", buffer });
+  await expect(page.getByText(/No stories matched/)).toBeVisible();
+  await page.getByRole("button", { name: "Review input" }).click();
+  await expect(page.locator(".company-head")).toHaveCount(0);
+  await expect(page.getByText(/Unassigned text found/)).toBeVisible();
+  await page.getByText("Review source matches and unassigned text").click();
+  await expect(page.locator("article").filter({ hasText: "Unassigned" })).toContainText("Built tests.");
+  await expect(page.getByRole("button", { name: "Add company" })).toBeVisible();
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source").first()).toHaveText(buffer.toString());
+  const download = page.waitForEvent("download");
+  await page.getByText("Download original").click();
+  expect(await readFile(await (await download).path())).toEqual(buffer);
+});
+
+test("spaced phone numbers and independent lowercase actions stay intact", () => {
+  for (const name of ["Ada Moreno", "Ada Smith-Jones"]) {
+    for (const contact of ["ada@example.test", "415 - 555 - 0123"]) {
+      const row = "# " + name + " - Oakland, CA - " + contact;
+      expect(readTemplate(row)).toMatchObject({ name, location: "Oakland, CA" });
+      expect(profileMatcher(row, true)(new Set([name, "Oakland, CA", contact]))).toBe(true);
+    }
+  }
+  for (const [name, phone] of [["Ada Moreno", "415-555-0123"], ["Ada Smith-Jones", "415 - 555 - 0123"]]) {
+    const row = name + " - " + phone + " - Oakland, CA";
+    expect(readTemplate(row)).toMatchObject({ name, phone, location: "Oakland, CA" });
+    expect(profileMatcher(row, true)(new Set([name, phone, "Oakland, CA"]))).toBe(true);
+  }
+  expect(readTemplate("Ada Moreno | 415 - 555 - 0123 | ada@example.test | https://ada.test"))
+    .toMatchObject({ name: "Ada Moreno", phone: "415 - 555 - 0123", email: "ada@example.test" });
+  const text = "Experience\nCedar Labs\nEngineer\n- Built dashboards\nled onboarding for 12 engineers";
+  expect(localCompanies(text)[0].roles[0].stories).toHaveLength(2);
+});
+
+test("wrapped dependent clauses stay in one story while independent actions remain separate", () => {
+  const header = "Acme | Engineer\n2020 - Present\n";
+  for (const [start, end] of [
+    ["Built dashboards that", "reduced reporting time by 20%"],
+    ["Built dashboards which", "cut costs by 20%"],
+    ["Mentored engineers who", "led onboarding"],
+    ["Built dashboards", "used by 12 teams"],
+    ["Built dashboards", "adopted by 12 teams"],
+  ]) {
+    for (const gap of ["\n", "\n "]) {
+      const contribution = start + gap + end;
+      const excerpt = "- " + contribution;
+      const role = header + excerpt;
+      const promotion = "Senior Engineer\n2023 - Present\n- Led hiring.";
+      const work = role + "\n" + promotion;
+      expect(roleBlocks(work)).toEqual([role, promotion]);
+      expect(experienceBlocks("Experience\n" + work)).toEqual([role, promotion]);
+      expect(clearRole(role)).toBe(true);
+      expect(localCompanies("Experience\n" + work)).toMatchObject([{
+        employer: "Acme", roles: [
+          { title: "Engineer", stories: [{ excerpt, contribution }] },
+          { title: "Senior Engineer", stories: [{ excerpt: "- Led hiring." }] },
+        ],
+      }]);
+    }
+  }
+  const work = header + "- Built dashboards\n reduced costs by 20%";
+  expect(localCompanies("Experience\n" + work)[0].roles[0].stories.map((story) => story.contribution))
+    .toEqual(["Built dashboards", "reduced costs by 20%"]);
+});
+
+test("wrapped bullets keep connective phrases and exclude profile URLs", () => {
+  const header = "Cedar Labs\nEngineer\n- Built tools for";
+  const text = header + "\nmanaged services\ncut costs by 20%";
+  expect(localCompanies("Experience\n" + text)[0].roles[0].stories.map((story) => story.contribution))
+    .toEqual(["Built tools for\nmanaged services", "cut costs by 20%"]);
+  for (const link of ["github.com/ada", "linkedin.com/in/ada", "visit www.example.test", "ada.dev/portfolio", "gitlab.com/ada"]) {
+    expect(clearRole(header + "\n" + link)).toBe(false);
+    expect(experienceBlocks("Experience\n" + header + "\n" + link).join("")).not.toContain(link);
+  }
+});
+
+test("profile separators keep cities out of qualifications and custom fields", () => {
+  for (const label of ["Work authorization", "Status"]) {
+    const row = `Ada Moreno | ${label}: F-1 OPT | Requires sponsorship | Oakland, CA | ada@example.test`;
+    const profile = readTemplate(row);
+    expect(profile.location).toBe("Oakland, CA");
+    const qualification = "F-1 OPT | Requires sponsorship";
+    if (label === "Status") expect(profile.custom).toEqual([{ label, value: qualification }]);
+    else expect(profile.authorization).toBe(qualification);
+    const fields = new Set(["Ada Moreno", qualification, "ada@example.test"]);
+    expect(profileMatcher(row, true)(fields)).toBe(false);
+    fields.add("Oakland, CA");
+    expect(profileMatcher(row, true)(fields)).toBe(true);
+  }
+});
+
+test("profile separators preserve authorization qualifications and custom values", () => {
+  expect(readTemplate("Work authorization: F-1 OPT | Requires sponsorship\nR&D: May • June\nPreference 1: Remote | Hybrid"))
+    .toMatchObject({ authorization: "F-1 OPT | Requires sponsorship", custom: [{ label: "R&D", value: "May • June" }, { label: "Preference 1", value: "Remote | Hybrid" }] });
+});
+
+test("mixed Markdown contact headings keep later contact rows and unheaded work", () => {
+  const work = "Cedar Labs\nEngineer\n2021 - Present\n- Built tools.";
+  const text = "# Ada Moreno | Oakland, CA | https://ada.test\n415-555-0123\n" + work;
+  expect(readTemplate(text)).toMatchObject({
+    name: "Ada Moreno", location: "Oakland, CA", phone: "415-555-0123",
+    links: [{ value: "https://ada.test" }], sections: [],
+  });
+  expect(experienceBlocks(text)).toEqual([work]);
+});
+
+test("mixed profile labels retain each qualification up to the next field", () => {
+  const text = "Email: ada@example.test | Work authorization: F-1 OPT | Requires sponsorship • R&D: May • June | Website: https://ada.test";
+  expect(readTemplate(text)).toMatchObject({
+    email: "ada@example.test", authorization: "F-1 OPT | Requires sponsorship",
+    custom: [{ label: "R&D", value: "May • June" }],
+    links: [{ label: "Website", value: "https://ada.test" }],
+  });
+});
+
+test("wrapped role evidence stays with its employer before a promotion", () => {
+  for (const excerpt of [
+    "- Migrated services to\n **AWS**",
+    "- Migrated services to\n**AWS**",
+    "- Reduced costs by\n **20%**",
+    "- Reduced costs by\n**20%**",
+    "- Archived\n**10TB**",
+    "- Built dashboards\n**using Python**",
+    "- Expanded service coverage across\n North America",
+    "- Expanded service coverage across\nNorth America",
+    "- Built dashboards serving\n12 teams",
+    "- Built dashboards serving\n12 API clients",
+    "- Built dashboards\n for Cedar Labs",
+    "- Built dashboards\nfor Cedar Labs",
+    "- Built dashboards\non Running",
+    "- Built dashboards\n with Cedar Inc.",
+    "- Built dashboards\nfor Cedar Inc.",
+    "- Processed\n 10TB of data",
+    "- Processed\n10TB of data",
+    "- Archived\n 10TB",
+    "- Archived\n10TB",
+    "- Cut\n 20GB",
+    "- Cut\n20GB",
+    "- Processed\n 10TB",
+    "- Processed\n10TB",
+    "- Scaled storage to\n 10TB",
+    "- Scaled storage to\n10TB",
+    "- Built dashboards\n using Python",
+    "- Built dashboards\nusing Python",
+    "- Automated deployments with\n12 GitHub Actions",
+    "- Automated deployments with\n 12 GitHub Actions",
+    "- Built dashboards serving\n10M users",
+    "- Built dashboards serving\n10M MAUs",
+    "- Increased revenue to\n10M",
+    "- Increased revenue to\n 25k+",
+    "- Increased revenue to\n3M",
+    "- Built dashboards serving\nAWS customers",
+    "- Built dashboards serving\nAWS customers in Europe",
+    "- Led a\n 12-person team",
+    "- Led a\n 12-person QA team",
+    "- Improved throughput\n10x",
+    "- Improved throughput\n 10X",
+    "- Improved throughput\n10×",
+    "- Reduced latency below\n200ms",
+    "- Reduced latency below\n 350µs",
+    "- Reduced runtime below\n10min",
+    "- Built dashboards serving\n 25K API clients",
+    "- Migrated workloads between\n AWS and Google Cloud",
+    "- Migrated workloads between\nAWS and Google Cloud",
+    "- Integrated APIs from AWS,\n Azure and Google Cloud",
+    "- Integrated APIs from AWS,\nAzure and Google Cloud",
+    "- Built dashboards serving\n25k customers",
+    "- Migrated services to\n AWS across three regions",
+    "- Migrated services to\n AWS",
+    "- Migrated services to\nGoogle Cloud",
+    "- Built tools for\n Contoso Inc.",
+    "- Cut costs by\n 20%",
+    "- Cut costs by\n20%",
+    "- Reduced churn by\n .5%",
+    "- Reduced churn by\n −0.5%",
+    "- Reduced churn by\n-.5%",
+    "- Improved retention by\n＋０．５％",
+    "- Changed growth from\n−0.5% to +.5%",
+    "- Changed growth from −0.5%\nto +.5%",
+    "- Reduced churn\nfrom 40% to 20%",
+    "- Reduced churn from\n40% to 20%",
+    "- Reduced churn from 40%\nto 20%",
+    "- Reduced churn from 40% to\n20%",
+    "- Reduced churn from\n40% to\n20%",
+    "- Migrated services to\nAWS across three regions",
+    "- Built tools for\n the operations group",
+    "- Built dashboards serving\n the operations group",
+    "- Built dashboards serving\nthe operations group",
+    "- Reduced costs by\n $2 million",
+    "- Reduced costs from\n€3 million to €2 million",
+    "- Reduced costs from £3 million\nto £2 million",
+    "- Built dashboards serving\n  AWS customers across\n  three regions",
+    "- Built tools for\n AWS and\n the operations group",
+  ]) {
+    const role = "Cedar Labs\nEngineer\n2020 - 2022\n" + excerpt;
+    const promotion = "Senior Engineer\n2022 - Present\n- Led onboarding.";
+    const work = role + "\n" + promotion;
+    expect(roleBlocks(work)).toEqual([role, promotion]);
+    expect(experienceBlocks("Experience\n" + work)).toEqual([role, promotion]);
+    expect(clearRole(role)).toBe(true);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([{
+      employer: "Cedar Labs",
+      roles: [
+        { dates: "2020 - 2022", stories: [{ excerpt }] },
+        { title: "Senior Engineer", dates: "2022 - Present", stories: [{ excerpt: "- Led onboarding." }] },
+      ],
+    }]);
+  }
+});
+
+test("flush-left counts complete unfinished bullets without swallowing dates or list items", () => {
+  const header = "Acme | Engineer\n2020 - Present";
+  const compact = "- Built dashboards serving\n10M users";
+  expect(localCompanies("Experience\n" + header + "\n" + compact)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt: compact }] }],
+  }]);
+  const excerpt = "- Built dashboards serving\n12 teams";
+  const block = header + "\n" + excerpt + "\n2. Led onboarding.";
+  expect(clearRole(block)).toBe(true);
+  expect(localCompanies("Experience\n" + block)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [
+      { excerpt }, { excerpt: "2. Led onboarding." },
+    ] }],
+  }]);
+  expect(clearRole(header + "\n- Built dashboards serving\n2021 - 2022")).toBe(false);
+});
+
+test("a connected technology list stays in the dated role without absorbing metadata", () => {
+  const header = "Acme | Engineer\n2020 - Present\nSeattle, WA";
+  for (const indent of ["", " "]) {
+    const excerpt = "- Built services using\n" + indent + "Python, Java and Go";
+    const block = header + "\n" + excerpt + "\n- Led hiring.";
+    expect(clearRole(block)).toBe(true);
+    expect(localCompanies("Experience\n" + block)).toMatchObject([{
+      employer: "Acme", roles: [{
+        title: "Engineer", dates: "2020 - Present", location: "Seattle, WA",
+        stories: [{ excerpt }, { excerpt: "- Led hiring." }],
+      }],
+    }]);
+  }
+  for (const metadata of ["2023 - Present", "Location: London", "Remote", "Seattle, WA"])
+    expect(clearRole(header + "\n- Built services using\n " + metadata)).toBe(false);
+});
+
+test("unfinished articles keep collaborators in the story but dated titles start roles", () => {
+  const header = "Acme | Engineer\n2020 - Present\n";
+  for (const [article, title] of [["the", "product manager"], ["a", "designer"], ["an", "engineer"]]) {
+    const first = header + "- Collaborated with " + article;
+    for (const indent of ["", " "]) {
+      const collaborator = indent + title;
+      const excerpt = "- Collaborated with " + article + "\n" + collaborator;
+      const work = header + excerpt + "\n- Built dashboards.";
+      expect(roleBlocks(work)).toEqual([work]);
+      expect(experienceBlocks("Experience\n" + work)).toEqual([work]);
+      expect(localCompanies("Experience\n" + work)).toMatchObject([{
+        employer: "Acme", roles: [{ title: "Engineer", stories: [{ excerpt }, { excerpt: "- Built dashboards." }] }],
+      }]);
+      for (const gap of ["\n", " | "]) {
+        const promotion = collaborator + gap + "2023 - Present\n- Led hiring.";
+        expect(roleBlocks(first + "\n" + promotion)).toEqual([first, promotion]);
+      }
+    }
+  }
+});
+
+test("a wrapped collaborator stays in the bullet while a dated promotion starts a role", () => {
+  const header = "Cedar Labs\nEngineer\n2020 - Present";
+  for (const indent of ["", " "]) {
+    const excerpt = "- Collaborated with\n" + indent + "the product manager";
+    const promotion = "Senior Engineer | 2023 - Present\n- Led hiring.";
+    const firstRole = header + "\n" + excerpt;
+    const work = firstRole + "\n" + promotion;
+    expect(roleBlocks(work)).toEqual([firstRole, promotion]);
+    expect(experienceBlocks("Experience\n" + work)).toEqual([firstRole, promotion]);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([{
+      employer: "Cedar Labs", roles: [
+        { title: "Engineer", stories: [{ excerpt }] },
+        { title: "Senior Engineer", dates: "2023 - Present", stories: [{ excerpt: "- Led hiring." }] },
+      ],
+    }]);
+    const block = header + "\n" + excerpt + "\n- Led onboarding.";
+    expect(roleBlocks(block)).toEqual([block]);
+    expect(clearRole(block)).toBe(true);
+    expect(localCompanies("Experience\n" + block)).toMatchObject([{
+      employer: "Cedar Labs",
+      roles: [{ title: "Engineer", stories: [{ excerpt }, { excerpt: "- Led onboarding." }] }],
+    }]);
+  }
+  const first = "Cedar Labs\nEngineer\n- Built tools to";
+  const promotion = " Senior Engineer\n2022 - Present\n- Led onboarding.";
+  expect(roleBlocks(first + "\n" + promotion)).toEqual([first, promotion]);
+});
+
+test("a lowercase employer before a title starts a separate job", () => {
+  const first = "Cedar Labs\nEngineer\n2020 - 2022\n- Built dashboards";
+  const second = "eBay\nSenior Engineer\n2022 - Present\n- Led onboarding.";
+  const work = first + "\n" + second;
+  expect(roleBlocks(work)).toEqual([first, second]);
+  expect(localCompanies("Experience\n" + work)).toMatchObject([
+    { employer: "Cedar Labs", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
+    { employer: "eBay", roles: [{ title: "Senior Engineer", stories: [{ excerpt: "- Led onboarding." }] }] },
+  ]);
+});
+
+test("ambiguous digit-leading headers block inheritance without losing the new role", () => {
+  const first = "Acme | Engineer\n- Built dashboards";
+  for (const header of [" 2U\nManager", "2U\nManager", "Manager\n 2U", "2U | Manager", "Manager | 2U", "500 Global\nManager", "Manager\n500 Global", "7-Eleven\nManager", " 7-Eleven\nManager", "Manager\n7-Eleven", " 1Password\nManager", "42abc\nManager", "Manager\n42abc", "42abc | Manager", "Manager | 42abc"]) {
+    const second = header + "\n2023 - Present\n- Led hiring.";
+    const work = first + "\n" + second;
+    expect(roleBlocks(work)).toEqual([first, second]);
+    expect(experienceBlocks("Experience\n" + work)).toEqual([first, second.trim()]);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([
+      { employer: "Acme", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
+      { employer: "", roles: [{ sourceEmployer: "", title: "Manager", dates: "2023 - Present",
+        stories: [{ excerpt: "- Led hiring." }] }] },
+    ]);
+  }
+});
+
+test("mixed-case counts stay in the final dated story", () => {
+  for (const excerpt of [
+    "- Led a\n 12-person QA team",
+    "- Built dashboards serving\n12 API clients",
+    "- Automated deployments with\n12 GitHub Actions",
+    "- Processed\n 10TB of data",
+    "- Processed\n10TB of data",
+    "- Archived\n 10TB",
+    "- Archived\n10TB",
+    "- Cut\n 20GB",
+    "- Cut\n20GB",
+    "- Processed\n 10TB",
+    "- Processed\n10TB",
+    "- Scaled storage to\n 10TB",
+    "- Scaled storage to\n10TB",
+  ]) {
+    const work = "Acme | Engineer\n2020 - Present\n" + excerpt;
+    expect(clearRole(work)).toBe(true);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([{
+      employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }] }],
+    }]);
+  }
+});
+
+test("dated roles retain wrapped counts and phrases ending in a proper noun", () => {
+  for (const excerpt of ["- Led a\n 12-person team", "- Built dashboards serving\nAWS customers in Europe"]) {
+    const work = "Acme | Engineer\n2020 - Present\n" + excerpt + "\n- Built tools.";
+    expect(roleBlocks(work)).toEqual([work]);
+    expect(clearRole(work)).toBe(true);
+    expect(localCompanies("Experience\n" + work)).toMatchObject([{
+      employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }, { excerpt: "- Built tools." }] }],
+    }]);
+  }
+});
+
+test("flush-left uppercase text between bullets stays with the unfinished claim", () => {
+  const excerpt = "- Built dashboards serving\nAWS customers";
+  const final = "Acme | Engineer\n2020 - Present\n" + excerpt;
+  expect(clearRole(final)).toBe(true);
+  expect(localCompanies("Experience\n" + final)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }] }],
+  }]);
+  const work = final + "\n- Led hiring.";
+  expect(roleBlocks(work)).toEqual([work]);
+  expect(clearRole(work)).toBe(true);
+  expect(localCompanies("Experience\n" + work)).toMatchObject([{
+    employer: "Acme", roles: [{ dates: "2020 - Present", stories: [{ excerpt }, { excerpt: "- Led hiring." }] }],
+  }]);
+});
+
+test("separators inside Markdown links preserve the profile label and destination", () => {
+  const value = "https://ada.test/work";
+  for (const gap of [" | ", " • ", " · ", " ▪ ", " ● ", " ◦ ", "\t", " - "]) {
+    const label = "Portfolio" + gap + "GitHub";
+    const link = "[" + label + "](" + value + ")";
+    expect(readTemplate(link).links).toEqual([{ label, value }]);
+    expect(profileMatcher(link, true)(new Set([value]))).toBe(true);
+  }
+});
+
+test("separators inside Markdown images cannot expose profile data", () => {
+  for (const gap of [" | ", " • ", " · ", " ▪ ", " ● ", " ◦ ", "\t", " - "]) {
+    const image = "![Ada" + gap + "portrait@example.test](https://images.example.test/1700000000000.jpg)";
+    const row = "# Ada Moreno | " + image + " | ada@example.test";
+    expect(readTemplate(row)).toMatchObject({ name: "Ada Moreno", email: "ada@example.test", phone: "", links: [] });
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", "ada@example.test"]))).toBe(false);
+  }
+});
+
+test("image destinations cannot supply contact fields or count as matched text", () => {
+  const image = "![Portrait](https://images.example.test/1700000000000.jpg?owner=other@example.test)";
+  for (const separator of [" | ", " "]) {
+    const row = ["# Ada Moreno", image, "415-555-0123", "ada@example.test"].join(separator);
+    expect(readTemplate(row)).toMatchObject({
+      name: "Ada Moreno", email: "ada@example.test", phone: "415-555-0123", links: [],
+    });
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", "415-555-0123", "ada@example.test"]))).toBe(false);
+  }
+});
+
+test("Markdown image resources stay out of profile links and work evidence", () => {
+  for (const image of ["![Portrait](https://images.example.test/ada.jpg)", "![](images.example.test/ada.jpg)"]) {
+    const row = "# Ada Moreno | " + image + " | [Site](https://ada.test)";
+    expect(readTemplate(row).links).toEqual([{ label: "Site", value: "https://ada.test" }]);
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", "https://ada.test"]))).toBe(false);
+    expect(clearRole("Acme | Engineer\n- Built " + image)).toBe(false);
+  }
+});
+
+test("dated roles retain a new employer instead of inheriting the previous company", () => {
+  const first = "Acme | Engineer\n- Built dashboards";
+  for (const employer of ["Contoso Inc.", "Cedar Labs", "eBay", "adidas AG", "On Running", "acme Labs", "Bank of America", "University of the Arts", "3M"]) {
+    for (const title of ["Manager\n2023 - Present", "Manager | 2023 - Present"]) {
+      const second = employer + "\n" + title + "\n- Led sales.";
+      for (const indent of ["", " "]) {
+        const work = first + "\n" + indent + second;
+        expect(roleBlocks(work)).toEqual([first, indent + second]);
+        expect(experienceBlocks("Experience\n" + work)).toEqual([first, second]);
+        expect(localCompanies("Experience\n" + work)).toMatchObject([
+          { employer: "Acme", roles: [{ stories: [{ excerpt: "- Built dashboards" }] }] },
+          { employer, roles: [{ title: "Manager", dates: "2023 - Present", stories: [{ excerpt: "- Led sales." }] }] },
+        ]);
+      }
+    }
+  }
+});
+
+test("technology pairs stay in role evidence while bare profile URLs stay out", () => {
+  for (const pair of [
+    "Node.js/TypeScript", "ASP.NET/C#", "node.js/typescript", "asp.net/c#, SQL",
+    "Node.js/TypeScript, React and SQL", "Next.js/React",
+  ]) {
+    const contribution = "Built " + pair + " services";
+    const text = "Experience\nCedar Labs\nEngineer\n- " + contribution + "\n- Led onboarding.\nada.dev/portfolio";
+    expect(localCompanies(text)).toMatchObject([{
+      employer: "Cedar Labs", roles: [{ stories: [
+        { contribution }, { contribution: "Led onboarding." },
+      ] }],
+    }]);
+  }
+});
+
+test("profile links remain outside story requests in headings and contributions", () => {
+  for (const link of ["Ada.dev/Portfolio", "https://asp.net/docs", "www.ada.dev/work", "[Work](ada.dev/projects)"]) {
+    expect(clearRole(link + "\n- Built tools.")).toBe(false);
+    expect(clearRole("Cedar Labs | Engineer\n- Built Node.js/TypeScript services " + link)).toBe(false);
+  }
+});
+
+test("mixed Markdown headers keep every inline URL in source order", () => {
+  const text = "# Ada Moreno | ada@example.test https://ada.test https://github.com/ada";
+  expect(readTemplate(text)).toMatchObject({
+    name: "Ada Moreno", email: "ada@example.test",
+    links: [{ value: "https://ada.test" }, { value: "https://github.com/ada" }],
+  });
+  expect(readTemplate("Work authorization: OPT | ada.dev/work [Code](https://github.com/ada)")).toMatchObject({
+    authorization: "OPT",
+    links: [{ value: "ada.dev/work" }, { label: "Code", value: "https://github.com/ada" }],
+  });
+});
+
+test("plain link delimiters stay outside balanced URL targets", () => {
+  const text = "# Ada Moreno | https://ada.test, https://github.com/ada; (ada.dev/work_(2024)), (www.ada.test).";
+  expect(readTemplate(text).links.map((link) => link.value)).toEqual([
+    "https://ada.test", "https://github.com/ada", "ada.dev/work_(2024)", "www.ada.test",
+  ]);
+  expect(clearRole("Cedar Labs | Engineer\n- See (ada.dev/work_(2024)).")).toBe(false);
+});
+
+test("bare profile URLs survive Markdown headings and inline contact fragments", () => {
+  for (const header of ["# Ada Moreno | ada.dev/portfolio", "# Ada Moreno | [Portfolio](ada.dev/portfolio)", "# Ada Moreno | ada@example.test ada.dev/portfolio"]) {
+    expect(readTemplate(header + "\n415-555-0123")).toMatchObject({
+      name: "Ada Moreno", phone: "415-555-0123", links: [{ value: "ada.dev/portfolio" }],
+    });
+  }
+});
+
+test("long image data stays unassigned and cached matches follow profile edits", () => {
+  const image = "![avatar](data:image/png;base64," + "A".repeat(100000) + ")";
+  expect(profileMatcher(image, false)(new Set())).toBe(false);
+  const row = "# Ada Moreno | ada@example.test";
+  const matches = profileMatcher(row, true);
+  expect(matches(new Set(["Ada Moreno", "ada@example.test"]))).toBe(true);
+  expect(matches(new Set(["Ada Moreno", "new@example.test"]))).toBe(false);
+  expect(readTemplate("a".repeat(100000) + "@example.test").email).toBe("");
+});
+
+test("Markdown autolinks and numeric email addresses keep distinct contact values", () => {
+  for (const address of ["ada@example.test", "1234567890@example.test"]) {
+    const row = "# Ada Moreno <" + address + "> <https://ada.test>";
+    expect(readTemplate(row)).toMatchObject({
+      name: "Ada Moreno", email: address, phone: "", links: [{ value: "https://ada.test" }],
+    });
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", address, "https://ada.test"]))).toBe(true);
+  }
+  const email = "1234567890@example.test";
+  const phone = "(415) 555-0123";
+  for (const contacts of [email + " | " + phone, email + " " + phone, phone + " " + email]) {
+    expect(readTemplate("# Ada Moreno | <https://ada.test> | " + contacts)).toMatchObject({
+      name: "Ada Moreno", email, phone, links: [{ value: "https://ada.test" }],
+    });
+  }
+  expect(readTemplate(email).phone).toBe("");
+  expect(clearRole("Cedar Labs | Engineer\n- See <https://ada.test>")).toBe(false);
+});
+
+test("space-separated headers keep names, locations and punctuated Markdown targets", () => {
+  const email = "ada@example.test";
+  expect(readTemplate("# Ada Moreno ada@example.test https://ada.test")).toMatchObject({
+    name: "Ada Moreno", email, links: [{ value: "https://ada.test" }],
+  });
+  for (const contact of [email, "(415) 555-0123", "https://ada.test"]) {
+    expect(readTemplate(`# Ada Moreno ${contact} Oakland, CA`)).toMatchObject({
+      name: "Ada Moreno", location: "Oakland, CA",
+    });
+  }
+  expect(readTemplate("Oakland, CA ada@example.test")).toMatchObject({ location: "Oakland, CA", email });
+  expect(readTemplate("# Ada Moreno | [Portfolio](https://ada.test), [Code](https://github.com/ada)").links)
+    .toEqual([{ label: "Portfolio", value: "https://ada.test" }, { label: "Code", value: "https://github.com/ada" }]);
+  expect(readTemplate("ada@example.test Available weekends").name).toBe("");
+});
+
+test("dashed headlines stay unassigned between the name and city", () => {
+  const row = "# Ada Moreno - Senior Engineer - Oakland, CA | ada@example.test";
+  expect(readTemplate(row)).toMatchObject({
+    name: "Ada Moreno", location: "Oakland, CA", email: "ada@example.test",
+  });
+  expect(profileMatcher(row, true)(new Set(["Ada Moreno", "Oakland, CA", "ada@example.test"]))).toBe(false);
+});
+
+test("Markdown emphasis preserves individual and grouped contact fields", () => {
+  for (const row of ["# **Ada Moreno** | **ada@example.test**", "# **Ada Moreno | ada@example.test**"]) {
+    expect(readTemplate(row)).toMatchObject({ name: "Ada Moreno", email: "ada@example.test" });
+    expect(profileMatcher(row, true)(new Set(["Ada Moreno", "ada@example.test"]))).toBe(true);
+  }
+});
+
+test("multiword cities outside the name position count toward profile coverage", () => {
+  const email = "ada@example.test";
+  const location = "Salt Lake City, UT";
+  for (const gap of [" | ", " • ", "\t", " ", " - ", "\n"]) {
+    const row = email + gap + location;
+    expect(readTemplate(row)).toMatchObject({ name: "", email, location });
+    const matches = profileMatcher(row.split("\n").at(-1)!, gap !== "\n");
+    expect(matches(new Set([email, location]))).toBe(true);
+    expect(matches(new Set([email]))).toBe(false);
+  }
+});
+
+test("wide contact gaps separate a name from a city without guessing at a single space", () => {
+  for (const gap of ["  ", "    ", "\t"]) {
+    expect(readTemplate("# Ada Moreno" + gap + "San Francisco, CA ada@example.test")).toMatchObject({
+      name: "Ada Moreno", location: "San Francisco, CA", email: "ada@example.test",
+    });
+  }
+  expect(readTemplate("# Ada Moreno Oakland, CA ada@example.test")).toMatchObject({
+    name: "", location: "", email: "ada@example.test",
+  });
+});
+
+test("wide spaces inside an existing location preserve the entire city", () => {
+  for (const prefix of ["", "Ada Moreno | ", "Ada Moreno\n", "Name: Ada Moreno | "]) {
+    expect(readTemplate(prefix + "San  Francisco, CA | ada@example.test")).toMatchObject({
+      name: prefix ? "Ada Moreno" : "", location: "San  Francisco, CA", email: "ada@example.test",
+    });
+  }
+  expect(readTemplate("Ada Moreno\nSalt Lake  City, UT").location).toBe("Salt Lake  City, UT");
+});
+
+test("source review warns only when a mixed profile row has unmatched text", async ({ page }) => {
+  await page.goto("/experience");
+  const complete = "# Ada Moreno 1234567890@example.test San  Francisco, CA <https://ada.test> https://ada.test, (https://github.com/ada)\nSan  Francisco, CA (415) 555-0123 ada.dev/portfolio | [Portfolio](https://ada.test), [Code](https://github.com/ada)";
+  const partial = "Ada Moreno Oakland, CA 1234567890@example.test\nAda Moreno | 1234567890@example.test | Available weekends\n1234567890@example.test (415) 555-0123 Available evenings";
+  await page.locator("input[type=file]").setInputFiles({
+    name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
+  });
+  await expect(page.getByText(/Local review ready/)).toBeVisible();
+  await page.getByRole("button", { name: "Review input" }).click();
+  await expect(page.getByText(/Unassigned text found/)).toBeVisible();
+  await page.getByText("Review source matches and unassigned text").click();
+  await expect(page.locator("article").filter({ hasText: "Profile · Line 1" })).toContainText(complete);
+  await expect(page.locator("article").filter({ hasText: "Unassigned · Line 3" })).toContainText(partial);
 });

@@ -2,7 +2,7 @@ import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
 
 import { bullet, describe } from "./roles";
-import { clearRole } from "./protocol";
+import { clearRole, storyRows } from "./protocol";
 import {
   template,
   emptyTemplate,
@@ -141,7 +141,7 @@ export function newRole(): Role {
 
 export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
-function uniqueBlock(source: string, block: string) {
+export function uniqueBlock(source: string, block: string) {
   const index = source.indexOf(block);
   return (
     index >= 0 &&
@@ -253,15 +253,15 @@ export function localCompanies(text: string) {
   let previous: { company: Company; end: number } | undefined;
   for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
     const lines = block.split("\n");
-    const { employer, title, dates, team, location, count } = describe(lines);
+    const { employer, canInherit, title, dates, team, location, count } = describe(lines);
     if (!title || !clearRole(block)) continue;
-    const bodies = lines.slice(count);
+    const bodies = storyRows(lines.slice(count));
     if (bodies.length > 80) continue;
     // A second title immediately below the first role can be a promotion.
     // Only carry the company inside the same uninterrupted source group.
     const company = employer
       ? groups.find((c) => c.employer === employer)
-      : previous?.end === start
+      : canInherit && previous?.end === start
         ? previous.company
         : undefined;
     const group: Company = company ?? {
@@ -294,12 +294,14 @@ export function localCompanies(text: string) {
   return groups;
 }
 
-export async function create(source: Original) {
+export type Recognition = Pick<Draft, "companies" | "template">;
+
+export async function create(source: Original, detected?: Recognition) {
   const id = Date.now() + "-" + crypto.randomUUID();
   const initial: Draft = {
     revision: 0,
-    companies: localCompanies(source.text),
-    template: readTemplate(source.text),
+    companies: detected?.companies ?? localCompanies(source.text),
+    template: detected?.template ?? readTemplate(source.text),
     receipts: [],
     findings: [],
   };

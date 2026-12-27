@@ -1,8 +1,21 @@
 import { useMemo, useState } from "react";
-import { heading } from "./template";
+import { heading, profileMatcher } from "./template";
 import type { Resume } from "./store";
 
-function sourceRows({ source, draft }: Resume) {
+function parseSource(source: string) {
+  const lines = source.split("\n");
+  const first = lines.findIndex((line) => line.trim());
+  return lines.map((row, index) => {
+    const text = row.trim();
+    return {
+      row, text, matches: profileMatcher(text, index === first),
+      title: heading(text, index === first),
+      skill: text.replace(/^[^:]{1,60}:\s*/, ""),
+    };
+  });
+}
+
+function sourceRows(lines: ReturnType<typeof parseSource>, draft: Resume["draft"]) {
   const t = draft.template;
   const sections = [
     [
@@ -37,18 +50,19 @@ function sourceRows({ source, draft }: Resume) {
       for (const line of value.split("\n"))
         if (line.trim()) labels.set(line.trim(), label);
   const rows: { label: string; text: string; line: number; end: number }[] = [];
-  for (const [index, row] of source.text.split("\n").entries()) {
-    const text = row.trim();
+  const profile = new Set(sections[0][1].filter(Boolean));
+  const skills = new Set(sections[1][1].filter(Boolean));
+  for (const [index, { row, text, matches, title, skill }] of lines.entries()) {
     if (!text) continue;
     const label =
       labels.get(text) ??
-      labels.get(text.replace(/^#{1,6}\s+/, "")) ??
-      labels.get(text.replace(/^[^:]{1,48}:\s*/, "")) ??
-      (t.email && text.includes(t.email)
+      (matches(profile)
         ? "Profile"
-        : heading(text)
+        : title
           ? "Heading"
-          : "Unassigned");
+          : skills.has(skill)
+            ? "Skills"
+            : "Unassigned");
     const end = rows.at(-1);
     if (end?.label === label && end.end === index) {
       end.text += "\n" + row;
@@ -60,22 +74,33 @@ function sourceRows({ source, draft }: Resume) {
 
 export function SourceReview({ record }: { record: Resume }) {
   const [open, setOpen] = useState(false);
-  const rows = useMemo(() => (open ? sourceRows(record) : []), [open, record]);
+  const lines = useMemo(() => parseSource(record.source.text), [record.source.text]);
+  const rows = useMemo(() => sourceRows(lines, record.draft), [lines, record.draft]);
+  const unassigned = rows.some((row) => row.label === "Unassigned");
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>Review source matches and unassigned text</summary>
+      <summary>
+        Review source matches and unassigned text
+        {unassigned && (
+          <small>
+            Unassigned text found · Check the order and add missing details
+            manually.
+          </small>
+        )}
+      </summary>
       <p>
         Compare exact lines with this draft. Matches are suggestions. Repeated
         text and unusual layouts can be ambiguous.
       </p>
-      {rows.map((row) => (
-        <article key={row.line}>
-          <small>
-            {row.label} · Line {row.line}
-          </small>
-          <p className="response">{row.text}</p>
-        </article>
-      ))}
+      {open &&
+        rows.map((row) => (
+          <article key={row.line}>
+            <small>
+              {row.label} · Line {row.line}
+            </small>
+            <p className="response">{row.text}</p>
+          </article>
+        ))}
     </details>
   );
 }

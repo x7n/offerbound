@@ -1,0 +1,699 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  validateScan,
+  resolveScan,
+  fieldsFor,
+  scanRequest,
+  scanTask,
+  type ScanTask,
+} from "../resume/scan";
+import { applyScan } from "../resume/Scanning";
+import { localCompanies, type Draft } from "../resume/store";
+import { readTemplate } from "../resume/template";
+import { observe, project } from "../local/progress";
+
+const work =
+  "Cedar Labs\nSenior Software Engineer\nMarch 2021 – Present\n- Built a release dashboard for 12 teams and\n  the operations group across regions";
+const source = [
+  "Ada Moreno | ada@example.test | (415) 555-0123 | https://ada.test",
+  "Skills",
+  "Rust",
+  "Experience",
+  work,
+  "Education",
+  "Pacific College",
+  "Summary",
+  "Built reliable services.",
+  "Projects",
+  "Atlas",
+].join("\n");
+const task: ScanTask = {
+  kind: "scan",
+  profile: [{ field: "name", value: "Ada Moreno" }],
+  experience: [work],
+  skills: [{ label: "", value: "Rust" }],
+  education: "Pacific College",
+  summary: "Built reliable services.",
+  sections: [{ label: "Projects", value: "Atlas" }],
+};
+const result = {
+  profile: {
+    name: "Ada Moreno",
+    email: "",
+    phone: "",
+    location: "",
+    authorization: "",
+  },
+  links: [],
+  custom: [],
+  skills: [{ label: "", value: "Rust" }],
+  experience: [
+    {
+      employer: "Cedar Labs",
+      title: "Senior Software Engineer",
+      team: "",
+      dates: "March 2021 – Present",
+      contribution: work.split("- ")[1],
+    },
+  ],
+  education: task.education,
+  summary: task.summary,
+  sections: [{ label: "Projects", value: "Atlas" }],
+};
+
+test("scan fields are section scoped and final evidence must match the same complete story", () => {
+  expect(validateScan(task, result)).toEqual(result);
+  expect(
+    fieldsFor(task, { experience: [{ employer: "Built a release" }] }),
+  ).toEqual([]);
+  expect(
+    validateScan(
+      { ...task, skills: [{ label: "Languages", value: "Rust" }] },
+      { ...result, skills: [{ label: "", value: "Languages: Rust" }] },
+    ),
+  ).toBeUndefined();
+  for (const patch of [
+    { experience: [...result.experience, ...result.experience] },
+    {
+      experience: [
+        {
+          ...result.experience[0],
+          employer: "Senior Software Engineer",
+          title: "Cedar Labs",
+        },
+      ],
+    },
+    { profile: { ...result.profile, authorization: "Ada Moreno" } },
+    { profile: { ...result.profile, email: "ada@example.test" } },
+    { experience: [{ ...result.experience[0], employer: "Pacific College" }] },
+    {
+      experience: [
+        {
+          ...result.experience[0],
+          contribution: "Built a release dashboard for 1",
+        },
+      ],
+    },
+    { summary: "Rust" },
+    { sections: [{ label: "Projects", value: "Invented" }] },
+  ])
+    expect(validateScan(task, { ...result, ...patch })).toBeUndefined();
+  expect(
+    fieldsFor({ ...task, profile: [] }, { profile: result.profile }),
+  ).toEqual([]);
+  const events: unknown[] = [];
+  const feed = observe(
+    { provider: "claude", engine: "claude-sonnet-5-6", task },
+    (e) => events.push(e),
+  );
+  const send = (event: object) =>
+    feed(
+      JSON.stringify({ type: "stream_event", event: { index: 0, ...event } }) +
+        "\n",
+    );
+  send({
+    type: "content_block_start",
+    content_block: { type: "tool_use", name: "StructuredOutput" },
+  });
+  send({
+    type: "content_block_delta",
+    delta: { type: "thinking_delta", thinking: "private" },
+  });
+  send({
+    type: "content_block_delta",
+    delta: {
+      type: "input_json_delta",
+      partial_json: '{"profile":{"name":"Ada',
+    },
+  });
+  send({
+    type: "content_block_delta",
+    delta: {
+      type: "input_json_delta",
+      partial_json: ' Moreno","email":"hidden","notes":"private"',
+    },
+  });
+  expect(events).toEqual([
+    { type: "started" },
+    ...["Ada", "Ada Moreno"].map((value) => ({
+      type: "field",
+      part: "profile",
+      field: "name",
+      index: 0,
+      value,
+    })),
+  ]);
+});
+
+test("one additional contact can fill only one unselected Profile field", () => {
+  const extra = { field: "unassigned" as const, value: "Oakland" };
+  const input = { ...task, profile: [...task.profile, extra] };
+  const profile = { ...result.profile, location: "Oakland" };
+  const pair = { label: "", value: "Oakland" };
+  expect(validateScan(input, { ...result, profile })?.profile).toEqual(profile);
+  for (const field of ["name", "authorization"]) {
+    expect(
+      validateScan(input, {
+        ...result,
+        profile: { ...result.profile, [field]: "Oakland" },
+      }),
+    ).toBeUndefined();
+  }
+  for (const field of ["email", "phone"]) {
+    expect(
+      validateScan(input, {
+        ...result,
+        profile: { ...profile, [field]: "Oakland" },
+      }),
+    ).toBeUndefined();
+  }
+  expect(fieldsFor(input, { profile: { name: "Oak" } })).toEqual([]);
+  for (const part of ["links", "custom"] as const) {
+    const selected = { field: part, value: "Selected value" };
+    expect(
+      validateScan(
+        { ...input, profile: [selected, extra] },
+        { ...result, profile: { ...result.profile, name: "" }, [part]: [pair] },
+      ),
+    ).toBeUndefined();
+    const output = { ...result, profile, [part]: [pair] };
+    expect(validateScan(input, output)).toBeUndefined();
+    expect(fieldsFor(input, { profile: { location: "Oak" }, [part]: [pair] }))
+      .toEqual([
+        { type: "field", part: "profile", index: 0, field: "location", value: "Oak" },
+      ]);
+    expect(validateScan(input, { ...result, [part]: [pair] })).toBeDefined();
+    expect(validateScan(input, { ...result, [part]: [pair, pair] })).toBeUndefined();
+  }
+  expect(validateScan(input, { ...result, links: [pair], custom: [pair] }))
+    .toBeUndefined();
+  expect(scanTask.safeParse({ ...input, profile: [extra, extra] }).success).toBe(false);
+});
+
+test("an exact unassigned single name fills an empty draft without replacing edits", () => {
+  const input: ScanTask = {
+    ...task,
+    profile: [{ field: "unassigned", value: "Ada" }],
+    experience: [],
+  };
+  const resolved = resolveScan(input, {
+    ...result,
+    profile: { ...result.profile, name: "Ada" },
+    experience: [],
+  });
+  if (!resolved) throw Error("Expected the selected name to be recognized");
+  const initial: Draft = {
+    revision: 0,
+    companies: [],
+    template: readTemplate("Ada"),
+    receipts: [],
+    findings: [],
+  };
+  expect(initial.template.name).toBe("");
+  const draft = structuredClone(initial);
+  applyScan(draft, initial, input, resolved, "Ada");
+  expect(draft.template.name).toBe("Ada");
+  draft.template.name = "Local edit";
+  applyScan(draft, initial, input, resolved, "Ada");
+  expect(draft.template.name).toBe("Local edit");
+});
+
+function storyBlock(company: string, count: number) {
+  const bullets = Array.from({ length: count }, (_, i) => "- Built dashboard " + i + ".");
+  return [company + " | Engineer", ...bullets].join("\n");
+}
+
+test("scan requests count wrapped contributions across all selected roles", () => {
+  const allowed = (experience: string[]) =>
+    scanTask.safeParse({ ...task, experience }).success;
+  expect(allowed([storyBlock("Acme", 40)])).toBe(true);
+  expect(allowed([storyBlock("Acme", 41)])).toBe(false);
+  expect(allowed([work, storyBlock("Acme", 39)])).toBe(true);
+  expect(allowed([work, storyBlock("Acme", 40)])).toBe(false);
+});
+
+test("file scans reject ambiguous roles before streaming or saving attribution", () => {
+  const input = {
+    ...task,
+    experience: ["Acme | Pilot | 2021 - Present\n- Flew cargo flights."],
+  };
+  const experience = [
+    {
+      employer: "Pilot",
+      title: "Acme",
+      dates: "2021 - Present",
+      team: "",
+      contribution: "Flew cargo flights.",
+    },
+  ];
+  expect(scanTask.safeParse(input).success).toBe(false);
+  expect(fieldsFor(input, { experience })).toEqual([]);
+  expect(validateScan(input, { ...result, experience })).toBeUndefined();
+});
+
+test("scan projection emits only changed values grounded in the same role", () => {
+  const events: unknown[] = [];
+  const send = project(
+    { ...task, experience: [work, "Acme | Manager\n- Led hiring."] },
+    (event) => events.push(event),
+  );
+  const prefix = '{"experience":[{"employer":"Cedar Labs","contribution":"';
+  send(prefix + "Built");
+  send(prefix + "Built");
+  send(prefix + "Led hiring.");
+  send(prefix + "Built a release");
+  const row = { type: "field", part: "experience", index: 0 };
+  expect(events).toEqual([
+    { ...row, field: "employer", value: "Cedar Labs" },
+    { ...row, field: "contribution", value: "Built" },
+    { ...row, field: "contribution", value: "Built a release" },
+  ]);
+});
+
+test("title-first headings bind product roles and numeric company names", () => {
+  for (const [heading, title, employer, dates] of [
+    ...[" at ", " · ", "\t"].map((separator) => [
+      "Software Engineer" + separator + "1Password | 2021 - Present",
+      "Software Engineer",
+      "1Password",
+      "2021 - Present",
+    ]),
+    [
+      "Software Engineer | 1Password | 2021 - Present",
+      "Software Engineer",
+      "1Password",
+      "2021 - Present",
+    ],
+    ["Product Owner | Cedar Labs", "Product Owner", "Cedar Labs", ""],
+  ]) {
+    const row = { ...result.experience[0], title, employer, dates };
+    const input = {
+      ...task,
+      experience: [heading + "\n- " + row.contribution],
+    };
+    expect(validateScan(input, { ...result, experience: [row] })).toBeDefined();
+    expect(
+      validateScan(input, {
+        ...result,
+        experience: [{ ...row, title: employer, employer: title }],
+      }),
+    ).toBeUndefined();
+  }
+});
+
+function scanDraft(
+  blocks: string[],
+  rows: typeof result.experience,
+  text = "Experience\n" + blocks.join("\n\n"),
+) {
+  const input = { ...task, experience: blocks };
+  const resolved = resolveScan(input, { ...result, experience: rows });
+  if (!resolved) throw Error("Expected a valid scan");
+  const initial: Draft = {
+    revision: 0,
+    companies: localCompanies(text),
+    template: readTemplate(text),
+    receipts: [],
+    findings: [],
+  };
+  const draft = structuredClone(initial);
+  return {
+    draft,
+    apply: () => applyScan(draft, initial, input, resolved, text),
+  };
+}
+
+test("ambiguous promotions stay local without creating an unnamed company", () => {
+  const block = "Senior Engineer\n- Led hiring.";
+  const source = "Experience\nAcme | Engineer\n- Built dashboards.\n" + block;
+  const row = {
+    employer: "",
+    title: "Senior Engineer",
+    team: "",
+    dates: "",
+    contribution: "Led hiring.",
+  };
+  const ambiguous = scanDraft([block], [row], source + "\n\nBeta | " + block);
+  const before = structuredClone(ambiguous.draft.companies);
+  expect(before.map((company) => company.employer)).toEqual(["Acme", "Beta"]);
+  ambiguous.apply();
+  expect(ambiguous.draft.companies).toEqual(before);
+
+  const unique = scanDraft([block], [row], source);
+  unique.apply();
+  expect(unique.draft.companies).toHaveLength(1);
+  expect(unique.draft.companies[0].roles[1].stories[0].origin?.block).toBe(block);
+});
+
+test("scan projection accepts a full selection of eight 8000-character sections", () => {
+  const sections = Array.from({ length: 8 }, (_, i) => ({
+    label: "Section " + i,
+    value: String(i).repeat(8000),
+  }));
+  const input = { ...task, sections };
+  const request = { provider: "codex", engine: "gpt-6.2-sol", task: input };
+  expect(Buffer.byteLength(JSON.stringify(request))).toBeLessThanOrEqual(65536);
+  expect(scanRequest.safeParse(request).success).toBe(true);
+  const output = { ...result, sections };
+  const events: unknown[] = [];
+  const present = project(input, (event) => events.push(event));
+  present(JSON.stringify(output));
+  expect(events).toContainEqual({
+    type: "field",
+    part: "sections",
+    index: 7,
+    field: "value",
+    value: "7".repeat(8000),
+  });
+  expect(validateScan(input, output)).toBeDefined();
+  expect(() => present(" ".repeat(1024 * 1024 + 1))).toThrow();
+});
+
+test("exact scan headings distinguish shared contributions through append", () => {
+  const blocks = [
+    "Acme | Engineer\n- Built dashboards.",
+    "Acme | Senior Engineer\n- Built dashboards.",
+  ];
+  const row = {
+    employer: "Acme", title: "Engineer", team: "", dates: "",
+    contribution: "Built dashboards.",
+  };
+  const { draft, apply } = scanDraft(blocks, [row]);
+  apply();
+  const roles = draft.companies[0].roles;
+  expect(roles[0].stories[0].origin?.block).toBe(blocks[0]);
+  expect(roles[1].stories[0].detected).toBe(true);
+  expect(
+    validateScan(
+      { ...task, experience: [blocks[0], blocks[0] + "\n- Led hiring."] },
+      { ...result, experience: [row] },
+    ),
+  ).toBeUndefined();
+});
+
+test("numeric employer proposals require an untouched company", () => {
+  const block = "Engineer | 1Password\n- Built dashboards.\n- Led hiring.";
+  const rows = ["Built dashboards.", "Led hiring."].map((contribution) => ({
+    employer: "1Password", title: "Engineer", team: "", dates: "", contribution,
+  }));
+  for (const change of ["approve", "edit", "remove", "none"]) {
+    const { draft, apply } = scanDraft([block], rows);
+    const company = draft.companies[0];
+    const role = company.roles[0];
+    if (change === "approve") role.stories[0].approved = true;
+    if (change === "edit") role.stories[0].wording = "My edit";
+    if (change === "remove") role.stories.shift();
+    const before = structuredClone(draft.companies);
+    apply();
+    if (change === "none") {
+      expect(company.employer).toBe("1Password");
+      expect(role.sourceEmployer).toBe("1Password");
+      expect(role.stories.map((s) => s.proposal)).toEqual([
+        "Built dashboards.", "Led hiring.",
+      ]);
+    } else expect(draft.companies).toEqual(before);
+  }
+});
+
+test("education and summary share the stream and request limit", () => {
+  for (const key of ["education", "summary"] as const) {
+    const value = "A".repeat(8000);
+    const input = { ...task, [key]: value };
+    const output = { ...result, [key]: value };
+    expect(scanTask.safeParse(input).success).toBe(true);
+    expect(fieldsFor(input, { [key]: value })[0].value).toBe(value);
+    expect(validateScan(input, output)?.[key]).toBe(value);
+    const oversized = { ...input, [key]: value + "A" };
+    expect(scanTask.safeParse(oversized).success).toBe(false);
+    expect(validateScan(oversized, { ...output, [key]: value + "A" })).toBeUndefined();
+  }
+});
+
+async function upload(page: Page, text = source) {
+  await page.goto("/experience");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "offerbound.plan.v1",
+      JSON.stringify({
+        companies: [],
+        selected: null,
+        attempts: [],
+        connections: ["codex", "claude"],
+      }),
+    ),
+  );
+  await page.reload();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "ada.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from(text),
+  });
+  const preview = page.getByLabel("Sharing preview");
+  await expect(preview).toBeVisible();
+  const stream = await page.evaluateHandle(() => {
+    const original = window.fetch;
+    const state = {
+      calls: [] as string[],
+      aborted: false,
+      controller: undefined as
+        ReadableStreamDefaultController<Uint8Array> | undefined,
+    };
+    window.fetch = async (input, init) => {
+      if (input !== "/local-resume") return original(input, init);
+      state.calls.push(String(init?.body));
+      init?.signal?.addEventListener("abort", () => {
+        state.aborted = true;
+        state.controller?.error(Error());
+      });
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            state.controller = c;
+          },
+        }),
+        { headers: { "Content-Type": "application/x-ndjson" } },
+      );
+    };
+    return state;
+  });
+  const choose = page.getByLabel("Scan agent and model");
+  await choose.selectOption("claude/claude-sonnet-5-6");
+  await preview.getByRole("checkbox", { name: /Full name/ }).check();
+  await choose.selectOption("codex/gpt-6.2-sol");
+  await expect(preview.locator(":checked[type=checkbox]")).toHaveCount(0);
+  await expect(page.getByText("Scan with Codex")).toBeDisabled();
+  expect(await stream.evaluate((s) => s.calls)).toEqual([]);
+  const emit = (events: unknown[], end = false) =>
+    stream.evaluate(
+      (s, { events, end }) => {
+        for (const event of events)
+          s.controller!.enqueue(
+            new TextEncoder().encode(JSON.stringify(event) + "\n"),
+          );
+        if (end) s.controller!.close();
+      },
+      { events, end },
+    );
+  return { stream, preview, emit };
+}
+
+test("sharing explains the story limit before dispatch", async ({ page }) => {
+  const { preview, stream } = await upload(
+    page,
+    source.replace(work, storyBlock("Acme", 41)),
+  );
+  await preview.getByRole("checkbox", { name: /Experience/ }).check();
+  await expect(preview).toContainText("You selected 41 stories. Select at most 40");
+  await expect(page.getByText("Scan with Codex")).toBeDisabled();
+  expect(await stream.evaluate((s) => s.calls)).toEqual([]);
+});
+
+test("selected pairs preserve source fields, duplicate skills and edits", async ({ page }) => {
+  const { preview, stream, emit } = await upload(
+    page,
+    "Ada Moreno | ada@example.test\nSkills\nRust\nGo\nLanguages:Rust\n## Projects\n\nAtlas",
+  );
+  await preview.getByRole("checkbox", { name: /Languages/ }).check();
+  await preview.getByRole("checkbox", { name: /Other sections/ }).check();
+  await page.getByText("Scan with Codex").click();
+  const skills = [{ label: "Languages", value: "Rust" }];
+  const sections = [{ label: "Projects", value: "Atlas" }];
+  await page.getByText("Edit skills").click();
+  expect(await stream.evaluate((s) => JSON.parse(s.calls[0]).task)).toEqual({
+    kind: "scan",
+    skills,
+    sections,
+    profile: [],
+    experience: [],
+    summary: "",
+    education: "",
+  });
+  const values = page.getByRole("textbox", { name: "Skill", exact: true });
+  await values.nth(1).fill("Rust");
+  await values.nth(2).fill("Python");
+  const feedback = {
+    ...result,
+    skills,
+    sections,
+    experience: [],
+    education: "",
+    summary: "",
+    profile: { ...result.profile, name: "" },
+  };
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect(page.getByText(/Scan complete/)).toBeVisible();
+  const categories = page.getByLabel("Category", { exact: true });
+  await expect(categories).toHaveCount(3);
+  await expect(categories.first()).toHaveValue("");
+  await expect(categories.nth(1)).toHaveValue("");
+  await expect(categories.nth(2)).toHaveValue("Languages");
+  await expect(values.nth(2)).toHaveValue("Python");
+});
+
+test("file scan streams inside the editor before completion and protects focused edits", async ({
+  page,
+}, info) => {
+  const reduced = info.project.name === "mobile";
+  await page.emulateMedia({
+    reducedMotion: reduced ? "reduce" : "no-preference",
+  });
+  const { preview, stream, emit } = await upload(page);
+  for (const name of [
+    /Full name/,
+    /Skills/,
+    /Experience/,
+    /Education/,
+    /Summary/,
+    /Other sections/,
+  ])
+    await preview.getByRole("checkbox", { name }).check();
+  await page.getByText("Scan with Codex").click();
+  await expect(page.locator(".component.running")).toHaveCount(6);
+  expect(
+    await stream.evaluate((s) => s.calls.map((call) => JSON.parse(call))),
+  ).toEqual([{ provider: "codex", engine: "gpt-6.2-sol", task }]);
+  const profile = page.locator(".component.running [data-preview=profile]");
+  await expect(profile).toContainText("Not saved");
+  await expect(profile.locator(".orb3")).toHaveCSS(
+    "animation-name",
+    reduced ? "none" : "breathe",
+  );
+  await expect(page.locator(".component.running").first()).toHaveCSS(
+    "animation-name",
+    reduced ? "none" : "beam",
+  );
+  await emit([
+    { type: "started" },
+    { type: "field", part: "profile", index: 0, field: "name", value: "Ada" },
+  ]);
+  await expect(profile.locator("dd")).toHaveText("Ada");
+  await page.getByText("Edit profile").click();
+  const name = page.getByLabel("Full name");
+  await name.fill("Local edit");
+  await emit(
+    fieldsFor(task, result).map((e) =>
+      e.field === "contribution" ? { ...e, value: "Built a release" } : e,
+    ),
+  );
+  await expect(
+    page.locator(
+      ".component.running [data-preview=experience] article [data-field=contribution]",
+    ),
+  ).toHaveText("Built a release");
+  await expect(profile.locator("dd")).toHaveText("Ada Moreno");
+  await expect(name).toBeFocused();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await expect(page.locator(".intro .source")).not.toBeVisible();
+  await emit(
+    [{ type: "complete", data: { feedback: result, usage: {} } }],
+    true,
+  );
+  await expect(page.getByText(/Scan complete/)).toBeVisible();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("Local edit");
+  await expect(page.locator("[data-preview]")).toHaveCount(0);
+  await page.locator(".company-head").click();
+  await expect(page.getByText(/Story 1 · Proposal/i)).toBeVisible();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Local edit", { exact: true })).toBeVisible();
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source")).toHaveText(source);
+});
+
+for (const stop of ["cancel", "failure", "delete", "disconnect"]) {
+  test(
+    "Profile stays local and partial scans are discarded on " + stop,
+    async ({ page, context }) => {
+      const { preview, stream, emit } = await upload(page);
+      await preview.getByRole("checkbox", { name: /Experience/ }).check();
+      await page.getByText("Scan with Codex").click();
+      await expect(page.locator("[data-preview=experience]")).toBeVisible();
+      expect(
+        await stream.evaluate((s) =>
+          s.calls.map((call) => JSON.parse(call).task),
+        ),
+      ).toEqual([
+        {
+          kind: "scan",
+          experience: [work],
+          profile: [],
+          skills: [],
+          education: "",
+          summary: "",
+          sections: [],
+        },
+      ]);
+      await emit([
+        {
+          type: "field",
+          part: "experience",
+          field: "employer",
+          index: 0,
+          value: "Ced",
+        },
+      ]);
+      await expect(page.locator("[data-preview=experience] dd")).toHaveText(
+        "Ced",
+      );
+      if (stop === "delete" || stop === "disconnect") {
+        const other = await context.newPage();
+        await other.goto("/experience");
+        if (stop === "delete") {
+          other.once("dialog", (d) => d.accept());
+          await other.getByText("Delete resume").click();
+          await expect(page.getByText(/deleted in another tab/)).toBeVisible();
+        } else
+          await other.evaluate(() =>
+            localStorage.removeItem("offerbound.plan.v1"),
+          );
+      } else if (stop === "cancel") await page.getByText("Cancel scan").click();
+      else
+        await emit(
+          [{ type: "complete", data: { feedback: result, usage: {} } }],
+          true,
+        );
+      await expect(page.locator("[data-preview]")).toHaveCount(0);
+      if (stop !== "failure")
+        await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
+      if (stop !== "delete") {
+        await expect(page.getByText(/Review sharing to retry/)).toBeVisible();
+        await expect(preview).toBeVisible();
+        await expect(preview.locator("input:checked")).toHaveCount(0);
+        await expect(page.locator(".component").first()).toContainText(
+          "ada@example.test",
+        );
+      }
+      await page.reload();
+      if (stop === "delete")
+        await expect(page.getByText("Choose file")).toBeVisible();
+      else
+        await expect(page.locator(".company-head")).toContainText("Cedar Labs");
+      await expect(page.locator("[data-preview]")).toHaveCount(0);
+    },
+  );
+}

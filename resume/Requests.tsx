@@ -1,6 +1,6 @@
-import { readResult, type Progress } from "./events";
+import { readResult, type StreamEvent } from "./events";
 import { Live, type Scan } from "./Live";
-import { useEffect, type RefObject, useState, useMemo } from "react";
+import { useEffect, useRef, type RefObject, useState, useMemo } from "react";
 import Link from "next/link";
 import {
   failedResult,
@@ -54,6 +54,7 @@ export function Requests({
   const [level, setLevel] = useState("");
   const [destination, setDestination] = useState("");
   const [preview, setPreview] = useState<ResumeRequest[]>();
+  const panel = useRef<HTMLElement>(null);
   const [status, setStatus] = useState("");
   useEffect(() => () => activeRef.current?.abort(), [activeRef]);
   const { plan } = workspace;
@@ -123,8 +124,10 @@ export function Requests({
     const controller = new AbortController();
     activeRef.current = controller;
     setBusy(true);
+    panel.current?.scrollIntoView({ block: "start" });
     reset();
     let completed = 0;
+    let stories = 0;
     try {
       for (const input of preview) {
         const { task, provider, engine } = input;
@@ -154,7 +157,8 @@ export function Requests({
           streaming: provider === "claude",
           cards: [],
         };
-        function show(event: Progress) {
+        function show(event:StreamEvent) {
+          if(event.type==="field")throw Error();
           if (controller.signal.aborted || !workspace.isCurrent()) return;
           if (event.type === "started") {
             view.started = true;
@@ -216,6 +220,7 @@ export function Requests({
               });
             d.receipts.push({ ...receipt, task: label });
           });
+          if ("stories" in output) stories += output.stories.length;
           completed++;
         } catch {
           if (controller.signal.aborted) receipt.outcome = "Canceled";
@@ -232,7 +237,9 @@ export function Requests({
         (importing ? "Import" : "Review") +
           " complete · " +
           completed +
-          " calls. Check the results against your source.",
+          (completed === 1 ? " call. " : " calls. ") +
+          (importing && !stories ? "No stories returned. Try a narrower excerpt or add a story manually." :
+            "Check the results against your source."),
       );
     } finally {
       setScan();
@@ -241,7 +248,7 @@ export function Requests({
     }
   }
   return (
-    <section className={busy ? "section requests running" : "section requests"}>
+    <section ref={panel} className={busy ? "section requests running" : "section requests"}>
       <div className="actions">
         {busy && <span className="orb3" aria-hidden="true" />}
         <h2>{importing ? "Import experience" : "Whole-resume review"}</h2>
@@ -251,8 +258,10 @@ export function Requests({
           </button>
         )}
       </div>
-      <p role="status">{status}</p>
-      {scan && !scan.importing && <Live scan={scan} />}
+      <p role="status">
+        {busy ? status : confirmed ? "Review before sharing · Nothing sent yet" : status}
+      </p>
+      {scan && <Live scan={scan} />}
       {busy && (
         <small>
           Each completed request adds its verified{" "}

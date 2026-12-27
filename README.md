@@ -102,11 +102,12 @@ task-specific instructions and the CLI's own system context. Provider data
 policies and usage limits apply. The local server accepts one call at a time
 for up to 90 seconds per call. It uses an empty temporary directory with an output
 schema, restricted tool settings and no saved CLI session. See
-[the adapters](local/runtime.ts) for exact flags. Reported cost is a CLI
-estimate. **Unreported** means Offerbound received no usable value for that
-field. Remaining allowance is unavailable. Receipts show the requested
-engine. Claude model usage must match it. Codex does not report the served
-model in its JSON events.
+[the runtime](local/runtime.ts) and [Codex upload scans](local/codexScan.ts)
+for exact flags. Reported cost is a CLI estimate. **Unreported** means
+Offerbound received no usable value for that field. Remaining allowance is
+unavailable. Receipts show the requested engine. Claude model usage must
+match it. Codex does not report the served model in its exec JSON events.
+Codex upload scans verify the requested provider and model at thread startup.
 
 ## Storage limits
 
@@ -182,10 +183,18 @@ UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
 Choose **Review input** or **Start a blank resume** to use the same editor.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
 legacy .doc files.
-Extraction uses PDF.js or Mammoth in a local worker. Check the extracted
-text. Images, columns, headers and custom formatting may be missing or
+A local worker reads the file and previews profile details and experience
+before you save. No agent receives text during this step. Choose **Check
+extracted text** to inspect the reading order. Choose **Review input** to
+save the original file and add missing details in the editor.
+**Change source** clears the unsaved attachment so you can paste a
+corrected copy instead.
+Profile links can come from labeled fields, visible URLs and Markdown
+link targets. Hidden hyperlink destinations in PDF and DOCX files are
+not imported.
+Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
-The original file stays available byte for byte. Pasted text is retained
+Saved files stay available byte for byte. Pasted text is retained
 as entered in the browser. IndexedDB stores each import or blank draft
 on this origin. Site data includes unencrypted originals, drafts,
 review snapshots, receipts and exported text history. Use a private profile,
@@ -195,6 +204,42 @@ If saving fails, check storage and other tabs, then choose **Retry save**.
 It removes only this resume, its original, draft, receipts, findings and
 local export history. Other open tabs discard this resume too. Downloads,
 clipboard contents and requests already sent are outside the browser library.
+
+### Scan a file with a connected agent
+
+After uploading a file, use **Sharing preview** to choose an agent and
+model. Nothing is checked by default. Select each excerpt you want to
+share once. For example, select a name and a role while leaving the phone
+number unchecked. To add a missed Profile value, copy that exact value
+from the extracted text. Keep all Profile choices empty for a local-only
+Profile. Inspect every excerpt for personal details, including references.
+Check **Exact request and instructions** before choosing **Scan with Codex**
+or **Scan with Claude Code**. Offerbound saves the original file in the
+browser before sending one request with the selected text. Choose
+**Review input** for local editing instead.
+
+The editor shows unverified values inside each selected card. Claude Code
+streams structured tool input. Codex scans use the
+[Codex app server](https://developers.openai.com/codex/app-server/)
+with a structured output schema and final-answer deltas. This requires a
+compatible CLI and the default file login. The CLI gets a temporary
+configuration directory linked to its usual login file. Offerbound never
+reads login tokens. Other login stores or managed policies can prevent
+scanning. Providers can batch fields or return only a final answer.
+
+Only a validated final response updates the draft. Check names, dates,
+grouping and every claim. If you choose **Cancel scan**, disconnect the
+agent or receive invalid output, Offerbound discards temporary fields.
+Edits and local matches remain available. To retry after cancellation
+or failure, wait for the draft to save, then select the agent and
+excerpts again in **Sharing preview**. The preview uses the original
+upload, so edits in the editor stay local.
+
+Select clear role blocks with complete contributions, up to 40 stories
+across all selected roles. Oversized fields stay local. If the layout
+is unclear, check unassigned text and correct it locally.
+
+### Edit and evaluate
 
 Edit links and custom fields under Profile, or update Summary, Skills,
 Education and custom sections locally.
@@ -222,7 +267,8 @@ Export includes only approved story wording.
    No excerpts are preselected. Suggestions use recognizable English headings
    or job titles and evidence. Choose or paste an exact role excerpt with
    dates or location as applicable, followed by narrative or bulleted work.
-   Include complete quantities. If the layout prevents
+   Keep wrapped bullets and their quantities together. Leave contact
+   details and URLs outside the excerpt. If the layout prevents
    selection, use **Add company** to enter stories manually.
    Choose **Preview requests** and check the model and every call before
    **Approve and send**. Selected text goes to the provider, including

@@ -1,10 +1,33 @@
+import {
+  fieldProjection,
+  type FieldEvent,
+  type ScanRequest,
+  type ScanTask,
+} from "../resume/scan.ts";
 import { parse, Allow } from "partial-json";
 import { progress, type Progress } from "../resume/events.ts";
 import { section, type ResumeRequest } from "../resume/protocol.ts";
 
+export const scanOutputLimit = 1024 * 1024;
+
 // Only the schema tool's input deltas are presentation data. Neither assistant
 // text, reasoning, tools, raw JSON nor diagnostics cross this boundary.
-export function observe(input: ResumeRequest, send: (event: Progress) => void) {
+export type Send = (event: Progress | FieldEvent) => void;
+export function project(task: ScanTask, send: Send) {
+  const fields = fieldProjection(task);
+  return (fragment: string) => {
+    if (fragment.length > scanOutputLimit) throw Error();
+    let value;
+    try {
+      value = parse(fragment, Allow.STR | Allow.ARR | Allow.OBJ);
+    } catch {
+      return;
+    }
+    for (const event of fields(value)) send(event);
+  };
+}
+export function observe(input: ResumeRequest | ScanRequest, send: Send) {
+  let projectScan: ReturnType<typeof project> | undefined;
   let buffer = "",
     fragment = "";
   const last: string[] = [];
@@ -24,6 +47,7 @@ export function observe(input: ResumeRequest, send: (event: Progress) => void) {
       }
       return;
     }
+    if (input.task.kind === "scan") return;
     const rows = (value as { stories?: unknown })?.stories;
     if (!Array.isArray(rows) || rows.length > 40) return;
     for (const [index, row] of rows.entries()) {
@@ -67,6 +91,10 @@ export function observe(input: ResumeRequest, send: (event: Progress) => void) {
         Number.isInteger(event.index)
       ) {
         block = event.index;
+        if (input.task.kind === "scan") {
+          send({ type: "started" });
+          projectScan = project(input.task, send);
+        }
         fragment = "";
         last.length = 0;
       }
@@ -79,6 +107,10 @@ export function observe(input: ResumeRequest, send: (event: Progress) => void) {
       )
         continue;
       fragment += event.delta.partial_json;
+      if (projectScan) {
+        projectScan(fragment);
+        continue;
+      }
       if (!fragment || fragment.length > 64000) continue;
       let value;
       try {

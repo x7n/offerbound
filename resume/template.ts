@@ -1,4 +1,4 @@
-import { bullet, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, safeLine, startsRole } from "./roles";
+import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -55,15 +55,20 @@ function markdownHeading(line: string) {
   if (/^#{1,6}\s/.test(line.trim())) return clean(line).replace(/:$/, "").trim();
 }
 
-export function heading(line: string) {
-  return knownHeading(line) ?? markdownHeading(line);
+export function heading(line: string, first = false) {
+  return classify(line, "", "", first).title;
 }
 
 function classify(line: string, next: string, section: string, first: boolean) {
   const title = knownHeading(line);
   if (title) return { title, job: false, employer: false };
-  if (first && /^# (?:[\p{L}.'-]+ ){1,4}[\p{L}.'-]+$/u.test(line))
-    return { name: line.slice(2), job: false, employer: false };
+  if (first && markdownHeading(line)) {
+    const contact = emptyTemplate();
+    readContact(contact, line, true);
+    if (contact.email || contact.phone || contact.location || contact.links.length ||
+        contact.authorization || cityState.test(clean(line)) || (contact.name && line.startsWith("# ")))
+      return { job: false, employer: false };
+  }
   const job = hasRole(line);
   const employer = employerBeforeTitle(line, next);
   const roleHeading =
@@ -100,6 +105,111 @@ const profileKeys = new Map<
   ["work authorisation", "authorization"],
 ]);
 
+const linkLabel = /^(linkedin|github|portfolio|website|social|link)$/i;
+
+function contactValues(bit: string) {
+  const { urls, plain, hasImage } = extractUrls(bit);
+  const emails = /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}(?![a-z0-9-])/gi;
+  const email = plain.includes("@") ? plain.match(emails)?.[0] : undefined;
+  const phone = phoneText(email ? plain.replace(emails, "|") : plain).match(/(?:\+|\()?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/)?.[0];
+  let rest = plain;
+  if (email) rest = rest.replace(plain.includes("<" + email + ">") ? "<" + email + ">" : email, "\n");
+  if (phone) rest = rest.replace(phone, "\n");
+  const fragments = rest.split(/\n|[ \t]+[-–][ \t]+/)
+    .map((part) => part.trim().replace(/^[,;]+|[,;]+$/g, "").trim())
+    .filter((part) => part && !(urls.length && /^[\s,;.]*$/.test(part)));
+  return { email, phone, urls, fragments, hasImage };
+}
+
+function contactPart(raw: string) {
+  const bit = clean(raw).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2");
+  const match = bit.match(/^([^:@[]{1,48}):\s*(?!\/\/)(.+)$/);
+  const label = match?.[1].trim() ?? "";
+  return {
+    label, value: match?.[2] ?? bit, link: linkLabel.test(label),
+    field: profileKeys.get(label.toLowerCase()),
+  };
+}
+
+function candidateName(value: string) {
+  return !hasRole(value) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(value);
+}
+
+const separator = /\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d)/i;
+const tokens = new RegExp(markdownLink.source + "|" + separator.source, "gi");
+
+function contactParts(line: string, first: boolean) {
+  const text = clean(line);
+  const bits: string[] = [];
+  let start = 0;
+  for (const token of text.matchAll(tokens)) {
+    if (token[0].startsWith("[")) continue;
+    bits.push(text.slice(start, token.index), token[0]);
+    start = token.index + token[0].length;
+  }
+  bits.push(text.slice(start));
+  const parts = [contactPart(bits[0])];
+  for (let i = 2; i < bits.length; i += 2) {
+    const part = contactPart(bits[i]);
+    const previous = parts[parts.length - 1];
+    if (previous.label && !previous.link && !part.label &&
+        (!previous.field || previous.field === "authorization")) {
+      const { email, phone, urls, hasImage } = contactValues(part.value);
+      if (!hasImage && !email && !phone && !urls.length && !cityState.test(part.value)) {
+        previous.value += bits[i - 1] + bits[i];
+        continue;
+      }
+    }
+    parts.push(part);
+  }
+  const fields = parts.filter((part) => part.value);
+  const initial = fields[0];
+  if (first && initial && !initial.label) {
+    const gap = initial.value.match(/^(.+?)\s{2,}(.+)$/);
+    if (gap && candidateName(gap[1]) && cityState.test(contactValues(gap[2]).fragments[0] ?? ""))
+      fields.splice(0, 1, contactPart(gap[1]), contactPart(gap[2]));
+  }
+  return fields;
+}
+
+export function profileMatcher(line: string, first: boolean) {
+  const parts = contactParts(line, first).map(({ label, value }) => ({
+    value, contacts: label ? undefined : contactValues(value),
+  }));
+  return (profile: Set<string>) => parts.length > 0 && parts.every(({ value, contacts }) => {
+    if (profile.has(value)) return true;
+    if (!contacts || contacts.hasImage) return false;
+    const { urls, email, phone, fragments } = contacts;
+    return urls.every((url) => profile.has(url.value)) &&
+      (!email || profile.has(email)) &&
+      (!phone || profile.has(phone)) &&
+      fragments.every((part) => profile.has(part));
+  });
+}
+
+function readContact(result: Template, line: string, first: boolean) {
+  for (const [index, { label, value: bit, field, link }] of contactParts(line, first).entries()) {
+    if (label) {
+      if (field && !result[field]) result[field] = bit;
+      else if (link) result.links.push({ label, value: bit });
+      else result.custom.push({ label, value: bit });
+      continue;
+    }
+    const { email, phone, urls, fragments } = contactValues(bit);
+    result.links.push(...urls);
+    if (email) result.email ||= email;
+    if (phone) result.phone ||= phone;
+    for (const [position, part] of fragments.entries()) {
+      const namePosition = first && !index && !position && bit.startsWith(part);
+      const city = part.match(cityState)?.[1];
+      if (!result.location && city && (!namePosition || result.name || city.split(/\s+/).length <= 2))
+        result.location = part;
+      else if (namePosition && candidateName(part))
+        result.name = part;
+    }
+  }
+}
+
 // Only copy explicit values. Unrecognized text stays in the immutable source.
 export function readTemplate(text: string) {
   const result = emptyTemplate();
@@ -132,11 +242,7 @@ export function readTemplate(text: string) {
       section = "experience";
       continue;
     }
-    const { title, name } = classify(line, lines[index + 1]?.trim() ?? "", section, index === first);
-    if (name) {
-      result.name = name;
-      continue;
-    }
+    const { title } = classify(line, lines[index + 1]?.trim() ?? "", section, index === first);
     if (title) {
       flush();
       section = title;
@@ -147,49 +253,7 @@ export function readTemplate(text: string) {
       continue;
     }
     if (!line) continue;
-    if (/^(?:profile|contact)$/i.test(section) && !/^\w[^:]*:/.test(line)) {
-      const email = line.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i)?.[0];
-      const phone = phoneText(line).match(
-        /\+?\d[ ().-]{0,4}(?:\d[ ().-]{0,4}){8,14}\d/,
-      )?.[0];
-      if (email && !result.email) result.email = email;
-      if (phone && !result.phone) result.phone = phone;
-      if (email || phone) {
-        for (const bit of line.split(/\s*[|·•]\s*/)) {
-          if (/^https?:\/\//i.test(bit))
-            result.links.push({ label: "Website", value: bit });
-          if (!result.location && /^[\p{L} .'-]+,\s*[A-Z]{2}$/u.test(bit))
-            result.location = bit;
-        }
-        continue;
-      }
-    }
-    const fieldLine = line.replace(/^[-*]\s+/, "");
-    const link = fieldLine.match(/^\[([^\]]+)\]\((https?:\/\/.+)\)$/i);
-    if (link || /^https?:\/\//i.test(fieldLine)) {
-      result.links.push({
-        label: link?.[1] ?? "Website",
-        value: link?.[2] ?? fieldLine,
-      });
-      continue;
-    }
-    const match = fieldLine
-      .replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2")
-      .match(/^([^:]{1,48}):\s*(.+)$/);
-    if (match) {
-      const [, label, value] = match;
-      const field = profileKeys.get(label.trim().toLowerCase());
-      if (field && !result[field]) result[field] = value;
-      else if (/^(linkedin|github|portfolio|website|social|link)$/i.test(label))
-        result.links.push({ label, value });
-      else result.custom.push({ label, value });
-    } else if (!result.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(line))
-      result.email = line;
-    else if (
-      index === first &&
-      /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(line)
-    )
-      result.name = line;
+    readContact(result, line, index === first);
   }
   flush();
   return result;

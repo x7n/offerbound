@@ -1,16 +1,35 @@
 import { useState, useEffect, useRef } from "react";
+import { Sharing, type Approval } from "./Sharing";
+import type { Workspace } from "../plan";
 import { FileUp } from "lucide-react";
-import { create, type Resume } from "./store";
+import { create, type Recognition, type Resume } from "./store";
 
 export default function Import({
+  workspace,
   onCreate,
   onCancel,
 }: {
-  onCreate: (r: Resume) => void;
+  workspace: Workspace;
+  onCreate: (r: Resume, approval?: Approval) => void;
   onCancel?: () => void;
 }) {
   const [paste, setPaste] = useState("");
   const [extracted, setExtracted] = useState("");
+  const [template, setTemplate] = useState<Recognition["template"]>();
+  const [companies, setCompanies] = useState<Recognition["companies"]>();
+  const contact =
+    template &&
+    [
+      template.name,
+      template.email,
+      template.phone,
+      template.location,
+      ...template.links.map((link) => link.value),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const roles = companies?.flatMap((company) => company.roles);
+  const stories = roles?.flatMap((role) => role.stories);
   const text = extracted || paste;
   const [file, setFile] = useState<File>();
   const [status, setStatus] = useState("");
@@ -19,10 +38,32 @@ export default function Import({
   const [drag, setDrag] = useState(false);
   const active = useRef<Worker | null>(null);
   useEffect(() => () => active.current?.terminate(), []);
+  useEffect(() => {
+    const pass =
+      status === "Finding contact details"
+        ? "profile"
+        : status === "Matching roles and stories"
+          ? "experience"
+          : undefined;
+    if (!pass) return;
+    // Yield to the browser between passes so intermediate results can paint.
+    const frame = requestAnimationFrame(() =>
+      active.current?.postMessage(pass),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [status]);
   function cancel() {
     active.current?.terminate();
     active.current = null;
     setStatus("");
+  }
+  function clear() {
+    cancel();
+    setFile(undefined);
+    setTemplate(undefined);
+    setCompanies(undefined);
+    setExtracted("");
+    setError("");
   }
   function extract(files: FileList | null) {
     if (!files?.length || status) return;
@@ -47,7 +88,7 @@ export default function Import({
     }
     setStatus("Reading on this device");
     function fail() {
-      cancel();
+      clear();
       setFile(input);
       setError(
         "No readable text found. Scans, protected files and some layouts are unsupported. Paste the text instead.",
@@ -64,17 +105,26 @@ export default function Import({
       worker.onmessage = ({ data }) => {
         if (active.current !== worker) return;
         if (data === null) return fail();
-        if (typeof data !== "string") return;
-        cancel();
-        setFile(input);
-        setExtracted(data);
+        // PDF.js also sends its own worker handshake on this channel.
+        if (typeof data !== "object") return;
+        if ("text" in data) {
+          setFile(input);
+          setExtracted(data.text);
+          setStatus("Finding contact details");
+        } else if ("template" in data) {
+          setTemplate(data.template);
+          setStatus("Matching roles and stories");
+        } else if ("companies" in data) {
+          setCompanies(data.companies);
+          cancel();
+        }
       };
       worker.postMessage(input);
     } catch {
       fail();
     }
   }
-  async function start(blank = false) {
+  async function start(blank = false, approval?: Approval) {
     setStatus("Saving original");
     setError("");
     try {
@@ -83,7 +133,9 @@ export default function Import({
           blank
             ? { blank: true, name: "Blank draft", text: "" }
             : { name: file?.name ?? "Pasted resume", file, text },
+          template && companies ? { template, companies } : undefined,
         ),
+        approval,
       );
     } catch {
       setStatus("");
@@ -139,9 +191,76 @@ export default function Import({
           {status ? (
             <span className="orb3" aria-hidden="true" />
           ) : (
-            <span className="symbol">
-              <FileUp aria-hidden="true" />
-            </span>
+            !file && (
+              <span className="symbol">
+                <FileUp aria-hidden="true" />
+              </span>
+            )
+          )}
+          <div role="status">
+            {status || (companies && "Local review ready · Nothing shared")}
+          </div>
+          {extracted && !status && (
+            <>
+              {template && (
+                <Sharing
+                  key={workspace.plan.connections.join("/")}
+                  workspace={workspace}
+                  template={template}
+                  source={text}
+                  approve={(a) => start(false, a)}
+                />
+              )}
+              <small>Keep everything local</small>
+              <button onClick={() => start()}>Review input</button>
+            </>
+          )}
+          {extracted && (
+            <div className="recognition">
+              <article className={"section" + (!template ? " running" : "")}>
+                <strong>
+                  {!template && <span className="orb3 mini" />}Profile
+                </strong>
+                {template && (
+                  <p>
+                    {contact ||
+                      "No contact details matched. Check the text and edit your profile."}
+                  </p>
+                )}
+              </article>
+              <article
+                className={
+                  "section" + (template && !companies ? " running" : "")
+                }
+              >
+                <strong>
+                  {template && !companies && <span className="orb3 mini" />}
+                  Experience
+                </strong>
+                {stories &&
+                  (stories.length ? (
+                    <>
+                      <small>
+                        {roles?.length} {roles?.length === 1 ? "role" : "roles"}{" "}
+                        · {stories.length}{" "}
+                        {stories.length === 1 ? "story" : "stories"}
+                      </small>
+                      <p>
+                        {[companies?.[0].employer, roles?.[0].title]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                      <p>{stories[0].contribution}</p>
+                    </>
+                  ) : (
+                    <p>
+                      No stories matched. Choose Review input to check
+                      unassigned lines and add companies manually, or change
+                      source to paste a corrected copy.
+                    </p>
+                  ))}
+              </article>
+            </div>
           )}
           {file && (
             <>
@@ -154,15 +273,7 @@ export default function Import({
                   <div className="source">{text}</div>
                 </details>
               )}
-              <button
-                className="link"
-                disabled={!!status}
-                onClick={() => {
-                  setFile(undefined);
-                  setExtracted("");
-                  setError("");
-                }}
-              >
+              <button className="link" disabled={!!status} onClick={clear}>
                 {extracted ? "Change source" : "Remove attachment"}
               </button>
             </>
@@ -189,19 +300,23 @@ export default function Import({
             <p role="alert">This resume exceeds 100,000 characters.</p>
           )}
           {error && <p role="alert">{error}</p>}
-          {status && <p role="status">{status}</p>}
-          {status === "Reading on this device" ? (
-            <button onClick={cancel}>Cancel import</button>
+
+          {status && status !== "Saving original" ? (
+            <button onClick={clear}>Cancel import</button>
           ) : (
-            <button
-              className="main"
-              disabled={
-                !!status || text.length > 100000 || (!!file && !text.trim())
-              }
-              onClick={() => (text.trim() ? start() : picker.current?.click())}
-            >
-              {text.trim() || file ? "Review input" : "Choose file"}
-            </button>
+            !extracted && (
+              <button
+                className="main"
+                disabled={
+                  !!status || text.length > 100000 || (!!file && !text.trim())
+                }
+                onClick={() =>
+                  text.trim() ? start() : picker.current?.click()
+                }
+              >
+                {text.trim() || file ? "Review input" : "Choose file"}
+              </button>
+            )
           )}
         </section>
         {!text.trim() && !file && !status && (

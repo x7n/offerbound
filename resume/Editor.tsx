@@ -1,6 +1,7 @@
 import { readPeriod } from "./roles";
 import { useMemo } from "react";
-import { Live, type Scan } from "./Live";
+import { type Scan } from "./Live";
+import { active, PartialCard, type Preview } from "./Scanning";
 import { Edit } from "./Edit";
 import { Details } from "./Details";
 import { Folder, Sheet } from "./Folder";
@@ -130,10 +131,12 @@ function StoryCard({
 }
 
 export function Editor({
+  preview,
   record,
   change,
   scan,
 }: {
+  preview?: Preview;
   scan?: Scan;
   record: Resume;
   change: Change;
@@ -146,12 +149,19 @@ export function Editor({
   );
   return (
     <div className="columns">
-      <Details data={draft.template} change={change}>
-        <details className="section component" open>
+      <Details preview={preview} data={draft.template} change={change}>
+        <details
+          className={
+            "section component" +
+            (active(preview, "experience") ? " running" : "")
+          }
+          open
+        >
           <summary>
             <strong>Experience</strong>
             <small>Companies, roles and stories</small>
           </summary>
+          <PartialCard view={preview} part="experience" />
           <div className="actions">
             <button
               onClick={() =>
@@ -243,7 +253,6 @@ export function Editor({
               </Folder>
             ))}
           </div>
-          {scan?.importing && <Live scan={scan} />}
         </details>
       </Details>
     </div>

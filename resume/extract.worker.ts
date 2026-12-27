@@ -1,3 +1,5 @@
+import { localCompanies } from "./store";
+import { readTemplate } from "./template";
 import { pageText } from "./pdfText";
 // Keep parsing away from the editor so a slow import can be terminated.
 async function extract(file: File) {
@@ -32,12 +34,21 @@ async function extract(file: File) {
   return pages.join("\n\n");
 }
 
-self.onmessage = async ({ data }: MessageEvent<File>) => {
+// One disposable worker per file. The UI requests the next pass after
+// rendering the previous result, so even a slow pass leaves a readable draft.
+let text = "";
+self.onmessage = async ({
+  data,
+}: MessageEvent<File | "profile" | "experience">) => {
   try {
-    const text = (await extract(data)).replace(/\r\n?/g, "\n");
+    if (data === "profile")
+      return self.postMessage({ template: readTemplate(text) });
+    if (data === "experience")
+      return self.postMessage({ companies: localCompanies(text) });
+    text = (await extract(data)).replace(/\r\n?/g, "\n");
     self.postMessage(
       text.trim() && !text.includes("\0") && text.length <= 100000
-        ? text
+        ? { text }
         : null,
     );
   } catch {

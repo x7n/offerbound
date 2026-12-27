@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { PartialCard, active, type Preview } from "./Scanning";
+import type { Part } from "./scan";
 import { Edit } from "./Edit";
 import type { Change } from "./store";
 import type { Template } from "./template";
@@ -31,13 +33,13 @@ function Pairs({
   const [title, label, value, action] = groups[group];
   const parent = useRef<HTMLDivElement>(null);
   const count = data[group].length;
-  const prior = useRef(count);
+  const adding = useRef(false);
   useLayoutEffect(() => {
-    if (count > prior.current)
+    if (adding.current)
       parent.current
         ?.querySelector<HTMLInputElement>(".pair:last-child input")
         ?.focus();
-    prior.current = count;
+    adding.current = false;
   }, [count]);
   return (
     <div ref={parent} className="pair-list">
@@ -45,6 +47,7 @@ function Pairs({
         <strong>{title}</strong>
         <button
           onClick={() => {
+            adding.current = true;
             change((d) => d.template[group].push({ label: "", value: "" }));
           }}
         >
@@ -86,6 +89,8 @@ function Pairs({
 }
 
 function Panel({
+  preview,
+  part,
   title,
   hint,
   edit,
@@ -93,6 +98,8 @@ function Panel({
   view,
   open = false,
 }: {
+  preview?: Preview;
+  part: Part;
   title: string;
   hint: string;
   edit: string;
@@ -100,13 +107,23 @@ function Panel({
   view: ReactNode;
   open?: boolean;
 }) {
+  const running = active(preview, part);
+  const panel = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    if (running && panel.current) panel.current.open = true;
+  }, [running]);
   return (
-    <details className="section component" open={open}>
+    <details
+      ref={panel}
+      className={"section component" + (running ? " running" : "")}
+      open={open}
+    >
       <summary>
         <strong>{title}</strong>
         <small>{hint}</small>
       </summary>
-      <Edit label={edit} view={view}>
+      <PartialCard view={preview} part={part} />
+      <Edit label={edit} view={running ? null : view}>
         {children}
       </Edit>
     </details>
@@ -114,10 +131,12 @@ function Panel({
 }
 
 export function Details({
+  preview,
   data,
   change,
   children,
 }: {
+  preview?: Preview;
   children: ReactNode;
   data: Template;
   change: Change;
@@ -137,6 +156,8 @@ export function Details({
       <Panel
         title="Profile"
         hint="Contact, links and additional details"
+        part="profile"
+        preview={preview}
         edit="profile"
         open
         view={
@@ -185,6 +206,8 @@ export function Details({
       <Panel
         title="Skills"
         hint="Optional skills and categories"
+        part="skills"
+        preview={preview}
         edit="skills"
         view={<dl>{rows("skills")}</dl>}
       >
@@ -194,6 +217,8 @@ export function Details({
       <Panel
         title="Education"
         hint="Schools, degrees and training"
+        part="education"
+        preview={preview}
         edit="education"
         view={
           <>
@@ -217,6 +242,8 @@ export function Details({
       <Panel
         title="Summary"
         hint="Optional overview"
+        part="summary"
+        preview={preview}
         edit="summary"
         view={<p className="response">{data.summary}</p>}
       >
@@ -236,6 +263,8 @@ export function Details({
       <Panel
         title="Other sections"
         hint="Projects, certifications and custom sections"
+        part="sections"
+        preview={preview}
         edit="sections"
         view={<dl>{rows("sections")}</dl>}
       >
