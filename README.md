@@ -242,8 +242,8 @@ Only a validated final extraction updates the draft. Check names, dates,
 grouping and every claim. **Stop scan**, connection changes and invalid
 output discard provisional fields. Saved results and edits remain.
 Retry through **Scan saved original** or **Connect or resume scan**.
-Retry sends original excerpts, never editor changes. After editing, use the manual tools below or import the original as a
-new draft to scan again.
+Retry sends original excerpts, never editor changes. After editing,
+use the manual tools below or import the original as a new draft to scan again.
 
 Use clear role blocks with complete contributions, up to 40 stories.
 Oversized fields stay local. If the layout is unclear, check unassigned
