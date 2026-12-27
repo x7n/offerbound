@@ -120,17 +120,23 @@ function Shortlist({
     setError("");
     opener.current?.focus();
   }
+  function navigationError(message: string) {
+    setError("");
+    onSaveError(message);
+  }
+  const navigation = { plan, save, onSaveError: navigationError };
   function practice(selected: string | null) {
     if (!save({ ...plan, selected, selectedRole: undefined })) {
-      onSaveError("Could not save. Check browser storage and try again.");
+      navigationError("Could not save. Check browser storage and try again.");
       return;
     }
     void router
       .push("/practice")
-      .catch(() => onSaveError("Could not open Practice."));
+      .catch(() => navigationError("Could not open Practice."));
   }
   function add(data: FormData) {
     if (saving) return;
+    clearStatus();
     const value = normalizeName(String(data.get("company") ?? ""));
     const query = value.toLowerCase();
     if (!value) return setError("Enter a company name.");
@@ -224,7 +230,10 @@ function Shortlist({
               suggestions={catalog}
               placeholder="Try Stripe"
               readOnly={saving}
-              onChange={() => setError("")}
+              onChange={() => {
+                clearStatus();
+                setError("");
+              }}
             />
             {error && <p role="alert">{error}</p>}
             <div className="actions">
@@ -262,7 +271,7 @@ function Shortlist({
         {filtered.map((c) => (
           <article className="company-row" key={c.id}>
             <div className="company-heading">
-              <Link {...targetLink({ plan, save, onSaveError }, c)}>
+              <Link {...targetLink(navigation, c)}>
                 <span className="monogram" aria-hidden="true">
                   {Array.from(c.name)[0]}
                 </span>
@@ -298,10 +307,7 @@ function Shortlist({
             </div>
             {summary(c)}
             {c.roles.map((r) => (
-              <Link
-                key={r.id}
-                {...targetLink({ plan, save, onSaveError }, c, r)}
-              >
+              <Link key={r.id} {...targetLink(navigation, c, r)}>
                 {summary(c, r)}
               </Link>
             ))}

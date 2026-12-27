@@ -27,7 +27,7 @@ export default function NameLookup({
   const input = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(initial);
   const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState(-1);
+  const [highlight, setHighlight] = useState<string>();
   const query = normalizeName(value).toLowerCase();
   const titles = new Map<string, string>();
   for (const title of [...known, ...suggestions]) {
@@ -43,16 +43,17 @@ export default function NameLookup({
     })
     .slice(0, 5);
   const expanded = open && !!matches.length;
-  const active = expanded ? matches[index] : undefined;
+  const index = highlight ? matches.indexOf(highlight) : -1;
+  const active = matches[index];
   useEffect(() => {
-    if (!expanded) return;
+    if (!open) return;
     // Close after click so collapsing the list cannot move the clicked control.
     function outside() {
       if (document.activeElement !== input.current) close();
     }
     document.addEventListener("click", outside);
     return () => document.removeEventListener("click", outside);
-  }, [expanded]);
+  }, [open]);
   useEffect(() => {
     if (active)
       document
@@ -62,12 +63,12 @@ export default function NameLookup({
   function update(text: string, show: boolean) {
     setValue(text);
     setOpen(show);
-    setIndex(-1);
+    setHighlight(undefined);
     onChange();
   }
   function close() {
     setOpen(false);
-    setIndex(-1);
+    setHighlight(undefined);
   }
   function choose(title: string) {
     update(title, false);
@@ -100,21 +101,23 @@ export default function NameLookup({
             e.stopPropagation();
             close();
           }
+          if (highlight && e.key === "Enter") {
+            e.preventDefault();
+            if (active) choose(active);
+            else close();
+            return;
+          }
           if (!matches.length) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             setOpen(true);
-            setIndex(
+            const next =
               e.key === "ArrowDown"
                 ? (index + 1) % matches.length
                 : index <= 0
                   ? matches.length - 1
-                  : index - 1,
-            );
-          }
-          if (active && e.key === "Enter") {
-            e.preventDefault();
-            choose(active);
+                  : index - 1;
+            setHighlight(matches[next]);
           }
         }}
       />

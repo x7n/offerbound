@@ -629,3 +629,93 @@ for (const action of ["Set a goal", "Edit goal"]) {
     await expect(save).toBeEnabled();
   });
 }
+
+test("shortlist navigation and company entry replace stale alerts", async ({
+  page,
+}) => {
+  await page.goto("/targets");
+  await page.getByText("Add company").click();
+  const field = page.getByLabel("Company name");
+  await field.fill("App");
+  await page.getByText("Add target").click();
+  await addRole(page, "Builder");
+  await addRole(page, "Manager");
+  await page.getByText("All targets").click();
+  await page.getByText("Add company").click();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    };
+  });
+  const alert = page.getByRole("main").getByRole("alert");
+  await field.fill("App");
+  for (const action of [
+    page.getByRole("link", { name: /View company/ }),
+    page.getByRole("link", { name: /Builder/ }),
+    page.getByRole("button", { name: /Practice for App/ }),
+    page.getByText("Independent practice"),
+  ]) {
+    await field.press("Enter");
+    await expect(alert).toHaveText(/Already on your list/);
+    await action.click();
+    await expect(alert).toHaveText(/Could not save/);
+  }
+  await field.fill("Ap");
+  await expect(alert).toHaveCount(0);
+  for (const method of ["keyboard", "pointer"]) {
+    await page.getByText("Independent practice").click();
+    await expect(alert).toHaveText(/Could not save/);
+    await field.press("ArrowDown");
+    if (method === "keyboard") await field.press("Enter");
+    else await page.getByRole("option", { name: "Apple" }).click();
+    await expect(field).toHaveValue("Apple");
+    await expect(alert).toHaveCount(0);
+  }
+});
+
+for (const action of ["Add role", "Edit role"]) {
+  test(`${action} follows the highlighted title across tab edits`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/targets");
+    await page.getByText("Add company").click();
+    await page.getByLabel("Company name").fill("Cedar");
+    await page.getByText("Add target").click();
+    await addRole(page, "Cloud Architect");
+    await addRole(page, "Cloud Systems Builder");
+    await addRole(page, "Engineer");
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await page.getByRole("button", { name: action }).click();
+    const title = page.getByLabel("Role title");
+    await title.fill("Clo");
+    await title.press("ArrowUp");
+    const selected = page.getByRole("option", { selected: true });
+    await expect(selected).toContainText("Cloud Systems Builder");
+    for (const [from, to] of [
+      ["Cloud Architect", "Architect"],
+      ["Cloud Systems Builder", "Manager"],
+    ]) {
+      const scope = other.getByRole("link", { name: "Role: " + from });
+      await scope.click();
+      await expect(scope).toHaveAttribute("aria-current", "page");
+      await other.getByText("Edit role").click();
+      await other.getByLabel("Role title").fill(to);
+      await other.getByText("Save role").click();
+      await expect(
+        page.getByRole("option", { name: new RegExp(from) }),
+      ).toHaveCount(0);
+      await title.press("Enter");
+      if (to === "Architect") {
+        await expect(title).toHaveValue("Cloud Systems Builder");
+        await title.fill("Clo");
+        await title.press("ArrowDown");
+        await expect(selected).toContainText("Cloud Systems Builder");
+      }
+    }
+    await expect(title).toHaveValue("Clo");
+    await title.press("Enter");
+    await expect(page.locator(".scopes [aria-current]")).toHaveText("Role: Clo");
+  });
+}
