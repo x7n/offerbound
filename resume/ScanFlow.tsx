@@ -23,8 +23,7 @@ export function ScanFlow({
   const following = paused !== upload.run;
   const area = useRef<HTMLDivElement>(null);
   const part = currentPart(view);
-  const target =
-    part ?? (review?.pending || review?.finding ? "evaluation" : undefined);
+  const target = part ?? (review ? "evaluation" : undefined);
   const last = view?.fields.at(-1);
   function pause() {
     if (!following || !running) return;
@@ -68,7 +67,7 @@ export function ScanFlow({
         ? "instant"
         : "smooth",
     });
-  }, [target, following, last, review?.finding]);
+  }, [target, following, last, review?.finding, review?.note]);
   const activity = running || !!review;
   return (
     <>

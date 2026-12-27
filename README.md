@@ -216,7 +216,10 @@ awards, certifications and languages. Personal details embedded in those
 sections may travel too. Profile stays local unless you check **Include
 Profile** before this scan. This shares recognized name, email, phone,
 location, explicit work authorization and links for extraction only.
-Use local mode and manual excerpts for finer control.
+Without a clear Experience heading, the scanner can mistake a personal
+headline for a role or skip a real job. It can also split a wrapped bullet
+or join separate statements, especially near abbreviations. Use local mode
+and manual excerpts for finer control.
 
 The editor shows unverified values inside each selected card. Claude Code
 streams structured tool input. Codex scans use the

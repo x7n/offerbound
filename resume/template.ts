@@ -281,7 +281,7 @@ export function segmentExperience(source: string) {
   let section = "";
   let start: number | undefined;
   const blocks: { text: string; scanText: string; start: number; end: number }[] = [];
-  function flush(end: number, unsafeContinuation = false) {
+  function flush(end: number, unsafe = false) {
     if (start === undefined) return;
     const text = lines.slice(start, end).join("\n").trim();
     const rows = text.split("\n");
@@ -292,10 +292,20 @@ export function segmentExperience(source: string) {
       rows.every(safeLine)
     ) {
       let scanText = text;
+      let contextEnd = end;
+      if (inferred && unsafe) {
+        contextEnd++;
+        while (
+          lines[contextEnd]?.trim() &&
+          !heading(lines[contextEnd]) &&
+          !startsRole(lines, start, contextEnd)
+        )
+          contextEnd++;
+      }
       if (
         inferred &&
         (hasWorkHeading ||
-          body.some((line) =>
+          lines.slice(start + count, contextEnd).some((line) =>
             /(?:^|[.!?]\s+)(?:I|my|myself|we|our)\b/i.test(clean(line.replace(bullet, ""))),
           ) ||
           (!bullet.test(body[0]) && !dates && candidateName(employer) &&
@@ -304,7 +314,7 @@ export function segmentExperience(source: string) {
         if (employer && (hasWorkHeading || (!dates && !companySuffix.test(employer))))
           headlineNames.push(employer);
         scanText = "";
-      } else if (unsafeContinuation) {
+      } else if (unsafe && !bullet.test(lines[end])) {
         const last = body.findLastIndex((line) => bullet.test(line));
         scanText = last > 0 ? rows.slice(0, count + last).join("\n").trimEnd() : "";
       }
@@ -325,7 +335,7 @@ export function segmentExperience(source: string) {
     if (!line || !safeLine(line)) {
       if (line && (section === "experience" || (!section && (job || employer))))
         partial = true;
-      flush(i, !!line && !bullet.test(line));
+      flush(i, !!line);
       continue;
     }
     // An isolated title is often the candidate headline. Never reinterpret

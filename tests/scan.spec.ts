@@ -1284,6 +1284,9 @@ test("automatic selection keeps inferred preambles and later personal introducti
       ["- Built reliable systems.\n- I mentor engineers.", "Experience"],
       ["- Built reliable systems.\n- I mentor engineers.", ""],
       ["- Built reliable systems. I mentor engineers.", ""],
+      ["- Built reliable systems.\n- I mentor engineers at https://example.test", ""],
+      ["- Built reliable systems.\n- Visit https://example.test\n- I mentor engineers.", ""],
+      ["- Built reliable systems.\n- Built tools.\n  I mentor engineers at https://example.test", ""],
       ["- Built systems where\n  I mentor engineers.", ""],
     ]) {
       const text = [
@@ -1293,6 +1296,7 @@ test("automatic selection keeps inferred preambles and later personal introducti
         const approval = prepare(text, { ...scanDestination, profile }).approval!;
         expect(approval.input.task.experience).toEqual([role]);
         expect(approval.input.task.summary).toBe("");
+        expect(JSON.stringify(approval.input)).not.toMatch(/Sam Rivera|https:/);
         expect(approval.partial).toBe(true);
         expect(approval.input.task.profile).toEqual(
           profile ? [{ field: "email", value: "sam@example.test" }] : [],
@@ -1357,36 +1361,36 @@ test("automatic selection omits an unsafe wrapped narrative without a bullet bou
   expect(prepare(text, scanDestination).approval).toBeUndefined();
 });
 
-test("a wrapped abbreviation requires the full bullet for preliminary and Overall review", async ({
-  page,
-}) => {
-  const prefix = "Built dashboards for U.S.";
-  const contribution = prefix + "\n customers in the U.K.";
-  const text = "Experience\nAcme | Engineer\n- " + contribution;
-  const { stream, emit } = await upload(page, text);
-  const row = { employer: "Acme", title: "Engineer", team: "", dates: "", contribution };
-  const fields = Object.entries({ ...row, contribution: prefix })
-    .filter(([, value]) => value)
-    .map(([field, value]) => ({ type: "field", part: "experience", index: 0, field, value }));
-  await emit(fields);
-  await expect(page.locator("[data-field=contribution]")).toHaveText(prefix);
-  await expect(page.locator(".evaluation article")).toHaveCount(0);
-  await emit([{ type: "field", part: "experience", index: 0, field: "contribution", value: contribution }]);
-  await expect(page.locator(".evaluation article")).toContainText("customers in the U.K.");
-  const feedback = {
-    profile: { ...result.profile, name: "" },
-    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
-    experience: [row],
-  };
-  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
-  await expect(page.locator(".evaluation.running")).toBeVisible();
-  const review = await stream.evaluate((s) => JSON.parse(s.calls[1]).task.text);
-  expect(review).toBe("Acme · Engineer · " + contribution);
-  await page.getByText("Stop scan").click();
-});
+for (const continuation of [" customers in the U.K.", "customers across the country."]) {
+  test("a wrapped abbreviation requires the full bullet before review: " + continuation, async ({ page }) => {
+    const prefix = "Built dashboards for U.S.";
+    const contribution = prefix + "\n" + continuation;
+    const text = "Experience\nAcme | Engineer\n- " + contribution;
+    const { stream, emit } = await upload(page, text);
+    const row = { employer: "Acme", title: "Engineer", team: "", dates: "", contribution };
+    const fields = Object.entries({ ...row, contribution: prefix })
+      .filter(([, value]) => value)
+      .map(([field, value]) => ({ type: "field", part: "experience", index: 0, field, value }));
+    await emit(fields);
+    await expect(page.locator("[data-field=contribution]")).toHaveText(prefix);
+    await expect(page.locator(".evaluation article")).toHaveCount(0);
+    await emit([{ type: "field", part: "experience", index: 0, field: "contribution", value: contribution }]);
+    await expect(page.locator(".evaluation article")).toContainText(continuation.trim());
+    const feedback = {
+      profile: { ...result.profile, name: "" },
+      links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+      experience: [row],
+    };
+    await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await expect(page.locator(".evaluation.running")).toBeVisible();
+    const review = await stream.evaluate((s) => JSON.parse(s.calls[1]).task.text);
+    expect(review).toBe("Acme · Engineer · " + contribution);
+    await page.getByText("Stop scan").click();
+  });
+}
 
 test("an abbreviation does not absorb an independent action or new bullet", () => {
-  for (const marker of [" ", "- "]) {
+  for (const marker of ["", " ", "- "]) {
     const text = "Experience\nAcme | Engineer\n- Built tools for the U.S.\n" + marker + "reduced costs by 20%.";
     expect(localCompanies(text)[0].roles[0].stories.map((s) => s.contribution)).toEqual([
       "Built tools for the U.S.", "reduced costs by 20%.",
@@ -1405,3 +1409,35 @@ test("automatic selection retains Phase I and other roles at the same employer",
   const intro = first + " I mentor engineers.";
   expect(prepare(intro + "\n\n" + second, scanDestination).approval?.input.task.experience).toEqual([second]);
 });
+
+for (const state of ["skipped", "stopped", "paused"]) {
+  test("evaluation note follows the scan when " + state, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const text = state === "stopped" ? source : source.replace(work, work + "\n- Led hiring.");
+    const { stream, emit } = await upload(page, text, true);
+    const viewport = page.getByRole("region", { name: "Resume sections" });
+    if (state === "paused") {
+      await viewport.dispatchEvent("wheel", { deltaY: 80 });
+      await expect(page.getByRole("button", { name: "Follow scan", exact: true })).toBeVisible();
+    }
+    await emit(fieldsFor(task, result).filter((e) => e.part === "profile"));
+    await emit([{ type: "complete", data: { feedback: result, usage: {} } }], true);
+    if (state === "stopped") {
+      await expect(page.locator(".evaluation.running")).toBeVisible();
+      await page.getByText("Stop scan").click();
+    }
+    await expect(viewport.locator(".evaluation")).toContainText(
+      state === "stopped" ? "Review stopped" : "Not enough complete experience",
+    );
+    expect(await stream.evaluate((s) => s.calls.length)).toBe(state === "stopped" ? 2 : 1);
+    if (state === "paused") {
+      expect(await viewport.evaluate((el) => el.scrollTop)).toBe(0);
+    } else {
+      await expect.poll(() => viewport.evaluate((el) => {
+        const area = el.getBoundingClientRect();
+        const note = el.querySelector(".evaluation p")!.getBoundingClientRect();
+        return note.top >= area.top && note.bottom <= area.bottom;
+      })).toBe(true);
+    }
+  });
+}

@@ -188,7 +188,7 @@ export function continuesBullet(previous: string, line: string) {
   const wrapped = connected || /^\s/.test(line);
   const afterAbbreviation =
     /\b(?:(?:[a-z]\.){2,}|(?:etc|vs|inc|corp|ltd)\.)\s*$/i.test(previous) &&
-    /^\s+\p{Ll}/u.test(line);
+    /^\p{Ll}/u.test(value);
   const wrappedNumber = !period.test(value) &&
     (connected ? startsNumber(value) : standaloneNumber(value) || compactAmount.test(value));
   return (
