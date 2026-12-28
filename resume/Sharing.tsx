@@ -63,6 +63,12 @@ export function useScope(workspace: Workspace) {
   const [selection, setSelection] = useState(verified[0]?.id ?? "");
   const [profile, setProfile] = useState(false);
   const selected = verified.find((t) => t.id === selection);
+  // Once the UI falls back to local, a later change in another tab must
+  // never silently restore sharing or the previous Profile opt-in.
+  if (selection && !selected) {
+    setSelection("");
+    setProfile(false);
+  }
   const destination: Destination | undefined = selected && {
     provider: selected.provider,
     engine: selected.engine,

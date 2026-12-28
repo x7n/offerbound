@@ -337,3 +337,37 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
   await page.goto("/experience");
   await expect(scan.locator("option")).toHaveCount(1);
 });
+
+test("removing a duplicate cannot reactivate a scan or its Profile consent in another tab", async ({
+  page,
+  context,
+}) => {
+  await page.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+    }),
+  );
+  await page.goto("/agents");
+  const text = (name: string) => page.getByText(name, { exact: true });
+  await text("Connect Codex").click();
+  await expect(text("Test Codex")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/experience");
+  const scan = other.getByLabel("Scan agent and model");
+  const consent = other.getByLabel(/Include Profile/);
+  const original = await scan.inputValue();
+  await consent.check();
+  await text("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Duplicate");
+  await text("Connect Codex").click();
+  await expect(scan).toHaveValue("");
+  await text("Remove Duplicate").click();
+  await expect(text("Remove Duplicate")).toHaveCount(0);
+  await expect(scan.locator("option").first()).toHaveAttribute(
+    "value",
+    original,
+  );
+  await expect(scan).toHaveValue("");
+  await scan.selectOption({ label: "Codex · gpt-6.2-sol" });
+  await expect(consent).not.toBeChecked();
+});
