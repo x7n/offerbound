@@ -8,12 +8,11 @@ export const preferences = z.strictObject({
   cadence: z.enum(Object.keys(frequencies) as (keyof typeof frequencies)[]),
   paused: z.boolean(),
 });
-export const identity = z.strictObject({
+export const identity = z.object({
   token: z.uuidv4(),
   revision: z.int().positive(),
   previous: z.int().nonnegative().optional(),
   dismissed: z.array(z.string()),
-  cleared: z.literal(true).optional(),
   conflict: z.strictObject({
     revision: z.int().nonnegative(),
     withdrawalsOnly: z.boolean(),
@@ -30,7 +29,8 @@ const config = preferences.extend({
 });
 const version = identity
   .pick({ token: true, revision: true, previous: true })
-  .required();
+  .required()
+  .strict();
 function uniqueCompanies(items: { id: string }[]) {
   return new Set(items.map((w) => w.id)).size === items.length;
 }
@@ -80,8 +80,7 @@ export function projection(plan: Plan): Config[] {
 }
 
 export function syncBody(plan: Plan) {
-  if (!plan.monitor || plan.monitor.cleared)
-    return { body: "null", oversized: false };
+  if (!plan.monitor) return { body: "null", oversized: false };
   const { token, revision, previous = 0 } = plan.monitor;
   const watches = projection(plan);
   const body = JSON.stringify({ token, revision, previous, watches });

@@ -655,6 +655,22 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       next.getByText("New matches found at the last check."),
     ).toBeVisible();
     await next.goto(url);
+    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
+    const follows = next.getByRole("checkbox", { name: /^Role:/ });
+    await next.route(endpoint, (route) => route.abort());
+    for (const follow of await follows.all()) await follow.uncheck();
+    await expect(next.getByText(/Changes are pending/)).toBeVisible();
+    await expect(next.getByText("No roles selected.")).toBeVisible();
+    await expect(next.getByText(/Paused/)).toHaveCount(0);
+    await next.unroute(endpoint);
+    await next.reload();
+    await expect(next.getByText(/Select a role to restart checks/)).toBeVisible();
+    await next.getByRole("button", { name: "Pause watch" }).click();
+    await expect(next.getByText(/Select a role and resume the watch/)).toBeVisible();
+    await follows.first().check();
+    await expect(next.getByText(/Next due · Paused/)).toBeVisible();
+    await next.getByRole("button", { name: "Resume watch" }).click();
+    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
     const pauseSync = next.waitForRequest(
       (r) => r.url() === endpoint && r.postDataJSON()?.watches?.[0]?.paused,
     );
@@ -785,13 +801,14 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await next.evaluate(() => {
       const write = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
-        if (key === "offerbound.plan.v2" && JSON.parse(value).monitor?.cleared)
+        if (key === "offerbound.watch.acknowledged")
           throw new DOMException("Storage full", "QuotaExceededError");
         write.call(this, key, value);
       };
     });
     await retry.click();
-    await expect(next.getByText(/No watches scheduled.*could not save the confirmation/)).toBeVisible();
+    await expect(next.getByText("No watches scheduled.")).toBeVisible();
+    await expect(next.getByText(/could not save the confirmation/)).toBeVisible();
     await expect(next.getByText(/Local service unavailable/)).toHaveCount(0);
     await next.reload();
     await expect(next.getByText("No watches scheduled.")).toBeVisible();
@@ -813,7 +830,6 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await next.reload();
     await expect(next.getByText(/Live monitoring and alerts are unavailable/)).toBeVisible();
     await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
-    await next.context().close();
     expect((await readFile(log, "utf8")).trim().split("\n")).toEqual(
       Array(2).fill(JSON.stringify([
         "https://boards-api.greenhouse.io/v1/boards/harbor/jobs",
@@ -821,6 +837,38 @@ test("loopback watch runs with browser closed, survives restart and saves into t
         "error",
       ])),
     );
+    await next.unroute(endpoint);
+    await next.reload();
+    await expect(next.getByText("No watches scheduled.")).toBeVisible();
+    await next.getByLabel("Official Greenhouse board URL").fill(
+      "https://job-boards.greenhouse.io/harbor",
+    );
+    const activation = next.waitForRequest(
+      (r) => r.url() === endpoint && r.postDataJSON()?.watches?.length === 1,
+    );
+    await next.route(endpoint, async (route) => {
+      const data = route.request().postDataJSON();
+      const accepted = await request.post(endpoint, { headers, data });
+      expect(accepted.status()).toBe(200);
+      await next.evaluate((plan) => {
+        const key = "offerbound.plan.v2";
+        plan.monitor.cleared = true;
+        localStorage.setItem(key, JSON.stringify(plan));
+        window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
+      }, recovered);
+      await route.fulfill({ response: accepted });
+    }, { times: 1 });
+    await next.getByRole("button", { name: "Start watch" }).click();
+    const restarted = (await activation).postDataJSON();
+    expect(restarted.previous).toBe(recovered.monitor.revision);
+    await expect(retry).toBeVisible();
+    await expect(next.getByText("No watches scheduled.")).toHaveCount(0);
+    await next.reload();
+    await expect(retry).toBeVisible();
+    await retry.click();
+    await expect(next.getByText("No watches scheduled.")).toBeVisible();
+    expect((await request.post(endpoint, { headers, data: restarted })).status()).toBe(409);
+    await next.context().close();
     expect(
       await readFile(join(home, ".offerbound", port, "watches.sqlite"), "utf8"),
     ).not.toContain("private-level");

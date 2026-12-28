@@ -208,11 +208,6 @@ export function readWorkspace(
     const tenant = localStorage.getItem(tenantKey);
     if (tenant && !plan.monitor)
       plan.monitor = identity.parse({ token: tenant, revision: 1, dismissed: [] });
-    if (plan.monitor?.cleared) {
-      const active = { ...plan, monitor: { ...plan.monitor, cleared: undefined } };
-      if (localStorage.getItem(acknowledgedWatch) !== syncBody(active).body)
-        plan.monitor.cleared = undefined;
-    }
     const isCurrent = () => read() === raw;
     return {
       plan,
@@ -224,7 +219,6 @@ export function readWorkspace(
           const watches = projection(parsed.data);
           if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
             const acknowledged =
-              plan.monitor?.cleared ||
               localStorage.getItem(acknowledgedWatch) === syncBody(plan).body;
             parsed.data.monitor = {
               token: plan.monitor?.token ??

@@ -43,11 +43,12 @@ type Snapshot = {
   conflict?: { token: string; revision: number };
   retryFailed?: boolean;
   storageFailed?: boolean;
+  confirmedEmpty?: boolean;
   keyMismatch?: boolean;
 };
-const Reports = createContext<Report[] | "pending" | "offline" | "blocked">(
-  "pending",
-);
+const Reports = createContext<
+  Report[] | "pending" | "offline" | "unavailable" | "blocked"
+>("pending");
 export function Monitoring({
   plan,
   children,
@@ -61,6 +62,9 @@ export function Monitoring({
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const { body, oversized } = syncBody(plan);
   const token = plan.monitor?.token;
+  const empty = !!token && !plan.companies.some((c) => c.monitor);
+  if (snapshot && snapshot.body !== body && !snapshot.conflict)
+    setSnapshot(undefined);
   const pending = plan.monitor?.conflict;
   const conflict =
     (snapshot?.conflict?.token === token ? snapshot?.conflict?.revision : undefined) ??
@@ -78,6 +82,11 @@ export function Monitoring({
       try {
         if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
           throw Error();
+        if (token && !empty && !oversized) {
+          const acknowledged = localStorage.getItem(acknowledgedWatch);
+          if (acknowledged && acknowledged !== body)
+            localStorage.removeItem(acknowledgedWatch);
+        }
         const response = await fetch("/local-watches", {
           method: "POST",
           body,
@@ -115,25 +124,18 @@ export function Monitoring({
       }
       if (!stale) {
         let storageFailed = false;
-        if (reports && body !== "null") {
-          try {
-            localStorage.setItem(acknowledgedWatch, body);
-            if (!reports.length && !oversized) {
-              const latest = readWorkspace();
-              storageFailed =
-                !latest?.plan.monitor ||
-                latest.plan.companies.some((c) => c.monitor) ||
-                syncBody(latest.plan).body !== body ||
-                !latest.save({
-                  ...latest.plan,
-                  monitor: { ...latest.plan.monitor, cleared: true },
-                });
-            }
-          } catch {
-            storageFailed = true;
+        let confirmedEmpty = false;
+        try {
+          if (reports && token) {
+            if (localStorage.getItem(acknowledgedWatch) !== body)
+              localStorage.setItem(acknowledgedWatch, body);
+          } else if (empty) {
+            confirmedEmpty = localStorage.getItem(acknowledgedWatch) === body;
           }
+        } catch {
+          storageFailed = true;
         }
-        setSnapshot({ body, reports, storageFailed });
+        setSnapshot({ body, reports, storageFailed, confirmedEmpty });
         timer = window.setTimeout(refresh, reports?.length ? 5000 : 30000);
       }
     }
@@ -142,8 +144,9 @@ export function Monitoring({
       stale = true;
       clearTimeout(timer);
     };
-  }, [body, probe, oversized, conflict, token]);
+  }, [body, probe, oversized, empty, conflict, token]);
   const current = snapshot?.body === body ? snapshot : undefined;
+  const unavailable = current?.confirmedEmpty || !token ? "unavailable" : "offline";
   function retry() {
     if (token && !ownsWatch(token)) {
       setSnapshot({ body, keyMismatch: true });
@@ -184,13 +187,12 @@ export function Monitoring({
         current?.keyMismatch || oversized || conflict !== undefined
           ? "blocked"
           : current
-            ? (current.reports ?? "offline")
+            ? (current.reports ?? unavailable)
             : "pending"
       }
     >
-      {current?.storageFailed && (
+      {current?.storageFailed && current.reports && (
         <p role="alert">
-          {!oversized && current.reports?.length === 0 && "No watches scheduled. "}
           The local service confirmed the update, but this browser could not
           save the confirmation. Check browser storage.
         </p>
@@ -280,13 +282,15 @@ export function Controls({ company, update, plan }: Context) {
         sleep or while the local service is stopped. You can close the browser
         after sync.
       </p>
-      {plan.monitor?.cleared && <p>No watches scheduled.</p>}
+      {plan.monitor && Array.isArray(reports) && !reports.length && (
+        <p>No watches scheduled.</p>
+      )}
       {reports === "pending" && <p>Syncing watch…</p>}
-      {reports === "offline" && (
+      {reports === "offline" && <p>{offline}</p>}
+      {reports === "unavailable" && (
         <p>
-          {settings || (plan.monitor && !plan.monitor.cleared)
-            ? offline
-            : "Live monitoring and alerts are unavailable here. Run npm run local to monitor openings."}
+          Live monitoring and alerts are unavailable here. Run npm run local to
+          monitor openings.
         </p>
       )}
       {settings ? (
@@ -299,7 +303,16 @@ export function Controls({ company, update, plan }: Context) {
             Greenhouse · {settings.board} ↗
           </a>
           {cadence}
-          {!followed && <p>Paused until you select a role.</p>}
+          {!followed && (
+            <p>
+              No roles selected.{" "}
+              {Array.isArray(reports) &&
+                reports.some((r) => r.id === company.id && r.next === null) &&
+                (settings.paused
+                  ? "Select a role and resume the watch to restart checks."
+                  : "Select a role to restart checks.")}
+            </p>
+          )}
           <div className="actions">
             <button
               onClick={() =>
@@ -510,7 +523,7 @@ export function WatchResults({
 }) {
   const reports = useContext(Reports);
   const { plan } = navigation;
-  if (!plan.monitor || plan.monitor.cleared) return null;
+  if (!plan.monitor) return null;
   if (!Array.isArray(reports))
     return reports === "offline" && !companyId ? <p>{offline}</p> : null;
   const seen = new Set<string>();
