@@ -19,14 +19,15 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   Capitalization and extra spaces don't make a company name unique.
   New company names matching a suggestion use its spelling when saved.
   **Save target** opens the company with an optional role. Leave the
-  company blank to keep a role-only entry on the shortlist. Cancelling
+  company blank to keep a role-only entry on the shortlist. It stays
+  separate even if you later add the same title to a company. Cancelling
   **Add target** returns you to the shortlist. To attach a role later,
   choose **Add role** on a saved company in the shortlist. Cancelling
   **Add role** leaves the company overview open.
   Use **View company** to reopen the overview or **Practice** to
   browse questions for the whole company. Choose **Independent practice**
-  to practice outside all targets. Each company and role starts with no
-  goal and unassessed proficiency. Starter coverage appears in Targets
+  to practice outside all targets. Each company and its roles start with
+  no goal and unassessed proficiency. Starter coverage appears in Targets
   when you set a goal or save a starter answer. Choose **Add role** to
   type a title or select a suggestion. Your saved titles at this company
   appear first. General suggestions are examples only. Level and location
@@ -67,9 +68,11 @@ Retention remains unknown.
 
 Open **Openings** to see saved postings across companies. Paste a public
 job URL there, on empty **Today** or in a company's **Openings** tab.
-Pasting a supported link starts reading immediately. For a typed URL,
-choose **Save link**. Use **Set a target** on your first visit to Today
-to start without a posting.
+Pasting a supported link starts reading immediately. A typed URL stays
+in the current tab until you press Enter or choose **Save link**.
+If another tab selects a target, **Today** keeps the field and any
+submission result visible until you leave or reload the page.
+Use **Set a target** on your first visit to Today to start without a posting.
 
 Capture supports HTTPS Greenhouse hosted links of the form
 `job-boards.greenhouse.io/{board}/jobs/{id}` or the older
@@ -151,7 +154,8 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
    fixed synthetic rollout example to the selected test model and may use
    your allowance. Remove disconnects the provider from Offerbound while
    keeping the CLI signed in and history intact.
-   From an editor, **Agents** opens in a new tab so your draft stays open.
+   **Agents** opens in a new tab from an editor or while you have an
+   unsaved posting URL on **Today** or **Openings**.
 2. Save “Pause the rollout.” on A stalled rollout. Expand the saved
    attempt on Today and choose **Assess this attempt**. Edit the copy
    if needed. Choose a connection and engine, then review the question,
