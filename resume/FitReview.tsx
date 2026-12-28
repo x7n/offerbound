@@ -2,7 +2,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReceiptView } from "../AgentControls";
 import { profileLabel, type Receipt } from "../agents";
-import { evaluationKey, readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
+import { evaluationKey, modelConsentKey, readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
 import { openings } from "../postings";
 import { deletionChannel } from "./channels";
 import { readResult } from "./events";
@@ -148,7 +148,7 @@ function Picker({ opening }: { opening: Opening }) {
       )}
       {agent && choice && choice.version.versionId === selected && (
         <Review
-          key={JSON.stringify([selected, agent.id, model, opening])}
+          key={JSON.stringify([selected, modelConsentKey(workspace.plan, agent), opening])}
           choice={choice}
           workspace={workspace}
           opening={opening}
@@ -250,6 +250,7 @@ function Review({
     setResult(undefined);
     setRunning(true);
     setError("");
+    const consent = modelConsentKey(workspace.plan, agent);
     let latest = workspace;
     function current() {
       signal.throwIfAborted();
@@ -262,7 +263,7 @@ function Review({
       if (
         JSON.stringify(posting?.opening) !== JSON.stringify(opening) ||
         !testedModels(next.plan).some(
-          (test) => test.id === agent.id && evaluationKey(test) === evaluationKey(agent),
+          (test) => modelConsentKey(next.plan, test) === consent,
         )
       )
         throw Error();

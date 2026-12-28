@@ -10,7 +10,15 @@ import {
   type Agent,
 } from "../AgentControls";
 import { profileLabel, providers, type Assessment } from "../agents";
-import { matchesProfile, questions, subscribeExternalPlan, testedModels, type Workspace } from "../plan";
+import {
+  matchesProfile,
+  notifyPlanChange,
+  questions,
+  readWorkspace,
+  subscribeExternalPlan,
+  testedModels,
+  type Workspace,
+} from "../plan";
 
 export default function Assess({
   plan,
@@ -42,7 +50,6 @@ export default function Assess({
   const [review, setReview] = useState<Pick<Workspace, "isCurrent">>();
   const [stale, setStale] = useState(false);
   function clearDestination() {
-    setStale(false);
     setDestination({ id: "" });
     setReview(undefined);
   }
@@ -71,7 +78,8 @@ export default function Assess({
     if (!attempt || !question || !provider || !review || !engine) return;
     setReview(undefined);
     if (!review.isCurrent()) {
-      clearDestination();
+      if (readWorkspace()) notifyPlanChange();
+      else clearDestination();
       setStale(true);
       return;
     }
@@ -218,6 +226,7 @@ export default function Assess({
             }
             onClick={() => {
               agent.setMessage("");
+              setStale(false);
               setReview({ isCurrent });
             }}
           >

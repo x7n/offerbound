@@ -1,4 +1,4 @@
-import { namedProfiles, overrideDefault } from "./profiles";
+import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 import { session } from "../interviews";
 import { testedModels } from "../plan";
@@ -200,6 +200,13 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
     route.fulfill({ json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} } }),
   );
   await settings.goto("/agents");
+  await recoverModel(settings);
+  await settings.reload();
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await expect(page.getByLabel("Agent and model").locator("option:checked"))
+    .toHaveText("Alternate · Codex · gpt-6.2-sol");
+  await click("Evaluate response");
+  await expect(page.getByText("Approve and send")).toBeVisible();
   await settings.getByText("Test Alternate", { exact: true }).click();
   await expect(page.getByText("Approve and send")).toHaveCount(0);
   await expect(page.getByLabel("Agent and model").locator("option:checked"))

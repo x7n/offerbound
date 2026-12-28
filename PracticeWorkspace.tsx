@@ -15,7 +15,7 @@ import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
 import { matchesDraft, session, type Evaluation, type Session } from "./interviews";
 import { useLocalDate } from "./LocalDate";
-import { evaluationKey, readWorkspace, testedModels, type Company } from "./plan";
+import { evaluationKey, modelConsentKey, readWorkspace, testedModels, type Company } from "./plan";
 import { roleLabel } from "./readiness";
 import { anchors, rubricVersion } from "./runbook";
 
@@ -305,8 +305,7 @@ export function PracticeWorkspace({
         expectation: c.expectation,
       }));
   const consent = JSON.stringify({
-    selection,
-    test: agent?.id,
+    test: modelConsentKey(plan, agent),
     tasks,
     runbook,
     revision: s.revision,

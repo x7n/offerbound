@@ -157,6 +157,20 @@ export function evaluationKey(test?: Plan["tests"][number]) {
   return test ? [test.provider, test.engine, receiptIdentity(test)].join("/") : "";
 }
 
+export function modelConsentKey(plan: Plan, test?: Plan["tests"][number]) {
+  if (!test) return;
+  const ids = [evaluationKey(test), test.id];
+  for (const receipt of plan.tests) {
+    if (receipt.id === test.id) break;
+    if (
+      receipt.provider === test.provider &&
+      receipt.engine === test.engine &&
+      receipt.outcome === "Completed"
+    ) ids.push(receipt.id);
+  }
+  return ids.join("/");
+}
+
 export function testedModels(
   plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">,
   purpose: "evaluation" | "scan" = "evaluation",
@@ -262,6 +276,10 @@ export function subscribeExternalPlan(refresh: () => void) {
   return () => window.removeEventListener("storage", changed);
 }
 
+export function notifyPlanChange() {
+  window.dispatchEvent(new Event("planchange"));
+}
+
 function subscribe(refresh: () => void) {
   const unsubscribe = subscribeExternalPlan(refresh);
   window.addEventListener("planchange", refresh);
@@ -309,7 +327,7 @@ export function readWorkspace(
           const serialized = JSON.stringify(parsed.data);
           if (!isCurrent()) return false;
           localStorage.setItem(key, serialized);
-          window.dispatchEvent(new Event("planchange"));
+          notifyPlanChange();
           return true;
         } catch {
           return false;

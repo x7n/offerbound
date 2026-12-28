@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useState } from "react";
-import { providers, type Provider, type Receipt } from "../agents";
-import { testedModels, type Workspace } from "../plan";
+import { providers, type Provider } from "../agents";
+import { modelConsentKey, testedModels, type Workspace } from "../plan";
 import { segmentExperience, readTemplate } from "./template";
 import { safeLine } from "./roles";
 import {
@@ -39,24 +39,9 @@ export type Entry = { approval?: Approval; message: string };
 export function useScope(workspace: Workspace) {
   const { plan } = workspace;
   const verified = testedModels(plan, "scan");
-  function choice(test?: Receipt) {
-    if (!test) return;
-    const newer: string[] = [];
-    for (const receipt of plan.tests) {
-      if (receipt.id === test.id) break;
-      if (
-        receipt.provider === test.provider &&
-        receipt.engine === test.engine &&
-        receipt.outcome === "Completed"
-      ) newer.push(receipt.id);
-    }
-    return { id: test.id, newer: newer.join("/") };
-  }
-  const [selection, setSelection] = useState(() => choice(verified[0]));
+  const [selection, setSelection] = useState(() => modelConsentKey(plan, verified[0]));
   const [profile, setProfile] = useState(false);
-  const selected = verified.find(
-    (t) => t.id === selection?.id && choice(t)?.newer === selection.newer,
-  );
+  const selected = verified.find((t) => modelConsentKey(plan, t) === selection);
   // Once the UI falls back to local, a later change in another tab must
   // never silently restore sharing or the previous Profile opt-in.
   if (selection && !selected) {
@@ -76,7 +61,7 @@ export function useScope(workspace: Workspace) {
         <select
           value={selected?.id ?? ""}
           onChange={(e) => {
-            setSelection(choice(verified.find((t) => t.id === e.target.value)));
+            setSelection(modelConsentKey(plan, verified.find((t) => t.id === e.target.value)));
             setProfile(false);
           }}
         >

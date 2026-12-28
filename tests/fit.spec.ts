@@ -1,4 +1,4 @@
-import { namedProfiles, overrideDefault } from "./profiles";
+import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
 import { expect, test, type Page } from "@playwright/test";
 import { fitProjection, validateFit, type FitTask } from "../resume/fit";
 
@@ -635,6 +635,12 @@ test("fit usage stays with each attempt until the picker closes", async ({ page 
   await expect(completed).toContainText("Input 70 · Output 15 tokens");
   await expect(completed).toContainText("Cache read Unreported · Cache write 3");
   await expect(completed).toContainText("Cost $0 ·");
+  const other = await page.context().newPage();
+  await other.goto("/agents");
+  await recoverModel(other);
+  await expect(page.getByText("Approve and send")).toBeVisible();
+  await expect(page.getByText(/% evidence coverage/)).toHaveCount(0);
+  await expect(page.getByText(/One call to Alternate · Codex/)).toBeVisible();
   await page.getByLabel("Saved resume version").selectOption({ index: 2 });
   expect(requests).toHaveLength(2);
   for (const request of requests)
@@ -787,11 +793,14 @@ test("capture prioritizes the matching result and preserves fit across model tes
   await expect(captured.getByText("Approve and send")).toBeVisible();
 });
 
-for (const change of ["opening", "model test", "connection"]) {
+for (const change of ["opening", "model test", "connection", "model recovery"]) {
   test(`fit rejects a result after a changed ${change}`, async ({ page }) => {
-    await setup(page);
+    const recovery = change === "model recovery";
+    await setup(page, false, recovery);
+    if (recovery) await overrideDefault(page.getByLabel("Fit agent and model"));
     await page.route("**/local-resume", async (route) => {
-      await page.evaluate((change) => {
+      if (recovery) await recoverModel(page);
+      else await page.evaluate((change) => {
         const key = "offerbound.plan.v2";
         const plan = JSON.parse(localStorage.getItem(key)!);
         if (change === "opening")
