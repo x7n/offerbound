@@ -93,7 +93,7 @@ type Wording = { wording: string; confirmation?: Confirmation };
 
 export function confirmedAnswers({ wording, confirmation }: Wording) {
   if (!confirmation || confirmation.wording !== wording) return [];
-  return [...new Set([...(confirmation.previousAnswers ?? []), confirmation.answer])];
+  return [...(confirmation.previousAnswers ?? []), confirmation.answer];
 }
 
 export function supportedNumbers(item: Evidence & Wording) {

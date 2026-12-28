@@ -1327,7 +1327,9 @@ test("local fragments need verification after edits while authored stories remai
   await dialog.dismiss();
   await sharing;
   expect(prompt).toContain(fragment);
-  expect(prompt).not.toMatch(/Led hiring|Designed alerts|https:/);
+  expect(prompt).toContain("Led hiring.");
+  expect(prompt).toContain("users at https://example.test");
+  expect(prompt).not.toContain("Designed alerts.");
   await page.getByText("Copy from Work Experience").click();
   await expect(page.getByText("No shared roles yet.")).toBeVisible();
 });
@@ -2582,72 +2584,80 @@ test("unchanged guided wording needs only the ordinary rewrite consent", async (
   await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
 });
 
-test("automatic rewrites require local review of omitted role passages", async ({ page }) => {
-  const before = "Built a prototype.";
-  const claim = "Reduced latency by 40%.";
-  const after = "This figure was a projection only.";
-  const bullets = [before, claim, after];
-  const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], bullets.join("\n- ")));
-  const complete = (feedback: unknown) =>
-    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
-  await complete({
-    ...result, profile: { ...result.profile, name: "" },
-    experience: bullets.map(contribution => ({ ...result.experience[0], contribution })),
+for (const excluded of [false, true]) {
+  test("automatic rewrites require local review of " + (excluded ? "excluded bullets" : "omitted role passages"), async ({ page }) => {
+    const before = "Built a prototype.";
+    const claim = "Reduced latency by 40%.";
+    const after = "This figure was a projection only.";
+    const bullets = excluded ? [claim] : [before, claim, after];
+    const original = excluded ? [claim, after + " See https://example.test"] : bullets;
+    const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], original.join("\n- ")));
+    const complete = (feedback: unknown) =>
+      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await complete({
+      ...result, profile: { ...result.profile, name: "" },
+      experience: bullets.map(contribution => ({ ...result.experience[0], contribution })),
+    });
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+    await complete({ finding: "How was this measured?", excerpt: claim });
+    await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+    await page.locator(".company-head").click();
+    const card = page.locator(".story-feedback");
+    await card.getByText("Help me rewrite").click();
+    await card.getByRole("textbox").fill("I ran a simulation.");
+    await card.getByLabel("I confirm these facts").check();
+    const send = card.getByText("Approve and draft rewrite");
+    await expect(send).toBeDisabled();
+    if (!excluded) await expect(card).toContainText(before);
+    await expect(card).toContainText(after);
+    const standalone = card.getByLabel(/accurate on their own/);
+    await standalone.check();
+    await card.getByRole("textbox").fill("I projected the change in a simulation.");
+    await expect(standalone).not.toBeChecked();
+    await standalone.check();
+    await card.getByLabel("I confirm these facts").check();
+    await send.click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+    const request = await stream.evaluate(s => s.calls[2]);
+    expect(request).toContain(claim);
+    expect(request).not.toContain(before);
+    expect(request).not.toContain(after);
+    if (excluded) {
+      expect(await stream.evaluate(s => s.calls.join(""))).not.toMatch(/projection only|https:\/\/example\.test/);
+    }
+    await card.getByText("Cancel rewrite").click();
   });
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
-  await complete({ finding: "How was this measured?", excerpt: claim });
-  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
-  await page.locator(".company-head").click();
-  const card = page.locator(".story-feedback");
-  await card.getByText("Help me rewrite").click();
-  await card.getByRole("textbox").fill("I ran a simulation.");
-  await card.getByLabel("I confirm these facts").check();
-  const send = card.getByText("Approve and draft rewrite");
-  await expect(send).toBeDisabled();
-  await expect(card).toContainText(before);
-  await expect(card).toContainText(after);
-  const standalone = card.getByLabel(/accurate on their own/);
-  await standalone.check();
-  await card.getByRole("textbox").fill("I projected the change in a simulation.");
-  await expect(standalone).not.toBeChecked();
-  await standalone.check();
-  await card.getByLabel("I confirm these facts").check();
-  await send.click();
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
-  const request = await stream.evaluate(s => s.calls[2]);
-  expect(request).toContain(claim);
-  expect(request).not.toContain(before);
-  expect(request).not.toContain(after);
-  await card.getByText("Cancel rewrite").click();
-});
 
-test("sharing a single remaining story requires reviewing the original role locally", async ({ page }) => {
-  const claim = "Reduced latency by 40%.";
-  const qualification = "This figure was a projection only.";
-  const text = ["Experience", "Cedar Labs | Engineer", "- " + claim, "- " + qualification].join("\n");
-  await upload(page, text, false, "local");
-  await page.locator(".company-head").click();
-  await page.getByText("Edit story", { exact: true }).last().click();
-  page.once("dialog", dialog => dialog.accept());
-  await page.getByText("Remove story", { exact: true }).click();
-  const share = page.getByText("Save role to Work Experience");
-  const consent = page.waitForEvent("dialog");
-  const sharing = share.click();
-  const dialog = await consent;
-  const prompt = dialog.message();
-  await dialog.dismiss();
-  await sharing;
-  expect(prompt).toContain("accurate on its own");
-  expect(prompt).toContain(qualification);
-  await page.getByText("Copy from Work Experience").click();
-  await expect(page.getByText("No shared roles yet.")).toBeVisible();
-  page.once("dialog", dialog => dialog.accept());
-  await share.click();
-  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
-  await page.getByRole("button", { name: /^Copy Cedar Labs/ }).click();
-  const stories = page.locator(".story-summary");
-  await expect(stories).toHaveCount(2);
-  await expect(stories.last()).toContainText(claim);
-  await expect(stories.last()).not.toContainText(qualification);
-  await expect(stories.last().getByText("View source excerpt")).toHaveCount(0);
-});
+  test("sharing a single remaining story requires reviewing " + (excluded ? "excluded context" : "the original role locally"), async ({ page }) => {
+    const claim = "Reduced latency by 40%.";
+    const qualification = "This figure was a projection only." + (excluded ? " See https://example.test" : "");
+    const text = ["Experience", "Cedar Labs | Engineer", "- " + claim, "- " + qualification].join("\n");
+    await upload(page, text, false, "local");
+    await page.locator(".company-head").click();
+    if (!excluded) {
+      await page.getByText("Edit story", { exact: true }).last().click();
+      page.once("dialog", dialog => dialog.accept());
+      await page.getByText("Remove story", { exact: true }).click();
+    }
+    const share = page.getByText("Save role to Work Experience");
+    const consent = page.waitForEvent("dialog");
+    const sharing = share.click();
+    const dialog = await consent;
+    const prompt = dialog.message();
+    await dialog.dismiss();
+    await sharing;
+    expect(prompt).toContain("accurate on its own");
+    expect(prompt).toContain(qualification);
+    await page.getByText("Copy from Work Experience").click();
+    await expect(page.getByText("No shared roles yet.")).toBeVisible();
+    page.once("dialog", dialog => dialog.accept());
+    await share.click();
+    await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+    await page.getByRole("button", { name: /^Copy Cedar Labs/ }).click();
+    const stories = page.locator(".story-summary");
+    await expect(stories).toHaveCount(2);
+    await expect(stories.last()).toContainText(claim);
+    await expect(stories.last()).not.toContainText(qualification);
+    await expect(stories.last().getByText("View source excerpt")).toHaveCount(0);
+  });
+}

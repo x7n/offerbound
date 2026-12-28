@@ -346,7 +346,7 @@ function Interview({
           {previousAnswers.length > 0 && (
             <div>
               <strong>Earlier confirmed answers included in this request</strong>
-              {previousAnswers.map(text => <p key={text} className="response">{text}</p>)}
+              {previousAnswers.map((text, index) => <p key={index} className="response">{text}</p>)}
             </div>
           )}
           <label>

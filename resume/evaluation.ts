@@ -46,8 +46,9 @@ export function rewriteEvidence(
     return { text, start, end: start + text.length };
   });
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
-  const complete = matches.length > 0 && matches.every(({ scanText }) => {
-    if (!scanText) return false;
+  const lines = source.split("\n");
+  const complete = matches.length > 0 && matches.every(({ scanText, start, contextEnd }) => {
+    const original = lines.slice(start, contextEnd).join("\n").trim();
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (
         (i > 0 && !passageBoundary(rows[i - 1], row)) ||
@@ -63,8 +64,8 @@ export function rewriteEvidence(
       const citation = normalized.lastIndexOf(excerpt, start);
       return citation >= 0 && citation + excerpt.length >= selected[index + facts.length - 1].end;
     });
-    if ((passages.length > facts.length || (!matched && origin)) && !review.includes(scanText))
-      review.push(scanText);
+    const omitted = original !== scanText || passages.length > facts.length;
+    if ((omitted || (!matched && origin)) && !review.includes(original)) review.push(original);
     return matched;
   });
   return { complete, review };

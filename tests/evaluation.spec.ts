@@ -7,7 +7,7 @@ import {
   reviewStories,
 } from "../resume/evaluation";
 import { runbook, nextRevision, revisions } from "../resume/rubric";
-import { task, supportedNumbers, validateOutput } from "../resume/protocol";
+import { confirmedAnswers, task, supportedNumbers, validateOutput } from "../resume/protocol";
 import { compose, rewriteTask } from "../resume/rewrite";
 import { appendSection, newStory, type Draft } from "../resume/store";
 import { emptyTemplate } from "../resume/template";
@@ -272,8 +272,25 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
   );
   const repeated = { ...input, context: "  " + contribution, outcome: answer };
   const distinct = { ...valid, order: ["context", "outcome"] };
-  expect(verify(distinct, repeated)).toEqual(distinct);
-  expect(compose(repeated, complete)).toBeUndefined();
+  expect(verify(distinct, repeated)).toBeUndefined();
+  expect(compose(repeated, complete)?.wording).toBe([contribution, contribution, answer, answer].join(" "));
+  const projections = {
+    ...input, context: "Reduced latency by 40%.", contribution: qualification,
+    outcome: "Reduced costs by 10%.", answer: qualification, excerpt: "Reduced latency",
+  };
+  const missing = { ...valid, order: ["context", "contribution", "outcome"] };
+  expect(verify(missing, projections)).toBeUndefined();
+  expect(compose(projections, missing)).toBeUndefined();
+  expect(verify(complete, projections)).toEqual(complete);
+  expect(compose(projections, complete)?.wording).toBe(
+    "Reduced latency by 40%. This figure was a projection only. Reduced costs by 10%. This figure was a projection only.",
+  );
+  const prior = [qualification, "Reduced costs by 10%.", qualification];
+  const again = compose({ ...input, previousAnswers: prior, answer: qualification }, retained)!;
+  expect(again.wording).toBe(
+    "Helped migrate 25 reports. This figure was a projection only. Reduced costs by 10%. This figure was a projection only. This figure was a projection only.",
+  );
+  expect(confirmedAnswers(again)).toEqual([...prior, qualification]);
   const wording = contribution + " " + answer;
   expect(compose(input, valid)?.wording).toBe(wording);
   const confirmation = { answer, wording };

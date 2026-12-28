@@ -134,7 +134,7 @@ function StoryCard({
       {!shared && story.confirmation && (
         <details>
           <summary>Confirmed evidence</summary>
-          {confirmedAnswers(story).map(text => <p key={text} className="response">{text}</p>)}
+          {confirmedAnswers(story).map((text, index) => <p key={index} className="response">{text}</p>)}
         </details>
       )}
       {!shared && !eligible && story.wording && (
