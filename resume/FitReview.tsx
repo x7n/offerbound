@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ReceiptView } from "../AgentControls";
 import { providers, type Receipt } from "../agents";
 import { testedModels, usePlan, type Workspace } from "../plan";
 import type { openings } from "../postings";
@@ -24,6 +25,7 @@ import {
 } from "./store";
 
 type Opening = ReturnType<typeof openings>[number]["opening"];
+type FitReceipt = Receipt & { label: string };
 type Choice = { version: ResumeVersion; number: number; record: Resume };
 
 export function Fit({ opening }: { opening: Opening }) {
@@ -44,6 +46,7 @@ function Picker({ opening }: { opening: Opening }) {
   const [selected, select] = useState("");
   const [choice, setChoice] = useState<Choice>();
   const [model, setModel] = useState("");
+  const [receipts, setReceipts] = useState<FitReceipt[]>([]);
   const [message, setMessage] = useState("");
   useEffect(() => {
     const channel = new BroadcastChannel("offerbound-resume-deletions");
@@ -148,6 +151,7 @@ function Picker({ opening }: { opening: Opening }) {
           workspace={workspace}
           opening={opening}
           agent={agent}
+          report={(entry) => setReceipts((rows) => [entry, ...rows])}
           saved={(copy, current) => {
             setRecords((rows) => [copy, ...(rows ?? [])]);
             if (!current) return;
@@ -158,6 +162,9 @@ function Picker({ opening }: { opening: Opening }) {
           }}
         />
       )}
+      {receipts.map((entry) => (
+        <ReceiptView key={entry.id} entry={entry} task={"Fit · " + entry.label} />
+      ))}
     </section>
   );
 }
@@ -167,12 +174,14 @@ function Review({
   workspace,
   opening,
   agent,
+  report,
   saved,
 }: {
   choice: Choice;
   workspace: Workspace;
   opening: Opening;
   agent: Receipt;
+  report: (entry: FitReceipt) => void;
   saved: (
     record: Awaited<ReturnType<typeof saveTailored>>,
     current: boolean,
@@ -225,6 +234,7 @@ function Review({
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
+    let receipt: FitReceipt | undefined;
     setRows([]);
     setResult(undefined);
     setRunning(true);
@@ -241,6 +251,15 @@ function Review({
       )
         throw Error();
       current();
+      receipt = {
+        id: crypto.randomUUID(),
+        date: new Date().toISOString(),
+        provider,
+        engine,
+        label,
+        outcome: "Failed",
+        usage: {},
+      };
       const response = await fetch("/local-resume", {
         method: "POST",
         body: JSON.stringify(input),
@@ -260,11 +279,14 @@ function Review({
           setRows(event.checks);
         else throw Error();
       });
+      receipt.usage = data.usage;
       current();
       const checked = validateFit(task, data.feedback);
       if (!checked) throw Error();
+      receipt.outcome = "Completed";
       setResult(checked.checks);
     } catch {
+      if (receipt && signal.aborted) receipt.outcome = "Canceled";
       setRows([]);
       setError(
         signal.aborted
@@ -272,6 +294,7 @@ function Review({
           : "Could not verify this review. Check the local agent, version and connection, then retry.",
       );
     } finally {
+      if (receipt) report(receipt);
       active.current = null;
       setRunning(false);
     }

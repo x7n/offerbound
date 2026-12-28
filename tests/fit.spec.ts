@@ -62,10 +62,14 @@ test("rejects uncited coverage, invented requirements and private stream fields"
   ).toHaveLength(1);
 });
 
-test("streamed and scored requirements preserve complete posting quantities", () => {
+test("streamed and scored requirements preserve complete quantities and skills", () => {
   const task: FitTask = {
     kind: "fit",
-    posting: "Require 12 years of experience. Maintain 99.5% uptime.",
+    posting: [
+      "Require 12 years of experience. Maintain 99.5% uptime.",
+      "JavaScript development, C++/C#, .NET, Node.js and Objective-C.",
+      "TypeScript and Type. Préparation. 2 years of experiences.",
+    ].join(" "),
     evidence: [{ wording, contribution, context: "", outcome: "" }],
   };
   const show = fitProjection(task);
@@ -75,13 +79,35 @@ test("streamed and scored requirements preserve complete posting quantities", ()
     "Maintain 99",
     "Maintain 99.5",
     "12  years of experience",
+    "Java",
+    "Script",
+    "JavaScript develop",
+    "C",
+    "C+",
+    "NET",
+    "Node",
+    "js",
+    "Objective",
+    "Prépar",
+    "paration",
   ]) {
     const result = { checks: [{ ...checks[2], requirement }] };
     expect(show({ checks: [{ requirement }] })).toEqual([]);
     expect(show(result)).toEqual([]);
     expect(validateFit(task, result)).toBeUndefined();
   }
-  for (const requirement of ["12 years of experience", "Maintain 99.5%"]) {
+  for (const requirement of [
+    "12 years of experience",
+    "Maintain 99.5%",
+    "JavaScript",
+    "C++",
+    "C#",
+    ".NET",
+    "Node.js",
+    "Objective-C",
+    "Type",
+    "Préparation",
+  ]) {
     const result = { checks: [{ ...checks[2], requirement }] };
     expect(show(result)).toEqual([{ type: "fit", ...result }]);
     expect(validateFit(task, result)).toEqual(result);
@@ -314,6 +340,10 @@ test("review a saved version, confirm an edit and recheck only the separate copy
   await page.getByText("Approve and send").click();
   await expect(score).toBeVisible({ timeout: 100000 });
   expect(calls[1]).toEqual(recheck);
+  const receipts = page.locator(".fit .receipt");
+  await expect(receipts).toHaveCount(2);
+  await expect(receipts.first()).toContainText(copyId.slice(0, 8) + " · Completed");
+  await expect(receipts.last()).toContainText(versionId.slice(0, 8) + " · Completed");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -381,6 +411,9 @@ if (!live)
     );
     await expect(page.getByText(/% evidence coverage/)).toHaveCount(0);
     await page.getByText("Cancel check").click();
+    const canceled = page.locator(".fit .receipt");
+    await expect(canceled).toContainText("Canceled");
+    await expect(canceled).toContainText("Cost Unreported");
     const retry = page.waitForRequest("**/local-resume");
     await page.getByText("Retry", { exact: true }).click();
     await retry;
@@ -473,4 +506,48 @@ test("a late tailored save keeps the newer version selected", async ({ page }) =
   await expect(picker).toHaveValue(next);
   await expect(page.locator(".fit h3").first()).toContainText("Second snapshot");
   await expect(page.getByText(/Tailored version saved/)).toHaveCount(0);
+});
+
+test("fit usage stays with each attempt until the picker closes", async ({ page }) => {
+  await setup(page);
+  const before = await snapshots(page);
+  const version = await page.getByLabel("Saved resume version").inputValue();
+  const events = [
+    { type: "failed", usage: { input: 42, cacheRead: 0, cost: 0.01 } },
+    {
+      type: "complete",
+      data: {
+        feedback: { checks },
+        usage: { input: 70, output: 15, cacheWrite: 3, cost: 0 },
+      },
+    },
+  ];
+  await page.route("**/local-resume", (route) =>
+    route.fulfill({
+      contentType: "application/x-ndjson",
+      body: JSON.stringify(events.shift()) + "\n",
+    }),
+  );
+  await page.getByText("Approve and send").click();
+  const receipts = page.locator(".fit .receipt");
+  const failed = receipts.filter({ hasText: "Failed" });
+  await expect(failed).toContainText("Input 42 · Output Unreported tokens (partial)");
+  await expect(failed).toContainText("Cache read 0 · Cache write Unreported");
+  await expect(failed).toContainText("Cost $0.01");
+  await page.getByText("Retry", { exact: true }).click();
+  await expect(receipts).toHaveCount(2);
+  const completed = receipts.filter({ hasText: "Completed" });
+  await expect(completed).toContainText("Input 70 · Output 15 tokens");
+  await expect(completed).toContainText("Cache read Unreported · Cache write 3");
+  await expect(completed).toContainText("Cost $0 ·");
+  await page.getByLabel("Saved resume version").selectOption({ index: 2 });
+  for (const receipt of [failed, completed]) {
+    await expect(receipt).toContainText("Pasted resume · Version 1 · " + version.slice(0, 8));
+    await expect(receipt).toContainText("Codex · Requested gpt-6.2-sol");
+  }
+  expect(await snapshots(page)).toEqual(before);
+  await page.getByText("Close fit review").click();
+  await page.getByText("Check resume fit").click();
+  await expect(page.getByLabel("Saved resume version")).toBeVisible();
+  await expect(receipts).toHaveCount(0);
 });

@@ -49,6 +49,16 @@ export const fitEvent = z.strictObject({
   checks: z.array(check.partial()).max(12),
 });
 
+function termBoundary(source: string, index: number) {
+  const left = source.slice(0, index);
+  const right = source.slice(index);
+  if (/^[\p{L}\p{M}\p{N}_+#]/u.test(right))
+    return !/[\p{L}\p{M}\p{N}_+#.]$/u.test(left) &&
+      !/[\p{L}\p{M}\p{N}][-‐‑]$/u.test(left);
+  return !/[\p{L}\p{M}\p{N}_+#]$/u.test(left) ||
+    !/^[.‐‑-][\p{L}\p{M}\p{N}]/u.test(right);
+}
+
 export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
   const seen = new Set<string>();
   for (const [i, row] of rows.entries()) {
@@ -59,7 +69,7 @@ export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
       seen.has(key) ||
       row.requirement.length > 800 ||
       !task.posting.includes(row.requirement) ||
-      !containsFact(task.posting, row.requirement) ||
+      !containsFact(task.posting, row.requirement, termBoundary) ||
       (i < rows.length - 1 && !check.safeParse(row).success) ||
       (row.status !== undefined &&
         row.resume !== undefined &&
