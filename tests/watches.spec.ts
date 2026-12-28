@@ -216,21 +216,34 @@ test("oversized changes preserve history and only withdraw consent", async ({}, 
     id: other.id,
     monitor: { board: "harbor", cadence: "Weekly", paused: false },
   });
-  function syncLarge() {
+  function largeRequest() {
     const { body, oversized } = syncBody(plan);
     expect(oversized).toBe(true);
     expect(Buffer.byteLength(body)).toBeLessThan(65536);
-    expect(db.sync(syncRequest.parse(JSON.parse(body)))).toEqual([]);
+    return syncRequest.parse(JSON.parse(body));
   }
-  syncLarge();
+  const pause = largeRequest();
+  expect(db.sync({ ...pause, revision: request.revision })).toBeUndefined();
+  expect(db.sync(request)).toEqual(before);
+  expect(db.sync(pause)).toEqual([]);
+  expect(db.sync(pause)).toEqual([]);
   const paused = { ...config.watches[0], paused: true };
   expect(db.sync({ ...request, revision: 2, watches: [paused, other] })).toEqual([
     { ...before[0], next: null },
     before[1],
   ]);
+  plan.companies[1].monitor!.paused = true;
+  expect(db.sync(largeRequest())).toBeUndefined();
+  plan.companies[1].monitor!.paused = false;
+  plan.companies[1].monitor!.board = "replacement";
+  expect(db.sync(largeRequest())).toBeUndefined();
+  plan.companies[1].monitor!.board = "harbor";
   plan.companies.shift();
+  expect(db.sync(largeRequest())).toBeUndefined();
   plan.monitor!.revision++;
-  syncLarge();
+  const removal = largeRequest();
+  expect(db.sync(removal)).toEqual([]);
+  expect(db.sync(removal)).toEqual([]);
   expect(db.sync({ ...request, revision: 3, watches: [other] })).toEqual([before[1]]);
   expect(db.sync(request)).toBeUndefined();
   db.close();
@@ -460,8 +473,23 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByRole("button", { name: "Save match" })).toHaveCount(
       1,
     );
+    await expect(next.getByText(/The watch changed/)).toHaveCount(0);
     await next.goto(origin + "/openings");
-    await next.getByRole("button", { name: "Dismiss", exact: true }).click();
+    const dismiss = next.getByRole("button", { name: "Dismiss", exact: true });
+    await expect(dismiss).toBeVisible();
+    await next.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key !== "offerbound.plan.v2") return write.call(this, key, value);
+        Storage.prototype.setItem = write;
+        throw new DOMException("Storage full", "QuotaExceededError");
+      };
+    });
+    await dismiss.click();
+    const failure = next.getByText(/Could not save. Check browser storage/);
+    await expect(failure).toBeVisible();
+    await dismiss.click();
+    await expect(failure).toHaveCount(0);
     await expect(
       next.getByText("New matches found at the last check."),
     ).toBeVisible();

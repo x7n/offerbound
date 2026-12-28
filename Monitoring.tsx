@@ -268,11 +268,12 @@ function MatchCard({
   const { source, title } = match;
   if (!role || !postingLink(source)?.endpoint || findOpening(plan, source))
     return null;
-  function commit(next: Plan) {
-    if (!save(next))
-      onSaveError(
-        "Could not save. Check browser storage or reload the latest plan.",
-      );
+  function finish(saved: boolean) {
+    onSaveError(
+      saved
+        ? ""
+        : "Could not save. Check browser storage or reload the latest plan.",
+    );
   }
   async function capture() {
     setBusy(true);
@@ -292,25 +293,24 @@ function MatchCard({
       onSaveError(
         "The watch changed. Review the latest matches before saving.",
       );
-    } else if (
-      !findOpening(latest.plan, source) &&
-      !latest.save(
-        savePosting(
-          latest.plan,
-          source,
-          {
-            company: target.name,
-            title: data?.title ?? title,
-            description: data?.description,
-            location: data?.location,
-          },
-          { company: target, role: current },
-        ),
-      )
-    )
-      onSaveError(
-        "Could not save. Check browser storage or reload the latest plan.",
+    } else {
+      finish(
+        !!findOpening(latest.plan, source) ||
+          latest.save(
+            savePosting(
+              latest.plan,
+              source,
+              {
+                company: target.name,
+                title: data?.title ?? title,
+                description: data?.description,
+                location: data?.location,
+              },
+              { company: target, role: current },
+            ),
+          ),
       );
+    }
     setBusy(false);
   }
   return (
@@ -346,13 +346,15 @@ function MatchCard({
           onClick={() => {
             const monitor = plan.monitor;
             if (monitor)
-              commit({
-                ...plan,
-                monitor: {
-                  ...monitor,
-                  dismissed: [...monitor.dismissed, source],
-                },
-              });
+              finish(
+                save({
+                  ...plan,
+                  monitor: {
+                    ...monitor,
+                    dismissed: [...monitor.dismissed, source],
+                  },
+                }),
+              );
           }}
         >
           Dismiss

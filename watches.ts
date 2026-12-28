@@ -22,13 +22,16 @@ const config = preferences.extend({
   excluded: z.array(z.int().positive()),
 });
 const version = identity.pick({ token: true, revision: true });
+function uniqueCompanies(items: { id: string }[]) {
+  return new Set(items.map((w) => w.id)).size === items.length;
+}
 const full = version.extend({
-  watches: z
-    .array(config)
-    .refine((items) => new Set(items.map((w) => w.id)).size === items.length),
+  watches: z.array(config).refine(uniqueCompanies),
 });
 const consent = config.pick({ id: true, board: true, paused: true });
-export const syncRequest = full.or(version.extend({ consent: z.array(consent) }));
+export const syncRequest = full.or(
+  version.extend({ consent: z.array(consent).refine(uniqueCompanies) }),
+);
 export type Sync = z.infer<typeof full>;
 export type Config = Sync["watches"][number];
 export type Match = { source: string; title: string; roles: string[] };

@@ -126,16 +126,17 @@ export function monitoring(
       const state = load(token);
       if (revision < state.revision) return;
       if ("consent" in request) {
-        if (revision > state.revision) {
-          state.revision = revision;
-          state.watches = state.watches.flatMap((watch) => {
-            const entry = request.consent.find((c) => c.id === watch.id);
-            if (!entry || entry.board !== watch.config.board) return [];
-            return entry.paused
-              ? [reconcile({ ...watch.config, paused: true }, watch, now())]
-              : [watch];
-          });
-          save(token, state);
+        const retained = state.watches.flatMap((watch) => {
+          const entry = request.consent.find((c) => c.id === watch.id);
+          if (!entry || entry.board !== watch.config.board) return [];
+          return entry.paused && watch.next !== null
+            ? [reconcile({ ...watch.config, paused: true }, watch, now())]
+            : [watch];
+        });
+        if (revision === state.revision) {
+          if (state.watches.some((watch, i) => retained[i] !== watch)) return;
+        } else {
+          save(token, { revision, watches: retained });
         }
         return [];
       }
