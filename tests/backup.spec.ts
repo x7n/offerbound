@@ -139,7 +139,7 @@ test("missing local story sources block download and comparison without blaming 
 
 test("round trip compares scoped IDs, checks exact story versions and never writes", async ({ page }, info) => {
   const company = crypto.randomUUID(), role = crypto.randomUUID(), token = crypto.randomUUID();
-  const resumeId = "1780000000000-" + crypto.randomUUID();
+  const resumeId = "early/copy";
   const versionId = crypto.randomUUID(), earlier = crypto.randomUUID(), storyId = crypto.randomUUID();
   const question = { id: crypto.randomUUID(), type: "Behavioral", text: "A challenge?", roles: [role], detail: "" };
   const opening = crypto.randomUUID();
@@ -313,6 +313,8 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   await expect(panel.getByText("1 conflict")).toBeVisible();
   await expect(panel.getByText("1 to add")).toBeVisible();
   for (const mutate of [
+    () => { Object.assign(data.companies[0].applications[0].submitted, { resumeId: "early", versionId: "copy/" + earlier }); },
+    () => { Object.assign(data.companies[0].sessions[0].origin, { resumeId: "early", versionId: "copy/" + versionId }); },
     () => { data.companies[0].sessions[0].origin.versionId = earlier; },
     () => { data.versions.pop(); },
     () => { data.companies[0].applications[0].submitted.resumeId = "1780000000001-" + crypto.randomUUID(); },

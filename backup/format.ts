@@ -90,7 +90,7 @@ function inventory(data: Snapshot, source: "workspace" | "file") {
   const openings = new Set<string>();
   type Story = { text: string; employer: string; role: string; title?: string };
   const versions = new Map<string, { name: string; number: number; stories: Map<string, Story> }>();
-  const key = (r: { resumeId: string; versionId: string }) => r.resumeId + "/" + r.versionId;
+  const key = (r: { resumeId: string; versionId: string }) => JSON.stringify([r.resumeId, r.versionId]);
   for (const r of [...data.drafts, ...data.versions]) {
     const ids = new Set<string>();
     const stories = new Map<string, Story>();
