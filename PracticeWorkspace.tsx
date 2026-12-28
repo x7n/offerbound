@@ -1,4 +1,4 @@
-import { DesignPractice, DesignHistory } from "./DesignPractice";
+import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
 import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -158,46 +158,6 @@ export function PracticeWorkspace({
   close,
 }: Props) {
   const [s, setSession] = useState(initial);
-  const response = useRef<HTMLTextAreaElement>(null);
-  const replacing = useRef(false);
-  const deletion = useRef<{
-    type: string;
-    start: string;
-    caret: number;
-  } | null>(null);
-  const removed = useRef<{
-    replacedAnswer: string;
-    beforeDeletion?: string;
-    original?: string;
-    source: Pick<Session, "story" | "origin" | "rewritten">;
-  } | null>(null);
-  useEffect(() => {
-    if (!response.current) return;
-    const field = response.current;
-    function beforeInput({ inputType }: InputEvent) {
-      replacing.current =
-        field.selectionStart === 0 && field.selectionEnd === field.value.length;
-      if (
-        field.selectionStart !== field.selectionEnd ||
-        (inputType !== "deleteContentBackward" &&
-          inputType !== "deleteContentForward")
-      ) {
-        deletion.current = null;
-      } else if (
-        deletion.current?.type !== inputType ||
-        deletion.current.caret !== field.selectionStart
-      ) {
-        deletion.current = {
-          type: inputType,
-          start: field.value,
-          caret: field.selectionStart,
-        };
-      }
-    }
-    field.addEventListener("beforeinput", beforeInput);
-    return () => field.removeEventListener("beforeinput", beforeInput);
-  }, []);
-
   const [unsaved, setUnsaved] = useState(false);
   const [stored, setStored] = useState(
     company.sessions?.find((d) => d.id === initial.id),
@@ -213,8 +173,8 @@ export function PracticeWorkspace({
     JSON.stringify(stored) !==
       JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
     !!company.sessions?.some((d) => d.id !== s.id && matchesDraft(d, s));
-  const date = useLocalDate();
   const q = s.question;
+  const question = [q.text, q.detail].filter(Boolean).join("\n");
   const source =
     q.type === "System design"
       ? "System design"
@@ -265,6 +225,81 @@ export function PracticeWorkspace({
     );
     return ok;
   }
+  const props = {
+    s,
+    company,
+    plan,
+    role,
+    label,
+    save,
+    close,
+    conflict,
+    unsaved,
+    stored: !!stored,
+  };
+  return q.type === "System design" ? (
+    <DesignPractice {...props} />
+  ) : (
+    <BehavioralPractice {...props} question={question} source={source} />
+  );
+}
+
+function BehavioralPractice({
+  s,
+  company,
+  plan,
+  role,
+  label,
+  save,
+  close,
+  conflict,
+  unsaved,
+  stored,
+  question,
+  source,
+}: PracticeProps & { question: string; source: string }) {
+  const q = s.question;
+  const date = useLocalDate();
+  const response = useRef<HTMLTextAreaElement>(null);
+  const replacing = useRef(false);
+  const deletion = useRef<{
+    type: string;
+    start: string;
+    caret: number;
+  } | null>(null);
+  const removed = useRef<{
+    replacedAnswer: string;
+    beforeDeletion?: string;
+    original?: string;
+    source: Pick<Session, "story" | "origin" | "rewritten">;
+  } | null>(null);
+  useEffect(() => {
+    if (!response.current) return;
+    const field = response.current;
+    function beforeInput({ inputType }: InputEvent) {
+      replacing.current =
+        field.selectionStart === 0 && field.selectionEnd === field.value.length;
+      if (
+        field.selectionStart !== field.selectionEnd ||
+        (inputType !== "deleteContentBackward" &&
+          inputType !== "deleteContentForward")
+      ) {
+        deletion.current = null;
+      } else if (
+        deletion.current?.type !== inputType ||
+        deletion.current.caret !== field.selectionStart
+      ) {
+        deletion.current = {
+          type: inputType,
+          start: field.value,
+          caret: field.selectionStart,
+        };
+      }
+    }
+    field.addEventListener("beforeinput", beforeInput);
+    return () => field.removeEventListener("beforeinput", beforeInput);
+  }, []);
+
   const verified = testedModels(plan);
   const [selection, select] = useState(evaluationKey(verified[0]));
   const agent = verified.find((t) => evaluationKey(t) === selection);
@@ -307,7 +342,6 @@ export function PracticeWorkspace({
       ? stream
       : (current?.findings ?? []);
   const chosen = index === undefined ? undefined : cards[index];
-  const question = [q.text, q.detail].filter(Boolean).join("\n");
   const tasks: Coach[] = chosen?.feedback
     ? [
         {
@@ -464,22 +498,6 @@ export function PracticeWorkspace({
       setActive(undefined);
     }
   }
-  if (q.type === "System design")
-    return (
-      <DesignPractice
-        {...{
-          s,
-          company,
-          plan,
-          label,
-          save,
-          close,
-          conflict,
-          unsaved,
-          stored: !!stored,
-        }}
-      />
-    );
   const limit = evidenceLimit(s.answer);
   const disabled = busy || unsaved || conflict;
   const canSend =

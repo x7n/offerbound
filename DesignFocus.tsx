@@ -54,15 +54,16 @@ function create(topic: string, check = ""): Focus {
   };
 }
 export function DesignFocus({
-  initial,
+  items,
+  set,
   prompt,
   detail,
 }: {
-  initial?: Focus[];
+  items: Focus[];
+  set: (items: Focus[]) => void;
   prompt: string;
   detail: string;
 }) {
-  const [items, set] = useState(initial ?? []);
   const [preview, show] = useState<boolean>();
   function patch(topic: string, change: Partial<Focus>) {
     set(items.map((f) => (f.topic === topic ? { ...f, ...change } : f)));

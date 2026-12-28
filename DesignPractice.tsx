@@ -26,6 +26,7 @@ import {
   evaluationKey,
   modelConsentKey,
   readWorkspace,
+  subscribePlan,
   testedModels,
   type Company,
   type Plan,
@@ -156,7 +157,8 @@ function optional(n: Section) {
 function slug(n: Section) {
   return "design-" + n.replaceAll(" ", "-");
 }
-type Props = {
+export type PracticeProps = {
+  role?: Company["roles"][number];
   s: Session;
   company: Company;
   plan: Plan;
@@ -177,9 +179,9 @@ export function DesignPractice({
   conflict,
   unsaved,
   stored,
-}: Props) {
-  const q = s.question,
-    role = company.roles.find((r) => r.id === s.role);
+  role,
+}: PracticeProps) {
+  const q = s.question;
   const target = [
     company.name,
     role?.title || "No role",
@@ -330,6 +332,16 @@ export function DesignPractice({
     const { provider, engine, profileId, profileName } = agent;
     const controller = new AbortController();
     control.current = controller;
+    let stale = false;
+    const unsubscribe = subscribePlan(() => {
+      if (workspace.isCurrent()) return;
+      stale = true;
+      controller.abort();
+      setRunning(undefined);
+    });
+    const requireCurrent = () => {
+      if (controller.signal.aborted || !workspace.isCurrent()) throw Error();
+    };
     const report: Report = {
       target,
       answer,
@@ -342,9 +354,8 @@ export function DesignPractice({
     };
     try {
       for (const task of pending) {
+        requireCurrent();
         if (
-          !workspace.isCurrent() ||
-          controller.signal.aborted ||
           location.hostname !== "127.0.0.1" ||
           location.protocol !== "http:"
         )
@@ -376,12 +387,14 @@ export function DesignPractice({
         });
         if (!res.ok) throw Error();
         const result = await readResult(res, (event) => {
+          requireCurrent();
           if (event.type === "finding" && event.fields.finding)
             setPartial(event.fields.finding);
         });
+        requireCurrent();
         receipt.usage = result.usage;
         card.feedback = validateDesign(task, result.feedback);
-        if (!card.feedback || controller.signal.aborted) throw Error();
+        if (!card.feedback) throw Error();
         receipt.outcome = "Completed";
         setCards([...report.cards]);
       }
@@ -395,7 +408,8 @@ export function DesignPractice({
           : "Request failed. Check the connection and retry.",
       );
     } finally {
-      if (!workspace.isCurrent())
+      unsubscribe();
+      if (stale || !workspace.isCurrent())
         setMessage("Plan changed. Result discarded. Review again.");
       else if (report.cards.length)
         save({

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { type DesignTask, validateDesign } from "../design";
+import { type DesignTask, evidence, validateDesign } from "../design";
 import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
 const key = "offerbound.plan.v2";
 async function seed(page: Page, withSignal = false) {
@@ -92,6 +92,41 @@ async function seed(page: Page, withSignal = false) {
     );
   return { click, state, url, round, role };
 }
+test("SD: diagram evidence distinguishes arrow direction and frame membership", () => {
+  const project = (reverse: boolean) =>
+    evidence(
+      {
+        fields: {},
+        diagramRevision: 1,
+        level: "General",
+        scene: JSON.stringify({
+          elements: [
+            { type: "frame", id: "region", name: "West" },
+            {
+              type: "arrow",
+              frameId: "region",
+              startBinding: { elementId: "API" },
+              endBinding: { elementId: "Queue" },
+              startArrowhead: reverse ? "arrow" : null,
+              endArrowhead: reverse ? null : "arrow",
+            },
+          ],
+        }),
+      },
+      "Architecture",
+    ).map((row) => JSON.parse(row.value));
+  const [frame, forward] = project(false);
+  expect(frame).toMatchObject({ id: "region", name: "West" });
+  expect(forward).toMatchObject({
+    frameId: "region",
+    startArrowhead: null,
+    endArrowhead: "arrow",
+  });
+  expect(project(true)[1]).toMatchObject({
+    startArrowhead: "arrow",
+    endArrowhead: null,
+  });
+});
 test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", async ({
   page,
 }, info) => {
@@ -223,14 +258,51 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
     ).toBeUndefined();
     return route.fulfill({
       contentType: "application/x-ndjson",
-      body: [
-        { type: "finding", fields: { finding: "Bounded" } },
-        { type: "complete", data: { feedback, usage: {} } },
-      ]
-        .map((e) => JSON.stringify(e) + "\n")
-        .join(""),
+      body: JSON.stringify({
+        type: "complete",
+        data: { feedback, usage: {} },
+      }) + "\n",
     });
   });
+  async function streamProgress() {
+    await page.evaluate(() => {
+      const request = window.fetch;
+      window.fetch = async (url, init) => {
+        const response = await request(url, init);
+        if (url !== "/local-assessment" || !response.ok) return response;
+        const task = JSON.parse(String(init?.body)).coach;
+        if (
+          task.level !== "Senior" ||
+          (task.section !== "Requirements" && task.mode !== "Company")
+        )
+          return response;
+        const complete = await response.arrayBuffer();
+        const signal = init?.signal ?? undefined;
+        const body = new ReadableStream({
+          start(controller) {
+            const event = { type: "finding", fields: { finding: "Bounded" } };
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+            window.addEventListener(
+              "finish-finding",
+              () => {
+                controller.enqueue(new Uint8Array(complete));
+                controller.close();
+              },
+              { once: true, signal },
+            );
+            signal?.addEventListener("abort", () => controller.error(Error()));
+          },
+        });
+        return new Response(body, { headers: response.headers });
+      };
+    });
+  }
+  async function finish(status: string) {
+    const progress = page.getByRole("status").filter({ hasText: status });
+    await expect(progress).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-finding")));
+    await expect(progress).toHaveCount(0);
+  }
   await page.getByLabel("Filter by role").selectOption(role.id);
   await click("Practice question");
   await overrideDefault(page.getByLabel("Agent and model"));
@@ -255,7 +327,9 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   }
   await send("Check requirements");
   await expect(page.getByText(/Request failed/)).toBeVisible();
+  await streamProgress();
   await send("Check requirements");
+  await finish("Checking Requirements · Bounded");
   await expect(
     page.locator("#design-Requirements").getByText("Draft check · Senior"),
   ).toBeVisible();
@@ -279,7 +353,32 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   ).toBeVisible();
   await input.fill("Bounded retries");
   await expect(page.getByText(/Check out of date/)).toBeVisible();
+  await streamProgress();
   await send("Evaluate full design");
+  await finish("Evaluating Requirements · Bounded");
+  const companyProgress = "Checking company signals · Bounded";
+  await expect(page.getByText(companyProgress)).toBeVisible();
+  const score = page.getByText("Requirements · Senior · 3 Meets bar");
+  await expect(score).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto("/agents");
+  await other.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.tests.unshift({
+      ...plan.tests[0],
+      id: crypto.randomUUID(),
+      date: new Date().toISOString(),
+    });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await expect(page.getByText(/Result discarded/)).toBeVisible();
+  await expect(page.getByText(companyProgress)).toHaveCount(0);
+  await expect(score).toHaveCount(0);
+  expect((await state()).sessions[0].design.reports).toHaveLength(2);
+  await other.close();
+  await send("Evaluate full design");
+  await finish("Evaluating Requirements · Bounded");
+  await finish(companyProgress);
   await expect(page.getByText("3 of 7 sections scored")).toBeVisible();
   await expect(page.getByText("Data flow · Skipped")).toBeVisible();
   await expect(page.getByText("API · Unscored")).toBeVisible();
@@ -321,6 +420,10 @@ test("QB-2: focus presets preserve edits, preview exclusions and version the bri
   await click("Distributed cache");
   await click("Analytics dashboard");
   await page.getByLabel("Expiry · Senior").fill("Bound clock skew");
+  const type = page.getByLabel("Question type");
+  await type.selectOption("Behavioral");
+  await type.selectOption("Coding");
+  await type.selectOption("System design");
   await click("Preview evaluation brief");
   await expect(
     page.getByText("Required · Expiry · What bounds staleness?", {

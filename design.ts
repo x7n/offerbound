@@ -156,8 +156,12 @@ export function evidence(answer: Answer, section: Section) {
         height: e.height,
         angle: e.angle,
         text: e.type === "text" ? e.text : undefined,
+        name: e.type === "frame" || e.type === "magicframe" ? e.name : undefined,
+        frameId: e.frameId,
         container: e.containerId,
         points: e.points,
+        startArrowhead: e.startArrowhead,
+        endArrowhead: e.endArrowhead,
         from: e.startBinding?.elementId,
         to: e.endBinding?.elementId,
       });

@@ -96,6 +96,7 @@ const labels = {
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
 function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
+  const [items, setItems] = useState(q?.focus ?? []);
   const [prompt, setPrompt] = useState(q?.text ?? "");
   const [detail, setDetail] = useState(q?.detail ?? "");
   const [type, setType] = useState<Prompt["type"]>(q?.type ?? "Behavioral");
@@ -131,7 +132,12 @@ function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
         />
       </label>
       {type === "System design" && (
-        <DesignFocus initial={q?.focus} prompt={prompt} detail={detail} />
+        <DesignFocus
+          items={items}
+          set={setItems}
+          prompt={prompt}
+          detail={detail}
+        />
       )}
       {type === "Behavioral" && (
         <fieldset>
