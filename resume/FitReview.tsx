@@ -50,7 +50,7 @@ function Picker({ opening }: { opening: Opening }) {
   }>({ receipts: [] });
   const [selected, select] = useState("");
   const [choice, setChoice] = useState<Choice>();
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState<string>();
   const [message, setMessage] = useState("");
   useEffect(() => {
     const channel = new BroadcastChannel(deletionChannel);
@@ -91,6 +91,7 @@ function Picker({ opening }: { opening: Opening }) {
   if (typeof workspace === "string") return <p>Waiting for your local plan.</p>;
   const models = testedModels(workspace.plan);
   const agent = models.find((t) => t.id === model) ?? models[0];
+  if (model !== agent?.id) setModel(agent?.id);
   const options = records?.flatMap(
     (record) =>
       record.draft.versions?.map((v, i) => (

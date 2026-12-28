@@ -654,7 +654,7 @@ test("deleting a resume discards its existing and late fit receipts only", async
   await expect(page.locator(".fit")).not.toContainText("Pasted resume");
 });
 
-test("capturing another posting preserves an active fit check and private edits", async ({ page }) => {
+test("capture prioritizes the matching result and preserves fit across model tests", async ({ page }) => {
   test.setTimeout(60000);
   await setup(page);
   const pending = Promise.withResolvers<void>();
@@ -673,7 +673,7 @@ test("capturing another posting preserves an active fit check and private edits"
     route.fulfill({
       headers: { "access-control-allow-origin": "*" },
       json: {
-        id: 123, absolute_url: url, company_name: "Harbor Labs",
+        id: 123, absolute_url: url, company_name: "Cedar Labs",
         title: "Platform Engineer", content: posting,
       },
     }),
@@ -683,9 +683,14 @@ test("capturing another posting preserves an active fit check and private edits"
   await original.getByText("Approve and send").click();
   await sent;
   const input = page.getByLabel("Paste a job URL");
+  const first = page.locator(".intake > article.record").first();
+  await input.fill("https://example.org/pending");
+  await input.press("Enter");
+  await expect(first).toContainText("Needs retry");
   await input.fill(url);
   await input.press("Enter");
   await expect(page.getByText("Opening saved.")).toBeVisible();
+  await expect(first).toContainText("Platform Engineer");
   pending.resolve();
   await expect(original.getByText("50% evidence coverage")).toBeVisible();
   await page.getByText("Close fit review").click();
@@ -700,11 +705,40 @@ test("capturing another posting preserves an active fit check and private edits"
   await proposal.fill(edited);
   await input.fill("https://example.org/another");
   await input.press("Enter");
-  await expect(page.getByText("Needs retry")).toBeVisible();
+  await expect(first).toContainText("https://example.org/another");
+  await input.fill("https://example.org/pending");
+  await input.press("Enter");
+  await expect(first).toContainText("https://example.org/pending");
+  await input.fill(url);
+  await input.press("Enter");
+  await expect(page.getByText("Already saved.")).toBeVisible();
+  await expect(first).toContainText("Platform Engineer");
   await expect(picker).toHaveValue(version);
   await expect(proposal).toHaveValue(edited);
   await expect(captured.getByText("50% evidence coverage")).toBeVisible();
   await expect(captured.locator(".receipt")).toHaveCount(1);
+
+  const destination = captured.getByLabel("Fit agent and model");
+  const selected = await destination.inputValue();
+  const other = await page.context().newPage();
+  await other.goto("/agents");
+  await other.evaluate(() => {
+    const key = "offerbound.plan.v2";
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.tests.unshift({
+      ...plan.tests[0],
+      id: crypto.randomUUID(),
+      date: new Date(Date.parse(plan.tests[0].date) + 1000).toISOString(),
+      engine: "gpt-6.2-astra",
+    });
+    localStorage.setItem(key, JSON.stringify(plan));
+  });
+  await expect(destination.locator("option")).toHaveCount(2);
+  await expect(destination).toHaveValue(selected);
+  await expect(proposal).toHaveValue(edited);
+  await destination.selectOption({ index: 0 });
+  await expect(proposal).toHaveCount(0);
+  await expect(captured.getByText("Approve and send")).toBeVisible();
 });
 
 for (const change of ["opening", "model test", "connection"]) {

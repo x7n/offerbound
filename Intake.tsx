@@ -116,6 +116,16 @@ export default function Intake({
       : "Link saved for retry. Only Greenhouse job board links can be read.";
   }
   const message = status();
+  const results = [
+    ...pending.filter((source) => source !== reading),
+    ...openings(plan).filter((item) => item.company.id !== companyId),
+  ];
+  const match =
+    typeof feedback !== "string" && (record ? record.opening.id : feedback.source);
+  const index = results.findIndex(
+    (item) => (typeof item === "string" ? item : item.opening.id) === match,
+  );
+  if (index > 0) results.unshift(...results.splice(index, 1));
 
   async function capture(input: string, action: "submit" | "retry") {
     if (reading) return;
@@ -196,17 +206,23 @@ export default function Intake({
           {record.opening.title} · Continue company setup
         </Link>
       )}
-      {pending
-        .filter((source) => source !== reading)
-        .map((source) => (
-          <article className="record" key={source}>
+      {results.map((item) =>
+        typeof item !== "string" ? (
+          <OpeningCard
+            key={item.opening.id}
+            record={item}
+            navigation={navigation}
+            visible={inbox || item.opening.id === match}
+          />
+        ) : (
+          <article className="record" key={item}>
             <strong>Needs retry</strong>
-            <p>{source}</p>
+            <p>{item}</p>
             <div className="actions">
               <button
                 type="button"
                 disabled={!!reading}
-                onClick={() => void capture(source, "retry")}
+                onClick={() => void capture(item, "retry")}
               >
                 Retry
               </button>
@@ -218,7 +234,7 @@ export default function Intake({
                   setFeedback(
                     save({
                       ...plan,
-                      pendingLinks: pending.filter((url) => url !== source),
+                      pendingLinks: pending.filter((url) => url !== item),
                     })
                       ? "Link removed."
                       : storageError,
@@ -229,17 +245,8 @@ export default function Intake({
               </button>
             </div>
           </article>
-        ))}
-      {openings(plan)
-        .filter((item) => item.company.id !== companyId)
-        .map((item) => (
-          <OpeningCard
-            key={item.opening.id}
-            record={item}
-            navigation={navigation}
-            visible={inbox || (!!record && item.opening.id === record.opening.id)}
-          />
-        ))}
+        ),
+      )}
     </section>
   );
 }
