@@ -1,11 +1,12 @@
 import { test, expect } from "@playwright/test";
 
+const liveOrigin = `http://127.0.0.1:${Number(process.env.OFFERBOUND_TEST_PORT ?? 3921)}`;
 const live = process.env.OFFERBOUND_LIVE === "1";
 test("review, cancel, retry, reassess and disconnect", async ({
   page,
 }, info) => {
   test.setTimeout(live ? 480000 : 30000);
-  const origin = live ? "http://127.0.0.1:3921" : "";
+  const origin = live ? liveOrigin : "";
   const text = (name: string) => page.getByText(name, { exact: true });
   const requests: unknown[] = [];
   page.on("request", (req) => {
@@ -153,7 +154,7 @@ test("review, cancel, retry, reassess and disconnect", async ({
 test("the local boundary rejects other origins and unexpected request fields", async ({
   request, baseURL,
 }) => {
-  const host = live ? "http://127.0.0.1:3921" : baseURL!;
+  const host = live ? liveOrigin : baseURL!;
   const endpoint = host + "/local-assessment";
   const headers = { origin: host, "sec-fetch-site": "same-origin" };
   const data = { provider: "codex", engine: "gpt-6.2-sol" };
@@ -583,6 +584,8 @@ test("approval checks storage before delayed notifications and keeps the draft",
   await other.goto("/agents");
   await other.getByText("Connect Codex", { exact: true }).click();
   await expect(other.getByText("Remove Codex")).toBeVisible();
+  await other.getByText("Connect Claude Code", { exact: true }).click();
+  await expect(other.getByText("Remove Claude Code")).toBeVisible();
   await page.addInitScript(() => {
     window.addEventListener("storage", (event) => event.stopImmediatePropagation(), true);
   });
@@ -596,10 +599,28 @@ test("approval checks storage before delayed notifications and keeps the draft",
   const connection = page.getByRole("combobox", { name: "Connection" });
   const engine = page.getByRole("combobox", { name: "Engine" });
   const approve = page.getByText("Approve and send");
+  const review = page.getByText("Select answer and review sharing");
+  await connection.selectOption("claude");
+  await engine.selectOption("claude-haiku-5-5");
+  await review.click();
+  await other.getByText("Test Codex", { exact: true }).click();
+  await expect(other.getByText("Codex test passed.")).toBeVisible();
+  await approve.click();
+  await expect(page.getByText(/Nothing sent/)).toBeVisible();
+  await expect(approve).toHaveCount(0);
+  await expect(connection).toHaveValue("claude");
+  await expect(engine).toHaveValue("claude-haiku-5-5");
+  await expect(draft).toHaveValue("Check pending orders.");
+  expect(requests).toBe(3);
+  await review.click();
+  await expect(page.getByText(/Nothing sent/)).toHaveCount(0);
+  await approve.click();
+  await expect(page.getByText("Assessment · Completed")).toBeVisible();
+  expect(requests).toBe(4);
   for (const change of ["unreadable", "removed"]) {
     await connection.selectOption("codex");
     await engine.selectOption("gpt-6.2-sol");
-    await page.getByText("Select answer and review sharing").click();
+    await review.click();
     await expect(approve).toBeVisible();
     if (change === "removed") {
       await other.getByText("Remove Codex").click();
@@ -613,7 +634,9 @@ test("approval checks storage before delayed notifications and keeps the draft",
     await expect(page.getByText(/Nothing sent/)).toBeVisible();
     await expect(approve).toHaveCount(0);
     await expect(draft).toHaveValue("Check pending orders.");
-    expect(requests).toBe(1);
+    await expect(connection).toHaveValue("");
+    await expect(engine).toHaveValue("");
+    expect(requests).toBe(4);
     if (change === "unreadable") {
       await page.reload();
       await draft.fill("Check pending orders.");

@@ -923,6 +923,107 @@ for (const provider of ["claude", "codex"]) {
   });
 }
 
+test("manual previews expire only for tests of the chosen provider and engine", async ({
+  page,
+  context,
+}) => {
+  await start(page, true, "EXPERIENCE\n" + first);
+  const destination = page.getByLabel("Destination");
+  const model = "claude/claude-sonnet-5-6";
+  await destination.selectOption(model);
+  await page.getByText("Choose experience excerpts").click();
+  const excerpt = page.locator(".requests").getByRole("checkbox");
+  await excerpt.check();
+  const preview = page.getByText("Preview requests");
+  const approve = page.getByText("Approve and send");
+  await preview.click();
+  await expect(approve).toBeVisible();
+
+  const other = await context.newPage();
+  await other.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+    }),
+  );
+  await other.goto("/agents");
+  await other.getByText("Add another Claude Code").click();
+  await other.getByLabel("Claude Code name").fill("Alternate");
+  await other.getByLabel("Claude Code test model").selectOption("claude-haiku-5-5");
+  await other.getByText("Connect Claude Code", { exact: true }).click();
+  const scan = page.getByLabel("Scan agent and model");
+  await expect(scan.locator("option")).toHaveCount(2);
+  await expect(approve).toBeVisible();
+
+  await other.getByText("Test Claude Code", { exact: true }).click();
+  await expect(preview).toBeEnabled();
+  await expect(approve).toHaveCount(0);
+  await expect(destination).toHaveValue(model);
+  await expect(excerpt).toBeChecked();
+  await preview.click();
+  await expect(approve).toBeVisible();
+
+  await other.evaluate(() => {
+    const key = "offerbound.plan.v2";
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const [latest] = plan.tests;
+    for (const outcome of ["Failed", "Canceled"]) {
+      plan.tests.push({
+        ...latest, id: crypto.randomUUID(), outcome, date: "2025-01-01T00:00:00Z",
+      });
+    }
+    localStorage.setItem(key, JSON.stringify(plan));
+  });
+  await expect(preview).toBeEnabled();
+  await expect(approve).toHaveCount(0);
+  await expect(destination).toHaveValue(model);
+  await expect(excerpt).toBeChecked();
+});
+
+test("replacing the last previewed connection requires fresh approval", async ({
+  page,
+  context,
+}) => {
+  await start(page, true, "EXPERIENCE\n" + first);
+  const destination = page.getByLabel("Destination");
+  const model = "claude/claude-haiku-5-5";
+  await destination.selectOption(model);
+  await page.getByText("Choose experience excerpts").click();
+  await page.locator(".requests").getByRole("checkbox").check();
+  const preview = page.getByText("Preview requests");
+  const approve = page.getByText("Approve and send");
+  await preview.click();
+  await expect(approve).toBeVisible();
+
+  const other = await context.newPage();
+  await other.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+    }),
+  );
+  await other.goto("/agents");
+  await other.getByText("Remove Claude Code").click();
+  await expect(destination).toHaveValue("");
+  await expect(approve).toHaveCount(0);
+  await other.getByLabel("Claude Code name").fill("Replacement");
+  await other.getByText("Connect Claude Code", { exact: true }).click();
+  await expect(destination).toHaveValue(model);
+  await expect(preview).toBeEnabled();
+  await preview.click();
+  await expect(approve).toBeVisible();
+
+  await other.evaluate(() => {
+    const key = "offerbound.plan.v2";
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const replacement = plan.profiles.find((p: { provider: string }) => p.provider === "claude");
+    replacement.id = crypto.randomUUID();
+    replacement.name = "Another connection";
+    localStorage.setItem(key, JSON.stringify(plan));
+  });
+  await expect(preview).toBeEnabled();
+  await expect(destination).toHaveValue(model);
+  await expect(approve).toHaveCount(0);
+});
+
 test("partial sections survive edits, cancellation and rejected output, then review incrementally", async ({
   page,
 }) => {

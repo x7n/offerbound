@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReceiptView } from "../AgentControls";
-import { providers, type Receipt } from "../agents";
-import { readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
+import { profileLabel, type Receipt } from "../agents";
+import { evaluationKey, modelConsentKey, readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
 import { openings } from "../postings";
 import { deletionChannel } from "./channels";
 import { readResult } from "./events";
@@ -50,7 +50,7 @@ function Picker({ opening }: { opening: Opening }) {
   }>({ receipts: [] });
   const [selected, select] = useState("");
   const [choice, setChoice] = useState<Choice>();
-  const [model, setModel] = useState<string>();
+  const [model, setModel] = useState("");
   const [message, setMessage] = useState("");
   useEffect(() => {
     const channel = new BroadcastChannel(deletionChannel);
@@ -90,8 +90,8 @@ function Picker({ opening }: { opening: Opening }) {
   }, [record, selected]);
   if (typeof workspace === "string") return <p>Waiting for your local plan.</p>;
   const models = testedModels(workspace.plan);
-  const agent = models.find((t) => t.id === model) ?? models[0];
-  if (model !== agent?.id) setModel(agent?.id);
+  const agent = models.find((t) => evaluationKey(t) === model) ?? models[0];
+  if (model !== evaluationKey(agent)) setModel(evaluationKey(agent));
   const options = records?.flatMap(
     (record) =>
       record.draft.versions?.map((v, i) => (
@@ -133,10 +133,10 @@ function Picker({ opening }: { opening: Opening }) {
       {agent ? (
         <label>
           Fit agent and model
-          <select value={agent.id} onChange={(e) => setModel(e.target.value)}>
+          <select value={model} onChange={(e) => setModel(e.target.value)}>
             {models.map((t) => (
-              <option key={t.id} value={t.id}>
-                {providers[t.provider].name} · {t.engine}
+              <option key={t.id} value={evaluationKey(t)}>
+                {profileLabel(t.provider, t.profileName)} · {t.engine}
               </option>
             ))}
           </select>
@@ -148,13 +148,7 @@ function Picker({ opening }: { opening: Opening }) {
       )}
       {agent && choice && choice.version.versionId === selected && (
         <Review
-          key={JSON.stringify([
-            selected,
-            agent.id,
-            agent.provider,
-            agent.engine,
-            opening,
-          ])}
+          key={JSON.stringify([selected, modelConsentKey(workspace.plan, agent), opening])}
           choice={choice}
           workspace={workspace}
           opening={opening}
@@ -256,6 +250,7 @@ function Review({
     setResult(undefined);
     setRunning(true);
     setError("");
+    const consent = modelConsentKey(workspace.plan, agent);
     let latest = workspace;
     function current() {
       signal.throwIfAborted();
@@ -268,7 +263,7 @@ function Review({
       if (
         JSON.stringify(posting?.opening) !== JSON.stringify(opening) ||
         !testedModels(next.plan).some(
-          (test) => test.id === agent.id && test.provider === provider && test.engine === engine,
+          (test) => modelConsentKey(next.plan, test) === consent,
         )
       )
         throw Error();
@@ -288,6 +283,8 @@ function Review({
         date: new Date().toISOString(),
         provider,
         engine,
+        profileId: agent.profileId,
+        profileName: agent.profileName,
         label,
         outcome: "Failed",
         usage: {},
@@ -364,7 +361,7 @@ function Review({
     <>
       <h3>{label}</h3>
       <p>
-        One call to {providers[provider].name} · {engine} sends the job
+        One call to {profileLabel(agent.provider, agent.profileName)} · {engine} sends the job
         description and verified wording and facts from this version only.
         Personal details in that text may be shared. Provider usage may apply.
       </p>

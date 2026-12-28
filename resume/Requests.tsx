@@ -8,6 +8,7 @@ import {
   type Provider,
   type Receipt,
 } from "../agents";
+import { profilesFor } from "../AgentControls";
 import type { Workspace } from "../plan";
 import {
   clearRole,
@@ -53,7 +54,11 @@ export function Requests({
   const [role, setRole] = useState("");
   const [level, setLevel] = useState("");
   const [destination, setDestination] = useState("");
-  const [preview, setPreview] = useState<ResumeRequest[]>();
+  const [preview, setPreview] = useState<{
+    requests: ResumeRequest[];
+    profileIds: string[];
+    testIds: string;
+  }>();
   const panel = useRef<HTMLElement>(null);
   const [status, setStatus] = useState("");
   useEffect(() => () => activeRef.current?.abort(), [activeRef]);
@@ -89,7 +94,21 @@ export function Requests({
   const chosen = choices.filter((_, i) => selection.includes(keys[i]));
   if (importing && custom.trim()) chosen.push(custom);
   const [provider, engine] = destination.split("/") as [Provider, string];
-  const connected = plan.connections.includes(provider);
+  const profileIds = profilesFor(plan)
+    .filter((profile) => profile.provider === provider)
+    .map((profile) => profile.id);
+  const connected = profileIds.length > 0;
+  const testIds = plan.tests
+    .filter((test) => test.provider === provider && test.engine === engine)
+    .map((test) => test.id)
+    .join("/");
+  if (
+    preview &&
+    (preview.testIds !== testIds ||
+      !profileIds.some((id) => preview.profileIds.includes(id)))
+  ) {
+    setPreview(undefined);
+  }
   const tasks: Task[] = importing
     ? chosen.map((text) => ({ kind: "import", text }))
     : criteria.options.map((criterion) => ({
@@ -112,7 +131,7 @@ export function Requests({
           roleBlocks(task.text).every(clearRole)),
     );
   const confirmed =
-    valid && preview && JSON.stringify(preview) === JSON.stringify(requests);
+    valid && preview && JSON.stringify(preview.requests) === JSON.stringify(requests);
   function reset() {
     setPreview(undefined);
     setSelection([]);
@@ -129,7 +148,7 @@ export function Requests({
     let completed = 0;
     let stories = 0;
     try {
-      for (const input of preview) {
+      for (const input of preview.requests) {
         const { task, provider, engine } = input;
         if (controller.signal.aborted || !workspace.isCurrent()) {
           setStatus(
@@ -146,7 +165,7 @@ export function Requests({
             " · " +
             (completed + 1) +
             " of " +
-            preview.length +
+            preview.requests.length +
             " · " +
             providers[provider].name,
         );
@@ -417,8 +436,8 @@ export function Requests({
               {confirmed ? (
                 <>
                   <h3>
-                    {providers[preview[0].provider].name} · {preview[0].engine}{" "}
-                    · {preview.length} calls
+                    {providers[provider].name} · {engine}{" "}
+                    · {preview.requests.length} calls
                   </h3>
                   <p>
                     {provider === "claude"
@@ -429,7 +448,7 @@ export function Requests({
                     leaves the approved requests unchanged. Provider usage may
                     incur charges.
                   </p>
-                  {preview.map((r, i) => (
+                  {preview.requests.map((r, i) => (
                     <div key={i}>
                       <strong>Call {i + 1}</strong>
                       <pre tabIndex={0} className="source">
@@ -445,7 +464,10 @@ export function Requests({
                   </div>
                 </>
               ) : (
-                <button disabled={!valid} onClick={() => setPreview(requests)}>
+                <button
+                  disabled={!valid}
+                  onClick={() => requests && setPreview({ requests, profileIds, testIds })}
+                >
                   Preview requests
                 </button>
               )}

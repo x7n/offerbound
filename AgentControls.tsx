@@ -1,24 +1,60 @@
 import { useEffect, useRef, useState } from "react";
+import { normalizeName } from "./NameLookup";
+import { matches } from "./postings";
 import {
   failedResult,
   ids,
+  profileLabel,
   providers,
   result,
   type AgentRequest,
   type Assessment,
   type Receipt,
   type Provider,
+  type Profile,
 } from "./agents";
-import { readWorkspace, type Plan, type usePlan, type Workspace } from "./plan";
+import {
+  matchesProfile,
+  readWorkspace,
+  receiptIdentity,
+  testedModels,
+  type Plan,
+  type usePlan,
+  type Workspace,
+} from "./plan";
 
 type Pending =
   | { assessment: Assessment; attemptId: string }
-  | { test: Receipt; connect: boolean; previousSuccess?: string };
+  | {
+      test: Receipt;
+      connect?: Profile;
+      previousSuccess?: string;
+      previousIds: string[];
+    };
+
+function canAdd(profiles: Profile[], candidate: Profile) {
+  return !profiles.some(
+    (p) => p.id === candidate.id || matches(p.name, candidate.name),
+  );
+}
 
 function lastSuccessfulTest(plan: Plan, provider: Provider) {
   return plan.tests.find(
     (test) => test.provider === provider && test.outcome === "Completed",
-  )?.id;
+  );
+}
+
+// Reuse the provider ID so legacy receipts still identify the original shortcut.
+export function profilesFor(plan: Plan): Profile[] {
+  return plan.connections.flatMap((provider) => {
+    const saved = plan.profiles?.filter((p) => p.provider === provider);
+    if (saved?.length) return saved;
+    const { name, engines } = providers[provider];
+    const last = lastSuccessfulTest(plan, provider);
+    return [
+      { id: provider, name, provider, engine: last?.engine ?? engines[0] },
+    ];
+  });
 }
 
 export function useAgent(workspace: ReturnType<typeof usePlan>) {
@@ -32,7 +68,9 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
   function store(entry: Pending) {
     const target = pending ? readWorkspace() : workspace;
     if (!target || typeof target === "string") {
-      setMessage("Could not read the plan. Check browser storage and retry saving.");
+      setMessage(
+        "Could not read the plan. Check browser storage and retry saving.",
+      );
       return;
     }
     const { plan, save } = target;
@@ -40,7 +78,9 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
     if ("assessment" in entry) {
       const attempt = plan.attempts.find((a) => a.id === entry.attemptId);
       if (!attempt) {
-        setMessage("The original attempt is missing. This result is still unsaved.");
+        setMessage(
+          "The original attempt is missing. This result is still unsaved.",
+        );
         return;
       }
       next.attempts = plan.attempts.map((a) =>
@@ -50,13 +90,19 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
       );
     } else {
       next.tests = [entry.test, ...plan.tests];
-      const id = entry.test.provider;
+      const { connect, previousSuccess, previousIds } = entry;
+      const profiles = profilesFor(plan);
       if (
-        entry.connect &&
-        !plan.connections.includes(id) &&
-        lastSuccessfulTest(plan, id) === entry.previousSuccess
-      )
-        next.connections = [...plan.connections, id];
+        connect &&
+        (previousIds.length
+          ? profiles.some((p) => previousIds.includes(p.id))
+          : lastSuccessfulTest(plan, connect.provider)?.id === previousSuccess) &&
+        canAdd(profiles, connect)
+      ) {
+        next.profiles = [...profiles, connect];
+        if (!plan.connections.includes(connect.provider))
+          next.connections = [...plan.connections, connect.provider];
+      }
     }
     if (!save(next)) {
       setPending(entry);
@@ -65,12 +111,14 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
     setPending(undefined);
     if (pending) setMessage("Receipt saved.");
     if ("assessment" in entry) {
-      if (entry.assessment.feedback)
-        setMessage("Assessment saved.");
+      if (entry.assessment.feedback) setMessage("Assessment saved.");
     } else if (entry.test.outcome === "Completed") {
-      const name = providers[entry.test.provider].name;
+      const name =
+        entry.test.profileName ?? providers[entry.test.provider].name;
       setMessage(
-        next.connections.includes(entry.test.provider)
+        profilesFor(next).some(
+          (p) => p.id === receiptIdentity(entry.test) && p.name === name,
+        )
           ? name + " test passed."
           : name + " remains disconnected. Successful test receipt saved.",
       );
@@ -151,7 +199,7 @@ export function ReceiptView({ entry, task }: { entry: Receipt; task: string }) {
         {task} · {entry.outcome}
       </strong>
       <small>
-        {providers[entry.provider].name} · Requested {entry.engine} ·{" "}
+        {profileLabel(entry.provider, entry.profileName)} · Requested {entry.engine} ·{" "}
         {new Date(entry.date).toLocaleString()} · {entry.id.slice(0, 8)}
       </small>
       <small>
@@ -175,13 +223,15 @@ export function ReceiptView({ entry, task }: { entry: Receipt; task: string }) {
 export type Agent = ReturnType<typeof useAgent>;
 
 export function Feedback({ feedback }: Pick<Assessment, "feedback">) {
-  return feedback && (
-    <>
-      <h2>Agent feedback</h2>
-      <p>{feedback.finding}</p>
-      <strong>Next exercise</strong>
-      <p>{feedback.exercise}</p>
-    </>
+  return (
+    feedback && (
+      <>
+        <h2>Agent feedback</h2>
+        <p>{feedback.finding}</p>
+        <strong>Next exercise</strong>
+        <p>{feedback.exercise}</p>
+      </>
+    )
   );
 }
 
@@ -232,96 +282,137 @@ export function Connections({
   agent,
   onManage,
 }: Pick<Workspace, "plan" | "save"> & { agent: Agent; onManage?: () => void }) {
-  const [selected, setSelected] = useState<Partial<Record<Provider, string>>>(
-    {},
-  );
+  const profiles = profilesFor(plan);
+  const models = testedModels(plan);
+  const busy = !!agent.running || !!agent.pending;
+  function update(next: Plan, message: string) {
+    onManage?.();
+    agent.setMessage(
+      save(next)
+        ? message
+        : "Could not save. Check browser storage and try again.",
+    );
+  }
+  async function test(profile: Profile, add: boolean) {
+    onManage?.();
+    const { id, provider, engine, name } = profile;
+    if (add && !canAdd(profiles, profile)) {
+      agent.setMessage("Choose a different name for this connection.");
+      return;
+    }
+    const run = await agent.send({ provider, engine });
+    if (!run) return;
+    agent.store({
+      test: { ...run.receipt, profileId: id, profileName: name },
+      connect: add && run.feedback ? profile : undefined,
+      previousSuccess: lastSuccessfulTest(plan, provider)?.id,
+      previousIds: profiles
+        .filter((p) => p.provider === provider)
+        .map((p) => p.id),
+    });
+  }
   return (
     <>
       <p>
-        Use the account currently signed in to each CLI on this Mac. Connecting
-        or testing sends a sample about pausing a rollout and may use your plan
-        allowance.
+        Each provider uses its current CLI login on this Mac. Names are local
+        shortcuts for engines. Connecting or testing sends a sample about
+        pausing a rollout and may use your plan allowance.
       </p>
+      {profiles.map((profile) => {
+        const { id, name, provider, engine } = profile;
+        const last = plan.tests.find((t) => receiptIdentity(t) === id);
+        const supported = providers[provider].engines.includes(engine);
+        const remaining = profiles.filter((p) => p.id !== id);
+        const isDefault = plan.defaultProfile === id;
+        const eligible = models.some((test) => matchesProfile(test, profile));
+        return (
+          <section key={id} className="connection" aria-label={name}>
+            <div>
+              <strong>{name}</strong>
+              {isDefault && <span className="caption"> · Default</span>}
+              <small>
+                {providers[provider].name} · {engine}
+              </small>
+              {!supported && (
+                <small>
+                  Engine unavailable. Choose another for assessment.
+                </small>
+              )}
+              <small>
+                {last
+                  ? `Last test · ${last.engine} · ${last.outcome}`
+                  : "Saved · No test recorded"}
+              </small>
+            </div>
+            <div className="actions">
+              <button
+                type="button"
+                disabled={busy || !supported}
+                onClick={() => test(profile, false)}
+              >
+                Test {name}
+              </button>
+              <button
+                type="button"
+                className="quiet"
+                disabled={busy || (!isDefault && !eligible)}
+                onClick={() =>
+                  update(
+                    {
+                      ...plan,
+                      profiles,
+                      defaultProfile: isDefault ? undefined : id,
+                    },
+                    isDefault
+                      ? "Default cleared."
+                      : name + " selected for new assessments.",
+                  )
+                }
+              >
+                {isDefault ? "Clear default" : "Set as default"}
+              </button>
+              <button
+                type="button"
+                className="quiet"
+                disabled={!!agent.running}
+                onClick={() =>
+                  update(
+                    {
+                      ...plan,
+                      profiles: remaining,
+                      connections: plan.connections.filter((c) =>
+                        remaining.some((p) => p.provider === c),
+                      ),
+                      defaultProfile: isDefault
+                        ? undefined
+                        : plan.defaultProfile,
+                    },
+                    name + " removed. History and CLI login kept.",
+                  )
+                }
+              >
+                Remove {name}
+              </button>
+            </div>
+          </section>
+        );
+      })}
       <div className="grid">
-        {ids.map((id) => {
-          const connected = plan.connections.includes(id);
-          const { name, engines } = providers[id];
-          const engine = selected[id] ?? engines[0];
-          const last = plan.tests.find((t) => t.provider === id);
-          return (
-            <section className="panel" key={id}>
-              <h2>{name}</h2>
-              <p>
-                {connected ? "Saved connection" : "Not connected"}
-                {last && (
-                  <small>
-                    Last test · {last.engine} · {last.outcome}
-                  </small>
-                )}
-              </p>
-              <label>
-                {name} test model
-                <select
-                  value={engine}
-                  disabled={!!agent.running}
-                  onChange={(e) =>
-                    setSelected({ ...selected, [id]: e.target.value })
-                  }
-                >
-                  {engines.map((model) => (
-                    <option key={model}>{model}</option>
-                  ))}
-                </select>
-              </label>
-              <div className="actions">
-                <button
-                  type="button"
-                  disabled={!!agent.running || !!agent.pending}
-                  onClick={async () => {
-                    onManage?.();
-                    const test = await agent.send({
-                      provider: id,
-                      engine,
-                    });
-                    if (!test) return;
-                    agent.store({
-                      test: test.receipt,
-                      connect: !!test.feedback && !connected,
-                      previousSuccess: lastSuccessfulTest(plan, id),
-                    });
-                  }}
-                >
-                  {connected ? "Test" : "Connect"} {name}
-                </button>
-                {connected && (
-                  <button
-                    type="button"
-                    className="quiet"
-                    disabled={!!agent.running}
-                    onClick={() => {
-                      onManage?.();
-                      const removed = save({
-                        ...plan,
-                        connections: plan.connections.filter((c) => c !== id),
-                      });
-                      agent.setMessage(
-                        removed
-                          ? name + " removed. History and CLI login kept."
-                          : "Could not remove connection.",
-                      );
-                    }}
-                  >
-                    Remove {name}
-                  </button>
-                )}
-              </div>
-            </section>
-          );
-        })}
+        {ids.map((id) => (
+          <AddConnection
+            key={id}
+            profiles={profiles}
+            provider={id}
+            busy={busy}
+            connected={plan.connections.includes(id)}
+            test={test}
+            last={plan.tests.find((t) => t.provider === id)}
+          />
+        ))}
       </div>
-      <small>
-        Removing a connection stops future sharing from this plan. Your CLI
-        stays signed in.
+      <small className="disconnect-note">
+        Removing the last connection for a provider disconnects it here. History
+        and CLI logins stay intact.
       </small>
       {!!plan.tests.length && (
         <details>
@@ -332,5 +423,85 @@ export function Connections({
         </details>
       )}
     </>
+  );
+}
+
+function AddConnection({
+  profiles,
+  provider,
+  connected,
+  busy,
+  test,
+  last,
+}: {
+  profiles: Profile[];
+  provider: Provider;
+  connected: boolean;
+  busy: boolean;
+  test: (profile: Profile, add: boolean) => void;
+  last?: Receipt;
+}) {
+  const { name, engines } = providers[provider];
+  const [draft, setDraft] = useState<string>();
+  const label = draft ?? (connected ? "" : name);
+  const [submitted, setSubmitted] = useState<string>();
+  // Only saving this draft should reset it, including a successful retry.
+  if (submitted && profiles.some((p) => p.id === submitted)) {
+    setSubmitted(undefined);
+    setDraft(undefined);
+  }
+  const profileName = normalizeName(label);
+  const [engine, setEngine] = useState(
+    last && engines.includes(last.engine) ? last.engine : engines[0],
+  );
+  const form = (
+    <div className="add-agent">
+      <strong>{name}</strong>
+      {!connected && last && (
+        <small>
+          Last test · {last.engine} · {last.outcome}
+        </small>
+      )}
+      <label>
+        {name} name
+        <input
+          value={label}
+          maxLength={48}
+          disabled={busy}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+      </label>
+      <label>
+        {name} test model
+        <select
+          value={engine}
+          disabled={busy}
+          onChange={(e) => setEngine(e.target.value)}
+        >
+          {engines.map((model) => (
+            <option key={model}>{model}</option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={busy || !profileName}
+        onClick={() => {
+          const id = crypto.randomUUID();
+          setSubmitted(id);
+          test({ id, name: profileName, provider, engine }, true);
+        }}
+      >
+        Connect {name}
+      </button>
+    </div>
+  );
+  return connected ? (
+    <details>
+      <summary>Add another {name}</summary>
+      {form}
+    </details>
+  ) : (
+    form
   );
 }

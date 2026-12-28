@@ -45,6 +45,16 @@ export const feedback = z.strictObject({
 });
 export const result = z.strictObject({ feedback, usage });
 export const failedResult = z.strictObject({ usage });
+const profileId = z.union([provider, z.uuid()]);
+const profileName = z.string().trim().min(1).max(48);
+export const profile = z.object({
+  id: profileId,
+  name: profileName,
+  provider,
+  engine: z.string(),
+});
+export type Profile = z.infer<typeof profile>;
+
 export const receipt = z.object({
   id: z.uuid(),
   date: z.iso.datetime(),
@@ -52,6 +62,8 @@ export const receipt = z.object({
   engine: z.string(),
   outcome: z.enum(["Completed", "Failed", "Canceled"]),
   usage: storedUsage,
+  profileId: profileId.optional(),
+  profileName: profileName.optional(),
 });
 export const assessment = receipt.extend({
   evidence: payload,
@@ -60,4 +72,9 @@ export const assessment = receipt.extend({
   version: z.string(),
 });
 export type Receipt = z.infer<typeof receipt>;
+export function profileLabel(provider: Provider, name?: string) {
+  const label = providers[provider].name;
+  return name && name !== label ? name + " · " + label : label;
+}
+
 export type Assessment = z.infer<typeof assessment>;

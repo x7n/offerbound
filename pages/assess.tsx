@@ -3,13 +3,22 @@ import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import {
   Connections,
+  profilesFor,
   Feedback,
   AgentStatus,
   ReceiptView,
   type Agent,
 } from "../AgentControls";
-import { providers, type Provider, type Assessment } from "../agents";
-import { questions, subscribeExternalPlan, type Workspace } from "../plan";
+import { profileLabel, providers, type Assessment } from "../agents";
+import {
+  matchesProfile,
+  notifyPlanChange,
+  questions,
+  readWorkspace,
+  subscribeExternalPlan,
+  testedModels,
+  type Workspace,
+} from "../plan";
 
 export default function Assess({
   plan,
@@ -23,19 +32,33 @@ export default function Assess({
   const [draft, setAnswer] = useState<string>();
   const answer = draft ?? attempt?.response ?? "";
   const [assistance, setAssistance] = useState("Unspecified");
-  const [provider, setProvider] = useState<Provider | "">("");
-  const [engine, setEngine] = useState("");
+  const saved = profilesFor(plan);
+  // Preserve the original select values for the first connection per CLI.
+  const profiles = saved.map((p) => ({
+    ...p,
+    value:
+      saved.find((item) => item.provider === p.provider) === p
+        ? p.provider
+        : p.id,
+  }));
+  const [destination, setDestination] = useState<{ id: string; engine?: string }>({
+    id: plan.defaultProfile ?? "",
+  });
+  const selected = profiles.find((p) => p.id === destination.id);
+  const provider = selected?.provider;
+  const engine = destination.engine ?? selected?.engine ?? "";
   const [review, setReview] = useState<Pick<Workspace, "isCurrent">>();
   const [stale, setStale] = useState(false);
-  function selectProvider(next: Provider | "") {
-    setStale(false);
-    setProvider(next);
-    setEngine("");
+  function clearDestination() {
+    setDestination({ id: "" });
     setReview(undefined);
   }
-  useEffect(() => subscribeExternalPlan(() => selectProvider("")), []);
-  if (provider && !plan.connections.includes(provider)) {
-    selectProvider("");
+  useEffect(() => subscribeExternalPlan(() => setReview(undefined)), []);
+  const invalidDefault = selected && destination.engine === undefined &&
+    (selected.id !== plan.defaultProfile ||
+      !testedModels(plan).some((test) => matchesProfile(test, selected)));
+  if (destination.id && (!selected || invalidDefault)) {
+    clearDestination();
     return null;
   }
   if (!attempt || !question)
@@ -55,7 +78,8 @@ export default function Assess({
     if (!attempt || !question || !provider || !review || !engine) return;
     setReview(undefined);
     if (!review.isCurrent()) {
-      selectProvider("");
+      if (readWorkspace()) notifyPlanChange();
+      else clearDestination();
       setStale(true);
       return;
     }
@@ -63,6 +87,8 @@ export default function Assess({
     if (!run) return;
     const record: Assessment = {
       ...run.receipt,
+      profileId: selected?.id,
+      profileName: selected?.name,
       evidence,
       assistance,
       feedback: run.feedback,
@@ -124,14 +150,24 @@ export default function Assess({
             <label>
               Connection
               <select
-                value={provider}
+                value={selected?.value ?? ""}
                 disabled={!!agent.running}
-                onChange={(e) => selectProvider(e.target.value as Provider | "")}
+                onChange={(e) => {
+                  const next = profiles.find((p) => p.value === e.target.value);
+                  setReview(undefined);
+                  setStale(false);
+                  setDestination({
+                    id: next?.id ?? "",
+                    engine: next && providers[next.provider].engines.includes(next.engine)
+                      ? next.engine
+                      : "",
+                  });
+                }}
               >
                 <option value="">Choose a connection</option>
-                {plan.connections.map((p) => (
-                  <option key={p} value={p}>
-                    {providers[p].name}
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.value}>
+                    {profileLabel(p.provider, p.name)}
                   </option>
                 ))}
               </select>
@@ -142,7 +178,7 @@ export default function Assess({
                 value={engine}
                 disabled={!provider || !!agent.running}
                 onChange={(e) => {
-                  setEngine(e.target.value);
+                  setDestination({ ...destination, engine: e.target.value });
                   setReview(undefined);
                 }}
               >
@@ -163,6 +199,7 @@ export default function Assess({
             <h2>
               Share with {providers[provider].name} · {engine}
             </h2>
+            <p>Connection · {selected?.name}</p>
             <p>
               Only these three items go to the provider through your current CLI
               account. Usage may apply.
@@ -189,6 +226,7 @@ export default function Assess({
             }
             onClick={() => {
               agent.setMessage("");
+              setStale(false);
               setReview({ isCurrent });
             }}
           >

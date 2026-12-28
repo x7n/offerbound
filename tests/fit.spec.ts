@@ -1,3 +1,4 @@
+import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
 import { expect, test, type Page } from "@playwright/test";
 import { fitProjection, validateFit, type FitTask } from "../resume/fit";
 
@@ -166,7 +167,7 @@ test("sentence and list separators cannot inflate fit coverage or change display
   expect(validateFit(task, result)).toEqual(result);
 });
 
-async function setup(page: Page, upload = false) {
+async function setup(page: Page, upload = false, named = false) {
   await page.goto("/experience");
   const text = [
     "Casey Chen",
@@ -256,6 +257,7 @@ async function setup(page: Page, upload = false) {
     );
     return id;
   }, upload ? posting + "界".repeat(18000) : posting);
+  if (named) await namedProfiles(page);
   await page.goto("/openings");
   await page.getByText("Check resume fit").click();
   await page.getByLabel("Saved resume version").selectOption({ index: 1 });
@@ -560,8 +562,49 @@ test("a late tailored save keeps the newer version selected", async ({ page }) =
   await expect(page.getByText(/Tailored version saved/)).toHaveCount(0);
 });
 
+test("fit keeps the Claude override but requires fresh approval after a successful retest", async ({ page, context }) => {
+  await setup(page, false, true);
+  const settings = await context.newPage();
+  await settings.route("**/local-assessment", (route) =>
+    route.fulfill({ json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} } }),
+  );
+  await settings.goto("/agents");
+  await settings.getByText("Connect Claude Code", { exact: true }).click();
+  const picker = page.getByLabel("Fit agent and model");
+  const label = "Claude Code · claude-sonnet-5-6";
+  await picker.selectOption({ label });
+  const calls: string[] = [];
+  await page.route("**/local-resume", (route) => {
+    calls.push(route.request().postDataJSON().provider);
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback: { checks }, usage: {} } }) + "\n",
+    });
+  });
+  const approve = page.getByText("Approve and send");
+  const result = page.getByText("50% evidence coverage");
+  await approve.click();
+  await expect(result).toBeVisible();
+  await settings.getByText("Test Claude Code", { exact: true }).click();
+  await expect(approve).toBeVisible();
+  await expect(result).toHaveCount(0);
+  await expect(picker.locator("option:checked")).toHaveText(label);
+  await expect(page.getByText(/One call to Claude Code/)).toBeVisible();
+  expect(calls).toEqual(["claude"]);
+  await approve.click();
+  await expect(result).toBeVisible();
+  expect(calls).toEqual(["claude", "claude"]);
+  await expect(page.locator(".fit .receipt")).toHaveCount(2);
+});
+
 test("fit usage stays with each attempt until the picker closes", async ({ page }) => {
-  await setup(page);
+  await setup(page, false, true);
+  await overrideDefault(page.getByLabel("Fit agent and model"));
+  await expect(page.getByText(/One call to Alternate · Codex/)).toBeVisible();
+  const requests: object[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/local-resume")) requests.push(r.postDataJSON());
+  });
   const before = await snapshots(page);
   const version = await page.getByLabel("Saved resume version").inputValue();
   const events = [
@@ -592,10 +635,19 @@ test("fit usage stays with each attempt until the picker closes", async ({ page 
   await expect(completed).toContainText("Input 70 · Output 15 tokens");
   await expect(completed).toContainText("Cache read Unreported · Cache write 3");
   await expect(completed).toContainText("Cost $0 ·");
+  const other = await page.context().newPage();
+  await other.goto("/agents");
+  await recoverModel(other);
+  await expect(page.getByText("Approve and send")).toBeVisible();
+  await expect(page.getByText(/% evidence coverage/)).toHaveCount(0);
+  await expect(page.getByText(/One call to Alternate · Codex/)).toBeVisible();
   await page.getByLabel("Saved resume version").selectOption({ index: 2 });
+  expect(requests).toHaveLength(2);
+  for (const request of requests)
+    expect(Object.keys(request).sort()).toEqual(["engine", "provider", "task"]);
   for (const receipt of [failed, completed]) {
     await expect(receipt).toContainText("Pasted resume · Version 1 · " + version.slice(0, 8));
-    await expect(receipt).toContainText("Codex · Requested gpt-6.2-sol");
+    await expect(receipt).toContainText("Alternate · Codex · Requested gpt-6.2-sol");
   }
   expect(await snapshots(page)).toEqual(before);
   await page.getByText("Close fit review").click();
@@ -741,11 +793,14 @@ test("capture prioritizes the matching result and preserves fit across model tes
   await expect(captured.getByText("Approve and send")).toBeVisible();
 });
 
-for (const change of ["opening", "model test", "connection"]) {
+for (const change of ["opening", "model test", "connection", "model recovery"]) {
   test(`fit rejects a result after a changed ${change}`, async ({ page }) => {
-    await setup(page);
+    const recovery = change === "model recovery";
+    await setup(page, false, recovery);
+    if (recovery) await overrideDefault(page.getByLabel("Fit agent and model"));
     await page.route("**/local-resume", async (route) => {
-      await page.evaluate((change) => {
+      if (recovery) await recoverModel(page);
+      else await page.evaluate((change) => {
         const key = "offerbound.plan.v2";
         const plan = JSON.parse(localStorage.getItem(key)!);
         if (change === "opening")

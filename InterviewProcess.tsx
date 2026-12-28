@@ -268,6 +268,7 @@ function PracticeFields({
       },
     };
   }
+  const date = field("date", draft?.date ?? openedOn);
   const q = round.questions.find((q) => q.id === question);
   const available = records.filter(
     (a) => !round.attempts.some((p) => p.id === a.id),
@@ -367,8 +368,8 @@ function PracticeFields({
             Practice date
             <input
               type="date"
-              {...field("date", draft?.date ?? openedOn)}
-              max={today}
+              {...date}
+              max={draft && date.value === draft.date && draft.date > today ? draft.date : today}
               required
             />
           </label>

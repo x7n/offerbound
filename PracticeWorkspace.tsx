@@ -2,7 +2,7 @@ import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
-import { failedResult, providers, usage, type Receipt } from "./agents";
+import { failedResult, profileLabel, usage, type Receipt } from "./agents";
 import {
   coaching,
   evidenceLimit,
@@ -15,7 +15,7 @@ import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
 import { matchesDraft, session, type Evaluation, type Session } from "./interviews";
 import { useLocalDate } from "./LocalDate";
-import { readWorkspace, testedModels, type Company } from "./plan";
+import { evaluationKey, modelConsentKey, readWorkspace, testedModels, type Company } from "./plan";
 import { roleLabel } from "./readiness";
 import { anchors, rubricVersion } from "./runbook";
 
@@ -245,9 +245,13 @@ export function PracticeWorkspace({
     return ok;
   }
   const verified = testedModels(plan);
-  const [selection, select] = useState(verified[0]?.id ?? "");
-  const agent = verified.find((t) => t.id === selection);
+  const [selection, select] = useState(evaluationKey(verified[0]));
+  const agent = verified.find((t) => evaluationKey(t) === selection);
   const [review, setReview] = useState<string>();
+  if (selection && !agent) {
+    select("");
+    setReview(undefined);
+  }
   const [active, setActive] = useState<{ index: number; runbook: number }>();
   const [stream, setStream] = useState<Card[]>([]);
   const [message, setMessage] = useState("");
@@ -301,7 +305,7 @@ export function PracticeWorkspace({
         expectation: c.expectation,
       }));
   const consent = JSON.stringify({
-    selection,
+    test: modelConsentKey(plan, agent),
     tasks,
     runbook,
     revision: s.revision,
@@ -370,6 +374,8 @@ export function PracticeWorkspace({
           id: crypto.randomUUID(),
           provider,
           engine,
+          profileId: agent.profileId,
+          profileName: agent.profileName,
           date: new Date().toISOString(),
           usage: {},
           outcome: "Failed",
@@ -453,7 +459,7 @@ export function PracticeWorkspace({
     <section className="section">
       <h3>Review before sharing</h3>
       <p>
-        {tasks.length} request(s) to {providers[agent.provider].name} ·{" "}
+        {tasks.length} request(s) to {profileLabel(agent.provider, agent.profileName)} ·{" "}
         {agent.engine}. Your provider may charge for each. Only the following
         text is shared.
       </p>
@@ -606,8 +612,8 @@ export function PracticeWorkspace({
               >
                 <option value="">Choose a tested model</option>
                 {verified.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {providers[t.provider].name} · {t.engine}
+                  <option key={t.id} value={evaluationKey(t)}>
+                    {profileLabel(t.provider, t.profileName)} · {t.engine}
                   </option>
                 ))}
               </select>
