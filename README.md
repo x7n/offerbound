@@ -152,6 +152,11 @@ every role. Choose **Practice question** to write a behavioral response or
 a [system design](docs/system-design-practice.md). You can also add and edit
 coding questions here.
 
+For optional system design feedback, [connect and test a local
+agent](#optional-local-agents). Check one section for coaching or choose
+**Evaluate full design** for scores. Review what each request shares
+before choosing **Approve and send**.
+
 For round credit, start from **Browse questions** on an expected interview
 in **Overview**. Your response and diagram save locally as you work.
 Return through the same round or standalone role selection and choose
@@ -334,7 +339,7 @@ before sending. No credentials go into Offerbound. Verified interfaces are
 and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
-Defaults, behavioral evaluations, fit checks and resume scans use eligible
+Defaults, practice feedback, fit checks and resume scans use eligible
 models. A successful test counts only while its connection remains saved.
 A failed or canceled retest blocks that model across shortcuts for the
 same provider until it passes again, even if you remove the shortcut
@@ -345,7 +350,7 @@ that failed. A failed addition does not count as a retest.
    A successful connection saves the requested engine. **Add another**
    creates a separate named shortcut to the same CLI login. Account switching
    happens outside Offerbound. **Set as default** preselects a connection
-   and engine for new assessments, behavioral evaluations and fit checks
+   and engine for new assessments, practice feedback and fit checks
    while that model remains eligible. You can choose a different connection
    for one evaluation without changing the default. After a successful
    retest of your selected model, review sharing again before sending. See
@@ -382,14 +387,23 @@ task-specific instructions and the CLI's own system context. Provider data
 policies and usage limits apply. The local server accepts one call at a time
 for up to 90 seconds per call. It uses an empty temporary directory with an output
 schema, restricted tool settings and no saved CLI session. See
-[the runtime](local/runtime.ts) and [Codex scans and fit checks](local/codexScan.ts)
+[the runtime](local/runtime.ts) and [Codex streaming requests](local/codexScan.ts)
 for exact flags. Reported cost is a CLI estimate. **Unreported** means
 Offerbound received no usable value for that field. Remaining allowance is
 unavailable. Receipts show the requested engine. Named connections keep
 their names and IDs on local receipts. Offerbound sends neither field to
 the provider. Claude model usage must match the requested engine.
 Codex does not report the served model in its exec JSON events.
-Codex scans and fit checks verify the provider and model at thread startup.
+
+Offerbound uses the
+[Codex app server](https://developers.openai.com/codex/app-server/)
+for resume scans, fit checks and system design feedback. It verifies the
+provider and model at thread startup and uses a structured output
+schema and final-answer deltas. This requires a
+compatible CLI and the default file login. The CLI gets a temporary
+configuration directory linked to its usual login file. Offerbound never
+reads login tokens. Other login stores or managed policies can prevent
+these requests.
 
 ## Storage limits
 
@@ -398,8 +412,8 @@ company shortlist, role titles, levels, locations, goal dates, weekly hours
 and selected focus in localStorage. It also stores prompts, responses,
 timestamps, connection choices, assessment copies and receipts there.
 The same plan holds signals, question links, interview processes, practice
-drafts and history, watch preferences, openings, pending URLs, applications
-and schedules.
+drafts and history (including diagrams), watch preferences, openings,
+pending URLs, applications and schedules.
 See [Resume studio](#resume-studio) for Experience storage. Anyone with
 access to the profile can read this data. Clearing site data erases browser
 records. First follow the [watch removal steps](#local-opening-watches)
@@ -597,13 +611,9 @@ or join separate statements, especially near abbreviations. Use local mode
 and manual excerpts for finer control.
 
 The editor shows unverified values inside each selected card. Claude Code
-streams structured tool input. Codex scans and fit checks use the
-[Codex app server](https://developers.openai.com/codex/app-server/)
-with a structured output schema and final-answer deltas. This requires a
-compatible CLI and the default file login. The CLI gets a temporary
-configuration directory linked to its usual login file. Offerbound never
-reads login tokens. Other login stores or managed policies can prevent
-scanning and fit checks. Providers can batch fields or return only a final answer.
+streams structured tool input. For Codex login requirements, see
+[Optional local agents](#optional-local-agents). Providers can batch
+fields or return only a final answer.
 
 The editor follows the active card and then the evaluation. Scroll or
 focus a field to pause, then choose **Follow scan** to resume. A local baseline

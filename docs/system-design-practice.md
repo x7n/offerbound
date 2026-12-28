@@ -23,21 +23,28 @@ workflow.
 - SD-2. Architecture opens the bundled Excalidraw editor. Edits to shapes
   and text save locally without contacting a model. Earlier free-form notes
   appear as Design notes. Watch for Unsaved if local storage fills up. Retry
-  saving before leaving.
+  saving before leaving. Invisible elements stay editable but cannot
+  qualify a blank design for feedback or completion.
 
 ## Review and assessment
 
 - Choose the target level. Unknown levels start at General. Unspecified
   anchors use the shared rubric. The model receives active focus areas only.
-- Check a populated section for unscored feedback. Edit its evidence or
-  change level to invalidate it. Other sections remain editable after the
-  request. A check never finishes an attempt or rewrites the answer.
+- Check a populated section for unscored feedback. Only that section's
+  answer goes with the brief. Editing the section or changing the level
+  invalidates its check. Any diagram edit invalidates the Architecture
+  check. You can edit other sections afterward without losing the check.
+  A check never finishes an attempt or rewrites the answer.
 - Evaluate full design requests one finding per answered section and
-  separate feedback per documented company signal. Review the tested
-  destination and exact payload before approving. Each request can incur
-  charges. Diagram evidence includes shape geometry, bindings and labels,
-  excluding image bytes, links and editor state. No other questions,
-  profile, resume or prior feedback are included.
+  separate feedback per documented company signal. Each scored request
+  includes the other answers as context. Each company request includes
+  all answers and one signal's source, private notes and example.
+- Review the tested destination and exact payload before approving either
+  action. Each request can incur charges. Diagram evidence includes visible
+  shapes, styles, arrow direction, bindings, frame names and labels. It
+  excludes image bytes, links and editor state. No other questions, profile,
+  resume or prior feedback are included. If the plan changes during a
+  request, the result is discarded. Review again before retrying.
 - Progress appears beside each answer. Reduced motion keeps text status.
   Only validated final findings count. A conflict scores 1 Below bar,
   insufficient evidence 2 Needs detail, and supported work 3 Meets bar or

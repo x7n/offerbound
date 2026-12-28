@@ -18,7 +18,8 @@ Public changes belong in
 - PH-1. The session identity includes question type, company and question IDs,
   and optional role and round IDs. Save the response locally while editing.
   Reopen the original question snapshot after edits. Clearing the response
-  removes the draft unless it has evaluation or rewrite history.
+  removes the draft unless it retains a diagram, feedback requests or
+  rewrite history.
   Finish practice seals a nonblank response with the current round label.
   A later attempt starts fresh.
 - PH-2. All completed sessions appear under the question. Only round launches

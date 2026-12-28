@@ -173,8 +173,8 @@ function visible(e: ExcalidrawElement, frames: Map<string, ExcalidrawElement>) {
   }
 }
 
-// Only visible geometry and labels leave the draft. Exclude deleted shapes,
-// files, links, custom data, collaborators and Excalidraw editor state.
+// Allowlist diagram fields so files, links, custom data, collaborators and
+// Excalidraw editor state stay local even as the scene format evolves.
 export function evidence(answer: Answer, section: Section) {
   const fields: DesignTask["evidence"] = sections[section].flatMap((field) =>
     answer.fields[field]?.trim()
