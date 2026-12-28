@@ -943,3 +943,14 @@ test("a shared store failure rolls back resumes and leaves the plan untouched", 
     format: data.format, schemaVersion: 2, companies: [], drafts: [], versions: [], attempts: [], standaloneRoles: [],
   });
 });
+
+test("General recovers unreadable legacy preferences and preserves future keys", async ({ page }) => {
+  await page.goto("/agents");
+  await page.evaluate(() => localStorage.setItem("offerbound.preferences.v1", "{"));
+  await page.getByLabel("Appearance").selectOption("dark");
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  await page.evaluate(() => localStorage.setItem("offerbound.preferences.v1",
+    JSON.stringify({ appearance: "dark", future: "preserve" })));
+  await page.getByLabel("Appearance").selectOption("light");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.preferences.v1")!).future)).toBe("preserve");
+});

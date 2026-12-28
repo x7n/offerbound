@@ -9,9 +9,16 @@ export const defaults = z.object({
 });
 export type Defaults = z.infer<typeof defaults>;
 
+export function storedPreferences(raw: string | null): Record<string, unknown> {
+  try {
+    const value = JSON.parse(raw ?? "null");
+    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  } catch { /* A subsequent edit replaces unreadable legacy preferences. */ }
+  return {};
+}
+
 export function preferencesFrom(raw: string | null): Defaults {
-  let value;
-  try { value = JSON.parse(raw ?? "null"); } catch { value = null; }
+  const value = storedPreferences(raw);
   return {
     appearance: defaults.shape.appearance.catch("system").parse(value?.appearance),
     timeZone: defaults.shape.timeZone.catch("").parse(value?.timeZone),

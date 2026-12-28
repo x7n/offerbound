@@ -1,5 +1,5 @@
 import { notifyPlanChange, planKey, readWorkspace } from "./plan";
-import { preferencesFrom, zones, type Defaults } from "./preferences";
+import { preferencesFrom, storedPreferences, zones, type Defaults } from "./preferences";
 import { frequencies } from "./watches";
 import {
   createContext,
@@ -71,7 +71,7 @@ export function General() {
         }));
         notifyPlanChange();
       } else {
-        const existing = JSON.parse(localStorage.getItem(key) ?? "{}");
+        const existing = storedPreferences(localStorage.getItem(key));
         localStorage.setItem(key, JSON.stringify({ ...existing, ...defaults }));
       }
       window.dispatchEvent(new Event("preferenceschange"));
