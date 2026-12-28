@@ -37,22 +37,27 @@ unsupported versions, duplicate record identities and broken references fail
 inspection. Choose an intact version 1 export. Do not edit its version number.
 
 - Companies and roles retain IDs, goals, stages and expected interviews.
+  Goals require a date or weekly budget.
   Board, cadence and pause preferences belong to the company. Follow flags
   belong to roles. Openings keep ID, role, title, location and date.
   Applications include scheduling history. Opening and interview links must
   stay within the same role.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
-  across sessions. Round sessions must match the expected role and format
+  across sessions. Role selections must be unique. Only Behavioral questions
+  can select criteria, each once from the evaluation rubric. Round sessions must match the expected role and format
   (Other accepts any format). A finished round session requires a matching
   practice entry with the same ID. Independent logs remain separate.
+  Only one unfinished session may exist per question ID, format, role and
+  round. Each round allows one paused log, for New practice only.
   Starter answers carry only a catalog ID
   and version alongside the candidate's own scope, answer, ID and timestamp.
   Export requires the saved prompt to match the known catalog entry.
 - Resume drafts include structured profile and work experience, revision
   and ordered saved version IDs. Revision covers at least the saved version
-  count. Tailored drafts require a saved version. Immutable versions use the pair of resume
-  and version IDs. A linked practice story must exist in that exact version.
+  count. Working drafts may be blank. Saved versions require profile or
+  experience content. Tailored drafts require a saved version. Immutable
+  versions use the pair of resume and version IDs. A linked practice story must exist in that exact version.
   Tailored copies reference the source version and saved opening. A missing
   or deleted source blocks the snapshot. No latest-version substitution occurs.
   Only an existing version 2 resume database is read. A missing database is

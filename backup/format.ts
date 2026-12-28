@@ -1,16 +1,17 @@
 import { z } from "zod";
 import { application, opening, practice, prompt, session, stage, type Round } from "../interviews";
 import { questions, type Plan } from "../plan";
-import { preferences } from "../watches";
+import { criteria } from "../runbook";
+import { followedRole, preferences } from "../watches";
 import { draft, readResumes, version } from "./resumes";
 
 const id = z.uuid();
 const text = z.string();
 const goal = z.object({
   id, date: z.iso.date().optional(), hours: z.number().min(0.5).max(80).multipleOf(0.5).optional(),
-});
+}).refine(g => g.date !== undefined || g.hours !== undefined);
 const role = z.object({
-  id, title: text.trim().min(1).max(100), level: text.max(80), location: text.max(80),
+  id: followedRole.shape.id, title: followedRole.shape.title, level: text.max(80), location: text.max(80),
   stages: z.array(stage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
 });
 const company = z.object({
@@ -162,7 +163,11 @@ function inventory(data: Snapshot) {
     const prompts = new Map(c.questions?.map(q => [q.id, q]));
     const snapshots = new Map<string, string>();
     function question(q: z.infer<typeof prompt>) {
-      check(q.roles.every(role => roles.has(role)));
+      check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)));
+      if (q.criteria?.length) {
+        check(q.type === "Behavioral" && new Set(q.criteria).size === q.criteria.length &&
+          q.criteria.every(name => Object.hasOwn(criteria, name)));
+      }
       const version = q.version ?? 1;
       const key = q.id + "/" + version;
       const value = JSON.stringify([q.text, q.detail, q.type, q.roles, q.criteria]);
@@ -188,6 +193,7 @@ function inventory(data: Snapshot) {
       }
       add("Applications", a.id, [c.id, a]);
     }
+    const drafts = new Set<string>();
     for (const s of c.sessions ?? []) {
       const q = prompts.get(s.question.id);
       check(q && (s.question.version ?? 1) <= (q.version ?? 1));
@@ -196,6 +202,11 @@ function inventory(data: Snapshot) {
       if (s.round) {
         const type = expected.get(s.round);
         check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type));
+      }
+      if (!s.finished) {
+        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round]);
+        check(!drafts.has(scope));
+        drafts.add(scope);
       }
       const log = logs.get(s.id);
       if (s.finished && s.round) {
@@ -209,7 +220,12 @@ function inventory(data: Snapshot) {
       check(!s.origin || (s.story && versions.get(key(s.origin))?.get(s.origin.storyId) === s.story));
       add("Practice sessions", s.id, [c.id, s]);
     }
+    const paused = new Set<string>();
     for (const p of c.practice ?? []) {
+      if (p.paused) {
+        check(p.kind === "New practice" && !paused.has(p.round));
+        paused.add(p.round);
+      }
       check(!p.question || prompts.has(p.question));
       check(roles.has(p.role) && rounds.get(p.round) === p.role);
       add("Interview practice", p.id, [c.id, p]);

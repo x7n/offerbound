@@ -1,6 +1,6 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import type { Draft, ResumeVersion } from "../resume/store";
+import { hasResumeContent, type Draft, type ResumeVersion } from "../resume/store";
 
 const text = z.string();
 const pair = z.object({ label: text, value: text });
@@ -33,7 +33,7 @@ export const draft = content.extend({
 }).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
 export const version = content.extend({
   name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime(),
-});
+}).refine(hasResumeContent);
 
 // library() can initialize or upgrade storage and normalizes missing IDs.
 // A snapshot must do neither, including when the DB disappears during open.

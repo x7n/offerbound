@@ -69,7 +69,7 @@ export function Backup({ plan, isCurrent }: Pick<Workspace, "plan" | "isCurrent"
           Check your own notes and resume text for sensitive information before downloading.
         </p>
       </details>
-      <p><small>Schema version 1 · Up to 16 MiB</small></p>
+      <p><small>Schema version 1 · Up to 16 MiB and 10,000 array entries across all lists, including nested lists</small></p>
       <div className="actions">
         <button disabled={busy} onClick={() => run()}>Download backup</button>
         <button className="quiet" disabled={busy}

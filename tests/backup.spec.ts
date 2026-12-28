@@ -31,6 +31,7 @@ async function download(page: Page) {
 
 test("empty workspace stays empty through inspection and invalid files", async ({ page }) => {
   await page.goto("/agents");
+  await expect(page.getByText("10,000 array entries across all lists")).toBeVisible();
   const raw = await download(page);
   const empty = {
     format: "offerbound.local-backup", schemaVersion: 1, companies: [],
@@ -57,7 +58,7 @@ test("empty workspace stays empty through inspection and invalid files", async (
     { ...empty, drafts: [{ template: { links: excess } }] },
   ]) {
     await inspect(page, input);
-    await expect(page.getByText("10,000 array entries")).toBeVisible();
+    await expect(page.getByText("Version 1 supports up to 10,000 array entries")).toBeVisible();
   }
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
@@ -162,9 +163,13 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
     await expect(panel.getByText("Resume versions (2)")).toHaveCount(0);
   }
+  const blank = { companies: [], template: { ...data.drafts[0].template, name: " " } };
+  await inspect(page, { ...JSON.parse(raw), drafts: [{ ...data.drafts[0], ...blank }] });
+  await expect(panel.getByText("Resume drafts (1)")).toBeVisible();
   const tailored = { ...data.drafts[0], resumeId: "1780000000001-" + crypto.randomUUID(),
     versions: [], tailoredFrom: { resumeId, versionId, openingId: opening, label: "Cedar" } };
   for (const change of [
+    { versions: data.versions.map((v: { versionId: string }) => v.versionId === earlier ? { ...v, ...blank } : v) },
     { drafts: [{ ...data.drafts[0], revision: 1 }] },
     { drafts: [...data.drafts, tailored] },
     { attempts: [{ ...JSON.parse(raw).attempts[0], response: " " }] },
@@ -202,6 +207,15 @@ test("inspection checks historical question scope and completed round logs", asy
     standaloneRoles: [], attempts: [], drafts: [], versions: [] };
   await inspect(page, data);
   await expect(page.getByText("Interview practice (2)")).toBeVisible();
+  const draft = { ...session, finished: undefined };
+  const paused = { ...log, id: id(), paused: true };
+  await inspect(page, { ...data, companies: [{ ...company, sessions: [draft], practice: [] }] });
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  await inspect(page, { ...data, companies: [{
+    ...company, sessions: [session, { ...draft, id: id() }, standalone], practice: [log, paused],
+    questions: [{ ...company.questions[0], type: "Coding", criteria: [] }],
+  }] });
+  await expect(page.getByText("Practice sessions (3)")).toBeVisible();
   for (const change of [
     { practice: [] },
     ...[{ name: "Different" }, { prompt: "Why?" }, { notes: "Different" }, { paused: true },
@@ -210,7 +224,16 @@ test("inspection checks historical question scope and completed round logs", asy
     { sessions: [{ ...session, finished: undefined }] },
     { sessions: [{ ...session, round: undefined }] },
     { sessions: [{ ...standalone, role: other }] },
-    ...[coding, scheduled].map(round => ({ sessions: [{ ...session, round, finished: undefined }] })),
+    ...[coding, scheduled].map(round => ({ sessions: [{ ...draft, round }], practice: [] })),
+    { sessions: [draft, { ...draft, id: id() }], practice: [] },
+    { sessions: [standalone, { ...standalone, id: id() }], practice: [] },
+    { practice: [log, paused, { ...paused, id: id() }] },
+    ...["Previous practice", "External practice"].map(kind => ({ practice: [log, { ...paused, kind }] })),
+    ...[{ roles: [role, role] }, { criteria: ["unknown"] }, { criteria: ["Judgment", "Judgment"] },
+      { type: "System design", criteria: ["Judgment"] }].flatMap(fields => [
+      { questions: [{ ...company.questions[0], ...fields }] },
+      { sessions: [{ ...standalone, question: { ...question, ...fields } }], practice: [] },
+    ]),
     { sessions: [session, { ...standalone, question: { ...question, text: "Contradiction" } }] },
   ]) {
     await inspect(page, { ...data, companies: [{ ...company, ...change }] });
@@ -222,6 +245,26 @@ test("inspection checks historical question scope and completed round logs", asy
     { sessions: [{ ...session, answer: " " }] }, { practice: [{ ...log, notes: " " }] },
   ]) {
     await inspect(page, { ...data, companies: [{ ...company, ...change }] });
+    await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  }
+});
+
+test("goals require a date or weekly hours in every target scope", async ({ page }) => {
+  await page.goto("/agents");
+  const goal = { id: crypto.randomUUID() };
+  const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+  const company = { id: crypto.randomUUID(), name: "Cedar", roles: [] };
+  const data = { format: "offerbound.local-backup", schemaVersion: 1, companies: [],
+    standaloneRoles: [], attempts: [], drafts: [], versions: [] };
+  await inspect(page, { ...data, companies: [{ ...company, goal: { ...goal, date: "2026-06-01" },
+    roles: [{ ...role, goal: { id: crypto.randomUUID(), hours: 0.5 } }] }] });
+  await expect(page.getByText("Roles (1)")).toBeVisible();
+  for (const change of [
+    { companies: [{ ...company, goal }] },
+    { companies: [{ ...company, roles: [{ ...role, goal }] }] },
+    { standaloneRoles: [{ ...role, goal }] },
+  ]) {
+    await inspect(page, { ...data, ...change });
     await expect(page.getByText("Invalid or unknown")).toBeVisible();
   }
 });
