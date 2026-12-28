@@ -134,6 +134,19 @@ test("manual import fragments cannot discard negation or qualifications in rewri
     return draft.companies[0].roles[0].stories[0];
   }
   expect(completeRewriteFacts(imported({}), source)).toBe(true);
+  const first = block.split("\n- Supported")[0];
+  const narrow = imported({ excerpt: first, context: "", outcome: "" }, first);
+  expect(completeRewriteFacts(narrow, source)).toBe(true);
+  expect(completeRewriteFacts(narrow, source.replace(first, first.replace("migration.", "migration")))).toBe(false);
+  const firstTwo = block.split("\n- Expected")[0];
+  expect(completeRewriteFacts(imported({
+    excerpt: firstTwo, outcome: "",
+  }, firstTwo), source)).toBe(true);
+  const prefix = first.slice(0, -1);
+  const cut = imported({
+    contribution: facts.contribution.slice(0, -1), excerpt: prefix, context: "", outcome: "",
+  }, prefix);
+  expect(completeRewriteFacts(cut, "Experience\n" + prefix + "\n  without supervision.")).toBe(false);
   for (const patch of [
     { contribution: "lead the migration." },
     { context: "Supported the pilot" },

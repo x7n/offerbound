@@ -526,7 +526,7 @@ function RoleSheets({
               this role.
             </small>
           ) : (
-            <ShareRole {...{ role, employer, picker }} />
+            <ShareRole {...{ role, employer, picker }} source={source.text} />
           ))}
       </Sheet>
     </>

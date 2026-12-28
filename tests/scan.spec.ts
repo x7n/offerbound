@@ -1610,6 +1610,27 @@ test("an imported claim missing its negation cannot be sent for rewriting", asyn
   await page.getByText("Help me rewrite").first().click();
   await expect(page.getByText(/Use complete source passages/)).toBeVisible();
   await expect(page.getByText("Approve and draft rewrite")).toHaveCount(0);
+  const share = page.getByText("Save role to Work Experience");
+  await expect(share).toHaveCount(0);
+  await page.getByLabel(/verified the facts/).last().check();
+  const prompts: string[] = [];
+  page.on("dialog", async dialog => {
+    prompts.push(dialog.message());
+    if (prompts.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await share.click();
+  await page.getByText("Copy from Work Experience").click();
+  await expect(page.getByText("No shared roles yet.")).toBeVisible();
+  expect(prompts[0]).toContain("Confirm that each is complete and accurate");
+  expect(prompts[0]).toContain(excerpt);
+  await share.click();
+  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  await page.getByRole("button", { name: /^Copy Cedar Labs/ }).click();
+  await expect(page.locator(".story-summary")).toHaveCount(4);
+  await expect(page.locator(".story-summary").last()).toContainText(excerpt);
+  await expect(page.locator(".story-summary").last().getByText("View source excerpt")).toHaveCount(0);
+  await expect(page.getByLabel(/verified the facts/).last()).not.toBeChecked();
   expect(await calls()).toBe(4);
 });
 
@@ -1634,6 +1655,7 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await emit([{ type: "failed", usage: {} }], true);
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await expect(page.getByText("Scan saved original")).toBeVisible();
+  await expect(page.getByText(/Draft changed/)).toHaveCount(0);
   await page.locator(".company-head").click();
   const card = page.locator(".story-feedback").first();
   await card.getByText("Help me rewrite").click();
@@ -1644,9 +1666,17 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await card.getByText("Cancel rewrite").click();
   await expect(page.getByText("Agent receipts (5)")).toBeVisible();
   await expect(page.getByText("Scan saved original")).toBeVisible();
+  await expect(page.getByText(/Draft changed/)).toHaveCount(0);
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.getByRole("textbox", { name: "Impact", exact: true }).fill("Check specific outcomes.");
+  await page.getByText("Save new version").click();
+  await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
   await page.getByText("Continue review").click();
   await expect(page.getByText("Scan saved original")).toBeVisible();
+  await expect(page.getByText(/Draft changed/)).toHaveCount(0);
 });
 
 for (const mode of ["automatic", "manual"]) {
@@ -1900,6 +1930,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
     .toBe(true);
   await card.screenshot({ path: info.outputPath("rewrite.png") });
   await card.getByText("Apply to working draft").click();
+  await expect(page.getByText(/Draft changed. Use the runbook/)).toBeVisible();
   await expect(page.locator(".story-summary")).toContainText(answer);
   await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
   await expect(page.getByLabel(/verified the facts/)).not.toBeChecked();

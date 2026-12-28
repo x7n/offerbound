@@ -652,10 +652,6 @@ export function useUploadScan(
     running: !!job,
     run,
     invalidate,
-    edit: (edit: Parameters<Change>[0]) => {
-      invalidate(false);
-      return change(edit);
-    },
     start: (entry: Entry) => {
       edited.current = false;
       setRun((r) => r + 1);

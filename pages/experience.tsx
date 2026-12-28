@@ -371,20 +371,20 @@ function Studio({
     const companiesChanged =
       JSON.stringify(draft.companies) !==
       JSON.stringify(previous.draft.companies);
-    const metadataChanged =
-      (receipt && !isScanReceipt(receipt)) ||
-      draft.name !== previous.draft.name ||
-      draft.targetCompany !== previous.draft.targetCompany ||
-      draft.targetRole !== previous.draft.targetRole ||
-      draft.runbooks?.length !== previous.draft.runbooks?.length;
-    if (restoring || metadataChanged) {
+    if (!receipt || !isScanReceipt(receipt)) {
       const contentChanged =
         companiesChanged ||
         !sameTemplate(draft.template, previous.draft.template);
-      if (restoring && !contentChanged && !metadataChanged) return true;
-      if (!contentChanged)
+      if (contentChanged) upload.invalidate(false);
+      else {
+        if (
+          restoring &&
+          draft.name === previous.draft.name &&
+          draft.targetCompany === previous.draft.targetCompany &&
+          draft.targetRole === previous.draft.targetRole
+        ) return true;
         draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
-      else if (restoring) upload.invalidate(false);
+      }
     }
     draft.revision++;
     if (draft.baseline && companiesChanged) draft.baseline.changed = true;
@@ -677,13 +677,13 @@ function Studio({
             <Evaluation.Provider value={{
               record, rows: reviewStories(draft.companies), findings, version,
               busy, setBusy, workspace, activeRef: request, ready,
-              change: upload.edit, pending: progress,
+              change, pending: progress,
             }}>
             <PendingDraftCopies value={setPendingCopies}>
               <Editor
                 key={editorKey}
                 record={record}
-                change={upload.edit}
+                change={change}
                 scan={scan}
                 preview={upload.view}
               />
@@ -694,7 +694,7 @@ function Studio({
             <Requests
               {...{
                 record,
-                change: upload.edit,
+                change,
                 workspace,
                 busy,
                 setBusy,

@@ -8,14 +8,22 @@ import { segmentExperience } from "./template";
 export function completeRewriteFacts(story: Story, source: string) {
   const { origin } = story;
   if (!origin) return !story.proposal;
-  const block = segmentExperience(source).blocks.find(
-    (entry) => entry.text === origin.block,
+  if (!savedRoleMatches(origin.block, story, origin)) return false;
+  const matches = segmentExperience(source).blocks.filter(
+    (entry) => entry.text.startsWith(origin.block),
   );
-  if (!block?.scanText || !savedRoleMatches(block.text, story, origin)) return false;
-  const passages = contributionsFor(block.scanText);
-  return [story.contribution, story.context, story.outcome].every(
-    (fact) => !fact.trim() || passages.includes(fact.trim()),
-  );
+  const selected = contributionsFor(origin.block);
+  if (!matches.length) return false;
+  const facts = [story.contribution, story.context, story.outcome]
+    .map((fact) => fact.trim())
+    .filter(Boolean);
+  return matches.every(({ scanText }) => {
+    if (!scanText) return false;
+    const passages = contributionsFor(scanText);
+    return facts.every((fact) =>
+      selected.some((text, index) => text === fact && passages[index] === text),
+    );
+  });
 }
 
 export function reviewStories(companies: Company[]) {

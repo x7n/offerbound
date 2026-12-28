@@ -1,3 +1,4 @@
+import { completeRewriteFacts } from "./evaluation";
 import { sharedWrites } from "./sharedWrites";
 import {
   createContext,
@@ -260,10 +261,12 @@ function ProfileActions({
 }
 
 export function ShareRole({
+  source,
   picker,
   role,
   employer,
 }: {
+  source: string;
   role: Role;
   employer: string;
   picker: ReturnType<typeof useSharedPicker>;
@@ -273,15 +276,24 @@ export function ShareRole({
     <>
       <button
         disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
-        onClick={() =>
+        onClick={() => {
+          const facts = role.stories
+            .filter((story) => !completeRewriteFacts(story, source))
+            .map(({ context, contribution, outcome }) =>
+              [context, contribution, outcome].filter(Boolean).join("\n"),
+            );
+          const verify = facts.length
+            ? "\n\nThese imported facts may omit qualifications. Confirm that each is complete and accurate before sharing, or cancel to correct them.\n\n" +
+              facts.join("\n\n")
+            : "";
           picker.share(
-            "Add this role and its stories to shared Work Experience? Source excerpts, confirmations and approvals stay with this resume.",
+            "Add this role and its stories to shared Work Experience? Source excerpts, confirmations and approvals stay with this resume." + verify,
             (draft) => addRole(draft, employer, role),
             "Role added to Work Experience.",
             "Could not add role. Check storage and retry.",
             { employer, role, report: setStatus },
-          )
-        }
+          );
+        }}
       >
         Save role to Work Experience
       </button>
