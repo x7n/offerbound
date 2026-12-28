@@ -134,7 +134,7 @@ test("manual import fragments cannot discard negation or qualifications in rewri
     appendSection(draft, output, text, source);
     return draft.companies[0].roles[0].stories[0];
   }
-  expect(isImportedStory(imported({}))).toBe(true);
+  expect(isImportedStory(imported({}), source)).toBe(true);
   expect(completeRewriteFacts(imported({}), source)).toBe(true);
   const first = block.split("\n- Supported")[0];
   const narrow = imported({ excerpt: first, context: "", contribution: facts.context, outcome: "" }, first);
@@ -394,4 +394,39 @@ test("imported rewrite facts follow consecutive passages in the cited source", (
   const repeated = block + "\n- " + latency + "\n- " + costs;
   expect(eligible(latency, costs, "", repeated, block)).toBe(false);
   expect(eligible(latency, costs, "", repeated, latency + "\n- " + costs)).toBe(true);
+});
+
+test("manual evidence quotes one story field and leaves shared quotes in the summary", () => {
+  const stories = ["Reduced delays.", "Improved visibility."].map(outcome => ({
+    ...newStory(), title: "Reporting", context: "During rollout.",
+    contribution: "Built dashboards.", outcome, wording: "Created reports.",
+  }));
+  const rows = reviewStories([{
+    employer: "Cedar Labs", roles: [{ title: "Engineer", dates: "", team: "", stories }],
+  }]);
+  const input = { ...review, text: rows.map(row => row.fields) };
+  const engine = "claude-sonnet-5-6";
+  for (const excerpt of [
+    "Story", "Context", "Contribution", "Outcome", "Draft wording",
+    "Contribution: Built dashboards.", "Cedar Labs · Engineer",
+    "During rollout.\nContribution: Built dashboards.", "Created reports.\n\nCedar Labs",
+  ]) {
+    const feedback = { finding: "What changed?", excerpt };
+    expect(validateOutput(input, feedback), excerpt).toBeUndefined();
+    expect(adapters.claude.parse(JSON.stringify({
+      type: "result", subtype: "success", is_error: false,
+      structured_output: feedback, modelUsage: { [engine]: {} },
+    }), engine, input).feedback, excerpt).toBeUndefined();
+  }
+  for (const excerpt of ["During rollout.", "Built dashboards.", "Reduced delays.", "Created reports."]) {
+    const feedback = { finding: "What changed?", excerpt };
+    expect(validateOutput(input, feedback)).toEqual(feedback);
+  }
+  expect(linkFinding(input, rows, "Built dashboards.", 1)).toBeUndefined();
+  expect(linkFinding(input, rows, "Reduced delays.", 1)?.storyId).toBe(stories[0].id);
+  const literal = { ...rows[0].fields, context: "Contribution: verified locally." };
+  const feedback = { finding: "What changed?", excerpt: "Contribution" };
+  expect(validateOutput({ ...review, text: [literal] }, feedback)).toEqual(feedback);
+  expect(validateOutput({ ...review, text: "Cedar Labs · Engineer · Built dashboards." },
+    { ...feedback, excerpt: "Cedar Labs" })).toBeDefined();
 });

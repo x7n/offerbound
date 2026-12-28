@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { containsTerm, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
+import { containsStoryTerm, containsTerm, reviewText, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
 import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
@@ -10,8 +10,9 @@ function passageBoundary(previous: string, next: string) {
     (/[.!?]\s*$/.test(previous) && !continuesBullet(previous, next));
 }
 
-export function isImportedStory(story: Story) {
-  return !!story.origin || !!story.proposal || story.detected !== undefined;
+export function isImportedStory(story: Story, source: string, sourceBlock?: string) {
+  return !!story.origin || !!story.proposal || story.detected === true ||
+    (story.detected === false && !!sourceBlock && !!source);
 }
 
 export function completeRewriteFacts(
@@ -19,7 +20,7 @@ export function completeRewriteFacts(
   source: string,
   sourceBlock?: string,
 ) {
-  if (!isImportedStory(story)) return true;
+  if (!isImportedStory(story, source, sourceBlock)) return true;
   const { origin } = story;
   const facts = storyFacts(story);
   if (origin) {
@@ -77,25 +78,20 @@ export function reviewStories(companies: Company[]) {
         .map((story) => {
           const { employer } = company;
           const { title, team, dates, location } = role;
-          const text = [
-            [employer, title, team, location, dates]
-              .filter(Boolean)
-              .join(" · "),
-            story.title && "Story: " + story.title,
-            story.context && "Context: " + story.context,
-            "Contribution: " + story.contribution,
-            story.outcome && "Outcome: " + story.outcome,
-            story.wording &&
-              story.wording !== story.contribution &&
-              "Draft wording: " + story.wording,
-          ]
-            .filter(Boolean)
-            .join("\n");
+          const fields = {
+            role: [employer, title, team, location, dates].filter(Boolean).join(" · "),
+            title: story.title?.trim(),
+            context: story.context.trim(),
+            contribution: story.contribution.trim(),
+            outcome: story.outcome.trim(),
+            wording: story.wording === story.contribution ? "" : story.wording.trim(),
+          };
           return {
             id: story.id!,
             story,
             sourceBlock: role.sourceBlock,
-            text,
+            fields,
+            text: reviewText(fields),
             snapshot: JSON.stringify([
               company.id,
               employer,
@@ -137,10 +133,7 @@ export function linkFinding(
   baseline = false,
 ): ReviewLink | undefined {
   const matches = rows.filter(({ story }) =>
-    (baseline
-      ? [story.contribution]
-      : [story.contribution, story.context, story.outcome, story.wording]
-    ).some((value) => containsTerm(value, excerpt)),
+    baseline ? containsTerm(story.contribution, excerpt) : containsStoryTerm(story, excerpt),
   );
   if (matches.length !== 1) return;
   const [{ id }] = matches;

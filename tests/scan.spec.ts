@@ -2600,7 +2600,7 @@ test("mixed separators keep the original scan scope and require local review", (
     const role = localCompanies(text)[0].roles[0];
     expect(role.sourceBlock).toBe(block);
     expect(role.stories).toHaveLength(1);
-    expect(isImportedStory(role.stories[0])).toBe(true);
+    expect(isImportedStory(role.stories[0], text, role.sourceBlock)).toBe(true);
     expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
     expect(prepare(text, scanDestination).approval!.input.task.experience[0]).toBe(block);
   }
@@ -2614,7 +2614,7 @@ test("ambiguous title boundaries keep imported claims eligible for local review"
   ]) {
     const text = ["Experience", block, heading, "- Managed a private project."].join("\n");
     const role = localCompanies(text)[0].roles[0];
-    expect(isImportedStory(role.stories[0])).toBe(true);
+    expect(isImportedStory(role.stories[0], text, role.sourceBlock)).toBe(true);
     expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
   }
 });
@@ -2628,8 +2628,8 @@ test("imports require standalone review regardless of neighboring roles or secti
     for (const [index, block] of [first, second].entries()) {
       const role = companies[index].roles[0];
       expect(role.sourceBlock).toBe(block);
-      expect(isImportedStory(role.stories[0])).toBe(true);
-      expect(isImportedStory({ ...role.stories[0], detected: false, excerpt: "" })).toBe(true);
+      expect(isImportedStory(role.stories[0], text, role.sourceBlock)).toBe(true);
+      expect(isImportedStory({ ...role.stories[0], detected: false, excerpt: "" }, text, role.sourceBlock)).toBe(true);
       expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
     }
   }
@@ -2794,4 +2794,74 @@ test("editing a story clears manual previews and keeps completed findings", asyn
   await expect(contribution).toHaveValue("Built tests.");
   await page.getByText(/Earlier Scope finding/).click();
   await expect(page.getByText("Feedback · " + finding)).toBeVisible();
+});
+
+test("legacy authored stories on blank drafts need no original for sharing or rewriting", async ({ page }) => {
+  const excerpt = "Built dashboards.";
+  await upload(page, "Experience\nCedar Labs | Engineer\n- " + excerpt, false, "local");
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>(resolve => {
+      const request = indexedDB.open("offerbound-resumes");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction(["originals", "drafts"], "readwrite");
+    const cursor = tx.objectStore("drafts").openCursor();
+    await new Promise<void>((resolve, reject) => {
+      tx.onabort = reject;
+      tx.oncomplete = () => resolve();
+      cursor.onsuccess = () => {
+        const row = cursor.result!;
+        tx.objectStore("originals").put({ blank: true, name: "Blank draft", text: "" }, row.key);
+        const draft = row.value;
+        const role = draft.companies[0].roles[0];
+        delete role.sourceBlock;
+        delete role.sourceEmployer;
+        Object.assign(role.stories[0], { detected: false, excerpt: "", approved: true });
+        row.update(draft);
+      };
+    });
+    db.close();
+  });
+  await page.reload();
+  const { stream, emit } = await mockAgent(page);
+  await page.locator(".company-head").click();
+  const consent = page.waitForEvent("dialog");
+  const sharing = page.getByText("Save role to Work Experience").click();
+  const dialog = await consent;
+  const prompt = dialog.message();
+  await dialog.dismiss();
+  await sharing;
+  expect(prompt).not.toContain("Show original resume");
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [1, 2, 3]) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+    await emit([{ type: "complete", data: { feedback: { finding: "Who used them?", excerpt }, usage: {} } }], true);
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  const card = page.locator(".story-feedback").first();
+  await card.getByText("Help me rewrite").click();
+  await card.getByRole("textbox").fill("The support team used them.");
+  await card.getByLabel("I confirm these facts").check();
+  await expect(page.getByText(/Show original resume/)).toHaveCount(0);
+  await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
+});
+
+test("manual findings cannot cite generated labels", async ({ page }) => {
+  const { stream, emit } = await upload(page, "Experience\nCedar Labs | Engineer\n- Built dashboards.", false, "local");
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  await emit([{ type: "complete", data: {
+    feedback: { finding: "Unsupported finding", excerpt: "Contribution" }, usage: {},
+  } }], true);
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText("Unsupported finding")).toHaveCount(0);
+  expect(await stream.evaluate(s => s.calls.length)).toBe(1);
 });

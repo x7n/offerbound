@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
 import { criteria, rubric } from "./rubric.ts";
-import { containsTerm, storyFacts, supportedNumbers } from "./protocol.ts";
+import { containsStoryTerm, storyFacts, supportedNumbers } from "./protocol.ts";
 
 const fact = z.string().max(8000);
 const required = fact.regex(/\S/);
@@ -20,11 +20,7 @@ export const rewriteTask = z
     answer: required.max(1500),
     previousAnswers: z.array(required.max(1500)).min(1).optional(),
   })
-  .refine((t) =>
-    [t.contribution, t.context, t.outcome, t.wording].some((value) =>
-      containsTerm(value, t.excerpt),
-    ),
-  );
+  .refine(t => containsStoryTerm(t, t.excerpt));
 export type RewriteTask = z.infer<typeof rewriteTask>;
 export const rewriteRequest = z
   .strictObject({

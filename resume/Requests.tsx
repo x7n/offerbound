@@ -107,7 +107,7 @@ export function Requests({
     ? chosen.map((text) => ({ kind: "import", text }))
     : criteria.options.map((criterion) => ({
         kind: "review",
-        text: chosen.join("\n\n"),
+        text: selected.map(row => row.fields),
         role,
         level,
         criterion,
@@ -241,9 +241,9 @@ export function Requests({
           if (!output) throw Error();
           receipt.outcome = "Completed";
           const saved = await change((d) => {
-            if ("stories" in output)
+            if (task.kind === "import" && "stories" in output)
               appendSection(d, output, task.text, source.text);
-            else if (task.kind === "review") {
+            else if (task.kind === "review" && "finding" in output) {
               if (d.revision !== preview.revision + completed)
                 throw Error("Stale review");
               d.findings.push({
@@ -256,7 +256,7 @@ export function Requests({
                 ),
                 criterion: task.criterion,
                 target: [task.level, task.role, task.version].join(" · "),
-                selection: task.text,
+                selection: chosen.join("\n\n").trim(),
                 requestId: receipt.id,
               });
             }

@@ -4,6 +4,26 @@ import { provider, providers, usage } from "../agents.ts";
 
 import { criteria, rubric, runbook } from "./rubric.ts";
 export { criteria, runbook };
+const reviewFields = z.strictObject({
+  role: z.string(),
+  title: z.string().optional(),
+  context: z.string(),
+  contribution: z.string().regex(/\S/),
+  outcome: z.string(),
+  wording: z.string(),
+});
+
+export function reviewText(fields: z.infer<typeof reviewFields>) {
+  return [
+    fields.role,
+    fields.title && "Story: " + fields.title,
+    fields.context && "Context: " + fields.context,
+    "Contribution: " + fields.contribution,
+    fields.outcome && "Outcome: " + fields.outcome,
+    fields.wording && "Draft wording: " + fields.wording,
+  ].filter(Boolean).join("\n");
+}
+
 export const task = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("import"),
@@ -16,7 +36,10 @@ export const task = z.discriminatedUnion("kind", [
     criterion: criteria,
     version: z.string(),
     rubric: rubric.optional(),
-    text: z.string().trim().min(1).max(14000),
+    text: z.union([
+      z.string().trim().min(1).max(14000),
+      z.array(reviewFields).min(1).refine(rows => rows.map(reviewText).join("\n\n").trim().length <= 14000),
+    ]),
   }).refine(t => t.version === (t.rubric ?? runbook).version),
 ]);
 export type Task = z.infer<typeof task>;
@@ -167,6 +190,11 @@ export function containsTerm(source: string, quote: string) {
   return /[\p{L}\p{N}]/u.test(quote) && factIndex(source, quote, source, termBoundary) >= 0;
 }
 
+export function containsStoryTerm(story: Evidence & Wording, quote: string) {
+  return [story.contribution, story.context, story.outcome, story.wording]
+    .some(value => containsTerm(value, quote));
+}
+
 export function citedEvidence(
   source: string,
   item: Evidence & { excerpt: string },
@@ -297,7 +325,9 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
     if (
       item?.finding.trim() &&
       item.finding.length <= 3000 &&
-      containsTerm(input.text, item.excerpt)
+      (typeof input.text === "string"
+        ? containsTerm(input.text, item.excerpt)
+        : input.text.some(story => containsStoryTerm(story, item.excerpt)))
     )
       return item;
   } else {

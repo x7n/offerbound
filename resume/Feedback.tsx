@@ -172,7 +172,7 @@ function Interview({
   const wording = story.wording.trim();
   const reviewWording = !previousAnswers.length && !!wording &&
     !facts.includes(wording) && wording !== facts.join(" ");
-  const imported = isImportedStory(story);
+  const imported = isImportedStory(story, record.source.text, row.sourceBlock);
   const needsReview = reviewWording || imported;
   const confirmed = approved && (!needsReview || reviewed);
   const input =

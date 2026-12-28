@@ -261,10 +261,12 @@ function ProfileActions({
 }
 
 export function ShareRole({
+  source,
   picker,
   role,
   employer,
 }: {
+  source: string;
   role: Role;
   employer: string;
   picker: ReturnType<typeof useSharedPicker>;
@@ -275,9 +277,9 @@ export function ShareRole({
       <button
         disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
         onClick={() => {
-          const facts = role.stories.filter(isImportedStory).map(story =>
-            [story.context, story.contribution, story.outcome].filter(Boolean).join("\n"),
-          );
+          const facts = role.stories
+            .filter(story => isImportedStory(story, source, role.sourceBlock))
+            .map(story => [story.context, story.contribution, story.outcome].filter(Boolean).join("\n"));
           const verify = facts.length
             ? "\n\nCheck the full import locally under Show original resume. Confirm that each is complete and accurate on its own before sharing, or cancel to correct it.\n\n" +
               facts.join("\n\n")

@@ -1060,7 +1060,10 @@ test("partial sections survive edits, cancellation and rejected output, then rev
       level,
       criterion,
       version: "Resume review v1",
-      text: "NORTHWIND · Engineer · 2020 - 2024\nContribution: Built tests.\nDraft wording: Built tests for releases.",
+      text: [{
+        role: "NORTHWIND · Engineer · 2020 - 2024", context: "", contribution: "Built tests.",
+        outcome: "", wording: "Built tests for releases.",
+      }],
     }));
   async function preview(model: string, tasks: readonly Task[]) {
     await text("Preview requests").click();
@@ -1180,7 +1183,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(text("Overall finding")).toHaveCount(0);
   const snapshots = page.locator("article details q + p.response");
   expect(await snapshots.allTextContents()).toEqual(
-    reviews("Principal").slice(0, 1).map((task) => task.text),
+    ["NORTHWIND · Engineer · 2020 - 2024\nContribution: Built tests.\nDraft wording: Built tests for releases."],
   );
   await head.click();
   await expect(text("Built automated tests.")).toBeVisible();
