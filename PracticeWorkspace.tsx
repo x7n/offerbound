@@ -5,6 +5,7 @@ import { z } from "zod";
 import { providers, usage, type Receipt } from "./agents";
 import {
   coaching,
+  evidenceLimit,
   judgment,
   rewrite,
   validateCoach,
@@ -184,7 +185,7 @@ export function PracticeWorkspace({
           source,
           assistance: [
             status(next.evaluated),
-            next.changes.some((c) => c.applied) ? "Agent rewrite applied" : "",
+            next.rewritten ? "Agent rewrite applied" : "",
           ]
             .filter(Boolean)
             .join(" · "),
@@ -268,7 +269,11 @@ export function PracticeWorkspace({
     save({
       ...s,
       ...patch,
-      ...(!answer.trim() && { story: undefined, origin: undefined }),
+      ...(!answer.trim() && {
+        story: undefined,
+        origin: undefined,
+        rewritten: undefined,
+      }),
       answer,
       revision: s.revision + 1,
     });
@@ -352,11 +357,8 @@ export function PracticeWorkspace({
             receipt,
             applied: false,
           };
-          if (
-            save({ ...s, changes: [...s.changes, change] }) &&
-            change.proposal
-          )
-            setProposal(change);
+          save({ ...s, changes: [...s.changes, change] });
+          if (change.proposal) setProposal(change);
         } else {
           findings.push({
             ...checks[i],
@@ -381,6 +383,7 @@ export function PracticeWorkspace({
       setActive(undefined);
     }
   }
+  const limit = evidenceLimit(s.answer);
   const disabled = busy || unsaved || conflict;
   const canSend =
     agent &&
@@ -577,6 +580,7 @@ export function PracticeWorkspace({
                             disabled={disabled}
                             onClick={() =>
                               edit(proposal.proposal!, {
+                                rewritten: true,
                                 changes: s.changes.map((c) =>
                                   c.receipt.id === proposal.receipt.id
                                     ? { ...c, applied: true }
@@ -594,7 +598,6 @@ export function PracticeWorkspace({
                             Additional evidence · {chosen.feedback.followUp}
                             <textarea
                               value={context}
-                              maxLength={3000}
                               disabled={disabled}
                               onChange={(e) => {
                                 setContext(e.target.value);
@@ -602,6 +605,13 @@ export function PracticeWorkspace({
                               }}
                             />
                           </label>
+                          <small>
+                            {limit === 0
+                              ? "Shorten your response to make room for additional evidence."
+                              : context.trim().length > limit
+                                ? `Remove ${context.trim().length - limit} characters to fit the rewrite.`
+                                : `${limit - context.trim().length} characters remaining for additional evidence.`}
+                          </small>
                           <button
                             disabled={disabled || !canSend}
                             onClick={() => setReview(consent)}

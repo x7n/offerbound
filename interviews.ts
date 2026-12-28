@@ -44,7 +44,7 @@ const finding = z.object({
   name,
   expectation: name,
   signal: signal.optional(),
-  feedback: judgment.optional(),
+  feedback: judgment.partial({ relationship: true }).optional(),
   receipt,
 });
 const attribution = {
@@ -74,6 +74,7 @@ export const session = z.object({
   revision: z.number(),
   finished: z.iso.date().optional(),
   evaluated: z.boolean().optional(),
+  rewritten: z.boolean().optional(),
   ...attribution,
   evaluations: z.array(evaluation),
   changes: z.array(

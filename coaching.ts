@@ -1,10 +1,19 @@
 import { z } from "zod";
 import { provider, providers } from "./agents.ts";
 
-const text = z.string().trim().min(1).max(3000);
+const answerLimit = 8000;
+const textLimit = 3000;
+const separator = "\n\n";
+export function evidenceLimit(answer: string) {
+  return Math.max(
+    0,
+    Math.min(textLimit, answerLimit - answer.trim().length - separator.length),
+  );
+}
+const text = z.string().trim().min(1).max(textLimit);
 const common = {
   question: z.string().min(1).max(6000),
-  answer: z.string().max(8000).regex(/\S/),
+  answer: z.string().max(answerLimit).regex(/\S/),
   expectation: text,
 };
 const check = z.strictObject({
@@ -16,7 +25,7 @@ const revision = z.strictObject({
   ...common,
   followUp: text,
   context: text,
-});
+}).refine((task) => task.context.length <= evidenceLimit(task.answer));
 export const coaching = z
   .strictObject({
     provider,
@@ -26,8 +35,14 @@ export const coaching = z
   .refine((r) => providers[r.provider].engines.includes(r.engine));
 export type Coaching = z.infer<typeof coaching>;
 export type Coach = Coaching["coach"];
+const verdictFor = {
+  demonstrates: "Meets bar",
+  contradicts: "Below bar",
+  inconclusive: "Insufficient evidence",
+} as const;
 export const judgment = z.strictObject({
-  evidence: z.string().max(1500),
+  evidence: z.string().max(answerLimit),
+  relationship: z.enum(["demonstrates", "contradicts", "inconclusive"]),
   verdict: z.enum(["Meets bar", "Below bar", "Insufficient evidence"]),
   reason: text,
   followUp: text,
@@ -45,24 +60,18 @@ export function rewrite(
   const parsed = proposal.safeParse(value).data;
   if (!parsed || parsed.order[0] === parsed.order[1]) return;
   const inputs = passages(task);
-  const result = parsed.order.map((i) => inputs[i]).join("\n\n");
-  if (result.length <= 8000 && result !== task.answer.trim()) return result;
+  const result = parsed.order.map((i) => inputs[i]).join(separator);
+  if (result.length <= answerLimit) return result;
 }
 export function validateCoach(task: Coach, value: unknown) {
   if (task.kind === "rewrite")
     return rewrite(task, value) ? proposal.parse(value) : undefined;
   const card = judgment.safeParse(value).data;
-  if (!card) return;
-  const { evidence, verdict } = card;
-  if (!evidence)
-    return verdict === "Insufficient evidence" ? card : undefined;
+  if (!card || verdictFor[card.relationship] !== card.verdict) return;
+  if (!card.evidence)
+    return card.relationship === "inconclusive" ? card : undefined;
   const statements = task.answer.trim().split(/(?<=[.!?])\s+/);
-  if (!statements.includes(evidence)) return;
-  if (
-    verdict !== "Insufficient evidence" &&
-    /\b(?:not|never|no|neither|nor|cannot|hardly|barely|maybe|might|would|could|if)\b|n['’]t\b/i.test(evidence)
-  )
-    return;
+  if (!statements.includes(card.evidence)) return;
   return card;
 }
 export function coachPrompt(task: Coach) {
@@ -71,7 +80,7 @@ export function coachPrompt(task: Coach) {
   if (task.kind === "criterion")
     return (
       safety +
-      "Assess only the specified expectation. Quote one complete answer statement verbatim, including qualifications and internal line breaks. Statements end at the end of the answer or at . ! ? followed by whitespace. Use an empty string if absent. Use Insufficient evidence for negated, hypothetical or ambiguous statements. Meets bar requires demonstrated behavior. Below bar requires explicit contrary behavior. Use Insufficient evidence for omissions. Apply the level anchor to the criterion. A bare action without scope or autonomy cannot meet Senior or Staff expectations. Explain the judgment against the anchor and ask one targeted follow-up question. Never infer facts.\n" +
+      "Assess only the specified expectation. Quote one complete answer statement verbatim, including qualifications and internal line breaks. Statements end at the end of the answer or at . ! ? followed by whitespace. Use an empty string if absent. Classify the evidence in context against the expectation, preserving qualifications. Use relationship demonstrates with Meets bar for demonstrated behavior, contradicts with Below bar for explicit contrary behavior, and inconclusive with Insufficient evidence for omissions, ambiguity or an unproven inference. Observing an action alone does not demonstrate ownership. A verified absence of harm can establish an outcome. Apply the level anchor to the criterion. A bare action without scope or autonomy cannot meet Senior or Staff expectations. Explain the judgment against the anchor and ask one targeted follow-up question. Never infer facts.\n" +
       JSON.stringify(task)
     );
   return (

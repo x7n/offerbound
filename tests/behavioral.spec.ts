@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { testedModels } from "../plan";
 import { anchors } from "../runbook";
-import { rewrite, validateCoach } from "../coaching";
+import { coaching, rewrite, validateCoach } from "../coaching";
 
 const live = process.env.OFFERBOUND_LIVE === "1";
 const key = "offerbound.plan.v2";
@@ -173,6 +173,7 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
           requests.length === 2
             ? {
                 evidence: answer,
+                relationship: "inconclusive",
                 verdict: "Insufficient evidence",
                 reason: "Decision scope unclear.",
                 followUp: "How did you verify the result?",
@@ -260,6 +261,7 @@ test("RB: level anchors, missing evidence and unsupported claims", () => {
       { ...task, kind: "criterion" },
       {
         evidence: "invented",
+        relationship: "demonstrates",
         verdict: "Meets bar",
         reason: "OK",
         followUp: "Why?",
@@ -292,6 +294,7 @@ test("RB: separate company checks retain their own runbook and core evidence", a
         usage: {},
         feedback: {
           verdict: "Insufficient evidence",
+          relationship: "inconclusive",
           reason: "No scope.",
           evidence: answer,
           followUp: "Who was affected?",
@@ -396,13 +399,132 @@ test("BP: qualifications survive extraction and cannot support an opposite verdi
   expect(rewrite(revision, { order: [1, 0] })).toBe(
     "I reviewed the plan. Only as an observer.\n\nI did not\nlead the migration.",
   );
-  const feedback = { reason: "Owned the migration.", followUp: "How?" };
+  const feedback = {
+    reason: "Ownership is unclear.",
+    followUp: "What did you own?",
+    relationship: "inconclusive",
+    verdict: "Insufficient evidence",
+    evidence: task.answer,
+  };
+  expect(validateCoach(task, feedback)).toEqual(feedback);
   for (const verdict of ["Meets bar", "Below bar"]) {
-    for (const evidence of ["migration", "lead the migration.", task.answer])
-      expect(validateCoach(task, { ...feedback, verdict, evidence })).toBeUndefined();
+    expect(validateCoach(task, { ...feedback, verdict })).toBeUndefined();
+    for (const evidence of ["migration", "lead the migration."])
+      expect(validateCoach(task, {
+        ...feedback,
+        relationship: verdict === "Meets bar" ? "demonstrates" : "contradicts",
+        verdict,
+        evidence,
+      })).toBeUndefined();
   }
-  const positive = { ...feedback, verdict: "Meets bar", evidence: "I led the migration." };
-  expect(validateCoach({ ...task, answer: positive.evidence }, positive)).toEqual(positive);
+  const observation = "I observed the migration.";
+  expect(validateCoach({ ...task, answer: observation }, {
+    ...feedback,
+    evidence: observation,
+    verdict: "Meets bar",
+  })).toBeUndefined();
+  const outcome = {
+    ...feedback,
+    evidence: "I verified that no orders were lost.",
+    relationship: "demonstrates",
+    verdict: "Meets bar",
+    reason: "Checked the outcome.",
+  };
+  expect(validateCoach({
+    ...task,
+    expectation: "Verify the result.",
+    answer: outcome.evidence,
+  }, outcome)).toEqual(outcome);
+  const contrary = {
+    ...feedback,
+    evidence: "I passed responsibility on without a handoff.",
+    relationship: "contradicts",
+    verdict: "Below bar",
+    reason: "Abandoned responsibility.",
+  };
+  expect(validateCoach({ ...task, answer: contrary.evidence }, contrary)).toEqual(contrary);
+  expect(validateCoach({ ...task, answer: contrary.evidence }, {
+    ...contrary,
+    verdict: "Meets bar",
+  })).toBeUndefined();
+});
+
+test("BP: both orders must fit before sharing a rewrite", () => {
+  const request = (length: number) => coaching.safeParse({
+    provider: "codex",
+    engine: "gpt-6.2-sol",
+    coach: {
+      kind: "rewrite",
+      question: question.text,
+      expectation: "Ownership",
+      answer: " " + "a".repeat(7900),
+      context: "b".repeat(length) + " ",
+      followUp: "What did you own?",
+    },
+  });
+  expect(request(98).success).toBe(true);
+  expect(request(99).success).toBe(false);
+});
+
+test("BP: retry saves the proposal and clearing retires assistance", async ({ page }) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const response = page.getByLabel("Your response");
+  const original = "A".repeat(7900);
+  await response.fill(original);
+  let requests = 0;
+  await page.route("**/local-assessment", async (route) => {
+    requests++;
+    const feedback = route.request().postDataJSON().coach.kind === "rewrite"
+      ? { order: [0, 1] }
+      : {
+          relationship: "inconclusive",
+          verdict: "Insufficient evidence",
+          evidence: "",
+          reason: "No ownership shown.",
+          followUp: "What did you do?",
+        };
+    await route.fulfill({ json: { usage: {}, feedback } });
+  });
+  await click("Evaluate response");
+  await click("Approve and send");
+  await click("Improve with agent");
+  const additional = page.getByLabel(/Additional evidence/);
+  await expect(page.getByText("98 characters remaining for additional evidence.")).toBeVisible();
+  await additional.fill("B".repeat(200));
+  await expect(page.getByText("Remove 102 characters to fit the rewrite.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Propose rewrite" })).toBeDisabled();
+  await additional.fill(context);
+  await click("Propose rewrite");
+  await page.evaluate((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Storage full", "QuotaExceededError");
+      }
+      write.call(this, name, value);
+    };
+  }, key);
+  await click("Approve and send");
+  const apply = page.getByRole("button", { name: "Apply rewrite" });
+  await expect(apply).toBeDisabled();
+  await click("Retry saving");
+  await expect(apply).toBeEnabled();
+  await expect(response).toHaveValue(original);
+  expect((await state()).sessions[0].changes[0].applied).toBe(false);
+  await click("Apply rewrite");
+  await expect(response).toHaveValue(original + "\n\n" + context);
+  expect(requests).toBe(2);
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.clear();
+  await response.fill("I wrote a different response.");
+  await click("Finish practice");
+  const saved = await state();
+  expect(saved.sessions[0].changes[0].applied).toBe(true);
+  expect(saved.practice[0].assistance).toBe("Unassessed");
 });
 
 test("BP: only the latest successful test for a connected model qualifies", () => {
