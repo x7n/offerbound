@@ -210,9 +210,10 @@ dated follow-ups and debriefs remain separate work.
 
 On Today, choose **Open preparation** to return to the recommended
 round in Overview. Both views prioritize the selected role's earliest
-interview scheduled for today or later. Cancelled interviews and
-applications marked **Closed** or **Accepted** keep their history but
-no longer affect scheduling priority. For tied dates or unscheduled
+interview scheduled for today or later. Local time and completion affect
+**Next** in Applications but do not change preparation priority. Cancelled
+interviews and applications marked **Closed** or **Accepted** keep their
+history but no longer affect scheduling priority. For tied dates or unscheduled
 expected rounds, saved drafts come first, then rounds with fewer attempts.
 
 ## Local opening watches

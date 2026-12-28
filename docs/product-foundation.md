@@ -32,10 +32,9 @@ activity.
   sources so expectations can be corrected.
 - **Practice** holds questions, attempts, feedback and follow-ups. Work here or
   record an external session. Return to the evidence behind a recommendation.
-- **Jobs** tracks openings from discovery to outcome. Compare a posting with
-  experience, tailor materials and record what happened after applying.
-  See the [sitemap](information-architecture.md#sitemap-and-ownership) for
-  how this work splits between Openings and Applications.
+- [**Openings and Applications**](information-architecture.md#openings-and-applications)
+  cover the path from discovery to outcome. Compare a posting with experience,
+  tailor materials and record what happened after applying.
 - **Experience** stores reusable facts, project stories, supporting evidence and
   approved resume wording. Correct a fact here and identify affected drafts.
 
@@ -171,7 +170,7 @@ The established build order for the MVP is tracker, resume tailoring, fit checks
 question bank expansion, then board watching. Evaluate tailoring and fit early
 with consented resumes in a private setting. Keep repository fixtures synthetic.
 
-For the first usable release, propose a thin path through all five areas. Start
+For the first usable release, propose a thin path through all areas. Start
 with one goal, multiple targets, manual jobs and a Today list. Add a fact-backed
 draft, approval and a requirement comparison. Include manual external practice
 logging and evidence review before investing in a large question bank. Support
