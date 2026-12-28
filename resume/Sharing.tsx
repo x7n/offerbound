@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useState } from "react";
-import { providers, type Provider } from "../agents";
+import { providers, type Provider, type Receipt } from "../agents";
 import { testedModels, type Workspace } from "../plan";
 import { segmentExperience, readTemplate } from "./template";
 import { safeLine } from "./roles";
@@ -39,13 +39,22 @@ export type Entry = { approval?: Approval; message: string };
 export function useScope(workspace: Workspace) {
   const { plan } = workspace;
   const verified = testedModels(plan, "scan");
-  const [selection, setSelection] = useState(verified[0]?.id ?? "");
+  function choice(test?: Receipt) {
+    if (!test) return;
+    const latest = plan.tests.find(
+      (t) => t.provider === test.provider && t.engine === test.engine && t.outcome === "Completed",
+    );
+    return { id: test.id, latest: latest?.id };
+  }
+  const [selection, setSelection] = useState(() => choice(verified[0]));
   const [profile, setProfile] = useState(false);
-  const selected = verified.find((t) => t.id === selection);
+  const selected = verified.find(
+    (t) => t.id === selection?.id && choice(t)?.latest === selection.latest,
+  );
   // Once the UI falls back to local, a later change in another tab must
   // never silently restore sharing or the previous Profile opt-in.
   if (selection && !selected) {
-    setSelection("");
+    setSelection(undefined);
     setProfile(false);
   }
   const destination: Destination | undefined = selected && {
@@ -61,7 +70,7 @@ export function useScope(workspace: Workspace) {
         <select
           value={selected?.id ?? ""}
           onChange={(e) => {
-            setSelection(e.target.value);
+            setSelection(choice(verified.find((t) => t.id === e.target.value)));
             setProfile(false);
           }}
         >

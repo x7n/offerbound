@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { normalizeName } from "./NameLookup";
+import { matches } from "./postings";
 import {
   failedResult,
   ids,
@@ -29,6 +31,12 @@ type Pending =
       previousSuccess?: string;
       previousIds: string[];
     };
+
+function canAdd(profiles: Profile[], candidate: Profile) {
+  return !profiles.some(
+    (p) => p.id === candidate.id || matches(p.name, candidate.name),
+  );
+}
 
 function lastSuccessfulTest(plan: Plan, provider: Provider) {
   return plan.tests.find(
@@ -89,11 +97,7 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
         (previousIds.length
           ? profiles.some((p) => previousIds.includes(p.id))
           : lastSuccessfulTest(plan, connect.provider)?.id === previousSuccess) &&
-        !profiles.some(
-          (p) =>
-            p.id === connect.id ||
-            p.name.toLowerCase() === connect.name.toLowerCase(),
-        )
+        canAdd(profiles, connect)
       ) {
         next.profiles = [...profiles, connect];
         if (!plan.connections.includes(connect.provider))
@@ -292,10 +296,7 @@ export function Connections({
   async function test(profile: Profile, add: boolean) {
     onManage?.();
     const { id, provider, engine, name } = profile;
-    if (
-      add &&
-      profiles.some((p) => p.name.toLowerCase() === name.toLowerCase())
-    ) {
+    if (add && !canAdd(profiles, profile)) {
       agent.setMessage("Choose a different name for this connection.");
       return;
     }
@@ -450,6 +451,7 @@ function AddConnection({
 }) {
   const { name, engines } = providers[provider];
   const [label, setLabel] = useState(connected ? "" : name);
+  const profileName = normalizeName(label);
   const [engine, setEngine] = useState(
     last && engines.includes(last.engine) ? last.engine : engines[0],
   );
@@ -484,12 +486,12 @@ function AddConnection({
       </label>
       <button
         type="button"
-        disabled={busy || !label.trim()}
+        disabled={busy || !profileName}
         onClick={() =>
           test(
             {
               id: crypto.randomUUID(),
-              name: label.trim(),
+              name: profileName,
               provider,
               engine,
             },

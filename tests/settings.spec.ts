@@ -355,6 +355,46 @@ test("a retired default requires a supported engine before review", async ({
   await expect(review).toBeEnabled();
 });
 
+test("shortcut names collapse whitespace before testing and when retrying a concurrent save", async ({
+  page,
+  context,
+}) => {
+  const json = { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} };
+  const pending = Promise.withResolvers<void>();
+  let calls = 0;
+  await context.route("**/local-assessment", async (route) => {
+    calls++;
+    if (calls === 2) await pending.promise;
+    await route.fulfill({ json });
+  });
+  await page.goto("/agents");
+  const text = (name: string) => page.getByText(name, { exact: true });
+  await text("Connect Codex").click();
+  await text("Add another Codex").click();
+  const name = page.getByLabel("Codex name");
+  await name.fill("Brief review");
+  await text("Connect Codex").click();
+  await expect(page.getByText(/Cancel test/)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/agents");
+  await other.getByText("Add another Codex").click();
+  await other.getByLabel("Codex name").fill("  Brief   review  ");
+  await other.getByText("Connect Codex", { exact: true }).click();
+  await expect(other.getByText("Brief review test passed.")).toBeVisible();
+  pending.resolve();
+  await text("Retry saving").click();
+  await expect(page.getByText(/Brief review remains disconnected/)).toBeVisible();
+  await expect(text("Test Brief review")).toHaveCount(1);
+  await name.fill("brief    REVIEW");
+  await text("Connect Codex").click();
+  await expect(text("Choose a different name for this connection.")).toBeVisible();
+  expect(calls).toBe(3);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.plan.v2")!));
+  expect(saved.profiles).toHaveLength(2);
+  expect(saved.profiles[1].name).toBe("Brief review");
+  expect(saved.tests[0].profileName).toBe("Brief review");
+});
+
 test("a concurrent retest does not discard a distinct new shortcut", async ({
   page,
   context,
@@ -531,4 +571,60 @@ test("removing a duplicate cannot reactivate a scan or its Profile consent in an
   await expect(scan).toHaveValue("");
   await scan.selectOption({ label: "Codex · gpt-6.2-sol" });
   await expect(consent).not.toBeChecked();
+});
+
+test("batched shortcut addition and removal revoke scan consent for the superseded model", async ({
+  page,
+  context,
+}) => {
+  const json = { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} };
+  await page.route("**/local-assessment", (route) => route.fulfill({ json }));
+  const text = (name: string) => page.getByText(name, { exact: true });
+  await page.goto("/agents");
+  await text("Connect Codex").click();
+  await expect(text("Test Codex")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/experience");
+  const scan = other.getByLabel("Scan agent and model");
+  const consent = other.getByLabel(/Include Profile/);
+  const original = await scan.inputValue();
+  await consent.check();
+  await text("Connect Claude Code").click();
+  await expect(scan.locator("option")).toHaveCount(3);
+  await expect(scan).toHaveValue(original);
+  await expect(consent).toBeChecked();
+  await text("Add another Codex").click();
+  const name = page.getByLabel("Codex name");
+  await name.fill("Failed addition");
+  await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }), { times: 1 });
+  await text("Connect Codex").click();
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  const claude = scan.getByRole("option", { name: "Claude Code · claude-sonnet-5-6" });
+  const previous = await claude.getAttribute("value");
+  await text("Test Claude Code").click();
+  await expect(claude).not.toHaveAttribute("value", previous!);
+  await expect(scan).toHaveValue(original);
+  await expect(consent).toBeChecked();
+  await other.evaluate(() => {
+    const queued: StorageEvent[] = [];
+    function hold(event: StorageEvent) {
+      if (event.key !== "offerbound.plan.v2") return;
+      event.stopImmediatePropagation();
+      queued.push(new StorageEvent("storage", event));
+      if (queued.length === 2) {
+        window.removeEventListener("storage", hold, true);
+        for (const change of queued) window.dispatchEvent(change);
+      }
+    }
+    window.addEventListener("storage", hold, true);
+  });
+  await name.fill("Temporary");
+  await text("Connect Codex").click();
+  await text("Remove Temporary").click();
+  await expect(scan).toHaveValue("");
+  await expect(consent).toHaveCount(0);
+  await scan.selectOption(original);
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await expect(scan).toHaveValue(original);
 });
