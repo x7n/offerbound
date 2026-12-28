@@ -28,7 +28,7 @@ import {
   historyFor,
   preserve,
   approvedText,
-  type Change,
+  type Draft,
   type Resume,
 } from "../resume/store";
 import { PendingDraftCopies } from "../resume/Reuse";
@@ -366,10 +366,10 @@ function Studio({
       writing.current = false;
     }
   }
-  async function change(edit: Parameters<Change>[0], restoring = false) {
+  async function change(edit: (draft: Draft) => unknown, restoring = false) {
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
-    edit(draft);
+    if (edit(draft) === false) return false;
     const previous = latest.current;
     const receipt = draft.receipts[previous.draft.receipts.length];
     const companiesChanged =

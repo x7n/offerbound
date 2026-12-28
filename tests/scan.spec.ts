@@ -1248,24 +1248,35 @@ test("a lone truncated contribution never qualifies as automatic experience", ()
   }
 });
 
-test("wrapped narrative qualifications stay attached for rewrite and role copy", async ({ page }) => {
-  const claim = "Reduced latency by 40%";
-  const qualification = "in simulations only.";
-  const text = ["Experience", "Cedar Labs | Engineer", claim, qualification].join("\n");
+for (const [claim, qualification] of [
+  ["Reduced latency by 40%", "in simulations only."],
+  ["I never", "managed a team of 12."],
+]) {
+  test("wrapped narrative stays intact for rewrite and role copy: " + claim, async ({ page }) => {
+    const text = ["Experience", "Cedar Labs | Engineer", claim, qualification].join("\n");
+    const role = localCompanies(text)[0].roles[0];
+    expect(role.stories.map(s => s.contribution)).toEqual([claim, qualification]);
+    for (const story of role.stories)
+      expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(false);
+    await upload(page, text, false, "local");
+    await page.locator(".company-head").click();
+    const consent = page.waitForEvent("dialog");
+    const sharing = page.getByText("Save role to Work Experience").click();
+    const dialog = await consent;
+    const prompt = dialog.message();
+    await dialog.dismiss();
+    await sharing;
+    expect(prompt).toContain(claim);
+    expect(prompt).toContain(qualification);
+  });
+}
+
+test("independent sentences and list items remain eligible for rewrite", () => {
+  const text = "Experience\nCedar Labs | Engineer\nBuilt dashboards.\nManaged a team of 12\n- Led hiring";
   const role = localCompanies(text)[0].roles[0];
-  expect(role.stories.map(s => s.contribution)).toEqual([claim, qualification]);
+  expect(role.stories).toHaveLength(3);
   for (const story of role.stories)
-    expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(false);
-  await upload(page, text, false, "local");
-  await page.locator(".company-head").click();
-  const consent = page.waitForEvent("dialog");
-  const sharing = page.getByText("Save role to Work Experience").click();
-  const dialog = await consent;
-  const prompt = dialog.message();
-  await dialog.dismiss();
-  await sharing;
-  expect(prompt).toContain(claim);
-  expect(prompt).toContain(qualification);
+    expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(true);
 });
 
 test("local fragments need verification after edits while authored stories remain eligible", async ({ page }) => {
@@ -2103,6 +2114,84 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await expect(page.getByText("Apply to working draft")).toHaveCount(0);
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 });
+
+for (const action of ["dismiss", "edit story", "edit profile"]) {
+  test("pending Apply retains the answer after " + action, async ({ page }) => {
+    const { stream, emit } = await upload(page);
+    const complete = (feedback: unknown) =>
+      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await complete({ ...result, profile: { ...result.profile, name: "" } });
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+    await complete({ finding: "What changed?", excerpt: "Built a release dashboard" });
+    await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+    await page.locator(".company-head").click();
+    await page.getByText("Help me rewrite").click();
+    await page.locator(".story-feedback textarea").fill("Reduced delays.");
+    await page.getByLabel("I confirm these facts").check();
+    await page.getByText("Approve and draft rewrite").click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+    await complete({
+      safe: true, order: ["contribution", "answer"],
+      checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+    });
+    const apply = page.getByText("Apply to working draft");
+    await expect(apply).toBeEnabled();
+    const snapshot = () => page.evaluate(async () => {
+      const open = indexedDB.open("offerbound-resumes");
+      const db = await new Promise<IDBDatabase>(resolve => {
+        open.onsuccess = () => resolve(open.result);
+      });
+      const read = db.transaction("drafts").objectStore("drafts").getAll();
+      db.close();
+      return new Promise<{ revision: number; wording: string }>(resolve => {
+        read.onsuccess = () => {
+          const [draft] = read.result;
+          resolve({ revision: draft.revision, wording: draft.companies[0].roles[0].stories[0].wording });
+        };
+      });
+    });
+    const before = await snapshot();
+    const paused = await page.evaluateHandle(() => {
+      const get = IDBObjectStore.prototype.get;
+      const gate = { release: null as null | (() => void) };
+      IDBObjectStore.prototype.get = function (...args) {
+        const read = get.apply(this, args);
+        if (this.name === "drafts") {
+          IDBObjectStore.prototype.get = get;
+          read.addEventListener("success", event => {
+            event.stopImmediatePropagation();
+            gate.release = () => read.dispatchEvent(new Event("success"));
+          }, { once: true });
+        }
+        return read;
+      };
+      return gate;
+    });
+    await apply.click();
+    await expect.poll(() => paused.evaluate(g => !!g.release)).toBe(true);
+    if (action === "dismiss") {
+      await page.getByText("Dismiss proposal").click();
+      await page.getByText("Help me rewrite").click();
+    } else if (action === "edit story") {
+      await page.getByText("Edit story", { exact: true }).click();
+      await page.getByRole("textbox", { name: "Resume wording" }).fill("Edited wording.");
+    } else {
+      await page.getByText("Edit profile").click();
+      await page.getByLabel("Full name").fill("Morgan Lee");
+    }
+    await expect(page.getByText("Saved in this browser")).toBeVisible();
+    await paused.evaluate(g => g.release!());
+    if (action === "edit profile") {
+      await page.getByText("Dismiss proposal").click();
+      await page.getByText("Help me rewrite").click();
+    }
+    await expect(page.getByRole("textbox", { name: /Your answer/ })).toHaveValue("Reduced delays.");
+    expect(await snapshot()).toEqual({
+      revision: before.revision + (action === "dismiss" ? 0 : 1),
+      wording: action === "edit story" ? "Edited wording." : before.wording,
+    });
+  });
+}
 
 test("a stale rewrite retains the answer without blocking navigation", async ({ page, context }) => {
   const { stream, emit } = await upload(page);

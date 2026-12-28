@@ -6,6 +6,11 @@ import type { Company, Story } from "./store";
 import { contributionsFor } from "./scan";
 import { segmentExperience } from "./template";
 
+function passageBoundary(previous: string, next: string) {
+  return bullet.test(next) ||
+    (/[.!?]\s*$/.test(previous) && !continuesBullet(previous, next));
+}
+
 export function completeRewriteFacts(
   story: Story,
   source: string,
@@ -25,17 +30,21 @@ export function completeRewriteFacts(
   }
   const block = origin?.block ?? sourceBlock;
   if (!block) return false;
-  const matches = segmentExperience(source).blocks.filter(
-    (entry) => origin ? entry.text.startsWith(block) : entry.text === block,
-  );
+  const [heading] = roleLines(block);
+  const matches = segmentExperience(source).blocks.filter(({ text }) => {
+    if (!origin) return text === block;
+    const [original] = roleLines(text);
+    return original.endsWith(heading) &&
+      text.startsWith(block, original.length - heading.length);
+  });
   const selected = contributionsFor(block);
   if (!matches.length) return false;
   return matches.every(({ scanText }) => {
     if (!scanText) return false;
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (
-        (i > 0 && continuesBullet(rows[i - 1], row)) ||
-        (i + 1 < rows.length && continuesBullet(row, rows[i + 1]))
+        (i > 0 && !passageBoundary(rows[i - 1], row)) ||
+        (i + 1 < rows.length && !passageBoundary(row, rows[i + 1]))
       ) return;
       return row.replace(bullet, "").trim();
     });

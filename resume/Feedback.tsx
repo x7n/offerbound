@@ -1,7 +1,7 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type RefObject,
@@ -136,7 +136,7 @@ function Interview({
   const [message, setMessage] = useState("");
   const [proposal, setProposal] = useState<ReturnType<typeof compose>>();
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => () => request.current?.abort(), [proposal]);
   const model = models.find((m) => modelConsentKey(plan, m) === choice);
   if (choice && !model) {
     setChoice(undefined);
@@ -248,24 +248,26 @@ function Interview({
     }
   }
   async function apply() {
-    if (!ready || !proposal || !input || busy) return;
-    if (
-      !(await currentRevision(record.id, record.draft.revision).catch(
-        () => false,
-      )) ||
-      !workspace.isCurrent()
-    ) {
+    if (!ready || !proposal || !input || busy || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const current = await currentRevision(record.id, record.draft.revision).catch(
+      () => false,
+    );
+    if (request.current === controller) request.current = null;
+    if (controller.signal.aborted) return;
+    if (!current || !workspace.isCurrent()) {
       setMessage(
         "Draft or connection changed. Reopen and review before applying.",
       );
       return;
     }
     change((d) => {
-      if (d.revision !== record.draft.revision) return;
+      if (d.revision !== record.draft.revision) return false;
       const target = d.companies
         .flatMap((c) => c.roles.flatMap((r) => r.stories))
         .find((s) => s.id === row.id);
-      if (!target) return;
+      if (!target) return false;
       const wording = proposal.wording;
       if (target.detected) target.detected = false;
       Object.assign(target, {
@@ -273,9 +275,9 @@ function Interview({
         approved: false,
         confirmation: { wording, answer: input.task.answer },
       });
+      setAnswer("");
+      close();
     });
-    setAnswer("");
-    close();
   }
   if (!open)
     return (
