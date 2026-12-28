@@ -49,6 +49,20 @@ test("legacy connections, named defaults and private overrides survive reload an
   const text = (name: string) => page.getByText(name, { exact: true });
   await expect(text("Codex · gpt-6.2-astra")).toBeVisible();
   await text("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Failed shortcut");
+  await page.route(
+    "**/local-assessment",
+    (route) => route.fulfill({ status: 502 }),
+    { times: 1 },
+  );
+  await text("Connect Codex").click();
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await page.goto("/experience");
+  await expect(
+    page.getByLabel("Scan agent and model").locator("option:checked"),
+  ).toHaveText("Codex · gpt-6.2-astra");
+  await page.goto("/agents");
+  await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Brief review");
   await page.getByLabel("Codex test model").selectOption("gpt-6.2-sol");
   await text("Connect Codex").click();

@@ -44,8 +44,9 @@ export function useScope(workspace: Workspace) {
     (r) =>
       plan.connections.includes(r.provider) &&
       providers[r.provider].engines.includes(r.engine) &&
-      (!plan.profiles ||
-        plan.profiles.some(
+      (!plan.profiles
+        ? !r.profileId || r.profileId === r.provider
+        : plan.profiles.some(
           (p) =>
             p.provider === r.provider &&
             p.id === (r.profileId ?? r.provider) &&
