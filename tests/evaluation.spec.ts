@@ -7,7 +7,7 @@ import {
   matchesSelection,
   reviewStories,
 } from "../resume/evaluation";
-import { runbook, nextRevision, revisions } from "../resume/rubric";
+import { runbook, nextRevision, revisions, sameRunbook } from "../resume/rubric";
 import { confirmedAnswers, task, supportedNumbers, validateOutput } from "../resume/protocol";
 import { compose, rewriteTask } from "../resume/rewrite";
 import { appendSection, newStory, type Draft } from "../resume/store";
@@ -32,6 +32,9 @@ const review = {
 test("resume revisions are append-only and exact in each review", () => {
   const values = { ...updated.criteria, Overall: "Lead with a decision." };
   const third = nextRevision([updated], values)!;
+  expect(sameRunbook(updated, nextRevision([], values))).toBe(false);
+  expect(sameRunbook(updated, structuredClone(updated))).toBe(true);
+  expect(sameRunbook(undefined, runbook)).toBe(true);
   values.Impact = "Later change";
   expect(third.criteria.Impact).toBe("Explain attribution.");
   expect(updated.criteria.Overall).toBe(runbook.criteria.Overall);
@@ -80,7 +83,7 @@ test("only unambiguous evidence belongs to a story and the link pins its origina
   });
   expect(linkFinding(review, rows, "5 reports", 7)).toBeUndefined();
   expect(linkFinding(review, rows, "Example", 7)).toBeUndefined();
-  expect(linkFinding(review, rows, story.wording, 7, true)).toBeUndefined();
+  expect(linkFinding(review, rows, story.wording, 7, ["Example", "Engineer"])).toBeUndefined();
   expect(
     linkFinding(review, [...rows, ...rows], contribution, 7),
   ).toBeUndefined();
@@ -325,9 +328,9 @@ test("review links and rewrite requests require complete evidence terms", () => 
   const rows = reviewStories([{
     employer: "Example", roles: [{ title: "Engineer", team: "", dates: "", stories }],
   }]);
-  for (const baseline of [true, false]) {
-    expect(linkFinding(review, rows, "Java", 1, baseline)?.storyId).toBe(stories[0].id);
-    expect(linkFinding(review, rows.slice(1), "Java", 1, baseline)).toBeUndefined();
+  for (const roleFields of [["Example", "Engineer"], undefined]) {
+    expect(linkFinding(review, rows, "Java", 1, roleFields)?.storyId).toBe(stories[0].id);
+    expect(linkFinding(review, rows.slice(1), "Java", 1, roleFields)).toBeUndefined();
   }
   for (const [text, excerpt, valid] of [
     ["Built dashboards.", ".", false],
@@ -348,8 +351,8 @@ test("review links and rewrite requests require complete evidence terms", () => 
     ["“Café”", "Café", true],
   ] as const) {
     const row = { ...rows[0], story: { ...stories[0], contribution: text } };
-    for (const baseline of [true, false])
-      expect(!!linkFinding(review, [row], excerpt, 1, baseline), text).toBe(valid);
+    for (const roleFields of [["Example", "Engineer"], undefined])
+      expect(!!linkFinding(review, [row], excerpt, 1, roleFields), text).toBe(valid);
     const output = validateOutput({ ...review, text }, { finding: "What changed?", excerpt });
     expect(!!output, text).toBe(valid);
     const request = rewriteTask.safeParse({

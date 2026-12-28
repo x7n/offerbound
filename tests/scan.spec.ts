@@ -1781,13 +1781,17 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
   await expect(page.getByText(/Evaluation complete/)).toBeVisible();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
-  await expect(baseline).toContainText(finding.finding);
-  await expect(other.getByText(/Draft changed/)).toHaveCount(0);
+  await expect(other.getByText(/Draft changed/)).toBeVisible();
+  await expect(baseline).toHaveCount(0);
   await other.locator(".company-head").click();
-  await expect(other.getByText("Help me rewrite")).toBeVisible();
+  await expect(other.getByText(/Earlier Overall finding/)).toBeVisible();
+  await expect(other.getByText("Help me rewrite")).toHaveCount(0);
+  await other.reload();
+  await other.getByText("Continue review").click();
+  await expect(baseline).toContainText(finding.finding);
   await page.reload();
   await page.getByText("Continue review").click();
-  await expect(baseline).toContainText(finding.finding);
+  await expect(page.locator(".evaluation")).toContainText(finding.finding);
   await expect(page.getByText("Scan saved original")).toBeVisible();
   await expect(page.getByText(/Draft changed/)).toHaveCount(0);
   await page.getByText("Edit profile").click();
@@ -2195,6 +2199,19 @@ async function proposedRewrite(page: Page) {
   await expect(page.getByText("Apply to working draft")).toBeEnabled();
 }
 
+test("a conflicting runbook save retires a published rewrite on Apply", async ({ page }) => {
+  await proposedRewrite(page);
+  await competingMetadataSave(page, true);
+  await page.getByText("Apply to working draft").click();
+  await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(page.getByText("Proposed wording")).toHaveCount(0);
+  await expect(page.locator(".story-summary")).not.toContainText("Reduced delays.");
+  const answer = page.getByRole("textbox", { name: "Your answer", exact: true });
+  await expect(answer).toHaveValue("Reduced delays.");
+  await expect(answer).toHaveJSProperty("readOnly", true);
+});
+
 for (const failure of ["conflict", "storage failure"]) {
   test("rewrite receipt preserves the answer without publishing a proposal on " + failure, async ({ page }) => {
     const { complete } = await pendingRewrite(page);
@@ -2208,7 +2225,9 @@ for (const failure of ["conflict", "storage failure"]) {
     await expect(page.getByText("Cancel rewrite")).toHaveCount(0);
     await expect(page.getByText("Proposed wording")).toHaveCount(0);
     await expect(page.getByText("Apply to working draft")).toHaveCount(0);
-    await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
+    const answer = page.getByRole("textbox", { name: /Your answer/ });
+    await expect(answer).toHaveValue("Reduced delays.");
+    await expect(answer).toHaveJSProperty("readOnly", failure === "conflict");
     if (failure === "storage failure") {
       await page.getByText("Retry save").click();
       await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
@@ -2840,6 +2859,26 @@ test("editing a story clears manual previews and keeps completed findings", asyn
   await expect(page.getByText("Feedback · " + finding)).toBeVisible();
 });
 
+test("automatic feedback matching a title and a contribution stays in the summary", async ({ page }) => {
+  const { stream, emit } = await upload(page, "Experience\nAcme | Engineer\n- Built tools.\n\nBeta | Manager\n- Hired an Engineer.");
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({
+    profile: { ...result.profile, name: "" },
+    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+    experience: [
+      { employer: "Acme", title: "Engineer", team: "", dates: "", contribution: "Built tools." },
+      { employer: "Beta", title: "Manager", team: "", dates: "", contribution: "Hired an Engineer." },
+    ],
+  });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ finding: "Clarify responsibilities.", excerpt: "Engineer" });
+  await expect(page.locator(".evaluation q")).toHaveText("Engineer");
+  await page.locator(".company-head").filter({ hasText: "Beta" }).click();
+  await expect(page.locator(".story-feedback")).toHaveCount(0);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+});
+
 for (const excerpt of ["Led hiring.", "Built dashboards."]) {
   const extra = excerpt === "Built dashboards.";
   test("ambiguous promotion feedback stays in the summary for " + excerpt, async ({ page }) => {
@@ -2960,21 +2999,14 @@ test("manual findings cannot cite generated labels", async ({ page }) => {
 });
 
 for (const conflict of [true, false]) {
-  test("manual approval requires a saved runbook after " + (conflict ? "a competing v2" : "a storage failure"), async ({ page, context }) => {
+  test("manual approval requires a saved runbook after " + (conflict ? "a competing v2" : "a storage failure"), async ({ page }) => {
     const { stream, emit } = await upload(page, source, false, "local");
     await page.getByText(/Resume evaluation runbook/).click();
     const rule = "Ask about deployment frequency.";
     const impact = page.getByRole("textbox", { name: "Impact", exact: true });
     await impact.fill(rule);
-    if (conflict) {
-      const other = await context.newPage();
-      await other.goto("/experience");
-      await other.getByText(/Resume evaluation runbook/).click();
-      await other.getByRole("textbox", { name: "Impact", exact: true }).fill("Check support volume.");
-      await other.getByText("Save new version").click();
-      await expect(other.getByText(/Resume evaluation runbook/)).toContainText("v2");
-      await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
-    } else await failDraftWrite(page);
+    if (conflict) await competingMetadataSave(page, true);
+    else await failDraftWrite(page);
     await page.getByText("Save new version").click();
     await expect(page.getByText(/Save failed/)).toBeVisible();
     await page.getByText("Rerun evaluation").click();

@@ -26,7 +26,7 @@ import {
 import { confirmedAnswers, storyFacts, type Confirmation } from "./protocol";
 import { readResult } from "./events";
 import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
-import { criteria } from "./rubric";
+import { criteria, sameRunbook, type Rubric } from "./rubric";
 
 type Finding = {
   finding: string;
@@ -46,7 +46,7 @@ type Session = {
   applyRewrite: (id: string, confirmation: Confirmation, signal: AbortSignal) => Promise<boolean>;
   answers: Record<string, string>;
   setAnswer: (id: string, answer: string) => void;
-  version: string;
+  book: Rubric;
   ready: boolean;
   stale: boolean;
   pending?: { ids: string[]; label: string; text?: string };
@@ -87,14 +87,14 @@ export function Feedback({ story }: { story: Story }) {
   const session = useContext(Evaluation);
   const row = session?.rows.find((r) => r.story === story);
   if (!session || !row) return null;
-  const { findings, pending, version, answers } = session;
+  const { findings, pending, book, answers } = session;
   const matches = findings.filter((f) => f.link.storyId === row.id);
   return (
     <>
       {pending?.ids.includes(row.id) && (
         <div className="section" role="status">
           <span className="orb3 mini" aria-hidden="true" />
-          {pending.label} · {version}
+          {pending.label} · {book.version}
           {pending.text && <p>Unverified preview · {pending.text}</p>}
         </div>
       )}
@@ -102,7 +102,7 @@ export function Feedback({ story }: { story: Story }) {
         const { link, requestId } = item;
         const current =
           !session.stale &&
-          link.rubric.version === version &&
+          sameRunbook(link.rubric, book) &&
           matchesSelection(link, session.rows);
         return current ? (
           <div className="story-feedback" key={requestId}>

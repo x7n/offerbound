@@ -1,4 +1,4 @@
-import { revisions } from "./rubric";
+import { revisions, sameRunbook } from "./rubric";
 import { reviewLink } from "./evaluation";
 import { readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema } from "idb";
@@ -301,9 +301,13 @@ export function sameTemplate(a: Draft["template"], b: Draft["template"]) {
   return JSON.stringify(template.parse(a)) === JSON.stringify(template.parse(b));
 }
 
-export function sameContent(a: Recognition, b: Recognition) {
+function sameContent(a: Recognition, b: Recognition) {
   return sameTemplate(a.template, b.template) &&
     versionCompanies(a.companies) === versionCompanies(b.companies);
+}
+
+export function sameReviewInputs(a: Draft, b: Draft) {
+  return sameContent(a, b) && sameRunbook(a.runbooks?.at(-1), b.runbooks?.at(-1));
 }
 
 // Receipts, review findings and revision bookkeeping are not versioned content.
@@ -490,9 +494,9 @@ export async function save(
     if (!previous || previous.revision !== expected) throw new DraftConflict(previous);
     beforeWrite?.();
     const normalized = restoreDraft(next);
-    const contentChanged = !sameContent(previous, normalized);
+    const reviewChanged = !sameReviewInputs(previous, normalized);
     await Promise.all([tx.store.put(normalized, id), tx.done]);
-    return contentChanged;
+    return reviewChanged;
   } finally {
     db.close();
   }

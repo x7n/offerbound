@@ -129,10 +129,11 @@ export function linkFinding(
   rows: ReviewStory[],
   excerpt: string,
   revision: number,
-  baseline = false,
+  automaticRoleFields?: string[],
 ): ReviewLink | undefined {
+  if (automaticRoleFields?.some(value => containsTerm(value, excerpt))) return;
   const matches = rows.filter(({ story }) =>
-    baseline ? containsTerm(story.contribution, excerpt) : containsStoryTerm(story, excerpt),
+    automaticRoleFields ? containsTerm(story.contribution, excerpt) : containsStoryTerm(story, excerpt),
   );
   if (matches.length !== 1) return;
   const [{ id }] = matches;

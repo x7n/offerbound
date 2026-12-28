@@ -26,7 +26,7 @@ import {
   hasResumeContent,
   matchesVersion,
   sameTemplate,
-  sameContent,
+  sameReviewInputs,
   historyFor,
   preserve,
   approvedText,
@@ -333,9 +333,9 @@ function Studio({
       window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [state, busy]);
-  function savedDraft(next: Resume, contentChanged: boolean) {
+  function savedDraft(next: Resume, reviewChanged: boolean) {
     saved.current = next.draft.revision;
-    if (contentChanged) {
+    if (reviewChanged) {
       const channel = new BroadcastChannel(revisionChannel);
       channel.postMessage(saved.current);
       channel.close();
@@ -349,8 +349,8 @@ function Studio({
     try {
       while (saved.current !== latest.current.draft.revision) {
         const next = latest.current;
-        const contentChanged = await save(next.id, next.draft, saved.current);
-        savedDraft(next, contentChanged);
+        const reviewChanged = await save(next.id, next.draft, saved.current);
+        savedDraft(next, reviewChanged);
         const waiting = pending.get(next.id);
         if (waiting?.record === next) pending.delete(next.id);
         else if (waiting) waiting.expected = saved.current;
@@ -367,7 +367,7 @@ function Studio({
         latest.current = agentBase;
         pending.delete(agentBase.id);
         setRecord(agentBase);
-        if (!error.stored || !sameContent(error.stored, agentBase.draft))
+        if (!error.stored || !sameReviewInputs(error.stored, agentBase.draft))
           invalidate();
         setMessage("Another tab saved a newer revision. Reopen before continuing.");
         setState("Saved");
@@ -414,7 +414,6 @@ function Studio({
   const { draft, source } = record;
   const approved = approvedText(record);
   const book = draft.runbooks?.at(-1) ?? runbook;
-  const version = book.version;
   const rows = reviewStories(draft.companies);
   const baseline = draft.baseline;
   const findings = [baseline?.link?.selection.length === baseline?.count ? baseline : undefined, ...draft.findings.slice().reverse()].flatMap(item =>
@@ -465,7 +464,7 @@ function Studio({
       return true;
     } catch (error) {
       if (error instanceof DraftConflict && !signal.aborted && latest.current === record) {
-        if (!error.stored || !sameContent(error.stored, draft)) invalidate();
+        if (!error.stored || !sameReviewInputs(error.stored, draft)) invalidate();
         setMessage("Another tab saved a newer revision. Reopen before continuing.");
       }
       return false;
@@ -730,7 +729,7 @@ function Studio({
             )}
           <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
             <Evaluation.Provider value={{
-              record, rows, findings, version,
+              record, rows, findings, book,
               busy, setBusy, workspace, activeRef: request, ready,
               change, applyRewrite, answers,
               setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),

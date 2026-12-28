@@ -33,6 +33,11 @@ export const rubric = z
       ),
   );
 export type Rubric = z.infer<typeof rubric>;
+export function sameRunbook(a: Rubric = runbook, b: Rubric = runbook) {
+  return a.version === b.version &&
+    criteria.options.every(key => a.criteria[key] === b.criteria[key]);
+}
+
 export const revisions = z
   .array(rubric)
   .refine((books) =>
