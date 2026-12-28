@@ -605,7 +605,19 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await expect(claude).not.toHaveAttribute("value", previous!);
   await expect(scan).toHaveValue(original);
   await expect(consent).toBeChecked();
-  await other.evaluate(() => {
+  const retry = await context.newPage();
+  const pending = Promise.withResolvers<void>();
+  await retry.route("**/local-assessment", async (route) => {
+    await pending.promise;
+    await route.fulfill({ json });
+  });
+  await retry.goto("/agents");
+  await retry.getByText("Add another Codex").click();
+  await retry.getByLabel("Codex name").fill("Delayed");
+  await retry.getByText("Connect Codex", { exact: true }).click();
+  await expect(retry.getByText(/Cancel test/)).toBeVisible();
+
+  const batchNextPair = () => other.evaluate(() => {
     const queued: StorageEvent[] = [];
     function hold(event: StorageEvent) {
       if (event.key !== "offerbound.plan.v2") return;
@@ -618,6 +630,7 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
     }
     window.addEventListener("storage", hold, true);
   });
+  await batchNextPair();
   await name.fill("Temporary");
   await text("Connect Codex").click();
   await text("Remove Temporary").click();
@@ -627,4 +640,15 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await expect(consent).not.toBeChecked();
   await consent.check();
   await expect(scan).toHaveValue(original);
+
+  pending.resolve();
+  const save = retry.getByText("Retry saving");
+  await expect(save).toBeVisible();
+  await batchNextPair();
+  await save.click();
+  await retry.getByText("Remove Delayed").click();
+  await expect(scan).toHaveValue("");
+  await expect(consent).toHaveCount(0);
+  await scan.selectOption(original);
+  await expect(consent).not.toBeChecked();
 });

@@ -41,15 +41,21 @@ export function useScope(workspace: Workspace) {
   const verified = testedModels(plan, "scan");
   function choice(test?: Receipt) {
     if (!test) return;
-    const latest = plan.tests.find(
-      (t) => t.provider === test.provider && t.engine === test.engine && t.outcome === "Completed",
-    );
-    return { id: test.id, latest: latest?.id };
+    const newer: string[] = [];
+    for (const receipt of plan.tests) {
+      if (receipt.id === test.id) break;
+      if (
+        receipt.provider === test.provider &&
+        receipt.engine === test.engine &&
+        receipt.outcome === "Completed"
+      ) newer.push(receipt.id);
+    }
+    return { id: test.id, newer: newer.join("/") };
   }
   const [selection, setSelection] = useState(() => choice(verified[0]));
   const [profile, setProfile] = useState(false);
   const selected = verified.find(
-    (t) => t.id === selection?.id && choice(t)?.latest === selection.latest,
+    (t) => t.id === selection?.id && choice(t)?.newer === selection.newer,
   );
   // Once the UI falls back to local, a later change in another tab must
   // never silently restore sharing or the previous Profile opt-in.
