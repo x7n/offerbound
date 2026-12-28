@@ -65,6 +65,33 @@ test("empty workspace stays empty through inspection and invalid files", async (
   expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
 });
 
+test("missing local story sources block download and comparison without blaming a valid file", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const question = { id: id(), type: "Behavioral", text: "A challenge?", roles: [], detail: "" };
+  const origin = { resumeId: "1780000000000-" + id(), versionId: id(), storyId: id(), label: "Private resume" };
+  const session = { id: id(), question, label: "Practice", answer: "Delivered", revision: 1,
+    story: "Private story", origin };
+  const company = { id: id(), name: "Cedar", roles: [], questions: [question], sessions: [session] };
+  const empty = { format: "offerbound.local-backup", schemaVersion: 1, companies: [],
+    standaloneRoles: [], attempts: [], drafts: [], versions: [] };
+  await page.goto("/agents");
+  await page.evaluate(c => localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+    selected: c.id, attempts: [], companies: [{ ...c, sessions: [{ ...c.sessions[0], evaluations: [], changes: [] }] }],
+  })), company);
+  await page.reload();
+  const status = page.getByRole("region", { name: "Backup & Restore" }).getByRole("status");
+  const downloads: string[] = [];
+  page.on("download", file => downloads.push(file.suggestedFilename()));
+  await page.getByRole("button", { name: "Download backup" }).click();
+  await expect(status).toContainText("Review local practice stories and their linked resume versions");
+  await inspect(page, { ...empty, companies: [company] });
+  await expect(status).toContainText("Choose a complete export");
+  await inspect(page, empty);
+  await expect(status).toContainText("Review local practice stories and their linked resume versions");
+  await expect(status).not.toContainText(/Choose a complete export|Private|Read-only preview/);
+  expect(downloads).toEqual([]);
+});
+
 test("round trip compares scoped IDs, checks exact story versions and never writes", async ({ page }, info) => {
   const company = crypto.randomUUID(), role = crypto.randomUUID(), token = crypto.randomUUID();
   const resumeId = "1780000000000-" + crypto.randomUUID();

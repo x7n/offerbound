@@ -51,9 +51,6 @@ type Snapshot = z.infer<typeof schema>;
 export const limit = 16 * 1024 * 1024;
 
 export class BackupError extends Error {}
-function check(valid: unknown): asserts valid {
-  if (!valid) throw new BackupError("Duplicate ID or broken reference. Choose a complete export with its original versions.");
-}
 
 function checkSize(value: unknown) {
   let remaining = 10_000;
@@ -75,11 +72,18 @@ function promptText(q: z.infer<typeof prompt>) {
   return [q.text, q.detail].filter(Boolean).join("\n");
 }
 
-function inventory(data: Snapshot) {
+function inventory(data: Snapshot, source: "workspace" | "file") {
+  function check(valid: unknown, category: string): asserts valid {
+    if (valid) return;
+    throw new BackupError(source === "file"
+      ? "Duplicate ID or broken reference. Choose a complete export with its original versions."
+      : "Duplicate ID or broken reference in this browser. Review local " + category + " before retrying.");
+  }
+
   const groups = new Map<string, Map<string, string>>();
   function add(kind: string, key: string, value: unknown) {
     const rows = groups.get(kind) ?? new Map<string, string>();
-    check(!rows.has(key));
+    check(!rows.has(key), kind.toLowerCase());
     rows.set(key, JSON.stringify(value));
     groups.set(kind, rows);
   }
@@ -91,7 +95,7 @@ function inventory(data: Snapshot) {
     const ids = new Set<string>();
     const stories = new Map<string, Story>();
     function unique(id: string) {
-      check(!ids.has(id));
+      check(!ids.has(id), "resume work experience");
       ids.add(id);
     }
     for (const employer of r.companies) {
@@ -117,19 +121,19 @@ function inventory(data: Snapshot) {
   for (const r of data.drafts) {
     for (const [index, versionId] of r.versions.entries()) {
       const saved = versions.get(key({ resumeId: r.resumeId, versionId }));
-      check(saved && !saved.number);
+      check(saved && !saved.number, "resume version history");
       saved.number = index + 1;
       linked++;
     }
   }
-  check(linked === versions.size);
+  check(linked === versions.size, "resume version history");
   const resumes = new Map(data.drafts.map(r => [r.resumeId, r]));
   const verified = new Set<string>();
   for (const r of data.drafts) {
     const path = new Set<string>();
     let current: string | undefined = r.resumeId;
     while (current && !verified.has(current)) {
-      check(!path.has(current));
+      check(!path.has(current), "tailored resume sources");
       path.add(current);
       current = resumes.get(current)?.tailoredFrom?.resumeId;
     }
@@ -140,13 +144,13 @@ function inventory(data: Snapshot) {
   const goalIds = new Set<string>();
   function uniqueGoal(value?: z.infer<typeof goal>) {
     if (!value) return;
-    check(!goalIds.has(value.id));
+    check(!goalIds.has(value.id), "target goals");
     goalIds.add(value.id);
   }
   const rounds = new Map<string, string>();
   const expected = new Map<string, Round["type"]>();
   function round(id: string, role: string) {
-    check(!rounds.has(id));
+    check(!rounds.has(id), "interview rounds");
     rounds.set(id, role);
   }
   function target(r: z.infer<typeof role>, parent: string | null) {
@@ -154,7 +158,7 @@ function inventory(data: Snapshot) {
     uniqueGoal(r.goal);
     goals.set(r.id, r.goal?.id);
     for (const stage of r.stages ?? []) {
-      check(!stageIds.has(stage.id));
+      check(!stageIds.has(stage.id), "interview stages");
       stageIds.add(stage.id);
       for (const interview of stage.interviews) {
         round(interview.id, r.id);
@@ -177,15 +181,15 @@ function inventory(data: Snapshot) {
     }]));
     const snapshots = new Map<string, string>();
     function question(q: z.infer<typeof prompt>) {
-      check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)));
+      check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)), "private question roles");
       if (q.criteria?.length) {
         check(q.type === "Behavioral" && new Set(q.criteria).size === q.criteria.length &&
-          q.criteria.every(name => Object.hasOwn(criteria, name)));
+          q.criteria.every(name => Object.hasOwn(criteria, name)), "private question criteria");
       }
       const version = q.version ?? 1;
       const key = q.id + "/" + version;
       const value = JSON.stringify([q.text, q.detail, q.type, q.roles, q.criteria, q.focus]);
-      check(!snapshots.has(key) || snapshots.get(key) === value);
+      check(!snapshots.has(key) || snapshots.get(key) === value, "private question versions");
       snapshots.set(key, value);
     }
     for (const q of c.questions ?? []) {
@@ -194,23 +198,23 @@ function inventory(data: Snapshot) {
     }
     const sources = new Map<string, string>();
     for (const o of c.openings ?? []) {
-      check(roles.has(o.role));
+      check(roles.has(o.role), "saved opening roles");
       sources.set(o.id, o.role);
       openings.add(o.id);
       add("Saved openings", o.id, [c.id, o]);
     }
     for (const a of c.applications ?? []) {
-      check(roles.has(a.role) && (!a.opening || sources.get(a.opening) === a.role));
+      check(roles.has(a.role) && (!a.opening || sources.get(a.opening) === a.role), "application roles and openings");
       if (a.submitted) {
         const saved = versions.get(key(a.submitted));
-        check(saved && saved.number === a.submitted.number);
+        check(saved && saved.number === a.submitted.number, "submitted resume versions");
         const { label } = a.submitted;
         if (label !== saved.name.trim() && / · Version \d+$/.test(label))
           check(label === (saved.name + " · Version " + saved.number).trim() ||
-            label === "Saved resume · Version " + saved.number);
+            label === "Saved resume · Version " + saved.number, "submitted resume versions");
       }
       for (const s of a.schedule) {
-        check(!s.expected || (expected.has(s.expected) && rounds.get(s.expected) === a.role));
+        check(!s.expected || (expected.has(s.expected) && rounds.get(s.expected) === a.role), "scheduled interviews");
         round(s.id, a.role);
       }
       add("Applications", a.id, [c.id, a]);
@@ -218,36 +222,36 @@ function inventory(data: Snapshot) {
     const drafts = new Set<string>();
     for (const s of c.sessions ?? []) {
       const q = prompts.get(s.question.id);
-      check(q && (s.question.version ?? 1) <= (q.version ?? 1));
+      check(q && (s.question.version ?? 1) <= (q.version ?? 1), "practice question versions");
       question(s.question);
-      check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))));
+      check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))), "practice session roles");
       if (s.round) {
         const type = expected.get(s.round);
-        check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type));
+        check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type), "practice session rounds");
       }
       if (!s.finished) {
         const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round]);
-        check(!drafts.has(scope));
+        check(!drafts.has(scope), "practice drafts");
         drafts.add(scope);
       }
       const log = logs.get(s.id);
       if (s.finished && s.round) {
-        check(log?.company === c.id);
+        check(log?.company === c.id, "completed practice logs");
         const p = log.practice;
         check(p.role === s.role && p.round === s.round && p.question === s.question.id &&
           p.prompt === promptText(s.question) &&
           p.name === s.label && p.notes === s.answer && p.date === s.finished &&
-          p.kind === "New practice" && !p.paused);
-      } else check(!log);
+          p.kind === "New practice" && !p.paused, "completed practice logs");
+      } else check(!log, "practice logs");
       if (s.origin) {
         const saved = versions.get(key(s.origin));
         const story = saved?.stories.get(s.origin.storyId);
-        check(saved && story && s.story && story.text === s.story);
+        check(saved && story && s.story && story.text === s.story, "practice stories and their linked resume versions");
         const { label } = s.origin;
         if (label !== saved.name.trim() && / · Version \d+(?: · |$)/.test(label)) {
           const prefix = saved.name + " · Version " + saved.number;
           check(label === prefix.trim() ||
-            label === [prefix, story.employer, story.role, story.title].filter(Boolean).join(" · ").trim());
+            label === [prefix, story.employer, story.role, story.title].filter(Boolean).join(" · ").trim(), "practice stories and their linked resume versions");
         }
       }
       add("Practice sessions", s.id, [c.id, s]);
@@ -255,17 +259,17 @@ function inventory(data: Snapshot) {
     const paused = new Set<string>();
     for (const p of c.practice ?? []) {
       if (p.paused) {
-        check(p.kind === "New practice" && !paused.has(p.round));
+        check(p.kind === "New practice" && !paused.has(p.round), "paused practice logs");
         paused.add(p.round);
       }
-      check(roles.has(p.role) && rounds.get(p.round) === p.role);
+      check(roles.has(p.role) && rounds.get(p.round) === p.role, "interview practice rounds");
       if (p.question) {
         const q = prompts.get(p.question);
-        check(q);
+        check(q, "interview practice questions");
         if (q.version === 1) {
           const type = expected.get(p.round) ?? "Other";
           check((type === "Other" || type === q.type) &&
-            (!q.roles.size || q.roles.has(p.role)) && p.prompt === q.text);
+            (!q.roles.size || q.roles.has(p.role)) && p.prompt === q.text, "interview practice questions");
         }
       }
       add("Interview practice", p.id, [c.id, p]);
@@ -273,21 +277,21 @@ function inventory(data: Snapshot) {
   }
   for (const r of [...data.drafts, ...data.versions]) {
     const from = r.tailoredFrom;
-    check(JSON.stringify(from) === JSON.stringify(resumes.get(r.resumeId)?.tailoredFrom));
+    check(JSON.stringify(from) === JSON.stringify(resumes.get(r.resumeId)?.tailoredFrom), "tailored resume sources");
     if (from) {
       const saved = versions.get(key(from));
-      check(saved && from.resumeId !== r.resumeId && openings.has(from.openingId));
+      check(saved && from.resumeId !== r.resumeId && openings.has(from.openingId), "tailored resumes and their source versions and openings");
       if (from.label !== saved.name && / · Version \d+ · [a-f0-9]{8}$/i.test(from.label))
-        check(from.label === saved.name + " · Version " + saved.number + " · " + from.versionId.slice(0, 8));
+        check(from.label === saved.name + " · Version " + saved.number + " · " + from.versionId.slice(0, 8), "tailored resume sources");
     }
   }
   for (const a of data.attempts) {
-    check(!logs.has(a.id));
+    check(!logs.has(a.id), "starter answers");
     const c = a.company ? companies.get(a.company) : undefined;
-    check(!a.company || c);
-    check(!a.role || c?.roles.some(r => r.id === a.role));
-    check(!a.goal || (a.role ? goals.get(a.role) : c?.goal?.id) === a.goal);
-    check(questions.some(q => q.id === a.question && q.version === a.catalogVersion));
+    check(!a.company || c, "starter answers");
+    check(!a.role || c?.roles.some(r => r.id === a.role), "starter answers");
+    check(!a.goal || (a.role ? goals.get(a.role) : c?.goal?.id) === a.goal, "starter answers");
+    check(questions.some(q => q.id === a.question && q.version === a.catalogVersion), "starter answers");
     add("Starter answers", a.id, a);
   }
   return groups;
@@ -304,7 +308,7 @@ export async function snapshot(plan: Plan) {
     ...await readResumes(),
   });
   checkSize(data);
-  return { data, records: inventory(data) };
+  return { data, records: inventory(data, "workspace") };
 }
 
 // Projection strips fields outside v1 on export. On input even nested
@@ -325,7 +329,7 @@ export function inspect(raw: unknown) {
   const parsed = schema.safeParse(raw);
   if (!parsed.success || !unchanged(raw, parsed.data))
     throw new BackupError("Invalid or unknown records. Choose an unedited version 1 export.");
-  return inventory(parsed.data);
+  return inventory(parsed.data, "file");
 }
 
 export function compare(incoming: ReturnType<typeof inventory>, local: ReturnType<typeof inventory>) {
