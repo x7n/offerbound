@@ -1,10 +1,11 @@
 import { defaults } from "../preferences";
 import { z } from "zod";
-import { application, opening, practice, prompt, session, stage, type Round } from "../interviews";
+import { reuse, signal, application, opening, practice, prompt, session, stage, type Round } from "../interviews";
 import { questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
-import { draft, readResumes, version } from "./resumes";
+import { assessments, consistentDesign, history } from "./history";
+import { draft, readResumes, shared, version } from "./resumes";
 
 const id = z.uuid();
 const text = z.string();
@@ -48,11 +49,19 @@ const schema = z.object({
   companies: z.array(company), standaloneRoles: z.array(role), attempts: z.array(attempt),
   drafts: z.array(draft), versions: z.array(version),
 });
-const v2 = schema.extend({ schemaVersion: z.literal(2), defaults });
+const fullSession = company.shape.sessions.unwrap().element.safeExtend(history);
+const v2 = schema.extend({
+  schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
+  companies: z.array(company.extend({
+    runbookVersion: z.int().positive().optional(), signals: z.array(signal).optional(),
+    reuse: z.array(reuse).optional(), sessions: z.array(fullSession).optional(),
+  })),
+  attempts: z.array(attempt.extend({ assessments })),
+});
 export type Snapshot = z.infer<typeof schema>;
 function migrateV1(data: Snapshot) {
   // V1 had no settings. Never synthesize them from the receiving device.
-  return { ...data, schemaVersion: 2 as const, defaults: undefined };
+  return v2.parse({ ...data, schemaVersion: 2 });
 }
 export const limit = 16 * 1024 * 1024;
 
@@ -78,7 +87,7 @@ function promptText(q: z.infer<typeof prompt>) {
   return [q.text, q.detail].filter(Boolean).join("\n");
 }
 
-function inventory(data: Omit<Snapshot, "schemaVersion">, source: "workspace" | "file") {
+function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   function check(valid: unknown, category: string): asserts valid {
     if (valid) return;
     throw new BackupError(source === "file"
@@ -122,6 +131,11 @@ function inventory(data: Omit<Snapshot, "schemaVersion">, source: "workspace" | 
       versions.set(key(r), { name: r.name, number: 0, stories });
       add("Resume versions", key(r), r);
     } else add("Resume drafts", r.resumeId, r);
+  }
+  if (data.shared) {
+    const ids = data.shared.companies.flatMap(c => [c.id, ...c.roles.flatMap(r => [r.id, ...r.stories.map(s => s.id)])]);
+    check(ids.length === new Set(ids).size, "shared experience");
+    add("Shared Profile and Work Experience", "shared", data.shared);
   }
   let linked = 0;
   for (const r of data.drafts) {
@@ -176,7 +190,17 @@ function inventory(data: Omit<Snapshot, "schemaVersion">, source: "workspace" | 
   const companies = new Map(data.companies.map(c => [c.id, c]));
   const logs = new Map(data.companies.flatMap(c =>
     (c.practice ?? []).map(p => [p.id, { company: c.id, practice: p }] as const)));
+  const historical = new Set<string>();
+  function uniqueHistory(id: string) {
+    check(!historical.has(id), "assessment history");
+    historical.add(id);
+  }
+  const attempts = new Set([...logs.keys(), ...data.attempts.map(a => a.id)]);
   for (const c of data.companies) {
+    if (c.signals || c.runbookVersion) {
+      for (const signal of c.signals ?? []) uniqueHistory(signal.id);
+      add("Runbooks", c.id, [c.runbookVersion, c.signals]);
+    }
     add("Companies", c.id, { name: c.name, goal: c.goal });
     uniqueGoal(c.goal);
     if (c.monitor) add("Watches", c.id, c.monitor);
@@ -249,11 +273,35 @@ function inventory(data: Omit<Snapshot, "schemaVersion">, source: "workspace" | 
           p.name === s.label && p.notes === s.answer && p.date === s.finished &&
           p.kind === "New practice" && !p.paused, "completed practice logs");
       } else check(!log, "practice logs");
-      if (s.origin) {
-        const saved = versions.get(key(s.origin));
-        const story = saved?.stories.get(s.origin.storyId);
-        check(saved && story && s.story && story.text === s.story, "practice stories and their linked resume versions");
-        const { label } = s.origin;
+      const evaluations = s.evaluations ?? [];
+      const changes = s.changes ?? [];
+      check(!s.design || consistentDesign({ ...s, evaluations, changes }), "design revisions");
+      check(s.question.type === "Behavioral" || (!evaluations.length && !changes.length), "evaluation type");
+      const ids = new Set(evaluations.map(e => e.id));
+      for (const e of evaluations) {
+        uniqueHistory(e.id);
+        check(e.revision <= s.revision && (e.revision !== s.revision ||
+          (e.answer === s.answer && e.story === s.story && JSON.stringify(e.origin) === JSON.stringify(s.origin))) &&
+          e.runbook <= (c.runbookVersion ?? 1), "evaluation revisions");
+        for (const f of e.findings) {
+          uniqueHistory(f.receipt.id);
+          check(!f.feedback || e.answer.includes(f.feedback.evidence), "evaluation evidence");
+        }
+      }
+      for (const change of changes) {
+        uniqueHistory(change.receipt.id);
+        check(ids.has(change.evaluation), "rewrite evaluations");
+      }
+      for (const r of s.design?.reports ?? []) {
+        check(r.runbook <= (c.runbookVersion ?? 1), "design runbook revisions");
+        for (const card of r.cards) uniqueHistory(card.receipt.id);
+      }
+      for (const { origin, story: wording } of [s, ...evaluations]) {
+        if (!origin) continue;
+        const saved = versions.get(key(origin));
+        const story = saved?.stories.get(origin.storyId);
+        check(saved && story && wording && story.text === wording, "practice stories and their linked resume versions");
+        const { label } = origin;
         if (label !== saved.name.trim() && / · Version \d+(?: · |$)/.test(label)) {
           const prefix = saved.name + " · Version " + saved.number;
           check(label === prefix.trim() ||
@@ -261,6 +309,10 @@ function inventory(data: Omit<Snapshot, "schemaVersion">, source: "workspace" | 
         }
       }
       add("Practice sessions", s.id, [c.id, s]);
+    }
+    for (const link of c.reuse ?? []) {
+      check(roles.has(rounds.get(link.round) ?? "") && attempts.has(link.attempt), "practice reuse links");
+      add("Practice reuse", JSON.stringify([link.round, link.attempt]), c.id);
     }
     const paused = new Set<string>();
     for (const p of c.practice ?? []) {
@@ -298,6 +350,10 @@ function inventory(data: Omit<Snapshot, "schemaVersion">, source: "workspace" | 
     check(!a.role || c?.roles.some(r => r.id === a.role), "starter answers");
     check(!a.goal || (a.role ? goals.get(a.role) : c?.goal?.id) === a.goal, "starter answers");
     check(questions.some(q => q.id === a.question && q.version === a.catalogVersion), "starter answers");
+    for (const assessment of a.assessments ?? []) {
+      uniqueHistory(assessment.id);
+      check(assessment.version === a.catalogVersion, "starter assessment versions");
+    }
     add("Starter answers", a.id, a);
   }
   return groups;
@@ -307,13 +363,26 @@ export async function snapshot(plan: Plan) {
   return project(plan, await readResumes());
 }
 
-export function project(plan: Plan, resumes: { drafts: unknown[]; versions: unknown[] }) {
-  const data = schema.parse({
-    ...header, companies: plan.companies.map(c => ({ ...c, monitor: c.monitor ?? c.restoredWatch })),
+export function project(plan: Plan, resumes: { drafts: unknown[]; versions: unknown[]; shared?: unknown }) {
+  const data = v2.parse({
+    ...header, schemaVersion: 2,
+    companies: plan.companies.map(c => ({
+      ...c, monitor: c.monitor ?? c.restoredWatch,
+      sessions: c.sessions?.map(s => ({
+        ...s, evaluations: s.evaluations.length ? s.evaluations : undefined,
+        changes: s.changes.length ? s.changes : undefined,
+      })),
+    })),
     standaloneRoles: plan.standaloneRoles ?? [],
     attempts: plan.attempts.map(a => ({
       id: a.id, company: a.company, role: a.role, goal: a.goal, date: a.date,
       response: a.response, question: a.question,
+      assessments: a.assessments.length ? a.assessments.map(record => {
+        const q = questions.find(q => q.id === a.question && q.version === record.version);
+        if (!q || q.prompt !== record.evidence.question || q.rubric !== record.evidence.rubric)
+          throw new BackupError("Review local starter assessment evidence before retrying.");
+        return { ...record, answer: record.evidence.answer };
+      }) : undefined,
       catalogVersion: questions.find(q => q.id === a.question && q.prompt === a.prompt)?.version,
     })),
     ...resumes,
@@ -322,7 +391,7 @@ export function project(plan: Plan, resumes: { drafts: unknown[]; versions: unkn
   return { data, records: inventory(data, "workspace") };
 }
 
-// Projection strips fields outside v1 on export. On input even nested
+// Projection strips fields outside the contract on export. On input even nested
 // extensions or lossy normalization must fail until explicitly supported.
 export function unchanged(raw: unknown, parsed: unknown, allowDefaults = false): boolean {
   if (raw === parsed) return true;

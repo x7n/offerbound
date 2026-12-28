@@ -1,6 +1,6 @@
 import { currentDefaults } from "../LocalDate";
 import { questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
-import { settleRestore, withLibrary } from "../resume/store";
+import { openExperience, settleRestore, withLibrary } from "../resume/store";
 import { projection } from "../watches";
 import { BackupError, compare, inspect, project, unchanged, type Snapshot } from "./format";
 import { readUnlocked } from "./resumes";
@@ -23,23 +23,29 @@ function merge(plan: Plan, data: Incoming["data"]): Plan {
     const saved: Company = companies.get(c.id) ?? { id: c.id, name: c.name, goal: c.goal, roles: [] };
     companies.set(c.id, {
       ...saved,
+      signals: saved.signals ?? c.signals,
+      runbookVersion: saved.runbookVersion ?? c.runbookVersion,
+      reuse: c.reuse ? [...(saved.reuse ?? []), ...c.reuse.filter(link =>
+        !saved.reuse?.some(old => old.round === link.round && old.attempt === link.attempt))] : saved.reuse,
       restoredWatch: saved.monitor ? undefined : saved.restoredWatch ?? c.monitor,
       roles: append(saved.roles, c.roles),
       questions: optional(saved.questions, c.questions),
       applications: optional(saved.applications, c.applications),
       openings: optional(saved.openings, c.openings?.map(o => ({ ...o, source: "Restored opening" }))),
       practice: optional(saved.practice, c.practice?.map(p => ({ ...p, source: "Restored practice" }))),
-      sessions: optional(saved.sessions, c.sessions?.map(s => ({ ...s, evaluations: [], changes: [] }))),
+      sessions: optional(saved.sessions, c.sessions?.map(s => ({ ...s, evaluations: s.evaluations ?? [], changes: s.changes ?? [] }))),
     });
   }
   return {
     ...plan,
     companies: Array.from(companies.values()),
     standaloneRoles: append(plan.standaloneRoles, data.standaloneRoles),
-    attempts: append(plan.attempts, data.attempts.map(({ catalogVersion, ...a }) => ({
-      ...a, assessments: [],
-      prompt: questions.find(q => q.id === a.question && q.version === catalogVersion)!.prompt,
-    }))),
+    attempts: append(plan.attempts, data.attempts.map(({ catalogVersion, assessments, ...a }) => {
+      const { prompt, rubric } = questions.find(q => q.id === a.question && q.version === catalogVersion)!;
+      return { ...a, prompt, assessments: (assessments ?? []).map(({ answer, ...record }) => ({
+        ...record, evidence: { answer, question: prompt, rubric },
+      })) };
+    })),
   };
 }
 
@@ -59,16 +65,18 @@ export function preview(workspace: Workspace, incoming: Incoming, current: Curre
   const drafts = incoming.data.drafts.filter(r => !existing.has(r.resumeId));
   const versions = incoming.data.versions.filter(r => !existing.has(r.resumeId));
   // Two valid snapshots can still collide on a nested round, goal or draft scope.
+  const shared = current.data.shared ? undefined : incoming.data.shared;
   project(next, {
+    shared: current.data.shared ?? shared,
     drafts: [...current.data.drafts, ...drafts],
     versions: [...current.data.versions, ...versions],
   });
-  return { ...state, next, drafts, versions };
+  return { ...state, next, drafts, versions, shared };
 }
 
 function materialize({ drafts, versions }: Pick<Snapshot, "drafts" | "versions">) {
   const saved = versions.map(v => ({ ...v, savedAt: new Date(v.savedAt) }));
-  const byId = new Map(saved.map(v => [v.resumeId + "/" + v.versionId, v]));
+  const byId = new Map(saved.map(v => [JSON.stringify([v.resumeId, v.versionId]), v]));
   return {
     saved,
     rows: drafts.map(({ resumeId, versions, ...draft }) => ({
@@ -76,7 +84,7 @@ function materialize({ drafts, versions }: Pick<Snapshot, "drafts" | "versions">
       draft: {
         ...draft, receipts: [], findings: [],
         versions: versions.map(id => {
-          const { versionId, name, savedAt } = byId.get(resumeId + "/" + id)!;
+          const { versionId, name, savedAt } = byId.get(JSON.stringify([resumeId, id]))!;
           return { versionId, name, savedAt };
         }),
       },
@@ -86,7 +94,7 @@ function materialize({ drafts, versions }: Pick<Snapshot, "drafts" | "versions">
 
 export async function restore(review: ReturnType<typeof preview>, includeDefaults: boolean) {
   if ("blocked" in review) throw new BackupError(review.blocked);
-  const { workspace, next, incoming, drafts, versions } = review;
+  const { workspace, next, incoming, drafts, versions, shared } = review;
   const settings = includeDefaults && incoming.data.defaults;
   const changed = new BackupError("Workspace changed. Inspect the backup again.");
   function check() {
@@ -105,7 +113,7 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
   await withLibrary(async db => {
     const latest = project(workspace.plan, await readUnlocked());
     if (JSON.stringify(latest.data) !== JSON.stringify(review.local)) throw changed;
-    if (!drafts.length) return commit();
+    if (!drafts.length && !shared) return commit();
     const { saved, rows } = materialize({ drafts, versions });
     const keys: [string, string][] = saved.map(v => [v.resumeId, v.versionId]);
     const tx = db.transaction(["restore", "originals", "drafts", "versions"], "readwrite", { durability: "strict" });
@@ -113,7 +121,7 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
     const writes: Promise<IDBValidKey>[] = [];
     try {
       writes.push(tx.objectStore("restore").add({
-        id, drafts: rows.map(r => r.resumeId), versions: keys,
+        id, shared: !!shared, drafts: rows.map(r => r.resumeId), versions: keys,
       }, "pending"));
       for (const { resumeId, draft } of rows) {
         writes.push(tx.objectStore("originals").add({ name: "Restored resume", blank: true, text: "" }, resumeId));
@@ -128,6 +136,16 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
     }
     await Promise.all([tx.done, ...writes]);
     try {
+      if (shared) {
+        const experience = await openExperience();
+        try {
+          const tx = experience.transaction("records", "readwrite", { durability: "strict" });
+          await Promise.all([
+            tx.done, tx.store.add(id, "restore"),
+            tx.store.add({ ...shared, receipts: [], findings: [] }, "shared"),
+          ]);
+        } finally { experience.close(); }
+      }
       commit();
     } catch (error) {
       await settleRestore(db);

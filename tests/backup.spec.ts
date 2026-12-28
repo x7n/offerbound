@@ -24,7 +24,7 @@ async function download(page: Page) {
   await page.getByRole("button", { name: "Download backup" }).focus();
   await page.keyboard.press("Enter");
   const file = await pending;
-  expect(file.suggestedFilename()).toBe("offerbound-backup-v1.json");
+  expect(file.suggestedFilename()).toBe("offerbound-backup-v2.json");
   return readFile(await file.path(), "utf8");
 }
 
@@ -38,7 +38,7 @@ test("empty workspace stays empty through inspection and invalid files", async (
   await inspect(page, empty, true);
   await expect(page.getByText("No records in this backup.")).toBeVisible();
   const raw = await download(page);
-  expect(JSON.parse(raw)).toEqual(empty);
+  expect(JSON.parse(raw)).toEqual({ ...empty, schemaVersion: 2 });
   await inspect(page, raw);
   await expect(page.getByText("No records in this backup.")).toBeVisible();
   for (const [input, error] of [
@@ -173,7 +173,9 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
       req.onupgradeneeded = () => req.result.createObjectStore("records");
       req.onsuccess = () => {
         const tx = req.result.transaction("records", "readwrite");
-        tx.objectStore("records").put({ template: { name: "SECRET" }, companies: [], revision: 1 }, "shared");
+        tx.objectStore("records").put({ template: { name: "Shared Riley", email: "", phone: "", location: "", authorization: "",
+          links: [], custom: [], summary: "", skills: [], education: "", sections: [], token: "SECRET" },
+          companies: [], revision: 1, receipts: [], findings: [] }, "shared");
         tx.oncomplete = () => { req.result.close(); resolve(); };
         tx.onerror = () => reject(tx.error);
       };
@@ -241,12 +243,12 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   const panel = page.getByRole("region", { name: "Backup & Restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 identical");
   await expect(panel.getByText("Watches (1)")).toBeVisible();
-  await expect(panel.getByText("saved answer text and private question focus areas with their checks, priorities and level-specific guidance")).toBeVisible();
-  await expect(panel.getByText("It omits diagrams, structured design fields, and feedback reports.")).toBeVisible();
+  expect(data.shared.template.name).toBe("Shared Riley");
+  await expect(panel.getByText("Shared Profile and Work Experience (1)")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.screenshot({ path: info.outputPath("preview.png") });
   await panel.getByText("What stays out of the backup?").click();
-  await expect(panel.getByText(/Shared Profile and Work Experience/)).toBeVisible();
+  await expect(panel.getByText(/diagram files and links/)).toBeVisible();
   for (const change of [
     { applied: "2026-01-03" },
     { submitted: { ...submitted, label: "Saved resume · Version 1" } },
@@ -374,7 +376,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   expect(writes).toEqual([]);
 });
 
-test("System Design backs up written answers and consistent private focus without scenes or reports", async ({ page }) => {
+test("System Design preserves answer revisions and consistent focus without external scene data", async ({ page }) => {
   const id = () => crypto.randomUUID();
   const company = id(), token = id();
   const capacity = { topic: "Capacity", check: "Estimate peak load", priority: "Required",
@@ -384,7 +386,14 @@ test("System Design backs up written answers and consistent private focus withou
     detail: "", roles: [], focus: [capacity, api] };
   const answer = {
     fields: { API: "POST /jobs", "Design notes": "  Partition by tenant.\nKeep ordering.  " },
-    scene: JSON.stringify({ elements: [{ type: "text", text: "PRIVATE_SCENE" }] }),
+    scene: JSON.stringify({ elements: [{
+      id: "queue", type: "text", text: "PRIVATE_SCENE", originalText: "PRIVATE_SCENE",
+      x: 0, y: 0, width: 100, height: 30, angle: 0, strokeColor: "#111111",
+      backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid",
+      roughness: 1, opacity: 100, groupIds: [], seed: 1, version: 1, versionNonce: 1,
+      isDeleted: false, updated: 1, locked: false, fontFamily: 1, fontSize: 20,
+      link: "https://example.test/?token=SECRET", customData: { token: "SECRET" },
+    }], files: { private: "SECRET" } }),
     diagramRevision: 1, level: "Senior",
   };
   const report = { revision: 1, answer, runbook: 1, rubric: 1, target: "PRIVATE_REPORT", complete: false, cards: [] };
@@ -397,12 +406,14 @@ test("System Design backs up written answers and consistent private focus withou
   await page.evaluate(plan => localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan)), plan);
   await page.reload();
   const raw = await download(page);
-  for (const marker of [token, "PRIVATE_SCENE", "PRIVATE_REPORT", "PRIVATE_TARGET"])
+  for (const marker of [token, "SECRET", "customData", "https://example.test"])
     expect(raw).not.toContain(marker);
   const data = JSON.parse(raw);
   const saved = data.companies[0];
   expect(saved.questions).toEqual([question]);
-  expect(saved.sessions).toEqual([{ id: session.id, question, label: "Practice", answer: written, revision: 1 }]);
+  expect(saved.sessions[0]).toMatchObject({ id: session.id, question, label: "Practice", answer: written, revision: 1,
+    design: { target: "PRIVATE_TARGET", reports: [{ target: "PRIVATE_REPORT" }] } });
+  expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
   const snapshot = saved.sessions[0].question;
@@ -650,7 +661,7 @@ test("v1 restores exact history and inactive watch preferences once", async ({ p
   await page.reload();
   const raw = await download(page);
   const exported = JSON.parse(raw);
-  expect(exported).toEqual({ ...data, versions: [...data.versions].sort((a, b) => a.versionId.localeCompare(b.versionId)) });
+  expect(exported).toEqual({ ...data, schemaVersion: 2, versions: [...data.versions].sort((a, b) => a.versionId.localeCompare(b.versionId)) });
   const state = await page.evaluate(() => JSON.stringify(localStorage));
   expect(state).not.toContain("offerbound.watch.tenant");
   await inspect(page, data);
@@ -754,28 +765,37 @@ test("a plan edit after preview cancels the confirmed restore", async ({ page })
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 });
 
-test("unrecognized application submission records cannot be erased or silently imported", async ({ page }) => {
+test("restore keeps the exact archived submission and refuses newer local schedule fields", async ({ page }) => {
   const data = legacyBackup();
   const company = data.companies[0];
   const submitted = {
     resumeId: data.drafts[0].resumeId, versionId: data.versions[0].versionId,
-    number: 1, label: "Submitted version",
+    number: 1, label: "Platform resume · Version 1",
   };
   const extended = { ...company, applications: [{ ...company.applications[0], submitted }] };
+  const incoming = { ...data, companies: [extended], drafts: [{ ...data.drafts[0], archived: true }] };
   await page.goto("/agents");
-  await inspect(page, { ...data, companies: [extended] });
-  await expect(page.getByText("Invalid or unknown")).toBeVisible();
-  const saved = JSON.stringify({
-    companies: [{ ...extended, sessions: [], practice: [],
-      openings: [{ ...extended.openings[0], source: "Job board" }] }],
-    selected: company.id, attempts: [],
+  await inspect(page, incoming);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  const saved = JSON.parse(await download(page));
+  expect(saved.companies[0].applications[0].submitted).toEqual(submitted);
+  expect(saved.drafts[0].archived).toBe(true);
+  saved.companies[0].applications[0].submitted.versionId = data.versions[1].versionId;
+  await inspect(page, saved);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const newer = await page.evaluate(() => {
+    const value = JSON.parse(localStorage.getItem("offerbound.plan.v2")!);
+    value.companies[0].applications[0].schedule[0].futureField = "Keep me";
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify(value));
+    return JSON.stringify(value);
   });
-  await page.evaluate(value => localStorage.setItem("offerbound.plan.v2", value), saved);
   await page.reload();
   await inspect(page, legacyBackup());
   await expect(page.getByText(/workspace contains unsupported data/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toEqual(saved);
+  expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toEqual(newer);
 });
 
 test("a synchronous version write failure aborts staged originals and drafts", async ({ page }) => {

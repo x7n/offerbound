@@ -27,6 +27,9 @@ const content = z.object({
   companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
 });
+export const shared = content.pick({ template: true, companies: true }).extend({
+  revision: z.int().nonnegative(),
+});
 export const draft = content.extend({
   archived: z.boolean().optional(), revision: z.int().nonnegative(), versions: z.array(z.uuid()),
 }).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
@@ -51,8 +54,22 @@ export function readResumes() {
 }
 
 export async function readUnlocked() {
-  const info = (await indexedDB.databases()).find(db => db.name === "offerbound-resumes");
-  if (!info) return { drafts: [], versions: [] };
+  const databases = await indexedDB.databases();
+  const info = databases.find(db => db.name === "offerbound-resumes");
+  const experience = databases.find(db => db.name === "offerbound-experience");
+  let records: z.infer<typeof shared> | undefined;
+  if (experience) {
+    if (experience.version !== 1) throw Error();
+    const db = await openDB("offerbound-experience", undefined, {
+      upgrade(_db, _old, _next, tx) { tx.abort(); },
+    });
+    try {
+      if (db.version !== 1 || await db.get("records", "restore")) throw Error();
+      const row = await db.get("records", "shared");
+      if (row !== undefined) records = shared.parse(row);
+    } finally { db.close(); }
+  }
+  if (!info) return { drafts: [], versions: [], shared: records };
   if (info.version !== 2 && info.version !== 3) throw Error();
   const db = await openDB("offerbound-resumes", undefined, {
     upgrade(_db, _old, _next, tx) { tx.abort(); },
@@ -70,6 +87,7 @@ export async function readUnlocked() {
     ]);
     if (JSON.stringify(ids) !== JSON.stringify(originals)) throw Error();
     return {
+      shared: records,
       drafts: rows.map((row: Partial<Draft>, index) => ({
         resumeId: ids[index], name: row.name, companies: row.companies,
         template: row.template === undefined ? legacyTemplate(row.contact) : row.template,

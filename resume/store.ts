@@ -300,7 +300,7 @@ export function matchesVersion(record: Resume) {
 }
 
 interface Library extends DBSchema {
-  restore: { key: string; value: { id: string; drafts: string[]; versions: [string, string][] } };
+  restore: { key: string; value: { id: string; shared: boolean; drafts: string[]; versions: [string, string][] } };
   versions: { key: [string, string]; value: ResumeVersion };
   originals: { key: string; value: Original };
   drafts: { key: string; value: Draft };
@@ -337,6 +337,19 @@ export async function settleRestore(db: Database) {
   const pending = await db.get("restore", "pending");
   if (!pending) return;
   const committed = JSON.parse(localStorage.getItem(planKey) ?? "null")?.restoreId === pending.id;
+  if (pending.shared) {
+    const experience = await openExperience();
+    try {
+      const tx = experience.transaction("records", "readwrite", { durability: "strict" });
+      if (await tx.store.get("restore") === pending.id) {
+        if (!committed) await tx.store.delete("shared");
+        await tx.store.delete("restore");
+      }
+      await tx.done;
+    } finally {
+      experience.close();
+    }
+  }
   const tx = db.transaction(["restore", "drafts", "originals", "versions"], "readwrite");
   const deletes = committed ? [] : [
     ...pending.drafts.flatMap(id => [
@@ -609,8 +622,7 @@ export async function recordSubmission(
   { resumeId, versionId }: { resumeId: string; versionId: string },
   persist: () => boolean,
 ) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction("versions", "readwrite");
     const exists = await tx.store.getKey([resumeId, versionId]);
     const result = exists
@@ -618,9 +630,7 @@ export async function recordSubmission(
       : "This resume version is no longer available. Review your selection.";
     await tx.done;
     return result;
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export function submissions(plan: Plan, id: string) {
@@ -701,19 +711,25 @@ export async function saveTailored(
 // Shared records are independent of the resume library. A stale tab must never
 // overwrite another tab's changes, including a newly contributed role.
 export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0): Promise<Draft> {
-  const db = await openDB("offerbound-experience", 1, {
+  return withLibrary(async () => {
+    const db = await openExperience();
+    try {
+      const tx = db.transaction("records", "readwrite");
+      const current = restoreDraft((await tx.store.get("shared")) ?? {
+        revision: 0, companies: [], receipts: [], findings: [],
+      });
+      if (!next) return current;
+      if (expected !== current.revision || next.revision <= expected) throw Error("Shared records changed");
+      await Promise.all([tx.store.put(next, "shared"), tx.done]);
+      return next;
+    } finally {
+      db.close();
+    }
+  });
+}
+
+export function openExperience() {
+  return openDB("offerbound-experience", 1, {
     upgrade(db) { db.createObjectStore("records"); },
   });
-  try {
-    const tx = db.transaction("records", "readwrite");
-    const current = restoreDraft((await tx.store.get("shared")) ?? {
-      revision: 0, companies: [], receipts: [], findings: [],
-    });
-    if (!next) return current;
-    if (expected !== current.revision || next.revision <= expected) throw Error("Shared records changed");
-    await Promise.all([tx.store.put(next, "shared"), tx.done]);
-    return next;
-  } finally {
-    db.close();
-  }
 }
