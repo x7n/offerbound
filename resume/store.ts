@@ -1,5 +1,5 @@
-import { readWorkspace, type Plan } from "../plan";
-import { openDB, type DBSchema } from "idb";
+import { planKey, readWorkspace, type Plan } from "../plan";
+import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
 import { bullet, describe, readPeriod } from "./roles";
@@ -300,6 +300,7 @@ export function matchesVersion(record: Resume) {
 }
 
 interface Library extends DBSchema {
+  restore: { key: string; value: { id: string; drafts: string[]; versions: [string, string][] } };
   versions: { key: [string, string]; value: ResumeVersion };
   originals: { key: string; value: Original };
   drafts: { key: string; value: Draft };
@@ -311,8 +312,10 @@ interface Library extends DBSchema {
 }
 
 function connect() {
-  return openDB<Library>("offerbound-resumes", 2, {
+  return openDB<Library>("offerbound-resumes", 3, {
     upgrade(db, oldVersion) {
+      db.createObjectStore("restore");
+      if (oldVersion >= 2) return;
       db.createObjectStore("versions");
       if (oldVersion >= 1) return;
       db.createObjectStore("originals");
@@ -325,9 +328,39 @@ function connect() {
   });
 }
 
+// Keep provisional additions invisible to all library operations. A tab
+// closing releases the lock, so the next opener can finish recovery.
+export const libraryLock = "offerbound-resumes";
+type Database = IDBPDatabase<Library>;
+
+export async function settleRestore(db: Database) {
+  const pending = await db.get("restore", "pending");
+  if (!pending) return;
+  const committed = JSON.parse(localStorage.getItem(planKey) ?? "null")?.restoreId === pending.id;
+  const tx = db.transaction(["restore", "drafts", "originals", "versions"], "readwrite");
+  const deletes = committed ? [] : [
+    ...pending.drafts.flatMap(id => [
+      tx.objectStore("drafts").delete(id), tx.objectStore("originals").delete(id),
+    ]),
+    ...pending.versions.map(key => tx.objectStore("versions").delete(key)),
+  ];
+  await Promise.all([...deletes, tx.objectStore("restore").delete("pending"), tx.done]);
+}
+
+export function withLibrary<T>(run: (db: Database) => Promise<T>) {
+  return navigator.locks.request(libraryLock, async () => {
+    const db = await connect();
+    try {
+      await settleRestore(db);
+      return await run(db);
+    } finally {
+      db.close();
+    }
+  });
+}
+
 export async function library() {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "versions"]);
     const ids = await tx.objectStore("originals").getAllKeys();
     const records = await Promise.all(
@@ -343,9 +376,7 @@ export async function library() {
     );
     await tx.done;
     return records.sort((a, b) => b.id.localeCompare(a.id));
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export function localCompanies(text: string) {
@@ -412,8 +443,7 @@ export async function create(source: Original, detected?: Recognition,
     receipts: [],
     findings: [],
   };
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts"], "readwrite");
     await Promise.all([
       tx.objectStore("originals").add(source, id),
@@ -421,37 +451,28 @@ export async function create(source: Original, detected?: Recognition,
       tx.done,
     ]);
     return { id, source, draft: initial };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function currentRevision(id: string, revision: number) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     return (await db.get("drafts", id))?.revision === revision;
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function save(id: string, next: Draft, expected: number) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
     if (stored?.revision !== expected) throw new Error("Draft changed");
     await Promise.all([tx.store.put(restoreDraft(next), id), tx.done]);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // A new version and its history entry always commit together. Advancing the
 // draft revision also invalidates stale saves and delete confirmations.
 export async function saveVersion(record: Resume): Promise<Resume> {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const { id, draft } = record;
     const tx = db.transaction(["drafts", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
@@ -481,23 +502,17 @@ export async function saveVersion(record: Resume): Promise<Resume> {
       tx.done,
     ]);
     return { ...record, draft: next, latestVersion };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function readVersion(resumeId: string, versionId: string) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     return await db.get("versions", [resumeId, versionId]);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function preserve(record: Resume) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["drafts", "copies"], "readwrite");
     const stored = await tx.objectStore("drafts").get(record.id);
     if (stored?.revision !== record.draft.revision)
@@ -509,18 +524,13 @@ export async function preserve(record: Resume) {
     };
     await Promise.all([tx.objectStore("copies").add(copy), tx.done]);
     return copy;
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function historyFor(id: string) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     return await db.getAllFromIndex("copies", "resume", id);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // Append only. Never replace an existing proposal, even if the agent repeats it.
@@ -624,8 +634,7 @@ export function submissions(plan: Plan, id: string) {
 // Delete only this revision. Concurrent writes either win before this transaction
 // (and force a fresh confirmation) or fail because the draft no longer exists.
 export async function deleteResume(id: string, expected: number) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "copies", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
     const copies = tx.objectStore("copies");
@@ -644,9 +653,7 @@ export async function deleteResume(id: string, expected: number) {
       drafts.delete(id),
       tx.done,
     ]);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function saveTailored(
@@ -654,8 +661,7 @@ export async function saveTailored(
   name: string,
   edits: Map<number, string>,
 ) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "versions"], "readwrite");
     const originals = tx.objectStore("originals");
     const versions = tx.objectStore("versions");
@@ -689,9 +695,7 @@ export async function saveTailored(
       tx.done,
     ]);
     return { id: resumeId, draft, source, latestVersion: version };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // Shared records are independent of the resume library. A stale tab must never

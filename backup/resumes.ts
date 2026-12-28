@@ -1,6 +1,6 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { hasResumeContent, type Draft, type ResumeVersion } from "../resume/store";
+import { libraryLock, hasResumeContent, type Draft, type ResumeVersion } from "../resume/store";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
@@ -31,7 +31,7 @@ export const draft = content.extend({
   archived: z.boolean().optional(), revision: z.int().nonnegative(), versions: z.array(z.uuid()),
 }).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
 export const version = content.extend({
-  name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime(),
+  name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime({ precision: 3 }),
 }).refine(hasResumeContent);
 
 function legacyTemplate(value: unknown) {
@@ -46,15 +46,21 @@ function legacyTemplate(value: unknown) {
 
 // library() can initialize or upgrade storage and normalizes missing IDs.
 // A snapshot must do neither, including when the DB disappears during open.
-export async function readResumes() {
+export function readResumes() {
+  return navigator.locks.request(libraryLock, { mode: "shared" }, readUnlocked);
+}
+
+export async function readUnlocked() {
   const info = (await indexedDB.databases()).find(db => db.name === "offerbound-resumes");
   if (!info) return { drafts: [], versions: [] };
-  if (info.version !== 2) throw Error();
+  if (info.version !== 2 && info.version !== 3) throw Error();
   const db = await openDB("offerbound-resumes", undefined, {
     upgrade(_db, _old, _next, tx) { tx.abort(); },
   });
   try {
-    if (db.version !== 2) throw Error();
+    if (db.version !== info.version) throw Error();
+    // Inspection cannot settle an interrupted transaction or expose staged rows.
+    if (db.version === 3 && await db.get("restore", "pending")) throw Error();
     const tx = db.transaction(["drafts", "versions", "originals"], "readonly");
     const drafts = tx.objectStore("drafts");
     const versions = tx.objectStore("versions");

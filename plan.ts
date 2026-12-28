@@ -1,3 +1,4 @@
+import { defaults } from "./preferences";
 import { followedRole, identity, preferences, projection, syncBody } from "./watches";
 import { useState, useSyncExternalStore } from "react";
 import { assessment, profile, provider, providers, receipt, type Profile } from "./agents";
@@ -77,6 +78,7 @@ const role = z.object({
 });
 const company = z.object({
   monitor: preferences.optional(),
+  restoredWatch: preferences.optional(),
   id: z.uuid(),
   name: z.string(),
   logo: z
@@ -114,6 +116,8 @@ const attempt = z.object({
 const schema = z
   .object({
     monitor: identity.optional(),
+    restoreId: z.uuid().optional(),
+    defaults: defaults.optional(),
     companies: z.array(company),
     pendingLinks: z.array(z.string()).optional(),
     standaloneRoles: z.array(role).optional(),
@@ -256,8 +260,9 @@ export function ownsWatch(token: string) {
 }
 
 const legacyKey = "offerbound.plan.v1";
-const key = "offerbound.plan.v2";
-function read() {
+export const planKey = "offerbound.plan.v2";
+const key = planKey;
+export function readPlanStorage() {
   try {
     return localStorage.getItem(key) ?? localStorage.getItem(legacyKey);
   } catch {
@@ -291,7 +296,7 @@ export function subscribePlan(refresh: () => void) {
 }
 
 export function readWorkspace(
-  raw: ReturnType<typeof read> = read(),
+  raw: ReturnType<typeof readPlanStorage> = readPlanStorage(),
 ): Workspace | undefined {
   if (raw === false) return;
   try {
@@ -303,7 +308,7 @@ export function readWorkspace(
     const tenant = localStorage.getItem(tenantKey);
     if (tenant && !plan.monitor)
       plan.monitor = identity.parse({ token: tenant, revision: 1, dismissed: [] });
-    const isCurrent = () => read() === raw;
+    const isCurrent = () => readPlanStorage() === raw;
     return {
       plan,
       isCurrent,
@@ -341,7 +346,7 @@ export function readWorkspace(
 }
 
 export function usePlan(): Workspace | "loading" | "unavailable" {
-  const raw = useSyncExternalStore(subscribePlan, read, () => undefined);
+  const raw = useSyncExternalStore(subscribePlan, readPlanStorage, () => undefined);
   const [loaded, setLoaded] = useState<{
     raw: string | null;
     workspace: Workspace;

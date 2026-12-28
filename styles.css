@@ -661,6 +661,28 @@ a .scope-summary > span:first-child { color: var(--accent); }
 .company-views { gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
 .spread { justify-content: space-between; gap: 8px; }
 .record { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.backup-summary {
+  list-style: none;
+  padding: 0;
+  max-width: 34rem;
+}
+.backup-summary li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.backup-summary span { color: var(--muted); }
+.restore-options {
+  min-width: 0;
+  margin: 20px 0 0;
+  padding: 0;
+  border: none;
+}
+.restore-options legend { font-weight: 700; padding: 0; }
+.restore-options button { margin-top: 12px; }
 .check { display: flex; gap: 12px; min-height: 44px; align-items: center; margin-bottom: 6px; }
 .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 .process { margin-bottom: 14px; }

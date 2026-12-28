@@ -321,9 +321,11 @@ to compare interview times. URL imports use the workspace date when the
 posting arrives. Saved calendar dates stay fixed. You can edit weekly hours
 without changing a saved goal date even if it is now in the past.
 Activity timestamps and the browser tab icon follow device settings.
-Settings does not offer a global watch cadence. Use **Backup & Restore**
-for a [partial local export and read-only inspection](docs/backup.md).
-There is no restore action yet.
+Set the default frequency for new company watches in General. Existing
+watches keep their own frequency. Use **Backup & Restore** for a
+[partial local export, preview and confirmed restore](docs/backup.md).
+General defaults are optional on both download and restore. Start restored
+watches separately and authorize agents on the receiving device.
 
 ## Optional local agents
 

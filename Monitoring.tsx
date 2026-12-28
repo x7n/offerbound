@@ -1,3 +1,4 @@
+import { usePreferences } from "./LocalDate";
 import Link from "next/link";
 import {
   createContext,
@@ -230,6 +231,7 @@ function time(date?: number | null) {
 export function Controls({ company, update, plan }: Context) {
   const reports = useContext(Reports);
   const settings = company.monitor;
+  const defaults = usePreferences();
   const [error, setError] = useState("");
   const roles = company.roles.filter((r) => r.watch);
   const followed = roles.length > 0;
@@ -250,6 +252,7 @@ export function Controls({ company, update, plan }: Context) {
       <select
         name="cadence"
         value={settings?.cadence}
+        defaultValue={settings ? undefined : company.restoredWatch?.cadence ?? defaults.cadence}
         onChange={(e) =>
           settings &&
           update({
@@ -355,6 +358,7 @@ export function Controls({ company, update, plan }: Context) {
             const start = () =>
               update({
                 ...company,
+                restoredWatch: undefined,
                 monitor: {
                   board,
                   cadence: data.get("cadence") as Config["cadence"],
@@ -378,6 +382,7 @@ export function Controls({ company, update, plan }: Context) {
             Official Greenhouse board URL
             <input
               name="board"
+              defaultValue={company.restoredWatch && "https://boards.greenhouse.io/" + company.restoredWatch.board}
               type="url"
               required
               placeholder="https://job-boards.greenhouse.io/harbor"

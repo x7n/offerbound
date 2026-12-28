@@ -1,3 +1,4 @@
+import { defaults } from "../preferences";
 import { z } from "zod";
 import { application, opening, practice, prompt, session, stage, type Round } from "../interviews";
 import { questions, type Plan } from "../plan";
@@ -47,7 +48,12 @@ const schema = z.object({
   companies: z.array(company), standaloneRoles: z.array(role), attempts: z.array(attempt),
   drafts: z.array(draft), versions: z.array(version),
 });
-type Snapshot = z.infer<typeof schema>;
+const v2 = schema.extend({ schemaVersion: z.literal(2), defaults });
+export type Snapshot = z.infer<typeof schema>;
+function migrateV1(data: Snapshot) {
+  // V1 had no settings. Never synthesize them from the receiving device.
+  return { ...data, schemaVersion: 2 as const, defaults: undefined };
+}
 export const limit = 16 * 1024 * 1024;
 
 export class BackupError extends Error {}
@@ -59,7 +65,7 @@ function checkSize(value: unknown) {
     if (depth > 24) throw new BackupError("Invalid backup nesting.");
     if (Array.isArray(item)) {
       remaining -= item.length;
-      if (remaining < 0) throw new BackupError("Version 1 supports up to 10,000 array entries in total.");
+      if (remaining < 0) throw new BackupError("Backups support up to 10,000 array entries in total.");
       for (const child of item) visit(child, depth + 1);
     } else {
       for (const key in item) visit(Reflect.get(item, key), depth + 1);
@@ -72,7 +78,7 @@ function promptText(q: z.infer<typeof prompt>) {
   return [q.text, q.detail].filter(Boolean).join("\n");
 }
 
-function inventory(data: Snapshot, source: "workspace" | "file") {
+function inventory(data: Omit<Snapshot, "schemaVersion">, source: "workspace" | "file") {
   function check(valid: unknown, category: string): asserts valid {
     if (valid) return;
     throw new BackupError(source === "file"
@@ -298,14 +304,19 @@ function inventory(data: Snapshot, source: "workspace" | "file") {
 }
 
 export async function snapshot(plan: Plan) {
+  return project(plan, await readResumes());
+}
+
+export function project(plan: Plan, resumes: { drafts: unknown[]; versions: unknown[] }) {
   const data = schema.parse({
-    ...header, companies: plan.companies, standaloneRoles: plan.standaloneRoles ?? [],
+    ...header, companies: plan.companies.map(c => ({ ...c, monitor: c.monitor ?? c.restoredWatch })),
+    standaloneRoles: plan.standaloneRoles ?? [],
     attempts: plan.attempts.map(a => ({
       id: a.id, company: a.company, role: a.role, goal: a.goal, date: a.date,
       response: a.response, question: a.question,
       catalogVersion: questions.find(q => q.id === a.question && q.prompt === a.prompt)?.version,
     })),
-    ...await readResumes(),
+    ...resumes,
   });
   checkSize(data);
   return { data, records: inventory(data, "workspace") };
@@ -313,23 +324,24 @@ export async function snapshot(plan: Plan) {
 
 // Projection strips fields outside v1 on export. On input even nested
 // extensions or lossy normalization must fail until explicitly supported.
-function unchanged(raw: unknown, parsed: unknown): boolean {
+export function unchanged(raw: unknown, parsed: unknown, allowDefaults = false): boolean {
   if (raw === parsed) return true;
   if (!raw || !parsed || typeof raw !== "object" || typeof parsed !== "object") return false;
-  return Object.keys(raw).length === Object.keys(parsed).length &&
-    Object.entries(raw).every(([k, v]) => Object.hasOwn(parsed, k) && unchanged(v, Reflect.get(parsed, k)));
+  return (allowDefaults || Object.keys(raw).length === Object.keys(parsed).length) &&
+    Object.entries(raw).every(([k, v]) => Object.hasOwn(parsed, k) && unchanged(v, Reflect.get(parsed, k), allowDefaults));
 }
 
 export function inspect(raw: unknown) {
   if (!raw || typeof raw !== "object" || !("format" in raw) || raw.format !== header.format)
     throw new BackupError("Choose an Offerbound backup JSON file.");
-  if (!("schemaVersion" in raw) || raw.schemaVersion !== header.schemaVersion)
-    throw new BackupError("Unsupported schema version. Choose a version 1 backup.");
+  if (!("schemaVersion" in raw) || (raw.schemaVersion !== 1 && raw.schemaVersion !== 2))
+    throw new BackupError("Unsupported schema version. Choose a version 1 or 2 backup.");
   checkSize(raw);
-  const parsed = schema.safeParse(raw);
+  const parsed = (raw.schemaVersion === 1 ? schema : v2).safeParse(raw);
   if (!parsed.success || !unchanged(raw, parsed.data))
-    throw new BackupError("Invalid or unknown records. Choose an unedited version 1 export.");
-  return inventory(parsed.data, "file");
+    throw new BackupError("Invalid or unknown records. Choose an unedited export.");
+  const data = parsed.data.schemaVersion === 1 ? migrateV1(parsed.data) : parsed.data;
+  return { source: raw.schemaVersion, data, records: inventory(data, "file") };
 }
 
 export function compare(incoming: ReturnType<typeof inventory>, local: ReturnType<typeof inventory>) {

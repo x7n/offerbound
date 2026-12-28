@@ -44,7 +44,7 @@ test("empty workspace stays empty through inspection and invalid files", async (
   for (const [input, error] of [
     ["{", "valid UTF-8"],
     [{ ...empty, format: "other" }, "Choose an Offerbound"],
-    [{ ...empty, schemaVersion: 2 }, "Unsupported schema"],
+    [{ ...empty, schemaVersion: 3 }, "Unsupported schema"],
     [{ ...empty, schemaVersion: 0 }, "Unsupported schema"],
     [{ ...empty, token: "secret" }, "Invalid or unknown"],
     [{ ...empty, companies: [{}] }, "Invalid or unknown"],
@@ -59,7 +59,7 @@ test("empty workspace stays empty through inspection and invalid files", async (
     { ...empty, drafts: [{ template: { links: excess } }] },
   ]) {
     await inspect(page, input);
-    await expect(page.getByText("Version 1 supports up to 10,000 array entries")).toBeVisible();
+    await expect(page.getByText("Backups support up to 10,000 array entries")).toBeVisible();
   }
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
@@ -590,4 +590,227 @@ test("goals require a date or weekly hours in every target scope", async ({ page
     await inspect(page, { ...data, ...change });
     await expect(page.getByText("Invalid or unknown")).toBeVisible();
   }
+});
+
+function legacyBackup() {
+  const id = () => crypto.randomUUID();
+  const role = id(), company = id(), opening = id(), round = id();
+  const resumeId = "1780000000000-" + id(), storyId = id();
+  const versions = [id(), id()];
+  const template = { name: "Riley", email: "", phone: "", location: "", authorization: "",
+    links: [], custom: [], summary: "", skills: [], education: "", sections: [] };
+  const companies = [{ id: id(), employer: "Cedar", roles: [{ id: id(), title: "Engineer", team: "", dates: "",
+    stories: [{ id: storyId, context: "", contribution: "", outcome: "", excerpt: "",
+      wording: "Built a dashboard", approved: true, proposal: "" }] }] }];
+  const content = { resumeId, name: "Platform resume", template, companies };
+  const question = { id: id(), type: "Behavioral", text: "A challenge?", roles: [role], detail: "" };
+  return {
+    format: "offerbound.local-backup", schemaVersion: 1,
+    companies: [{
+      id: company, name: "Cedar", roles: [{ id: role, title: "Engineer", level: "", location: "", watch: true,
+        stages: [{ id: id(), name: "Panel", order: "Single", interviews: [{ id: round, name: "Call", type: "Behavioral" }] }] }],
+      monitor: { board: "cedar", cadence: "Weekly", paused: false },
+      openings: [{ id: opening, role, title: "Engineer", date: "2026-01-01" }],
+      applications: [{ id: id(), title: "Engineer", role, opening, status: "Applied", next: "", notes: "",
+        schedule: [{ id: id(), expected: round, date: "2026-01-02" }] }],
+      questions: [question],
+      sessions: [{ id: id(), role, question, label: "Practice", answer: "Delivered",
+        revision: 1, story: "Built a dashboard", origin: { resumeId, versionId: versions[0], storyId, label: "Dashboard" } }],
+      practice: [{ id: id(), role, round, name: "Call", prompt: "Explain", kind: "New practice",
+        date: "2026-01-01", assistance: "", notes: "Check metrics" }],
+    }],
+    standaloneRoles: [{ id: id(), title: "Designer", level: "", location: "" }],
+    attempts: [{ id: id(), company, role, question: questions[0].id, catalogVersion: questions[0].version,
+      response: "Check orders", date: "2026-01-01T00:00:00Z" }],
+    drafts: [{ ...content, revision: 2, versions }],
+    versions: versions.map((versionId, index) => ({
+      ...content, versionId, savedAt: "2026-01-01T00:00:00.000Z",
+      companies: index ? [] : companies, template: { ...template, name: index ? "Taylor" : "Riley" },
+    })),
+  };
+}
+
+async function confirmRestore(page: Page) {
+  const apply = page.getByRole("button", { name: "Restore backup" });
+  await expect(apply).toBeDisabled();
+  await page.getByLabel("I confirm the changes").check();
+  await apply.click();
+}
+
+test("v1 restores exact history and inactive watch preferences once", async ({ page }, info) => {
+  const data = legacyBackup();
+  await page.goto("/agents");
+  await inspect(page, data);
+  const panel = page.getByRole("region", { name: "Backup & Restore" });
+  await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 to add");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await panel.screenshot({ path: info.outputPath("restore.png") });
+  await confirmRestore(page);
+  await expect(panel.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  const raw = await download(page);
+  const exported = JSON.parse(raw);
+  expect(exported).toEqual({ ...data, versions: [...data.versions].sort((a, b) => a.versionId.localeCompare(b.versionId)) });
+  const state = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(state).not.toContain("offerbound.watch.tenant");
+  await inspect(page, data);
+  await expect(panel.getByText("No changes selected.")).toBeVisible();
+  await expect(panel.getByText(/to add|\d+ conflict/)).toHaveCount(0);
+  await inspect(page, { ...data, companies: [{ ...data.companies[0], name: "Changed" }] });
+  await expect(panel.getByRole("alert")).toContainText("conflicts");
+  await expect(panel.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).toEqual(state);
+  await page.goto("/targets?company=" + data.companies[0].id + "&view=Openings");
+  await expect(page.getByLabel("Company frequency")).toHaveValue("Weekly");
+  await expect(page.getByLabel("Official Greenhouse board URL")).toHaveValue("https://boards.greenhouse.io/cedar");
+  await page.goto("/experience");
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await expect(page.getByRole("article", { name: "Version 1" })).toContainText("Riley");
+  await page.getByRole("button", { name: /^Version 2 ·/ }).click();
+  await expect(page.getByRole("article", { name: "Version 2" })).toContainText("Taylor");
+});
+
+test("v2 defaults require a separate opt-in and never import authorization", async ({ page }) => {
+  await page.goto("/agents");
+  await page.getByLabel("Appearance").selectOption("dark");
+  await page.getByLabel("Default frequency").selectOption("Weekly");
+  await page.getByLabel("Include General defaults").check();
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe("offerbound-backup-v2.json");
+  const data = JSON.parse(await readFile(await file.path(), "utf8"));
+  expect(data.defaults).toEqual({ timeZone: "", appearance: "dark", cadence: "Weekly" });
+  await page.getByLabel("Appearance").selectOption("light");
+  await inspect(page, { ...data, defaults: { ...data.defaults, token: "secret" } });
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  await inspect(page, { ...legacyBackup(), schemaVersion: 2, defaults: data.defaults });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Appearance" })).toHaveValue("light");
+  await inspect(page, data);
+  await page.getByLabel("Replace General defaults").check();
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  await page.getByLabel("Appearance").selectOption("system");
+  await expect(page.getByLabel("Appearance")).toHaveValue("system");
+});
+
+test("failed plan commit rolls back only newly staged resume rows", async ({ page }) => {
+  await page.goto("/agents");
+  const original = legacyBackup();
+  await inspect(page, original);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const before = await download(page);
+  const incoming = legacyBackup();
+  await inspect(page, incoming);
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2") throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Could not save the restore/)).toBeVisible();
+  await page.reload();
+  expect(await download(page)).toEqual(before);
+});
+
+test("closing between IndexedDB and plan commit recovers before the library is read", async ({ page }) => {
+  await page.goto("/agents");
+  await inspect(page, legacyBackup());
+  await page.evaluate(() => {
+    // Simulate termination after staging by preventing the plan and cleanup transaction.
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2") {
+        IDBDatabase.prototype.transaction = () => { throw Error("Interrupted"); };
+        throw Error("Interrupted");
+      }
+      write.call(this, key, value);
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore failed/)).toBeVisible();
+  await page.goto("/experience");
+  await expect(page.getByLabel("Paste resume")).toBeVisible();
+  await page.goto("/agents");
+  expect(JSON.parse(await download(page))).toMatchObject({ drafts: [], versions: [], companies: [] });
+});
+
+test("a plan edit after preview cancels the confirmed restore", async ({ page }) => {
+  await page.goto("/agents");
+  await inspect(page, legacyBackup());
+  const newer = JSON.stringify({ companies: [], selected: null, attempts: [], connections: ["codex"] });
+  await page.evaluate(value => localStorage.setItem("offerbound.plan.v2", value), newer);
+  await confirmRestore(page);
+  await expect(page.getByText(/Workspace changed/)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toEqual(newer);
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+test("unrecognized application submission records cannot be erased or silently imported", async ({ page }) => {
+  const data = legacyBackup();
+  const company = data.companies[0];
+  const submitted = {
+    resumeId: data.drafts[0].resumeId, versionId: data.versions[0].versionId,
+    number: 1, label: "Submitted version",
+  };
+  const extended = { ...company, applications: [{ ...company.applications[0], submitted }] };
+  await page.goto("/agents");
+  await inspect(page, { ...data, companies: [extended] });
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  const saved = JSON.stringify({
+    companies: [{ ...extended, sessions: [], practice: [],
+      openings: [{ ...extended.openings[0], source: "Job board" }] }],
+    selected: company.id, attempts: [],
+  });
+  await page.evaluate(value => localStorage.setItem("offerbound.plan.v2", value), saved);
+  await page.reload();
+  await inspect(page, legacyBackup());
+  await expect(page.getByText(/workspace contains unsupported data/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toEqual(saved);
+});
+
+test("a synchronous version write failure aborts staged originals and drafts", async ({ page }) => {
+  await page.goto("/agents");
+  await inspect(page, legacyBackup());
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function(value, key) {
+      if (this.name === "versions") throw Error("Version storage unavailable");
+      return add.call(this, value, key);
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore failed/)).toBeVisible();
+  await page.reload();
+  expect(JSON.parse(await download(page))).toMatchObject({ drafts: [], versions: [], companies: [] });
+});
+
+test("a committed journal survives interrupted cleanup", async ({ page }) => {
+  const data = legacyBackup();
+  await page.goto("/agents");
+  await inspect(page, data);
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      write.call(this, key, value);
+      if (key === "offerbound.plan.v2")
+        IDBDatabase.prototype.transaction = () => { throw Error("Cleanup interrupted"); };
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/experience");
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  await page.goto("/agents");
+  await inspect(page, data);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
 });
