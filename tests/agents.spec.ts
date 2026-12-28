@@ -483,6 +483,29 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
   await visitAgents("Answer for assessment", "Check queued orders.");
 });
 
+test("Today keeps a posting draft private and editable across target selection in another tab", async ({
+  page,
+  context,
+}) => {
+  test.skip(live, "Local editor navigation");
+  await page.goto("/");
+  const field = page.getByLabel("Paste a job URL");
+  const url = "https://example.org/job";
+  await field.fill(url);
+  const other = await context.newPage();
+  await other.goto("/targets");
+  await other.getByText("Add target").click();
+  await other.getByLabel("Company name").fill("Harbor Labs");
+  await other.getByText("Save target").click();
+  await expect(page.getByText("Harbor Labs · Switch")).toBeVisible();
+  await expect(field).toHaveValue(url);
+  expect(await page.evaluate(() => Object.values(localStorage).join(""))).not.toContain(url);
+  await field.press("Enter");
+  await expect(field).toHaveCount(0);
+  await other.goto("/openings");
+  await expect(other.getByText(url, { exact: true })).toBeVisible();
+});
+
 test("recovering a successful connection ignores a busy probe but respects removal", async ({
   page,
   context,

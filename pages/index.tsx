@@ -51,7 +51,9 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
             : "View readiness"}
         </Link>
       )}
-      {empty && <Intake navigation={props} setHasDraft={props.setHasDraft} />}
+      {(empty || props.hasDraft) && (
+        <Intake navigation={props} setHasDraft={props.setHasDraft} />
+      )}
       <section className="hero">
         <span className="caption">
           {round
