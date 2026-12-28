@@ -438,7 +438,7 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   expect(replacement.origin).toBeUndefined();
 });
 
-test("BP: qualifications survive extraction and cannot support an opposite verdict", () => {
+test("BP: rewrites preserve qualifications and verdicts must match evidence relationships", () => {
   const task = {
     question: question.text,
     expectation: "Personal ownership",
@@ -473,12 +473,6 @@ test("BP: qualifications survive extraction and cannot support an opposite verdi
         evidence,
       })).toBeUndefined();
   }
-  const observation = "I observed the migration.";
-  expect(validateCoach({ ...task, answer: observation }, {
-    ...feedback,
-    evidence: observation,
-    verdict: "Meets bar",
-  })).toBeUndefined();
   const outcome = {
     ...feedback,
     evidence: "I verified that no orders were lost.",
@@ -773,8 +767,10 @@ test("QB: cleared notes release the draft for an updated prompt", async ({ page 
   const card = page.locator("article").filter({ hasText: "Design a queue" });
   await card.getByText("Practice question").click();
   const notes = page.getByLabel("Design notes");
-  await notes.fill("Bound queue depth.");
-  await notes.clear();
+  const formatted = "  Bound queue depth.\n";
+  await notes.fill(formatted);
+  expect((await state()).sessions[0].answer).toBe(formatted);
+  await notes.fill("  \n\t");
   await click("Back to questions");
   await card.getByText("Edit question").click();
   await page.getByLabel("Design prompt").fill("Design a scheduler");

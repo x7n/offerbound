@@ -184,7 +184,7 @@ export function PracticeWorkspace({
     const next = { ...draft, label };
     const discard =
       !next.finished &&
-      !next.answer &&
+      !next.answer.trim() &&
       !next.evaluations.length &&
       !next.changes.length;
     const record = {
@@ -464,7 +464,7 @@ export function PracticeWorkspace({
         {label} · {target(company, s)}
       </small>
       <div className="section">
-        {q.type === "Behavioral" && !s.answer && !disabled && (
+        {q.type === "Behavioral" && !s.answer.trim() && !disabled && (
           <StoryPicker
             onConfirm={(story, origin) => edit(story, { story, origin })}
           />
