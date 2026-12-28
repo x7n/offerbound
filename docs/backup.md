@@ -50,8 +50,11 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   practice entry with the same ID. Independent logs remain separate.
   Only one unfinished session may exist per question ID, format, role and
   round. Each round allows one paused log, for New practice only.
-  Starter answers carry only a catalog ID
-  and version alongside the candidate's own scope, answer, ID and timestamp.
+  Independent logs linked to an unedited question must match its role scope,
+  round format and prompt. After edits, the original question version for
+  an independent log cannot be verified. Starter answers cannot share IDs
+  with interview practice. They carry only a catalog ID and version alongside
+  the candidate's own scope, answer, ID and timestamp.
   Export requires the saved prompt to match the known catalog entry.
 - Resume drafts include structured profile and work experience, revision
   and ordered saved version IDs. Revision covers at least the saved version

@@ -14,9 +14,8 @@ async function inspect(page: Page, data: unknown, keyboard = false) {
     await expect(button).toBeEnabled();
     return;
   }
-  await page.getByRole("button", { name: "Inspect backup" }).focus();
   const chooser = page.waitForEvent("filechooser");
-  await page.keyboard.press("Enter");
+  await button.press("Enter");
   await (await chooser).setFiles(file);
 }
 
@@ -32,13 +31,15 @@ async function download(page: Page) {
 test("empty workspace stays empty through inspection and invalid files", async ({ page }) => {
   await page.goto("/agents");
   await expect(page.getByText("10,000 array entries across all lists")).toBeVisible();
-  const raw = await download(page);
   const empty = {
     format: "offerbound.local-backup", schemaVersion: 1, companies: [],
     standaloneRoles: [], attempts: [], drafts: [], versions: [],
   };
+  await inspect(page, empty, true);
+  await expect(page.getByText("No records in this backup.")).toBeVisible();
+  const raw = await download(page);
   expect(JSON.parse(raw)).toEqual(empty);
-  await inspect(page, raw, true);
+  await inspect(page, raw);
   await expect(page.getByText("No records in this backup.")).toBeVisible();
   for (const [input, error] of [
     ["{", "valid UTF-8"],
@@ -102,7 +103,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
         const savedAt = new Date();
         const content = {
           name: "Resume", template: { name: "Riley", email: "", phone: "", location: "", authorization: "",
-            links: [], custom: [], summary: "", skills: [], education: "", sections: [] },
+            links: [{ label: "Portfolio", value: "example.test", token: "SECRET" }], custom: [], summary: "", skills: [], education: "", sections: [] },
           companies: [{ id: crypto.randomUUID(), employer: "Cedar", roles: [{ id: crypto.randomUUID(),
             title: "Engineer", team: "", dates: "", stories: [{ id: storyId, context: "", contribution: "",
               outcome: "", excerpt: "", wording: "Built a dashboard", approved: true, proposal: "", token: "SECRET" }] }] }],
@@ -135,6 +136,8 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   const raw = await download(page);
   for (const value of [token, "SECRET", "codex", questions[0].prompt]) expect(raw).not.toContain(value);
   const data = JSON.parse(raw);
+  for (const row of [...data.drafts, ...data.versions])
+    expect(row.template.links).toEqual([{ label: "Portfolio", value: "example.test" }]);
   expect(data.attempts[0].catalogVersion).toBe(questions[0].version);
   expect(data.companies[0].applications[0].opening).toBe(opening);
   await inspect(page, raw);
@@ -163,7 +166,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
     await expect(panel.getByText("Resume versions (2)")).toHaveCount(0);
   }
-  const blank = { companies: [], template: { ...data.drafts[0].template, name: " " } };
+  const blank = { companies: [], template: { ...data.drafts[0].template, name: " ", links: [] } };
   await inspect(page, { ...JSON.parse(raw), drafts: [{ ...data.drafts[0], ...blank }] });
   await expect(panel.getByText("Resume drafts (1)")).toBeVisible();
   const tailored = { ...data.drafts[0], resumeId: "1780000000001-" + crypto.randomUUID(),
@@ -207,6 +210,29 @@ test("inspection checks historical question scope and completed round logs", asy
     standaloneRoles: [], attempts: [], drafts: [], versions: [] };
   await inspect(page, data);
   await expect(page.getByText("Interview practice (2)")).toBeVisible();
+  const starter = { id: id(), company: null, question: questions[0].id, catalogVersion: questions[0].version,
+    date: "2026-01-01T00:00:00Z", response: "Check orders" };
+  const independent = { ...log, id: id() };
+  const current = { ...company, questions: [question], sessions: [], practice: [independent] };
+  await inspect(page, { ...data, companies: [current], attempts: [starter] });
+  await expect(page.getByText("Starter answers (1)")).toBeVisible();
+  for (const entry of company.practice) {
+    await inspect(page, { ...data, attempts: [{ ...starter, id: entry.id }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  for (const paused of [false, true]) {
+    const entry = { ...independent, paused };
+    await inspect(page, { ...data, companies: [{ ...current, practice: [{ ...entry, round: scheduled }] }] });
+    await expect(page.getByText("Interview practice (1)")).toBeVisible();
+    for (const change of [
+      { questions: [{ ...question, roles: [other], version: 1 }], practice: [entry] },
+      { practice: [{ ...entry, round: coding }] },
+      { practice: [{ ...entry, prompt: question.text }] },
+    ]) {
+      await inspect(page, { ...data, companies: [{ ...current, ...change }] });
+      await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+    }
+  }
   const draft = { ...session, finished: undefined };
   const paused = { ...log, id: id(), paused: true };
   await inspect(page, { ...data, companies: [{ ...company, sessions: [draft], practice: [] }] });

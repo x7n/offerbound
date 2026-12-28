@@ -1,9 +1,9 @@
 import { openDB } from "idb";
 import { z } from "zod";
 import { hasResumeContent, type Draft, type ResumeVersion } from "../resume/store";
+import { template } from "../resume/template";
 
 const text = z.string();
-const pair = z.object({ label: text, value: text });
 const story = z.object({
   id: z.uuid(), title: text.optional(), context: text, contribution: text,
   outcome: text, excerpt: text, wording: text, approved: z.boolean(),
@@ -20,10 +20,9 @@ const resumeId = text.regex(/^\d+-[a-f0-9-]{36}$/).refine(id => z.uuid().safePar
 const content = z.object({
   resumeId,
   name: text.optional(),
-  template: z.object({
-    name: text, email: text, phone: text, location: text, authorization: text,
-    links: z.array(pair), custom: z.array(pair), summary: text, skills: z.array(pair),
-    education: text, sections: z.array(pair),
+  template: template.pick({
+    name: true, email: true, phone: true, location: true, authorization: true,
+    links: true, custom: true, summary: true, skills: true, education: true, sections: true,
   }),
   companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
@@ -62,7 +61,7 @@ export async function readResumes() {
       })),
       versions: saved.map((row: ResumeVersion, index) => {
         if (indexedDB.cmp(keys[index], [row.resumeId, row.versionId])) throw Error();
-        return version.parse({ ...row, savedAt: row.savedAt.toISOString() });
+        return { ...row, savedAt: row.savedAt.toISOString() };
       }),
     };
   } finally {

@@ -68,6 +68,10 @@ function checkSize(value: unknown) {
   visit(value, 0);
 }
 
+function promptText(q: z.infer<typeof prompt>) {
+  return [q.text, q.detail].filter(Boolean).join("\n");
+}
+
 function inventory(data: Snapshot) {
   const groups = new Map<string, Map<string, string>>();
   function add(kind: string, key: string, value: unknown) {
@@ -160,7 +164,9 @@ function inventory(data: Snapshot) {
     if (c.monitor) add("Watches", c.id, c.monitor);
     const roles = new Set(c.roles.map(r => r.id));
     for (const r of c.roles) target(r, c.id);
-    const prompts = new Map(c.questions?.map(q => [q.id, q]));
+    const prompts = new Map(c.questions?.map(q => [q.id, {
+      version: q.version ?? 1, type: q.type, roles: new Set(q.roles), text: promptText(q),
+    }]));
     const snapshots = new Map<string, string>();
     function question(q: z.infer<typeof prompt>) {
       check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)));
@@ -196,7 +202,7 @@ function inventory(data: Snapshot) {
     const drafts = new Set<string>();
     for (const s of c.sessions ?? []) {
       const q = prompts.get(s.question.id);
-      check(q && (s.question.version ?? 1) <= (q.version ?? 1));
+      check(q && (s.question.version ?? 1) <= q.version);
       question(s.question);
       check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))));
       if (s.round) {
@@ -213,7 +219,7 @@ function inventory(data: Snapshot) {
         check(log?.company === c.id);
         const p = log.practice;
         check(p.role === s.role && p.round === s.round && p.question === s.question.id &&
-          p.prompt === [s.question.text, s.question.detail].filter(Boolean).join("\n") &&
+          p.prompt === promptText(s.question) &&
           p.name === s.label && p.notes === s.answer && p.date === s.finished &&
           p.kind === "New practice" && !p.paused);
       } else check(!log);
@@ -226,8 +232,16 @@ function inventory(data: Snapshot) {
         check(p.kind === "New practice" && !paused.has(p.round));
         paused.add(p.round);
       }
-      check(!p.question || prompts.has(p.question));
       check(roles.has(p.role) && rounds.get(p.round) === p.role);
+      if (p.question) {
+        const q = prompts.get(p.question);
+        check(q);
+        if (q.version === 1) {
+          const type = expected.get(p.round) ?? "Other";
+          check((type === "Other" || type === q.type) &&
+            (!q.roles.size || q.roles.has(p.role)) && p.prompt === q.text);
+        }
+      }
       add("Interview practice", p.id, [c.id, p]);
     }
   }
@@ -237,6 +251,7 @@ function inventory(data: Snapshot) {
     check(!from || (from.resumeId !== r.resumeId && openings.has(from.openingId) && versions.has(key(from))));
   }
   for (const a of data.attempts) {
+    check(!logs.has(a.id));
     const c = a.company ? companies.get(a.company) : undefined;
     check(!a.company || c);
     check(!a.role || c?.roles.some(r => r.id === a.role));
