@@ -257,6 +257,28 @@ test("save a company, add a role later, reuse its settings and keep standalone t
   expect(after.companies[0].openings?.[0].role).toBe(before.selectedRole);
 });
 
+test("Today shows saved and duplicate results after another tab selects a target", async ({
+  page,
+  context,
+}) => {
+  await page.route(api, (route) => route.fulfill({ headers, json: job }));
+  await page.goto("/");
+  const field = page.getByLabel("Paste a job URL");
+  await field.fill(url);
+  const other = await context.newPage();
+  await other.goto("/targets");
+  await other.getByText("Add target").click();
+  await other.getByLabel("Company name").fill("Cedar Labs");
+  await other.getByText("Save target").click();
+  await expect(page.getByText("Cedar Labs · Switch")).toBeVisible();
+  await field.press("Enter");
+  await expect(page.getByText("Opening saved.")).toBeVisible();
+  await field.fill(url);
+  await field.press("Enter");
+  await expect(page.getByText("Already saved.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: job.title })).toBeVisible();
+});
+
 test("a late response does not overwrite work in another tab", async ({
   page,
   context,

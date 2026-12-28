@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useLocalDate } from "../LocalDate";
 import { preparation, recommendation } from "../interviews";
 import Orbit from "../Orbit";
@@ -33,6 +34,8 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
   const round =
     target && role ? preparation(target, role, plan, today).next : undefined;
   const empty = !target && !history.length;
+  const [showIntake, setShowIntake] = useState(empty);
+  if (empty && !showIntake) setShowIntake(true);
   const firstVisit =
     !plan.companies.length && !plan.attempts.length && !plan.connections.length;
 
@@ -51,7 +54,7 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
             : "View readiness"}
         </Link>
       )}
-      {(empty || props.hasDraft) && (
+      {showIntake && (
         <Intake navigation={props} setHasDraft={props.setHasDraft} />
       )}
       <section className="hero">

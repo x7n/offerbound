@@ -501,9 +501,15 @@ test("Today keeps a posting draft private and editable across target selection i
   await expect(field).toHaveValue(url);
   expect(await page.evaluate(() => Object.values(localStorage).join(""))).not.toContain(url);
   await field.press("Enter");
-  await expect(field).toHaveCount(0);
+  await expect(page.getByText(/Link saved for retry/)).toBeVisible();
+  await expect(page.getByText(url, { exact: true })).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
   await other.goto("/openings");
   await expect(other.getByText(url, { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Harbor Labs · Switch")).toBeVisible();
+  await expect(field).toHaveCount(0);
 });
 
 test("recovering a successful connection ignores a busy probe but respects removal", async ({
