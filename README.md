@@ -102,9 +102,9 @@ Capture does not monitor boards or submit applications.
 
 In the [local workspace](#optional-local-agents), choose **Check resume fit**
 on a saved opening with a job description. The check uses the saved text
-without fetching the posting again. Select a specific saved version and a
-connected model that passed its latest test. If the version has no verified
-stories, confirm the evidence, approve wording in **Experience** and
+without fetching the posting again. Select a specific saved version and an
+eligible connection. If the version has no verified stories, confirm the
+evidence, approve wording in **Experience** and
 [save a new version](#save-and-reopen-a-resume).
 
 Open **Preview exact evidence** before choosing **Approve and send**.
@@ -113,8 +113,9 @@ wording, context, contribution and outcome. Profile and working edits stay
 local. Check for personal details embedded in the shared text.
 **Cancel check** stops the review. After cancellation or failure, check the
 preview before choosing **Retry**, which sends a new request. Switching
-versions or models clears feedback and unsaved wording edits. Fit receipts
-remain visible across checks until you close the panel or delete the resume.
+versions, connections or models clears feedback and unsaved wording edits.
+Retesting the selected model also clears them. Fit receipts remain visible
+across checks until you close the panel or delete the resume.
 
 Feedback can arrive in stages. Once validated, each quoted requirement earns
 1 point for **Supported**, ½ for **Partial evidence** or 0 for **Evidence
@@ -292,9 +293,11 @@ in this browser at this origin. Appearance follows the system unless you
 choose Light or Dark. The Resume Studio and Today hero keep their dark
 canvases. The workspace time zone defaults to the device time zone. It
 sets today for goal dates, interview priority, new round practice entries
-and manual openings. URL imports use the workspace date when the posting arrives.
-Saved calendar dates stay fixed. Activity timestamps and the browser tab
-icon follow device settings.
+and manual openings. **Next** in Applications also uses the workspace clock
+to compare interview times. URL imports use the workspace date when the
+posting arrives. Saved calendar dates stay fixed. You can edit weekly hours
+without changing a saved goal date even if it is now in the past.
+Activity timestamps and the browser tab icon follow device settings.
 Settings does not offer a global watch cadence, backup or restore.
 
 ## Optional local agents
@@ -315,13 +318,21 @@ before sending. No credentials go into Offerbound. Verified interfaces are
 and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
+Defaults, behavioral evaluations, fit checks and resume scans use eligible
+models. A successful test counts only while its connection remains saved.
+A failed or canceled retest blocks that model across shortcuts for the
+same provider until it passes again, even if you remove the shortcut
+that failed. A failed addition does not count as a retest.
+
 1. In **Agents**, name a connection and choose a model. Connect and Test
    send a fixed synthetic rollout example and may use your allowance.
    A successful connection saves the requested engine. **Add another**
    creates a separate named shortcut to the same CLI login. Account switching
    happens outside Offerbound. **Set as default** preselects a connection
    and engine for new assessments, behavioral evaluations and fit checks
-   while that model remains eligible. See
+   while that model remains eligible. You can choose a different connection
+   for one evaluation without changing the default. After a successful
+   retest of your selected model, review sharing again before sending. See
    [resume scan selection](#scan-a-resume-with-a-connected-agent) for
    separate sharing controls.
    Remove clears that connection and its default, keeping the CLI signed
@@ -330,8 +341,8 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
    unsaved posting URL on **Today** or **Openings**.
 2. Save “Pause the rollout.” on A stalled rollout. Expand the saved
    attempt on Today and choose **Assess this attempt**. Edit the copy
-   if needed. You can override the connection and engine for this assessment
-   without changing the default. Review the question, answer and rubric.
+   if needed. Check the connection and choose an engine for this assessment.
+   Review the question, answer and rubric.
    The assistance label stays local. Choose
    **Cancel sharing** or **Approve and send**. Editing the answer or
    changing engines closes the review. If the plan changes in another tab,
@@ -358,8 +369,10 @@ schema, restricted tool settings and no saved CLI session. See
 [the runtime](local/runtime.ts) and [Codex scans and fit checks](local/codexScan.ts)
 for exact flags. Reported cost is a CLI estimate. **Unreported** means
 Offerbound received no usable value for that field. Remaining allowance is
-unavailable. Receipts show the requested engine. Claude model usage must
-match it. Codex does not report the served model in its exec JSON events.
+unavailable. Receipts show the requested engine. Named connections keep
+their names and IDs on local receipts. Offerbound sends neither field to
+the provider. Claude model usage must match the requested engine.
+Codex does not report the served model in its exec JSON events.
 Codex scans and fit checks verify the provider and model at thread startup.
 
 ## Storage limits
@@ -507,11 +520,9 @@ backup restore are separate future work.
 
 ### Scan a resume with a connected agent
 
-Scans initially select the most recently tested eligible provider and
-model. A successful test counts only while its connection remains saved.
-A failed or canceled retest blocks that model across shortcuts for the
-same provider until it passes again, even if you remove the shortcut
-that failed. A failed addition does not count as a retest.
+Scans initially select the most recently tested
+[eligible provider and model](#optional-local-agents), regardless of
+your evaluation default.
 
 If no model qualifies or another tab invalidates your selection, the
 scan stays local and **Include Profile** resets. To scan a saved original,
