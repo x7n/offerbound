@@ -752,7 +752,8 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       next.getByText("New matches found at the last check."),
     ).toBeVisible();
     await next.goto(url);
-    const state = next.locator(".watch-toggle [role=status]");
+    const watchControls = next.locator(".watch-toggle");
+    const state = watchControls.getByRole("status");
     await expect(state).toHaveText("Watch active");
     const follows = next.getByRole("checkbox", { name: /^Role:/ });
     await next.route(endpoint, (route) => route.abort());
@@ -776,7 +777,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByText(/Select a role and resume the watch/)).toBeVisible();
     await follows.first().check();
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
-    const toggle = next.locator(".watch-toggle button");
+    const toggle = watchControls.getByRole("button");
     async function checkWatch(label: string) {
       await expect(state).toHaveText(label);
       await expect(next.locator(".watch-report").getByRole("heading", { level: 2 })).toHaveText("Harbor Labs");
@@ -787,7 +788,17 @@ test("loopback watch runs with browser closed, survives restart and saves into t
         await expect(control).toHaveCSS("height", "36px");
         await expect(control).toHaveCSS("padding-block", "7px");
       }
-      expect((await toggle.boundingBox())?.y).toBe((await state.boundingBox())?.y);
+      const group = (await watchControls.boundingBox())!;
+      const status = (await state.boundingBox())!;
+      const button = (await toggle.boundingBox())!;
+      const gap = 7;
+      if (status.width + gap + button.width <= group.width) {
+        expect(button.y).toBe(status.y);
+        expect(button.x).toBeGreaterThanOrEqual(status.x + status.width);
+      } else {
+        expect(button.x).toBe(status.x);
+        expect(button.y).toBeGreaterThanOrEqual(status.y + status.height);
+      }
     }
     await expect(toggle).toHaveText("Resume watch");
     await toggle.press("Enter");
