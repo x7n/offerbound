@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { EarlierFinding, Evaluation } from "../resume/Feedback";
+import type { Confirmation } from "../resume/protocol";
 import { reviewStories } from "../resume/evaluation";
 import { runbook } from "../resume/rubric";
 import { useRouter } from "next/router";
@@ -426,16 +427,16 @@ function Studio({
   useLayoutEffect(() => {
     readyRef.current = ready;
   }, [ready]);
-  async function applyRewrite(id: string, wording: string, answer: string, signal: AbortSignal) {
+  async function applyRewrite(id: string, confirmation: Confirmation, signal: AbortSignal) {
     const next = structuredClone(record.draft);
     const story = next.companies
       .flatMap((company) => company.roles.flatMap((role) => role.stories))
       .find((item) => item.id === id);
     if (!story) return false;
     if (story.detected) story.detected = false;
-    story.wording = wording;
+    story.wording = confirmation.wording;
     story.approved = false;
-    story.confirmation = { wording, answer };
+    story.confirmation = confirmation;
     next.revision++;
     if (next.baseline) next.baseline.changed = true;
     let locked = false;

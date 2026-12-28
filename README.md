@@ -731,8 +731,10 @@ and check **Review exact request**. Confirm the facts before sending the
 story fields, quote, answer and versioned criteria. Profile fields and
 other stories stay local. Check any personal details inside the text.
 
-The agent orders intact facts and checks the wording against all three
-criteria. **Dismiss proposal** leaves the draft alone. **Apply to working
-draft** saves the wording and confirmed evidence locally and reopens
-approval. Verify the claims yourself before approving. Saved versions,
-application submissions and shared records remain unchanged.
+Later rewrites show earlier confirmed answers before sending them with
+your new answer. The agent orders all distinct facts and answers intact
+and checks the wording against all three criteria. **Dismiss proposal**
+leaves the draft alone. **Apply to working draft** saves the wording
+and confirmed evidence locally and reopens approval. Verify the claims
+yourself before approving. Saved versions, application submissions and
+shared records remain unchanged.

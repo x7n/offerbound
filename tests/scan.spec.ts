@@ -2150,7 +2150,7 @@ async function failDraftWrite(page: Page) {
   });
 }
 
-async function pendingRewrite(page: Page) {
+async function pendingRewrite(page: Page, answer = "Reduced delays.") {
   const { stream, emit } = await upload(page);
   const complete = (feedback: unknown) =>
     emit([{ type: "complete", data: { feedback, usage: {} } }], true);
@@ -2160,7 +2160,7 @@ async function pendingRewrite(page: Page) {
   await expect(page.getByText(/Evaluation complete/)).toBeVisible();
   await page.locator(".company-head").click();
   await page.getByText("Help me rewrite").click();
-  await page.locator(".story-feedback textarea").fill("Reduced delays.");
+  await page.locator(".story-feedback textarea").fill(answer);
   await page.getByLabel("I confirm these facts").check();
   await page.getByText("Approve and draft rewrite").click();
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
@@ -2240,9 +2240,7 @@ test("clearing a contribution keeps the pending answer readable until the story 
   await expect(page.getByLabel("I confirm these facts")).not.toBeChecked();
 });
 
-test("removing a story keeps baseline and manual answers separate and read-only", async ({ page }) => {
-  const { stream, complete } = await pendingRewrite(page);
-  await page.getByText("Cancel rewrite").click();
+async function answerManualReview(page: Page, { stream, complete }: Awaited<ReturnType<typeof pendingRewrite>>) {
   await page.getByText(/Resume evaluation runbook/).click();
   await page.getByText("Rerun evaluation").click();
   await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
@@ -2256,6 +2254,60 @@ test("removing a story keeps baseline and manual answers separate and read-only"
   const manual = page.locator(".story-feedback").filter({ hasText: "Who used it?" }).first();
   await manual.getByText("Help me rewrite").click();
   await manual.getByRole("textbox").fill("The operations team.");
+  return manual;
+}
+
+test("successive rewrites retain confirmed qualifications and numbers", async ({ page }) => {
+  const earlier = "Saved 20% in simulations only.";
+  const next = "The operations team.";
+  const agent = await pendingRewrite(page, earlier);
+  const proposal = {
+    safe: true, order: ["contribution", "answer"],
+    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+  };
+  await agent.complete(proposal);
+  await page.getByText("Apply to working draft").click();
+  await expect(page.locator(".story-summary")).toContainText(earlier);
+  await page.getByLabel(/verified the facts/).check();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  const manual = await answerManualReview(page, agent);
+  await expect(manual.getByText(earlier, { exact: true })).toBeVisible();
+  await expect(manual.getByLabel("I confirm these facts")).not.toBeChecked();
+  const calls = () => agent.stream.evaluate(s => s.calls.map(body => JSON.parse(body).task));
+  expect(await calls()).toHaveLength(6);
+  await manual.getByLabel("I confirm these facts").check();
+  const send = manual.getByText("Approve and draft rewrite");
+  await send.click();
+  await expect.poll(async () => (await calls()).length).toBe(7);
+  expect((await calls()).at(-1)).toMatchObject({ previousAnswers: [earlier], answer: next });
+  await agent.complete(proposal);
+  await expect(manual.getByText(/No verified proposal/)).toBeVisible();
+  await expect(manual.getByText("Apply to working draft")).toHaveCount(0);
+  await send.click();
+  await expect.poll(async () => (await calls()).length).toBe(8);
+  await agent.complete({ ...proposal, order: ["contribution", "previousAnswers", "answer"] });
+  await manual.getByText("Apply to working draft").click();
+  await expect(page.locator(".story-summary")).toContainText(earlier + " " + next);
+  await page.reload();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  await page.getByText("Confirmed evidence", { exact: true }).click();
+  await expect(page.getByText(earlier, { exact: true })).toBeVisible();
+  await expect(page.getByText(next, { exact: true })).toBeVisible();
+  await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source")).toHaveText(source);
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await expect(page.locator(".snapshot")).toContainText(earlier);
+  await expect(page.locator(".snapshot")).not.toContainText(next);
+});
+
+test("removing a story keeps baseline and manual answers separate and read-only", async ({ page }) => {
+  const agent = await pendingRewrite(page);
+  await page.getByText("Cancel rewrite").click();
+  await answerManualReview(page, agent);
   await page.getByText("Edit story", { exact: true }).click();
   page.once("dialog", dialog => dialog.accept());
   await page.getByText("Remove story", { exact: true }).click();

@@ -16,6 +16,7 @@ import {
 import { receipt } from "../agents";
 import {
   citedEvidence,
+  confirmation,
   containsFact,
   finding,
   matchingBlock,
@@ -27,7 +28,7 @@ import {
 } from "./protocol";
 
 const story = z.object({
-  confirmation: z.object({ wording: z.string(), answer: z.string() }).optional(),
+  confirmation: confirmation.optional(),
   id: z.string().optional(),
   title: z.string().optional(),
   context: z.string(),

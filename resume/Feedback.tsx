@@ -21,6 +21,7 @@ import {
   type ReviewLink,
   type ReviewStory,
 } from "./evaluation";
+import { confirmedAnswers, type Confirmation } from "./protocol";
 import { readResult } from "./events";
 import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
 import { criteria } from "./rubric";
@@ -40,7 +41,7 @@ type Session = {
   activeRef: RefObject<AbortController | null>;
   workspace: Workspace;
   change: Change;
-  applyRewrite: (id: string, wording: string, answer: string, signal: AbortSignal) => Promise<boolean>;
+  applyRewrite: (id: string, confirmation: Confirmation, signal: AbortSignal) => Promise<boolean>;
   answers: Record<string, string>;
   setAnswer: (id: string, answer: string) => void;
   version: string;
@@ -164,6 +165,7 @@ function Interview({
         <button onClick={close}>Cancel</button>
       </div>
     );
+  const previousAnswers = confirmedAnswers(story);
   const input =
     open &&
     model &&
@@ -178,6 +180,7 @@ function Interview({
         level: link.level,
         excerpt,
         answer: answer.trim(),
+        previousAnswers: previousAnswers.length ? previousAnswers : undefined,
         contribution: story.contribution,
         outcome: story.outcome,
         context: story.context,
@@ -262,7 +265,7 @@ function Interview({
     const controller = new AbortController();
     request.current = controller;
     const applied = await session.applyRewrite(
-      row.id, proposal.wording, input.task.answer, controller.signal,
+      row.id, proposal.confirmation, controller.signal,
     );
     if (request.current === controller) request.current = null;
     if (applied) {
@@ -316,6 +319,12 @@ function Interview({
         </>
       ) : (
         <>
+          {previousAnswers.length > 0 && (
+            <div>
+              <strong>Earlier confirmed answers included in this request</strong>
+              {previousAnswers.map(text => <p key={text} className="response">{text}</p>)}
+            </div>
+          )}
           <label>
             {finding.endsWith("?")
               ? "Your answer about “" + excerpt + "”"

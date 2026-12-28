@@ -208,6 +208,18 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
     ).feedback;
   }
   expect(verify(valid)).toEqual(valid);
+  const previousAnswers = ["Saved 30% in simulations only.", "Production results are unknown."];
+  const successive = rewriteTask.parse({ ...input, previousAnswers });
+  expect(verify(valid, successive)).toBeUndefined();
+  expect(compose(successive, valid)).toBeUndefined();
+  const retained = { ...valid, order: ["contribution", "previousAnswers", "answer"] };
+  expect(verify(retained, successive)).toEqual(retained);
+  const proposal = compose(successive, retained)!;
+  expect(proposal.wording).toBe(
+    "Helped migrate 25 reports. Saved 30% in simulations only. Production results are unknown. Reduced review time by 20%.",
+  );
+  expect(supportedNumbers({ ...input, ...proposal })).toBe(true);
+  expect(supportedNumbers({ ...input, ...proposal, wording: "Saved 30%." })).toBe(false);
   const qualified = {
     ...input, context: "In simulations only.", outcome: "Production results are unknown.",
   };

@@ -79,7 +79,20 @@ export type Association = Pick<
   "employer" | "title" | "team" | "dates"
 >;
 
-export function supportedNumbers(item: Evidence & { wording: string; confirmation?: { wording: string; answer: string } }) {
+export const confirmation = z.object({
+  wording: z.string(),
+  answer: z.string(),
+  previousAnswers: z.array(z.string()).optional(),
+});
+export type Confirmation = z.infer<typeof confirmation>;
+type Wording = { wording: string; confirmation?: Confirmation };
+
+export function confirmedAnswers({ wording, confirmation }: Wording) {
+  if (!confirmation || confirmation.wording !== wording) return [];
+  return [...new Set([...(confirmation.previousAnswers ?? []), confirmation.answer])];
+}
+
+export function supportedNumbers(item: Evidence & Wording) {
   const numbers = (text: string) =>
     text.match(metric)?.map((n) =>
       n
@@ -90,9 +103,7 @@ export function supportedNumbers(item: Evidence & { wording: string; confirmatio
         .replace(/percent\b/g, "%"),
     ) ?? [];
   const known = new Set(
-    [item.context, item.contribution, item.outcome,
-      item.confirmation?.wording === item.wording ? item.confirmation.answer : "",
-    ].flatMap(numbers),
+    [item.context, item.contribution, item.outcome, ...confirmedAnswers(item)].flatMap(numbers),
   );
   return numbers(item.wording).every((n) => known.has(n));
 }

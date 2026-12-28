@@ -1,4 +1,5 @@
 import { Feedback, Evaluation } from "./Feedback";
+import { confirmedAnswers } from "./protocol";
 import { readPeriod } from "./roles";
 import { useContext, useMemo } from "react";
 import { type Scan } from "./Live";
@@ -133,7 +134,7 @@ function StoryCard({
       {!shared && story.confirmation && (
         <details>
           <summary>Confirmed evidence</summary>
-          <p className="response">{story.confirmation.answer}</p>
+          {confirmedAnswers(story).map(text => <p key={text} className="response">{text}</p>)}
         </details>
       )}
       {!shared && !eligible && story.wording && (
