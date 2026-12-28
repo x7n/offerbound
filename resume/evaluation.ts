@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { containsTerm, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
-import { bullet, continuesBullet } from "./roles";
+import { bullet, continuesBullet, startsRole } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
-import { segmentExperience } from "./template";
+import { heading as sectionHeading, segmentExperience } from "./template";
 
 function passageBoundary(previous: string, next: string) {
   return bullet.test(next) ||
@@ -47,7 +47,13 @@ export function rewriteEvidence(
   });
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
   const lines = source.split("\n");
-  const complete = matches.length > 0 && matches.every(({ scanText, start, contextEnd }) => {
+  const complete = matches.length > 0 && matches.every(({ scanText, start, end }) => {
+    let contextEnd = end;
+    while (
+      contextEnd < lines.length &&
+      !sectionHeading(lines[contextEnd]) &&
+      !startsRole(lines, start, contextEnd)
+    ) contextEnd++;
     const original = lines.slice(start, contextEnd).join("\n").trim();
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (

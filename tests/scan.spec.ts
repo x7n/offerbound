@@ -2584,14 +2584,36 @@ test("unchanged guided wording needs only the ordinary rewrite consent", async (
   await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
 });
 
-for (const excluded of [false, true]) {
-  test("automatic rewrites require local review of " + (excluded ? "excluded bullets" : "omitted role passages"), async ({ page }) => {
+test("local review crosses mixed separators only within the original role", () => {
+  const block = "Cedar Labs | Engineer\n- Reduced latency by 40%.";
+  const continuation = [
+    "", "  ", "- This figure was a projection only. See https://example.test",
+    "", "  Measured in simulations.", "", "- Production results are unknown.",
+  ].join("\n");
+  for (const boundary of ["Maple Labs | Engineer", "Education", "## Projects"]) {
+    const original = block + "\n" + continuation;
+    const text = ["Experience", original, "", boundary, "- Built tools."].join("\n");
+    const role = localCompanies(text)[0].roles[0];
+    expect(role.sourceBlock).toBe(block);
+    expect(role.stories).toHaveLength(1);
+    expect(rewriteEvidence(role.stories[0], text, role.sourceBlock)).toEqual({
+      complete: true, review: [original],
+    });
+    expect(prepare(text, scanDestination).approval!.input.task.experience[0]).toBe(block);
+  }
+});
+
+for (const scenario of ["omitted role passages", "excluded bullets", "blank separators"]) {
+  const excluded = scenario !== "omitted role passages";
+  const separator = scenario === "blank separators" ? "\n\n" : "\n";
+  const suffix = scenario === "excluded bullets" ? " See https://example.test" : "";
+  test("automatic rewrites require local review of " + scenario, async ({ page }) => {
     const before = "Built a prototype.";
     const claim = "Reduced latency by 40%.";
     const after = "This figure was a projection only.";
     const bullets = excluded ? [claim] : [before, claim, after];
-    const original = excluded ? [claim, after + " See https://example.test"] : bullets;
-    const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], original.join("\n- ")));
+    const original = excluded ? [claim, after + suffix] : bullets;
+    const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], original.join(separator + "- ")));
     const complete = (feedback: unknown) =>
       emit([{ type: "complete", data: { feedback, usage: {} } }], true);
     await complete({
@@ -2628,10 +2650,10 @@ for (const excluded of [false, true]) {
     await card.getByText("Cancel rewrite").click();
   });
 
-  test("sharing a single remaining story requires reviewing " + (excluded ? "excluded context" : "the original role locally"), async ({ page }) => {
+  test("sharing a single remaining story requires reviewing " + scenario, async ({ page }) => {
     const claim = "Reduced latency by 40%.";
-    const qualification = "This figure was a projection only." + (excluded ? " See https://example.test" : "");
-    const text = ["Experience", "Cedar Labs | Engineer", "- " + claim, "- " + qualification].join("\n");
+    const qualification = "This figure was a projection only." + suffix;
+    const text = "Experience\nCedar Labs | Engineer\n- " + claim + separator + "- " + qualification;
     await upload(page, text, false, "local");
     await page.locator(".company-head").click();
     if (!excluded) {
