@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { currentPart, type useUploadScan } from "./Scanning";
+import { runbook } from "./protocol";
 
 const titles = {
   profile: "Profile",
@@ -134,7 +135,7 @@ export function ScanFlow({
             }
           >
             <span className="cap">
-              Baseline · Resume review v1 · Experience only
+              Baseline · {review.version ?? runbook.version} · Experience only
             </span>
             <h2>
               {review.pending && (
@@ -166,7 +167,9 @@ export function ScanFlow({
                   {review.count} validated{" "}
                   {review.count === 1 ? "story" : "stories"}.{" "}
                   {review.partial ? "Some information may have stayed local. " : ""}
-                  This review stays in this view.
+                  {upload.changed
+                    ? "This review covers the original scan. Later edits have not been evaluated."
+                    : "Review of the original scan."}
                 </small>
               </article>
             ) : (

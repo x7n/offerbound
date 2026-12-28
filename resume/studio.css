@@ -760,3 +760,20 @@
 html:has(.studio) {
   overflow-anchor: none;
 }
+
+.studio {
+  .resume-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .resume-row, .snapshot, .actions button {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .snapshot p {
+    white-space: pre-wrap;
+  }
+}

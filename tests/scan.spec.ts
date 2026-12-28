@@ -844,6 +844,9 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
         },
       });
       expect(review.task.text).toContain(result.experience[0].contribution);
+      await expect(page.locator(".evaluation .cap").first()).toContainText(
+        review.task.version,
+      );
       expect(review.task.text).not.toMatch(/Ada|example|415|https/);
       await expect
         .poll(() =>
@@ -895,8 +898,18 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
       expect(await stream.evaluate((s) => s.calls.length)).toBe(2);
       await expect(page.getByText("Saved in this browser")).toBeVisible();
       await page.reload();
+      if (finish === "complete") {
+        await page.getByRole("button", { name: "Continue review" }).click();
+        await expect(page.locator(".evaluation")).toContainText("Resume review v1");
+        await expect(page.getByText("Lead with this dashboard.")).toBeVisible();
+        await page.getByRole("button", { name: "Save as a resume" }).click();
+        await expect(page.getByRole("button", { name: "Open and edit" })).toHaveCount(1);
+        await expect(page.getByRole("button", { name: "Continue review" })).toHaveCount(0);
+        await page.getByRole("button", { name: "Open and edit" }).click();
+      } else {
+        await expect(page.getByText("Lead with this dashboard.")).toHaveCount(0);
+      }
       await expect(page.locator(".company-head")).toContainText("Cedar Labs");
-      await expect(page.getByText("Lead with this dashboard.")).toHaveCount(0);
       if (finish === "edit")
         await expect(page.getByText("New Name", { exact: true })).toBeVisible();
     },
@@ -1234,6 +1247,7 @@ for (const phase of ["preliminary", "pending", "final"]) {
     }
     const other = await context.newPage();
     await other.goto("/experience");
+    if (phase === "final") await other.getByText("Continue review").click();
     await other.getByText("Edit profile").click();
     await other.getByLabel("Full name").fill("New Name");
     await expect(other.getByText("Saved in this browser")).toBeVisible();

@@ -203,6 +203,7 @@ export function applyScan(
 }
 
 export type Review = {
+  version?: string;
   preliminary?: string;
   count?: number;
   partial?: boolean;
@@ -279,11 +280,11 @@ function preliminary(
   };
 }
 
-// Only scan receipts are added automatically. Any other revision might
-// contain user edits. Never send an original again as if it were that draft.
+// Never send the original as if it reflected draft edits. Only scan receipts,
+// renames and version saves can account for revisions without user edits to content.
 export function canScanOriginal(draft: Draft) {
   return (
-    draft.revision ===
+    draft.revision - (draft.metadataWrites ?? 0) ===
     draft.receipts.filter(
       (r) => r.task === "Resume scan" || r.task === "Baseline review",
     ).length
@@ -301,7 +302,7 @@ export function useUploadScan(
   const [view, setView] = useState<Preview>();
   const [status, setStatus] = useState(entry?.message ?? "");
   const [retry, setRetry] = useState(!!entry && !entry.approval);
-  const [review, setReview] = useState<Review>();
+  const [review, setReview] = useState<Review | undefined>(record.draft.baseline);
   const [run, setRun] = useState(0);
   const edited = useRef(false);
   const evaluating = useRef(false);
@@ -535,26 +536,28 @@ export function useUploadScan(
         check();
         const final = validateOutput(evaluation.task, answer);
         if (edited.current || !final || !("finding" in final)) throw Error();
-        const recorded = await commit((d) =>
+        const baseline = {
+          version: runbook.version,
+          finding: final.finding,
+          excerpt: final.excerpt,
+          count: result.stories.length,
+          partial: !!job?.partial,
+          preliminary: checked?.note,
+        };
+        // Validation is the acceptance boundary. End the cancellable operation
+        // before queuing the result through normal draft save and retry.
+        evaluating.current = false;
+        setJob(undefined);
+        setReview(baseline);
+        setStatus(completed + "Evaluation complete.");
+        void commit((d) => {
+          d.baseline = baseline;
           d.receipts.push({
             ...running,
             outcome: "Completed",
             task: "Baseline review",
-          }),
-        );
-        if (!mounted) return;
-        if (!recorded || edited.current || signal.aborted || !current()) {
-          setStatus("Review discarded. Check saved changes and connection.");
-          setReview(undefined);
-          return;
-        }
-        setReview((previous) => ({
-          ...previous,
-          pending: false,
-          finding: final.finding,
-          excerpt: final.excerpt,
-        }));
-        setStatus(completed + "Evaluation complete.");
+          });
+        });
       } catch {
         if (!mounted) return;
         if (signal.aborted) running.outcome = "Canceled";
@@ -600,13 +603,13 @@ export function useUploadScan(
       if (requestRef.current === controller) requestRef.current = null;
     };
   }, [job, requestRef]);
-  function invalidate() {
+  function invalidate(external = true) {
     edited.current = true;
     if (evaluating.current) requestRef.current?.abort();
     if (review) {
       if (!job) {
         setStatus("Draft changed. Use the runbook below for a new review.");
-        setReview(undefined);
+        if (external || !review.finding) setReview(undefined);
       } else
         setReview({
           note: "Draft changed. Use the runbook below for a new review.",
@@ -618,11 +621,12 @@ export function useUploadScan(
     status,
     retry,
     review,
+    changed: record.draft.baseline?.changed,
     running: !!job,
     run,
     invalidate,
     edit: (edit: Parameters<Change>[0]) => {
-      invalidate();
+      invalidate(false);
       change(edit);
     },
     start: (entry: Entry) => {
