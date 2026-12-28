@@ -4,7 +4,9 @@ import {
   useContext,
   useEffect,
   useState,
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import { readWorkspace, type Company, type Plan } from "./plan";
 import { findOpening, postingLink, readPosting, savePosting } from "./postings";
@@ -23,8 +25,18 @@ import {
 } from "./watches";
 import type { Context } from "./CompanyEditor";
 
-type Snapshot = { body: string; reports?: Report[] };
-const Reports = createContext<Report[] | "pending" | "offline" | "oversized">(
+type MatchState = { selected?: string; busy?: boolean; error?: string };
+type Actions = Record<string, MatchState>;
+const MatchActions = createContext<
+  [Actions, Dispatch<SetStateAction<Actions>>] | null
+>(null);
+type Snapshot = {
+  body: string;
+  reports?: Report[];
+  conflict?: number;
+  retryFailed?: boolean;
+};
+const Reports = createContext<Report[] | "pending" | "offline" | "blocked">(
   "pending",
 );
 export function Monitoring({
@@ -36,6 +48,7 @@ export function Monitoring({
   children: ReactNode;
   probe: boolean;
 }) {
+  const actions = useState<Actions>({});
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const { body, oversized } = syncBody(plan);
   useEffect(() => {
@@ -57,6 +70,11 @@ export function Monitoring({
           keepalive: true,
           signal: AbortSignal.timeout(5000),
         });
+        if (response.status === 409) {
+          const conflict = Number(response.headers.get("Watch-Revision"));
+          if (!stale) setSnapshot({ body, conflict });
+          return;
+        }
         if (response.ok)
           reports = response.status === 204 ? [] : await response.json();
       } catch {
@@ -85,27 +103,64 @@ export function Monitoring({
       clearTimeout(timer);
     };
   }, [body, probe, oversized]);
+  const current = snapshot?.body === body ? snapshot : undefined;
+  const conflict = current?.conflict;
+  function retry() {
+    const latest = readWorkspace();
+    const monitor = latest?.plan.monitor;
+    if (
+      latest &&
+      monitor &&
+      monitor.token === plan.monitor?.token &&
+      syncBody(latest.plan).body === body &&
+      conflict !== undefined &&
+      Number.isSafeInteger(conflict) &&
+      conflict >= monitor.revision &&
+      latest.save({
+        ...latest.plan,
+        monitor: { ...monitor, revision: conflict + 1 },
+      })
+    )
+      return;
+    setSnapshot({ body, conflict, retryFailed: true });
+  }
   return (
     <Reports.Provider
       value={
-        oversized
-          ? "oversized"
-          : snapshot?.body !== body
-            ? "pending"
-            : (snapshot.reports ?? "offline")
+        oversized || conflict !== undefined
+          ? "blocked"
+          : current
+            ? (current.reports ?? "offline")
+            : "pending"
       }
     >
+      {conflict !== undefined && (
+        <div role="alert">
+          Watch settings conflict with the local service. The last synced
+          schedule may still run.{" "}
+          <button onClick={retry}>
+            {oversized
+              ? "Retry pauses and deletions"
+              : "Use this browser’s watch settings"}
+          </button>
+          {current?.retryFailed && (
+            <p>
+              Could not retry. Check browser storage and reload the latest plan.
+            </p>
+          )}
+        </div>
+      )}
       {oversized && (
         <p role="alert">
           Watch settings exceed the 64 KiB limit. Other changes are pending.
-          The last synced schedules may still run.{" "}
-          {snapshot?.body === body && snapshot.reports
+          {conflict === undefined && "The last synced schedules may still run. "}
+          {current?.reports
             ? "Pauses and deletions synced."
             : "Pauses and deletions are pending."}{" "}
           Remove watches or deselect roles to sync all changes.
         </p>
       )}
-      {children}
+      <MatchActions.Provider value={actions}>{children}</MatchActions.Provider>
     </Reports.Provider>
   );
 }
@@ -250,17 +305,18 @@ function MatchCard({
   navigation,
   company,
   match,
-  selected,
-  select,
 }: {
   navigation: TargetNavigation;
   company: Company;
   match: Match;
-  selected?: string;
-  select: (id: string) => void;
 }) {
-  const { plan, save, onSaveError } = navigation;
-  const [busy, setBusy] = useState(false);
+  const { plan, save } = navigation;
+  const [actions, setActions] = useContext(MatchActions)!;
+  const key = plan.monitor!.token + ":" + company.id + ":" + match.source;
+  const { selected, busy, error } = actions[key] ?? {};
+  function update(change: MatchState) {
+    setActions((old) => ({ ...old, [key]: { ...old[key], ...change } }));
+  }
   const roles = company.roles.filter(
     (r) => r.watch && match.roles.includes(r.id),
   );
@@ -269,14 +325,15 @@ function MatchCard({
   if (!role || !postingLink(source)?.endpoint || findOpening(plan, source))
     return null;
   function finish(saved: boolean) {
-    onSaveError(
-      saved
-        ? ""
+    update({
+      busy: false,
+      error: saved
+        ? undefined
         : "Could not save. Check browser storage or reload the latest plan.",
-    );
+    });
   }
   async function capture() {
-    setBusy(true);
+    update({ busy: true, selected: role.id });
     const data = await readPosting(source).catch(() => undefined);
     const latest = readWorkspace();
     const target = latest?.plan.companies.find((c) => c.id === company.id);
@@ -290,9 +347,10 @@ function MatchCard({
       !sameRole(current, role) ||
       latest.plan.monitor?.dismissed.includes(source)
     ) {
-      onSaveError(
-        "The watch changed. Review the latest matches before saving.",
-      );
+      update({
+        busy: false,
+        error: "The watch changed. Review the latest matches before saving.",
+      });
     } else {
       finish(
         !!findOpening(latest.plan, source) ||
@@ -311,11 +369,11 @@ function MatchCard({
           ),
       );
     }
-    setBusy(false);
   }
   return (
     <article className="record">
       <strong>{title}</strong>
+      {error && <p role="alert">{error}</p>}
       <p>Title matches all words in {roles.map((r) => r.title).join(" · ")}</p>
       <a href={source} rel="noreferrer" target="_blank">
         Greenhouse posting ↗
@@ -326,7 +384,7 @@ function MatchCard({
           <select
             disabled={busy}
             value={role.id}
-            onChange={(e) => select(e.target.value)}
+            onChange={(e) => update({ selected: e.target.value })}
           >
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
@@ -373,7 +431,6 @@ export function WatchResults({
 }) {
   const reports = useContext(Reports);
   const { plan } = navigation;
-  const [choices, setChoices] = useState<Record<string, string>>({});
   if (!plan.monitor || plan.monitor.cleared) return null;
   if (!Array.isArray(reports))
     return reports === "offline" && !companyId ? <p>{offline}</p> : null;
@@ -411,15 +468,12 @@ export function WatchResults({
         {report.matches.map((match) => {
           if (seen.has(match.source)) return null;
           seen.add(match.source);
-          const key = company.id + ":" + match.source;
           return (
             <MatchCard
               key={match.source}
               navigation={navigation}
               company={company}
               match={match}
-              selected={choices[key]}
-              select={(id) => setChoices((old) => ({ ...old, [key]: id }))}
             />
           );
         })}

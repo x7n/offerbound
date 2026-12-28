@@ -442,12 +442,17 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       path: info.outputPath("today.png"),
       fullPage: true,
     });
-    await next.getByLabel("Save under").selectOption(roles[1].id);
-    await next.getByRole("button", { name: "Dismiss", exact: true }).last().click();
-    await expect(next.getByLabel("Save under")).toHaveValue(roles[1].id);
     const editor = await next.context().newPage();
     await editor.goto(origin);
+    await next.getByLabel("Save under").selectOption(roles[1].id);
     await next.getByRole("button", { name: "Save match" }).first().click();
+    const dismiss = next.getByRole("button", { name: "Dismiss", exact: true });
+    await dismiss.last().click();
+    await expect(dismiss).toHaveCount(2);
+    await expect(next.getByLabel("Save under")).toHaveValue(roles[1].id);
+    await expect(next.getByLabel("Save under")).toBeDisabled();
+    await expect(next.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await expect(dismiss.first()).toBeDisabled();
     await editor.evaluate(() => {
       const key = "offerbound.plan.v2";
       const plan = JSON.parse(localStorage.getItem(key)!);
@@ -463,6 +468,17 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     });
     await next.getByRole("button", { name: "Save match" }).first().click();
     await next.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key !== "offerbound.plan.v2") return write.call(this, key, value);
+        Storage.prototype.setItem = write;
+        throw new DOMException("Storage full", "QuotaExceededError");
+      };
+    });
+    await dismiss.last().click();
+    const failure = next.getByText(/Could not save. Check browser storage/);
+    await expect(failure).toBeVisible();
+    await next.evaluate(() => {
       const key = "offerbound.plan.v2";
       const plan = JSON.parse(localStorage.getItem(key)!);
       plan.selected = null;
@@ -474,19 +490,9 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       1,
     );
     await expect(next.getByText(/The watch changed/)).toHaveCount(0);
-    await next.goto(origin + "/openings");
-    const dismiss = next.getByRole("button", { name: "Dismiss", exact: true });
-    await expect(dismiss).toBeVisible();
-    await next.evaluate(() => {
-      const write = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (key, value) {
-        if (key !== "offerbound.plan.v2") return write.call(this, key, value);
-        Storage.prototype.setItem = write;
-        throw new DOMException("Storage full", "QuotaExceededError");
-      };
-    });
-    await dismiss.click();
-    const failure = next.getByText(/Could not save. Check browser storage/);
+    await expect(failure).toBeVisible();
+    await next.getByRole("link", { name: "Openings", exact: true }).click();
+    await expect(next).toHaveURL(origin + "/openings");
     await expect(failure).toBeVisible();
     await dismiss.click();
     await expect(failure).toHaveCount(0);
@@ -520,12 +526,58 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       },
     ]);
     expect(saved.applications).toBeUndefined();
+    const active: Sync = JSON.parse(payload);
+    active.revision = await next.evaluate(() => {
+      const key = "offerbound.plan.v2";
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.monitor.revision++;
+      for (let i = 0; i < 5000; i++)
+        plan.monitor.dismissed.push(
+          "https://job-boards.greenhouse.io/harbor/jobs/" + (100000000000000 + i),
+        );
+      localStorage.setItem(key, JSON.stringify(plan));
+      return plan.monitor.revision;
+    });
+    expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
+    await next.reload();
+    await next.getByRole("button", { name: "Retry pauses and deletions" }).click();
+    await expect(next.getByText(/Pauses and deletions synced/)).toBeVisible();
+    const paused = {
+      ...active,
+      revision: active.revision + 1,
+      watches: [{ ...active.watches[0], paused: true }],
+    };
+    const confirmed = await request.post(endpoint, { headers, data: paused });
+    expect(await confirmed.json()).toMatchObject([{ next: null }]);
     await next.route(endpoint, (route) => route.abort());
     await next.getByRole("button", { name: "Delete watch" }).click();
     await expect(next.getByText(/Changes are pending/)).toBeVisible();
+    active.revision += 10;
+    expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
     await next.unroute(endpoint);
     await next.reload();
+    const retry = next.getByRole("button", { name: "Use this browser’s watch settings" });
+    await expect(retry).toBeVisible();
+    await expect(next.getByText(/Local service unavailable/)).toHaveCount(0);
+    const original = await next.evaluate(() => {
+      const key = "offerbound.plan.v2";
+      const raw = localStorage.getItem(key)!;
+      const plan = JSON.parse(raw);
+      plan.monitor.token = crypto.randomUUID();
+      localStorage.setItem(key, JSON.stringify(plan));
+      return raw;
+    });
+    await retry.click();
+    await expect(next.getByText(/Could not retry/)).toBeVisible();
+    await next.evaluate((raw) => localStorage.setItem("offerbound.plan.v2", raw), original);
+    await next.reload();
+    await retry.click();
     await expect(next.getByText("No watches scheduled.")).toBeVisible();
+    const removed = await request.post(endpoint, {
+      headers,
+      data: { ...active, revision: active.revision + 1, watches: [] },
+    });
+    expect(await removed.json()).toEqual([]);
     await expect(
       next.getByRole("button", { name: "Start watch" }),
     ).toBeEnabled();

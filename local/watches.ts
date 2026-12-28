@@ -121,6 +121,9 @@ export function monitoring(
   }
   let closed = false;
   return {
+    revision(token: string) {
+      return load(token).revision;
+    },
     sync(request: z.infer<typeof syncRequest>) {
       const { token, revision } = request;
       const state = load(token);

@@ -167,6 +167,11 @@ only pauses and deletions sync. Other schedules and results stay as last
 synced. Remove watches or deselect roles to bring the request under the limit.
 Saved openings and dismissals stay in the browser.
 
+If tabs make conflicting edits, review the current browser settings before
+choosing **Use this browser’s watch settings** to replace the service settings.
+For oversized updates, **Retry pauses and deletions** applies only those
+withdrawals. The previous schedule can run until the service confirms the change.
+
 Browser storage holds a random workspace key, settings and dismissed links.
 Only the key, revision, company ID, board, schedule, followed role IDs and
 titles, and excluded posting IDs for those boards go to the loopback service.

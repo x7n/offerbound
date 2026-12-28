@@ -63,7 +63,10 @@ const server = createServer(async (req, res) => {
       const config = syncRequest.parse(data);
       try {
         const reports = monitor.sync(config);
-        if (!reports) return res.writeHead(409).end();
+        if (!reports)
+          return res
+            .writeHead(409, { "Watch-Revision": monitor.revision(config.token) })
+            .end();
         return res
           .writeHead(200, { "Content-Type": "application/json" })
           .end(JSON.stringify(reports));
