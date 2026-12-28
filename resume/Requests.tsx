@@ -57,6 +57,7 @@ export function Requests({
   const [preview, setPreview] = useState<{
     requests: ResumeRequest[];
     profileIds: string[];
+    testIds: string;
   }>();
   const panel = useRef<HTMLElement>(null);
   const [status, setStatus] = useState("");
@@ -97,7 +98,15 @@ export function Requests({
     .filter((profile) => profile.provider === provider)
     .map((profile) => profile.id);
   const connected = profileIds.length > 0;
-  if (preview && !profileIds.some((id) => preview.profileIds.includes(id))) {
+  const testIds = plan.tests
+    .filter((test) => test.provider === provider && test.engine === engine)
+    .map((test) => test.id)
+    .join("/");
+  if (
+    preview &&
+    (preview.testIds !== testIds ||
+      !profileIds.some((id) => preview.profileIds.includes(id)))
+  ) {
     setPreview(undefined);
   }
   const tasks: Task[] = importing
@@ -457,7 +466,7 @@ export function Requests({
               ) : (
                 <button
                   disabled={!valid}
-                  onClick={() => requests && setPreview({ requests, profileIds })}
+                  onClick={() => requests && setPreview({ requests, profileIds, testIds })}
                 >
                   Preview requests
                 </button>
