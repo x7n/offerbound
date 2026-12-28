@@ -163,8 +163,9 @@ Neither action applies or sends alerts.
 
 A successful scan refreshes titles and removes postings no longer listed.
 If watch settings and exclusions exceed the local 64 KiB request limit,
-Offerbound clears this profile's service schedules and results on sync.
-Reduce the selection to restart. Saved openings and dismissals stay intact.
+only pauses and deletions sync. Other schedules and results stay as last
+synced. Remove watches or deselect roles to bring the request under the limit.
+Saved openings and dismissals stay in the browser.
 
 Browser storage holds a random workspace key, settings and dismissed links.
 Only the key, revision, company ID, board, schedule, followed role IDs and
@@ -173,8 +174,8 @@ It stores these, check times, outcomes and matching public titles, URLs and
 role IDs under `~/.offerbound/<port>/watches.sqlite`. Anyone with access to
 these local files can read them. No resume, answers or credentials are needed.
 If offline, changes sync when you reopen the same profile with the service
-running. The last synced schedule can continue until then. **Delete watch**
-and wait for **Start watch** to be enabled before clearing site data.
+running. The last synced schedule can continue until then. Use **Delete watch**
+for each company and wait for **No watches scheduled** before clearing site data.
 Clearing the browser alone loses access and does not stop local checks.
 To remove all profiles' watches on a port, stop the service and remove that
 port's watch database. Existing browser preferences can sync again on return.

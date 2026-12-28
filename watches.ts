@@ -12,6 +12,7 @@ export const identity = z.strictObject({
   token: z.uuidv4(),
   revision: z.int().positive(),
   dismissed: z.array(z.string()),
+  cleared: z.literal(true).optional(),
 });
 const config = preferences.extend({
   id: z.uuid(),
@@ -20,14 +21,15 @@ const config = preferences.extend({
   ),
   excluded: z.array(z.int().positive()),
 });
-export const syncRequest = z.strictObject({
-  token: z.uuidv4(),
-  revision: z.int().positive(),
+const version = identity.pick({ token: true, revision: true });
+const full = version.extend({
   watches: z
     .array(config)
     .refine((items) => new Set(items.map((w) => w.id)).size === items.length),
 });
-export type Sync = z.infer<typeof syncRequest>;
+const consent = config.pick({ id: true, board: true, paused: true });
+export const syncRequest = full.or(version.extend({ consent: z.array(consent) }));
+export type Sync = z.infer<typeof full>;
 export type Config = Sync["watches"][number];
 export type Match = { source: string; title: string; roles: string[] };
 export type Report = {
@@ -69,16 +71,21 @@ export function source(board: string, id: number) {
   return `https://job-boards.greenhouse.io/${board}/jobs/${id}`;
 }
 
-// If even the request is too large, revoke the old schedules with a bounded
-// update. The browser still owns the settings, saved openings and dismissals.
 export function syncBody(plan: Plan) {
-  if (!plan.monitor) return { body: "null", oversized: false };
+  if (!plan.monitor || plan.monitor.cleared)
+    return { body: "null", oversized: false };
   const { token, revision } = plan.monitor;
-  const body = JSON.stringify({ token, revision, watches: projection(plan) });
+  const watches = projection(plan);
+  const body = JSON.stringify({ token, revision, watches });
   if (new TextEncoder().encode(body).length <= 65536)
     return { body, oversized: false };
+  const consent = watches.map(({ id, board, paused, roles }) => ({
+    id,
+    board,
+    paused: paused || !roles.length,
+  }));
   return {
-    body: JSON.stringify({ token, revision, watches: [] }),
+    body: JSON.stringify({ token, revision, consent }),
     oversized: true,
   };
 }

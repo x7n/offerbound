@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
@@ -6,7 +7,7 @@ import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import type { Plan } from "../plan";
 import { monitoring, readBoard } from "../local/watches";
-import { source, syncBody, type Sync } from "../watches";
+import { source, syncBody, syncRequest, type Sync } from "../watches";
 
 const roles = [
   "Platform Engineer",
@@ -149,13 +150,46 @@ test("a fresh board replaces stale titles and closed listings using the latest f
   db.close();
 });
 
-test("oversized updates revoke old schedules with a bounded revision", async ({}, info) => {
+test("failed completion writes expose the durable retry and retain matches", async ({}, info) => {
+  let now = day;
+  const directory = info.outputPath("db");
+  const db = monitoring(directory, () => now, async () => jobs);
+  db.sync(config);
+  await db.tick();
+  now += day;
+  const reading = db.tick();
+  expect(db.sync(config)?.[0].outcome).toBe("checking");
+  const connection = new DatabaseSync(join(directory, "watches.sqlite"));
+  connection.exec(`CREATE TRIGGER reject_write BEFORE INSERT ON tenants
+    BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  await expect(reading).rejects.toThrow("disk full");
+  expect(db.sync(config)?.[0]).toMatchObject({
+    outcome: "failed",
+    attempt: now,
+    success: day,
+    next: now + 900000,
+    matches: jobs.slice(0, 2),
+  });
+  connection.exec("DROP TRIGGER reject_write");
+  connection.close();
+  now += 900000;
+  await db.tick();
+  expect(db.sync(config)?.[0]).toMatchObject({ success: now, next: now + day });
+  db.close();
+});
+
+test("oversized changes preserve history and only withdraw consent", async ({}, info) => {
   const db = monitoring(
     info.outputPath("db"),
     () => day,
     async () => jobs,
   );
-  db.sync(config);
+  const other = { ...config.watches[0], id: crypto.randomUUID() };
+  const request = { ...config, watches: [...config.watches, other] };
+  db.sync(request);
+  await db.tick();
+  await db.tick();
+  const before = db.sync(request)!;
   const plan: Plan = {
     companies: [
       {
@@ -177,12 +211,28 @@ test("oversized updates revoke old schedules with a bounded revision", async ({}
     attempts: [],
     connections: [],
   };
-  const { body, oversized } = syncBody(plan);
-  expect(oversized).toBe(true);
-  expect(body.length).toBeLessThan(150);
-  expect(db.sync(JSON.parse(body))).toEqual([]);
-  await db.tick();
-  expect(db.sync(config)).toBeUndefined();
+  plan.companies.push({
+    ...plan.companies[0],
+    id: other.id,
+    monitor: { board: "harbor", cadence: "Weekly", paused: false },
+  });
+  function syncLarge() {
+    const { body, oversized } = syncBody(plan);
+    expect(oversized).toBe(true);
+    expect(Buffer.byteLength(body)).toBeLessThan(65536);
+    expect(db.sync(syncRequest.parse(JSON.parse(body)))).toEqual([]);
+  }
+  syncLarge();
+  const paused = { ...config.watches[0], paused: true };
+  expect(db.sync({ ...request, revision: 2, watches: [paused, other] })).toEqual([
+    { ...before[0], next: null },
+    before[1],
+  ]);
+  plan.companies.shift();
+  plan.monitor!.revision++;
+  syncLarge();
+  expect(db.sync({ ...request, revision: 3, watches: [other] })).toEqual([before[1]]);
+  expect(db.sync(request)).toBeUndefined();
   db.close();
 });
 
@@ -243,7 +293,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
   const log = info.outputPath("reads");
   const postings = jobs.map((j, i) => ({
     id: i + 1,
-    title: j.title,
+    title: i === 2 ? "Senior Backend Engineer II" : j.title,
     absolute_url: j.source,
   }));
   await writeFile(
@@ -347,9 +397,10 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       .toContain("/harbor/jobs");
     await stop();
     stop = await start();
-    const next = await browser.newPage({ storageState });
+    const context = await browser.newContext({ storageState });
+    const next = await context.newPage();
     let release!: () => void;
-    const pending = new Promise<void>((resolve) => {
+    let pending = new Promise<void>((resolve) => {
       release = resolve;
     });
     await next.route("https://boards-api.greenhouse.io/**", async (route) => {
@@ -358,6 +409,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
         headers: { "access-control-allow-origin": "*" },
         json: {
           ...postings[0],
+          title: "Staff Platform Engineer, Data",
           company_name: company.name,
           content: "Build platforms.",
         },
@@ -367,7 +419,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(
       next.getByText("New matches found at the last check."),
     ).toBeVisible();
-    await expect(next.getByText(/Title matches all words in/)).toHaveCount(2);
+    await expect(next.getByText(/Title matches all words in/)).toHaveCount(3);
     expect(
       await next.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -378,6 +430,24 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       fullPage: true,
     });
     await next.getByLabel("Save under").selectOption(roles[1].id);
+    await next.getByRole("button", { name: "Dismiss", exact: true }).last().click();
+    await expect(next.getByLabel("Save under")).toHaveValue(roles[1].id);
+    const editor = await next.context().newPage();
+    await editor.goto(origin);
+    await next.getByRole("button", { name: "Save match" }).first().click();
+    await editor.evaluate(() => {
+      const key = "offerbound.plan.v2";
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].roles[1].location = "Boston";
+      localStorage.setItem(key, JSON.stringify(plan));
+    });
+    release();
+    await expect(next.getByText(/The watch changed/)).toBeVisible();
+    await expect(next.getByRole("button", { name: "Save match" })).toHaveCount(2);
+    await editor.close();
+    pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await next.getByRole("button", { name: "Save match" }).first().click();
     await next.evaluate(() => {
       const key = "offerbound.plan.v2";
@@ -417,14 +487,24 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       {
         source: jobs[0].source,
         role: roles[1].id,
+        title: "Staff Platform Engineer, Data",
         description: "Build platforms.",
       },
     ]);
     expect(saved.applications).toBeUndefined();
+    await next.route(endpoint, (route) => route.abort());
     await next.getByRole("button", { name: "Delete watch" }).click();
+    await expect(next.getByText(/Changes are pending/)).toBeVisible();
+    await next.unroute(endpoint);
+    await next.reload();
+    await expect(next.getByText("No watches scheduled.")).toBeVisible();
     await expect(
       next.getByRole("button", { name: "Start watch" }),
     ).toBeEnabled();
+    await next.route(endpoint, (route) => route.abort());
+    await next.reload();
+    await expect(next.getByText(/Live monitoring and alerts are unavailable/)).toBeVisible();
+    await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
     await next.context().close();
     expect((await readFile(log, "utf8")).trim().split("\n")).toEqual([
       JSON.stringify([

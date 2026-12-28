@@ -8,7 +8,12 @@ import {
 } from "react";
 import { readWorkspace, type Company, type Plan } from "./plan";
 import { findOpening, postingLink, readPosting, savePosting } from "./postings";
-import { roleName, targetUrl, type TargetNavigation } from "./readiness";
+import {
+  roleName,
+  sameRole,
+  targetUrl,
+  type TargetNavigation,
+} from "./readiness";
 import {
   frequencies,
   syncBody,
@@ -19,7 +24,9 @@ import {
 import type { Context } from "./CompanyEditor";
 
 type Snapshot = { body: string; reports?: Report[] };
-const Reports = createContext<Report[] | "pending" | "offline">("pending");
+const Reports = createContext<Report[] | "pending" | "offline" | "oversized">(
+  "pending",
+);
 export function Monitoring({
   plan,
   children,
@@ -56,6 +63,18 @@ export function Monitoring({
         /* The local service may be stopped. */
       }
       if (!stale) {
+        if (reports?.length === 0 && body !== "null" && !oversized) {
+          const latest = readWorkspace();
+          if (
+            latest?.plan.monitor &&
+            !latest.plan.companies.some((c) => c.monitor) &&
+            syncBody(latest.plan).body === body
+          )
+            latest.save({
+              ...latest.plan,
+              monitor: { ...latest.plan.monitor, cleared: true },
+            });
+        }
         setSnapshot({ body, reports });
         timer = window.setTimeout(refresh, reports?.length ? 5000 : 30000);
       }
@@ -65,20 +84,25 @@ export function Monitoring({
       stale = true;
       clearTimeout(timer);
     };
-  }, [body, probe]);
+  }, [body, probe, oversized]);
   return (
     <Reports.Provider
       value={
-        snapshot?.body !== body ? "pending" : (snapshot.reports ?? "offline")
+        oversized
+          ? "oversized"
+          : snapshot?.body !== body
+            ? "pending"
+            : (snapshot.reports ?? "offline")
       }
     >
       {oversized && (
         <p role="alert">
-          Watch settings exceed the 64 KiB limit.{" "}
+          Watch settings exceed the 64 KiB limit. Other changes are pending.
+          The last synced schedules may still run.{" "}
           {snapshot?.body === body && snapshot.reports
-            ? "Local schedules and results cleared."
-            : "Reconnecting to stop existing schedules."}{" "}
-          Remove watches or deselect roles to restart monitoring.
+            ? "Pauses and deletions synced."
+            : "Pauses and deletions are pending."}{" "}
+          Remove watches or deselect roles to sync all changes.
         </p>
       )}
       {children}
@@ -91,7 +115,7 @@ const offline =
 const outcomes = {
   checking: "Checking the board…",
   failed:
-    "Board unavailable or unsupported. Previous matches kept. See the next due time for retries.",
+    "Check failed. Previous matches kept. See the next due time for retries.",
   found: "New matches found at the last check.",
   empty: "No new matches at the last check.",
 };
@@ -134,10 +158,11 @@ export function Controls({ company, update, plan }: Context) {
         sleep or while the local service is stopped. You can close the browser
         after sync.
       </p>
+      {plan.monitor?.cleared && <p>No watches scheduled.</p>}
       {reports === "pending" && <p>Syncing watch…</p>}
       {reports === "offline" && (
         <p>
-          {settings || plan.monitor
+          {settings || (plan.monitor && !plan.monitor.cleared)
             ? offline
             : "Live monitoring and alerts are unavailable here. Run npm run local to monitor openings."}
         </p>
@@ -225,17 +250,20 @@ function MatchCard({
   navigation,
   company,
   match,
+  selected,
+  select,
 }: {
   navigation: TargetNavigation;
   company: Company;
   match: Match;
+  selected?: string;
+  select: (id: string) => void;
 }) {
   const { plan, save, onSaveError } = navigation;
   const [busy, setBusy] = useState(false);
   const roles = company.roles.filter(
     (r) => r.watch && match.roles.includes(r.id),
   );
-  const [selected, select] = useState("");
   const role = roles.find((r) => r.id === selected) ?? roles[0];
   const { source, title } = match;
   if (!role || !postingLink(source)?.endpoint || findOpening(plan, source))
@@ -258,7 +286,7 @@ function MatchCard({
       latest.plan.monitor?.token !== plan.monitor?.token ||
       target.monitor.board !== company.monitor?.board ||
       !current?.watch ||
-      current.title !== role.title ||
+      !sameRole(current, role) ||
       latest.plan.monitor?.dismissed.includes(source)
     ) {
       onSaveError(
@@ -272,7 +300,7 @@ function MatchCard({
           source,
           {
             company: target.name,
-            title,
+            title: data?.title ?? title,
             description: data?.description,
             location: data?.location,
           },
@@ -343,7 +371,8 @@ export function WatchResults({
 }) {
   const reports = useContext(Reports);
   const { plan } = navigation;
-  if (!plan.monitor) return null;
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  if (!plan.monitor || plan.monitor.cleared) return null;
   if (!Array.isArray(reports))
     return reports === "offline" && !companyId ? <p>{offline}</p> : null;
   const seen = new Set<string>();
@@ -380,12 +409,15 @@ export function WatchResults({
         {report.matches.map((match) => {
           if (seen.has(match.source)) return null;
           seen.add(match.source);
+          const key = company.id + ":" + match.source;
           return (
             <MatchCard
               key={match.source}
               navigation={navigation}
               company={company}
               match={match}
+              selected={choices[key]}
+              select={(id) => setChoices((old) => ({ ...old, [key]: id }))}
             />
           );
         })}

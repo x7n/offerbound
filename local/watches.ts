@@ -8,7 +8,7 @@ import {
   source,
   type Config,
   type Report,
-  type Sync,
+  type syncRequest,
 } from "../watches.ts";
 
 const boardResponse = z.object({
@@ -99,10 +99,15 @@ export function monitoring(
     "SELECT token FROM tenants WHERE due<=? ORDER BY due LIMIT 1",
   );
   const put = db.prepare("INSERT OR REPLACE INTO tenants VALUES (?, ?, ?)");
+  let active: string | undefined;
   function load(token: string): State {
-    return JSON.parse(
+    const state: State = JSON.parse(
       String(get.get(token)?.data ?? '{"revision":0,"watches":[]}'),
     );
+    if (active !== token)
+      for (const watch of state.watches)
+        if (watch.outcome === "checking") watch.outcome = "failed";
+    return state;
   }
   function save(token: string, state: State) {
     const dates = state.watches.flatMap((w) =>
@@ -114,23 +119,27 @@ export function monitoring(
       JSON.stringify(state),
     );
   }
-  // A crash after the durable claim leaves one bounded retry, never a backlog.
-  for (const row of db.prepare("SELECT token FROM tenants").all()) {
-    const token = String(row.token);
-    const state = load(token);
-    for (const watch of state.watches) {
-      if (watch.outcome === "checking") {
-        watch.outcome = "failed";
-        save(token, state);
-      }
-    }
-  }
-  let busy = false;
   let closed = false;
   return {
-    sync({ token, revision, watches }: Sync) {
+    sync(request: z.infer<typeof syncRequest>) {
+      const { token, revision } = request;
       const state = load(token);
       if (revision < state.revision) return;
+      if ("consent" in request) {
+        if (revision > state.revision) {
+          state.revision = revision;
+          state.watches = state.watches.flatMap((watch) => {
+            const entry = request.consent.find((c) => c.id === watch.id);
+            if (!entry || entry.board !== watch.config.board) return [];
+            return entry.paused
+              ? [reconcile({ ...watch.config, paused: true }, watch, now())]
+              : [watch];
+          });
+          save(token, state);
+        }
+        return [];
+      }
+      const { watches } = request;
       if (revision > state.revision) {
         state.revision = revision;
         state.watches = watches.map((c) =>
@@ -152,7 +161,7 @@ export function monitoring(
       }));
     },
     async tick() {
-      if (busy || closed) return;
+      if (active || closed) return;
       const row = due.get(now());
       if (!row) return;
       const token = String(row.token);
@@ -165,7 +174,7 @@ export function monitoring(
       watch.next = watch.attempt + retry;
       watch.outcome = "checking";
       save(token, state);
-      busy = true;
+      active = token;
       try {
         const jobs = await read(watch.config.board).catch(() => null);
         if (closed) return;
@@ -190,7 +199,7 @@ export function monitoring(
         }
         save(token, latest);
       } finally {
-        busy = false;
+        active = undefined;
       }
     },
     close() {
