@@ -397,6 +397,33 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   expect(s.origin.versionId).toBeTruthy();
   expect(JSON.stringify(s)).not.toContain("riley@example.test");
   const response = page.getByLabel("Your response");
+  const groupedEdit = (inputType: string, value: string) =>
+    response.evaluate((field: HTMLTextAreaElement, change) => {
+      field.setRangeText(change.value, 0, field.value.length);
+      field.dispatchEvent(new InputEvent("input", {
+        bubbles: true,
+        inputType: change.inputType,
+      }));
+    }, { inputType, value });
+  for (const key of ["Backspace", "Delete"]) {
+    await response.focus();
+    await response.evaluate((field: HTMLTextAreaElement, position: number) => {
+      field.setSelectionRange(position, position);
+    }, key === "Backspace" ? s.answer.length : 0);
+    for (let i = 0; i < s.answer.length; i++) await page.keyboard.press(key);
+    await expect(response).toHaveValue("");
+    expect((await state()).sessions).toHaveLength(0);
+    await groupedEdit("historyUndo", s.answer);
+    await expect(response).toHaveValue(s.answer);
+    expect((await state()).sessions[0]).toMatchObject({
+      story: s.story,
+      origin: s.origin,
+    });
+    await groupedEdit("historyRedo", "");
+    expect((await state()).sessions).toHaveLength(0);
+    await groupedEdit("historyUndo", s.answer);
+    expect((await state()).sessions[0].origin).toEqual(s.origin);
+  }
   await response.press("End");
   await page.keyboard.insertText(" I checked adoption.");
   expect((await state()).sessions[0].origin).toEqual(s.origin);
@@ -413,14 +440,6 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   await response.selectText();
   await page.keyboard.type("An unrelated response.");
   expect((await state()).sessions[0].origin).toBeUndefined();
-  const groupedEdit = (inputType: string, value: string) =>
-    response.evaluate((field: HTMLTextAreaElement, change) => {
-      field.setRangeText(change.value, 0, field.value.length);
-      field.dispatchEvent(new InputEvent("input", {
-        bubbles: true,
-        inputType: change.inputType,
-      }));
-    }, { inputType, value });
   await groupedEdit("historyUndo", edited);
   await expect(response).toHaveValue(edited);
   expect((await state()).sessions[0]).toMatchObject({

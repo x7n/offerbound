@@ -145,7 +145,7 @@ export function PracticeWorkspace({
   const response = useRef<HTMLTextAreaElement>(null);
   const replacing = useRef(false);
   const removed = useRef<{
-    answer: string;
+    replacedAnswer?: string;
     source: Pick<Session, "story" | "origin" | "rewritten">;
   } | null>(null);
   useEffect(() => {
@@ -483,19 +483,29 @@ export function PracticeWorkspace({
               const previous = removed.current;
               const undo = inputType === "historyUndo";
               const redo = inputType === "historyRedo";
+              const empty = !answer.trim();
               const replace = redo
-                ? previous?.answer === s.answer
+                ? previous?.replacedAnswer === s.answer
                 : replacing.current && !undo;
               replacing.current = false;
-              if (undo && previous?.answer === answer) {
+              const restored =
+                previous?.replacedAnswer === undefined
+                  ? !s.answer.trim() && !empty
+                  : previous.replacedAnswer === answer;
+              if (undo && previous && restored) {
                 edit(answer, previous.source);
-              } else if (!answer.trim() || replace) {
+              } else if (empty || replace) {
                 const { story, origin, rewritten } = s;
                 if (story || rewritten)
                   removed.current = {
-                    answer: s.answer,
+                    replacedAnswer: empty ? undefined : s.answer,
                     source: { story, origin, rewritten },
                   };
+                else if (
+                  empty && s.answer.trim() && !undo && !redo &&
+                  previous?.replacedAnswer === undefined
+                )
+                  removed.current = null;
                 edit(answer, {
                   story: undefined,
                   origin: undefined,
