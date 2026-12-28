@@ -475,13 +475,19 @@ export class DraftConflict extends Error {
   }
 }
 
-export async function save(id: string, next: Draft, expected: number) {
+export async function save(
+  id: string,
+  next: Draft,
+  expected: number,
+  beforeWrite?: () => void,
+) {
   const db = await connect();
   try {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
     const previous = stored && restoreDraft(stored);
     if (!previous || previous.revision !== expected) throw new DraftConflict(previous);
+    beforeWrite?.();
     const normalized = restoreDraft(next);
     const contentChanged = !sameContent(previous, normalized);
     await Promise.all([tx.store.put(normalized, id), tx.done]);

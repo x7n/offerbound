@@ -2115,27 +2115,116 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 });
 
+async function competingMetadataSave(page: Page) {
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      if (args[0] === "drafts" && args[1] === "readwrite") {
+        IDBDatabase.prototype.transaction = transaction;
+        const competing = transaction.call(this, "drafts", "readwrite");
+        const cursor = competing.objectStore("drafts").openCursor();
+        cursor.onsuccess = () => {
+          const draft = cursor.result!.value;
+          draft.name = "Updated elsewhere";
+          draft.revision++;
+          draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
+          cursor.result!.update(draft);
+        };
+      }
+      return transaction.apply(this, args);
+    };
+  });
+}
+
+async function failDraftWrite(page: Page) {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === "drafts") {
+        IDBObjectStore.prototype.put = put;
+        request.addEventListener("success", () => this.transaction.abort());
+      }
+      return request;
+    };
+  });
+}
+
+async function pendingRewrite(page: Page) {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ finding: "What changed?", excerpt: "Built a release dashboard" });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByText("Help me rewrite").click();
+  await page.locator(".story-feedback textarea").fill("Reduced delays.");
+  await page.getByLabel("I confirm these facts").check();
+  await page.getByText("Approve and draft rewrite").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  return { stream, complete };
+}
+
+async function proposedRewrite(page: Page) {
+  const { complete } = await pendingRewrite(page);
+  await complete({
+    safe: true, order: ["contribution", "answer"],
+    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+  });
+  await expect(page.getByText("Apply to working draft")).toBeEnabled();
+}
+
+for (const failure of ["conflict", "storage failure"]) {
+  test("Apply preserves the answer and original wording on " + failure, async ({ page }) => {
+    await proposedRewrite(page);
+    if (failure === "conflict") await competingMetadataSave(page);
+    else await failDraftWrite(page);
+    await page.getByText("Apply to working draft").click();
+    await expect(page.getByText(/Could not apply the rewrite/)).toBeVisible();
+    await expect(page.locator(".story-summary")).not.toContainText("Reduced delays.");
+    await expect(page.getByText("Retry save")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Saved resumes" })).toBeEnabled();
+    await page.getByText("Dismiss proposal").click();
+    await page.getByText("Help me rewrite").click();
+    await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
+    await page.reload();
+    await page.getByText("Continue review").click();
+    await page.locator(".company-head").click();
+    await expect(page.locator(".story-summary")).not.toContainText("Reduced delays.");
+    if (failure === "conflict") await expect(page.getByLabel("Resume name")).toHaveValue("Updated elsewhere");
+  });
+}
+
+test("rescanning archives a canceled answer only for the current session", async ({ page }) => {
+  const { stream, complete } = await pendingRewrite(page);
+  await page.getByText("Cancel rewrite").click();
+  await page.getByText("Scan saved original").click();
+  await page.getByRole("button", { name: "Start scan" }).click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(5);
+  await complete({ finding: "New finding.", excerpt: "Built a release dashboard" });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  const archive = page.locator("details").filter({ has: page.getByText(/Earlier scan ·/) });
+  await archive.locator("summary").click();
+  const answer = archive.getByRole("textbox", { name: "Your answer" });
+  await expect(answer).toHaveValue("Reduced delays.");
+  await expect(answer).toHaveJSProperty("readOnly", true);
+  await expect(archive.getByRole("button")).toHaveCount(0);
+  await page.getByText("Help me rewrite").click();
+  await expect(page.locator(".story-feedback textarea")).toHaveValue("");
+  await page.reload();
+  await page.getByText("Continue review").click();
+  await archive.locator("summary").click();
+  await expect(answer).toHaveCount(0);
+});
+
 for (const action of ["dismiss", "edit story", "edit profile"]) {
   test("pending Apply retains the answer after " + action, async ({ page }) => {
-    const { stream, emit } = await upload(page);
-    const complete = (feedback: unknown) =>
-      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
-    await complete({ ...result, profile: { ...result.profile, name: "" } });
-    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
-    await complete({ finding: "What changed?", excerpt: "Built a release dashboard" });
-    await expect(page.getByText(/Evaluation complete/)).toBeVisible();
-    await page.locator(".company-head").click();
-    await page.getByText("Help me rewrite").click();
-    await page.locator(".story-feedback textarea").fill("Reduced delays.");
-    await page.getByLabel("I confirm these facts").check();
-    await page.getByText("Approve and draft rewrite").click();
-    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
-    await complete({
-      safe: true, order: ["contribution", "answer"],
-      checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
-    });
+    await proposedRewrite(page);
     const apply = page.getByText("Apply to working draft");
-    await expect(apply).toBeEnabled();
     const snapshot = () => page.evaluate(async () => {
       const open = indexedDB.open("offerbound-resumes");
       const db = await new Promise<IDBDatabase>(resolve => {
@@ -2194,20 +2283,7 @@ for (const action of ["dismiss", "edit story", "edit profile"]) {
 }
 
 test("a stale rewrite retains the answer without blocking navigation", async ({ page, context }) => {
-  const { stream, emit } = await upload(page);
-  const complete = (feedback: unknown) =>
-    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
-  await complete({ ...result, profile: { ...result.profile, name: "" } });
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
-  await complete({ finding: "What changed?", excerpt: "Built a release dashboard" });
-  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
-  await page.locator(".company-head").click();
-  await page.getByText("Help me rewrite").click();
-  const answer = page.locator(".story-feedback textarea");
-  await answer.fill("Reduced delays.");
-  await page.getByLabel("I confirm these facts").check();
-  await page.getByText("Approve and draft rewrite").click();
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  const { stream } = await pendingRewrite(page);
   const other = await context.newPage();
   await other.goto("/experience");
   await other.getByText("Continue review").click();
@@ -2242,24 +2318,7 @@ test("a baseline conflict restores the previous evaluation after a competing met
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
   await complete(extraction);
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
-  await page.evaluate(() => {
-    const transaction = IDBDatabase.prototype.transaction;
-    IDBDatabase.prototype.transaction = function (...args) {
-      if (args[0] === "drafts" && args[1] === "readwrite") {
-        IDBDatabase.prototype.transaction = transaction;
-        const competing = transaction.call(this, "drafts", "readwrite");
-        const cursor = competing.objectStore("drafts").openCursor();
-        cursor.onsuccess = () => {
-          const draft = cursor.result!.value;
-          draft.name = "Updated elsewhere";
-          draft.revision++;
-          draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
-          cursor.result!.update(draft);
-        };
-      }
-      return transaction.apply(this, args);
-    };
-  });
+  await competingMetadataSave(page);
   await complete({ finding: "Discarded evaluation.", excerpt });
   await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
   await expect(page.locator(".evaluation")).toContainText("Previous evaluation.");
@@ -2274,17 +2333,7 @@ test("a failed baseline write remains recoverable without a success message", as
     emit([{ type: "complete", data: { feedback, usage: {} } }], true);
   await complete({ ...result, profile: { ...result.profile, name: "" } });
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (...args) {
-      const request = put.apply(this, args);
-      if (this.name === "drafts") {
-        IDBObjectStore.prototype.put = put;
-        request.addEventListener("success", () => this.transaction.abort());
-      }
-      return request;
-    };
-  });
+  await failDraftWrite(page);
   await complete({ finding: "Explain the impact.", excerpt: "Built a release dashboard" });
   await expect(page.getByText(/Save failed/)).toBeVisible();
   await expect(page.getByText(/Evaluation complete/)).toHaveCount(0);

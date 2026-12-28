@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { Evaluation } from "../resume/Feedback";
 import { reviewStories } from "../resume/evaluation";
 import { runbook } from "../resume/rubric";
@@ -28,7 +29,7 @@ import {
   historyFor,
   preserve,
   approvedText,
-  type Draft,
+  type Change,
   type Resume,
 } from "../resume/store";
 import { PendingDraftCopies } from "../resume/Reuse";
@@ -288,6 +289,7 @@ function Studio({
   const [state, setState] = useState<"Saved" | "Saving" | "Unsaved">(
     recovery ? "Unsaved" : "Saved",
   );
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [scan, setScan] = useState<Scan>();
   const [legacyBusy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -311,9 +313,9 @@ function Studio({
   }, [revisionChannel]);
   const [editorKey, setEditorKey] = useState(0);
   const [pendingCopies, setPendingCopies] = useState(0);
-  const [snapshotting, setSnapshotting] = useState(false);
+  const [committing, setCommitting] = useState(false);
   const [versionError, setVersionError] = useState("");
-  const busy = legacyBusy || upload.running || snapshotting;
+  const busy = legacyBusy || upload.running || committing;
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
       e.preventDefault();
@@ -323,6 +325,15 @@ function Studio({
       window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [state, busy]);
+  function savedDraft(next: Resume, contentChanged: boolean) {
+    saved.current = next.draft.revision;
+    if (contentChanged) {
+      const channel = new BroadcastChannel(revisionChannel);
+      channel.postMessage(saved.current);
+      channel.close();
+    }
+    onSaved(next);
+  }
   async function flush(agentBase?: Resume) {
     if (writing.current) return false;
     writing.current = true;
@@ -331,16 +342,10 @@ function Studio({
       while (saved.current !== latest.current.draft.revision) {
         const next = latest.current;
         const contentChanged = await save(next.id, next.draft, saved.current);
-        saved.current = next.draft.revision;
-        if (contentChanged) {
-          const channel = new BroadcastChannel(revisionChannel);
-          channel.postMessage(saved.current);
-          channel.close();
-        }
+        savedDraft(next, contentChanged);
         const waiting = pending.get(next.id);
         if (waiting?.record === next) pending.delete(next.id);
         else if (waiting) waiting.expected = saved.current;
-        onSaved(next);
       }
       setState("Saved");
       return true;
@@ -366,10 +371,10 @@ function Studio({
       writing.current = false;
     }
   }
-  async function change(edit: (draft: Draft) => unknown, restoring = false) {
+  async function change(edit: Parameters<Change>[0], restoring = false) {
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
-    if (edit(draft) === false) return false;
+    edit(draft);
     const previous = latest.current;
     const receipt = draft.receipts[previous.draft.receipts.length];
     const companiesChanged =
@@ -416,14 +421,52 @@ function Studio({
   const unchanged = matchesVersion(record);
   const canNavigate = !busy && !deleting && state === "Saved";
   const ready = canNavigate && pendingCopies === 0;
-  const canOpenCopy = useRef(false);
+  const readyRef = useRef(false);
   useLayoutEffect(() => {
-    canOpenCopy.current = ready;
+    readyRef.current = ready;
   }, [ready]);
+  async function applyRewrite(id: string, wording: string, answer: string, signal: AbortSignal) {
+    const next = structuredClone(record.draft);
+    const story = next.companies
+      .flatMap((company) => company.roles.flatMap((role) => role.stories))
+      .find((item) => item.id === id);
+    if (!story) return false;
+    if (story.detected) story.detected = false;
+    story.wording = wording;
+    story.approved = false;
+    story.confirmation = { wording, answer };
+    next.revision++;
+    if (next.baseline) next.baseline.changed = true;
+    let locked = false;
+    try {
+      const changed = await save(record.id, next, draft.revision, () => {
+        signal.throwIfAborted();
+        if (retired.current || !readyRef.current || writing.current ||
+            latest.current !== record || !workspace.isCurrent()) throw Error("Stale rewrite");
+        locked = true;
+        flushSync(() => setCommitting(true));
+      });
+      const accepted = { ...record, draft: next };
+      latest.current = accepted;
+      setRecord(accepted);
+      savedDraft(accepted, changed);
+      upload.invalidate(false);
+      setMessage("");
+      return true;
+    } catch (error) {
+      if (error instanceof DraftConflict && !signal.aborted && latest.current === record) {
+        if (!error.stored || !sameContent(error.stored, draft)) upload.invalidate();
+        setMessage("Another tab saved a newer revision. Reopen before continuing.");
+      }
+      return false;
+    } finally {
+      if (locked) setCommitting(false);
+    }
+  }
   const canSnapshot = ready && !empty && !unchanged;
   async function snapshot() {
     if (!canSnapshot || writing.current) return;
-    setSnapshotting(true);
+    setCommitting(true);
     setVersionError("");
     try {
       const next = await saveVersion(record);
@@ -435,7 +478,7 @@ function Studio({
       setVersionError(
         "Could not save a version. Check storage and retry, or reload if another tab changed this draft.",
       );
-      setSnapshotting(false);
+      setCommitting(false);
     }
   }
   async function discard() {
@@ -474,7 +517,7 @@ function Studio({
     }
   }
   return (
-    <div className="studio" inert={snapshotting}>
+    <div className="studio" inert={committing}>
       {notice && <p role="status">{notice}</p>}
       <div className={upload.running ? "intro scanning" : "intro"}>
         <span className="cap">
@@ -578,7 +621,7 @@ function Studio({
               duplicate={(copy, active) =>
                 duplicate(
                   copy,
-                  active && canOpenCopy.current && !writing.current &&
+                  active && readyRef.current && !writing.current &&
                     !retired.current && latest.current.draft.revision === draft.revision,
                 )
               }
@@ -679,7 +722,9 @@ function Studio({
             <Evaluation.Provider value={{
               record, rows: reviewStories(draft.companies), findings, version,
               busy, setBusy, workspace, activeRef: request, ready,
-              change, stale: upload.stale, pending: upload.stale ? undefined : progress,
+              change, applyRewrite, answers,
+              setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),
+              stale: upload.stale, pending: upload.stale ? undefined : progress,
             }}>
             <PendingDraftCopies value={setPendingCopies}>
               <Editor
@@ -713,6 +758,12 @@ function Studio({
               <p>{item.finding}</p>
               <q>{item.excerpt}</q>
               <p className="response">{item.selection}</p>
+              {item.requestId && answers[item.requestId] && (
+                <label>
+                  Your answer
+                  <textarea readOnly rows={3} value={answers[item.requestId]} />
+                </label>
+              )}
             </details>
           ))}
           {!!draft.findings.length && (

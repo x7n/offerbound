@@ -40,6 +40,9 @@ type Session = {
   activeRef: RefObject<AbortController | null>;
   workspace: Workspace;
   change: Change;
+  applyRewrite: (id: string, wording: string, answer: string, signal: AbortSignal) => Promise<boolean>;
+  answers: Record<string, string>;
+  setAnswer: (id: string, answer: string) => void;
   version: string;
   ready: boolean;
   stale: boolean;
@@ -49,10 +52,9 @@ export const Evaluation = createContext<Session | undefined>(undefined);
 
 export function Feedback({ story }: { story: Story }) {
   const session = useContext(Evaluation);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
   const row = session?.rows.find((r) => r.story === story);
   if (!session || !row) return null;
-  const { findings, pending, version } = session;
+  const { findings, pending, version, answers } = session;
   const matches = findings.filter((f) => f.link.storyId === row.id);
   return (
     <>
@@ -84,9 +86,7 @@ export function Feedback({ story }: { story: Story }) {
             <Interview
               session={session}
               answer={answers[requestId] ?? ""}
-              setAnswer={(value) =>
-                setAnswers((previous) => ({ ...previous, [requestId]: value }))
-              }
+              setAnswer={(value) => session.setAnswer(requestId, value)}
               row={row}
               item={{ link, excerpt, finding, requestId }}
             />
@@ -251,33 +251,16 @@ function Interview({
     if (!ready || !proposal || !input || busy || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    const current = await currentRevision(record.id, record.draft.revision).catch(
-      () => false,
+    const applied = await session.applyRewrite(
+      row.id, proposal.wording, input.task.answer, controller.signal,
     );
     if (request.current === controller) request.current = null;
-    if (controller.signal.aborted) return;
-    if (!current || !workspace.isCurrent()) {
-      setMessage(
-        "Draft or connection changed. Reopen and review before applying.",
-      );
-      return;
-    }
-    change((d) => {
-      if (d.revision !== record.draft.revision) return false;
-      const target = d.companies
-        .flatMap((c) => c.roles.flatMap((r) => r.stories))
-        .find((s) => s.id === row.id);
-      if (!target) return false;
-      const wording = proposal.wording;
-      if (target.detected) target.detected = false;
-      Object.assign(target, {
-        wording,
-        approved: false,
-        confirmation: { wording, answer: input.task.answer },
-      });
+    if (applied) {
       setAnswer("");
       close();
-    });
+    } else if (!controller.signal.aborted) {
+      setMessage("Could not apply the rewrite. Check the draft, connection and storage.");
+    }
   }
   if (!open)
     return (

@@ -194,7 +194,7 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
     },
   };
   const engine = "claude-sonnet-5-6";
-  function verify(value: unknown) {
+  function verify(value: unknown, task = input) {
     return adapters.claude.parse(
       JSON.stringify({
         type: "result",
@@ -204,10 +204,26 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
         modelUsage: { [engine]: {} },
       }),
       engine,
-      input,
+      task,
     ).feedback;
   }
   expect(verify(valid)).toEqual(valid);
+  const qualified = {
+    ...input, context: "In simulations only.", outcome: "Production results are unknown.",
+  };
+  const complete = { ...valid, order: ["context", "contribution", "answer", "outcome"] };
+  for (const key of complete.order) {
+    const partial = { ...valid, order: complete.order.filter(field => field !== key) };
+    expect(verify(partial, qualified)).toBeUndefined();
+    expect(compose(qualified, partial)).toBeUndefined();
+  }
+  expect(verify(complete, qualified)).toEqual(complete);
+  expect(compose(qualified, complete)?.wording).toBe(
+    "In simulations only. Helped migrate 25 reports. Reduced review time by 20%. Production results are unknown.",
+  );
+  const repeated = { ...input, context: "  " + contribution, outcome: answer };
+  expect(verify(valid, repeated)).toEqual(valid);
+  expect(compose(repeated, complete)).toBeUndefined();
   const wording = answer + " " + contribution;
   expect(compose(input, valid)?.wording).toBe(wording);
   const confirmation = { answer, wording };
