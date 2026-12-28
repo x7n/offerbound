@@ -52,22 +52,25 @@ export const fitEvent = z.strictObject({
 function termBoundary(source: string, index: number) {
   const left = source.slice(0, index);
   const right = source.slice(index);
-  if (/^[\p{L}\p{M}\p{N}_+#]/u.test(right))
-    return !/[\p{L}\p{M}\p{N}_+#.]$/u.test(left) &&
-      !/[\p{L}\p{M}\p{N}][-‐‑]$/u.test(left);
-  return !/[\p{L}\p{M}\p{N}_+#]$/u.test(left) ||
-    !/^[.‐‑-][\p{L}\p{M}\p{N}]/u.test(right);
+  const wordBefore = /[\p{L}\p{M}\p{N}\p{Pc}+#]$/u.test(left);
+  const wordAfter = /^[\p{L}\p{M}\p{N}\p{Pc}+#]/u.test(right);
+  if (wordAfter && (wordBefore || left.endsWith("."))) return false;
+  if (wordBefore && /^[.&’'\p{Pd}][\p{L}\p{M}\p{N}\p{Pc}+#]/u.test(right))
+    return false;
+  return !wordAfter || !/[\p{L}\p{M}\p{N}\p{Pc}+#][&’'\p{Pd}]$/u.test(left);
 }
 
 export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
   const seen = new Set<string>();
   for (const [i, row] of rows.entries()) {
-    const key = row.requirement?.trim().toLowerCase();
+    if (!row.requirement || row.requirement.length > 800) return false;
+    const key = row.requirement
+      .replace(/^(?:[\s,;:!?“”"'‘’•()、，。！？：；]|[.\p{Pd}](?=\s))+/u, "")
+      .replace(/[\s.,;:!?“”"'‘’•()、，。！？：；]+$/u, "")
+      .toLowerCase();
     if (
-      !row.requirement ||
       !key ||
       seen.has(key) ||
-      row.requirement.length > 800 ||
       !task.posting.includes(row.requirement) ||
       !containsFact(task.posting, row.requirement, termBoundary) ||
       (i < rows.length - 1 && !check.safeParse(row).success) ||

@@ -96,7 +96,7 @@ export async function codexScan(
     answer: string | undefined,
     size = 0,
     expected = 1;
-  let counts = {};
+  let counts: Record<string, unknown> | undefined;
   try {
     write(
       "initialize",
@@ -177,7 +177,7 @@ export async function codexScan(
           !answer
         )
           throw Error();
-        return { value: JSON.parse(answer) as unknown, counts };
+        return { value: JSON.parse(answer) as unknown, counts: counts ?? {} };
       }
       if (params.turnId !== turn) continue;
       if (method === "thread/tokenUsage/updated") {
@@ -221,6 +221,9 @@ export async function codexScan(
       }
     }
     throw Error();
+  } catch (error) {
+    if (task.kind !== "fit" || !counts || signal.aborted) throw error;
+    return { value: undefined, counts };
   } finally {
     signal.removeEventListener("abort", stop);
     stop();

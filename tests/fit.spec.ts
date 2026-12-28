@@ -69,6 +69,7 @@ test("streamed and scored requirements preserve complete quantities and skills",
       "Require 12 years of experience. Maintain 99.5% uptime.",
       "JavaScript development, C++/C#, .NET, Node.js and Objective-C.",
       "TypeScript and Type. Préparation. 2 years of experiences.",
+      "R&D experience, AT&T and Q&A.",
     ].join(" "),
     evidence: [{ wording, contribution, context: "", outcome: "" }],
   };
@@ -90,6 +91,14 @@ test("streamed and scored requirements preserve complete quantities and skills",
     "Objective",
     "Prépar",
     "paration",
+    "R",
+    "D experience",
+    "R&",
+    "&D",
+    "AT",
+    "T",
+    "Q",
+    "A",
   ]) {
     const result = { checks: [{ ...checks[2], requirement }] };
     expect(show({ checks: [{ requirement }] })).toEqual([]);
@@ -107,11 +116,36 @@ test("streamed and scored requirements preserve complete quantities and skills",
     "Objective-C",
     "Type",
     "Préparation",
+    "R&D",
+    "AT&T",
+    "Q&A",
   ]) {
     const result = { checks: [{ ...checks[2], requirement }] };
     expect(show(result)).toEqual([{ type: "fit", ...result }]);
     expect(validateFit(task, result)).toEqual(result);
   }
+});
+
+test("sentence separators cannot inflate fit coverage or change displayed skills", () => {
+  const task: FitTask = {
+    kind: "fit",
+    posting: posting + " R&D, R, C, C#, C++, .NET, NET. • Build dashboards!",
+    evidence: [{ wording, contribution, context: "", outcome: "" }],
+  };
+  for (const requirement of ["Build dashboards", "• Build dashboards!"]) {
+    const duplicate = { ...checks[0], requirement };
+    for (const pair of [[checks[0], duplicate], [duplicate, checks[0]]]) {
+      const result = { checks: [...pair, checks[2]] };
+      expect(fitProjection(task)(result)).toEqual([]);
+      expect(validateFit(task, result)).toBeUndefined();
+    }
+  }
+  const result = {
+    checks: ["R&D", "R", "C", "C#", "C++", ".NET", "NET.", "• Build dashboards!"]
+      .map((requirement) => ({ ...checks[0], requirement })),
+  };
+  expect(fitProjection(task)(result)).toEqual([{ type: "fit", ...result }]);
+  expect(validateFit(task, result)).toEqual(result);
 });
 
 async function setup(page: Page, upload = false) {
