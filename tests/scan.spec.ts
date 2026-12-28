@@ -2796,59 +2796,95 @@ test("editing a story clears manual previews and keeps completed findings", asyn
   await expect(page.getByText("Feedback · " + finding)).toBeVisible();
 });
 
-test("legacy authored stories on blank drafts need no original for sharing or rewriting", async ({ page }) => {
-  const excerpt = "Built dashboards.";
-  await upload(page, "Experience\nCedar Labs | Engineer\n- " + excerpt, false, "local");
-  await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>(resolve => {
-      const request = indexedDB.open("offerbound-resumes");
-      request.onsuccess = () => resolve(request.result);
-    });
-    const tx = db.transaction(["originals", "drafts"], "readwrite");
-    const cursor = tx.objectStore("drafts").openCursor();
-    await new Promise<void>((resolve, reject) => {
-      tx.onabort = reject;
-      tx.oncomplete = () => resolve();
-      cursor.onsuccess = () => {
-        const row = cursor.result!;
-        tx.objectStore("originals").put({ blank: true, name: "Blank draft", text: "" }, row.key);
-        const draft = row.value;
-        const role = draft.companies[0].roles[0];
-        delete role.sourceBlock;
-        delete role.sourceEmployer;
-        Object.assign(role.stories[0], { detected: false, excerpt: "", approved: true });
-        row.update(draft);
-      };
-    });
-    db.close();
-  });
-  await page.reload();
-  const { stream, emit } = await mockAgent(page);
-  await page.locator(".company-head").click();
-  const consent = page.waitForEvent("dialog");
-  const sharing = page.getByText("Save role to Work Experience").click();
-  const dialog = await consent;
-  const prompt = dialog.message();
-  await dialog.dismiss();
-  await sharing;
-  expect(prompt).not.toContain("Show original resume");
-  await page.getByText(/Resume evaluation runbook/).click();
-  await page.getByText("Rerun evaluation").click();
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
-  await page.getByText("Preview requests").click();
-  await page.getByText("Approve and send").click();
-  for (const count of [1, 2, 3]) {
-    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
-    await emit([{ type: "complete", data: { feedback: { finding: "Who used them?", excerpt }, usage: {} } }], true);
-  }
-  await expect(page.getByText(/Review complete/)).toBeVisible();
-  const card = page.locator(".story-feedback").first();
-  await card.getByText("Help me rewrite").click();
-  await card.getByRole("textbox").fill("The support team used them.");
-  await card.getByLabel("I confirm these facts").check();
-  await expect(page.getByText(/Show original resume/)).toHaveCount(0);
-  await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
+test("ambiguous promotion feedback stays in the summary during and after review", async ({ page }) => {
+  const block = "Senior Engineer\n- Led hiring.";
+  const { stream, emit } = await upload(page, "Experience\n" + block + "\n\nBeta | " + block, false, "local");
+  await page.getByLabel("Scan agent and model").selectOption({ label: "Claude Code · claude-sonnet-5-6" });
+  await page.getByRole("button", { name: "Start scan" }).click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  const feedback = {
+    profile: { ...result.profile, name: "" },
+    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+    experience: ["", "Beta"].map(employer => ({
+      employer, title: "Senior Engineer", team: "", dates: "", contribution: "Led hiring.",
+    })),
+  };
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await page.locator(".company-head").filter({ hasText: "Beta" }).click();
+  const finding = "How many hires were made?";
+  await emit([{ type: "finding", fields: { finding } }]);
+  await expect(page.locator(".evaluation")).toContainText(finding);
+  await expect(page.getByText(finding, { exact: false })).toHaveCount(1);
+  await emit([{ type: "complete", data: { feedback: { finding, excerpt: "Led hiring." }, usage: {} } }], true);
+  await expect(page.locator(".evaluation q")).toHaveText("Led hiring.");
+  await expect(page.locator(".story-feedback")).toHaveCount(0);
 });
+
+for (const blank of [true, false]) {
+  test(`legacy authored stories on ${blank ? "blank drafts" : "imported roles"} support sharing and rewriting`, async ({ page }) => {
+    const excerpt = "Built dashboards.";
+    await upload(page, "Experience\nCedar Labs | Engineer\n- Built tools.", false, "local");
+    await page.evaluate(async (blank) => {
+      const db = await new Promise<IDBDatabase>(resolve => {
+        const request = indexedDB.open("offerbound-resumes");
+        request.onsuccess = () => resolve(request.result);
+      });
+      const tx = db.transaction(["originals", "drafts"], "readwrite");
+      const cursor = tx.objectStore("drafts").openCursor();
+      await new Promise<void>((resolve, reject) => {
+        tx.onabort = reject;
+        tx.oncomplete = () => resolve();
+        cursor.onsuccess = () => {
+          const row = cursor.result!;
+          if (blank) tx.objectStore("originals").put({ blank: true, name: "Blank draft", text: "" }, row.key);
+          const draft = row.value;
+          const role = draft.companies[0].roles[0];
+          if (blank) {
+            delete role.sourceBlock;
+            delete role.sourceEmployer;
+          }
+          Object.assign(role.stories[0], {
+            detected: false, excerpt: "", approved: true, context: "Cedar Labs",
+            contribution: "Built dashboards.", wording: "Built dashboards.",
+          });
+          row.update(draft);
+        };
+      });
+      db.close();
+    }, blank);
+    await page.reload();
+    const { stream, emit } = await mockAgent(page);
+    await page.locator(".company-head").click();
+    const consent = page.waitForEvent("dialog");
+    const sharing = page.getByText("Save role to Work Experience").click();
+    const dialog = await consent;
+    const prompt = dialog.message();
+    await dialog.dismiss();
+    await sharing;
+    expect(prompt.includes("Show original resume")).toBe(!blank);
+    await page.getByText(/Resume evaluation runbook/).click();
+    await page.getByText("Rerun evaluation").click();
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Preview requests").click();
+    await page.getByText("Approve and send").click();
+    for (const count of [1, 2, 3]) {
+      await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+      await emit([{ type: "complete", data: { feedback: { finding: "Who used them?", excerpt }, usage: {} } }], true);
+    }
+    await expect(page.getByText(/Review complete/)).toBeVisible();
+    const card = page.locator(".story-feedback").first();
+    await card.getByText("Help me rewrite").click();
+    await card.getByRole("textbox").fill("The support team used them.");
+    await card.getByLabel("I confirm these facts").check();
+    if (blank) await expect(page.getByText(/Show original resume/)).toHaveCount(0);
+    else {
+      await expect(card.getByText("Approve and draft rewrite")).toBeDisabled();
+      await card.getByLabel(/accurate on their own/).check();
+    }
+    await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
+  });
+}
 
 test("manual findings cannot cite generated labels", async ({ page }) => {
   const { stream, emit } = await upload(page, "Experience\nCedar Labs | Engineer\n- Built dashboards.", false, "local");

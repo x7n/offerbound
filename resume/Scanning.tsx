@@ -9,6 +9,7 @@ import {
 import { providers, type Receipt } from "../agents";
 import { subscribeExternalPlan } from "../plan";
 import {
+  containsTerm,
   resumeRequest,
   runbook,
   validateOutput,
@@ -559,7 +560,9 @@ export function useUploadScan(
         const baseline = {
           requestId: running.id,
           selection: evidence,
-          link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, true),
+          link: result.stories.filter(({ item }) => containsTerm(item.contribution, final.excerpt)).length === 1
+            ? linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, true)
+            : undefined,
           version,
           finding: final.finding,
           excerpt: final.excerpt,

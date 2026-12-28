@@ -27,8 +27,7 @@ export function completeRewriteFacts(
     if (!savedRoleMatches(origin.block, story, origin)) return false;
   } else {
     if (story.proposal) return false;
-    if (!story.detected && !story.excerpt && !facts.some((fact) => sourceBlock?.includes(fact)))
-      return true;
+    if (story.detected === false && !story.excerpt) return true;
   }
   const block = origin?.block ?? sourceBlock;
   if (!block || !facts.length) return false;
