@@ -46,17 +46,7 @@ export function versionSections({ template: t, companies }: ResumeVersion) {
                 join(
                   [
                     join([r.title, r.team, r.dates, r.location]),
-                    ...r.stories.map((s) =>
-                      join(
-                        [
-                          s.title,
-                          s.wording.trim()
-                            ? s.wording
-                            : join([s.context, s.contribution, s.outcome], " "),
-                        ],
-                        "\n",
-                      ),
-                    ),
+                    ...r.stories.map((s) => join([s.title, s.wording], "\n")),
                   ],
                   "\n",
                 ),

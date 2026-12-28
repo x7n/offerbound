@@ -1,3 +1,4 @@
+import { download } from "./download";
 import { useEffect, useState } from "react";
 import { deletionChannel } from "./channels";
 import {
@@ -272,6 +273,46 @@ function useVersion(resumeId: string, versionId: string) {
   return version;
 }
 
+function storyFacts({ companies }: ResumeVersion) {
+  return companies.flatMap(({ employer, roles }, company) =>
+    roles.flatMap(({ title, team, stories }, role) =>
+      stories.flatMap((story, index) => {
+        const { context, contribution, outcome } = story;
+        if (!context.trim() && !contribution.trim() && !outcome.trim()) return [];
+        return [{
+          position: [company, role, index],
+          heading: [employer, title, team, story.title || "Story " + (index + 1)]
+            .filter(Boolean)
+            .join(" · "),
+          context,
+          contribution,
+          outcome,
+        }];
+      }),
+    ),
+  );
+}
+
+function StoryDetails({ facts, open = false }: {
+  facts: ReturnType<typeof storyFacts>;
+  open?: boolean;
+}) {
+  if (!facts.length) return null;
+  return (
+    <details open={open}>
+      <summary>Story details</summary>
+      {facts.map(({ position, heading, context, contribution, outcome }) => (
+        <div key={position.join("-")}>
+          <strong>{heading}</strong>
+          {context && <p>Context: {context}</p>}
+          {contribution && <p>Contribution: {contribution}</p>}
+          {outcome && <p>Outcome: {outcome}</p>}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 function Comparison({
   version,
   other,
@@ -290,7 +331,10 @@ function Comparison({
     ) : (
       <p>Loading…</p>
     );
-  return version.name === compare.name &&
+  const facts = [storyFacts(version), storyFacts(compare)];
+  const sameFacts = JSON.stringify(facts[0]) === JSON.stringify(facts[1]);
+  return sameFacts &&
+    version.name === compare.name &&
     version.targetCompany === compare.targetCompany &&
     version.targetRole === compare.targetRole &&
     versionText(version) === versionText(compare) ? (
@@ -303,6 +347,7 @@ function Comparison({
           <p className="response">
             {[v.name, targetText(v), versionText(v)].filter(Boolean).join("\n")}
           </p>
+          <StoryDetails facts={facts[i]} open={!sameFacts} />
         </div>
       ))}
     </div>
@@ -470,23 +515,21 @@ export function Preview({
             <p>{body}</p>
           </div>
         ))}
+        <StoryDetails facts={storyFacts(version)} />
         <p id="resume-download-warning">
           This download may include private information and unverified wording.
         </p>
         <div className="actions">
           <button
             aria-describedby="resume-download-warning"
-            onClick={() => {
-              const link = document.createElement("a");
-              link.href = URL.createObjectURL(
+            onClick={() =>
+              download(
                 new Blob([versionText(version)], {
                   type: "text/plain;charset=utf-8",
                 }),
-              );
-              link.download = version.name + " - v" + number + ".txt";
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-            }}
+                version.name + " - v" + number + ".txt",
+              )
+            }
           >
             Download full resume (.txt)
           </button>

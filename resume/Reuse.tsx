@@ -7,6 +7,17 @@ import {
   type Draft,
   type Role,
 } from "./store";
+
+async function readForReuse(setStatus: (message: string) => void) {
+  if (sharedWrites.pending) {
+    setStatus("Finish saving shared edits in Profile or Work Experience first.");
+    return;
+  }
+  const draft = await sharedRecords();
+  setStatus("");
+  return draft;
+}
+
 function copyProfile({
   name,
   email,
@@ -68,8 +79,7 @@ export function CopyProfile({
       <button
         onClick={async () => {
           try {
-            setShared(await sharedRecords());
-            setStatus("");
+            setShared(await readForReuse(setStatus));
           } catch {
             setStatus("Unable to read shared profile.");
           }
@@ -109,7 +119,8 @@ export function CopyProfile({
       <button
         onClick={async () => {
           try {
-            const draft = await sharedRecords();
+            const draft = await readForReuse(setStatus);
+            if (!draft) return;
             if (
               !confirm(
                 "Replace shared Profile, including all links and custom fields, with this draft’s profile?",
@@ -118,12 +129,6 @@ export function CopyProfile({
               return;
             Object.assign(draft.template, copyProfile(data));
             draft.revision++;
-            if (sharedWrites.pending) {
-              setStatus(
-                "Finish saving shared edits in Profile or Work Experience first.",
-              );
-              return;
-            }
             await sharedRecords(draft);
             setStatus("Shared profile updated.");
           } catch {
@@ -158,15 +163,10 @@ export function ShareRole({
           )
             return;
           try {
-            const draft = await sharedRecords();
+            const draft = await readForReuse(setStatus);
+            if (!draft) return;
             addRole(draft, employer, role);
             draft.revision++;
-            if (sharedWrites.pending) {
-              setStatus(
-                "Finish saving shared edits in Profile or Work Experience first.",
-              );
-              return;
-            }
             await sharedRecords(draft);
             setStatus("Role added to Work Experience.");
           } catch {
@@ -183,22 +183,21 @@ export function ShareRole({
 
 export function UseRole({ change }: { change: Change }) {
   const [shared, setShared] = useState<Draft>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   return (
     <>
       <button
         onClick={async () => {
           try {
-            setShared(await sharedRecords());
-            setError(false);
+            setShared(await readForReuse(setError));
           } catch {
-            setError(true);
+            setError("Could not load shared roles.");
           }
         }}
       >
         Copy from Work Experience
       </button>
-      {error && <small role="alert">Could not load shared roles.</small>}
+      {error && <small role="alert">{error}</small>}
       {shared && (
         <div className="card">
           {!shared.companies.length && <p>No shared roles yet.</p>}

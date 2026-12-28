@@ -31,19 +31,12 @@ import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Librar
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
 import { Editor } from "../resume/Editor";
+import { download } from "../resume/download";
 import { Requests } from "../resume/Requests";
 
 // Keep failed writes in this tab across client-side navigation. A stale
 // revision stays stale so recovery cannot overwrite newer edits.
 const pending = new Map<string, { record: Resume; expected: number }>();
-
-function download(blob: Blob, name: string) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-}
 
 function initialSelection(rows: Resume[]) {
   if (

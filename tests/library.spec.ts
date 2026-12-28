@@ -251,6 +251,16 @@ test("tab switches preserve local imports and failed shared writes can retry", a
   await expect(page.getByLabel("Paste resume")).toHaveValue(
     "Private local input",
   );
+  await click("Review input");
+  await click("Use current shared profile");
+  const blocked = page.getByText(/Finish saving shared edits/);
+  await expect(blocked).toBeVisible();
+  await expect(page.getByText("Replace draft profile")).toHaveCount(0);
+  await click("Copy from Work Experience");
+  await expect(blocked).toHaveCount(2);
+  await expect(page.getByText("No shared roles yet.")).toHaveCount(0);
+  await field("Full name", "Draft name");
+  await click("Save as a resume");
   await click("Profile");
   await expect(page.getByText("Riley Chen")).toBeVisible();
   await click("Retry save");
@@ -260,6 +270,13 @@ test("tab switches preserve local imports and failed shared writes can retry", a
   await page.reload();
   await click("Profile");
   await expect(page.getByText("Riley Chen")).toBeVisible();
+  await click("Saved resumes");
+  await click("Open and edit");
+  await click("Use current shared profile");
+  await click("Replace draft profile");
+  await expect(page.getByText("Riley Chen", { exact: true })).toBeVisible();
+  await click("Copy from Work Experience");
+  await expect(page.getByText("No shared roles yet.")).toBeVisible();
 });
 
 test("skill edits preserve imported rows and sibling wording", async ({ page }) => {
@@ -336,4 +353,65 @@ test("label-only rows survive snapshots and company and role compare separately"
   await click("Start blank");
   await expect(button("Save version")).toBeDisabled();
   await expect(page.getByText("Blank draft", { exact: true })).toBeVisible();
+});
+
+test("clearing imported education keeps focus for replacement", async ({ page }) => {
+  const { click, fill, field } = controls(page);
+  await page.goto("/experience");
+  await fill("Paste resume", "Sam Reed\nEducation\nCoast College");
+  await click("Review input");
+  await click("Go to Education");
+  await click("Add education");
+  await field("School", "Lake University");
+  await page.locator(".resume-field").filter({ hasText: "Coast College" }).click();
+  const education = page.getByRole("textbox", { name: "Education", exact: true });
+  await education.clear();
+  await expect(education).toBeFocused();
+  await page.keyboard.insertText("Hill College");
+  await click("Done");
+  await click("Save as a resume");
+  await click("Open and edit");
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await expect(page.locator(".snapshot")).toContainText("Hill College Lake University");
+});
+
+test("story facts compare independently of downloaded wording", async ({ page }) => {
+  const { click, fill, field } = controls(page);
+  await page.goto("/experience");
+  await click("Start a blank resume");
+  await click("Add company");
+  await field("Company", "Cedar Labs");
+  await click("Add story");
+  await click("Guide me");
+  await fill("Situation", "Private queue incident");
+  await fill("Your action or behavior", "I fixed retries.");
+  await fill("Result or evidence (optional)", "Queue recovered");
+  await click("Review wording");
+  await page.getByRole("textbox", { name: "Proposed wording" }).fill("Fixed retries.");
+  await click("Save story");
+  await click("Save version");
+  await click("Open and edit");
+  await page.locator(".company-head").click();
+  await click("Edit story");
+  await page.getByRole("textbox", { name: "Outcome" }).fill("Queue drained");
+  await click("Done editing");
+  await click("Save version");
+  await click("Open and edit");
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  const preview = page.locator(".snapshot");
+  await preview.getByText("Story details").click();
+  await expect(preview.getByText("Context: Private queue incident")).toBeVisible();
+  await expect(preview.getByText("Contribution: I fixed retries.")).toBeVisible();
+  await expect(preview.getByText("Outcome: Queue recovered")).toBeVisible();
+  await click("Compare versions");
+  const columns = page.locator(".fields details");
+  await expect(columns.first().getByText("Outcome: Queue recovered")).toBeVisible();
+  await expect(columns.last().getByText("Outcome: Queue drained")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await click("Download full resume (.txt)");
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Untitled resume - v1.txt");
+  expect(await readFile(await file.path(), "utf8")).toBe(
+    "Experience\nCedar Labs\nFixed retries.",
+  );
 });

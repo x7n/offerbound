@@ -31,11 +31,13 @@ export function Field({
   value,
   update,
   multiline = false,
+  hideEmpty = false,
 }: {
   label: string;
   value: string;
   update: (value: string) => void;
   multiline?: boolean;
+  hideEmpty?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -50,6 +52,7 @@ export function Field({
   function done() {
     setEditing(false);
   }
+  if (hideEmpty && !editing && !value) return null;
   return editing ? (
     <div
       onKeyDown={(e) => {

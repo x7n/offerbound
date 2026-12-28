@@ -318,18 +318,17 @@ const schoolFields = {
 function Education({ data, change }: Props) {
   return (
     <>
-      {data.education && (
-        <Field
-          label="Education"
-          multiline
-          value={data.education}
-          update={(value) =>
-            change((d) => {
-              d.template.education = value;
-            })
-          }
-        />
-      )}
+      <Field
+        label="Education"
+        multiline
+        hideEmpty
+        value={data.education}
+        update={(value) =>
+          change((d) => {
+            d.template.education = value;
+          })
+        }
+      />
       {data.schools?.map((school, i) => (
         <div className="card" key={i}>
           <div className="fields">
