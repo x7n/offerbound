@@ -447,8 +447,8 @@ export function PracticeWorkspace({
         <span className="cap">
           {q.type} · Question v{q.version ?? 1}
         </span>
-        <button onClick={close} disabled={busy || (unsaved && !conflict)}>
-          {unsaved && conflict
+        <button onClick={close} disabled={busy}>
+          {unsaved
             ? "Discard local copy and return to questions"
             : "Back to questions"}
         </button>

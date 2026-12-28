@@ -986,3 +986,47 @@ test("RB: streaming feedback never appears under revised company checks", async 
   await page.getByText(/Evaluation · Response/).click();
   await expect(page.getByText("First assessment")).toBeVisible();
 });
+
+test("BP: persistent quota failure allows discarding only the unsaved evaluation", async ({
+  page,
+}) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const response = page.getByLabel("Your response");
+  await response.fill(answer);
+  const saved = await state();
+  await page.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: {
+        usage: {},
+        feedback: {
+          relationship: "inconclusive",
+          verdict: "Insufficient evidence",
+          evidence: answer,
+          reason: "Scope unclear.",
+          followUp: "What did you own?",
+        },
+      },
+    }),
+  );
+  await page.evaluate((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key)
+        throw new DOMException("Storage full", "QuotaExceededError");
+      write.call(this, name, value);
+    };
+  }, key);
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText(/Unsaved · Evaluated/)).toBeVisible();
+  await click("Retry saving");
+  await expect(page.getByText("Retry saving")).toBeVisible();
+  await click("Discard local copy and return to questions");
+  await click("Resume practice");
+  await expect(response).toHaveValue(answer);
+  await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
+  expect(await state()).toEqual(saved);
+});
