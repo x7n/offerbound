@@ -422,25 +422,28 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
         inputType: change.inputType,
       }));
     }, { inputType, value });
-  for (const key of ["Backspace", "Delete"]) {
-    await response.focus();
-    await response.evaluate((field: HTMLTextAreaElement, position: number) => {
-      field.setSelectionRange(position, position);
-    }, key === "Backspace" ? s.answer.length : 0);
-    for (let i = 0; i < s.answer.length; i++) await page.keyboard.press(key);
-    await expect(response).toHaveValue("");
-    expect((await state()).sessions).toHaveLength(0);
-    await groupedEdit("historyUndo", s.answer);
-    await expect(response).toHaveValue(s.answer);
-    expect((await state()).sessions[0]).toMatchObject({
-      story: s.story,
-      origin: s.origin,
-    });
-    await groupedEdit("historyRedo", "");
-    expect((await state()).sessions).toHaveLength(0);
-    await groupedEdit("historyUndo", s.answer);
-    expect((await state()).sessions[0].origin).toEqual(s.origin);
+  async function checkGroupedDeletion(value: string) {
+    for (const key of ["Backspace", "Delete"]) {
+      await response.focus();
+      await response.evaluate((field: HTMLTextAreaElement, position: number) => {
+        field.setSelectionRange(position, position);
+      }, key === "Backspace" ? value.length : 0);
+      for (let i = 0; i < value.length; i++) await page.keyboard.press(key);
+      await expect(response).toHaveValue("");
+      expect((await state()).sessions).toHaveLength(0);
+      await groupedEdit("historyUndo", value);
+      await expect(response).toHaveValue(value);
+      expect((await state()).sessions[0]).toMatchObject({
+        story: s.story,
+        origin: s.origin,
+      });
+      await groupedEdit("historyRedo", "");
+      expect((await state()).sessions).toHaveLength(0);
+      await groupedEdit("historyUndo", value);
+      expect((await state()).sessions[0].origin).toEqual(s.origin);
+    }
   }
+  await checkGroupedDeletion(s.answer);
   await response.selectText();
   await response.press("Backspace");
   await page.keyboard.insertText("Unrelated");
@@ -460,6 +463,7 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   await page.keyboard.insertText(" I checked adoption.");
   expect((await state()).sessions[0].origin).toEqual(s.origin);
   const edited = await response.inputValue();
+  await checkGroupedDeletion(edited);
   await response.selectText();
   await response.press("Backspace");
   expect((await state()).sessions).toHaveLength(0);

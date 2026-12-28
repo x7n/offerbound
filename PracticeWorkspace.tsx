@@ -144,16 +144,37 @@ export function PracticeWorkspace({
   const [s, setSession] = useState(initial);
   const response = useRef<HTMLTextAreaElement>(null);
   const replacing = useRef(false);
+  const deletion = useRef<{
+    type: string;
+    start: string;
+    caret: number;
+  } | null>(null);
   const removed = useRef<{
     replacedAnswer: string;
+    beforeDeletion?: string;
     original?: string;
     source: Pick<Session, "story" | "origin" | "rewritten">;
   } | null>(null);
   useEffect(() => {
     const field = response.current!;
-    function beforeInput() {
+    function beforeInput({ inputType }: InputEvent) {
       replacing.current =
         field.selectionStart === 0 && field.selectionEnd === field.value.length;
+      if (
+        field.selectionStart !== field.selectionEnd ||
+        (inputType !== "deleteContentBackward" && inputType !== "deleteContentForward")
+      ) {
+        deletion.current = null;
+      } else if (
+        deletion.current?.type !== inputType ||
+        deletion.current.caret !== field.selectionStart
+      ) {
+        deletion.current = {
+          type: inputType,
+          start: field.value,
+          caret: field.selectionStart,
+        };
+      }
     }
     field.addEventListener("beforeinput", beforeInput);
     return () => field.removeEventListener("beforeinput", beforeInput);
@@ -293,6 +314,7 @@ export function PracticeWorkspace({
     setMessage("");
   }
   function edit(answer: string, patch: Partial<Session> = {}) {
+    if (patch.story || patch.rewritten) deletion.current = null;
     if (context && !proposal) {
       setReview(undefined);
       setMessage("");
@@ -485,12 +507,17 @@ export function PracticeWorkspace({
               const undo = inputType === "historyUndo";
               const redo = inputType === "historyRedo";
               const empty = !answer.trim();
+              const group = deletion.current?.type === inputType ? deletion.current : null;
+              if (empty || !group) deletion.current = null;
+              else group.caret = e.target.selectionStart;
               const replace = redo
                 ? previous?.replacedAnswer === s.answer
                 : replacing.current && !undo;
               replacing.current = false;
-              const restored = previous?.replacedAnswer === answer ||
-                (!s.answer.trim() && previous?.original === answer);
+              const restored =
+                previous?.replacedAnswer === answer ||
+                (!s.answer.trim() &&
+                  (previous?.beforeDeletion === answer || previous?.original === answer));
               if (undo && previous && restored) {
                 edit(answer, previous.source);
               } else if (empty || replace) {
@@ -498,6 +525,7 @@ export function PracticeWorkspace({
                 if (story || rewritten)
                   removed.current = {
                     replacedAnswer: s.answer,
+                    beforeDeletion: group?.start,
                     original: rewritten
                       ? s.changes.findLast((change) => change.applied)?.proposal
                       : story,
