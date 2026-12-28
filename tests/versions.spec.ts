@@ -614,7 +614,7 @@ test("formatted downloads use only the selected saved wording, including submitt
           name: "Zoë Łukasz 张三", summary: "東京\nŁódź", custom: [{ label: "Availability", value: "München & 京都" }],
           skills: [{ label: "Languages", value: "C++, Go <3" }],
           schools: [{ school: "Université", degree: "BS", subject: "Math", dates: "2012", location: "Paris", details: "Honors" }],
-          sections: [{ label: "Awards", value: "Best in class" }],
+          sections: [{ label: "Awards", value: "Best in class" + "\n \t".repeat(50) }],
         });
         const story = { title: "Reliability", wording: "Reduced latency by 25% – “fast” isn’t enough.", context: "Private context", contribution: "", outcome: "" };
         version.companies = [{ employer: "Cedar Labs", roles: [
@@ -695,6 +695,7 @@ test("formatted downloads use only the selected saved wording, including submitt
     }
     pages.push(items.map(item => "str" in item ? item.str + (item.hasEOL ? " " : "") : "").join(""));
   }
+  expect(pages.at(-1)?.trimEnd()).toMatch(/Best in class$/);
   const mammoth = await import("mammoth");
   const { value: html } = await mammoth.convertToHtml({ path: word });
   const wordText = await page.evaluate(markup => {
@@ -703,6 +704,7 @@ test("formatted downloads use only the selected saved wording, including submitt
     return Array.from(doc.body.children, element => element.textContent).join("\n");
   }, html);
   expect(wordText).toContain("東京\nŁódź");
+  expect(wordText.endsWith("Best in class")).toBe(true);
   const wording = "Reduced latency by 25% – “fast” isn’t enough.";
   const expected = [
     "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 京都",
@@ -715,7 +717,7 @@ test("formatted downloads use only the selected saved wording, including submitt
   ];
   const txt = page.waitForEvent("download");
   await preview.getByText("Download full resume (.txt)").click();
-  expect(await readFile(await (await txt).path(), "utf8")).toBe(expected.join("\n"));
+  expect(await readFile(await (await txt).path(), "utf8")).toBe(expected.join("\n") + "\n \t".repeat(50));
   const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
   for (const text of [pages.join(" "), wordText])
     expect(normalize(text)).toBe(normalize(expected.slice(1).join(" ")));

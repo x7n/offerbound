@@ -18,7 +18,7 @@ export function paragraphs(version: ResumeVersion) {
       lines.push({ text: title, kind: "section" });
     lines.push(...groups.flat());
   }
-  return lines.filter(line => line.text.trim()).map(({ text, kind }) => {
+  const result = lines.filter(line => line.text.trim()).map(({ text, kind }) => {
     if (/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(text))
       throw new Error("Invalid document text");
     return {
@@ -26,6 +26,9 @@ export function paragraphs(version: ResumeVersion) {
       text: text.replace(/\r\n?/g, "\n").replaceAll("\t", "    "),
     };
   });
+  const last = result.at(-1);
+  if (last) last.text = last.text.replace(/\n\s*$/u, "");
+  return result;
 }
 
 export type Paragraphs = ReturnType<typeof paragraphs>;
