@@ -146,6 +146,11 @@ test("private debrief follows one actual interview through completion and resche
   await expect(history).not.toContainText("Practice conflict examples");
   await history.getByText(/Practice history/).click();
   await expect(history).toContainText("Saved evidence");
+  await page.goBack();
+  await selected.getByText(/Practice and history/).click();
+  await history.getByText("Private debrief").click();
+  await expect(history).toContainText("Practice conflict examples");
+  await expect(history).not.toContainText(note);
   const stored = await page.evaluate(
     () => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0],
   );
