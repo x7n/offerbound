@@ -112,8 +112,9 @@ One call shares the job description and every verified story's approved
 wording, context, contribution and outcome. Profile and working edits stay
 local. Check for personal details embedded in the shared text.
 **Cancel check** stops the review. After cancellation or failure, check the
-preview before choosing **Retry**, which sends a new request. Fit receipts
-last only while the review panel stays open.
+preview before choosing **Retry**, which sends a new request. Switching
+versions or models clears feedback and unsaved wording edits. Fit receipts
+remain visible across checks until you close the panel or delete the resume.
 
 Feedback can arrive in stages. Once validated, each quoted requirement earns
 1 point for **Supported**, ½ for **Partial evidence** or 0 for **Evidence
@@ -121,14 +122,17 @@ missing**. Coverage is the percentage of possible points across up to 12
 extracted requirements. Only **Resume** wording counts. **Work Experience**
 can show confirmed facts that the wording leaves out.
 
-Under **Suggested wording**, edit the proposed text and check **I verified
-this change. Include it.** for each change you want. Editing clears that
-confirmation. **Save tailored version** creates a separate resume in
-**Experience** linked to the opening and base version. The base and its
-working draft stay unchanged. The copy retains the original text for
-evidence checks even if you delete the base. It excludes the uploaded file.
-The review selects the copy for a fresh preview. Choose **Approve and send**
-again to recheck it.
+When a requirement cites a verified story, **Suggested wording** starts
+with its confirmed contribution and outcome. Review or edit the text and
+check **I verified this change. Include it.** for each change you want.
+Editing clears that confirmation. **Save tailored version** creates a
+separate resume in **Experience** linked to the opening and base version.
+The base and its working draft stay unchanged. The copy retains the
+original text for evidence checks even if you delete the base.
+It excludes the uploaded file.
+If you stay in the same review while saving, the copy is selected for a
+fresh preview. Otherwise, select it under **Saved resume version**.
+Choose **Approve and send** again to recheck it.
 
 ## Company workspace
 
