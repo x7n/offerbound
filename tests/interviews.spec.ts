@@ -57,7 +57,7 @@ function controls(page: Page) {
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   const view = (name: string) =>
-    (name === "Openings" ? page.getByRole("navigation", { name: "Company views" }) : page)
+    (name === "Openings" || name === "Applications" ? page.getByRole("navigation", { name: "Company views" }) : page)
       .getByRole("link", { name, exact: true }).click();
   const dialog = page.getByRole("dialog");
   const field = (name: string) => dialog.getByLabel(name);

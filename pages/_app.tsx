@@ -2,7 +2,7 @@ import { Monitoring } from "../Monitoring";
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { BriefcaseBusiness, ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
+import { ClipboardList, BriefcaseBusiness, ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { questions, usePlan } from "../plan";
@@ -14,8 +14,9 @@ const sections = {
   "/": { label: "Today", icon: Orbit },
   "/targets": { label: "Targets", icon: Target },
   "/openings": { label: "Openings", icon: BriefcaseBusiness },
-  "/practice": { label: "Practice", icon: BookOpen },
+  "/applications": { label: "Applications", icon: ClipboardList },
   "/experience": { label: "Experience", icon: FileText },
+  "/practice": { label: "Practice", icon: BookOpen },
 };
 
 export default function App({ Component, router }: AppProps) {

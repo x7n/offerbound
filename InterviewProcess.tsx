@@ -495,6 +495,7 @@ export default function InterviewProcess(
           <p>
             {linked && "Historical round · Linked to " + linked + " · "}
             {schedule.cancelled && "Cancelled · "}
+            {schedule.completed && "Completed · "}
             {schedule.past && "Past · "}
             {schedule.date} · {r.original ? schedule.application : schedule.context} ·{" "}
             {schedule.name} ·{" "}

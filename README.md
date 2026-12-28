@@ -188,9 +188,21 @@ step or schedule a linked or different interview. If you later link a
 different interview to an expected round, earlier work stays with the
 original interview.
 
+Open **Applications** in the main navigation to compare companies. The
+interview filter matches any round, including earlier rounds. **Not scheduled**
+means no interview has been recorded. **Closed** filters application status.
+Choose a dated interview to see it first in the company record. Use
+**Reschedule** to change its date or optional local time, mark it completed,
+or cancel it. Earlier slots stay visible. A past date alone does not confirm
+completion. **Back to applications** restores the filter.
+
+This list covers part of #15. Submitted resume versions, posting capture,
+fit review and tailoring, monitoring, dated follow-ups and debriefs remain
+separate work.
+
 On Today, choose **Open preparation** to return to the recommended
 round in Overview. Both views prioritize the selected role's earliest
-interview scheduled for today or later. Cancelled interviews and
+interview scheduled for today or later. Completed or cancelled interviews and
 applications marked **Closed** or **Accepted** keep their history but
 no longer affect scheduling priority. For tied dates or unscheduled
 expected rounds, saved drafts come first, then rounds with fewer attempts.
