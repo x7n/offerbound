@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { adapters } from "../local/runtime";
 import {
-  rewriteEvidence,
+  completeRewriteFacts,
+  isImportedStory,
   linkFinding,
   matchesSelection,
   reviewStories,
@@ -133,35 +134,36 @@ test("manual import fragments cannot discard negation or qualifications in rewri
     appendSection(draft, output, text, source);
     return draft.companies[0].roles[0].stories[0];
   }
-  expect(rewriteEvidence(imported({}), source).complete).toBe(true);
+  expect(isImportedStory(imported({}))).toBe(true);
+  expect(completeRewriteFacts(imported({}), source)).toBe(true);
   const first = block.split("\n- Supported")[0];
   const narrow = imported({ excerpt: first, context: "", contribution: facts.context, outcome: "" }, first);
-  expect(rewriteEvidence(narrow, source)).toEqual({ complete: true, review: [block] });
+  expect(completeRewriteFacts(narrow, source)).toBe(true);
   const markdown = "Experience\n### " + block;
-  expect(rewriteEvidence(narrow, markdown).complete).toBe(true);
-  expect(rewriteEvidence(imported({}), markdown).complete).toBe(true);
-  expect(rewriteEvidence(narrow, source.replace(first, first.replace("migration.", "migration"))).complete).toBe(false);
+  expect(completeRewriteFacts(narrow, markdown)).toBe(true);
+  expect(completeRewriteFacts(imported({}), markdown)).toBe(true);
+  expect(completeRewriteFacts(narrow, source.replace(first, first.replace("migration.", "migration")))).toBe(false);
   const firstTwo = block.split("\n- Expected")[0];
-  expect(rewriteEvidence(imported({
+  expect(completeRewriteFacts(imported({
     excerpt: firstTwo, outcome: "",
-  }, firstTwo), source).complete).toBe(true);
+  }, firstTwo), source)).toBe(true);
   const prefix = first.slice(0, -1);
   const cut = imported({
     contribution: facts.context.slice(0, -1), excerpt: prefix, context: "", outcome: "",
   }, prefix);
-  expect(rewriteEvidence(cut, markdown).complete).toBe(false);
-  expect(rewriteEvidence(cut, "Experience\n" + prefix + "\n  without supervision.").complete).toBe(false);
+  expect(completeRewriteFacts(cut, markdown)).toBe(false);
+  expect(completeRewriteFacts(cut, "Experience\n" + prefix + "\n  without supervision.")).toBe(false);
   for (const patch of [
     { context: "lead the migration." },
     { contribution: "Supported the pilot" },
     { outcome: "Expected savings" },
   ]) {
-    expect(rewriteEvidence(imported(patch), source).complete).toBe(false);
+    expect(completeRewriteFacts(imported(patch), source)).toBe(false);
   }
   const truncated = block.split(" remained")[0];
-  expect(rewriteEvidence(imported({
+  expect(completeRewriteFacts(imported({
     excerpt: truncated, outcome: "Expected savings",
-  }, truncated), source).complete).toBe(false);
+  }, truncated), source)).toBe(false);
 });
 
 test("both the provider adapter and client reject unsupported or unchecked rewrites", () => {
@@ -359,7 +361,7 @@ test("review links and rewrite requests require complete evidence terms", () => 
   }
 });
 
-test("imported rewrite and copy facts follow consecutive passages in the cited source", () => {
+test("imported rewrite facts follow consecutive passages in the cited source", () => {
   const latency = "Reduced latency by 40%.";
   const projection = "This figure was a projection only.";
   const costs = "Reduced costs by 10%.";
@@ -375,23 +377,21 @@ test("imported rewrite and copy facts follow consecutive passages in the cited s
       companies: [], template: emptyTemplate(), revision: 0, findings: [], receipts: [],
     };
     appendSection(draft, output, text, source);
-    return rewriteEvidence(draft.companies[0].roles[0].stories[0], source);
+    return completeRewriteFacts(draft.companies[0].roles[0].stories[0], source);
   }
   const negative = "Cedar Labs | Engineer\n- Did not lead the migration.\n- Led hiring.";
   const duplicate = negative + "\n- lead the migration.\n- Led hiring.";
-  expect(eligible("", "lead the migration.", "Led hiring.", duplicate, negative)).toMatchObject({ complete: false });
-  expect(eligible(latency, costs, projection)).toMatchObject({ complete: false });
-  expect(eligible(latency, costs, "")).toMatchObject({ complete: false });
-  expect(eligible("", latency, costs)).toMatchObject({ complete: false });
-  expect(eligible(latency, latency, projection)).toMatchObject({ complete: false });
-  expect(eligible(latency, projection, costs)).toEqual({ complete: true, review: [] });
-  expect(eligible("", latency, "", block, latency)).toEqual({ complete: true, review: [block] });
-  expect(eligible("", costs, "", block, costs)).toEqual({ complete: true, review: [block] });
-  expect(eligible("", latency, projection)).toMatchObject({ complete: true, review: [block] });
-  expect(eligible(projection, costs, "")).toMatchObject({ complete: true, review: [block] });
+  expect(eligible("", "lead the migration.", "Led hiring.", duplicate, negative)).toBe(false);
+  expect(eligible(latency, costs, projection)).toBe(false);
+  expect(eligible(latency, costs, "")).toBe(false);
+  expect(eligible("", latency, costs)).toBe(false);
+  expect(eligible(latency, latency, projection)).toBe(false);
+  expect(eligible(latency, projection, costs)).toBe(true);
+  expect(eligible("", latency, "", block, latency)).toBe(true);
+  expect(eligible("", costs, "", block, costs)).toBe(true);
+  expect(eligible("", latency, projection)).toBe(true);
+  expect(eligible(projection, costs, "")).toBe(true);
   const repeated = block + "\n- " + latency + "\n- " + costs;
-  expect(eligible(latency, costs, "", repeated, block)).toMatchObject({ complete: false });
-  expect(eligible(latency, costs, "", repeated, latency + "\n- " + costs)).toEqual({
-    complete: true, review: [repeated],
-  });
+  expect(eligible(latency, costs, "", repeated, block)).toBe(false);
+  expect(eligible(latency, costs, "", repeated, latency + "\n- " + costs)).toBe(true);
 });

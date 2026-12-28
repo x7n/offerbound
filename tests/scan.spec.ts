@@ -10,7 +10,7 @@ import {
 } from "../resume/scan";
 import { prepare } from "../resume/Sharing";
 import { applyScan } from "../resume/Scanning";
-import { rewriteEvidence } from "../resume/evaluation";
+import { completeRewriteFacts, isImportedStory } from "../resume/evaluation";
 import { localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
@@ -1243,8 +1243,8 @@ test("a lone truncated contribution never qualifies as automatic experience", ()
     const detected = localCompanies(text)[0].roles[0];
     const story = detected.stories[0];
     expect(story.contribution).toBe("Built a dashboard for");
-    expect(rewriteEvidence(story, text, detected.sourceBlock).complete).toBe(false);
-    expect(rewriteEvidence({ ...story, detected: false }, text, detected.sourceBlock).complete).toBe(false);
+    expect(completeRewriteFacts(story, text, detected.sourceBlock)).toBe(false);
+    expect(completeRewriteFacts({ ...story, detected: false }, text, detected.sourceBlock)).toBe(false);
   }
 });
 
@@ -1257,7 +1257,7 @@ for (const [claim, qualification] of [
     const role = localCompanies(text)[0].roles[0];
     expect(role.stories.map(s => s.contribution)).toEqual([claim, qualification]);
     for (const story of role.stories)
-      expect(rewriteEvidence(story, text, role.sourceBlock).complete).toBe(false);
+      expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(false);
     await upload(page, text, false, "local");
     await page.locator(".company-head").click();
     const consent = page.waitForEvent("dialog");
@@ -1276,9 +1276,7 @@ test("independent sentences and list items remain eligible for rewrite", () => {
   const role = localCompanies(text)[0].roles[0];
   expect(role.stories).toHaveLength(3);
   for (const story of role.stories)
-    expect(rewriteEvidence(story, text, role.sourceBlock)).toEqual({
-      complete: true, review: [role.sourceBlock],
-    });
+    expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(true);
 });
 
 test("local fragments need verification after edits while authored stories remain eligible", async ({ page }) => {
@@ -1328,7 +1326,8 @@ test("local fragments need verification after edits while authored stories remai
   await sharing;
   expect(prompt).toContain(fragment);
   expect(prompt).toContain("Led hiring.");
-  expect(prompt).toContain("users at https://example.test");
+  expect(prompt).toContain("Show original resume");
+  expect(prompt).not.toContain("users at https://example.test");
   expect(prompt).not.toContain("Designed alerts.");
   await page.getByText("Copy from Work Experience").click();
   await expect(page.getByText("No shared roles yet.")).toBeVisible();
@@ -1768,6 +1767,7 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   const card = page.locator(".story-feedback").first();
   await card.getByText("Help me rewrite").click();
   await card.getByRole("textbox").fill("Reduced delays.");
+  await card.getByLabel(/accurate on their own/).check();
   await card.getByLabel("I confirm these facts").check();
   await card.getByText("Approve and draft rewrite").click();
   await expect.poll(calls).toBe(5);
@@ -1987,6 +1987,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
     await card.getByText("Help me rewrite").click();
     await card.getByRole("textbox").fill(answer);
     await expect(card.getByText("Approve and draft rewrite")).toBeDisabled();
+    await card.getByLabel(/accurate on their own/).check();
     await card.getByLabel("I confirm these facts").check();
   };
   const unsavedRule = page.getByRole("textbox", { name: "Impact", exact: true });
@@ -2099,6 +2100,7 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await page
     .locator(".story-feedback textarea")
     .fill("Reduced release delays.");
+  await page.getByLabel(/accurate on their own/).check();
   await page.getByLabel("I confirm these facts").check();
   await page.getByText("Approve and draft rewrite").click();
   await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(3);
@@ -2165,6 +2167,7 @@ async function pendingRewrite(page: Page, answer = "Reduced delays.") {
   await page.locator(".company-head").click();
   await page.getByText("Help me rewrite").click();
   await page.locator(".story-feedback textarea").fill(answer);
+  await page.getByLabel(/accurate on their own/).check();
   await page.getByLabel("I confirm these facts").check();
   await page.getByText("Approve and draft rewrite").click();
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
@@ -2293,6 +2296,7 @@ test("successive rewrites retain confirmed qualifications and numbers", async ({
   await expect(manual.getByLabel("I confirm these facts")).not.toBeChecked();
   const calls = () => agent.stream.evaluate(s => s.calls.map(body => JSON.parse(body).task));
   expect(await calls()).toHaveLength(6);
+  await manual.getByLabel(/accurate on their own/).check();
   await manual.getByLabel("I confirm these facts").check();
   const send = manual.getByText("Approve and draft rewrite");
   await send.click();
@@ -2580,11 +2584,11 @@ test("unchanged guided wording needs only the ordinary rewrite consent", async (
   await card.getByText("Help me rewrite").click();
   await card.getByRole("textbox").fill("New hires used them.");
   await card.getByLabel("I confirm these facts").check();
-  await expect(card.getByLabel(/I reviewed the current wording/)).toHaveCount(0);
+  await expect(card.getByLabel(/I reviewed the current wording|accurate on their own/)).toHaveCount(0);
   await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
 });
 
-test("local review crosses mixed separators only within the original role", () => {
+test("mixed separators keep the original scan scope and require local review", () => {
   const block = "Cedar Labs | Engineer\n- Reduced latency by 40%.";
   const continuation = [
     "", "  ", "- This figure was a projection only. See https://example.test",
@@ -2596,14 +2600,13 @@ test("local review crosses mixed separators only within the original role", () =
     const role = localCompanies(text)[0].roles[0];
     expect(role.sourceBlock).toBe(block);
     expect(role.stories).toHaveLength(1);
-    expect(rewriteEvidence(role.stories[0], text, role.sourceBlock)).toEqual({
-      complete: true, review: [original],
-    });
+    expect(isImportedStory(role.stories[0])).toBe(true);
+    expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
     expect(prepare(text, scanDestination).approval!.input.task.experience[0]).toBe(block);
   }
 });
 
-test("ambiguous title boundaries require review without exposing the next role", () => {
+test("ambiguous title boundaries keep imported claims eligible for local review", () => {
   const block = "Cedar Labs | Engineer\n- Led the migration";
   for (const heading of [
     "Senior Manager", "Manager at Maple Labs", "Manager 2021 - 2022", "  Maple Labs | Manager",
@@ -2611,13 +2614,12 @@ test("ambiguous title boundaries require review without exposing the next role",
   ]) {
     const text = ["Experience", block, heading, "- Managed a private project."].join("\n");
     const role = localCompanies(text)[0].roles[0];
-    expect(rewriteEvidence(role.stories[0], text, role.sourceBlock)).toEqual({
-      complete: true, review: [block],
-    });
+    expect(isImportedStory(role.stories[0])).toBe(true);
+    expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
   }
 });
 
-test("adjacent roles require standalone review in either direction within a section", () => {
+test("imports require standalone review regardless of neighboring roles or sections", () => {
   const first = "Cedar Labs | Engineer\n- Built tools.";
   const second = "Maple Labs | Manager\n- Led hiring.";
   for (const separator of ["\n", "\n\n", "\nEducation\nUniversity\nExperience\n"]) {
@@ -2625,49 +2627,59 @@ test("adjacent roles require standalone review in either direction within a sect
     const companies = localCompanies(text);
     for (const [index, block] of [first, second].entries()) {
       const role = companies[index].roles[0];
-      expect(rewriteEvidence(role.stories[0], text, role.sourceBlock)).toEqual({
-        complete: true, review: separator.includes("Education") ? [] : [block],
-      });
+      expect(role.sourceBlock).toBe(block);
+      expect(isImportedStory(role.stories[0])).toBe(true);
+      expect(isImportedStory({ ...role.stories[0], detected: false, excerpt: "" })).toBe(true);
+      expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
     }
   }
 });
 
-test("a pipe-separated qualification requires consent before sharing or rewriting", async ({ page }) => {
-  const excerpt = "Reduced latency by 40%.";
-  const text = "Experience\nCedar Labs | Engineer\n- " + excerpt +
-    "\nOnly in simulations | production impact unknown\n- Built monitoring tools.";
-  const { stream, emit } = await upload(page, text, false, "local");
-  await page.locator(".company-head").click();
-  const consent = page.waitForEvent("dialog");
-  const sharing = page.getByText("Save role to Work Experience").click();
-  const dialog = await consent;
-  const prompt = dialog.message();
-  await dialog.dismiss();
-  await sharing;
-  expect(prompt).toContain("accurate on its own");
-  expect(prompt).not.toContain("Built monitoring tools.");
-  await page.getByText(/Resume evaluation runbook/).click();
-  await page.getByText("Rerun evaluation").click();
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
-  await page.getByText("Preview requests").click();
-  await page.getByText("Approve and send").click();
-  for (const count of [1, 2, 3]) {
-    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
-    await emit([{ type: "complete", data: { feedback: { finding: "How was it measured?", excerpt }, usage: {} } }], true);
-  }
-  await expect(page.getByText(/Review complete/)).toBeVisible();
-  const card = page.locator(".story-feedback").first();
-  await card.getByText("Help me rewrite").click();
-  await card.getByRole("textbox").fill("I measured this in a simulation.");
-  await card.getByLabel("I confirm these facts").check();
-  const send = card.getByText("Approve and draft rewrite");
-  await expect(send).toBeDisabled();
-  await card.getByLabel(/accurate on their own/).check();
-  await send.click();
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
-  expect(await stream.evaluate(s => s.calls.join(""))).not.toMatch(/production impact unknown|Built monitoring tools/);
-  await card.getByText("Cancel rewrite").click();
-});
+for (const [scenario, before, after] of [
+  ["a pipe-separated qualification", "", "\nOnly in simulations | production impact unknown\n- Built monitoring tools."],
+  ["an unassigned preceding qualification", "All metrics below are projections.\n\n", ""],
+  ["a single imported bullet", "", ""],
+]) {
+  test(scenario + " requires consent before sharing or rewriting", async ({ page }) => {
+    const excerpt = "Reduced latency by 40%.";
+    const text = "Experience\n" + before + "Cedar Labs | Engineer\n- " + excerpt + after;
+    const { stream, emit } = await upload(page, text, false, "local");
+    await page.locator(".company-head").click();
+    const consent = page.waitForEvent("dialog");
+    const sharing = page.getByText("Save role to Work Experience").click();
+    const dialog = await consent;
+    const prompt = dialog.message();
+    await dialog.dismiss();
+    await sharing;
+    expect(prompt).toContain("accurate on its own");
+    expect(prompt).toContain("Show original resume");
+    expect(prompt).not.toMatch(/All metrics below|Built monitoring tools/);
+    await page.getByText(/^Show original resume ·/).click();
+    await expect(page.locator(".intro .source")).toHaveText(text);
+    await page.getByText(/Resume evaluation runbook/).click();
+    await page.getByText("Rerun evaluation").click();
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Preview requests").click();
+    await page.getByText("Approve and send").click();
+    for (const count of [1, 2, 3]) {
+      await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+      await emit([{ type: "complete", data: { feedback: { finding: "How was it measured?", excerpt }, usage: {} } }], true);
+    }
+    await expect(page.getByText(/Review complete/)).toBeVisible();
+    const card = page.locator(".story-feedback").first();
+    await card.getByText("Help me rewrite").click();
+    await card.getByRole("textbox").fill("I measured this in a simulation.");
+    await card.getByLabel("I confirm these facts").check();
+    const send = card.getByText("Approve and draft rewrite");
+    await expect(send).toBeDisabled();
+    await expect(card).toContainText("Show original resume");
+    await card.getByLabel(/accurate on their own/).check();
+    await send.click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
+    expect(await stream.evaluate(s => s.calls.join(""))).not.toMatch(/All metrics below|production impact unknown|Built monitoring tools/);
+    await card.getByText("Cancel rewrite").click();
+  });
+}
 
 for (const scenario of [
   "omitted role passages", "excluded bullets", "blank separators",
@@ -2702,8 +2714,9 @@ for (const scenario of [
     await card.getByLabel("I confirm these facts").check();
     const send = card.getByText("Approve and draft rewrite");
     await expect(send).toBeDisabled();
-    if (!excluded) await expect(card).toContainText(before);
-    await expect(card).toContainText(after);
+    await expect(card).toContainText("Show original resume");
+    await page.getByText(/^Show original resume ·/).click();
+    await expect(page.locator(".intro .source")).toContainText(after);
     const standalone = card.getByLabel(/accurate on their own/);
     await standalone.check();
     await card.getByRole("textbox").fill("I projected the change in a simulation.");
@@ -2740,7 +2753,8 @@ for (const scenario of [
     await dialog.dismiss();
     await sharing;
     expect(prompt).toContain("accurate on its own");
-    expect(prompt).toContain(qualification);
+    expect(prompt).toContain("Show original resume");
+    expect(prompt).not.toContain(qualification);
     await page.getByText("Copy from Work Experience").click();
     await expect(page.getByText("No shared roles yet.")).toBeVisible();
     page.once("dialog", dialog => dialog.accept());

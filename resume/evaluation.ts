@@ -3,31 +3,34 @@ import { containsTerm, roleLines, savedRoleMatches, storyFacts, storyRows, type 
 import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
-import { heading as sectionHeading, segmentExperience } from "./template";
+import { segmentExperience } from "./template";
 
 function passageBoundary(previous: string, next: string) {
   return bullet.test(next) ||
     (/[.!?]\s*$/.test(previous) && !continuesBullet(previous, next));
 }
 
-export function rewriteEvidence(
+export function isImportedStory(story: Story) {
+  return !!story.origin || !!story.proposal || story.detected !== undefined;
+}
+
+export function completeRewriteFacts(
   story: Story,
   source: string,
   sourceBlock?: string,
 ) {
-  const review: string[] = [];
+  if (!isImportedStory(story)) return true;
   const { origin } = story;
   const facts = storyFacts(story);
   if (origin) {
-    if (!savedRoleMatches(origin.block, story, origin)) return { complete: false, review };
+    if (!savedRoleMatches(origin.block, story, origin)) return false;
   } else {
-    if (story.proposal) return { complete: false, review };
-    if (story.detected === undefined) return { complete: true, review };
+    if (story.proposal) return false;
     if (!story.detected && !story.excerpt && !facts.some((fact) => sourceBlock?.includes(fact)))
-      return { complete: true, review };
+      return true;
   }
   const block = origin?.block ?? sourceBlock;
-  if (!block || !facts.length) return { complete: false, review };
+  if (!block || !facts.length) return false;
   const normalized = block.trim().replace(/\r\n/g, "\n");
   const [heading, ...body] = roleLines(normalized);
   const { blocks } = segmentExperience(source);
@@ -47,14 +50,7 @@ export function rewriteEvidence(
     return { text, start, end: start + text.length };
   });
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
-  const lines = source.split("\n");
-  const complete = matches.length > 0 && matches.every(({ scanText, start, end, sectionStart }) => {
-    const adjacent = blocks.some(block => block.sectionStart === sectionStart && block.start !== start);
-    const next = blocks.find(block => block.start >= end);
-    let contextEnd = end;
-    while (contextEnd < (next?.start ?? lines.length) && !sectionHeading(lines[contextEnd]))
-      contextEnd++;
-    const original = lines.slice(start, contextEnd).join("\n").trim();
+  return matches.length > 0 && matches.every(({ scanText }) => {
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (
         (i > 0 && !passageBoundary(rows[i - 1], row)) ||
@@ -62,7 +58,7 @@ export function rewriteEvidence(
       ) return;
       return row.replace(bullet, "").trim();
     });
-    const matched = selected.some(({ start }, index) => {
+    return selected.some(({ start }, index) => {
       if (!facts.every((fact, offset) =>
         passages[index + offset] === fact && selected[index + offset]?.text === fact
       )) return false;
@@ -70,11 +66,7 @@ export function rewriteEvidence(
       const citation = normalized.lastIndexOf(excerpt, start);
       return citation >= 0 && citation + excerpt.length >= selected[index + facts.length - 1].end;
     });
-    const omitted = adjacent || original !== scanText || passages.length > facts.length;
-    if ((omitted || (!matched && origin)) && !review.includes(original)) review.push(original);
-    return matched;
   });
-  return { complete, review };
 }
 
 export function reviewStories(companies: Company[]) {

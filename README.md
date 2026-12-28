@@ -731,8 +731,8 @@ and check **Review exact request**. Confirm the facts before sending the
 story fields, quote, answer and versioned criteria. Profile fields and
 other stories stay local. Check any personal details inside the text.
 
-If the original role includes other passages, review them locally before
-rewriting or sharing. Confirm that the selected facts stand on their own.
+Before rewriting or sharing any imported story, open **Show original resume**
+to review the full import locally. Confirm that the facts stand on their own.
 If a qualification is missing, correct the story before sharing or include
 the qualification in your rewrite answer.
 
