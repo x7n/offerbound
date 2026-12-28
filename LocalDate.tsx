@@ -74,8 +74,7 @@ export function General() {
     <section className="panel">
       <h2>General</h2>
       <p>
-        Changes save automatically in this browser. Resume Studio and the Today
-        banner stay dark.
+        Changes save automatically in this browser. The Today banner stays dark.
       </p>
       <div className="grid">
         <label>

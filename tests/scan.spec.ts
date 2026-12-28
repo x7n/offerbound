@@ -657,6 +657,7 @@ test("file scan streams inside the editor before completion and protects focused
   const { stream, emit } = await upload(page, source, true);
   await expect(page.locator(".component [data-preview]")).toHaveCount(6);
   await expect(page.locator(".component.running")).toHaveCount(1);
+  await expect(page.locator(".activity")).toHaveCSS("animation-name", "none");
   expect(
     await stream.evaluate((s) => s.calls.map((call) => JSON.parse(call))),
   ).toEqual([

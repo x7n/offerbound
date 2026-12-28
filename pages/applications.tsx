@@ -48,8 +48,10 @@ function ApplicationRow({
     return (
       <Link key={item.id} href={url + "&interview=" + item.id + filterHash(filter)}>
         <span>
-          {item === next && "Next · "}
-          {interviewStatus(item)}
+          <span className="status">
+            {item === next && "Next · "}
+            {interviewStatus(item)}
+          </span>
           <small>
             {slot(item)}
             {!item.time && " · Time unset"} · {label}
@@ -71,21 +73,23 @@ function ApplicationRow({
     latest;
   const others = ordered.filter((s) => s !== primary && s !== next);
   return (
-    <article className="panel application-row">
-      <div>
+    <tr>
+      <td>
         <h2>{company.name}</h2>
-        {applicationLabel(company, app)}
         <small>{roleLabel(company, app.role)}</small>
-      </div>
-      <div>
-        <small>Application</small>
-        <strong>{app.status}</strong>
+        <small>{applicationLabel(company, app)}</small>
+      </td>
+      <td>
+        <span className="mobile-label" aria-hidden="true">Application status</span>
+        <span className="status">{app.status}</span>
         <SubmittedResume app={app} company={company} list="global" filter={filter} />
         {app.followUp && !app.followUp.done && <small>Follow-up due · {app.followUp.date}</small>}
-      </div>
-      <div>
-        <small>Interview</small>
-        {primary ? interview(primary) : "Not scheduled"}
+      </td>
+      <td>
+        <span className="mobile-label" aria-hidden="true">Interview status</span>
+        {primary ? interview(primary) : (
+          <span className="status caution">Not scheduled</span>
+        )}
         {next && next !== primary && interview(next)}
         {!!others.length && (
           <details>
@@ -93,11 +97,13 @@ function ApplicationRow({
             {others.map(interview)}
           </details>
         )}
-      </div>
-      <Link href={url + filterHash(filter)}>
-        {ordered.length ? "Details" : "Schedule interview"}
-      </Link>
-    </article>
+      </td>
+      <td>
+        <Link href={url + filterHash(filter)}>
+          {ordered.length ? "Details" : "Schedule interview"}
+        </Link>
+      </td>
+    </tr>
   );
 }
 
@@ -115,9 +121,9 @@ export default function Applications({ plan }: Workspace) {
   });
   return (
     <>
-      <h1 tabIndex={-1}>Applications</h1>
-      {entries.length ? (
-        <>
+      <div className="application-heading">
+        <h1 tabIndex={-1}>Applications</h1>
+        {!!entries.length && (
           <label>
             Interview status
             <select
@@ -135,7 +141,19 @@ export default function Applications({ plan }: Workspace) {
               ))}
             </select>
           </label>
-          <div className="stack application-list">
+        )}
+      </div>
+      {visible.length ? (
+        <table className="application-table" aria-label="Applications">
+          <thead>
+            <tr>
+              <th scope="col">Company and role</th>
+              <th scope="col">Application status</th>
+              <th scope="col">Interview status</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
             {visible.map(({ company, app }) => (
               <ApplicationRow
                 key={company.id + app.id}
@@ -144,11 +162,10 @@ export default function Applications({ plan }: Workspace) {
                 filter={filter}
               />
             ))}
-            {!visible.length && (
-              <p className="panel">No applications match this status.</p>
-            )}
-          </div>
-        </>
+          </tbody>
+        </table>
+      ) : entries.length ? (
+        <p className="panel">No applications match this status.</p>
       ) : (
         <section className="panel">
           <h2>No applications recorded yet</h2>

@@ -44,7 +44,7 @@ test("review, cancel, retry, reassess and disconnect", async ({
   await page.goto(origin + "/");
   await expect(text("Start practice")).toBeVisible();
   await expect(text("Connect a personal agent")).toHaveCount(0);
-  await expect(text("Agents")).toBeVisible();
+  await expect(text("Settings")).toBeVisible();
   await page.goto(origin + "/practice?question=incident");
   const answer = "Pause the rollout.";
   await page.getByLabel("Your response").fill(answer);
@@ -442,16 +442,16 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
   }
 });
 
-test("Agents opens separately from editors and preserves unsaved work", async ({
+test("Settings opens separately from editors and preserves unsaved work", async ({
   page,
   context,
 }) => {
   test.skip(live, "Local editor navigation");
-  async function visitAgents(label: string, draft: string, name = "Agents") {
+  async function visitAgents(label: string, draft: string, name = "Settings") {
     const field = page.getByLabel(label);
     await field.fill(draft);
     const link = page.getByRole("link", { name: name + " (opens in a new tab)" });
-    if (name === "Agents") await expect(link.locator("svg")).toBeVisible();
+    if (name === "Settings") await expect(link.locator("svg")).toBeVisible();
     const opened = context.waitForEvent("page");
     await link.click();
     const agents = await opened;
@@ -467,14 +467,14 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
     await visitAgents(posting, url);
     if (path === "/") await visitAgents(posting, url, "Connect a personal agent");
     await page.getByLabel(posting).clear();
-    await page.getByRole("link", { name: "Agents", exact: true }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(/\/agents$/);
   }
   await page.goto("/targets");
   await page.getByText("Add target").click();
   await visitAgents("Company name", "Cedar Harbor");
   await page.goto("/practice");
-  await page.getByRole("link", { name: "Agents", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/\/agents$/);
   await page.goto("/practice?question=incident");
   await visitAgents("Your response", "Pause the rollout.");
@@ -669,7 +669,7 @@ test("navigation keeps cancellation and private receipt recovery reachable", asy
   await page.getByText(/Cancel test/).click();
   release();
   await expect(page.getByText(/Cancel test/)).toHaveCount(0);
-  await text("Agents").click();
+  await text("Settings").click();
   await text("Connection test receipts").click();
   await expect(text("Connection test · Canceled")).toBeVisible();
   const other = await context.newPage();

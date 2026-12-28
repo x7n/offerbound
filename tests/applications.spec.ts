@@ -103,8 +103,27 @@ test("applications keep exact parallel interviews, other companies and practice 
   );
   await page.reload();
   const filter = page.getByLabel("Interview status");
-  const rows = page.getByRole("article");
+  const rows = page.locator("tbody").getByRole("row");
   await expect(rows).toHaveCount(3);
+  const first = rows.first();
+  const headers = page.getByRole("columnheader");
+  await expect(headers).toHaveCount(4);
+  if (info.project.name === "mobile") {
+    await expect(first.getByText("Application status")).toBeVisible();
+    await expect(first.getByText("Interview status")).toBeVisible();
+  } else {
+    const cells = first.getByRole("cell");
+    for (let i = 0; i < 4; i++) {
+      const header = await headers.nth(i).boundingBox();
+      const cell = await cells.nth(i).boundingBox();
+      expect(cell?.x).toBe(header?.x);
+      expect(cell?.width).toBe(header?.width);
+    }
+    const starts = await first.locator("h2, td > .status, td > a .status, td:last-child a")
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+    expect(starts).toHaveLength(4);
+    expect(new Set(starts).size).toBe(1);
+  }
   await expect(rows.first()).toContainText("Next · Scheduled");
   await expect(rows.first()).toContainText("10:00 · Behavioral");
   await expect(rows.first()).toContainText("Onsite · Parallel");
@@ -140,7 +159,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   await skipAndReload();
   const selected = page.locator("article [aria-current]");
   await expect(selected).toContainText("10:00 · Behavioral");
-  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole("article")).toHaveCount(1);
   await page.locator("header").getByText("Applications").click();
   await filter.selectOption("Closed");
   await expect(filter).toHaveValue("Closed");

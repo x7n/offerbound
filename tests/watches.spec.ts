@@ -624,7 +624,11 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       watches: [],
     });
     await limited.close();
-    const context = await browser.newContext({ storageState });
+    const context = await browser.newContext({
+      storageState,
+      viewport: info.project.use.viewport,
+      colorScheme: info.project.use.colorScheme,
+    });
     const next = await context.newPage();
     let release!: () => void;
     let pending = new Promise<void>((resolve) => {
@@ -748,7 +752,9 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       next.getByText("New matches found at the last check."),
     ).toBeVisible();
     await next.goto(url);
-    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
+    const watchControls = next.locator(".watch-toggle");
+    const state = watchControls.getByRole("status");
+    await expect(state).toHaveText("Watch active");
     const follows = next.getByRole("checkbox", { name: /^Role:/ });
     await next.route(endpoint, (route) => route.abort());
     for (const view of [origin, origin + "/openings", url]) {
@@ -756,6 +762,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       await expect(next.getByText(/Local service unavailable/)).toBeVisible();
       await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
     }
+    await expect(state).toHaveText("Watch unconfirmed");
     for (const follow of await follows.all()) await follow.uncheck();
     await expect(next.getByText(/Changes are pending/)).toBeVisible();
     await expect(next.getByText("No roles selected.")).toBeVisible();
@@ -771,17 +778,43 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByText(/Select a role and resume the watch/)).toBeVisible();
     await follows.first().check();
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
-    await next.getByRole("button", { name: "Resume watch" }).click();
-    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
+    const toggle = watchControls.getByRole("button");
+    async function checkWatch(label: string) {
+      await expect(state).toHaveText(label);
+      await expect(next.locator(".watch-report").getByRole("heading", { level: 2 })).toHaveText("Harbor Labs");
+      await expect(toggle).toBeFocused();
+      for (const control of [toggle, state]) {
+        await expect(control).toHaveCSS("font-size", "13px");
+        await expect(control).toHaveCSS("line-height", "18px");
+        await expect(control).toHaveCSS("height", "36px");
+        await expect(control).toHaveCSS("padding-block", "7px");
+      }
+      const group = (await watchControls.boundingBox())!;
+      const status = (await state.boundingBox())!;
+      const button = (await toggle.boundingBox())!;
+      const gap = 7;
+      if (status.width + gap + button.width <= group.width) {
+        expect(button.y).toBe(status.y);
+        expect(button.x).toBeGreaterThanOrEqual(status.x + status.width);
+      } else {
+        expect(button.x).toBe(status.x);
+        expect(button.y).toBeGreaterThanOrEqual(status.y + status.height);
+      }
+    }
+    await expect(toggle).toHaveText("Resume watch");
+    await toggle.press("Enter");
+    await checkWatch("Watch active");
     const pauseSync = next.waitForRequest(
       (r) => r.url() === endpoint && r.postDataJSON()?.watches?.[0]?.paused,
     );
-    await next.getByRole("button", { name: "Pause watch" }).click();
+    await toggle.press("Space");
+    await checkWatch("Watch paused");
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
     await next.route(endpoint, (route) => route.abort());
     await next.reload();
     await expect(next.getByText(/Local service unavailable/)).toBeVisible();
     await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
+    await expect(state).toHaveText("Watch unconfirmed");
     await next.unroute(endpoint);
     await next.reload();
     await expect(
@@ -841,7 +874,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     const unchanged = await request.post(endpoint, { headers, data: stopped });
     expect(await unchanged.json()).toMatchObject([{ next: null }]);
     await retry.click();
-    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
+    await expect(state).toHaveText("Watch active");
     await next.getByRole("button", { name: "Pause watch" }).click();
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
     const active: Sync = JSON.parse(payload);

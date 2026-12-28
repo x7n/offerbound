@@ -231,7 +231,19 @@ export function Controls({ company, update, plan }: Context) {
   const reports = useContext(Reports);
   const settings = company.monitor;
   const [error, setError] = useState("");
-  const followed = company.roles.some((r) => r.watch);
+  const roles = company.roles.filter((r) => r.watch);
+  const followed = roles.length > 0;
+  const report = Array.isArray(reports)
+    ? reports.find((r) => r.id === company.id)
+    : undefined;
+  const active = followed && !settings?.paused && Number.isFinite(report?.next);
+  const watchStatus = active
+    ? "Watch active"
+    : !followed && !settings?.paused
+      ? "Awaiting roles"
+      : report?.next === null
+        ? "Watch paused"
+        : "Watch unconfirmed";
   const cadence = (
     <label>
       Company frequency
@@ -277,42 +289,54 @@ export function Controls({ company, update, plan }: Context) {
       )}
       {settings ? (
         <>
-          <a
-            href={"https://job-boards.greenhouse.io/" + settings.board}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Greenhouse · {settings.board} ↗
-          </a>
+          <div className="watch-summary">
+            <div>
+              <a
+                href={"https://job-boards.greenhouse.io/" + settings.board}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Greenhouse · {settings.board} ↗
+              </a>
+              {followed && (
+                <small>{roles.map((r) => roleName(r)).join(" · ")}</small>
+              )}
+            </div>
+            <div className="watch-toggle">
+              <span
+                role="status"
+                className={active ? "status success" : "status caution"}
+              >
+                {watchStatus}
+              </span>
+              <button
+                onClick={() =>
+                  update({
+                    ...company,
+                    monitor: { ...settings, paused: !settings.paused },
+                  })
+                }
+              >
+                {settings.paused ? "Resume watch" : "Pause watch"}
+              </button>
+            </div>
+          </div>
           {cadence}
           {!followed && (
             <p>
               No roles selected.{" "}
-              {Array.isArray(reports) &&
-                reports.some((r) => r.id === company.id && r.next === null) &&
+              {report?.next === null &&
                 (settings.paused
                   ? "Select a role and resume the watch to restart checks."
                   : "Select a role to restart checks.")}
             </p>
           )}
-          <div className="actions">
-            <button
-              onClick={() =>
-                update({
-                  ...company,
-                  monitor: { ...settings, paused: !settings.paused },
-                })
-              }
-            >
-              {settings.paused ? "Resume watch" : "Pause watch"}
-            </button>
-            <button
-              className="quiet"
-              onClick={() => update({ ...company, monitor: undefined })}
-            >
-              Delete watch
-            </button>
-          </div>
+          <button
+            className="quiet"
+            onClick={() => update({ ...company, monitor: undefined })}
+          >
+            Delete watch
+          </button>
         </>
       ) : (
         <form
@@ -543,8 +567,8 @@ export function useWatchResults(navigation: TargetNavigation, companyId?: string
         <h2>
           <Link href={targetUrl(company) + "&view=Openings"}>
             {company.name}
-          </Link>{" "}
-          · {paused ? "Paused" : "Watching"}
+          </Link>
+          {!companyId && (paused ? " · Paused" : " · Watching")}
         </h2>
         {report.outcome ? (
           <p>

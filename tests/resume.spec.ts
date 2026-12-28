@@ -646,12 +646,12 @@ test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await expect(contact).toBeFocused();
 });
 
-test("both Agents links keep Experience open", async ({ page }) => {
+test("both settings links keep Experience open", async ({ page }) => {
   await page.goto("/experience");
   const paste = page.getByLabel("Paste resume");
   await paste.fill(source);
   const header = page.waitForEvent("popup");
-  await page.getByRole("link", { name: /^Agents/ }).click();
+  await page.getByRole("link", { name: /^Settings/ }).click();
   const agents = await header;
   await expect(agents).toHaveURL(/\/agents$/);
   await agents.close();
@@ -879,6 +879,14 @@ test("piped contributions and dated titles keep their original role boundaries",
   expect(roleBlocks(first + "\n" + separate)).toEqual([first, separate]);
 });
 
+async function expectLiveBeam(page: Page) {
+  await expect(page.locator(".live article").last()).toHaveCSS("animation-name", "beam");
+  const beams = await page.locator(".studio .running").evaluateAll((nodes) =>
+    nodes.filter((node) => getComputedStyle(node).animationName === "beam").length,
+  );
+  expect(beams).toBe(1);
+}
+
 for (const provider of ["claude", "codex"]) {
   test(provider + " shows temporary resume progress until NDJSON completion", async ({ page }) => {
     const contribution = "Built tests | Saved 20%";
@@ -912,6 +920,15 @@ for (const provider of ["claude", "codex"]) {
       }
     }, provider);
     await expect(live).toContainText(provider === "claude" ? "Temporary suggestion" : "Codex is working");
+    await expectLiveBeam(page);
+    if (provider === "claude") {
+      await stream.evaluate((controller) => {
+        const next = { type: "story", index: 1, fields: { wording: "Second draft" } };
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(next) + "\n"));
+      });
+      await expect(live.locator("article")).toHaveCount(2);
+      await expectLiveBeam(page);
+    }
     await expect(page.getByText(/Story 1 · Proposal/i)).toHaveCount(0);
     const item = { ...story, employer: "Acme", dates: "", contribution, excerpt: contribution, wording: "Final suggestion" };
     await stream.evaluate((controller, item) => {
@@ -1140,6 +1157,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await preview(model, reviews("Principal"));
   await text("Approve and send").click();
   await expect(text("Scope finding")).toBeVisible();
+  await expectLiveBeam(page);
   await expect(text("Overall finding")).toHaveCount(0);
   await wording.fill("Built automated tests.");
   finish();
