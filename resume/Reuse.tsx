@@ -17,8 +17,10 @@ import {
   type Role,
 } from "./store";
 
-export const PendingDraftCopies =
-  createContext<Dispatch<SetStateAction<number>> | null>(null);
+export const DraftSharing = createContext<{
+  setPendingCopies: Dispatch<SetStateAction<number>>;
+  saved: boolean;
+} | null>(null);
 
 type Operation = "load" | "copy" | "share";
 
@@ -33,7 +35,9 @@ export function useSharedPicker(companies?: Draft["companies"]) {
 
   const request = useRef<symbol | null>(null);
   const [operation, setOperation] = useState<Operation>();
-  const setPendingCopies = useContext(PendingDraftCopies);
+  const sharing = useContext(DraftSharing);
+  const setPendingCopies = sharing?.setPendingCopies;
+  const canShare = !!sharing?.saved && !operation;
   useLayoutEffect(() => {
     if (operation !== "copy" || !setPendingCopies) return;
     setPendingCopies((count) => count + 1);
@@ -81,6 +85,7 @@ export function useSharedPicker(companies?: Draft["companies"]) {
     shared,
     status,
     busy: !!operation,
+    canShare,
     sharing: operation === "share",
     share(
       confirmation: string,
@@ -89,6 +94,7 @@ export function useSharedPicker(companies?: Draft["companies"]) {
       failure: string,
       source?: { employer: string; role: Role; report: typeof setStatus },
     ) {
+      if (!canShare) return;
       const report = source?.report ?? setStatus;
       if (source) setStatus("");
       return run("share", async (draft) => {
@@ -205,7 +211,7 @@ function ProfileActions({
   change: Change;
   profile: ReturnType<typeof profileFields>;
 }) {
-  const { shared, status, busy, sharing, share, load, close } = useSharedPicker();
+  const { shared, status, busy, sharing, canShare, share, load, close } = useSharedPicker();
   return (
     <>
       <button disabled={busy} onClick={() => load()}>
@@ -243,7 +249,7 @@ function ProfileActions({
         </div>
       )}
       <button
-        disabled={busy}
+        disabled={!canShare}
         onClick={() =>
           share(
             "Replace shared Profile, including all links and custom fields, with this draft’s profile?",
@@ -275,7 +281,7 @@ export function ShareRole({
   return (
     <>
       <button
-        disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
+        disabled={!picker.canShare || !employer.trim() || !(role.title.trim() || role.team.trim())}
         onClick={() => {
           const facts = role.stories
             .filter(story => isImportedStory(story, source, role.sourceBlock))

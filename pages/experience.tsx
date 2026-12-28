@@ -33,7 +33,7 @@ import {
   type Change,
   type Resume,
 } from "../resume/store";
-import { PendingDraftCopies } from "../resume/Reuse";
+import { DraftSharing } from "../resume/Reuse";
 import { ExperienceTabs } from "../resume/Shared";
 import { targetText } from "../resume/VersionText";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
@@ -736,7 +736,7 @@ function Studio({
               setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),
               stale: upload.stale, pending: upload.stale ? undefined : progress,
             }}>
-            <PendingDraftCopies value={setPendingCopies}>
+            <DraftSharing value={{ setPendingCopies, saved: state === "Saved" && !upload.stale }}>
               <Editor
                 key={editorKey}
                 record={record}
@@ -744,12 +744,13 @@ function Studio({
                 scan={scan}
                 preview={upload.view}
               />
-            </PendingDraftCopies>
+            </DraftSharing>
             </Evaluation.Provider>
           </ScanFlow>
           <div hidden={upload.running}>
             <Requests
               stale={upload.stale}
+              ready={ready}
               {...{
                 record,
                 change,

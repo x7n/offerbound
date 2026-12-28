@@ -2933,3 +2933,58 @@ test("manual findings cannot cite generated labels", async ({ page }) => {
   await expect(page.getByText("Unsupported finding")).toHaveCount(0);
   expect(await stream.evaluate(s => s.calls.length)).toBe(1);
 });
+
+for (const conflict of [true, false]) {
+  test("manual approval requires a saved runbook after " + (conflict ? "a competing v2" : "a storage failure"), async ({ page, context }) => {
+    const { stream, emit } = await upload(page, source, false, "local");
+    await page.getByText(/Resume evaluation runbook/).click();
+    const rule = "Ask about deployment frequency.";
+    const impact = page.getByRole("textbox", { name: "Impact", exact: true });
+    await impact.fill(rule);
+    if (conflict) {
+      const other = await context.newPage();
+      await other.goto("/experience");
+      await other.getByText(/Resume evaluation runbook/).click();
+      await other.getByRole("textbox", { name: "Impact", exact: true }).fill("Check support volume.");
+      await other.getByText("Save new version").click();
+      await expect(other.getByText(/Resume evaluation runbook/)).toContainText("v2");
+      await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    } else await failDraftWrite(page);
+    await page.getByText("Save new version").click();
+    await expect(page.getByText(/Save failed/)).toBeVisible();
+    await page.getByText("Rerun evaluation").click();
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Preview requests").click();
+    const approve = page.getByText("Approve and send");
+    const preview = page.locator(".requests pre").nth(1);
+    await expect(preview).toContainText(rule);
+    await expect(approve).toBeDisabled();
+    await page.locator(".company-head").click();
+    await expect(page.getByText("Save role to Work Experience")).toBeDisabled();
+    await expect(page.getByText("Update shared profile")).toBeDisabled();
+    await expect(page.getByText("Start scan")).toHaveCount(0);
+    await page.getByText("Retry save").click();
+    await expect(impact).toHaveValue(rule);
+    await expect(preview).toContainText(rule);
+    expect(await stream.evaluate(s => s.calls)).toEqual([]);
+    if (conflict) {
+      await expect(page.getByText("Unsaved in this browser", { exact: true })).toBeVisible();
+      await expect(approve).toBeDisabled();
+      return;
+    }
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    await expect(page.getByText("Update shared profile")).toBeEnabled();
+    await expect(page.getByText("Save role to Work Experience")).toBeEnabled();
+    await approve.click();
+    for (const count of [1, 2, 3]) {
+      await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+      expect(await stream.evaluate(s => JSON.parse(s.calls.at(-1)!).task)).toMatchObject({
+        version: "Resume review v2", rubric: { criteria: { Impact: rule } },
+      });
+      await emit([{ type: "complete", data: {
+        feedback: { finding: "What changed?", excerpt: "Built a release dashboard" }, usage: {},
+      } }], true);
+    }
+    await expect(page.getByText(/Review complete/)).toBeVisible();
+  });
+}
