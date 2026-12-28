@@ -191,18 +191,22 @@ with the original interview.
 Open **Applications** in the main navigation to compare companies. The
 interview filter matches any round, including earlier rounds. **Not scheduled**
 means no interview has been recorded. **Closed** filters application status.
-Choose a dated interview to see it first in the company record. Use
+Choose a dated interview to open its application with that round first. Use
 **Reschedule** to change its date or optional local time, mark it completed,
 or cancel it. Earlier slots stay visible. A past date alone does not confirm
 completion. **Next** marks the earliest upcoming interview, skipping
 completed and cancelled rounds and applications marked **Closed** or
 **Accepted**. On the same day, timed interviews come before those with
 no time set. Expand **Other interviews** to see additional rounds.
+In the application, **Practice and history** opens the round’s practice
+record. If you linked a different round after practicing it, use
+**Original interview history** to find the earlier work.
 **Back to applications** restores the filter.
 
-This list covers part of #15. Submitted resume versions,
-fit review and tailoring, monitoring, dated follow-ups and debriefs remain
-separate work.
+The status list (#27) covers part of the design in #15. For related features,
+see [resume fit and tailoring](#check-resume-fit-and-tailor-a-copy) and
+[local opening watches](#local-opening-watches). Submitted resume versions,
+dated follow-ups and debriefs remain separate work.
 
 On Today, choose **Open preparation** to return to the recommended
 round in Overview. Both views prioritize the selected role's earliest

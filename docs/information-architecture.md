@@ -88,14 +88,16 @@ people edit there. A summary elsewhere links to the same record.
 
 ### Openings and Applications
 
-- **Pipeline** collects saved postings and tracks each opportunity through
-  application, interviews and outcome. Allow a posting without a prior
+- **Pipeline** collects saved postings. Allow a posting without a prior
   target. Link a matching target without changing its priority.
-- **Job detail** opens Posting, Fit, Application, Interviews and Offer.
+- **Job detail** opens Posting and Fit. Link to the application, interviews
+  and offer in Applications.
   Retain the posting snapshot used for fit. Map each requirement to
   selected facts or explicit gaps. Link a tailored resume version from
   Experience. Record approval, export and manual submission separately.
   Only the candidate's confirmation marks an application submitted.
+- **Status list** tracks applications across companies through interviews
+  and outcome. Open the company record to edit an application or round.
 - **Interviews** and **Offers** aggregate the corresponding job records.
   A scheduled round owns its time, time zone, logistics and private
   debrief. Link a rehearsal from Practice. An offer owns terms, deadline
