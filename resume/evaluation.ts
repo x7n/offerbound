@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { containsTerm, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
-import { bullet, continuesBullet, startsRole } from "./roles";
+import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
 import { heading as sectionHeading, segmentExperience } from "./template";
@@ -48,16 +48,12 @@ export function rewriteEvidence(
   });
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
   const lines = source.split("\n");
-  const complete = matches.length > 0 && matches.every(({ scanText, start, end }) => {
+  const complete = matches.length > 0 && matches.every(({ scanText, start, end, sectionStart }) => {
+    const adjacent = blocks.some(block => block.sectionStart === sectionStart && block.start !== start);
+    const next = blocks.find(block => block.start >= end);
     let contextEnd = end;
-    let ambiguous = false;
-    while (contextEnd < lines.length && !sectionHeading(lines[contextEnd])) {
-      if (startsRole(lines, start, contextEnd) && blocks.some(block => block.start === contextEnd)) {
-        ambiguous = !/^\S[^|]*\|\s*\S/.test(lines[contextEnd]);
-        break;
-      }
+    while (contextEnd < (next?.start ?? lines.length) && !sectionHeading(lines[contextEnd]))
       contextEnd++;
-    }
     const original = lines.slice(start, contextEnd).join("\n").trim();
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (
@@ -74,7 +70,7 @@ export function rewriteEvidence(
       const citation = normalized.lastIndexOf(excerpt, start);
       return citation >= 0 && citation + excerpt.length >= selected[index + facts.length - 1].end;
     });
-    const omitted = ambiguous || original !== scanText || passages.length > facts.length;
+    const omitted = adjacent || original !== scanText || passages.length > facts.length;
     if ((omitted || (!matched && origin)) && !review.includes(original)) review.push(original);
     return matched;
   });

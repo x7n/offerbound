@@ -2607,6 +2607,7 @@ test("ambiguous title boundaries require review without exposing the next role",
   const block = "Cedar Labs | Engineer\n- Led the migration";
   for (const heading of [
     "Senior Manager", "Manager at Maple Labs", "Manager 2021 - 2022", "  Maple Labs | Manager",
+    "Maple Labs | Manager", "### Maple Labs | Manager", "Only in simulations | production impact unknown",
   ]) {
     const text = ["Experience", block, heading, "- Managed a private project."].join("\n");
     const role = localCompanies(text)[0].roles[0];
@@ -2614,6 +2615,58 @@ test("ambiguous title boundaries require review without exposing the next role",
       complete: true, review: [block],
     });
   }
+});
+
+test("adjacent roles require standalone review in either direction within a section", () => {
+  const first = "Cedar Labs | Engineer\n- Built tools.";
+  const second = "Maple Labs | Manager\n- Led hiring.";
+  for (const separator of ["\n", "\n\n", "\nEducation\nUniversity\nExperience\n"]) {
+    const text = "Experience\n" + first + separator + second;
+    const companies = localCompanies(text);
+    for (const [index, block] of [first, second].entries()) {
+      const role = companies[index].roles[0];
+      expect(rewriteEvidence(role.stories[0], text, role.sourceBlock)).toEqual({
+        complete: true, review: separator.includes("Education") ? [] : [block],
+      });
+    }
+  }
+});
+
+test("a pipe-separated qualification requires consent before sharing or rewriting", async ({ page }) => {
+  const excerpt = "Reduced latency by 40%.";
+  const text = "Experience\nCedar Labs | Engineer\n- " + excerpt +
+    "\nOnly in simulations | production impact unknown\n- Built monitoring tools.";
+  const { stream, emit } = await upload(page, text, false, "local");
+  await page.locator(".company-head").click();
+  const consent = page.waitForEvent("dialog");
+  const sharing = page.getByText("Save role to Work Experience").click();
+  const dialog = await consent;
+  const prompt = dialog.message();
+  await dialog.dismiss();
+  await sharing;
+  expect(prompt).toContain("accurate on its own");
+  expect(prompt).not.toContain("Built monitoring tools.");
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [1, 2, 3]) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+    await emit([{ type: "complete", data: { feedback: { finding: "How was it measured?", excerpt }, usage: {} } }], true);
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  const card = page.locator(".story-feedback").first();
+  await card.getByText("Help me rewrite").click();
+  await card.getByRole("textbox").fill("I measured this in a simulation.");
+  await card.getByLabel("I confirm these facts").check();
+  const send = card.getByText("Approve and draft rewrite");
+  await expect(send).toBeDisabled();
+  await card.getByLabel(/accurate on their own/).check();
+  await send.click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
+  expect(await stream.evaluate(s => s.calls.join(""))).not.toMatch(/production impact unknown|Built monitoring tools/);
+  await card.getByText("Cancel rewrite").click();
 });
 
 for (const scenario of [

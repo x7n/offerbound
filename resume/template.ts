@@ -284,7 +284,8 @@ export function segmentExperience(source: string) {
   const first = lines.findIndex((line) => line.trim());
   let section = "";
   let start: number | undefined;
-  const blocks: { text: string; scanText: string; start: number; end: number }[] = [];
+  let sectionStart = 0;
+  const blocks: { text: string; scanText: string; start: number; end: number; sectionStart: number }[] = [];
   function flush(end: number, unsafe = false) {
     if (start === undefined) return;
     const text = lines.slice(start, end).join("\n").trim();
@@ -322,7 +323,7 @@ export function segmentExperience(source: string) {
         const last = body.findLastIndex((line) => bullet.test(line));
         scanText = last > 0 ? rows.slice(0, count + last).join("\n").trimEnd() : "";
       }
-      blocks.push({ text, scanText, start, end });
+      blocks.push({ text, scanText, start, end, sectionStart });
     } else partial = true;
     start = undefined;
   }
@@ -332,6 +333,7 @@ export function segmentExperience(source: string) {
     const { title: h, job, employer } = classify(line, next, section, i === first);
     if (h) {
       flush(i);
+      sectionStart = i + 1;
       inferred = false;
       section = h;
       continue;
