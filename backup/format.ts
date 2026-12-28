@@ -84,11 +84,12 @@ function inventory(data: Snapshot) {
     groups.set(kind, rows);
   }
   const openings = new Set<string>();
-  const versions = new Map<string, { name: string; number: number; stories: Map<string, string> }>();
+  type Story = { text: string; employer: string; role: string; title?: string };
+  const versions = new Map<string, { name: string; number: number; stories: Map<string, Story> }>();
   const key = (r: { resumeId: string; versionId: string }) => r.resumeId + "/" + r.versionId;
   for (const r of [...data.drafts, ...data.versions]) {
     const ids = new Set<string>();
-    const stories = new Map<string, string>();
+    const stories = new Map<string, Story>();
     function unique(id: string) {
       check(!ids.has(id));
       ids.add(id);
@@ -99,8 +100,11 @@ function inventory(data: Snapshot) {
         unique(job.id);
         for (const story of job.stories) {
           unique(story.id);
-          stories.set(story.id, story.wording.trim() ||
-            [story.context, story.contribution, story.outcome].filter(Boolean).join("\n").trim());
+          stories.set(story.id, {
+            employer: employer.employer, role: job.title, title: story.title,
+            text: story.wording.trim() ||
+              [story.context, story.contribution, story.outcome].filter(Boolean).join("\n").trim(),
+          });
         }
       }
     }
@@ -237,11 +241,13 @@ function inventory(data: Snapshot) {
       } else check(!log);
       if (s.origin) {
         const saved = versions.get(key(s.origin));
-        check(saved && s.story && saved.stories.get(s.origin.storyId) === s.story);
+        const story = saved?.stories.get(s.origin.storyId);
+        check(saved && story && s.story && story.text === s.story);
         const { label } = s.origin;
         if (label !== saved.name.trim() && / · Version \d+(?: · |$)/.test(label)) {
-          const prefix = (saved.name + " · Version " + saved.number).trim();
-          check(label === prefix || label.startsWith(prefix + " · "));
+          const prefix = saved.name + " · Version " + saved.number;
+          check(label === prefix.trim() ||
+            label === [prefix, story.employer, story.role, story.title].filter(Boolean).join(" · ").trim());
         }
       }
       add("Practice sessions", s.id, [c.id, s]);

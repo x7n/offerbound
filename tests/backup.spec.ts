@@ -197,6 +197,14 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   numbered.companies[0].applications[0].submitted.label = "Saved resume";
   await inspect(page, numbered);
   await expect(panel.getByText("Practice sessions (1)").locator("..")).toContainText("1 conflict");
+  numbered.companies[0].sessions[0].origin.label =
+    "Resume · Version 7 · Version 2 · Version 8 · Engineer · Other title";
+  await inspect(page, numbered);
+  await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const short = JSON.parse(raw);
+  short.companies[0].sessions[0].origin.label = "Resume · Version 2";
+  await inspect(page, short);
+  await expect(panel.getByText("Practice sessions (1)").locator("..")).toContainText("1 conflict");
   const renamed = JSON.parse(raw);
   const first = renamed.versions.find((v: { versionId: string }) => v.versionId === earlier);
   const second = renamed.versions.find((v: { versionId: string }) => v.versionId === versionId);
@@ -241,6 +249,8 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     () => { data.companies[0].applications[0].submitted.label = "Resume · Version 2"; },
     () => { data.companies[0].applications[0].submitted.label = "Other · Version 1"; },
     () => { data.companies[0].sessions[0].origin.label = "Other · Version 2 · Cedar · Engineer"; },
+    () => { data.companies[0].sessions[0].origin.label = "Resume · Version 2 · Other Employer · Engineer"; },
+    () => { data.companies[0].sessions[0].origin.label = "Resume · Version 2 · Cedar · Manager"; },
     () => { data.companies[0].sessions[0].origin.label = "Resume · Version 1 · Cedar · Engineer"; },
     () => { data.companies[0].sessions[0].origin.label = "Resume · Version 1"; },
     () => { data.drafts[0].versions.reverse(); },
