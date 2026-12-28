@@ -11,8 +11,7 @@ that works within a task. Support one candidate first. Keep each person's
 activity private as more people join.
 
 **Proposal.** The menu labels below the first level, defaults, transitions,
-component behavior and journey checks below are recommendations. The visual
-values under Prism come from the design study.
+component behavior and journey checks below are recommendations.
 
 ## Sitemap and ownership
 
@@ -27,6 +26,7 @@ people edit there. A summary elsewhere links to the same record.
 | Applications | Status list, Interviews, Offers | Track interview rounds. |
 | Experience | Saved resumes, [other areas](#experience) | Reuse evidence. |
 | Practice | Plan, Questions, Mock, History, Readiness | Rehearse and assess. |
+| Settings | Personal agents, General | Manage connections and preferences. |
 
 ### Today
 
@@ -119,16 +119,14 @@ people edit there. A summary elsewhere links to the same record.
 
 ## Shell and wayfinding
 
-**Desktop.** Place the brand, task agent and account control above the
-persistent text links. Give the active section a bold label and a
-solid 3 px underline on a flat Canvas background. Follow with
+**Desktop.** Place the persistent section links beside the brand. Mark
+the current section by path so company views stay under Targets. Follow with
 local links, then the page heading and primary action. On detail pages
 show the parent trail, for example Targets / Northstar / Roles / Staff
 Infrastructure. Keep sibling views close to their record.
 
-**Mobile.** Keep the same order and labels beneath a compact header.
-Collapse the account control to a labeled icon. When the links no longer
-fit in one row, wrap them into a grid.
+**Mobile.** Keep the same order and labels. Let section links wrap
+when they no longer fit in one row.
 Keep the local level separate. Replace its row with a named disclosure
 such as “Practice views · History” as soon as the row would wrap. Opening
 it shows every sibling in desktop order with the current one marked.
@@ -155,9 +153,9 @@ return to that round with a link to resume the mock.
 
 ## Personal agent and settings
 
-The account menu opens Agent, Usage, Privacy and Appearance from every
-section. The task action names its purpose, for example “Assess this
-attempt” or “Compare with posting.” Keep the result with that task.
+Every section links to [Settings](../README.md#settings). The task action names
+its purpose, for example “Assess this attempt” or “Compare with posting.”
+Keep the result with that task.
 
 1. **Agent** lets the candidate choose their own provider and model or
    work manually. Offer explicit copy and paste for external tools.
@@ -183,28 +181,12 @@ agent run nor resume approval sends an application.
 
 ## Prism Refraction
 
-Use the study's base palette consistently across all sections.
+Follow the [Prism theme contract](prism.md) across all sections.
 
-| Token | Light | Dark | Use |
-| --- | --- | --- | --- |
-| Canvas | `#f4f5ff` | `#0a0b17` | Page background |
-| Panel | `#ffffff` | `#121525` | Work surfaces |
-| Foreground | `#191d36` | `#f2f2ff` | Primary copy |
-| Accent | `#5543bc` | `#c2b1ff` | Primary fill and active marker |
-| On accent | `#ffffff` | `#19142d` | Primary action text |
-| Secondary | `#56bef5` | `#50d2ff` | Decorative light |
-
-The proposed solid Accent underline measures 6.64:1 against Canvas in
-Light and 10.28:1 in Dark. Keep gradients outside the marker area.
 Use the static Prism artwork beside the Offerbound wordmark and for the
 favicon. Preserve the crossing curves and negative space in both themes.
 Use blue, violet and plum on light backgrounds and cyan, lavender and pink
 on dark backgrounds.
-
-Use system sans for controls and reading, monospace for short captions and italic
-Georgia for occasional headline emphasis. The study uses 16-28 px shell
-padding, a 14 px column gap, 17 px card corners and 20 px hero corners.
-Keep refraction behind the Today headline and away from dense work.
 
 ### Component inventory
 
@@ -223,8 +205,8 @@ Keep refraction behind the Today headline and away from dense work.
 
 - Provide a skip link, named navigation landmarks, one page heading and
   a visible current link with `aria-current`. Pair color with text or shape.
-  Verify the bold label and underline still identify the current section
-  with all gradients disabled and in forced colors.
+  Check that the current label stays bold with gradients disabled and
+  gains an underline in forced colors.
 - Support keyboard operation, visible focus and 44 px touch targets.
   Announce disclosure state. Escape closes and returns focus to the opener.
   On navigation move focus to the new heading. Provide a stage menu for

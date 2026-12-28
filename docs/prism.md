@@ -24,9 +24,12 @@ device setting, including inside forms and Resume Studio.
 
 ## Motion and emphasis
 
-Keep the original Prism mark and Today mesh. Only the Today recommendation
-uses a dark hero in both themes and a Georgia accent. In
-[Resume Studio](../resume/studio.css) give the moving border to the active
-work section. Keep progress text available with reduced motion and avoid
+Use the system sans-serif font for reading and controls. Keep the original
+Prism mark and confine the Orbit mesh to the Today recommendation. Only
+that recommendation uses a dark hero in both themes and an italic Georgia
+accent.
+
+In [Resume Studio](../resume/studio.css), give the moving border to the
+active work section. Keep progress text available with reduced motion and avoid
 duplicating the beam on a surrounding summary. Keep work sections as wide
 as the workspace allows.

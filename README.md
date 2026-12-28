@@ -250,9 +250,10 @@ checkboxes alone never opt in.
 The first watch requires browser support for Web Locks to coordinate tabs.
 Keep using manual capture for other sources.
 
-Wait for **Watching** before closing the browser. Leave `npm run local`
-running to keep checking while the browser is closed. The first check is due
-at activation. Each successful check schedules the next one from completion
+Wait for **Watch active** beside **Pause watch** before closing the browser.
+Leave `npm run local` running to keep checking while the browser is closed.
+The first check is due at activation.
+Each successful check schedules the next one from completion
 after six hours, one day (default) or one week. A failed or interrupted read
 keeps prior matches and schedules a retry after 15 minutes. The service owns
 one timer and processes one board at a time. Opening Today does not run a
