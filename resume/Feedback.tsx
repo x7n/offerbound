@@ -42,6 +42,7 @@ type Session = {
   change: Change;
   version: string;
   ready: boolean;
+  stale: boolean;
   pending?: { ids: string[]; label: string; text?: string };
 };
 export const Evaluation = createContext<Session | undefined>(undefined);
@@ -64,7 +65,9 @@ export function Feedback({ story }: { story: Story }) {
       )}
       {matches.map(({ link, excerpt, finding, requestId }) => {
         const current =
-          link.rubric.version === version && matchesSelection(link, session.rows);
+          !session.stale &&
+          link.rubric.version === version &&
+          matchesSelection(link, session.rows);
         const body = (
           <>
             <small>
@@ -89,11 +92,17 @@ export function Feedback({ story }: { story: Story }) {
             />
           </div>
         ) : (
-          <details key={requestId}>
+          <details key={requestId} open={!!answers[requestId]}>
             <summary>
               Earlier {link.criterion} finding · {link.rubric.version}
             </summary>
             {body}
+            {answers[requestId] && (
+              <label>
+                Your answer
+                <textarea readOnly rows={3} value={answers[requestId]} />
+              </label>
+            )}
           </details>
         );
       })}

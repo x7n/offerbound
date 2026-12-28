@@ -305,7 +305,9 @@ export function useUploadScan(
   const [view, setView] = useState<Preview>();
   const [status, setStatus] = useState(entry?.message ?? "");
   const [retry, setRetry] = useState(!!entry && !entry.approval);
-  const [review, setReview] = useState<Review | undefined>(record.draft.baseline);
+  const [display, setReview] = useState<Review | "baseline" | undefined>("baseline");
+  const review: Review | undefined = display === "baseline" ? record.draft.baseline : display;
+  const [stale, setStale] = useState(false);
   const [run, setRun] = useState(entry?.approval ? 1 : 0);
   const edited = useRef(false);
   const evaluating = useRef(false);
@@ -569,7 +571,7 @@ export function useUploadScan(
         // before queuing the result through normal draft save and retry.
         evaluating.current = false;
         setJob(undefined);
-        setReview(baseline);
+        setReview("baseline");
         const saving = completed + "Saving evaluation…";
         setStatus(saving);
         const persisted = await commit((d) => {
@@ -632,20 +634,21 @@ export function useUploadScan(
   function invalidate(external = true) {
     edited.current = true;
     if (evaluating.current) requestRef.current?.abort();
-    if (review) {
-      if (!job) {
-        setStatus("Draft changed. Use the runbook below for a new review.");
-        if (external || !review.finding) setReview(undefined);
-      } else
-        setReview({
-          note: "Draft changed. Use the runbook below for a new review.",
-        });
+    if (external) setStale(true);
+    const notice = external
+      ? "Draft changed in another tab. Reopen before reviewing."
+      : "Draft changed. Use the runbook below for a new review.";
+    if (job && review) setReview({ note: notice });
+    else if (external || review) {
+      setStatus(notice);
+      if (external || !review?.finding) setReview(undefined);
     }
   }
   return {
     view,
     status,
     retry,
+    stale,
     review,
     version: (record.draft.runbooks?.at(-1) ?? runbook).version,
     changed: record.draft.baseline?.changed,

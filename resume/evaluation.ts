@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { containsFact, savedRoleMatches, type Task } from "./protocol";
+import { containsFact, roleLines, savedRoleMatches, storyRows, type Task } from "./protocol";
+import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
 import { contributionsFor } from "./scan";
@@ -31,7 +32,13 @@ export function completeRewriteFacts(
   if (!matches.length) return false;
   return matches.every(({ scanText }) => {
     if (!scanText) return false;
-    const passages = contributionsFor(scanText);
+    const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
+      if (
+        (i > 0 && continuesBullet(rows[i - 1], row)) ||
+        (i + 1 < rows.length && continuesBullet(row, rows[i + 1]))
+      ) return;
+      return row.replace(bullet, "").trim();
+    });
     return facts.every((fact) =>
       selected.some((text, index) => text === fact && passages[index] === text),
     );

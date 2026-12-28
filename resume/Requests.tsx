@@ -35,6 +35,7 @@ import {
 const requestBatch = resumeRequest.array().min(1).max(12);
 
 export function Requests({
+  stale,
   record,
   change,
   workspace,
@@ -44,6 +45,7 @@ export function Requests({
   scan,
   setScan,
 }: {
+  stale: boolean;
   scan?: Scan;
   setScan: (scan?: Scan) => void;
   activeRef: RefObject<AbortController | null>;
@@ -140,7 +142,7 @@ export function Requests({
     setStatus("");
   }
   async function send() {
-    if (!confirmed || activeRef.current) return;
+    if (stale || !confirmed || activeRef.current) return;
     const controller = new AbortController();
     activeRef.current = controller;
     setBusy(true);
@@ -300,7 +302,7 @@ export function Requests({
           setPreview(undefined);
           change((d) => (d.runbooks ??= []).push(book));
         }}
-        disabled={busy}
+        disabled={busy || stale}
         rerun={() => {
           reset();
           setMode("review");
@@ -511,7 +513,7 @@ export function Requests({
                       </div>
                     ))}
                     <div className="actions">
-                      <button className="main" onClick={send}>
+                      <button className="main" disabled={stale} onClick={send}>
                         Approve and send
                       </button>
                       <button onClick={reset}>Cancel sharing</button>
@@ -519,7 +521,7 @@ export function Requests({
                   </>
                 ) : (
                   <button
-                    disabled={!valid}
+                    disabled={stale || !valid}
                     onClick={() =>
                       requests &&
                       setPreview({

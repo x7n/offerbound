@@ -1248,6 +1248,26 @@ test("a lone truncated contribution never qualifies as automatic experience", ()
   }
 });
 
+test("wrapped narrative qualifications stay attached for rewrite and role copy", async ({ page }) => {
+  const claim = "Reduced latency by 40%";
+  const qualification = "in simulations only.";
+  const text = ["Experience", "Cedar Labs | Engineer", claim, qualification].join("\n");
+  const role = localCompanies(text)[0].roles[0];
+  expect(role.stories.map(s => s.contribution)).toEqual([claim, qualification]);
+  for (const story of role.stories)
+    expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(false);
+  await upload(page, text, false, "local");
+  await page.locator(".company-head").click();
+  const consent = page.waitForEvent("dialog");
+  const sharing = page.getByText("Save role to Work Experience").click();
+  const dialog = await consent;
+  const prompt = dialog.message();
+  await dialog.dismiss();
+  await sharing;
+  expect(prompt).toContain(claim);
+  expect(prompt).toContain(qualification);
+});
+
 test("local fragments need verification after edits while authored stories remain eligible", async ({ page }) => {
   const fragment = "Built a dashboard for";
   const text = "Experience\nCedar Labs | Engineer\n- Led hiring.\n- " + fragment +
@@ -1312,17 +1332,29 @@ for (const phase of ["preliminary", "pending", "final"]) {
       await expect(page.locator(".evaluation.running")).toBeVisible();
     }
     if (phase === "final") {
-      await complete({ finding: "Lead with this dashboard.", excerpt: "Cedar Labs" });
+      await complete({ finding: "Lead with this dashboard.", excerpt: "Built a release dashboard" });
       await expect(evaluation).toContainText("Lead with this dashboard.");
+      await page.locator(".company-head").click();
+      await expect(page.getByText("Help me rewrite")).toBeVisible();
     }
     const other = await context.newPage();
     await other.goto("/experience");
-    if (phase === "final") await other.getByText("Continue review").click();
-    await other.getByText("Edit profile").click();
-    await other.getByLabel("Full name").fill("New Name");
+    if (phase === "final") {
+      await other.getByText("Continue review").click();
+      await other.locator(".company-head").click();
+      await other.getByText("Edit story", { exact: true }).click();
+      await other.getByRole("textbox", { name: "Contribution", exact: true }).fill("Built tests.");
+    } else {
+      await other.getByText("Edit profile").click();
+      await other.getByLabel("Full name").fill("New Name");
+    }
     await expect(other.getByText("Saved in this browser")).toBeVisible();
     await expect(page.getByText(/Draft changed/).first()).toBeVisible();
     await expect(evaluation.locator("article")).toHaveCount(0);
+    if (phase === "final") {
+      await expect(page.getByText(/Earlier Overall finding/)).toBeVisible();
+      await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+    }
     if (phase === "preliminary") {
       await complete(result);
       await expect(page.getByText(/Automatic review skipped/)).toBeVisible();
@@ -1736,6 +1768,8 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await expect(baseline).toContainText(finding.finding);
   await expect(other.getByText(/Draft changed/)).toHaveCount(0);
+  await other.locator(".company-head").click();
+  await expect(other.getByText("Help me rewrite")).toBeVisible();
   await page.reload();
   await page.getByText("Continue review").click();
   await expect(baseline).toContainText(finding.finding);
@@ -2091,16 +2125,58 @@ test("a stale rewrite retains the answer without blocking navigation", async ({ 
   await other.getByText("Edit profile").click();
   await other.getByLabel("Full name").fill("New name");
   await expect(other.getByText("Saved in this browser")).toBeVisible();
-  await complete({
-    safe: true, order: ["contribution", "answer"],
-    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
-  });
-  await expect(answer).toHaveValue("Reduced delays.");
+  await expect.poll(() => stream.evaluate(s => s.aborted)).toBe(true);
+  const retained = page.getByRole("textbox", { name: "Your answer", exact: true });
+  await expect(retained).toHaveValue("Reduced delays.");
+  await expect(retained).toHaveJSProperty("readOnly", true);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(page.getByText("Approve and draft rewrite")).toHaveCount(0);
   await expect(page.getByText("Apply to working draft")).toHaveCount(0);
   await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
   await page.getByRole("button", { name: "Saved resumes" }).click();
   await page.getByText("Continue review").click();
   await expect(page.getByText("New name", { exact: true })).toBeVisible();
+});
+
+test("a baseline conflict restores the previous evaluation after a competing metadata save", async ({ page }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  const extraction = { ...result, profile: { ...result.profile, name: "" } };
+  const excerpt = "Built a release dashboard";
+  await complete(extraction);
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ finding: "Previous evaluation.", excerpt });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.getByText("Scan saved original").click();
+  await page.getByRole("button", { name: "Start scan" }).click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  await complete(extraction);
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      if (args[0] === "drafts" && args[1] === "readwrite") {
+        IDBDatabase.prototype.transaction = transaction;
+        const competing = transaction.call(this, "drafts", "readwrite");
+        const cursor = competing.objectStore("drafts").openCursor();
+        cursor.onsuccess = () => {
+          const draft = cursor.result!.value;
+          draft.name = "Updated elsewhere";
+          draft.revision++;
+          draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
+          cursor.result!.update(draft);
+        };
+      }
+      return transaction.apply(this, args);
+    };
+  });
+  await complete({ finding: "Discarded evaluation.", excerpt });
+  await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
+  await expect(page.locator(".evaluation")).toContainText("Previous evaluation.");
+  await expect(page.getByText(/Discarded evaluation/)).toHaveCount(0);
+  await expect(page.getByText(/Evaluation complete/)).toHaveCount(0);
+  await expect(page.getByText("Retry save")).toHaveCount(0);
 });
 
 test("a failed baseline write remains recoverable without a success message", async ({ page }) => {

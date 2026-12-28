@@ -657,6 +657,7 @@ function Studio({
       ) : (
         <>
           {!source.blank &&
+            !upload.stale &&
             !busy &&
             state === "Saved" &&
             canScanOriginal(draft) && (
@@ -678,7 +679,7 @@ function Studio({
             <Evaluation.Provider value={{
               record, rows: reviewStories(draft.companies), findings, version,
               busy, setBusy, workspace, activeRef: request, ready,
-              change, pending: progress,
+              change, stale: upload.stale, pending: upload.stale ? undefined : progress,
             }}>
             <PendingDraftCopies value={setPendingCopies}>
               <Editor
@@ -693,6 +694,7 @@ function Studio({
           </ScanFlow>
           <div hidden={upload.running}>
             <Requests
+              stale={upload.stale}
               {...{
                 record,
                 change,
