@@ -1,3 +1,4 @@
+import { sharedWrites } from "./sharedWrites";
 import { useState } from "react";
 import {
   sharedRecords,
@@ -117,6 +118,12 @@ export function CopyProfile({
               return;
             Object.assign(draft.template, copyProfile(data));
             draft.revision++;
+            if (sharedWrites.pending) {
+              setStatus(
+                "Finish saving shared edits in Profile or Work Experience first.",
+              );
+              return;
+            }
             await sharedRecords(draft);
             setStatus("Shared profile updated.");
           } catch {
@@ -154,6 +161,12 @@ export function ShareRole({
             const draft = await sharedRecords();
             addRole(draft, employer, role);
             draft.revision++;
+            if (sharedWrites.pending) {
+              setStatus(
+                "Finish saving shared edits in Profile or Work Experience first.",
+              );
+              return;
+            }
             await sharedRecords(draft);
             setStatus("Role added to Work Experience.");
           } catch {

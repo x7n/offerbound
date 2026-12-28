@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { sharedRecords, type Change, type Draft } from "./store";
+import { sharedWrites } from "./sharedWrites";
 import { Profile } from "./Details";
 import { Work } from "./Editor";
 
@@ -35,7 +36,7 @@ export function ExperienceTabs({ children }: { children: React.ReactNode }) {
 
 // Keep pending edits across client navigation. Only the last successful write
 // advances the expected revision, even when more edits arrive during a write.
-let pending: { draft: Draft; expected: number; failed: boolean } | undefined;
+
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -43,20 +44,28 @@ function subscribe(listener: () => void) {
     listeners.delete(listener);
   };
 }
+function warn(event: BeforeUnloadEvent) {
+  event.preventDefault();
+}
 function notify() {
+  if (sharedWrites.pending) window.addEventListener("beforeunload", warn);
+  else window.removeEventListener("beforeunload", warn);
   for (const listener of listeners) listener();
 }
 async function flush() {
-  while (pending) {
-    const saving = pending;
+  while (sharedWrites.pending) {
+    const saving = sharedWrites.pending;
     try {
       await sharedRecords(saving.draft, saving.expected);
-      pending =
-        pending === saving
+      sharedWrites.pending =
+        sharedWrites.pending === saving
           ? undefined
-          : { ...pending, expected: saving.draft.revision };
+          : { ...sharedWrites.pending, expected: saving.draft.revision };
     } catch {
-      pending = { ...(pending ?? saving), failed: true };
+      sharedWrites.pending = {
+        ...(sharedWrites.pending ?? saving),
+        failed: true,
+      };
       notify();
       return;
     }
@@ -69,12 +78,15 @@ function Shared({ profile }: { profile: boolean }) {
   const [error, setError] = useState(false);
   const saving = useSyncExternalStore(
     subscribe,
-    () => pending,
+    () => sharedWrites.pending,
     () => undefined,
   );
   useEffect(() => {
     let active = true;
-    (pending ? Promise.resolve(pending.draft) : sharedRecords())
+    (sharedWrites.pending
+      ? Promise.resolve(sharedWrites.pending.draft)
+      : sharedRecords()
+    )
       .then((value) => {
         if (active) setDraft(value);
       })
@@ -85,22 +97,17 @@ function Shared({ profile }: { profile: boolean }) {
       active = false;
     };
   }, []);
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    if (saving) window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [saving]);
   const change: Change = (edit) => {
-    const previous = pending?.draft ?? draft!;
+    const previous = sharedWrites.pending?.draft ?? draft!;
     const next = structuredClone(previous);
     edit(next);
     next.revision++;
     setDraft(next);
-    const idle = !pending;
-    pending = {
+    const idle = !sharedWrites.pending;
+    sharedWrites.pending = {
       draft: next,
-      expected: pending?.expected ?? previous.revision,
-      failed: pending?.failed ?? false,
+      expected: sharedWrites.pending?.expected ?? previous.revision,
+      failed: sharedWrites.pending?.failed ?? false,
     };
     notify();
     if (idle) void flush();
@@ -122,7 +129,7 @@ function Shared({ profile }: { profile: boolean }) {
             Save failed. Copy your edits before reloading to check other tabs.
             <button
               onClick={() => {
-                pending = { ...saving, failed: false };
+                sharedWrites.pending = { ...saving, failed: false };
                 notify();
                 void flush();
               }}

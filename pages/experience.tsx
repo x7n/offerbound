@@ -295,6 +295,7 @@ function Studio({
     channel.onmessage = ({ data }) => externalSave(data);
     return () => channel.close();
   }, [revisionChannel]);
+  const [editorKey, setEditorKey] = useState(0);
   const [snapshotting, setSnapshotting] = useState(false);
   const [versionError, setVersionError] = useState("");
   const busy = legacyBusy || upload.running || snapshotting;
@@ -339,7 +340,9 @@ function Studio({
     edit(draft);
     const previous = latest.current;
     if (
-      draft.name !== previous.draft.name &&
+      (draft.name !== previous.draft.name ||
+        draft.targetCompany !== previous.draft.targetCompany ||
+        draft.targetRole !== previous.draft.targetRole) &&
       JSON.stringify(draft.companies) ===
         JSON.stringify(previous.draft.companies) &&
       JSON.stringify(draft.template) === JSON.stringify(previous.draft.template)
@@ -533,7 +536,10 @@ function Studio({
             <VersionHistory
               record={record}
               duplicate={duplicate}
-              restore={upload.edit}
+              restore={(edit) => {
+                upload.edit(edit);
+                setEditorKey((key) => key + 1);
+              }}
               linked={submissions(workspace.plan, record.id)}
               disabled={busy || state !== "Saved" || deleting}
             />
@@ -622,6 +628,7 @@ function Studio({
             )}
           <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
             <Editor
+              key={editorKey}
               record={record}
               change={upload.edit}
               scan={scan}

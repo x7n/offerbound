@@ -39,14 +39,16 @@ export function Field({
 }) {
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const control = useRef<HTMLLabelElement>(null);
   useLayoutEffect(() => {
     if (editing)
       control.current?.querySelector<HTMLElement>("input,textarea")?.focus();
+    else if (returnFocus.current) trigger.current?.focus();
+    returnFocus.current = editing;
   }, [editing]);
   function done() {
     setEditing(false);
-    requestAnimationFrame(() => trigger.current?.focus());
   }
   return editing ? (
     <div

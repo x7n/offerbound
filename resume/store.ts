@@ -433,7 +433,7 @@ export async function save(id: string, next: Draft, expected: number) {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
     if (stored?.revision !== expected) throw new Error("Draft changed");
-    await Promise.all([tx.store.put(next, id), tx.done]);
+    await Promise.all([tx.store.put(restoreDraft(next), id), tx.done]);
   } finally {
     db.close();
   }

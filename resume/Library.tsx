@@ -12,7 +12,7 @@ import {
   type ResumeVersion,
   type Change,
 } from "./store";
-import type { Plan } from "../plan";
+import { readWorkspace, type Plan } from "../plan";
 import { versionSections, versionText } from "./VersionText";
 
 export function DeleteResume({
@@ -27,11 +27,16 @@ export function DeleteResume({
   remove: () => void;
 }) {
   const [confirm, setConfirm] = useState<number>();
+  const [protectedAtClick, setProtected] = useState(false);
   if (confirm !== record.draft.revision)
     return (
       <button
         disabled={disabled}
-        onClick={() => setConfirm(record.draft.revision)}
+        onClick={() => {
+          const current = readWorkspace();
+          setProtected(!current || !!submissions(current.plan, record.id).size);
+          setConfirm(record.draft.revision);
+        }}
       >
         Delete resume
       </button>
@@ -40,13 +45,13 @@ export function DeleteResume({
     <div className="card" role="group" aria-label="Confirm deletion">
       <strong>Delete {resumeName(record)}?</strong>
       <p>
-        {linked
+        {linked || protectedAtClick
           ? "A submitted version is linked to an application. Archive this resume to keep the submission accessible."
           : "Permanently remove this original, draft, all saved versions, findings, receipts and export history from this browser. Active requests will stop and other tabs will lose unsaved edits. Shared records, other resumes and downloads stay intact. Sent requests cannot be recalled."}
       </p>
       <div className="actions">
         <button onClick={() => setConfirm(undefined)}>Cancel</button>
-        {!linked && (
+        {!linked && !protectedAtClick && (
           <button disabled={disabled} onClick={remove}>
             Delete permanently
           </button>

@@ -31,7 +31,9 @@ test("blank template, role groups, guided stories and approved copies stay indep
   await fill("Field label", "Availability");
   await fill("Value", "Spring");
   await click("Done editing");
-  await expect(page.getByText("Saved in this browser", {exact:true})).toBeVisible();
+  await expect(
+    page.getByText("Saved in this browser", { exact: true }),
+  ).toBeVisible();
   await click("Saved resumes");
   await click("Start a blank resume");
   await expect(page.locator("details.component[open]")).toHaveCount(4);
@@ -88,7 +90,9 @@ test("blank template, role groups, guided stories and approved copies stay indep
   await click("Write it yourself");
   await fill("Story", "Led hiring.");
   await click("Save story");
-  await expect(page.getByText("Saved in this browser", {exact:true})).toBeVisible();
+  await expect(
+    page.getByText("Saved in this browser", { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await click("Work Experience");
   await expect(page.locator(".company-head")).toHaveCount(1);
@@ -194,8 +198,11 @@ test("long imported snapshot, duplicate, compare, restore, archive and scoped de
   expect(text).toContain("Riley Chen");
   expect(text).toContain("team 30.");
   expect(text).not.toContain("Riley Taylor");
+  await click("Go to Skills");
+  await click("Add skill");
   await click("Restore as draft");
   await click("Replace working draft");
+  await expect(page.getByRole("button", { name: "Save skill" })).toHaveCount(0);
   await expect(page.getByText("Riley Chen", { exact: true })).toBeVisible();
   await version(2);
   await expect(page.locator(".snapshot")).toContainText("Riley Taylor");
@@ -241,7 +248,9 @@ test("tab switches preserve local imports and failed shared writes can retry", a
   await click("Profile");
   await expect(page.getByText("Riley Chen")).toBeVisible();
   await click("Retry save");
-  await expect(page.getByText("Saved in this browser", {exact:true})).toBeVisible();
+  await expect(
+    page.getByText("Saved in this browser", { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await click("Profile");
   await expect(page.getByText("Riley Chen")).toBeVisible();

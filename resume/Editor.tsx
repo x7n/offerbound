@@ -107,16 +107,20 @@ function StoryCard({
             onChange={(e) => update({ title: e.target.value, approved: false })}
           />
         </label>
-        {fields.map((k) => (
-          <label key={k}>
-            {labels[k]}
-            <textarea
-              rows={3}
-              value={story[k]}
-              onChange={(e) => update({ [k]: e.target.value, approved: false })}
-            />
-          </label>
-        ))}
+        {fields
+          .filter((k) => !shared || k !== "excerpt")
+          .map((k) => (
+            <label key={k}>
+              {labels[k]}
+              <textarea
+                rows={3}
+                value={story[k]}
+                onChange={(e) =>
+                  update({ [k]: e.target.value, approved: false })
+                }
+              />
+            </label>
+          ))}
         <button onClick={remove}>Remove story</button>
       </Edit>
       {!shared && !eligible && story.wording && (
@@ -254,8 +258,9 @@ export function Work({
         )}
       </div>
       <p>
-        Group your roles and teams by company. Leave gaps blank. Verify each
-        contribution and the wording it supports before approving.
+        Group your roles and teams by company. Leave gaps blank.
+        {!shared &&
+          " Verify each contribution and the wording it supports before approving."}
       </p>
       <div className="experience">
         {draft.companies.map(({ id, employer, roles }, i) => (
