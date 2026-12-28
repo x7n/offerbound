@@ -200,8 +200,9 @@ function inventory(data: Snapshot) {
       if (a.submitted) {
         const saved = versions.get(key(a.submitted));
         check(saved && saved.number === a.submitted.number);
-        const suffix = / · Version (\d+)$/.exec(a.submitted.label);
-        if (suffix && a.submitted.label !== saved.name) check(suffix[1] === String(saved.number));
+        const { label } = a.submitted;
+        if (label !== saved.name && / · Version \d+$/.test(label))
+          check(label === saved.name + " · Version " + saved.number || label === "Saved resume · Version " + saved.number);
       }
       for (const s of a.schedule) {
         check(!s.expected || (expected.has(s.expected) && rounds.get(s.expected) === a.role));
@@ -236,10 +237,10 @@ function inventory(data: Snapshot) {
       if (s.origin) {
         const saved = versions.get(key(s.origin));
         check(saved && s.story && saved.stories.get(s.origin.storyId) === s.story);
-        const prefix = saved.name + " · Version ";
-        if (s.origin.label.startsWith(prefix)) {
-          const ordinal = /^(\d+)(?: · |$)/.exec(s.origin.label.slice(prefix.length));
-          if (ordinal) check(ordinal[1] === String(saved.number));
+        const { label } = s.origin;
+        if (label !== saved.name && / · Version \d+(?: · |$)/.test(label)) {
+          const prefix = saved.name + " · Version " + saved.number;
+          check(label === prefix || label.startsWith(prefix + " · "));
         }
       }
       add("Practice sessions", s.id, [c.id, s]);
@@ -269,9 +270,8 @@ function inventory(data: Snapshot) {
     if (from) {
       const saved = versions.get(key(from));
       check(saved && from.resumeId !== r.resumeId && openings.has(from.openingId));
-      const suffix = / · Version (\d+) · ([a-f0-9]{8})$/.exec(from.label);
-      if (suffix && from.label !== saved.name)
-        check(suffix[1] === String(saved.number) && suffix[2] === from.versionId.slice(0, 8));
+      if (from.label !== saved.name && / · Version \d+ · [a-f0-9]{8}$/i.test(from.label))
+        check(from.label === saved.name + " · Version " + saved.number + " · " + from.versionId.slice(0, 8));
     }
   }
   for (const a of data.attempts) {

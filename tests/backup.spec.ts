@@ -174,6 +174,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   await expect(panel.getByText(/Shared Profile and Work Experience/)).toBeVisible();
   for (const change of [
     { applied: "2026-01-03" },
+    { submitted: { ...submitted, label: "Saved resume · Version 1" } },
     { followUp: { ...followUp, done: true } },
     { submitted: { resumeId, versionId, number: 2, label: "Resume · Version 2" } },
     { applied: undefined, submitted: undefined, followUp: undefined },
@@ -193,6 +194,19 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   numbered.companies[0].applications[0].submitted.label = "Saved resume";
   await inspect(page, numbered);
   await expect(panel.getByText("Practice sessions (1)").locator("..")).toContainText("1 conflict");
+  const renamed = JSON.parse(raw);
+  const first = renamed.versions.find((v: { versionId: string }) => v.versionId === earlier);
+  const second = renamed.versions.find((v: { versionId: string }) => v.versionId === versionId);
+  first.companies = second.companies;
+  second.name = "Beta";
+  const origin = renamed.companies[0].sessions[0].origin;
+  origin.versionId = earlier;
+  origin.label = "Resume · Version 1 · Cedar · Engineer";
+  await inspect(page, renamed);
+  await expect(panel.getByText("Practice sessions (1)").locator("..")).toContainText("1 conflict");
+  origin.versionId = versionId;
+  await inspect(page, renamed);
+  await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
   const legacy = JSON.parse(raw);
   for (const row of [legacy.drafts[0], legacy.versions.find((v: { versionId: string }) => v.versionId === versionId)]) {
     delete row.archived;
@@ -221,6 +235,8 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     () => { data.companies[0].applications[0].submitted.versionId = crypto.randomUUID(); },
     () => { data.companies[0].applications[0].submitted.number = 2; },
     () => { data.companies[0].applications[0].submitted.label = "Resume · Version 2"; },
+    () => { data.companies[0].applications[0].submitted.label = "Other · Version 1"; },
+    () => { data.companies[0].sessions[0].origin.label = "Other · Version 2 · Cedar · Engineer"; },
     () => { data.companies[0].sessions[0].origin.label = "Resume · Version 1 · Cedar · Engineer"; },
     () => { data.companies[0].sessions[0].origin.label = "Resume · Version 1"; },
     () => { data.drafts[0].versions.reverse(); },
@@ -253,9 +269,11 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   copy.versions.push({ ...saved, resumeId: tailored.resumeId, versionId: copyId, tailoredFrom: from });
   await inspect(page, copy);
   await expect(panel.getByText("Resume versions (3)")).toBeVisible();
-  from.label = "Resume · Version 1 · " + versionId.slice(0, 8);
-  await inspect(page, copy);
-  await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
+  for (const prefix of ["Resume · Version 1", "Other · Version 2"]) {
+    from.label = prefix + " · " + versionId.slice(0, 8);
+    await inspect(page, copy);
+    await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
   for (const change of [
     { versions: data.versions.map((v: { versionId: string }) => v.versionId === earlier ? { ...v, ...blank } : v) },
     { drafts: [{ ...data.drafts[0], revision: 1 }] },
