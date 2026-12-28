@@ -507,18 +507,26 @@ test("unavailable storage blocks deletion without claiming a submission", async 
   await field("Full name", "Riley Chen");
   await click("Save version");
   for (const view of ["library", "editor"]) {
-    if (view === "editor") await click("Open and edit");
+    await expect(button("Open and edit")).toBeVisible();
+    if (view === "editor") {
+      await click("Open and edit");
+      await expect(button("Save version")).toBeVisible();
+    }
     // Limit the storage failure to the deletion check. Background reads
     // from the workspace clock can otherwise consume a one-shot failure.
     await button("Delete resume").evaluate(target => {
-      const get = Storage.prototype.getItem;
-      Storage.prototype.getItem = function (key) {
-        if (key === "offerbound.plan.v2") throw new DOMException("Unavailable", "SecurityError");
-        return get.call(this, key);
-      };
-      try { (target as HTMLButtonElement).click(); }
-      finally { Storage.prototype.getItem = get; }
+      target.addEventListener("click", () => {
+        const get = Storage.prototype.getItem;
+        Storage.prototype.getItem = function (key) {
+          if (key === "offerbound.plan.v2") {
+            Storage.prototype.getItem = get;
+            throw new DOMException("Unavailable", "SecurityError");
+          }
+          return get.call(this, key);
+        };
+      }, { once: true });
     });
+    await click("Delete resume");
     const dialog = page.getByRole("group", { name: "Confirm deletion" });
     await expect(dialog).toContainText("Check browser storage access");
     await expect(dialog).not.toContainText("linked to an application");
