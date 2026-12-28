@@ -77,6 +77,10 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   match both the story ID and text in that exact version.
   Tailored copies reference the source version and saved opening. A missing
   or deleted source blocks the snapshot. No latest-version substitution occurs.
+  Download and inspection check generated version labels for submissions,
+  tailored copies and linked stories against the referenced version.
+  Full story labels must also match the employer, role and optional story
+  title saved in that version. Older unnumbered labels remain valid.
   Only an existing version 2 resume database is read. A missing database is
   empty. An older database requires opening Experience separately first.
   Legacy records without stable IDs cannot be safely exported.

@@ -561,7 +561,7 @@ Never fall back to the latest draft. Storage errors reject the read.
 Treat all fields as private, including source excerpts and proposals.
 Reading a version grants no permission to share it or evaluate Profile.
 For submitted versions, see [Applications and Today](#applications-and-today).
-Backup restore remains future work.
+For backup coverage and limits, see [local backup and inspection](docs/backup.md).
 
 Select a version to **Download full resume (.txt)**. Review the warning
 before sharing the file. It includes the selected version’s private Profile
