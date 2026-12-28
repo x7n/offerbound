@@ -114,8 +114,8 @@ test("only unambiguous evidence belongs to a story and the link pins its origina
 
 test("manual import fragments cannot discard negation or qualifications in rewrites", () => {
   const facts = {
-    contribution: "Did not lead the migration.",
-    context: "Supported the pilot only.",
+    context: "Did not lead the migration.",
+    contribution: "Supported the pilot only.",
     outcome: "Expected savings remained unverified.",
   };
   const block = "Cedar Labs | Engineer\n- " + Object.values(facts).join("\n- ");
@@ -135,7 +135,7 @@ test("manual import fragments cannot discard negation or qualifications in rewri
   }
   expect(completeRewriteFacts(imported({}), source)).toBe(true);
   const first = block.split("\n- Supported")[0];
-  const narrow = imported({ excerpt: first, context: "", outcome: "" }, first);
+  const narrow = imported({ excerpt: first, context: "", contribution: facts.context, outcome: "" }, first);
   expect(completeRewriteFacts(narrow, source)).toBe(true);
   const markdown = "Experience\n### " + block;
   expect(completeRewriteFacts(narrow, markdown)).toBe(true);
@@ -147,13 +147,13 @@ test("manual import fragments cannot discard negation or qualifications in rewri
   }, firstTwo), source)).toBe(true);
   const prefix = first.slice(0, -1);
   const cut = imported({
-    contribution: facts.contribution.slice(0, -1), excerpt: prefix, context: "", outcome: "",
+    contribution: facts.context.slice(0, -1), excerpt: prefix, context: "", outcome: "",
   }, prefix);
   expect(completeRewriteFacts(cut, markdown)).toBe(false);
   expect(completeRewriteFacts(cut, "Experience\n" + prefix + "\n  without supervision.")).toBe(false);
   for (const patch of [
-    { contribution: "lead the migration." },
-    { context: "Supported the pilot" },
+    { context: "lead the migration." },
+    { contribution: "Supported the pilot" },
     { outcome: "Expected savings" },
   ]) {
     expect(completeRewriteFacts(imported(patch), source)).toBe(false);
@@ -340,4 +340,34 @@ test("review links and rewrite requests require complete evidence terms", () => 
     });
     expect(request.success, text).toBe(valid);
   }
+});
+
+test("imported rewrite and copy facts follow consecutive passages in the cited source", () => {
+  const latency = "Reduced latency by 40%.";
+  const projection = "This figure was a projection only.";
+  const costs = "Reduced costs by 10%.";
+  const block = "Cedar Labs | Engineer\n- " + [latency, projection, costs].join("\n- ");
+  function eligible(context: string, contribution: string, outcome: string, text = block, excerpt = text) {
+    const source = "Experience\n" + text;
+    const output = validateOutput({ kind: "import", text }, { stories: [{
+      employer: "Cedar Labs", title: "Engineer", team: "", dates: "",
+      context, contribution, outcome, excerpt, wording: contribution,
+    }] });
+    if (!output || !("stories" in output)) throw Error("Expected an accepted manual import");
+    const draft: Draft = {
+      companies: [], template: emptyTemplate(), revision: 0, findings: [], receipts: [],
+    };
+    appendSection(draft, output, text, source);
+    return completeRewriteFacts(draft.companies[0].roles[0].stories[0], source);
+  }
+  expect(eligible(latency, costs, projection)).toBe(false);
+  expect(eligible(latency, costs, "")).toBe(false);
+  expect(eligible("", latency, costs)).toBe(false);
+  expect(eligible(latency, latency, projection)).toBe(false);
+  expect(eligible(latency, projection, costs)).toBe(true);
+  expect(eligible("", latency, projection)).toBe(true);
+  expect(eligible(projection, costs, "")).toBe(true);
+  const repeated = block + "\n- " + latency + "\n- " + costs;
+  expect(eligible(latency, costs, "", repeated, block)).toBe(false);
+  expect(eligible(latency, costs, "", repeated, latency + "\n- " + costs)).toBe(true);
 });

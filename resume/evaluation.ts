@@ -3,7 +3,6 @@ import { containsTerm, roleLines, savedRoleMatches, storyFacts, storyRows, type 
 import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
-import { contributionsFor } from "./scan";
 import { segmentExperience } from "./template";
 
 function passageBoundary(previous: string, next: string) {
@@ -28,14 +27,15 @@ export function completeRewriteFacts(
   }
   const block = origin?.block ?? sourceBlock;
   if (!block) return false;
-  const [heading] = roleLines(block);
+  const [heading, ...body] = roleLines(block);
   const matches = segmentExperience(source).blocks.filter(({ text }) => {
     if (!origin) return text === block;
     const [original] = roleLines(text);
     return original.endsWith(heading) &&
       text.startsWith(block, original.length - heading.length);
   });
-  const selected = contributionsFor(block);
+  const selected = storyRows(body);
+  const excerpt = story.excerpt.replace(/\r\n/g, "\n");
   if (!matches.length) return false;
   return matches.every(({ scanText }) => {
     if (!scanText) return false;
@@ -46,9 +46,14 @@ export function completeRewriteFacts(
       ) return;
       return row.replace(bullet, "").trim();
     });
-    return facts.every((fact) =>
-      selected.some((text, index) => text === fact && passages[index] === text),
-    );
+    return selected.some((_, start) => {
+      if (!facts.every((fact, offset) =>
+        passages[start + offset] === fact &&
+        selected[start + offset]?.replace(bullet, "").trim() === fact
+      )) return false;
+      const span = selected.slice(start, start + facts.length).join("\n");
+      return !origin || excerpt.includes(span.replace(bullet, "").trim());
+    });
   });
 }
 

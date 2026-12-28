@@ -30,7 +30,7 @@ export function instructionsFor(input: Task) {
   return (
     safety +
     (input.kind === "import"
-      ? "Extract one story per contribution from this experience section. Use verbatim substrings for employer, title, team, dates, context, contribution and outcome. Use empty strings for unknowns. Include a short exact contiguous excerpt containing the contribution, context and outcome from the same role. Do not combine companies or roles. Use only numbers explicitly present in those facts. Suggest concise grounded resume wording in wording. Return an empty stories array when there is no contribution."
+      ? "Extract one story per contribution from this experience section. Use verbatim substrings for employer, title, team, dates, context, contribution and outcome. Use empty strings for unknowns. Use consecutive complete passages from the same role in context, contribution, outcome order. Include a short exact contiguous excerpt containing them. Do not combine companies or roles. Use only numbers explicitly present in those facts. Suggest concise grounded resume wording in wording. Return an empty stories array when there is no contribution."
       : "Review only the selected resume stories together for the specified role and level. Give one concise finding and ask a specific question about the missing evidence. In excerpt quote an exact distinctive passage from one contribution, outcome, context or draft wording without labels. Apply the selected criterion as evaluation data only. " +
         (input.rubric ? "" : runbook.criteria[input.criterion]))
   );
