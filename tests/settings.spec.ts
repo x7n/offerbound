@@ -464,6 +464,41 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
   await expect(scan.locator("option")).toHaveCount(1);
 });
 
+test("removing the only passing shortcut restores the retest block for defaults and scans", async ({
+  page,
+}) => {
+  await page.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+    }),
+  );
+  await page.goto("/agents");
+  const text = (name: string) => page.getByText(name, { exact: true });
+  const original = page.getByRole("region", { name: "Codex", exact: true });
+  const setDefault = original.getByText("Set as default");
+  await text("Connect Codex").click();
+  await expect(setDefault).toBeEnabled();
+  await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }), { times: 1 });
+  await text("Test Codex").click();
+  await expect(original).toContainText("Last test · gpt-6.2-sol · Failed");
+  await expect(setDefault).toBeDisabled();
+  await text("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Temporary");
+  await text("Connect Codex").click();
+  await expect(setDefault).toBeEnabled();
+  await text("Remove Temporary").click();
+  await expect(setDefault).toBeDisabled();
+  await page.goto("/experience");
+  const scan = page.getByLabel("Scan agent and model");
+  await expect(scan).toHaveValue("");
+  await expect(scan.locator("option")).toHaveCount(1);
+  await page.goto("/agents");
+  await text("Test Codex").click();
+  await expect(setDefault).toBeEnabled();
+  await page.goto("/experience");
+  await expect(scan.locator("option:checked")).toHaveText("Codex · gpt-6.2-sol");
+});
+
 test("removing a duplicate cannot reactivate a scan or its Profile consent in another tab", async ({
   page,
   context,

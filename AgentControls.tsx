@@ -11,7 +11,15 @@ import {
   type Provider,
   type Profile,
 } from "./agents";
-import { matchesProfile, readWorkspace, testedModels, type Plan, type usePlan, type Workspace } from "./plan";
+import {
+  matchesProfile,
+  readWorkspace,
+  receiptIdentity,
+  testedModels,
+  type Plan,
+  type usePlan,
+  type Workspace,
+} from "./plan";
 
 type Pending =
   | { assessment: Assessment; attemptId: string }
@@ -105,7 +113,7 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
         entry.test.profileName ?? providers[entry.test.provider].name;
       setMessage(
         profilesFor(next).some(
-          (p) => p.id === entry.test.profileId && p.name === name,
+          (p) => p.id === receiptIdentity(entry.test) && p.name === name,
         )
           ? name + " test passed."
           : name + " remains disconnected. Successful test receipt saved.",
@@ -311,7 +319,7 @@ export function Connections({
       </p>
       {profiles.map((profile) => {
         const { id, name, provider, engine } = profile;
-        const last = plan.tests.find((t) => (t.profileId ?? t.provider) === id);
+        const last = plan.tests.find((t) => receiptIdentity(t) === id);
         const supported = providers[provider].engines.includes(engine);
         const remaining = profiles.filter((p) => p.id !== id);
         const isDefault = plan.defaultProfile === id;

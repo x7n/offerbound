@@ -335,7 +335,8 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
    The assistance label stays local. Choose
    **Cancel sharing** or **Approve and send**. Editing the answer or
    changing engines closes the review. If the plan changes in another tab,
-   select the destination and review again.
+   a valid destination stays selected. If the selection clears, choose
+   another destination. Review sharing again before sending.
 3. To reassess, open **Review assessment requests** on Today. Expand
    **Submitted work** and choose **Reuse answer** to start from a previous
    submission. You can edit the copy without changing the saved attempt.

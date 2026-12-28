@@ -144,22 +144,25 @@ const schema = z
     );
   });
 export type Plan = z.infer<typeof schema>;
+export function receiptIdentity(test: Plan["tests"][number]) {
+  return test.profileId ?? test.provider;
+}
+
 export function matchesProfile(test: Plan["tests"][number], profile: Profile) {
-  return (test.profileId ?? test.provider) === profile.id &&
+  return receiptIdentity(test) === profile.id &&
     test.provider === profile.provider && test.engine === profile.engine;
 }
 
 export function evaluationKey(test?: Plan["tests"][number]) {
-  return test ? [test.provider, test.engine, test.profileId ?? test.provider].join("/") : "";
+  return test ? [test.provider, test.engine, receiptIdentity(test)].join("/") : "";
 }
 
 export function testedModels(
   plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">,
   purpose: "evaluation" | "scan" = "evaluation",
 ) {
-  const identity = (test: Plan["tests"][number]) => test.profileId ?? test.provider;
   const tested = new Set(
-    plan.tests.filter((test) => test.outcome === "Completed").map(identity),
+    plan.tests.filter((test) => test.outcome === "Completed").map(receiptIdentity),
   );
   const latest = new Map<string, boolean>();
   const seen = new Set<string>();
@@ -167,16 +170,19 @@ export function testedModels(
   // shortcuts, even after removal. A failed first connection grants nothing.
   const eligible = plan.tests.filter((test) => {
     const { provider, engine, outcome } = test;
-    const id = identity(test);
+    const id = receiptIdentity(test);
     const model = provider + "/" + engine;
     if (!tested.has(id) || !plan.connections.includes(provider) ||
         !providers[provider].engines.includes(engine)) return false;
+    if (outcome === "Completed") {
+      const saved = plan.profiles
+        ? plan.profiles.some((p) => p.provider === provider && p.id === id &&
+            (!test.profileId || p.engine === engine))
+        : id === provider;
+      if (!saved) return false;
+    }
     if (!latest.has(model)) latest.set(model, outcome === "Completed");
     if (!latest.get(model) || outcome !== "Completed") return false;
-    if (plan.profiles
-      ? !plan.profiles.some((p) => p.provider === provider && p.id === id &&
-          (!test.profileId || p.engine === engine))
-      : id !== provider) return false;
     const key = purpose === "scan" ? model : evaluationKey(test);
     if (seen.has(key)) return false;
     seen.add(key);
