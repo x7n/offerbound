@@ -534,14 +534,23 @@ test("Add target suggests saved roles only for the matching company", async ({
 test.describe("UTC device", () => {
   test.use({ timezoneId: "UTC" });
 
-  test("URL intake uses the workspace day when the posting arrives", async ({ page }) => {
-    await page.clock.install({ time: new Date("2035-10-11T06:55:00Z") });
-    await page.route(api, (route) => route.fulfill({ headers, json: job }));
-    await page.goto("/agents");
-    await page.getByLabel("Workspace time zone").selectOption("America/Los_Angeles");
-    await page.goto("/");
-    await paste(page, url);
-    await expect(page.getByText("Opening saved.")).toBeVisible();
-    expect((await plan(page)).companies[0].openings?.[0].date).toBe("2035-10-10");
-  });
+  for (const [arrival, expectedDate] of [
+    ["before", "2035-10-10"],
+    ["after", "2035-10-11"],
+  ]) {
+    test(`URL intake uses the workspace day when the posting arrives ${arrival} midnight`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date("2035-10-11T06:59:59Z"));
+      await page.route(api, async (route) => {
+        if (arrival === "after")
+          await page.clock.setFixedTime(new Date("2035-10-11T07:00:01Z"));
+        await route.fulfill({ headers, json: job });
+      });
+      await page.goto("/agents");
+      await page.getByLabel("Workspace time zone").selectOption("America/Los_Angeles");
+      await page.goto("/");
+      await paste(page, url);
+      await expect(page.getByText("Opening saved.")).toBeVisible();
+      expect((await plan(page)).companies[0].openings?.[0].date).toBe(expectedDate);
+    });
+  }
 });
