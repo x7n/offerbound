@@ -1,4 +1,4 @@
-import { identity, preferences, projection } from "./watches";
+import { followedRole, identity, preferences, projection, syncBody } from "./watches";
 import { useState, useSyncExternalStore } from "react";
 import { assessment, provider, receipt } from "./agents";
 import {
@@ -67,10 +67,9 @@ const goal = z.object({
   hours: z.number().min(0.5).max(80).multipleOf(0.5).optional(),
 });
 const role = z.object({
-  id: z.uuid(),
+  ...followedRole.shape,
   stages: z.array(stage).optional(),
   watch: z.boolean().optional(),
-  title: z.string().trim().min(1).max(100),
   level: z.string().max(80),
   location: z.string().max(80),
   goal: goal.optional(),
@@ -146,6 +145,30 @@ export type Workspace = {
   save: (next: Plan) => boolean;
 };
 
+const tenantKey = "offerbound.watch.tenant";
+export const acknowledgedWatch = "offerbound.watch.acknowledged";
+
+function watchTenant(token?: string) {
+  const existing = localStorage.getItem(tenantKey);
+  if (existing) return existing;
+  const tenant = token ?? crypto.randomUUID();
+  localStorage.setItem(tenantKey, tenant);
+  return tenant;
+}
+
+export function startWatch(start: () => boolean) {
+  return navigator.locks.request("offerbound.first-watch", () => {
+    watchTenant();
+    return start();
+  });
+}
+
+export async function ownsWatch(token: string) {
+  const tenant = localStorage.getItem(tenantKey) ??
+    await navigator.locks.request("offerbound.first-watch", () => watchTenant(token));
+  return tenant === token;
+}
+
 const legacyKey = "offerbound.plan.v1";
 const key = "offerbound.plan.v2";
 function read() {
@@ -187,6 +210,14 @@ export function readWorkspace(
         ? { companies: [], selected: null, attempts: [] }
         : JSON.parse(raw),
     );
+    const tenant = localStorage.getItem(tenantKey);
+    if (tenant && !plan.monitor)
+      plan.monitor = identity.parse({ token: tenant, revision: 1, dismissed: [] });
+    if (plan.monitor?.cleared) {
+      const active = { ...plan, monitor: { ...plan.monitor, cleared: undefined } };
+      if (localStorage.getItem(acknowledgedWatch) !== syncBody(active).body)
+        plan.monitor.cleared = undefined;
+    }
     const isCurrent = () => read() === raw;
     return {
       plan,
@@ -197,8 +228,15 @@ export function readWorkspace(
           if (!parsed.success || !isCurrent()) return false;
           const watches = projection(parsed.data);
           if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
+            const acknowledged =
+              plan.monitor?.cleared ||
+              localStorage.getItem(acknowledgedWatch) === syncBody(plan).body;
             parsed.data.monitor = {
-              token: plan.monitor?.token ?? crypto.randomUUID(),
+              token: plan.monitor?.token ??
+                identity.shape.token.parse(localStorage.getItem(tenantKey)),
+              previous: acknowledged && plan.monitor
+                ? plan.monitor.revision
+                : plan.monitor?.previous ?? 0,
               revision: (plan.monitor?.revision ?? 0) + 1,
               dismissed: parsed.data.monitor?.dismissed ?? [],
               conflict: plan.monitor?.conflict,

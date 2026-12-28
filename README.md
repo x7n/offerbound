@@ -175,8 +175,10 @@ withdrawals. Edits and reloads leave the conflict in place until you confirm
 the full settings. The previous schedule can run until the service confirms
 the change.
 
-Browser storage holds a random workspace key, settings and dismissed links.
-Only the key, revision, company ID, board, schedule, followed role IDs and
+Browser storage keeps the random watch key separate from the plan so a stale
+plan write cannot lose access to a schedule. It also retains the last synced
+request. Updates must follow the service revision the browser acknowledged.
+Only the key, revisions, company ID, board, schedule, followed role IDs and
 titles, and excluded posting IDs for those boards go to the loopback service.
 It stores these, check times, outcomes and matching public titles, URLs and
 role IDs under `~/.offerbound/<port>/watches.sqlite`. Anyone with access to

@@ -8,7 +8,14 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import { readWorkspace, type Company, type Plan } from "./plan";
+import {
+  acknowledgedWatch,
+  readWorkspace,
+  ownsWatch,
+  startWatch,
+  type Company,
+  type Plan,
+} from "./plan";
 import { findOpening, postingLink, readPosting, savePosting } from "./postings";
 import {
   roleName,
@@ -65,6 +72,10 @@ export function Monitoring({
       try {
         if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
           throw Error();
+        if (token && body !== "null") {
+          if (!(await ownsWatch(token))) throw Error();
+          if (stale) return;
+        }
         const response = await fetch("/local-watches", {
           method: "POST",
           body,
@@ -95,8 +106,12 @@ export function Monitoring({
             setSnapshot({ body, conflict: { token, revision }, retryFailed: true });
           return;
         }
-        if (response.ok)
-          reports = response.status === 204 ? [] : await response.json();
+        if (response.ok) {
+          const result = response.status === 204 ? [] : await response.json();
+          if (!stale && body !== "null")
+            localStorage.setItem(acknowledgedWatch, body);
+          reports = result;
+        }
       } catch {
         /* The local service may be stopped. */
       }
@@ -134,12 +149,15 @@ export function Monitoring({
       syncBody(latest.plan).body === body &&
       conflict !== undefined &&
       Number.isSafeInteger(conflict) &&
-      conflict > 0 &&
+      conflict >= 0 &&
       latest.save({
         ...latest.plan,
         monitor: {
           ...monitor,
           revision: Math.max(conflict, monitor.revision) + 1,
+          previous: monitor.conflict?.withdrawalsOnly
+            ? (monitor.previous ?? conflict)
+            : conflict,
           conflict: oversized
             ? { revision: conflict, withdrawalsOnly: true }
             : undefined,
@@ -307,7 +325,7 @@ export function Controls({ company, update, plan }: Context) {
               return;
             }
             try {
-              await navigator.locks.request("offerbound.first-watch", start);
+              await startWatch(start);
             } catch {
               setError(
                 "Could not coordinate the first watch across tabs. Use a browser with Web Locks enabled.",

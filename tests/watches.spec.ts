@@ -7,7 +7,8 @@ import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import type { Plan } from "../plan";
 import { monitoring, readBoard } from "../local/watches";
-import { source, syncBody, syncRequest, type Sync } from "../watches";
+import { postingLink, source } from "../greenhouse";
+import { syncBody, syncRequest, type Sync } from "../watches";
 
 const roles = [
   "Platform Engineer",
@@ -16,6 +17,7 @@ const roles = [
 ].map((title) => ({ id: crypto.randomUUID(), title }));
 const config: Sync = {
   revision: 1,
+  previous: 0,
   token: crypto.randomUUID(),
   watches: [
     {
@@ -35,6 +37,40 @@ const jobs = [roles[1].title, roles[2].title, "Frontend Engineer"].map(
   }),
 );
 const day = 86400000;
+
+test("a stale predecessor cannot resume or recreate a withdrawn watch", async ({}, info) => {
+  const db = monitoring(info.outputPath("db"), () => day, async () => jobs);
+  const watch = config.watches[0];
+  for (const watches of [[], [{ ...watch, paused: true }]]) {
+    const initial = { ...config, token: crypto.randomUUID() };
+    db.sync(initial);
+    const withdrawn = { ...initial, revision: 2, previous: 1, watches };
+    const before = db.sync(withdrawn);
+    const consent = [{ id: watch.id, board: watch.board, paused: false }];
+    const compact = { token: initial.token, revision: 2, previous: 1, consent };
+    expect(db.sync(compact)).toBeUndefined();
+    expect(db.sync({ ...compact, revision: 3 })).toBeUndefined();
+    expect(db.sync({ ...initial, revision: 3, previous: 1 })).toBeUndefined();
+    expect(db.sync(withdrawn)).toEqual(before);
+    const resumed = db.sync({ ...initial, revision: 4, previous: 2 });
+    expect(resumed?.[0].next).toBe(watches.length ? day * 2 : day);
+  }
+  db.close();
+});
+
+test("watch roles reject private fields and links share the hosted identity", () => {
+  const watch = config.watches[0];
+  const role = { ...roles[0], title: "  Platform Engineer  " };
+  const request = { ...config, watches: [{ ...watch, roles: [role] }] };
+  const parsed = syncRequest.parse(request);
+  expect("watches" in parsed && parsed.watches[0].roles).toEqual([roles[0]]);
+  for (const extra of [{ location: "Boston" }, { level: "Staff" }, { title: " " }])
+    expect(syncRequest.safeParse({
+      ...config, watches: [{ ...watch, roles: [{ ...role, ...extra }] }],
+    }).success).toBe(false);
+  expect(postingLink("https://boards.greenhouse.io/harbor/jobs/12?ref=job")?.source)
+    .toBe("https://job-boards.greenhouse.io/harbor/jobs/12");
+});
 
 test("watch settings accept only the advertised check intervals", async ({}, info) => {
   const db = monitoring(info.outputPath("db"), () => day, async () => []);
@@ -95,7 +131,7 @@ test("one due read, edits, failures, recovery, stale revisions and restart", asy
     next: now + day,
     success: now,
   });
-  request.revision++;
+  request.previous = request.revision++;
   request.watches[0].roles.push({ id: crypto.randomUUID(), title: "Frontend" });
   request.watches[0].excluded.push(1);
   expect(status().next).toBe(now + day);
@@ -116,18 +152,18 @@ test("one due read, edits, failures, recovery, stale revisions and restart", asy
   expect(status().matches.map((m) => m.source)).toEqual(
     jobs.slice(1).map((j) => j.source),
   );
-  request.revision++;
+  request.previous = request.revision++;
   request.watches[0].paused = true;
   expect(status().next).toBeNull();
   now += day * 10;
   await db.tick();
   expect(calls).toBe(4);
-  request.revision++;
+  request.previous = request.revision++;
   request.watches[0].paused = false;
   expect(status().next).toBe(now + day);
   now += day;
   const late = db.tick();
-  request.revision++;
+  request.previous = request.revision++;
   request.watches[0].roles = [];
   expect(status().matches).toEqual([]);
   await late;
@@ -150,7 +186,7 @@ test("a fresh board replaces stale titles and closed listings using the latest f
   now += day;
   board = [{ ...jobs[0], title: "Staff Platform Engineer, Data" }, jobs[2]];
   const reading = db.tick();
-  request.revision++;
+  request.previous = request.revision++;
   request.watches[0].roles.push({
     id: crypto.randomUUID(),
     title: "Frontend Engineer",
@@ -162,7 +198,7 @@ test("a fresh board replaces stale titles and closed listings using the latest f
   );
   now += day;
   const paused = db.tick();
-  request.revision++;
+  request.previous = request.revision++;
   request.watches[0].paused = true;
   db.sync(request);
   await paused;
@@ -228,7 +264,7 @@ test("oversized changes preserve history and only withdraw consent", async ({}, 
         })),
       },
     ],
-    monitor: { token: config.token, revision: 2, dismissed: [] },
+    monitor: { token: config.token, revision: 2, previous: 1, dismissed: [] },
     selected: null,
     tests: [],
     attempts: [],
@@ -263,7 +299,7 @@ test("oversized changes preserve history and only withdraw consent", async ({}, 
   plan.companies[1].monitor!.board = "harbor";
   plan.companies.shift();
   expect(db.sync(largeRequest())).toBeUndefined();
-  plan.monitor!.revision++;
+  plan.monitor!.previous = plan.monitor!.revision++;
   const removal = largeRequest();
   expect(db.sync(removal)).toEqual([]);
   expect(db.sync(removal)).toEqual([]);
@@ -292,10 +328,10 @@ test("interrupted claim retries once and deleted watches cannot be resurrected",
   });
   now += day;
   const retry = db.tick();
-  db.sync({ ...config, revision: 2, watches: [] });
+  db.sync({ ...config, previous: 1, revision: 2, watches: [] });
   await retry;
   expect(db.sync(config)).toBeUndefined();
-  expect(db.sync({ ...config, revision: 2, watches: [] })).toEqual([]);
+  expect(db.sync({ ...config, previous: 1, revision: 2, watches: [] })).toEqual([]);
   db.close();
 });
 
@@ -327,6 +363,8 @@ test("loopback watch runs with browser closed, survives restart and saves into t
   const origin = "http://127.0.0.1:" + port;
   const fixture = info.outputPath("board.mjs");
   const log = info.outputPath("reads");
+  const advance = info.outputPath("next-day");
+  const initialTime = Date.now();
   const postings = jobs.map((j, i) => ({
     id: i + 1,
     title: i === 2 ? "Senior Backend Engineer II" : j.title,
@@ -335,12 +373,14 @@ test("loopback watch runs with browser closed, survives restart and saves into t
   await writeFile(
     fixture,
     `
-    import { appendFileSync } from "node:fs";
+    import { appendFileSync, existsSync } from "node:fs";
+    const advanced = () => existsSync(${JSON.stringify(advance)});
+    Date.now = () => ${initialTime} + (advanced() ? ${day} : 0);
     const original = global.fetch;
     global.fetch = async (url, init) => {
       if (!String(url).includes("greenhouse.io")) return original(url, init);
       appendFileSync(${JSON.stringify(log)}, JSON.stringify([url, init.credentials, init.redirect]) + "\\n");
-      return Response.json({ jobs: ${JSON.stringify(postings)} });
+      return Response.json({ jobs: advanced() ? ${JSON.stringify(postings)} : [] });
     };
   `,
   );
@@ -465,11 +505,28 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     expect([...tokens]).toEqual([JSON.parse(payload).token]);
     expect(payload).not.toContain("private-level");
     expect(payload).not.toContain(company.name);
+    const initial = JSON.parse(payload);
+    const status = async () => {
+      const response = await request.post(endpoint, { headers, data: initial });
+      return (await response.json())[0];
+    };
+    await expect.poll(status).toMatchObject({
+      success: initialTime,
+      next: initialTime + day,
+      matches: [],
+    });
     const storageState = await page.context().storageState();
     await page.context().close();
-    await expect
-      .poll(() => readFile(log, "utf8").catch(() => ""))
-      .toContain("/harbor/jobs");
+    await writeFile(advance, "");
+    await expect.poll(async () =>
+      (await readFile(log, "utf8")).trim().split("\n").length,
+    ).toBe(2);
+    await expect.poll(status).toMatchObject({
+      attempt: initialTime + day,
+      success: initialTime + day,
+      next: initialTime + 2 * day,
+      outcome: "found",
+    });
     await stop();
     stop = await start();
     const context = await browser.newContext({ storageState });
@@ -601,9 +658,24 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       plan.companies[0].monitor.paused = false;
       localStorage.setItem(key, JSON.stringify(plan));
     });
+    let releaseConflict!: () => void;
+    const delayed = new Promise<void>((resolve) => { releaseConflict = resolve; });
+    let received!: () => void;
+    const rejected = new Promise<void>((resolve) => { received = resolve; });
+    await next.route(endpoint, async (route) => {
+      const response = await request.post(endpoint, {
+        headers, data: route.request().postDataJSON(),
+      });
+      expect(response.status()).toBe(409);
+      received();
+      await delayed;
+      await route.fulfill({ response });
+    }, { times: 1 });
     await next.reload();
-    await expect(retry).toBeVisible();
+    await rejected;
     await next.getByLabel("Company frequency").selectOption("Every 6 hours");
+    await expect(retry).toBeVisible();
+    releaseConflict();
     await next.reload();
     await expect(retry).toBeVisible();
     await expect(next.getByLabel("Company frequency")).toHaveValue("Every 6 hours");
@@ -625,6 +697,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       localStorage.setItem(key, JSON.stringify(plan));
       return plan.monitor.revision;
     });
+    active.previous = active.revision - 1;
     expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
     await next.reload();
     const retryConsent = next.getByRole("button", { name: "Retry pauses and deletions" });
@@ -647,9 +720,17 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await next.getByRole("button", { name: "Delete watch" }).click();
     await retry.click();
     await expect(next.getByText(/Changes are pending/)).toBeVisible();
+    active.previous = paused.revision;
     active.revision += 10;
     expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
     await next.unroute(endpoint);
+    await next.evaluate(() => {
+      const key = "offerbound.plan.v2";
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      delete plan.monitor;
+      plan.companies[0].name = "Preserved manual edit";
+      localStorage.setItem(key, JSON.stringify(plan));
+    });
     await next.reload();
     await expect(retry).toBeVisible();
     await expect(next.getByText(/Local service unavailable/)).toHaveCount(0);
@@ -667,6 +748,12 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await next.reload();
     await retry.click();
     await expect(next.getByText("No watches scheduled.")).toBeVisible();
+    const recovered = await next.evaluate(() =>
+      JSON.parse(localStorage.getItem("offerbound.plan.v2")!),
+    );
+    expect(recovered.monitor.token).toBe(active.token);
+    expect(recovered.companies[0].name).toBe("Preserved manual edit");
+    expect(recovered.companies[0].openings).toEqual(saved.openings);
     const removed = await request.post(endpoint, {
       headers,
       data: { ...active, revision: active.revision + 1, watches: [] },
@@ -680,13 +767,13 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByText(/Live monitoring and alerts are unavailable/)).toBeVisible();
     await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
     await next.context().close();
-    expect((await readFile(log, "utf8")).trim().split("\n")).toEqual([
-      JSON.stringify([
+    expect((await readFile(log, "utf8")).trim().split("\n")).toEqual(
+      Array(2).fill(JSON.stringify([
         "https://boards-api.greenhouse.io/v1/boards/harbor/jobs",
         "omit",
         "error",
-      ]),
-    ]);
+      ])),
+    );
     expect(
       await readFile(join(home, ".offerbound", port, "watches.sqlite"), "utf8"),
     ).not.toContain("private-level");

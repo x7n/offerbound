@@ -1,3 +1,7 @@
+export function source(board: string, id: number) {
+  return `https://job-boards.greenhouse.io/${board}/jobs/${id}`;
+}
+
 export function postingLink(input: string) {
   const text = input.trim();
   if (!/^https?:\/\//i.test(text) || /[\s\\]/.test(text) || !URL.canParse(text))
@@ -13,7 +17,7 @@ export function postingLink(input: string) {
   if (!match) return { source: text };
   const [, board, id] = match;
   return {
-    source: `https://job-boards.greenhouse.io/${board}/jobs/${id}`,
+    source: source(board, Number(id)),
     endpoint: `https://boards-api.greenhouse.io/v1/boards/${board}/jobs/${id}`,
     id: Number(id),
   };

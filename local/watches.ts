@@ -2,10 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { postingLink, publicJSON } from "../greenhouse.ts";
+import { postingLink, publicJSON, source } from "../greenhouse.ts";
 import {
   frequencies,
-  source,
   type Config,
   type Report,
   type syncRequest,
@@ -38,7 +37,11 @@ export async function readBoard(board: string) {
 }
 
 type Watch = Report & { config: Config };
-type State = { revision: number; watches: Watch[] };
+type State = {
+  revision: number;
+  watches: Watch[];
+  consent?: Pick<Config, "id" | "board" | "paused">[];
+};
 const interval = (config: Config) => frequencies[config.cadence] * 3600000;
 const retry = 15 * 60000;
 function words(title: string) {
@@ -128,24 +131,28 @@ export function monitoring(
       const { token, revision } = request;
       const state = load(token);
       if (revision < state.revision) return;
+      if (revision > state.revision && request.previous !== state.revision)
+        return;
       if ("consent" in request) {
+        const { consent } = request;
+        if (revision === state.revision)
+          return JSON.stringify(consent) === JSON.stringify(state.consent)
+            ? []
+            : undefined;
         const retained = state.watches.flatMap((watch) => {
-          const entry = request.consent.find((c) => c.id === watch.id);
+          const entry = consent.find((c) => c.id === watch.id);
           if (!entry || entry.board !== watch.config.board) return [];
           return entry.paused && watch.next !== null
             ? [reconcile({ ...watch.config, paused: true }, watch, now())]
             : [watch];
         });
-        if (revision === state.revision) {
-          if (state.watches.some((watch, i) => retained[i] !== watch)) return;
-        } else {
-          save(token, { revision, watches: retained });
-        }
+        save(token, { revision, watches: retained, consent });
         return [];
       }
       const { watches } = request;
       if (revision > state.revision) {
         state.revision = revision;
+        delete state.consent;
         state.watches = watches.map((c) =>
           reconcile(
             c,

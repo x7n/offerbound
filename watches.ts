@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { postingLink } from "./greenhouse.ts";
+import { postingLink, source } from "./greenhouse.ts";
 import type { Plan } from "./plan";
 
 export const frequencies = { Daily: 24, "Every 6 hours": 6, Weekly: 168 };
@@ -11,21 +11,26 @@ export const preferences = z.strictObject({
 export const identity = z.strictObject({
   token: z.uuidv4(),
   revision: z.int().positive(),
+  previous: z.int().nonnegative().optional(),
   dismissed: z.array(z.string()),
   cleared: z.literal(true).optional(),
   conflict: z.strictObject({
-    revision: z.int().positive(),
+    revision: z.int().nonnegative(),
     withdrawalsOnly: z.boolean(),
   }).optional(),
 });
+export const followedRole = z.strictObject({
+  id: z.uuid(),
+  title: z.string().trim().min(1).max(100),
+});
 const config = preferences.extend({
   id: z.uuid(),
-  roles: z.array(
-    z.strictObject({ id: z.uuid(), title: z.string().trim().min(1).max(100) }),
-  ),
+  roles: z.array(followedRole),
   excluded: z.array(z.int().positive()),
 });
-const version = identity.pick({ token: true, revision: true });
+const version = identity
+  .pick({ token: true, revision: true, previous: true })
+  .required();
 function uniqueCompanies(items: { id: string }[]) {
   return new Set(items.map((w) => w.id)).size === items.length;
 }
@@ -74,16 +79,12 @@ export function projection(plan: Plan): Config[] {
   );
 }
 
-export function source(board: string, id: number) {
-  return `https://job-boards.greenhouse.io/${board}/jobs/${id}`;
-}
-
 export function syncBody(plan: Plan) {
   if (!plan.monitor || plan.monitor.cleared)
     return { body: "null", oversized: false };
-  const { token, revision } = plan.monitor;
+  const { token, revision, previous = 0 } = plan.monitor;
   const watches = projection(plan);
-  const body = JSON.stringify({ token, revision, watches });
+  const body = JSON.stringify({ token, revision, previous, watches });
   if (new TextEncoder().encode(body).length <= 65536)
     return { body, oversized: false };
   const consent = watches.map(({ id, board, paused, roles }) => ({
@@ -92,7 +93,7 @@ export function syncBody(plan: Plan) {
     paused: paused || !roles.length,
   }));
   return {
-    body: JSON.stringify({ token, revision, consent }),
+    body: JSON.stringify({ token, revision, previous, consent }),
     oversized: true,
   };
 }
