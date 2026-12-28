@@ -652,3 +652,35 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await scan.selectOption(original);
   await expect(consent).not.toBeChecked();
 });
+
+test("editing another shortcut preserves the pending name and engine", async ({
+  page,
+  context,
+}) => {
+  await context.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+    }),
+  );
+  await page.goto("/agents");
+  const text = (name: string) => page.getByText(name, { exact: true });
+  await text("Connect Codex").click();
+  await text("Add another Codex").click();
+  const name = page.getByLabel("Codex name");
+  const engine = page.getByLabel("Codex test model");
+  await name.fill("Brief review");
+  await text("Connect Codex").click();
+  await expect(text("Test Brief review")).toBeVisible();
+  await expect(name).toHaveValue("");
+  await name.fill("Second opinion");
+  await engine.selectOption("gpt-6.2-astra");
+  const other = await context.newPage();
+  await other.goto("/agents");
+  await other.getByText("Remove Brief review").click();
+  await expect(text("Test Brief review")).toHaveCount(0);
+  await expect(name).toHaveValue("Second opinion");
+  await expect(engine).toHaveValue("gpt-6.2-astra");
+  await text("Connect Codex").click();
+  await expect(text("Test Second opinion")).toBeVisible();
+  await expect(name).toHaveValue("");
+});

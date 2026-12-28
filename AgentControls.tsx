@@ -402,7 +402,7 @@ export function Connections({
           const connected = plan.connections.includes(id);
           const add = (
             <AddConnection
-              key={profiles.filter((p) => p.provider === id).length}
+              profiles={profiles}
               provider={id}
               busy={busy}
               connected={connected}
@@ -437,12 +437,14 @@ export function Connections({
 }
 
 function AddConnection({
+  profiles,
   provider,
   connected,
   busy,
   test,
   last,
 }: {
+  profiles: Profile[];
   provider: Provider;
   connected: boolean;
   busy: boolean;
@@ -451,6 +453,12 @@ function AddConnection({
 }) {
   const { name, engines } = providers[provider];
   const [label, setLabel] = useState(connected ? "" : name);
+  const [submitted, setSubmitted] = useState<string>();
+  // Only saving this draft should reset it, including a successful retry.
+  if (submitted && profiles.some((p) => p.id === submitted)) {
+    setSubmitted(undefined);
+    setLabel("");
+  }
   const profileName = normalizeName(label);
   const [engine, setEngine] = useState(
     last && engines.includes(last.engine) ? last.engine : engines[0],
@@ -487,17 +495,11 @@ function AddConnection({
       <button
         type="button"
         disabled={busy || !profileName}
-        onClick={() =>
-          test(
-            {
-              id: crypto.randomUUID(),
-              name: profileName,
-              provider,
-              engine,
-            },
-            true,
-          )
-        }
+        onClick={() => {
+          const id = crypto.randomUUID();
+          setSubmitted(id);
+          test({ id, name: profileName, provider, engine }, true);
+        }}
       >
         Connect {name}
       </button>
