@@ -740,7 +740,10 @@ main > .watch-report { margin: 14px 0; }
   .application-row > a { justify-self: start; }
 }
 @media (max-width: 27rem) {
+  header .bar { min-height: 52px; padding-block: 4px; }
   header nav { display: grid; grid-template-columns: repeat(3, 1fr); }
+  header nav svg { display: none; }
+  header nav a { justify-content: center; padding-block: 4px; font-size: .8125rem; }
   .application-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .application-row > div:nth-child(2) { display: flex; align-items: baseline; gap: 10px; }
 }

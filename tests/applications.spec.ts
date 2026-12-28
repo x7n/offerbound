@@ -38,6 +38,7 @@ test("applications keep exact parallel interviews, other companies and practice 
     date: "2020-04-02",
     completed: true,
   };
+  const untimed = { id: id(), name: "Lunch", date: earlier.date };
   const app = {
     id: id(),
     role: role.id,
@@ -45,7 +46,7 @@ test("applications keep exact parallel interviews, other companies and practice 
     status: "Interviewing",
     next: "Prepare",
     notes: "Panel notes",
-    schedule: [later, prior, earlier],
+    schedule: [later, prior, earlier, untimed],
   };
   const practice = [true, false].map((paused) => ({
     id: id(),
@@ -133,6 +134,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   await selected.getByText(/Practice and history/).click();
   const history = page.locator("#round-" + rounds[1].id);
   await expect(history).toBeInViewport();
+  await expect(history).toContainText("10:00 · Payments");
   await history.locator("summary").click();
   await expect(history).toContainText("Team example");
   await page.goBack();
@@ -195,6 +197,7 @@ test("applications keep exact parallel interviews, other companies and practice 
       cancelled: true,
       completed: false,
     },
+    untimed,
   ]);
   expect(stored.companies[1].applications[0].schedule[0].name).toBe("Intro");
 });

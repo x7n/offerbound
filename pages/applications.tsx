@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import {
   activeInterview,
@@ -42,12 +41,11 @@ function ApplicationRow({
   const today = useLocalDate();
   const role = company.roles.find((r) => r.id === app.role);
   const url =
-    targetUrl(company, role) +
-    "&view=Applications&application=" +
-    app.id +
-    (filter === filters[0] ? "" : "&filter=" + encodeURIComponent(filter));
-  const ordered = [...app.schedule].sort((a, b) =>
-    slot(a).localeCompare(slot(b)),
+    targetUrl(company, role) + "&view=Applications&application=" + app.id;
+  const ordered = [...app.schedule].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.time ?? "24:00").localeCompare(b.time ?? "24:00"),
   );
   function upcoming(item: Scheduled) {
     return (
@@ -70,7 +68,8 @@ function ApplicationRow({
           {item === next && "Next · "}
           {interviewStatus(item)}
           <small>
-            {slot(item)} · {label}
+            {slot(item)}
+            {!item.time && " · Time unset"} · {label}
           </small>
           {stage && stage.order !== "Single" && (
             <small>
@@ -116,8 +115,15 @@ function ApplicationRow({
 }
 
 export default function Applications({ plan }: Workspace) {
-  const router = useRouter();
-  const filter = filters.find((s) => s === router.query.filter) ?? filters[0];
+  const key = "offerbound.applicationFilter";
+  const [filter, setFilter] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(key);
+      return filters.find((s) => s === saved) ?? filters[0];
+    } catch {
+      return filters[0];
+    }
+  });
   const [now, setNow] = useState(localTime);
   useEffect(() => {
     let timer: number;
@@ -148,14 +154,12 @@ export default function Applications({ plan }: Workspace) {
               value={filter}
               onChange={(event) => {
                 const value = event.target.value;
-                void router.replace(
-                  {
-                    pathname: "/applications",
-                    query: value === filters[0] ? {} : { filter: value },
-                  },
-                  undefined,
-                  { scroll: false },
-                );
+                setFilter(value);
+                try {
+                  sessionStorage.setItem(key, value);
+                } catch {
+                  // The list still works when browser storage is restricted.
+                }
               }}
             >
               {filters.map((value) => (

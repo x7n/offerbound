@@ -17,7 +17,12 @@ import {
   type Application,
   type Scheduled,
 } from "./interviews";
-import { roleLabel, roleName, targetUrl, type TargetNavigation } from "./readiness";
+import {
+  roleLabel,
+  roleName,
+  targetUrl,
+  type TargetNavigation,
+} from "./readiness";
 import type { Company, Role } from "./plan";
 
 type Opening = NonNullable<Company["openings"]>[number];
@@ -333,14 +338,7 @@ export function Applications(ctx: Context) {
     <section className="panel">
       {focused ? (
         <>
-          <Link
-            href={{
-              pathname: "/applications",
-              query: query.filter ? { filter: query.filter } : {},
-            }}
-          >
-            Back to applications
-          </Link>
+          <Link href="/applications">Back to applications</Link>
           {!records?.length ? (
             <p>Application unavailable.</p>
           ) : (
@@ -379,7 +377,13 @@ export function Applications(ctx: Context) {
             ).map((s) => {
               const { label, linked } = scheduleLabels(company, a, s);
               const role = company.roles.find((r) => r.id === a.role);
-              const practice = targetUrl(company, role) + "#round-";
+              const practice =
+                targetUrl(company, role) +
+                "&application=" +
+                a.id +
+                "&interview=" +
+                s.id +
+                "#round-";
               return (
                 <div
                   className="actions spread"
@@ -404,7 +408,9 @@ export function Applications(ctx: Context) {
                           Practice and history · {linked ?? label}
                         </Link>
                         {s.expected && hasRoundHistory(company, s.id) && (
-                          <Link href={practice + s.id}>Original interview history</Link>
+                          <Link href={practice + s.id}>
+                            Original interview history
+                          </Link>
                         )}
                       </>
                     )}

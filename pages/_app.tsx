@@ -58,13 +58,12 @@ export default function App({ Component, router }: AppProps) {
     router.pathname === "/assess" ||
     (router.pathname === "/practice" &&
       questions.some((q) => q.id === router.query.question));
-  const pageKey = router.pathname === "/applications" ? router.pathname : router.asPath;
-  const previousPath = useRef(pageKey);
+  const previousPath = useRef(router.asPath);
   useEffect(() => {
-    if (ready && previousPath.current !== pageKey)
+    if (ready && previousPath.current !== router.asPath)
       document.querySelector("h1")?.focus({ preventScroll: true });
-    if (ready) previousPath.current = pageKey;
-  }, [pageKey, ready]);
+    if (ready) previousPath.current = router.asPath;
+  }, [router.asPath, ready]);
 
   return (
     <LocalDateProvider>
@@ -141,7 +140,7 @@ export default function App({ Component, router }: AppProps) {
         ) : ready ? (
           <Monitoring plan={workspace.plan} probe={router.query.view === "Openings"}>
             <Component
-              key={pageKey}
+              key={router.asPath}
               {...(router.pathname === "/targets" && { search, setSearch })}
               {...((router.pathname === "/" || router.pathname === "/openings") && {
                 hasDraft,

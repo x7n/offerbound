@@ -1,3 +1,4 @@
+import { useRouter } from "next/router";
 import { useLocalDate } from "./LocalDate";
 import { useState } from "react";
 import Link from "next/link";
@@ -5,6 +6,8 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   hasRoundHistory,
+  scheduleLabels,
+  slot,
   roundTypes,
   preparation,
   recommendation,
@@ -403,6 +406,11 @@ export default function InterviewProcess(
 ) {
   const { role, company, plan, update } = props;
   const today = useLocalDate();
+  const { query } = useRouter();
+  const application = company.applications?.find(
+    (a) => a.role === role.id && a.id === query.application,
+  );
+  const selected = application?.schedule.find((s) => s.id === query.interview);
   const { rounds, next, records } = preparation(company, role, plan, today);
   const expectedCount =
     role.stages?.reduce((n, s) => n + s.interviews.length, 0) ?? 0;
@@ -473,6 +481,8 @@ export default function InterviewProcess(
     );
   }
   function interview(r: Interview) {
+    const focused = application && selected &&
+      (selected.expected === r.id || selected.id === r.id);
     const schedule = r.original ?? r.schedule;
     const linked = r.original?.linked;
     return (
@@ -491,7 +501,11 @@ export default function InterviewProcess(
             {practice(r)}
           </div>
         </div>
-        {schedule && (
+        {focused ? (
+          <p>
+            {slot(selected)} · {scheduleLabels(company, application, selected).context} · {application.status}
+          </p>
+        ) : schedule && (
           <p>
             {linked && "Historical round · Linked to " + linked + " · "}
             {schedule.cancelled && "Cancelled · "}
