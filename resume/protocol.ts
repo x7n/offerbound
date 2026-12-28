@@ -106,7 +106,9 @@ export function supportedNumbers(item: Evidence & { wording: string }) {
   return numbers(item.wording).every((n) => known.has(n));
 }
 
-function factIndex(source: string, quote: string, metrics = source) {
+type Boundary = (source: string, index: number) => boolean;
+
+function factIndex(source: string, quote: string, metrics = source, boundary?: Boundary) {
   if (!quote) return 0;
   // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
   const endsInUnit =
@@ -118,8 +120,8 @@ function factIndex(source: string, quote: string, metrics = source) {
     let at = source.indexOf(quote, from);
     while (
       at >= 0 &&
-      endsInUnit &&
-      /\w/iu.test(source.charAt(at + quote.length))
+      ((endsInUnit && /\w/iu.test(source.charAt(at + quote.length))) ||
+        (boundary && (!boundary(source, at) || !boundary(source, at + quote.length))))
     )
       at = source.indexOf(quote, at + 1);
     return at;
@@ -140,8 +142,8 @@ function factIndex(source: string, quote: string, metrics = source) {
   return start;
 }
 
-export function containsFact(source: string, quote: string) {
-  return factIndex(source, quote) >= 0;
+export function containsFact(source: string, quote: string, boundary?: Boundary) {
+  return factIndex(source, quote, source, boundary) >= 0;
 }
 
 export function citedEvidence(

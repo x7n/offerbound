@@ -158,7 +158,7 @@ export function Requests({
           cards: [],
         };
         function show(event:StreamEvent) {
-          if(event.type==="field")throw Error();
+          if(event.type==="field" || event.type==="fit")throw Error();
           if (controller.signal.aborted || !workspace.isCurrent()) return;
           if (event.type === "started") {
             view.started = true;

@@ -96,8 +96,45 @@ browser without a network request. If a link is unsupported or the posting
 is incomplete, the browser keeps the URL for **Retry** or **Remove link**.
 Saving a posting manually clears its retry entry only for a recognized
 Greenhouse link. The browser stops reading after ten seconds or 512 KiB.
-Capture does not monitor boards, assess fit, tailor resumes or submit
-applications.
+Capture does not monitor boards or submit applications.
+
+### Check resume fit and tailor a copy
+
+In the [local workspace](#optional-local-agents), choose **Check resume fit**
+on a saved opening with a job description. The check uses the saved text
+without fetching the posting again. Select a specific saved version and a
+connected model that passed its latest test. If the version has no verified
+stories, confirm the evidence, approve wording in **Experience** and
+[save a new version](#save-and-reopen-a-resume).
+
+Open **Preview exact evidence** before choosing **Approve and send**.
+One call shares the job description and every verified story's approved
+wording, context, contribution and outcome. Profile and working edits stay
+local. Check for personal details embedded in the shared text.
+**Cancel check** stops the review. After cancellation or failure, check the
+preview before choosing **Retry**, which sends a new request. Switching
+versions or models clears feedback and unsaved wording edits. Fit receipts
+remain visible across checks until you close the panel or delete the resume.
+
+Feedback can arrive in stages. Once validated, each quoted requirement earns
+1 point for **Supported**, ½ for **Partial evidence** or 0 for **Evidence
+missing**. Coverage is the percentage of possible points across up to 12
+extracted requirements. Only **Resume** wording counts. **Work Experience**
+can show confirmed facts that the wording leaves out.
+
+**Suggested wording** offers one edit per distinct story selected from
+the citations, starting with its confirmed contribution and outcome.
+The wording must differ from the current text and use only numbers from
+the story's verified facts. Review or edit the text and check
+**I verified this change. Include it.** for each change you want.
+Editing clears that confirmation. **Save tailored version** creates a
+separate resume in **Experience** linked to the opening and base version.
+The base and its working draft stay unchanged. The copy retains the
+original text for evidence checks even if you delete the base.
+It excludes the uploaded file.
+If you stay in the same review while saving, the copy is selected for a
+fresh preview. Otherwise, select it under **Saved resume version**.
+Choose **Approve and send** again to recheck it.
 
 ## Company workspace
 
@@ -276,12 +313,12 @@ task-specific instructions and the CLI's own system context. Provider data
 policies and usage limits apply. The local server accepts one call at a time
 for up to 90 seconds per call. It uses an empty temporary directory with an output
 schema, restricted tool settings and no saved CLI session. See
-[the runtime](local/runtime.ts) and [Codex upload scans](local/codexScan.ts)
+[the runtime](local/runtime.ts) and [Codex scans and fit checks](local/codexScan.ts)
 for exact flags. Reported cost is a CLI estimate. **Unreported** means
 Offerbound received no usable value for that field. Remaining allowance is
 unavailable. Receipts show the requested engine. Claude model usage must
 match it. Codex does not report the served model in its exec JSON events.
-Codex upload scans verify the requested provider and model at thread startup.
+Codex scans and fit checks verify the provider and model at thread startup.
 
 ## Storage limits
 
@@ -384,8 +421,10 @@ one editing tab and synthetic material. Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
 **Delete resume** asks for confirmation and cancels the active request.
 It removes only this resume, its original, draft, versions, receipts, findings and
-local export history. Other open tabs discard this resume too. Story copies
-you already confirmed in question practice stay with that work. Downloads,
+local export history. Other open tabs discard this resume too. Delete
+[tailored copies](#check-resume-fit-and-tailor-a-copy) separately to remove
+their data. Story copies you already confirmed in question practice stay
+with that work. Downloads,
 clipboard contents and requests already sent are outside the browser library.
 
 ### Save and reopen a resume
@@ -407,12 +446,13 @@ the working draft. Approved text history is separate. If a version save
 fails, check storage and retry. After a conflicting write, copy any local
 edits before reloading to inspect the other tab's changes.
 
-For future application, fit and backup work, use
+To read an exact saved version, use
 `readVersion(resumeId, versionId)` in [resume/store.ts](resume/store.ts).
 Both IDs are stable within the browser library. Use the resume's `id` and
 the chosen entry's `versionId` from `draft.versions`. The lookup returns
 a detached copy with name, save time, template (including private Profile)
-and companies with roles and stories, or `undefined` for a missing pair.
+and companies with roles and stories, plus the base version and opening
+references for tailored copies. A missing pair returns `undefined`.
 Never fall back to the latest draft. Storage errors reject the read.
 Treat all fields as private, including source excerpts and proposals.
 Reading a version grants no permission to share it or evaluate Profile.
@@ -439,13 +479,13 @@ or join separate statements, especially near abbreviations. Use local mode
 and manual excerpts for finer control.
 
 The editor shows unverified values inside each selected card. Claude Code
-streams structured tool input. Codex scans use the
+streams structured tool input. Codex scans and fit checks use the
 [Codex app server](https://developers.openai.com/codex/app-server/)
 with a structured output schema and final-answer deltas. This requires a
 compatible CLI and the default file login. The CLI gets a temporary
 configuration directory linked to its usual login file. Offerbound never
 reads login tokens. Other login stores or managed policies can prevent
-scanning. Providers can batch fields or return only a final answer.
+scanning and fit checks. Providers can batch fields or return only a final answer.
 
 The editor follows the active card and then the evaluation. Scroll or
 focus a field to pause, then choose **Follow scan** to resume. A local baseline
@@ -526,5 +566,6 @@ Export includes only approved story wording.
    Stories with a contribution can be evaluated before export approval.
    Review v1 makes three calls over the same selection for scope, impact and
    overall structure. Findings retain the reviewed snapshot. Each request
-   has its own receipt. Summary generation, skills generation, job tailoring
-   and rewriting the original document are outside this workflow.
+   has its own receipt. Summary generation, skills generation and
+   rewriting the original document are outside this workflow. For a specific
+   opening, [check resume fit](#check-resume-fit-and-tailor-a-copy).

@@ -1,4 +1,11 @@
 import {
+  fitInstructions,
+  fitOutput,
+  fitRequest,
+  validateFit,
+  type FitTask,
+} from "../resume/fit.ts";
+import {
   coachPrompt,
   judgment,
   proposal,
@@ -53,7 +60,7 @@ const probe = {
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
-  task?: Task | ScanTask | Coach,
+  task?: Task | ScanTask | FitTask | Coach,
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -68,7 +75,9 @@ function validated(
         ? validateCoach(task, value)
         : task.kind === "scan"
           ? validateScan(task, value)
-          : validateOutput(task, value);
+          : task.kind === "fit"
+            ? validateFit(task, value)
+            : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }
   const parsed = feedback.safeParse(value);
@@ -82,7 +91,7 @@ interface Adapter {
   parse(
     stdout: string,
     engine: string,
-    task?: Task | ScanTask | Coach,
+    task?: Task | ScanTask | FitTask | Coach,
   ): ReturnType<typeof validated>;
 }
 
@@ -223,7 +232,12 @@ export const adapters: Record<Provider, Adapter> = {
 };
 
 export async function run(
-  input: AgentRequest | Coaching | ResumeRequest | ScanRequest,
+  input:
+    | AgentRequest
+    | Coaching
+    | ResumeRequest
+    | ScanRequest
+    | z.infer<typeof fitRequest>,
   signal: AbortSignal,
   send?: Send,
 ) {
@@ -232,7 +246,7 @@ export async function run(
   const task = "task" in input ? input.task : coach;
   const message =
     "task" in input
-      ? input.task.kind === "scan"
+      ? input.task.kind === "scan" || input.task.kind === "fit"
         ? JSON.stringify(input.task)
         : prompt(input.task)
       : "coach" in input
@@ -247,9 +261,11 @@ export async function run(
               ? proposal
               : task.kind === "scan"
                 ? scanOutput
-                : task.kind === "import"
-                  ? section
-                  : finding,
+                : task.kind === "fit"
+                  ? fitOutput
+                  : task.kind === "import"
+                    ? section
+                    : finding,
           {
             target: "draft-7",
           },
@@ -259,7 +275,10 @@ export async function run(
   const adapter = adapters[provider];
   const cwd = await mkdtemp(join(tmpdir(), "offerbound-"));
   try {
-    if (task?.kind === "scan" && provider === "codex") {
+    if (
+      (task?.kind === "scan" || task?.kind === "fit") &&
+      provider === "codex"
+    ) {
       const { value, counts } = await codexScan(
         cwd,
         engine,
@@ -279,9 +298,11 @@ export async function run(
         ? coachPrompt(task).split("\n")[0]
         : task?.kind === "scan"
           ? scanInstructions
-          : task
-            ? instructionsFor(task)
-            : instructions,
+          : task?.kind === "fit"
+            ? fitInstructions
+            : task
+              ? instructionsFor(task)
+              : instructions,
       format,
     );
     if (notify && provider === "claude") {

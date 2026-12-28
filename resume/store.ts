@@ -63,10 +63,18 @@ const company = z.object({
   roles: z.array(role),
 });
 const versionHeader = z.object({
+  name: z.string().optional(),
   versionId: z.string(),
   savedAt: z.date(),
 });
+const lineage = z.object({
+  openingId: z.string(),
+  resumeId: z.string(),
+  versionId: z.string(),
+  label: z.string(),
+});
 const draft = z.object({
+  tailoredFrom: lineage.optional(),
   name: z.string().optional(),
   versions: z.array(versionHeader).optional(),
   metadataWrites: z.number().int().nonnegative().optional(),
@@ -207,22 +215,24 @@ export function supported(source: Original, item: Story, role: StoryRole) {
   );
 }
 
-export function approvedText({ source, draft }: Resume) {
-  return draft.companies
-    .flatMap(({ employer, roles }) =>
-      roles.flatMap(({ stories, ...role }) =>
-        stories
-          .filter(
-            (item) =>
-              item.approved && supported(source, item, { employer, ...role }),
-          )
-          .map((item) => item.wording),
+export function confirmedStories(companies: Company[], source: Original) {
+  return companies.flatMap(({ employer, roles }) =>
+    roles.flatMap((role) =>
+      role.stories.filter((story) =>
+        story.approved && supported(source, story, { employer, ...role }),
       ),
-    )
+    ),
+  );
+}
+
+export function approvedText({ source, draft }: Resume) {
+  return confirmedStories(draft.companies, source)
+    .map((story) => story.wording)
     .join("\n\n");
 }
 
 export type ResumeVersion = Recognition & {
+  tailoredFrom?: z.infer<typeof lineage>;
   resumeId: string;
   versionId: string;
   name: string;
@@ -439,13 +449,14 @@ export async function saveVersion(record: Resume): Promise<Resume> {
       ...draft,
       metadataWrites: (draft.metadataWrites ?? 0) + 1,
       revision,
-      versions: [...(stored.versions ?? []), { versionId, savedAt }],
+      versions: [...(stored.versions ?? []), { versionId, savedAt, name: resumeName(record) }],
     };
     // Use the same field order as restored drafts for content comparisons.
     const normalized = restoreDraft(draft);
     const latestVersion = {
       resumeId: id, versionId, savedAt, name: resumeName(record),
       template: normalized.template, companies: normalized.companies,
+      tailoredFrom: normalized.tailoredFrom,
     };
     await Promise.all([
       tx.objectStore("versions").add(latestVersion, [id, versionId]),
@@ -587,6 +598,51 @@ export async function deleteResume(id: string, expected: number) {
       drafts.delete(id),
       tx.done,
     ]);
+  } finally {
+    db.close();
+  }
+}
+
+export async function saveTailored(
+  from: z.infer<typeof lineage>,
+  name: string,
+  edits: Map<number, string>,
+) {
+  const db = await connect();
+  try {
+    const tx = db.transaction(["originals", "drafts", "versions"], "readwrite");
+    const originals = tx.objectStore("originals");
+    const versions = tx.objectStore("versions");
+    const base = await versions.get([from.resumeId, from.versionId]);
+    const original = await originals.get(from.resumeId);
+    if (!base || !original || !edits.size) throw Error();
+    const source = { name, text: original.text, blank: original.blank };
+    const stories = confirmedStories(base.companies, source);
+    for (const [index, wording] of edits) {
+      const story = stories[index];
+      if (!story || !wording.trim() || wording.trim() === story.wording.trim() ||
+          !supportedNumbers({ ...story, wording })) throw Error();
+      story.wording = wording.trim();
+    }
+    const resumeId = Date.now() + "-" + crypto.randomUUID();
+    const versionId = crypto.randomUUID();
+    const savedAt = new Date();
+    const draft = restoreDraft({
+      name, tailoredFrom: from, revision: 1,
+      companies: base.companies, template: base.template,
+      versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
+    });
+    const version: ResumeVersion = {
+      resumeId, versionId, savedAt, name, tailoredFrom: from,
+      companies: draft.companies, template: draft.template,
+    };
+    await Promise.all([
+      originals.add(source, resumeId),
+      tx.objectStore("drafts").add(draft, resumeId),
+      versions.add(version, [resumeId, versionId]),
+      tx.done,
+    ]);
+    return { id: resumeId, draft, source, latestVersion: version };
   } finally {
     db.close();
   }

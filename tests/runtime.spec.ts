@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
-import { adapters } from "../local/runtime";
+import { adapters, run } from "../local/runtime";
 
 const feedback = { finding: "Pause.", exercise: "Explain." };
 test("Claude requires a successful result for exactly the requested engine", () => {
@@ -332,4 +333,78 @@ test("structured deltas update every changed story exactly once", async () => {
     { type: "story", index: 1, fields: { contribution: "Led hiring." } },
     { type: "story", index: 2, fields: { wording: "Draft" } },
   ]);
+});
+
+test("failed Codex fit turns retain only verified usage", async ({}, info) => {
+  const home = info.outputPath("fit-home");
+  const bin = join(home, ".local", "bin");
+  await mkdir(bin, { recursive: true });
+  const engine = "gpt-6.2-sol";
+  const task = {
+    kind: "fit" as const,
+    posting: "Build dashboards.",
+    evidence: [{ wording: "Built dashboards.", contribution: "Built dashboards.", context: "", outcome: "" }],
+  };
+  const frame = { threadId: "thread", turnId: "turn" };
+  const item = { type: "agentMessage", phase: "final_answer", id: "answer" };
+  const usage = {
+    method: "thread/tokenUsage/updated",
+    params: {
+      ...frame,
+      tokenUsage: { total: { inputTokens: 42, outputTokens: 0, cachedInputTokens: 3, cacheWriteInputTokens: -1 } },
+    },
+  };
+  const previous = process.env.HOME;
+  try {
+    process.env.HOME = home;
+    expect(homedir()).toBe(home);
+    const feedback = {
+      checks: [{
+        requirement: task.posting, status: "Supported", resume: 0,
+        experience: 0, recommendation: "Keep the example.",
+      }],
+    };
+    for (const scenario of ["failed", "missing", "malformed", "success"]) {
+      const text = scenario === "malformed" ? "private invalid answer" : JSON.stringify(feedback);
+      const lines = [
+        { id: 1, result: {} },
+        { id: 2, result: {
+          model: engine, modelProvider: "openai", sandbox: { type: "readOnly" },
+          approvalPolicy: "never", instructionSources: [], thread: { id: "thread", ephemeral: true },
+        } },
+        { id: 3, result: { turn: { id: "turn" } } },
+        usage,
+        { ...usage, params: { ...usage.params, turnId: "other", tokenUsage: { total: { inputTokens: 999 } } } },
+        ...(scenario === "missing" ? [] : [
+          { method: "item/started", params: { ...frame, item } },
+          { method: "item/completed", params: { ...frame, item: { ...item, text } } },
+        ]),
+        { method: "turn/completed", params: {
+          threadId: "thread", turn: { id: "turn", status: scenario === "failed" ? "failed" : "completed" },
+        } },
+      ];
+      await writeFile(join(bin, "codex"), `#!${process.execPath}
+const lines = ${JSON.stringify(lines)};
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id } = JSON.parse(line);
+  if (id) console.log(JSON.stringify(lines.shift()));
+  if (id === 3) for (const event of lines) console.log(JSON.stringify(event));
+});
+`, { mode: 0o700 });
+      const events: unknown[] = [];
+      const result = await run(
+        { provider: "codex", engine, task },
+        AbortSignal.timeout(5000),
+        (event) => events.push(event),
+      );
+      expect(events).toEqual([{ type: "started" }]);
+      expect(result).toEqual({
+        usage: { input: 42, output: 0, cacheRead: 3 },
+        ...(scenario === "success" ? { feedback } : {}),
+      });
+    }
+  } finally {
+    if (previous === undefined) delete process.env.HOME;
+    else process.env.HOME = previous;
+  }
 });

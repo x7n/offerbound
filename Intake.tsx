@@ -1,3 +1,4 @@
+import { useFit } from "./resume/FitReview";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { readWorkspace } from "./plan";
@@ -12,7 +13,7 @@ import {
 
 type Record = ReturnType<typeof openings>[number];
 
-export function PostingDetails({ opening }: Pick<Record, "opening">) {
+function Details({ opening }: Pick<Record, "opening">) {
   const link = postingLink(opening.source);
   return (
     <>
@@ -34,21 +35,36 @@ export function PostingDetails({ opening }: Pick<Record, "opening">) {
   );
 }
 
-export function OpeningCard({
+export function PostingDetails({ opening }: Pick<Record, "opening">) {
+  const { controls } = useFit(opening);
+  return (
+    <>
+      <Details opening={opening} />
+      {controls}
+    </>
+  );
+}
+
+function OpeningCard({
   record,
   navigation,
+  visible,
 }: {
+  visible: boolean;
   record: Record;
   navigation: TargetNavigation;
 }) {
   const { company, role, opening } = record;
+  const { open, controls } = useFit(opening);
+  if (!visible && !open) return null;
   return (
     <article className="record">
       <small>
         {company.name} · {opening.date}
       </small>
       <h2>{opening.title}</h2>
-      <PostingDetails opening={opening} />
+      <Details opening={opening} />
+      {controls}
       {role && (
         <Link {...targetLink(navigation, company, role)}>
           Continue company setup
@@ -100,6 +116,16 @@ export default function Intake({
       : "Link saved for retry. Only Greenhouse job board links can be read.";
   }
   const message = status();
+  const results = [
+    ...pending.filter((source) => source !== reading),
+    ...openings(plan).filter((item) => item.company.id !== companyId),
+  ];
+  const match =
+    typeof feedback !== "string" && (record ? record.opening.id : feedback.source);
+  const index = results.findIndex(
+    (item) => (typeof item === "string" ? item : item.opening.id) === match,
+  );
+  if (index > 0) results.unshift(...results.splice(index, 1));
 
   async function capture(input: string, action: "submit" | "retry") {
     if (reading) return;
@@ -175,25 +201,28 @@ export default function Intake({
         </small>
       </form>
       <div aria-live="polite">{message && <p>{message}</p>}</div>
-      {record &&
-        (companyId === record.company.id ? (
-          <Link {...targetLink(navigation, record.company, record.role)}>
-            {record.opening.title} · Continue company setup
-          </Link>
+      {record && companyId === record.company.id && (
+        <Link {...targetLink(navigation, record.company, record.role)}>
+          {record.opening.title} · Continue company setup
+        </Link>
+      )}
+      {results.map((item) =>
+        typeof item !== "string" ? (
+          <OpeningCard
+            key={item.opening.id}
+            record={item}
+            navigation={navigation}
+            visible={inbox || item.opening.id === match}
+          />
         ) : (
-          <OpeningCard record={record} navigation={navigation} />
-        ))}
-      {pending
-        .filter((source) => source !== reading)
-        .map((source) => (
-          <article className="record" key={source}>
+          <article className="record" key={item}>
             <strong>Needs retry</strong>
-            <p>{source}</p>
+            <p>{item}</p>
             <div className="actions">
               <button
                 type="button"
                 disabled={!!reading}
-                onClick={() => void capture(source, "retry")}
+                onClick={() => void capture(item, "retry")}
               >
                 Retry
               </button>
@@ -205,7 +234,7 @@ export default function Intake({
                   setFeedback(
                     save({
                       ...plan,
-                      pendingLinks: pending.filter((url) => url !== source),
+                      pendingLinks: pending.filter((url) => url !== item),
                     })
                       ? "Link removed."
                       : storageError,
@@ -216,17 +245,8 @@ export default function Intake({
               </button>
             </div>
           </article>
-        ))}
-      {inbox &&
-        openings(plan)
-          .filter((item) => item.opening.id !== (record && record.opening.id))
-          .map((item) => (
-            <OpeningCard
-              key={item.opening.id}
-              record={item}
-              navigation={navigation}
-            />
-          ))}
+        ),
+      )}
     </section>
   );
 }

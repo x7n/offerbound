@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import next from "next";
 import { coaching } from "../coaching.ts";
 import { request } from "../agents.ts";
+import { fitRequest } from "../resume/fit.ts";
 import { resumeRequest } from "../resume/protocol.ts";
 import { scanRequest } from "../resume/scan.ts";
 import { run } from "./runtime.ts";
@@ -76,7 +77,9 @@ const server = createServer(async (req, res) => {
       }
     }
     input = (
-      resume ? resumeRequest.or(scanRequest) : request.or(coaching)
+      resume
+        ? resumeRequest.or(scanRequest).or(fitRequest)
+        : request.or(coaching)
     ).parse(data);
   } catch {
     res.writeHead(400).end();

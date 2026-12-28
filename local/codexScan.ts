@@ -3,6 +3,7 @@ import { mkdir, symlink } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { fitInstructions, type FitTask } from "../resume/fit.ts";
 import { scanInstructions, type ScanTask } from "../resume/scan.ts";
 import { project, scanOutputLimit, type Send } from "./progress.ts";
 
@@ -27,7 +28,7 @@ export const disabledTools = [
 export async function codexScan(
   root: string,
   model: string,
-  task: ScanTask,
+  task: ScanTask | FitTask,
   format: string,
   signal: AbortSignal,
   send: Send,
@@ -95,7 +96,7 @@ export async function codexScan(
     answer: string | undefined,
     size = 0,
     expected = 1;
-  let counts = {};
+  let counts: Record<string, unknown> | undefined;
   try {
     write(
       "initialize",
@@ -132,7 +133,8 @@ export async function codexScan(
               approvalPolicy: "never",
               sandbox: "read-only",
               cwd,
-              baseInstructions: scanInstructions,
+              baseInstructions:
+                task.kind === "fit" ? fitInstructions : scanInstructions,
             },
             2,
           );
@@ -175,7 +177,7 @@ export async function codexScan(
           !answer
         )
           throw Error();
-        return { value: JSON.parse(answer) as unknown, counts };
+        return { value: JSON.parse(answer) as unknown, counts: counts ?? {} };
       }
       if (params.turnId !== turn) continue;
       if (method === "thread/tokenUsage/updated") {
@@ -219,6 +221,9 @@ export async function codexScan(
       }
     }
     throw Error();
+  } catch (error) {
+    if (task.kind !== "fit" || !counts || signal.aborted) throw error;
+    return { value: undefined, counts };
   } finally {
     signal.removeEventListener("abort", stop);
     stop();
