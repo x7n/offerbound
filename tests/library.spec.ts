@@ -531,3 +531,91 @@ test("Present disables both end date editors for shared and draft roles", async 
     await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
   }
 });
+
+test("delayed shared selections apply once and respect cancel and restore", async ({ page }) => {
+  const { click, field, button } = controls(page);
+  async function delaySelection(name: string) {
+    await expect(button(name)).toBeEnabled();
+    const read = await page.evaluateHandle(() => {
+      const get = IDBObjectStore.prototype.get;
+      const state = { release: undefined as (() => void) | undefined };
+      IDBObjectStore.prototype.get = function (key) {
+        const request = get.call(this, key);
+        if (this.name === "records") {
+          IDBObjectStore.prototype.get = get;
+          request.addEventListener("success", (event) => {
+            event.stopImmediatePropagation();
+            state.release = () => request.dispatchEvent(new Event("success"));
+          }, { once: true });
+        }
+        return request;
+      };
+      return state;
+    });
+    await button(name).dblclick();
+    await expect.poll(() => read.evaluate((r) => !!r.release)).toBe(true);
+    await expect(button(name)).toBeDisabled();
+    return () => read.evaluate((r) => r.release!());
+  }
+
+  await page.goto("/experience");
+  await click("Work Experience");
+  await click("Add company");
+  await field("Company", "Cedar Labs");
+  await field("Role title", "Engineer");
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await click("Saved resumes");
+  await click("Start a blank resume");
+  await field("Full name", "Riley Chen");
+  await click("Save version");
+  await click("Open and edit");
+
+  await click("Use current shared profile");
+  const replace = await delaySelection("Replace draft profile");
+  await click("Cancel");
+  await replace();
+  await expect(page.getByText("Riley Chen", { exact: true })).toBeVisible();
+
+  const role = "Copy Cedar Labs · Engineer (0 stories)";
+  await click("Copy from Work Experience");
+  const copy = await delaySelection(role);
+  await copy();
+  await expect(page.locator(".company-head")).toHaveCount(1);
+  await page.locator(".company-head").click();
+  await expect(button("Edit role")).toHaveCount(1);
+
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await click("Restore as draft");
+  await click("Copy from Work Experience");
+  const lateCopy = await delaySelection(role);
+  await click("Replace working draft");
+  await expect(page.locator(".company-head")).toHaveCount(0);
+  await lateCopy();
+  await expect(page.getByText("Draft matches version 1")).toBeVisible();
+  await expect(page.locator(".company-head")).toHaveCount(0);
+});
+
+test("source review tracks exact lines moved to structured education", async ({ page }) => {
+  const { click, field, fill } = controls(page);
+  await page.goto("/experience");
+  const lines = "Coast College\nBS\nComputing\n2018 - 2022\nSeattle, WA\nHonors\nDean's list";
+  await fill("Paste resume", "Sam Reed\nEducation\n" + lines);
+  await click("Review input");
+  await click("Go to Education");
+  await page.locator(".resume-field").filter({ hasText: "Coast College" }).click();
+  await page.getByRole("textbox", { name: "Education", exact: true }).clear();
+  await click("Done");
+  await click("Add education");
+  await field("School", "Coast College");
+  await field("Degree", "BS");
+  await field("Field of study", "Computing");
+  await field("Dates", "2018 - 2022");
+  await field("School location", "Seattle, WA");
+  await field("Details", "Honors\nDean's list");
+  await page.getByText(/Review source matches/).click();
+  const row = page.locator("article").filter({ hasText: "Coast College" });
+  await expect(row.locator("small")).toHaveText("Education · Line 3");
+  await expect(row.locator("p")).toHaveText(lines);
+  await click("Remove education");
+  await expect(row.locator("small")).toHaveText("Unassigned · Line 3");
+});

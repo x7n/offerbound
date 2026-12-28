@@ -1,5 +1,5 @@
 import { sharedWrites } from "./sharedWrites";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   sharedRecords,
   newStory,
@@ -13,24 +13,44 @@ async function readForReuse(setStatus: (message: string) => void) {
     setStatus("Finish saving shared edits in Profile or Work Experience first.");
     return;
   }
-  const draft = await sharedRecords();
   setStatus("");
-  return draft;
+  return sharedRecords();
 }
 
 export function useSharedPicker() {
   const [shared, setShared] = useState<Draft>();
   const [status, setStatus] = useState("");
 
+  const request = useRef<symbol | null>(null);
+  const [busy, setBusy] = useState(false);
+  useLayoutEffect(() => {
+    return () => {
+      request.current = null;
+    };
+  }, []);
+
+  function invalidate() {
+    request.current = null;
+    setBusy(false);
+  }
+
   async function load(apply?: () => void) {
+    if (request.current) return;
+    const id = Symbol();
+    request.current = id;
+    setBusy(true);
     let current;
     try {
       current = await readForReuse(setStatus);
     } catch {
+      if (request.current !== id) return;
+      invalidate();
       setShared(undefined);
       setStatus("Could not load shared records. Check storage and retry.");
       return;
     }
+    if (request.current !== id) return;
+    invalidate();
     if (apply && current && shared?.revision === current.revision) {
       apply();
       setShared(undefined);
@@ -45,9 +65,17 @@ export function useSharedPicker() {
     shared,
     status,
     setStatus,
+    busy,
     load,
-    close: () => setShared(undefined),
-    refresh: (draft: Draft) => setShared((open) => open && draft),
+    close() {
+      invalidate();
+      setShared(undefined);
+      setStatus("");
+    },
+    refresh(draft: Draft) {
+      invalidate();
+      setShared((open) => open && draft);
+    },
   };
 }
 
@@ -105,10 +133,10 @@ export function CopyProfile({
   change: Change;
   data: Draft["template"];
 }) {
-  const { shared, status, setStatus, load, close, refresh } = useSharedPicker();
+  const { shared, status, setStatus, busy, load, close, refresh } = useSharedPicker();
   return (
     <>
-      <button onClick={() => load()}>
+      <button disabled={busy} onClick={() => load()}>
         Use current shared profile
       </button>
       {shared && (
@@ -128,6 +156,7 @@ export function CopyProfile({
               .join("\n") || "Shared profile is empty."}
           </p>
           <button
+            disabled={busy}
             onClick={() =>
               load(() =>
                 change((d) =>
@@ -215,10 +244,10 @@ export function UseRole({
   change: Change;
   picker: ReturnType<typeof useSharedPicker>;
 }) {
-  const { shared, status, load, close } = picker;
+  const { shared, status, busy, load, close } = picker;
   return (
     <>
-      <button onClick={() => load()}>Copy from Work Experience</button>
+      <button disabled={busy} onClick={() => load()}>Copy from Work Experience</button>
       {status && <small role="alert">{status}</small>}
       {shared && (
         <div className="card">
@@ -227,6 +256,7 @@ export function UseRole({
             c.roles.map((role) => (
               <div key={role.id}>
                 <button
+                  disabled={busy}
                   onClick={() =>
                     load(() => change((d) => addRole(d, c.employer, role)))
                   }
