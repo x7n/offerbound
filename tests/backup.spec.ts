@@ -428,6 +428,12 @@ test("System Design preserves answer revisions and consistent focus without exte
   value.scene = JSON.stringify(drawing);
   await inspect(page, badScene);
   await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  drawing.elements[0].type = "rectangle";
+  drawing.elements[0].boundElements = [{ id: "nested", type: "text" }];
+  delete drawing.elements[1].containerId;
+  value.scene = JSON.stringify(drawing);
+  await inspect(page, badScene);
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
   const snapshot = saved.sessions[0].question;
   for (const focus of [
     ...[{ topic: "Storage" }, { check: "Estimate writes" }, { priority: "Required" },
@@ -720,10 +726,12 @@ test("v2 defaults require a separate opt-in and never import authorization", asy
   await expect(page.getByLabel("Appearance")).toHaveValue("dark");
   await page.evaluate(() => {
     const plan = JSON.parse(localStorage.getItem("offerbound.plan.v2")!);
-    localStorage.setItem("offerbound.plan.v2", JSON.stringify({ ...plan, future: "preserve" }));
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({ ...plan, future: "preserve",
+      defaults: { ...plan.defaults, future: "keep too" } }));
   });
   await page.getByLabel("Appearance").selectOption("system");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).future)).toBe("preserve");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).defaults.future)).toBe("keep too");
   await expect(page.getByLabel("Appearance")).toHaveValue("system");
 });
 

@@ -47,7 +47,15 @@ const drawing = z.object({ elements: z.array(element).max(10000) }).refine(({ el
       if (target && (e.type !== "arrow" ||
           !["rectangle", "ellipse", "diamond", "text", "frame"].includes(ids.get(target.elementId)!.type))) return false;
     }
-    if (e.boundElements?.some(ref => ids.get(ref.id)?.type !== ref.type)) return false;
+    for (const ref of e.boundElements ?? []) {
+      const child = ids.get(ref.id)!;
+      if (child.type !== ref.type) return false;
+      if (ref.type === "text" ? child.containerId !== e.id :
+          child.startBinding?.elementId !== e.id && child.endBinding?.elementId !== e.id) return false;
+    }
+    for (const target of [e.containerId, e.startBinding?.elementId, e.endBinding?.elementId]) {
+      if (target && !ids.get(target)?.boundElements?.some(ref => ref.id === e.id)) return false;
+    }
     let parent = e.frameId;
     const path = new Set<string>();
     while (parent && !seen.has(parent)) {

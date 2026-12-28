@@ -65,9 +65,15 @@ export function General() {
         // full workspace would discard unknown fields from newer releases.
         const raw = localStorage.getItem(planKey);
         if (!raw || !workspace.isCurrent()) throw Error();
-        localStorage.setItem(planKey, JSON.stringify({ ...JSON.parse(raw), defaults }));
+        const plan = JSON.parse(raw);
+        localStorage.setItem(planKey, JSON.stringify({
+          ...plan, defaults: { ...plan.defaults, ...defaults },
+        }));
         notifyPlanChange();
-      } else localStorage.setItem(key, JSON.stringify(defaults));
+      } else {
+        const existing = JSON.parse(localStorage.getItem(key) ?? "{}");
+        localStorage.setItem(key, JSON.stringify({ ...existing, ...defaults }));
+      }
       window.dispatchEvent(new Event("preferenceschange"));
       setError(false);
     } catch {
