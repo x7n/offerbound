@@ -34,7 +34,11 @@ function controls(page: Page) {
       };
       return state;
     });
-    await button(name).dblclick();
+    // Clearing a previous status can move another button under the pointer.
+    await button(name).evaluate((target: HTMLButtonElement) => {
+      target.click();
+      target.click();
+    });
     await expect.poll(() => read.evaluate((r) => !!r.release)).toBe(true);
     await expect(button(name)).toBeDisabled();
     return () => read.evaluate((r) => r.release!());
