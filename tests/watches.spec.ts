@@ -762,6 +762,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       await expect(next.getByText(/Local service unavailable/)).toBeVisible();
       await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
     }
+    await expect(state).toHaveText("Watch unconfirmed");
     for (const follow of await follows.all()) await follow.uncheck();
     await expect(next.getByText(/Changes are pending/)).toBeVisible();
     await expect(next.getByText("No roles selected.")).toBeVisible();
@@ -813,6 +814,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await next.reload();
     await expect(next.getByText(/Local service unavailable/)).toBeVisible();
     await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
+    await expect(state).toHaveText("Watch unconfirmed");
     await next.unroute(endpoint);
     await next.reload();
     await expect(
