@@ -84,7 +84,9 @@ and its saved versions while those links exist.
   count. Working drafts may be blank. Saved versions require profile or
   experience content. Tailored drafts require a saved version. Immutable
   versions use the pair of resume and version IDs. Backups include
-  unapproved story wording and proposals. A linked practice story must
+  unapproved story wording and proposals. Rewrite answers can appear in
+  saved wording even though the snapshot omits separate confirmations
+  and resume evaluation runbooks. A linked practice story must
   match both the story ID and text in that exact version.
   Tailored copies require the source version and saved opening. No
   latest-version substitution occurs.

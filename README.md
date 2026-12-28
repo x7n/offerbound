@@ -575,8 +575,10 @@ downloaded resume text. Downloading does not approve stories.
 when versions differ. **Restore as draft** replaces the
 working draft after confirmation and leaves every saved version intact.
 **Duplicate for a role** copies the selected version and original to a
-new draft with its own name, optional company and role. Delete duplicates
-separately.
+new draft with its own name, optional company and role. The duplicate
+keeps the wording but omits separate rewrite confirmations. If a number
+depends on a confirmed answer, the copied story needs supporting facts
+and new approval. Delete duplicates separately.
 
 ### Shared Profile and Work Experience
 
@@ -588,7 +590,9 @@ intact. In a draft, **Use current shared profile** lets you review and
 replace the draft profile, including links and custom fields. **Copy from
 Work Experience** adds a role and its stories. To copy in the other direction,
 choose **Update shared profile** or **Save role to Work Experience**. Role copies
-start without approvals. Source excerpts stay with the original resume.
+start without approvals. Check the wording before sharing a role. It can
+include answers you supplied during a rewrite. Source excerpts and separate
+confirmations stay with the original resume.
 
 For a new story choose **Write it yourself** or **Guide me**. Guided wording
 combines your situation and action with any result you supply. Edit it
@@ -706,8 +710,8 @@ preview, choose **Preview requests** again before sending.
    Cancel or trigger an invalid result. Earlier cards and edits remain.
    Check the excerpt and wording yourself. Keep imported proposals tied to
    their original company, role, team, dates and source block. Add a new
-   story for a different claim. Numbers in the wording need support from
-   the context, contribution or outcome. These checks cannot establish
+   story for a different claim. Numbers in extracted wording need support
+   from the context, contribution or outcome. These checks cannot establish
    that every claim is true.
 4. Choose **Evaluate with runbook**, set role and level, and select stories.
    Check the preview for role details (including location) and draft wording.
@@ -725,6 +729,8 @@ this draft. **Save new version** keeps the earlier rules and findings.
 **Rerun evaluation** prepares a general review when there is no target.
 Check the selected stories, model and exact prompts before sending.
 Edits during review stop outdated results. Earlier completed checks remain.
+If you scroll away during a manual review or rewrite, choose **Follow review**
+or **Follow rewrite** to resume following progress.
 
 Open a company to see feedback beside its story. If a quote cannot identify
 one story, it stays in the review summary. **Help me rewrite** asks about
@@ -742,7 +748,12 @@ Later rewrites show earlier confirmed answers before sending them with
 your new answer. The proposal keeps context, contribution and outcome
 together, followed by earlier answers and then your new answer. The agent
 checks the wording against all three criteria. **Dismiss proposal**
-leaves the draft alone. **Apply to working draft** saves the wording
+leaves the draft alone. Until you apply a proposal, your answer stays
+in the current editor session. **Apply to working draft** saves the wording
 and confirmed evidence locally and reopens approval. Verify the claims
 yourself before approving. Saved versions, application submissions and
 shared records remain unchanged.
+
+Open **Confirmed evidence** to see the answers supporting the wording,
+including any new numbers. Editing the context, contribution, outcome,
+source excerpt or wording clears that evidence from the draft.
