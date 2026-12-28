@@ -446,11 +446,11 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
   context,
 }) => {
   test.skip(live, "Local editor navigation");
-  async function visitAgents(label: string, draft: string) {
+  async function visitAgents(label: string, draft: string, name = "Agents") {
     const field = page.getByLabel(label);
     await field.fill(draft);
-    const link = page.getByRole("link", { name: "Agents (opens in a new tab)" });
-    await expect(link.locator("svg")).toBeVisible();
+    const link = page.getByRole("link", { name: name + " (opens in a new tab)" });
+    if (name === "Agents") await expect(link.locator("svg")).toBeVisible();
     const opened = context.waitForEvent("page");
     await link.click();
     const agents = await opened;
@@ -458,6 +458,16 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
     expect(await agents.evaluate(() => window.opener === null)).toBe(true);
     await agents.close();
     await expect(field).toHaveValue(draft);
+  }
+  const posting = "Paste a job URL";
+  const url = "https://example.org/job";
+  for (const path of ["/openings", "/"]) {
+    await page.goto(path);
+    await visitAgents(posting, url);
+    if (path === "/") await visitAgents(posting, url, "Connect a personal agent");
+    await page.getByLabel(posting).clear();
+    await page.getByRole("link", { name: "Agents", exact: true }).click();
+    await expect(page).toHaveURL(/\/agents$/);
   }
   await page.goto("/targets");
   await page.getByText("Add target").click();

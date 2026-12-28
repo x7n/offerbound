@@ -11,17 +11,16 @@ import {
   Target,
   BookOpen,
 } from "lucide-react";
-import Intake from "../Intake";
+import Intake, { type IntakePageProps } from "../Intake";
 import { questions } from "../plan";
 import {
   readiness,
   practiceUrl,
   targetUrl,
   roleName,
-  type TargetNavigation,
 } from "../readiness";
 
-export default function Today(props: TargetNavigation) {
+export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
   const { plan } = props;
   const today = useLocalDate();
   const target = plan.companies.find((c) => c.id === plan.selected);
@@ -52,7 +51,7 @@ export default function Today(props: TargetNavigation) {
             : "View readiness"}
         </Link>
       )}
-      {empty && <Intake navigation={props} />}
+      {empty && <Intake navigation={props} setHasDraft={props.setHasDraft} />}
       <section className="hero">
         <span className="caption">
           {round
@@ -122,7 +121,13 @@ export default function Today(props: TargetNavigation) {
           </Link>
         </div>
         {firstVisit && (
-          <Link className="connect" href="/agents">
+          <Link
+            className="connect"
+            href="/agents"
+            target={props.hasDraft ? "_blank" : undefined}
+            rel={props.hasDraft ? "noopener" : undefined}
+            aria-label={props.hasDraft ? "Connect a personal agent (opens in a new tab)" : undefined}
+          >
             Connect a personal agent
           </Link>
         )}

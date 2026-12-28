@@ -21,6 +21,7 @@ export default function App({ Component, router }: AppProps) {
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;
+  const [hasDraft, setHasDraft] = useState(false);
   const [search, setSearch] = useState("");
   const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<{
@@ -49,6 +50,7 @@ export default function App({ Component, router }: AppProps) {
   const ready = typeof workspace !== "string" && router.isReady;
   const agentPage = ready && (router.pathname === "/agents" || router.pathname === "/assess");
   const editing =
+    hasDraft ||
     router.pathname === "/experience" ||
     router.pathname === "/targets" ||
     router.pathname === "/assess" ||
@@ -137,6 +139,10 @@ export default function App({ Component, router }: AppProps) {
           <Component
             key={router.asPath}
             {...(router.pathname === "/targets" && { search, setSearch })}
+            {...((router.pathname === "/" || router.pathname === "/openings") && {
+              hasDraft,
+              setHasDraft,
+            })}
             {...workspace}
             agent={agentPage ? agent : undefined}
             clearStatus={() => {

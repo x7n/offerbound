@@ -1,11 +1,10 @@
-import Intake from "../Intake";
-import type { TargetNavigation } from "../readiness";
+import Intake, { type IntakePageProps } from "../Intake";
 
-export default function Openings(props: TargetNavigation) {
+export default function Openings(props: IntakePageProps) {
   return (
     <>
       <h1 tabIndex={-1}>Openings</h1>
-      <Intake navigation={props} inbox />
+      <Intake navigation={props} setHasDraft={props.setHasDraft} inbox />
     </>
   );
 }
