@@ -1,6 +1,6 @@
 # Local backup and inspection
 
-Open **Agents** to reach Settings. Under **Backup & Restore**, review the
+In [Settings](../README.md#settings) under **Backup & Restore**, review the
 coverage and exclusions before choosing **Download backup**. Save the
 unencrypted JSON privately. It may contain contact details, private answers,
 source excerpts and anything pasted into free text, including sensitive links.
@@ -46,10 +46,12 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   practice entries retain their IDs. Each question version must be consistent
   across sessions. Behavioral sessions can include pasted or linked stories.
   System design sessions support written notes only. Coding questions can
-  have independent practice logs but no sessions. Role selections must be unique. Only Behavioral questions
-  can select criteria, each once from the evaluation rubric. Round sessions must match the expected role and format
-  (Other accepts any format). A finished round session requires a matching
-  practice entry with the same ID. Independent logs remain separate.
+  have independent practice logs but no sessions. Role selections must be
+  unique. Only Behavioral questions can select criteria, each once from
+  the evaluation rubric. Round sessions must match the expected role and
+  format (Other accepts either session type). A finished round session
+  requires a matching practice entry with the same ID. Independent logs
+  remain separate.
   Only one unfinished session may exist per question ID, format, role and
   round. Each round allows one paused log, for New practice only.
   Completed and paused independent logs must reference existing roles,
@@ -64,7 +66,9 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   and ordered saved version IDs. Revision covers at least the saved version
   count. Working drafts may be blank. Saved versions require profile or
   experience content. Tailored drafts require a saved version. Immutable
-  versions use the pair of resume and version IDs. A linked practice story must exist in that exact version.
+  versions use the pair of resume and version IDs. Backups include
+  unapproved story wording and proposals. A linked practice story must
+  match both the story ID and text in that exact version.
   Tailored copies reference the source version and saved opening. A missing
   or deleted source blocks the snapshot. No latest-version substitution occurs.
   Only an existing version 2 resume database is read. A missing database is
