@@ -136,7 +136,8 @@ expected rounds, saved drafts come first, then rounds with fewer attempts.
 
 Open **Agents** to reach Settings at `/agents`. General saves preferences
 in this browser at this origin. Appearance follows the system unless you
-choose Light or Dark. The workspace time zone sets today for interview
+choose Light or Dark. The Resume Studio and Today hero keep their dark
+canvases. The workspace time zone sets today for interview
 priority and new practice and opening dates. Existing calendar dates stay
 fixed. Activity timestamps and the browser tab icon follow device settings.
 There is no automatic watch schedule, global cadence, backup or restore yet.

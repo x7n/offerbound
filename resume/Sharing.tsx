@@ -40,16 +40,22 @@ export function useScope(workspace: Workspace) {
   const { plan } = workspace;
   // A historical receipt from a removed shortcut must not opt an import
   // into sharing. Older plans only tracked the provider and tested engine.
-  const verified = plan.tests.filter(
-    (r, i) =>
+  const active = plan.tests.filter(
+    (r) =>
       plan.connections.includes(r.provider) &&
-      (!plan.profiles || plan.profiles.some((p) =>
-        p.provider === r.provider && p.id === (r.profileId ?? r.provider) &&
-        (!r.profileId || (p.engine === r.engine && p.name === r.profileName))
-      )) &&
       providers[r.provider].engines.includes(r.engine) &&
+      (!plan.profiles ||
+        plan.profiles.some(
+          (p) =>
+            p.provider === r.provider &&
+            p.id === (r.profileId ?? r.provider) &&
+            (!r.profileId || p.engine === r.engine),
+        )),
+  );
+  const verified = active.filter(
+    (r, i) =>
       r.outcome === "Completed" &&
-      plan.tests.findIndex(
+      active.findIndex(
         (t) => t.provider === r.provider && t.engine === r.engine,
       ) === i,
   );

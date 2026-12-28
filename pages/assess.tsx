@@ -24,7 +24,15 @@ export default function Assess({
   const [draft, setAnswer] = useState<string>();
   const answer = draft ?? attempt?.response ?? "";
   const [assistance, setAssistance] = useState("Unspecified");
-  const profiles = profilesFor(plan);
+  const saved = profilesFor(plan);
+  // Preserve the original select values for the first connection per CLI.
+  const profiles = saved.map((p) => ({
+    ...p,
+    value:
+      saved.find((item) => item.provider === p.provider) === p
+        ? p.provider
+        : p.id,
+  }));
   function engineFor(id?: string) {
     const profile = profiles.find((p) => p.id === id);
     return profile &&
@@ -138,17 +146,18 @@ export default function Assess({
             <label>
               Connection
               <select
-                value={destination}
+                value={selected?.value ?? ""}
                 disabled={!!agent.running}
                 onChange={(e) => {
                   clearDestination();
-                  setDestination(e.target.value);
-                  setEngine(engineFor(e.target.value));
+                  const next = profiles.find((p) => p.value === e.target.value);
+                  setDestination(next?.id ?? "");
+                  setEngine(engineFor(next?.id));
                 }}
               >
                 <option value="">Choose a connection</option>
                 {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <option key={p.id} value={p.value}>
                     {p.name === providers[p.provider].name
                       ? p.name
                       : p.name + " · " + providers[p.provider].name}
