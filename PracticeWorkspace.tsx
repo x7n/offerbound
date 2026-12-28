@@ -574,7 +574,19 @@ export function PracticeWorkspace({
             <p>Feedback is out of date. Evaluate again.</p>
           )}
           {!busy && index !== undefined && !chosen && (
-            <button onClick={reset}>Return to evaluation</button>
+            <>
+              {context && (
+                <label>
+                  Additional evidence for the previous finding
+                  <textarea readOnly value={context} />
+                  <small>
+                    Copy this text before leaving. Evaluate again and select a
+                    finding to use it in a new request.
+                  </small>
+                </label>
+              )}
+              <button onClick={reset}>Return to evaluation</button>
+            </>
           )}
           {index === undefined && !busy && (
             <button

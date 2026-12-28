@@ -1030,3 +1030,61 @@ test("BP: persistent quota failure allows discarding only the unsaved evaluation
   await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
   expect(await state()).toEqual(saved);
 });
+
+test("BP: stale follow-up evidence stays copyable until returning to evaluation", async ({
+  page,
+}) => {
+  const { click, url, state } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByLabel("Your response").fill(answer);
+  const requests: unknown[] = [];
+  await page.route("**/local-assessment", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        usage: {},
+        feedback: {
+          relationship: "inconclusive",
+          verdict: "Insufficient evidence",
+          evidence: answer,
+          reason: "Scope unclear.",
+          followUp: "What did you own?",
+        },
+      },
+    });
+  });
+  await click("Evaluate response");
+  await click("Approve and send");
+  await click("Improve with agent");
+  const evidence = page.getByLabel(/Additional evidence/);
+  const privateText = "I checked the report.\n  Only the first page.";
+  await evidence.fill(privateText);
+  await click("Propose rewrite");
+  await expect(page.getByText("Approve and send")).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto(url + "&view=Runbook");
+  await other.getByRole("button", { name: "Add signal" }).click();
+  await other.getByLabel("Culture or evaluation signal").fill("Ownership");
+  await other.getByLabel("Private notes").fill("Verify impact.");
+  await other.getByRole("button", { name: "Save signal" }).click();
+  await expect(page.getByText(/Copy this text before leaving/)).toBeVisible();
+  await expect(evidence).toHaveValue(privateText);
+  await expect(evidence).toBeEnabled();
+  await expect(evidence).not.toBeEditable();
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await expect(page.getByText("Propose rewrite")).toHaveCount(0);
+  expect(requests).toHaveLength(1);
+  expect(JSON.stringify(await state())).not.toContain("Only the first page.");
+  await click("Return to evaluation");
+  await click("Evaluate response");
+  await click("Approve and send");
+  const improve = page.getByRole("button", { name: "Improve with agent" });
+  await expect(improve).toHaveCount(2);
+  await expect(evidence).toHaveCount(0);
+  expect(JSON.stringify(requests)).not.toContain("Only the first page.");
+  await improve.last().click();
+  await expect(evidence).toHaveValue("");
+  await expect(evidence).toBeEditable();
+});
