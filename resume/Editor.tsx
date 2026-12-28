@@ -21,9 +21,16 @@ import {
   type StoryRole,
 } from "./store";
 
-function reopenEvidence(story: Story) {
+const evidenceFields = [
+  "context",
+  "contribution",
+  "outcome",
+  "excerpt",
+  "wording",
+] as const;
+
+function reopenApproval(story: Story) {
   story.approved = false;
-  delete story.confirmation;
 }
 
 function StoryCard({
@@ -43,13 +50,6 @@ function StoryCard({
   index: number;
   remove: () => void;
 }) {
-  const fields = [
-    "context",
-    "contribution",
-    "outcome",
-    "excerpt",
-    "wording",
-  ] as const;
   const labels = {
     context: "Context",
     contribution: "Contribution",
@@ -83,7 +83,7 @@ function StoryCard({
                     "Story details"}
                 </span>
               </summary>
-              {fields.slice(0, 3).map((k) => (
+              {evidenceFields.slice(0, 3).map((k) => (
                 <p key={k}>
                   <strong>{labels[k]}</strong> · {story[k].trim() || "Unknown"}
                 </p>
@@ -114,7 +114,7 @@ function StoryCard({
             onChange={(e) => update({ title: e.target.value, approved: false })}
           />
         </label>
-        {fields
+        {evidenceFields
           .filter((k) => !shared || k !== "excerpt")
           .map((k) => (
             <label key={k}>
@@ -325,7 +325,7 @@ export function Work({
                       const group = d.companies[i];
                       group.employer = name;
                       group.roles.forEach((r) =>
-                        r.stories.forEach(reopenEvidence),
+                        r.stories.forEach(reopenApproval),
                       );
                     })
                   }
@@ -377,7 +377,7 @@ function RoleSheets({
   function editDetails(edit: (r: Role) => void) {
     updateRole((r) => {
       edit(r);
-      r.stories.forEach(reopenEvidence);
+      r.stories.forEach(reopenApproval);
     });
   }
   function setPeriod(patch: Partial<typeof period>) {
@@ -506,10 +506,11 @@ function RoleSheets({
           source={source}
           update={(patch) =>
             updateRole((r) => {
-              if (Object.keys(patch).some(key => key !== "approved"))
-                reopenEvidence(r.stories[k]);
-              if (r.stories[k].detected) r.stories[k].detected = false;
-              Object.assign(r.stories[k], patch);
+              const story = r.stories[k];
+              if (evidenceFields.some(key => key in patch && patch[key] !== story[key]))
+                delete story.confirmation;
+              if (story.detected) story.detected = false;
+              Object.assign(story, patch);
             })
           }
         />

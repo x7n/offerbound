@@ -2268,7 +2268,19 @@ test("successive rewrites retain confirmed qualifications and numbers", async ({
   await agent.complete(proposal);
   await page.getByText("Apply to working draft").click();
   await expect(page.locator(".story-summary")).toContainText(earlier);
-  await page.getByLabel(/verified the facts/).check();
+  const approval = page.getByLabel(/verified the facts/);
+  await approval.check();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByLabel("Story title").fill("Release dashboard");
+  await expect(approval).not.toBeChecked();
+  await expect(approval).toBeEnabled();
+  await page.getByText("Done editing", { exact: true }).click();
+  await approval.check();
+  await page.getByRole("button", { name: /^Role location/ }).click();
+  await page.getByLabel("Role location").fill("Remote");
+  await expect(approval).not.toBeChecked();
+  await expect(approval).toBeEnabled();
+  await approval.check();
   await page.getByText("Save as a resume", { exact: true }).click();
   await page.getByText("Open and edit", { exact: true }).click();
   await page.locator(".company-head").click();
@@ -2303,6 +2315,50 @@ test("successive rewrites retain confirmed qualifications and numbers", async ({
   await expect(page.locator(".snapshot")).toContainText(earlier);
   await expect(page.locator(".snapshot")).not.toContainText(next);
 });
+
+test("role edits reopen approval without losing confirmed evidence", async ({ page }) => {
+  await proposedRewrite(page);
+  await page.getByText("Apply to working draft").click();
+  await page.getByText("Confirmed evidence", { exact: true }).click();
+  const evidence = page.getByText("Reduced delays.", { exact: true });
+  const approval = page.getByLabel(/verified the facts/);
+  await page.getByText("Edit role", { exact: true }).click();
+  for (const [label, value] of [
+    ["Company", "Maple Labs"], ["Role title", "Engineer"],
+    ["Team", "Delivery"], ["Start date", "2020"],
+  ]) {
+    await approval.check();
+    const field = page.getByRole("textbox", { name: label, exact: true });
+    const original = await field.inputValue();
+    await field.fill(value);
+    await expect(evidence).toBeVisible();
+    await field.fill(original);
+    await expect(approval).toBeEnabled();
+    await expect(approval).not.toBeChecked();
+  }
+  await approval.check();
+  await page.getByLabel("Present", { exact: true }).uncheck();
+  await page.getByLabel("End date").fill("2025");
+  await expect(evidence).toBeVisible();
+  await page.getByLabel("Present", { exact: true }).check();
+  await expect(approval).toBeEnabled();
+  await expect(approval).not.toBeChecked();
+});
+
+for (const field of ["Context", "Contribution", "Outcome", "Source excerpt", "Resume wording"]) {
+  test("changing " + field + " clears confirmed evidence", async ({ page }) => {
+    await proposedRewrite(page);
+    await page.getByText("Apply to working draft").click();
+    const evidence = page.getByText("Confirmed evidence", { exact: true });
+    await expect(evidence).toBeVisible();
+    const approval = page.getByLabel(/verified the facts/);
+    await approval.check();
+    await page.getByText("Edit story", { exact: true }).click();
+    await page.getByRole("textbox", { name: field, exact: true }).fill("Changed evidence.");
+    await expect(evidence).toHaveCount(0);
+    await expect(approval).not.toBeChecked();
+  });
+}
 
 test("removing a story keeps baseline and manual answers separate and read-only", async ({ page }) => {
   const agent = await pendingRewrite(page);
