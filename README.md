@@ -732,8 +732,9 @@ story fields, quote, answer and versioned criteria. Profile fields and
 other stories stay local. Check any personal details inside the text.
 
 Later rewrites show earlier confirmed answers before sending them with
-your new answer. The agent orders all distinct facts and answers intact
-and checks the wording against all three criteria. **Dismiss proposal**
+your new answer. The proposal keeps context, contribution and outcome
+together, followed by earlier answers and then your new answer. The agent
+checks the wording against all three criteria. **Dismiss proposal**
 leaves the draft alone. **Apply to working draft** saves the wording
 and confirmed evidence locally and reopens approval. Verify the claims
 yourself before approving. Saved versions, application submissions and

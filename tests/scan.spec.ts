@@ -2299,6 +2299,12 @@ test("successive rewrites retain confirmed qualifications and numbers", async ({
   await expect(manual.getByText("Apply to working draft")).toHaveCount(0);
   await send.click();
   await expect.poll(async () => (await calls()).length).toBe(8);
+  await agent.complete({ ...proposal, order: ["contribution", "answer", "previousAnswers"] });
+  await expect(manual.getByText(/No verified proposal/)).toBeVisible();
+  await expect(manual.getByRole("textbox")).toHaveValue(next);
+  await expect(manual.getByText("Apply to working draft")).toHaveCount(0);
+  await send.click();
+  await expect.poll(async () => (await calls()).length).toBe(9);
   await agent.complete({ ...proposal, order: ["contribution", "previousAnswers", "answer"] });
   await manual.getByText("Apply to working draft").click();
   await expect(page.locator(".story-summary")).toContainText(earlier + " " + next);

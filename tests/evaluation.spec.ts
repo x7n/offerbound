@@ -186,11 +186,11 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
   );
   const valid = {
     safe: true,
-    order: ["answer", "contribution"],
+    order: ["contribution", "answer"],
     checks: {
       Scope: "Migration scope clear.",
       Impact: "Time saved.",
-      Overall: "Impact first.",
+      Overall: "Contribution first.",
     },
   };
   const engine = "claude-sonnet-5-6";
@@ -225,8 +225,26 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
     excerpt: "Reduced latency", wording: "Reduced latency by 40% in simulations only",
   };
   expect(compose(measured, { ...valid, order: ["outcome", "contribution", "answer"] })).toBeUndefined();
-  expect(compose(measured, { ...valid, order: ["answer", "contribution", "outcome"] })?.wording)
-    .toBe("I tested the rollout. Reduced latency by 40% in simulations only.");
+  expect(compose(measured, { ...valid, order: ["answer", "contribution", "outcome"] })).toBeUndefined();
+  expect(compose(measured, { ...valid, order: ["contribution", "outcome", "answer"] })?.wording)
+    .toBe("Reduced latency by 40% in simulations only. I tested the rollout.");
+  const qualification = "This figure was a projection only.";
+  for (const key of ["outcome", "previousAnswers"]) {
+    const projected = rewriteTask.parse({
+      ...measured, contribution: "Reduced latency by 40%.", answer: "Reduced costs by 10%.",
+      wording: "Reduced latency by 40%. " + qualification,
+      outcome: key === "outcome" ? qualification : "",
+      previousAnswers: key === "previousAnswers" ? [qualification] : undefined,
+    });
+    const interrupted = { ...valid, order: ["contribution", "answer", key] };
+    expect(verify(interrupted, projected)).toBeUndefined();
+    expect(compose(projected, interrupted)).toBeUndefined();
+    const together = { ...valid, order: ["contribution", key, "answer"] };
+    expect(verify(together, projected)).toEqual(together);
+    expect(compose(projected, together)?.wording).toBe(
+      "Reduced latency by 40%. This figure was a projection only. Reduced costs by 10%.",
+    );
+  }
   const previousAnswers = ["Saved 30% in simulations only.", "Production results are unknown."];
   const successive = rewriteTask.parse({ ...input, previousAnswers });
   expect(verify(valid, successive)).toBeUndefined();
@@ -242,7 +260,7 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
   const qualified = {
     ...input, context: "In simulations only.", outcome: "Production results are unknown.",
   };
-  const complete = { ...valid, order: ["context", "contribution", "answer", "outcome"] };
+  const complete = { ...valid, order: ["context", "contribution", "outcome", "answer"] };
   for (const key of complete.order) {
     const partial = { ...valid, order: complete.order.filter(field => field !== key) };
     expect(verify(partial, qualified)).toBeUndefined();
@@ -250,12 +268,13 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
   }
   expect(verify(complete, qualified)).toEqual(complete);
   expect(compose(qualified, complete)?.wording).toBe(
-    "In simulations only. Helped migrate 25 reports. Reduced review time by 20%. Production results are unknown.",
+    "In simulations only. Helped migrate 25 reports. Production results are unknown. Reduced review time by 20%.",
   );
   const repeated = { ...input, context: "  " + contribution, outcome: answer };
-  expect(verify(valid, repeated)).toEqual(valid);
+  const distinct = { ...valid, order: ["context", "outcome"] };
+  expect(verify(distinct, repeated)).toEqual(distinct);
   expect(compose(repeated, complete)).toBeUndefined();
-  const wording = answer + " " + contribution;
+  const wording = contribution + " " + answer;
   expect(compose(input, valid)?.wording).toBe(wording);
   const confirmation = { answer, wording };
   expect(supportedNumbers({ ...input, wording, confirmation })).toBe(true);
@@ -270,6 +289,7 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
     { safe: false },
     { checks: { ...valid.checks, Impact: "" } },
     { wording: "Led a migration." },
+    { order: ["answer", "contribution"] },
     { order: ["contribution"] },
     { order: ["contribution", "answer", "answer"] },
     { order: ["context", "contribution", "answer"] },
