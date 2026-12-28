@@ -1,0 +1,237 @@
+import { z } from "zod";
+import { application, practice, prompt, session, stage } from "../interviews";
+import { questions, type Plan } from "../plan";
+import { preferences } from "../watches";
+import { draft, readResumes, version } from "./resumes";
+
+const id = z.uuid();
+const text = z.string();
+const goal = z.object({
+  id, date: z.iso.date().optional(), hours: z.number().min(0.5).max(80).multipleOf(0.5).optional(),
+});
+const role = z.object({
+  id, title: text.trim().min(1).max(100), level: text.max(80), location: text.max(80),
+  stages: z.array(stage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
+});
+const company = z.object({
+  id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(role),
+  monitor: preferences.optional(),
+  questions: z.array(prompt).optional(),
+  openings: z.array(z.object({
+    id, role: id, title: text.min(1), location: text.optional(), date: z.iso.date(),
+  })).optional(),
+  applications: z.array(application.pick({
+    id: true, title: true, role: true, opening: true, status: true,
+    next: true, notes: true, schedule: true,
+  })).optional(),
+  sessions: z.array(session.pick({
+    id: true, role: true, round: true, question: true, label: true, answer: true,
+    revision: true, finished: true, story: true, origin: true,
+  }).extend({ revision: z.int().nonnegative() })).optional(),
+  practice: z.array(practice.pick({
+    id: true, role: true, round: true, name: true, question: true, paused: true, prompt: true,
+    kind: true, date: true, assistance: true, notes: true,
+  })).optional(),
+});
+const attempt = z.object({
+  id, company: id.nullable(), role: id.optional(), goal: id.optional(),
+  question: text.min(1), catalogVersion: text.min(1), response: text, date: z.iso.datetime(),
+});
+const header = { format: "offerbound.local-backup", schemaVersion: 1 } as const;
+const schema = z.object({
+  format: z.literal(header.format), schemaVersion: z.literal(header.schemaVersion),
+  companies: z.array(company), standaloneRoles: z.array(role), attempts: z.array(attempt),
+  drafts: z.array(draft), versions: z.array(version),
+});
+type Snapshot = z.infer<typeof schema>;
+export const limit = 16 * 1024 * 1024;
+
+export class BackupError extends Error {}
+function check(valid: unknown): asserts valid {
+  if (!valid) throw new BackupError("Duplicate ID or broken reference. Choose a complete export with its original versions.");
+}
+
+function inventory(data: Snapshot) {
+  const groups = new Map<string, Map<string, string>>();
+  function add(kind: string, key: string, value: unknown) {
+    const rows = groups.get(kind) ?? new Map<string, string>();
+    check(!rows.has(key));
+    rows.set(key, JSON.stringify(value));
+    groups.set(kind, rows);
+  }
+  const openings = new Set<string>();
+  const versions = new Map<string, Map<string, string>>();
+  const key = (r: { resumeId: string; versionId: string }) => r.resumeId + "/" + r.versionId;
+  for (const r of [...data.drafts, ...data.versions]) {
+    const ids = new Set<string>();
+    const stories = new Map<string, string>();
+    function unique(id: string) {
+      check(!ids.has(id));
+      ids.add(id);
+    }
+    for (const employer of r.companies) {
+      unique(employer.id);
+      for (const job of employer.roles) {
+        unique(job.id);
+        for (const story of job.stories) {
+          unique(story.id);
+          stories.set(story.id, story.wording.trim() ||
+            [story.context, story.contribution, story.outcome].filter(Boolean).join("\n").trim());
+        }
+      }
+    }
+    if ("versionId" in r) {
+      versions.set(key(r), stories);
+      add("Resume versions", key(r), r);
+    } else add("Resume drafts", r.resumeId, r);
+  }
+  let linked = 0;
+  for (const r of data.drafts) {
+    check(new Set(r.versions).size === r.versions.length);
+    for (const versionId of r.versions) {
+      check(versions.has(key({ ...r, versionId })));
+      linked++;
+    }
+  }
+  check(linked === versions.size);
+  const parents = new Map(data.drafts.map(r => [r.resumeId, r.tailoredFrom]));
+  const verified = new Set<string>();
+  for (const r of data.drafts) {
+    const path = new Set<string>();
+    let current: string | undefined = r.resumeId;
+    while (current && !verified.has(current)) {
+      check(!path.has(current));
+      path.add(current);
+      current = parents.get(current)?.resumeId;
+    }
+    for (const id of path) verified.add(id);
+  }
+  const goals = new Map<string, string | undefined>();
+  const stageIds = new Set<string>();
+  const goalIds = new Set<string>();
+  function uniqueGoal(value?: z.infer<typeof goal>) {
+    if (!value) return;
+    check(!goalIds.has(value.id));
+    goalIds.add(value.id);
+  }
+  const rounds = new Map<string, string>();
+  function round(id: string, role: string) {
+    check(!rounds.has(id));
+    rounds.set(id, role);
+  }
+  function target(r: z.infer<typeof role>, parent: string | null) {
+    add("Roles", r.id, { parent, ...r });
+    uniqueGoal(r.goal);
+    goals.set(r.id, r.goal?.id);
+    for (const stage of r.stages ?? []) {
+      check(!stageIds.has(stage.id));
+      stageIds.add(stage.id);
+      for (const interview of stage.interviews) round(interview.id, r.id);
+    }
+  }
+  for (const r of data.standaloneRoles) target(r, null);
+  const companies = new Map(data.companies.map(c => [c.id, c]));
+  for (const c of data.companies) {
+    add("Companies", c.id, { name: c.name, goal: c.goal });
+    uniqueGoal(c.goal);
+    if (c.monitor) add("Watches", c.id, c.monitor);
+    const roles = new Set(c.roles.map(r => r.id));
+    for (const r of c.roles) target(r, c.id);
+    const prompts = new Map(c.questions?.map(q => [q.id, q]));
+    for (const q of c.questions ?? []) {
+      check(q.roles.every(role => roles.has(role)));
+      add("Private questions", q.id, [c.id, q]);
+    }
+    const sources = new Map<string, string>();
+    for (const o of c.openings ?? []) {
+      check(roles.has(o.role));
+      sources.set(o.id, o.role);
+      openings.add(o.id);
+      add("Saved openings", o.id, [c.id, o]);
+    }
+    const expected = new Set(c.roles.flatMap(r => r.stages?.flatMap(s => s.interviews.map(i => i.id)) ?? []));
+    for (const a of c.applications ?? []) {
+      check(roles.has(a.role) && (!a.opening || sources.get(a.opening) === a.role));
+      for (const s of a.schedule) {
+        check(!s.expected || (expected.has(s.expected) && rounds.get(s.expected) === a.role));
+        round(s.id, a.role);
+      }
+      add("Applications", a.id, [c.id, a]);
+    }
+    for (const s of c.sessions ?? []) {
+      const q = prompts.get(s.question.id);
+      check(q && (s.question.version ?? 1) <= (q.version ?? 1));
+      if ((q.version ?? 1) === (s.question.version ?? 1))
+        check(JSON.stringify(q) === JSON.stringify(s.question));
+      check(s.question.roles.every(role => roles.has(role)));
+      check(!s.role || roles.has(s.role));
+      check(!s.round || (s.role && rounds.get(s.round) === s.role));
+      check(!s.origin || (s.story && versions.get(key(s.origin))?.get(s.origin.storyId) === s.story));
+      add("Practice sessions", s.id, [c.id, s]);
+    }
+    for (const p of c.practice ?? []) {
+      check(!p.question || prompts.has(p.question));
+      check(roles.has(p.role) && rounds.get(p.round) === p.role);
+      add("Interview practice", p.id, [c.id, p]);
+    }
+  }
+  for (const r of [...data.drafts, ...data.versions]) {
+    const from = r.tailoredFrom;
+    check(JSON.stringify(from) === JSON.stringify(parents.get(r.resumeId)));
+    check(!from || (from.resumeId !== r.resumeId && openings.has(from.openingId) && versions.has(key(from))));
+  }
+  for (const a of data.attempts) {
+    const c = a.company ? companies.get(a.company) : undefined;
+    check(!a.company || c);
+    check(!a.role || c?.roles.some(r => r.id === a.role));
+    check(!a.goal || (a.role ? goals.get(a.role) : c?.goal?.id) === a.goal);
+    check(questions.some(q => q.id === a.question && q.version === a.catalogVersion));
+    add("Starter answers", a.id, a);
+  }
+  return groups;
+}
+
+export async function snapshot(plan: Plan) {
+  const data = schema.parse({
+    ...header, companies: plan.companies, standaloneRoles: plan.standaloneRoles ?? [],
+    attempts: plan.attempts.map(a => ({
+      id: a.id, company: a.company, role: a.role, goal: a.goal, date: a.date,
+      response: a.response, question: a.question,
+      catalogVersion: questions.find(q => q.id === a.question && q.prompt === a.prompt)?.version,
+    })),
+    ...await readResumes(),
+  });
+  return { data, records: inventory(data) };
+}
+
+// Projection strips fields outside v1 on export. On input even nested
+// extensions or lossy normalization must fail until explicitly supported.
+function unchanged(raw: unknown, parsed: unknown): boolean {
+  if (raw === parsed) return true;
+  if (!raw || !parsed || typeof raw !== "object" || typeof parsed !== "object") return false;
+  return Object.keys(raw).length === Object.keys(parsed).length &&
+    Object.entries(raw).every(([k, v]) => Object.hasOwn(parsed, k) && unchanged(v, Reflect.get(parsed, k)));
+}
+
+export function inspect(raw: unknown) {
+  if (!raw || typeof raw !== "object" || !("format" in raw) || raw.format !== header.format)
+    throw new BackupError("Choose an Offerbound backup JSON file.");
+  if (!("schemaVersion" in raw) || raw.schemaVersion !== header.schemaVersion)
+    throw new BackupError("Unsupported schema version. Choose a version 1 backup.");
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success || !unchanged(raw, parsed.data))
+    throw new BackupError("Invalid or unknown records. Choose an unedited version 1 export.");
+  return inventory(parsed.data);
+}
+
+export function compare(incoming: ReturnType<typeof inventory>, local: ReturnType<typeof inventory>) {
+  return Array.from(incoming, ([kind, rows]) => {
+    let added = 0, identical = 0;
+    const saved = local.get(kind);
+    for (const [key, value] of rows) {
+      if (!saved?.has(key)) added++;
+      else if (saved.get(key) === value) identical++;
+    }
+    return { kind, count: rows.size, added, identical, conflicts: rows.size - added - identical };
+  });
+}

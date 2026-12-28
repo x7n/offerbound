@@ -1,0 +1,80 @@
+# Local backup and inspection
+
+Open **Agents** to reach Settings. Under **Backup & Restore**, review the
+coverage and exclusions before choosing **Download backup**. Save the
+unencrypted JSON privately. It may contain contact details, private answers,
+source excerpts and anything pasted into free text, including sensitive links.
+Offerbound does not scan your writing for secrets. No agent, server, upload,
+watch enrollment or authorization is involved in either action.
+
+Choose **Inspect backup** and select the file. The preview reports counts by
+record type, including IDs absent here, identical records and conflicting
+content under the same ID. Only exported fields count. Ordered lists retain
+their order. Comparisons describe this browser at inspection time. Reinspect
+after editing or switching tabs. A matching ID does not verify ownership or
+authenticity. No restore, replacement or automatic migration is available.
+
+## Version 1 contract
+
+The file is UTF-8 JSON up to 16 MiB. An empty snapshot looks like this.
+
+```json
+{
+  "format": "offerbound.local-backup",
+  "schemaVersion": 1,
+  "companies": [],
+  "standaloneRoles": [],
+  "attempts": [],
+  "drafts": [],
+  "versions": []
+}
+```
+
+The [record schema](../backup/format.ts) and [resume adapter](../backup/resumes.ts)
+define the allowed fields. All five arrays are required. Unknown fields,
+unsupported versions, duplicate record identities and broken references fail
+inspection. Choose an intact version 1 export. Do not edit its version number.
+
+- Companies and roles retain IDs, goals, stages and expected interviews.
+  Board, cadence and pause preferences belong to the company. Follow flags
+  belong to roles. Openings keep ID, role, title, location and date.
+  Applications include scheduling history. Opening and interview links must
+  stay within the same role.
+- Private questions, practice sessions with question snapshots and interview
+  practice entries retain their IDs. A finished session and its interview
+  entry are separate projections. Starter answers carry only a catalog ID
+  and version alongside the candidate's own scope, answer, ID and timestamp.
+  Export requires the saved prompt to match the known catalog entry.
+- Resume drafts include structured profile and work experience, revision
+  and ordered saved version IDs. Immutable versions use the pair of resume
+  and version IDs. A linked practice story must exist in that exact version.
+  Tailored copies reference the source version and saved opening. A missing
+  or deleted source blocks the snapshot. No latest-version substitution occurs.
+  Only an existing version 2 resume database is read. A missing database is
+  empty. An older database requires opening Experience separately first.
+  Legacy records without stable IDs cannot be safely exported.
+
+## Coverage limits
+
+This is a partial snapshot. It omits original documents, full source text,
+copy history, review and assessment evidence, scans, evaluation and rewrite
+history, runbook signals, practice reuse links, logos, opening sources and
+descriptions, practice source labels, pending links, watch dismissals and
+runtime reports. No public catalog content, agent profiles, connection
+receipts, credentials, tenant tokens, device preferences, paths, local service
+files or authorization state are read into the format.
+
+The remaining work in [#30](https://github.com/x7n/offerbound/issues/30)
+includes portable defaults, explicit migrations, conflict resolution, atomic
+restore and rollback. Extend the adapters when the resume library in
+[#29](https://github.com/x7n/offerbound/issues/29), application version links
+and additional practice and watch schemas settle. This first slice
+([#42](https://github.com/x7n/offerbound/issues/42)) cannot recover a workspace.
+
+## Synthetic walkthrough
+
+[Browser fixtures](../tests/backup.spec.ts) download two saved versions and
+an answer linked to a story in only one version. Inspection reports both
+versions identical. Changing a company name gives a conflict and changing a
+starter answer ID gives an addition. Pointing the story at the other version
+rejects the file. Neither success nor failure writes to the workspace.

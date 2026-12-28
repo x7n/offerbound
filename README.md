@@ -321,7 +321,9 @@ to compare interview times. URL imports use the workspace date when the
 posting arrives. Saved calendar dates stay fixed. You can edit weekly hours
 without changing a saved goal date even if it is now in the past.
 Activity timestamps and the browser tab icon follow device settings.
-Settings does not offer a global watch cadence, backup or restore.
+Settings does not offer a global watch cadence. Use **Backup & Restore**
+for a [partial local export and read-only inspection](docs/backup.md).
+There is no restore action yet.
 
 ## Optional local agents
 
@@ -421,7 +423,7 @@ access to the profile can read this data. Clearing site data erases browser
 records. First follow the [watch removal steps](#local-opening-watches)
 if you enabled monitoring.
 Changing host, port, device or profile opens separate storage.
-There is no login, cloud sync or backup. Use one editing tab at a time.
+There is no login or cloud sync. Use one editing tab at a time.
 Close older versions before upgrading. Writing from an older tab can erase
 named connections and defaults and make removed engines available for
 resume scans again. If you have a v1 plan and no v2
