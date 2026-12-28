@@ -563,6 +563,29 @@ test("editing an application retains an unavailable historical submission", asyn
   )).toMatchObject({ title: "Updated", submitted });
 });
 
+test("a saved version with only private story facts explains why downloads are unavailable", async ({ page }) => {
+  await page.goto("/experience");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Start a blank resume");
+  await click("Add company");
+  await click("Add story");
+  await click("Write it yourself");
+  await page.getByLabel("Story", { exact: true }).fill("Private work");
+  await click("Save story");
+  await click("Edit story");
+  await page.getByRole("textbox", { name: "Contribution" }).fill("Private work");
+  await page.getByRole("textbox", { name: "Resume wording" }).fill("");
+  await click("Done editing");
+  await click("Save version");
+  await click("Open and edit");
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  const preview = page.getByRole("article", { name: "Version 1" });
+  await expect(preview).toContainText("no resume wording to export");
+  await expect(preview.getByRole("button", { name: /Download/ })).toHaveCount(0);
+  await preview.getByText("Story details").click();
+  await expect(preview.getByText("Contribution: Private work")).toBeVisible();
+});
+
 test("formatted downloads use only the selected saved wording, including submitted versions", async ({ page }, info) => {
   const { app } = await submittedApplication(page);
   await page.getByText("Edit profile").click();

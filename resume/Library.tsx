@@ -557,38 +557,47 @@ export function Preview({
   if (version === null)
     return <p role="alert">Could not open this version. Close and retry.</p>;
   if (!version) return <p role="status">Opening version…</p>;
+  const sections = versionSections(version);
   return (
     <>
       <article aria-label={"Version " + number} className="card snapshot">
         <span className="cap">Version {number} · Read only</span>
         <h2>{version.name}</h2>
         <small>{targetText(version)}</small>
-        {versionSections(version).map(([title, body], i) => (
+        {sections.map(([title, body], i) => (
           <div key={i}>
             <h3>{title}</h3>
             <p>{body}</p>
           </div>
         ))}
         <StoryDetails facts={storyFacts(version)} />
-        <p id="resume-download-warning">
-          This download may include private information and unverified wording.
-          Downloading does not approve stories.
-        </p>
+        {sections.length ? (
+          <p id="resume-download-warning">
+            This download may include private information and unverified wording.
+            Downloading does not approve stories.
+          </p>
+        ) : (
+          <p>This saved version has no resume wording to export.</p>
+        )}
         <div className="actions">
-          <button
-            aria-describedby="resume-download-warning"
-            onClick={() =>
-              download(
-                new Blob([versionText(version)], {
-                  type: "text/plain;charset=utf-8",
-                }),
-                version.name + " - v" + number + ".txt",
-              )
-            }
-          >
-            Download full resume (.txt)
-          </button>
-          <FormattedDownloads version={version} number={number} />
+          {sections.length > 0 && (
+            <>
+              <button
+                aria-describedby="resume-download-warning"
+                onClick={() =>
+                  download(
+                    new Blob([versionText(version)], {
+                      type: "text/plain;charset=utf-8",
+                    }),
+                    version.name + " - v" + number + ".txt",
+                  )
+                }
+              >
+                Download full resume (.txt)
+              </button>
+              <FormattedDownloads version={version} number={number} />
+            </>
+          )}
           <button onClick={close}>Close preview</button>
         </div>
       </article>
