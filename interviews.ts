@@ -40,6 +40,8 @@ export const opening = z.object({
   title: name,
   role: z.uuid(),
   source: name,
+  description: name.optional(),
+  location: name.optional(),
   date: z.iso.date(),
 });
 const scheduled = z

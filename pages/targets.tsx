@@ -11,7 +11,8 @@ import {
   roleName,
   proficiencyLabel,
 } from "../readiness";
-import CompanyPage from "../CompanyPage";
+import { attachRole, matches } from "../postings";
+import CompanyPage, { starterTitles } from "../CompanyPage";
 import { CompanyEditors } from "../CompanyEditor";
 
 const catalog = [
@@ -111,7 +112,11 @@ function Shortlist({
   setSearch,
 }: TargetsProps) {
   const router = useRouter();
-  const [adding, setAdding] = useState(false);
+  const [companyName, setCompanyName] = useState<string>();
+  const adding = companyName !== undefined;
+  const existing = companyName
+    ? plan.companies.find((c) => matches(c.name, companyName))
+    : undefined;
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -121,7 +126,7 @@ function Shortlist({
       document.querySelector<HTMLInputElement>("#add-company input")?.focus();
   }, [adding]);
   function cancel() {
-    setAdding(false);
+    setCompanyName(undefined);
     setError("");
     opener.current?.focus();
   }
@@ -142,32 +147,48 @@ function Shortlist({
   function add(data: FormData) {
     if (saving) return;
     clearStatus();
-    const value = normalizeName(String(data.get("company") ?? ""));
+    const value = normalizeName(companyName ?? "");
     const query = value.toLowerCase();
-    if (!value) return setError("Enter a company name.");
-    if (
-      plan.companies.some((c) => normalizeName(c.name).toLowerCase() === query)
-    )
+    const title = normalizeName(String(data.get("title") ?? ""));
+    if (!value) {
+      if (!title) return setError("Enter a company or a role.");
+      const roles = plan.standaloneRoles ?? [];
+      if (roles.some((r) => matches(r.title, title)))
+        return setError("This role is already saved.");
+      const role = { id: crypto.randomUUID(), title, level: "", location: "" };
+      if (!save({ ...plan, standaloneRoles: [...roles, role] }))
+        return setError("Could not save. Check browser storage and try again.");
+      setSearch("");
+      cancel();
+      onSaved("Saved target " + title + ".", false);
+      return;
+    }
+    if (existing && !title)
       return setError("Already on your list. Choose the saved company.");
     const name = catalog.find((n) => n.toLowerCase() === query) ?? value;
-    const company = { name, id: crypto.randomUUID(), roles: [] };
+    const base = existing ?? { name, id: crypto.randomUUID(), roles: [] };
+    const { company, role } = title
+      ? attachRole(base, title)
+      : { company: base, role: undefined };
     if (
       !save({
         ...plan,
         selected: company.id,
-        selectedRole: undefined,
-        companies: [...plan.companies, company],
+        selectedRole: role?.id,
+        companies: existing
+          ? plan.companies.map((c) => (c === existing ? company : c))
+          : [...plan.companies, company],
       })
     )
       return setError("Could not save. Check browser storage and try again.");
     setSaving(true);
-    onSaved("Saved target " + name + ".", true);
+    onSaved("Saved target " + company.name + ".", true);
     void router
-      .push(targetUrl(company))
+      .push(targetUrl(company, role))
       .catch(() => onSaveError("Saved, but could not open the company."))
       .finally(() => {
         setSaving(false);
-        setAdding(false);
+        setCompanyName(undefined);
       });
   }
 
@@ -193,11 +214,16 @@ function Shortlist({
     );
   }
 
-  const filtered = plan.companies.filter((c) =>
-    normalizeName(c.name)
-      .toLowerCase()
-      .includes(normalizeName(search).toLowerCase()),
+  const query = normalizeName(search).toLowerCase();
+  const contains = (name: string) =>
+    normalizeName(name).toLowerCase().includes(query);
+  const matchesRole = (role: Role) => contains(role.title);
+  const filtered = plan.companies.filter(
+    (c) => contains(c.name) || c.roles.some(matchesRole),
   );
+  const roles = plan.standaloneRoles ?? [];
+  const visibleRoles = roles.filter(matchesRole);
+  const count = plan.companies.length + roles.length;
   return (
     <>
       <span className="caption">Targets</span>
@@ -212,18 +238,18 @@ function Shortlist({
           onClick={() => {
             if (adding) return cancel();
             clearStatus();
-            setAdding(true);
+            setCompanyName("");
           }}
         >
           <Plus />
-          Add company
+          Add target
         </button>
       </div>
       <div id="add-company">
         {adding && (
           <form
             className="panel composer"
-            aria-label="Add a company"
+            aria-label="Add a target"
             onKeyDown={(e) => {
               if (e.key === "Escape" && !e.nativeEvent.isComposing && !saving)
                 cancel();
@@ -233,22 +259,42 @@ function Shortlist({
               add(new FormData(e.currentTarget));
             }}
           >
-            <h2>Add a company</h2>
-            <p>Choose a suggestion or enter a private name.</p>
-            <NameLookup
-              label="Company name"
-              name="company"
-              suggestions={catalog}
-              placeholder="Try Stripe"
-              readOnly={saving}
-              onChange={() => {
-                clearStatus();
-                setError("");
-              }}
-            />
+            <p>Save a company now and add roles later, or enter just a role.</p>
+            <div className="target-fields">
+              <div>
+                <NameLookup
+                  label="Company name"
+                  name="company"
+                  required={false}
+                  suggestions={catalog}
+                  placeholder="Try Stripe"
+                  readOnly={saving}
+                  onChange={(value) => {
+                    setCompanyName(value);
+                    clearStatus();
+                    setError("");
+                  }}
+                />
+              </div>
+              <div>
+                <NameLookup
+                  label="Role (optional)"
+                  name="title"
+                  required={false}
+                  known={existing?.roles.map((r) => r.title)}
+                  suggestions={starterTitles}
+                  placeholder="Try Software Engineer"
+                  readOnly={saving}
+                  onChange={() => {
+                    clearStatus();
+                    setError("");
+                  }}
+                />
+              </div>
+            </div>
             {error && <p role="alert">{error}</p>}
             <div className="actions">
-              <button disabled={saving}>Add target</button>
+              <button disabled={saving}>Save target</button>
               <button
                 className="quiet"
                 type="button"
@@ -262,23 +308,29 @@ function Shortlist({
         )}
       </div>
       <section className="panel companies">
-        <h2>Your targets · {plan.companies.length}</h2>
-        {!!plan.companies.length && (
+        <h2>Your targets · {count}</h2>
+        {!!count && (
           <input
             type="search"
-            aria-label="Search followed companies"
-            placeholder="Search followed companies"
+            aria-label="Search targets"
+            placeholder="Search targets"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         )}
-        {!filtered.length && (
+        {!filtered.length && !visibleRoles.length && (
           <p>
-            {plan.companies.length
-              ? "No matching companies."
+            {count
+              ? "No matching targets."
               : "Follow a company to start preparing, even before there’s an opening."}
           </p>
         )}
+        {visibleRoles.map((r) => (
+          <article className="company-row" key={r.id}>
+            <strong>{r.title}</strong>
+            <small>Role only</small>
+          </article>
+        ))}
         {filtered.map((c) => (
           <article className="company-row" key={c.id}>
             <div className="company-heading">
@@ -299,6 +351,7 @@ function Shortlist({
                   View company <ArrowRight />
                 </span>
               </Link>
+              <Link href={targetUrl(c) + "&addRole=1"}>Add role</Link>
               <button
                 className="quiet"
                 aria-label={

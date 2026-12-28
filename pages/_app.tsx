@@ -1,7 +1,7 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
+import { BriefcaseBusiness, ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { questions, usePlan } from "../plan";
@@ -12,6 +12,7 @@ import "../resume/studio.css";
 const sections = {
   "/": { label: "Today", icon: Orbit },
   "/targets": { label: "Targets", icon: Target },
+  "/openings": { label: "Openings", icon: BriefcaseBusiness },
   "/practice": { label: "Practice", icon: BookOpen },
   "/experience": { label: "Experience", icon: FileText },
 };
@@ -20,6 +21,7 @@ export default function App({ Component, router }: AppProps) {
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;
+  const [hasDraft, setHasDraft] = useState(false);
   const [search, setSearch] = useState("");
   const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<{
@@ -48,6 +50,7 @@ export default function App({ Component, router }: AppProps) {
   const ready = typeof workspace !== "string" && router.isReady;
   const agentPage = ready && (router.pathname === "/agents" || router.pathname === "/assess");
   const editing =
+    hasDraft ||
     router.pathname === "/experience" ||
     router.pathname === "/targets" ||
     router.pathname === "/assess" ||
@@ -105,6 +108,7 @@ export default function App({ Component, router }: AppProps) {
             <Link
               key={path}
               href={path}
+              aria-label={path === "/openings" && router.query.company ? "All openings" : undefined}
               aria-current={section === label ? "page" : undefined}
             >
               <Icon aria-hidden="true" />
@@ -135,6 +139,10 @@ export default function App({ Component, router }: AppProps) {
           <Component
             key={router.asPath}
             {...(router.pathname === "/targets" && { search, setSearch })}
+            {...((router.pathname === "/" || router.pathname === "/openings") && {
+              hasDraft,
+              setHasDraft,
+            })}
             {...workspace}
             agent={agentPage ? agent : undefined}
             clearStatus={() => {

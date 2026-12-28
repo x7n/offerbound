@@ -110,6 +110,8 @@ const attempt = z.object({
 const schema = z
   .object({
     companies: z.array(company),
+    pendingLinks: z.array(z.string()).optional(),
+    standaloneRoles: z.array(role).optional(),
     selectedRole: z.uuid().optional(),
     selected: z.uuid().nullable(),
     attempts: z.array(attempt),

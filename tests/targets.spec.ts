@@ -57,7 +57,7 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
     { id, attempt, key: "offerbound.plan.v1" },
   );
   await page.reload();
-  await page.getByText("Add company").click();
+  await page.getByText("Add target").click();
   const field = page.getByLabel("Company name");
   await field.fill(" cedar harbor ");
   await field.press("Enter");
@@ -88,14 +88,14 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
   await expect(page.getByRole("heading", { name: "Stripe" })).toBeVisible();
   await expect(page.getByText(/No goal yet/).first()).toBeVisible();
   await page.getByText("All targets").click();
-  await page.getByText("Add company").click();
-  await field.fill("Lakefield Labs");
   await page.getByText("Add target").click();
+  await field.fill("Lakefield Labs");
+  await page.getByText("Save target").click();
   await expect(
     page.getByRole("heading", { name: "Lakefield Labs" }),
   ).toBeVisible();
   await page.getByText("All targets").click();
-  const search = page.getByLabel("Search followed companies");
+  const search = page.getByLabel("Search targets");
   await expect(search).toBeVisible();
   await fit(page);
   await page.screenshot({
@@ -145,9 +145,9 @@ test("role goals isolate real practice, preserve scope on reload and show only m
   page,
 }, info) => {
   await page.goto("/targets");
-  await page.getByText("Add company").click();
-  await page.getByLabel("Company name").fill("Northstar");
   await page.getByText("Add target").click();
+  await page.getByLabel("Company name").fill("Northstar");
+  await page.getByText("Save target").click();
   await goal(page, "2030-02-01", "2");
   await addRole(page, "Platform Engineer", "Staff");
   await goal(page, "2030-03-01", "3.5");
@@ -249,13 +249,13 @@ test("Today and Practice follow explicit scope switches, including after a faile
   }
 
   await page.goto("/targets");
-  await page.getByText("Add company").click();
+  await page.getByText("Add target").click();
   await page.getByLabel("Company name").fill("Cedar");
-  await page.getByText("Add target").click();
+  await page.getByText("Save target").click();
   await link("All targets").click();
-  await page.getByText("Add company").click();
-  await page.getByLabel("Company name").fill("Lakefield");
   await page.getByText("Add target").click();
+  await page.getByLabel("Company name").fill("Lakefield");
+  await page.getByText("Save target").click();
   await page.getByRole("button", { name: "Add role" }).click();
   await page.getByLabel("Role title").fill("Engineer");
   await page.getByLabel("Location (optional)").fill("Remote");
@@ -293,7 +293,7 @@ test("company composer, fresh readiness and grounded role suggestions", async ({
   page,
 }, info) => {
   await page.goto("/targets");
-  const open = page.getByRole("button", { name: "Add company" });
+  const open = page.getByRole("button", { name: "Add target" });
   const company = page.getByLabel("Company name");
   await expect(company).toHaveCount(0);
   await open.press("Enter");
@@ -309,7 +309,7 @@ test("company composer, fresh readiness and grounded role suggestions", async ({
   await expect(open).toBeFocused();
   await open.click();
   await company.fill("Airbnb");
-  await page.getByText("Add target").click();
+  await page.getByText("Save target").click();
   await expect(page.getByRole("heading", { name: "Airbnb" })).toBeFocused();
   await expect(page.getByText("No goal yet", { exact: true })).toBeInViewport();
   await expect(page.getByText("Proficiency unassessed")).toBeInViewport();
@@ -379,9 +379,9 @@ test("unscoped Practice follows other tabs without moving an open draft", async 
 }) => {
   const targets = await context.newPage();
   await targets.goto("/targets");
-  await targets.getByText("Add company").click();
-  await targets.getByLabel("Company name").fill("Cedar");
   await targets.getByText("Add target").click();
+  await targets.getByLabel("Company name").fill("Cedar");
+  await targets.getByText("Save target").click();
   await targets.getByRole("heading", { name: "Cedar" }).waitFor();
   await page.goto("/practice");
   await expect(page.getByText("Cedar", { exact: true })).toBeVisible();
@@ -390,9 +390,9 @@ test("unscoped Practice follows other tabs without moving an open draft", async 
   await draft.getByLabel("Your response").fill("Pause rollout.");
 
   await targets.getByText("All targets").click();
-  await targets.getByText("Add company").click();
-  await targets.getByLabel("Company name").fill("Lakefield");
   await targets.getByText("Add target").click();
+  await targets.getByLabel("Company name").fill("Lakefield");
+  await targets.getByText("Save target").click();
   await addRole(targets, "Engineer");
   await goal(targets, "2030-03-01", "3");
   await expect(page.getByText("Lakefield", { exact: true })).toBeVisible();
@@ -410,9 +410,9 @@ test("correcting either optional field clears duplicate roles on add and edit", 
   page,
 }) => {
   await page.goto("/targets");
-  await page.getByText("Add company").click();
-  await page.getByLabel("Company name").fill("Cedar");
   await page.getByText("Add target").click();
+  await page.getByLabel("Company name").fill("Cedar");
+  await page.getByText("Save target").click();
   await addRole(page, "Cloud Engineer");
   const duplicate = page.getByText("This role is already saved.");
   await page.getByRole("button", { name: "Add role" }).click();
@@ -444,9 +444,9 @@ for (const [field, value] of [
     context,
   }) => {
     await page.goto("/targets");
-    await page.getByText("Add company").click();
-    await page.getByLabel("Company name").fill("Cedar");
     await page.getByText("Add target").click();
+    await page.getByLabel("Company name").fill("Cedar");
+    await page.getByText("Save target").click();
     await addRole(page, "Engineer", "Staff");
     await goal(page, "2030-03-01", "3");
     const editor = await context.newPage();
@@ -493,9 +493,9 @@ for (const [action, field, value] of [
     context,
   }) => {
     await page.goto("/targets");
-    await page.getByText("Add company").click();
-    await page.getByLabel("Company name").fill("Cedar");
     await page.getByText("Add target").click();
+    await page.getByLabel("Company name").fill("Cedar");
+    await page.getByText("Save target").click();
     await addRole(page, "Engineer", "Staff");
     if (action === "Edit goal") await goal(page, "2030-03-01", "3");
 
@@ -549,9 +549,9 @@ for (const scope of ["company", "role"]) {
       context,
     }) => {
       await page.goto("/targets");
-      await page.getByText("Add company").click();
-      await page.getByLabel("Company name").fill("Cedar");
       await page.getByText("Add target").click();
+      await page.getByLabel("Company name").fill("Cedar");
+      await page.getByText("Save target").click();
       if (scope === "role") await addRole(page, "Engineer");
       if (action === "Edit goal") await goal(page, "2030-03-01", "3");
 
@@ -593,9 +593,9 @@ for (const action of ["Set a goal", "Edit goal"]) {
     context,
   }) => {
     await page.goto("/targets");
-    await page.getByText("Add company").click();
-    await page.getByLabel("Company name").fill("Cedar");
     await page.getByText("Add target").click();
+    await page.getByLabel("Company name").fill("Cedar");
+    await page.getByText("Save target").click();
     await addRole(page, "Engineer");
     if (action === "Edit goal") await goal(page, "2030-03-01", "3");
 
@@ -635,14 +635,14 @@ test("shortlist navigation and company entry replace stale alerts", async ({
   page,
 }) => {
   await page.goto("/targets");
-  await page.getByText("Add company").click();
+  await page.getByText("Add target").click();
   const field = page.getByLabel("Company name");
   await field.fill("App");
-  await page.getByText("Add target").click();
+  await page.getByText("Save target").click();
   await addRole(page, "Builder");
   await addRole(page, "Manager");
   await page.getByText("All targets").click();
-  await page.getByText("Add company").click();
+  await page.getByText("Add target").click();
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException("Storage full", "QuotaExceededError");
@@ -680,9 +680,9 @@ for (const action of ["Add role", "Edit role"]) {
     context,
   }) => {
     await page.goto("/targets");
-    await page.getByText("Add company").click();
-    await page.getByLabel("Company name").fill("Cedar");
     await page.getByText("Add target").click();
+    await page.getByLabel("Company name").fill("Cedar");
+    await page.getByText("Save target").click();
     await addRole(page, "Cloud Architect");
     await addRole(page, "Cloud Systems Builder");
     await addRole(page, "Engineer");

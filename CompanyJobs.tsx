@@ -1,3 +1,5 @@
+import Intake, { PostingDetails } from "./Intake";
+import { findOpening, postingLink } from "./postings";
 import { useState } from "react";
 import { useLocalDate } from "./LocalDate";
 import { Editor, put, type Context } from "./CompanyEditor";
@@ -10,7 +12,7 @@ import {
   type Application,
   type Scheduled,
 } from "./interviews";
-import { roleLabel, roleName } from "./readiness";
+import { roleLabel, roleName, type TargetNavigation } from "./readiness";
 import type { Company, Role } from "./plan";
 
 type Opening = NonNullable<Company["openings"]>[number];
@@ -114,10 +116,11 @@ function DateSeen() {
   );
 }
 
-export function Openings(ctx: Context) {
+export function Openings(ctx: Context & TargetNavigation) {
   const { company, update } = ctx;
   return (
     <div className="stack">
+      <Intake navigation={ctx} companyId={company.id} />
       <section className="panel">
         <h2>Watch preferences</h2>
         <p>
@@ -151,19 +154,27 @@ export function Openings(ctx: Context) {
               submit={(get) => {
                 if (!get("title") || !get("source"))
                   return "Enter a title and source.";
-                return update({
-                  ...company,
-                  openings: [
-                    ...(company.openings ?? []),
-                    {
-                      id: crypto.randomUUID(),
-                      title: get("title"),
-                      source: get("source"),
-                      date: get("date"),
-                      role: get("role"),
-                    },
-                  ],
-                });
+                const source = get("source");
+                const link = postingLink(source);
+                const posting = link?.endpoint ? link.source : undefined;
+                if (posting && findOpening(ctx.plan, posting))
+                  return "This posting is already saved.";
+                return update(
+                  {
+                    ...company,
+                    openings: [
+                      ...(company.openings ?? []),
+                      {
+                        id: crypto.randomUUID(),
+                        title: get("title"),
+                        source: posting ?? source,
+                        date: get("date"),
+                        role: get("role"),
+                      },
+                    ],
+                  },
+                  posting,
+                );
               }}
             >
               <label>
@@ -184,9 +195,8 @@ export function Openings(ctx: Context) {
           <article className="record" key={o.id}>
             <strong>{o.title}</strong>
             <p>{roleLabel(company, o.role)}</p>
-            <small>
-              {o.source} · {o.date}
-            </small>
+            <small>{o.date}</small>
+            <PostingDetails opening={o} />
             {company.applications?.some((a) => a.opening === o.id) ? (
               <p>Application recorded</p>
             ) : (

@@ -17,9 +17,9 @@ async function delayPageLoad(page: Page, destination: string) {
 }
 
 async function addCompany(page: Page, name: string) {
-  await page.getByRole("button", { name: "Add company" }).click();
+  await page.getByRole("button", { name: "Add target" }).click();
   await page.getByLabel("Company name").fill(name);
-  await page.getByText("Add target").click();
+  await page.getByText("Save target").click();
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
@@ -29,7 +29,7 @@ test("resubmitting a company shows only the duplicate error and permits correcti
   await page.goto("/targets");
   await addCompany(page, "Cedar Harbor");
   await page.getByText("All targets").click();
-  await page.getByRole("button", { name: "Add company" }).click();
+  await page.getByRole("button", { name: "Add target" }).click();
   const name = page.getByLabel("Company name");
   await name.fill("Cedar Harbor");
   await name.press("Enter");
@@ -170,9 +170,9 @@ test("company names save with single spaces and reject equivalent names", async 
   page,
 }) => {
   await page.goto("/targets");
-  await page.getByText("Add company").click();
+  await page.getByText("Add target").click();
   const name = page.getByLabel("Company name");
-  const save = page.getByRole("button", { name: "Add target" });
+  const save = page.getByRole("button", { name: "Save target" });
   await name.fill("  Cedar   Harbor  ");
   await save.click();
   await expect(
@@ -191,7 +191,7 @@ test("company names save with single spaces and reject equivalent names", async 
   );
   expect(companies).toMatchObject([{ name: "Cedar Harbor" }]);
   await page.getByRole("link", { name: "Targets", exact: true }).click();
-  await page.getByText("Add company").click();
+  await page.getByText("Add target").click();
   await name.fill("cedar  HARBOR");
   await save.click();
   await expect(page.getByText(/Already on your list/)).toBeVisible();
@@ -204,7 +204,7 @@ test("company names save with single spaces and reject equivalent names", async 
     localStorage.setItem(key, JSON.stringify(plan));
   });
   await page.reload();
-  await page.getByText("Add company").click();
+  await page.getByText("Add target").click();
   await name.fill("Cedar Harbor");
   await save.click();
   await expect(page.getByText(/Already on your list/)).toBeVisible();
@@ -274,7 +274,7 @@ test("a company plan counts distinct areas and preserves responses", async ({
   ).toBeVisible();
   await expect(coverage).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("empty.png"), fullPage: true });
-  await page.getByText("Add a target").click();
+  await page.getByText("Set a target").click();
   await addCompany(page, "Cedar Harbor");
   await page.getByText("Start practice").click();
   await expect(page.getByLabel("Your response")).toBeVisible();
@@ -347,16 +347,16 @@ test("a failed write retains the draft and grants no coverage", async ({
     };
   });
   await page.goto("/targets");
-  await page.getByText("Add company").click();
-  await page.getByLabel("Company name").fill("Cedar Harbor");
   await page.getByText("Add target").click();
+  await page.getByLabel("Company name").fill("Cedar Harbor");
+  await page.getByText("Save target").click();
   const saveError = page
     .getByRole("alert")
     .filter({ hasText: "Could not save" });
   await expect(saveError).toBeVisible();
   await expect(page.getByRole("status")).toBeEmpty();
   await expect(page.getByLabel("Company name")).toBeEditable();
-  await expect(page.getByText("Add target")).toBeEnabled();
+  await expect(page.getByText("Save target")).toBeEnabled();
   await page.goto("/practice?question=recovery");
   const response = page.getByLabel("Your response");
   await response.fill("Compare write logs.");

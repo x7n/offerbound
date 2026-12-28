@@ -1374,9 +1374,9 @@ test("delete affects one resume across tabs and preserves settings after reload"
   const legacy = await page.evaluate(() => localStorage.getItem("offerbound.plan.v1"));
   await page.getByRole("link", { name: "Targets", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Where would you like to work?" })).toBeVisible();
-  await page.getByRole("button", { name: "Add company" }).click();
-  await page.getByLabel("Company name").fill("Cedar Beacon");
   await page.getByRole("button", { name: "Add target" }).click();
+  await page.getByLabel("Company name").fill("Cedar Beacon");
+  await page.getByRole("button", { name: "Save target" }).click();
   await expect(page.getByRole("heading", { name: "Cedar Beacon" })).toBeVisible();
   const current = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"));
   expect(JSON.parse(current!)).toMatchObject({

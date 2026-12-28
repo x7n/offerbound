@@ -689,3 +689,18 @@ a .scope-summary > span:first-child { color: var(--accent); }
 dialog form > small { margin-bottom: 16px; }
 dialog .share { padding: 12px; }
 dialog select, dialog input { min-width: 0; max-width: 100%; }
+
+.target-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0 18px;
+}
+.intake { overflow-wrap: anywhere; }
+.intake + .hero { margin-top: 16px; }
+.intake form .actions { margin: 8px 0; }
+.intake input { flex: 1 1 16rem; min-width: 0; margin: 0; }
+@media (max-width: 42rem) {
+  header nav { display: flex; justify-content: space-between; gap: 2px; }
+  header nav svg { display: block; }
+  header nav a { flex-direction: column; font-size: clamp(.72rem, 3.5vw, .9rem); gap: 3px; }
+}

@@ -446,11 +446,11 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
   context,
 }) => {
   test.skip(live, "Local editor navigation");
-  async function visitAgents(label: string, draft: string) {
+  async function visitAgents(label: string, draft: string, name = "Agents") {
     const field = page.getByLabel(label);
     await field.fill(draft);
-    const link = page.getByRole("link", { name: "Agents (opens in a new tab)" });
-    await expect(link.locator("svg")).toBeVisible();
+    const link = page.getByRole("link", { name: name + " (opens in a new tab)" });
+    if (name === "Agents") await expect(link.locator("svg")).toBeVisible();
     const opened = context.waitForEvent("page");
     await link.click();
     const agents = await opened;
@@ -459,8 +459,18 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
     await agents.close();
     await expect(field).toHaveValue(draft);
   }
+  const posting = "Paste a job URL";
+  const url = "https://example.org/job";
+  for (const path of ["/openings", "/"]) {
+    await page.goto(path);
+    await visitAgents(posting, url);
+    if (path === "/") await visitAgents(posting, url, "Connect a personal agent");
+    await page.getByLabel(posting).clear();
+    await page.getByRole("link", { name: "Agents", exact: true }).click();
+    await expect(page).toHaveURL(/\/agents$/);
+  }
   await page.goto("/targets");
-  await page.getByText("Add company").click();
+  await page.getByText("Add target").click();
   await visitAgents("Company name", "Cedar Harbor");
   await page.goto("/practice");
   await page.getByRole("link", { name: "Agents", exact: true }).click();
@@ -471,6 +481,35 @@ test("Agents opens separately from editors and preserves unsaved work", async ({
   await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await page.getByText("Assess this attempt").click();
   await visitAgents("Answer for assessment", "Check queued orders.");
+});
+
+test("Today keeps a posting draft private and editable across target selection in another tab", async ({
+  page,
+  context,
+}) => {
+  test.skip(live, "Local editor navigation");
+  await page.goto("/");
+  const field = page.getByLabel("Paste a job URL");
+  const url = "https://example.org/job";
+  await field.fill(url);
+  const other = await context.newPage();
+  await other.goto("/targets");
+  await other.getByText("Add target").click();
+  await other.getByLabel("Company name").fill("Harbor Labs");
+  await other.getByText("Save target").click();
+  await expect(page.getByText("Harbor Labs · Switch")).toBeVisible();
+  await expect(field).toHaveValue(url);
+  expect(await page.evaluate(() => Object.values(localStorage).join(""))).not.toContain(url);
+  await field.press("Enter");
+  await expect(page.getByText(/Link saved for retry/)).toBeVisible();
+  await expect(page.getByText(url, { exact: true })).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await other.goto("/openings");
+  await expect(other.getByText(url, { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Harbor Labs · Switch")).toBeVisible();
+  await expect(field).toHaveCount(0);
 });
 
 test("recovering a successful connection ignores a busy probe but respects removal", async ({

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useLocalDate } from "../LocalDate";
 import { preparation, recommendation } from "../interviews";
 import Orbit from "../Orbit";
@@ -11,10 +12,17 @@ import {
   Target,
   BookOpen,
 } from "lucide-react";
-import { questions, type Workspace } from "../plan";
-import { readiness, practiceUrl, targetUrl, roleName } from "../readiness";
+import Intake, { type IntakePageProps } from "../Intake";
+import { questions } from "../plan";
+import {
+  readiness,
+  practiceUrl,
+  targetUrl,
+  roleName,
+} from "../readiness";
 
-export default function Today({ plan }: Pick<Workspace, "plan">) {
+export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
+  const { plan } = props;
   const today = useLocalDate();
   const target = plan.companies.find((c) => c.id === plan.selected);
   const role = target?.roles.find((r) => r.id === plan.selectedRole);
@@ -26,6 +34,8 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
   const round =
     target && role ? preparation(target, role, plan, today).next : undefined;
   const empty = !target && !history.length;
+  const [showIntake, setShowIntake] = useState(empty);
+  if (empty && !showIntake) setShowIntake(true);
   const firstVisit =
     !plan.companies.length && !plan.attempts.length && !plan.connections.length;
 
@@ -43,6 +53,9 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
               (goal.hours ? " · " + goal.hours + " h/week" : "")
             : "View readiness"}
         </Link>
+      )}
+      {showIntake && (
+        <Intake navigation={props} setHasDraft={props.setHasDraft} />
       )}
       <section className="hero">
         <span className="caption">
@@ -106,14 +119,20 @@ export default function Today({ plan }: Pick<Workspace, "plan">) {
             {empty
               ? plan.companies.length
                 ? "Switch target"
-                : "Add a target"
+                : "Set a target"
               : next
                 ? "All questions"
                 : "Targets"}
           </Link>
         </div>
         {firstVisit && (
-          <Link className="connect" href="/agents">
+          <Link
+            className="connect"
+            href="/agents"
+            target={props.hasDraft ? "_blank" : undefined}
+            rel={props.hasDraft ? "noopener" : undefined}
+            aria-label={props.hasDraft ? "Connect a personal agent (opens in a new tab)" : undefined}
+          >
             Connect a personal agent
           </Link>
         )}
