@@ -817,6 +817,9 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
     await expect(round).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(round.getByText(firstControl, { exact: true })).toBeFocused();
+    await page.reload();
+    await expect(round).toBeFocused();
+    await expect(round).toBeInViewport();
     await expect(historical).toContainText("Historical round · Linked to Coding");
     await expect(historical).toContainText(
       "2035-10-10 · Core · Interview 1 · Coding · Scheduled · Applied",

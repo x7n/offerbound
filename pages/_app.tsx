@@ -2,6 +2,7 @@ import { Monitoring } from "../Monitoring";
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { ClipboardList, BriefcaseBusiness, ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
@@ -19,7 +20,8 @@ const sections = {
   "/practice": { label: "Practice", icon: BookOpen },
 };
 
-export default function App({ Component, router }: AppProps) {
+export default function App({ Component }: AppProps) {
+  const router = useRouter();
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;
@@ -59,16 +61,17 @@ export default function App({ Component, router }: AppProps) {
     (router.pathname === "/practice" &&
       questions.some((q) => q.id === router.query.question));
   const pageKey = router.pathname === "/applications" ? router.pathname : router.asPath;
-  const previousPath = useRef(pageKey);
+  const previousPath = useRef<string | null>(null);
   useEffect(() => {
-    if (ready && previousPath.current !== pageKey) {
-      const fragment = window.location.hash.slice(1);
-      const round = fragment.startsWith("round-")
-        ? document.getElementById(fragment)
-        : null;
-      (round ?? document.querySelector("h1"))?.focus({ preventScroll: true });
-    }
-    if (ready) previousPath.current = pageKey;
+    if (!ready || previousPath.current === pageKey) return;
+    const fragment = window.location.hash.slice(1);
+    const round = fragment.startsWith("round-")
+      ? document.getElementById(fragment)
+      : null;
+    if (round) round.focus();
+    else if (previousPath.current !== null)
+      document.querySelector("h1")?.focus({ preventScroll: true });
+    previousPath.current = pageKey;
   }, [pageKey, ready]);
 
   return (
