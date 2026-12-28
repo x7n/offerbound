@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
+import { containsFact } from "./protocol.ts";
 
 export const fitFieldLimit = 8000;
 const text = z.string().max(fitFieldLimit);
@@ -58,6 +59,7 @@ export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
       seen.has(key) ||
       row.requirement.length > 800 ||
       !task.posting.includes(row.requirement) ||
+      !containsFact(task.posting, row.requirement) ||
       (i < rows.length - 1 && !check.safeParse(row).success) ||
       (row.status !== undefined &&
         row.resume !== undefined &&

@@ -62,6 +62,32 @@ test("rejects uncited coverage, invented requirements and private stream fields"
   ).toHaveLength(1);
 });
 
+test("streamed and scored requirements preserve complete posting quantities", () => {
+  const task: FitTask = {
+    kind: "fit",
+    posting: "Require 12 years of experience. Maintain 99.5% uptime.",
+    evidence: [{ wording, contribution, context: "", outcome: "" }],
+  };
+  const show = fitProjection(task);
+  for (const requirement of [
+    "2 years of experience",
+    "Require 1",
+    "Maintain 99",
+    "Maintain 99.5",
+    "12  years of experience",
+  ]) {
+    const result = { checks: [{ ...checks[2], requirement }] };
+    expect(show({ checks: [{ requirement }] })).toEqual([]);
+    expect(show(result)).toEqual([]);
+    expect(validateFit(task, result)).toBeUndefined();
+  }
+  for (const requirement of ["12 years of experience", "Maintain 99.5%"]) {
+    const result = { checks: [{ ...checks[2], requirement }] };
+    expect(show(result)).toEqual([{ type: "fit", ...result }]);
+    expect(validateFit(task, result)).toEqual(result);
+  }
+});
+
 async function setup(page: Page, upload = false) {
   await page.goto("/experience");
   const text = [
