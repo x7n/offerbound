@@ -139,33 +139,40 @@ Run `npm run build` and `npm run local` on Node 24. Use the same
 No agent or credentials are needed. In **Targets**, open a company's
 **Openings** tab. Select roles, paste its official hosted Greenhouse board
 URL (for example `https://job-boards.greenhouse.io/harbor`), choose a
-frequency and select **Start watch**. Existing checkboxes alone never opt in.
+frequency for all selected roles and select **Start watch**. Existing
+checkboxes alone never opt in.
 The first watch requires browser support for Web Locks to coordinate tabs.
 Keep using manual capture for other sources.
 
-Wait for **Watching** before closing the browser. The first check is due
+Wait for **Watching** before closing the browser. Leave `npm run local`
+running to keep checking while the browser is closed. The first check is due
 at activation. Each successful check schedules the next one from completion
 after six hours, one day (default) or one week. A failed or interrupted read
 keeps prior matches and schedules a retry after 15 minutes. The service owns
 one timer and processes one board at a time. Opening Today does not run a
 check. Sleep and service downtime suspend work. On wake or restart each
 overdue watch runs once. **Pause watch** or deselect all roles to suspend
-checks. Resume or change frequency to start a fresh interval.
+checks. To restart, select at least one role and choose **Resume watch**
+if you paused manually. Resuming or changing an active watch's frequency
+starts a fresh interval.
 
 Each check reads one public list from the fixed Greenhouse API without
 credentials or redirects (10 seconds, 8 MiB). Only hosted links for that board
 are supported. All words of a followed title must occur in the posting title,
 ignoring case and word order. Level and location fields do not filter results.
-**Today** and **Openings** show matches and last check status. Choose the
-role for an overlapping match. **Save match** reads the public job details
+**Today** and **Openings** show the last attempt, last success, next due
+time and matches. Already saved postings are excluded. If several roles
+match, choose one under **Save under**. **Save match** reads the job details
 using the capture limits above and saves the title and link even if details
 are unavailable. **Dismiss** hides that posting across future scans.
-Neither action applies or sends alerts.
+Watches never send notifications or apply for jobs.
 
 A successful scan refreshes titles and removes postings no longer listed.
 If watch settings and exclusions exceed the local 64 KiB request limit,
-only pauses and deletions sync. Other schedules and results stay as last
-synced. Remove watches or deselect roles to bring the request under the limit.
+the browser tries to sync only pauses and deletions. Check whether the
+service confirmed them. Other active schedules can keep running, but
+results are hidden until the full settings sync. Remove watches or
+deselect roles to bring the request under the limit.
 Saved openings and dismissals stay in the browser.
 
 If tabs make conflicting edits, review the current browser settings before
@@ -175,17 +182,21 @@ withdrawals. Edits and reloads leave the conflict in place until you confirm
 the full settings. The previous schedule can run until the service confirms
 the change.
 
-Browser storage keeps the random watch key separate from the plan so a stale
-plan write cannot lose access to a schedule. It also retains the last synced
-request. Updates must follow the service revision the browser acknowledged.
+Browser storage keeps the random watch key separate from the plan. If the
+key is missing or mismatched, sync stops. Check the profile and site storage
+before reloading. Updates must follow the last service revision the browser
+acknowledged. If the browser cannot save a confirmation, the service
+has still accepted the update. The open tab remembers that confirmation
+for the unchanged request. Check available browser storage before leaving.
 Only the key, revisions, company ID, board, schedule, followed role IDs and
 titles, and excluded posting IDs for those boards go to the loopback service.
 It stores these, check times, outcomes and matching public titles, URLs and
 role IDs under `~/.offerbound/<port>/watches.sqlite`. Anyone with access to
 these local files can read them. No resume, answers or credentials are needed.
-If offline, changes sync when you reopen the same profile with the service
-running. The last synced schedule can continue until then. Use **Delete watch**
-for each company and wait for **No watches scheduled** before clearing site data.
+If offline, keep the same profile open or reopen it with the service running
+to retry. The last synced schedule can continue until changes are confirmed.
+Use **Delete watch** for each company and wait for **No watches scheduled**
+in the company's **Openings** tab before clearing site data.
 Clearing the browser alone loses access and does not stop local checks.
 To remove all profiles' watches on a port, stop the service and remove that
 port's watch database. Existing browser preferences can sync again on return.
@@ -256,7 +267,9 @@ The same plan holds signals, question links, interview processes, practice
 drafts and history, watch preferences, openings, pending URLs, applications
 and schedules.
 See [Resume studio](#resume-studio) for Experience storage. Anyone with
-access to the profile can read this data. Clearing site data erases it.
+access to the profile can read this data. Clearing site data erases browser
+records. First follow the [watch removal steps](#local-opening-watches)
+if you enabled monitoring.
 Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
 Close older versions before upgrading. If you have a v1 plan and no v2
