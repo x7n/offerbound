@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import { adapters, run } from "../local/runtime";
+import { runbook } from "../resume/rubric";
 
 const feedback = { finding: "Pause.", exercise: "Explain." };
 test("Claude requires a successful result for exactly the requested engine", () => {
@@ -477,3 +478,62 @@ test("design progress projects only the structured strength without an engine", 
   ]) feed(JSON.stringify({ type: "stream_event", event: { index: 0, ...event } }) + "\n");
   expect(events).toEqual([{ type: "started" }, { type: "finding", fields: { finding: "Queued" } }]);
 });
+
+for (const provider of ["claude", "codex"] as const) {
+  test(provider + " resume rewrite reports only start before validated output", async ({}, info) => {
+    const home = info.outputPath("rewrite-home");
+    const bin = join(home, ".local", "bin");
+    await mkdir(bin, { recursive: true });
+    const engine = provider === "claude" ? "claude-sonnet-5-6" : "gpt-6.2-sol";
+    const rewrite = {
+      safe: true,
+      order: ["contribution", "answer"],
+      checks: { Scope: "Clear.", Impact: "Supported.", Overall: "Specific." },
+    };
+    const records = provider === "claude"
+      ? [
+          { type: "stream_event", event: { type: "message_start" } },
+          { type: "stream_event", event: {
+            type: "content_block_start", index: 0,
+            content_block: { type: "tool_use", name: "StructuredOutput" },
+          } },
+          { type: "stream_event", event: {
+            type: "content_block_delta", index: 0,
+            delta: { type: "input_json_delta", partial_json: '{"stories":[{"wording":"Private draft"}]}' },
+          } },
+          { type: "result", subtype: "success", is_error: false, modelUsage: { [engine]: {} }, structured_output: rewrite },
+        ]
+      : [
+          { type: "thread.started", thread_id: "synthetic" },
+          { type: "turn.started" },
+          { type: "item.completed", item: { type: "reasoning", text: "Private draft" } },
+          { type: "item.completed", item: { type: "agent_message", text: JSON.stringify(rewrite) } },
+          { type: "turn.completed" },
+        ];
+    await writeFile(join(bin, provider), `#!${process.execPath}
+require("node:fs").readFileSync(0);
+const records = ${JSON.stringify(records)};
+const streaming = process.argv.includes("stream-json") || process.argv.includes("--json");
+for (const record of streaming ? records : records.slice(-1)) console.log(JSON.stringify(record));
+`, { mode: 0o700 });
+    const previous = process.env.HOME;
+    try {
+      process.env.HOME = home;
+      expect(homedir()).toBe(home);
+      const events: unknown[] = [];
+      const result = await run({
+        provider, engine, task: {
+          kind: "resumeRewrite", rubric: runbook, criterion: "Impact",
+          role: "Engineer", level: "Senior", excerpt: "Built dashboards.",
+          contribution: "Built dashboards.", context: "", outcome: "",
+          wording: "Built dashboards.", answer: "Support used them.",
+        },
+      }, AbortSignal.timeout(5000), event => events.push(event));
+      expect(events).toEqual([{ type: "started" }]);
+      expect(result).toMatchObject({ feedback: rewrite });
+    } finally {
+      if (previous === undefined) delete process.env.HOME;
+      else process.env.HOME = previous;
+    }
+  });
+}

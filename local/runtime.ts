@@ -306,8 +306,7 @@ export async function run(
     await writeFile(join(cwd, "schema.json"), format);
     signal.throwIfAborted();
     const notify =
-      send && task && task.kind !== "resumeRewrite" &&
-      task.kind !== "criterion" && task.kind !== "rewrite"
+      send && task && task.kind !== "criterion" && task.kind !== "rewrite"
         ? observe({ provider, task }, send)
         : undefined;
     const args = adapter.args(
