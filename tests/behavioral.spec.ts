@@ -98,6 +98,20 @@ async function seed(page: Page, named = false) {
     );
   return { click, state, roles, url, stages, alternate };
 }
+test("leaving a standalone draft from Today retains the role filter", async ({ page }) => {
+  const { roles, click } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(roles[1].id);
+  await page.getByText("Other team").locator("..").getByText("Practice question").click();
+  await page.getByLabel("Your response").fill("Standalone answer");
+  await page.goto("/");
+  await page.locator(".hero").getByRole("link", { name: "Resume practice" }).click();
+  await expect(page.getByLabel("Your response")).toHaveValue("Standalone answer");
+  await click("Back to questions");
+  await expect(page.getByLabel("Filter by role")).toHaveValue(roles[1].id);
+  await click("Resume practice");
+  await expect(page.getByLabel("Your response")).toHaveValue("Standalone answer");
+});
+
 test("Today returns to the exact question draft and clears its link on finish", async ({ page }) => {
   const { url, stages, click } = await seed(page);
   await page.goto(url);

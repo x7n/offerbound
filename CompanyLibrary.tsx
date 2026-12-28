@@ -156,7 +156,7 @@ export function Questions(props: Context) {
   const round = target?.stages
     ?.flatMap((s) => s.interviews)
     .find((r) => r.id === query.round);
-  const [selectedRole, setRole] = useState(query.draft ? target?.id ?? "" : "");
+  const [selectedRole, setRole] = useState(query.filterRole === "1" ? target?.id ?? "" : "");
   const [selectedType, setType] = useState("");
   const role = round ? target!.id : selectedRole;
   const type = round && round.type !== "Other" ? round.type : selectedType;
@@ -179,6 +179,7 @@ export function Questions(props: Context) {
           if (query.draft) {
             const params = { ...query };
             delete params.draft;
+            if (target && !round) params.filterRole = "1";
             void router.replace({ pathname: router.pathname, query: params });
           } else setOpen(undefined);
         }}

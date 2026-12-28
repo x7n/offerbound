@@ -48,7 +48,6 @@ function ApplicationEditor({
   app,
   opening,
 }: Context & { app?: Application; opening?: Opening }) {
-  const today = useLocalDate();
   const role = app?.role ?? opening?.role;
   return (
     <Editor
@@ -100,15 +99,7 @@ function ApplicationEditor({
           ))}
         </select>
       </label>
-      <label>
-        Date applied
-        <input
-          type="date"
-          name="applied"
-          max={app?.applied && app.applied > today ? app.applied : today}
-          defaultValue={app ? app.applied : today}
-        />
-      </label>
+      <DateApplied app={app} />
       {!app?.submitted && (
         <VersionPicker opening={app?.opening ?? opening?.id} />
       )}
@@ -143,6 +134,23 @@ function ApplicationEditor({
     </Editor>
   );
 }
+function DateApplied({ app }: { app?: Application }) {
+  const today = useLocalDate();
+  const [date, setDate] = useState(app ? app.applied ?? "" : today);
+  return (
+    <label>
+      Date applied
+      <input
+        type="date"
+        name="applied"
+        max={app?.applied && app.applied > today ? app.applied : today}
+        value={date}
+        onChange={(event) => setDate(event.target.value)}
+      />
+    </label>
+  );
+}
+
 function DateSeen() {
   const today = useLocalDate();
   const [date, setDate] = useState(today);
