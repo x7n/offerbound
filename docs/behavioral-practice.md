@@ -16,7 +16,8 @@ section editor ships. Coding stays authoring-only. Public changes belong in
   allow any supported type. Leave round returns to standalone browsing.
 - PH-1. The session identity includes question type, company and question IDs,
   and optional role and round IDs. Save the response locally while editing.
-  Reopen the original question snapshot after edits.
+  Reopen the original question snapshot after edits. Clearing the response
+  removes the draft unless it has evaluation or rewrite history.
   Finish practice seals a nonblank response with the current round label.
   A later attempt starts fresh.
 - PH-2. All completed sessions appear under the question. Only round launches
@@ -27,15 +28,17 @@ section editor ships. Coding stays authoring-only. Public changes belong in
 
 ## Evaluation and editing
 
-- BP-1. Write directly, paste a story or browse latest saved versions. Confirm
-  one story to copy its wording and source IDs into local practice history.
+- BP-1. Write directly, paste a story or browse the latest saved versions.
+  Only stories confirmed from saved versions include source IDs in local
+  practice history. Pasted stories carry no resume identifiers.
   No resume is read automatically. Review the exact text and tested destination
   before sending. Each criterion uses a separate local agent request. Completed
   findings appear in order. Active cards use the shared orb and border beam,
   with readable progress even when animation is disabled.
-- RB-1 through RB-3. The versioned engineering anchors in `runbook.ts` apply
-  to Junior, Senior and Staff. Other targets use a labeled general baseline.
-  Select criteria per question or use all five. Each finding gives an
+- RB-1 through RB-3. The [versioned rubric](../runbook.ts) selects an
+  engineering expectation by role title and level, falling back to a labeled
+  general baseline. Select criteria per question or leave the selection
+  empty to use them all. Each finding gives an
   expectation, verbatim evidence when present, judgment, explanation and
   follow-up. Below bar requires contrary evidence. Missing evidence warrants
   Insufficient evidence. Core requests exclude company signals. Each documented
@@ -53,6 +56,8 @@ section editor ships. Coding stays authoring-only. Public changes belong in
 
 Run `npm test -- tests/behavioral.spec.ts tests/interviews.spec.ts` after
 building. Both Playwright projects cover bank scope, history and agent consent.
-For a synthetic live run start the loopback server on a dedicated port and
-set `OFFERBOUND_LIVE=1` and `OFFERBOUND_TEST_PORT` for the behavioral file
-alone. This contacts Codex and may incur charges.
+For a synthetic live run, start the loopback server with `PORT` set to a
+dedicated port. Set `OFFERBOUND_LIVE=1` and `OFFERBOUND_TEST_PORT` to use
+that server and run `npm test -- tests/behavioral.spec.ts --workers=1`
+so both projects share the server one at a time. This contacts Codex and
+may incur charges.

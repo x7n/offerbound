@@ -513,7 +513,7 @@ export function PracticeWorkspace({
               const empty = !answer.trim();
               const group = deletion.current?.type === inputType ? deletion.current : null;
               if (empty || !group) deletion.current = null;
-              else group.caret = e.target.selectionStart;
+              else deletion.current = { ...group, caret: e.target.selectionStart };
               const replace = redo
                 ? previous?.replacedAnswer === s.answer
                 : replacing.current && !undo;

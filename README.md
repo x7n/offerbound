@@ -104,12 +104,34 @@ applications.
 In **Overview**, choose a role and **Edit process**. Add ordered rounds
 or a parallel or flexible group. Use the arrow buttons to reorder stages
 and interviews. A round with linked work or a schedule stays in the process.
-Use **Runbook** for company-wide signals, sources and private notes.
-In **Questions**, link a behavioral, system design or coding prompt to
-several roles or leave it available to all. The Overview selection only
-narrows preparation. The other four views include every role.
+The Overview role selection narrows preparation. Other company views
+include all roles unless you filter questions or browse from a round.
+Use **Runbook** for company-wide signals, sources, examples and private notes.
 
-Choose **Practice round** before applying. Choose **Save draft** to pause
+In **Questions**, link a prompt to specific roles or leave it company-wide.
+Filter by **Type** and **Role** together. Company-wide prompts appear for
+every role. Choose **Practice question** to write a behavioral response or
+system design notes. You can add and edit coding questions here.
+
+For round credit, start from **Browse questions** on an expected interview
+in **Overview**. Practice saves as you type. Return through the same round
+or standalone role selection and choose **Resume practice** to continue
+with the original prompt. **Finish practice** saves the attempt in
+**Practice history** under the question. Standalone attempts stay there
+even when you select a role.
+
+For behavioral questions, write your answer or choose **Start from a
+private story** and confirm the text to copy. For optional feedback,
+[connect and test a local agent](#optional-local-agents), then choose
+**Evaluate response**. Review the model, request count and text before
+**Approve and send**. Company checks can share private runbook notes and
+examples. Choose **Improve with agent** on a finding to add evidence and
+review a separate rewrite request. **Apply rewrite** replaces your answer.
+See [Behavioral practice](docs/behavioral-practice.md) for scoring and
+history details.
+
+To log practice directly, choose **Practice round** before applying.
+Choose **Save draft** to pause
 without gaining coverage, then **Resume practice** to continue later.
 **Log practice** records an attempt.
 Previous and external practice require a source and date and can omit
@@ -358,7 +380,8 @@ one editing tab and synthetic material. Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
 **Delete resume** asks for confirmation and cancels the active request.
 It removes only this resume, its original, draft, versions, receipts, findings and
-local export history. Other open tabs discard this resume too. Downloads,
+local export history. Other open tabs discard this resume too. Story copies
+you already confirmed in question practice stay with that work. Downloads,
 clipboard contents and requests already sent are outside the browser library.
 
 ### Save and reopen a resume
