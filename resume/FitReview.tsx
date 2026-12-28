@@ -25,7 +25,7 @@ import {
 } from "./store";
 
 type Opening = ReturnType<typeof openings>[number]["opening"];
-type FitReceipt = Receipt & { label: string };
+type FitReceipt = Receipt & { resumeId: string; label: string };
 type Choice = { version: ResumeVersion; number: number; record: Resume };
 
 export function Fit({ opening }: { opening: Opening }) {
@@ -42,20 +42,25 @@ export function Fit({ opening }: { opening: Opening }) {
 
 function Picker({ opening }: { opening: Opening }) {
   const workspace = usePlan();
-  const [records, setRecords] = useState<Resume[]>();
+  const [{ records, receipts }, setLibrary] = useState<{
+    records?: Resume[];
+    receipts: FitReceipt[];
+  }>({ receipts: [] });
   const [selected, select] = useState("");
   const [choice, setChoice] = useState<Choice>();
   const [model, setModel] = useState("");
-  const [receipts, setReceipts] = useState<FitReceipt[]>([]);
   const [message, setMessage] = useState("");
   useEffect(() => {
     const channel = new BroadcastChannel("offerbound-resume-deletions");
     channel.onmessage = ({ data }) => {
-      setRecords((rows) => rows?.filter((r) => r.id !== data));
+      setLibrary(({ records, receipts }) => ({
+        records: records?.filter((r) => r.id !== data),
+        receipts: receipts.filter((entry) => entry.resumeId !== data),
+      }));
       setChoice((c) => (c?.record.id === data ? undefined : c));
     };
     library()
-      .then(setRecords)
+      .then((records) => setLibrary({ records, receipts: [] }))
       .catch(() => setMessage("Cannot read resumes. Close and retry."));
     return () => channel.close();
   }, []);
@@ -151,9 +156,18 @@ function Picker({ opening }: { opening: Opening }) {
           workspace={workspace}
           opening={opening}
           agent={agent}
-          report={(entry) => setReceipts((rows) => [entry, ...rows])}
+          report={(entry) =>
+            setLibrary((state) =>
+              state.records?.some((r) => r.id === entry.resumeId)
+                ? { ...state, receipts: [entry, ...state.receipts] }
+                : state,
+            )
+          }
           saved={(copy, current) => {
-            setRecords((rows) => [copy, ...(rows ?? [])]);
+            setLibrary((state) => ({
+              ...state,
+              records: [copy, ...(state.records ?? [])],
+            }));
             if (!current) return;
             select(copy.latestVersion.versionId);
             setMessage(
@@ -253,6 +267,7 @@ function Review({
       current();
       receipt = {
         id: crypto.randomUUID(),
+        resumeId: record.id,
         date: new Date().toISOString(),
         provider,
         engine,

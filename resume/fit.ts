@@ -65,7 +65,8 @@ export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
   for (const [i, row] of rows.entries()) {
     if (!row.requirement || row.requirement.length > 800) return false;
     const key = row.requirement
-      .replace(/^(?:[\s,;:!?“”"'‘’•()、，。！？：；]|[.\p{Pd}](?=\s))+/u, "")
+      .replace(/\s+/gu, " ")
+      .replace(/^(?:[\s,;:!?“”"'‘’•()、，。！？：；]|(?:[.*+\p{Pd}◦▪‣]|\p{Nd}+[.)])(?= ))+/u, "")
       .replace(/[\s.,;:!?“”"'‘’•()、，。！？：；]+$/u, "")
       .toLowerCase();
     if (

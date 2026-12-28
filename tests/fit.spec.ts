@@ -126,15 +126,33 @@ test("streamed and scored requirements preserve complete quantities and skills",
   }
 });
 
-test("sentence separators cannot inflate fit coverage or change displayed skills", () => {
+test("sentence and list separators cannot inflate fit coverage or change displayed skills", () => {
+  const variants = [
+    "Build dashboards",
+    "• Build dashboards!",
+    "* Build dashboards",
+    "+ Build dashboards",
+    "- Build dashboards",
+    "1. Build dashboards",
+    "12) Build dashboards",
+    "(3) Build dashboards",
+    "Build  dashboards",
+    "Build\n\tdashboards",
+  ];
   const task: FitTask = {
     kind: "fit",
-    posting: posting + " R&D, R, C, C#, C++, .NET, NET. • Build dashboards!",
+    posting: [posting, "R&D, R, C, C#, C++, .NET, NET.", ...variants].join("\n"),
     evidence: [{ wording, contribution, context: "", outcome: "" }],
   };
-  for (const requirement of ["Build dashboards", "• Build dashboards!"]) {
+  for (const requirement of variants) {
     const duplicate = { ...checks[0], requirement };
+    const distinct = { checks: [duplicate, checks[2]] };
+    expect(validateFit(task, distinct)).toEqual(distinct);
+    expect(fitProjection(task)(distinct)).toEqual([{ type: "fit", ...distinct }]);
     for (const pair of [[checks[0], duplicate], [duplicate, checks[0]]]) {
+      expect(fitProjection(task)({
+        checks: [pair[0], { requirement: pair[1].requirement }],
+      })).toEqual([]);
       const result = { checks: [...pair, checks[2]] };
       expect(fitProjection(task)(result)).toEqual([]);
       expect(validateFit(task, result)).toBeUndefined();
@@ -584,4 +602,54 @@ test("fit usage stays with each attempt until the picker closes", async ({ page 
   await page.getByText("Check resume fit").click();
   await expect(page.getByLabel("Saved resume version")).toBeVisible();
   await expect(receipts).toHaveCount(0);
+});
+
+test("deleting a resume discards its existing and late fit receipts only", async ({ page }) => {
+  test.setTimeout(45000);
+  await setup(page);
+  const picker = page.getByLabel("Saved resume version");
+  const base = await picker.inputValue();
+  await page.route("**/local-resume", (route) =>
+    route.fulfill({
+      contentType: "application/x-ndjson",
+      body: JSON.stringify({
+        type: "complete",
+        data: { feedback: { checks }, usage: { input: 42 } },
+      }) + "\n",
+    }),
+  );
+  await page.getByText("Approve and send").click();
+  await page.getByLabel(/I verified this change/).check();
+  await page.getByText("Save tailored version").click();
+  await expect(page.locator(".fit h3").first()).toContainText("(tailored)");
+  const copy = await picker.inputValue();
+  await page.getByText("Approve and send").click();
+  const receipts = page.locator(".fit .receipt");
+  await expect(receipts).toHaveCount(2);
+  await picker.selectOption(base);
+  const other = await page.context().newPage();
+  await other.goto("/experience");
+  await other.locator(".resume-row").filter({ hasText: "Private draft" })
+    .getByText("Open and edit").click();
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/local-resume", async (route) => {
+    await pending.promise;
+    await route.abort();
+  });
+  const sent = page.waitForRequest("**/local-resume");
+  await page.getByText("Approve and send").click();
+  await sent;
+  const aborted = page.waitForEvent("requestfailed", {
+    predicate: (request) => request.url().endsWith("/local-resume"),
+  });
+  other.once("dialog", (dialog) => dialog.accept());
+  await other.getByText("Delete resume").click();
+  await expect(page.locator(".fit h3")).toHaveCount(0);
+  pending.resolve();
+  await aborted;
+  await picker.selectOption(copy);
+  await expect(page.locator(".fit h3").first()).toContainText("(tailored)");
+  await expect(receipts).toHaveCount(1);
+  await expect(receipts).toContainText(copy.slice(0, 8) + " · Completed");
+  await expect(page.locator(".fit")).not.toContainText("Pasted resume");
 });
