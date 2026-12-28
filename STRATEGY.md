@@ -38,10 +38,11 @@ Reassessment adds a result alongside the original.
 ### Private facts support each claim
 
 Candidates reuse verified facts across stories, rehearsals and resumes.
-Every exported claim needs a source and candidate approval, and missing facts
-remain explicit gaps.
-Changing a fact reopens affected wording for approval before export and
-preserves the exact version already used.
+Every claim exported as approved wording needs a source and candidate
+approval. Missing facts remain explicit gaps.
+Changing a fact reopens affected wording for approval and preserves the
+exact version already used. See the [version download guidance](README.md#save-and-reopen-a-resume)
+for private copies.
 
 The public catalog contains reviewed, versioned reference material with source
 attribution.

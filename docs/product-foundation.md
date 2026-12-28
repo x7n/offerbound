@@ -89,9 +89,10 @@ and explicit imports do not imply continuous synchronization.
 
 ### Experience and applications
 
-Store structured facts separately from generated prose. Each resume claim must
-trace to saved facts and receive candidate approval before export. Show
-supporting facts next to proposed wording. Ask for missing details or omit them.
+Store structured facts separately from generated prose. For claims exported
+as approved wording, follow the [approval policy](../STRATEGY.md#private-facts-support-each-claim).
+Show supporting facts next to proposed wording. Ask for missing details or
+omit them.
 Never infer ownership, scale, titles or metrics. Invalidate approval for
 affected wording when a fact changes and require review again.
 
@@ -179,8 +180,9 @@ direct provider integrations, automated scheduling and feed ingestion.
 
 Validate the release by walking the three journeys above on desktop and mobile.
 Open decisions include the initial rubric scales, recall intervals, supported
-agent exchange formats and the format for full resume exports. The
-[resume studio](../README.md#resume-studio) covers story exports.
+agent exchange formats and the layout for formatted resume exports. See
+[Resume studio](../README.md#resume-studio) for private version downloads
+and approved story exports.
 
 ## Non-goals
 
