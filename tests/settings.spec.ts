@@ -504,6 +504,48 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
   await expect(scan.locator("option")).toHaveCount(1);
 });
 
+test("a legacy retest without prior receipts blocks the model until a surviving shortcut passes", async ({
+  page,
+}) => {
+  await page.goto("/agents");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "offerbound.plan.v1",
+      JSON.stringify({ companies: [], selected: null, attempts: [], connections: ["codex"] }),
+    ),
+  );
+  await page.reload();
+  await page.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+    }),
+  );
+  const text = (name: string) => page.getByText(name, { exact: true });
+  const named = page.getByRole("region", { name: "Named" });
+  const setDefault = named.getByText("Set as default");
+  await text("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Named");
+  await text("Connect Codex").click();
+  await setDefault.click();
+  await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }), { times: 1 });
+  await text("Test Codex").click();
+  await expect(text("Last test · gpt-6.2-sol · Failed")).toBeVisible();
+  await text("Clear default").click();
+  await expect(setDefault).toBeDisabled();
+  await text("Remove Codex").click();
+  await expect(text("Test Codex")).toHaveCount(0);
+  await expect(setDefault).toBeDisabled();
+  await page.goto("/experience");
+  const scan = page.getByLabel("Scan agent and model");
+  await expect(scan.locator("option")).toHaveCount(1);
+  await expect(scan).toHaveValue("");
+  await page.goto("/agents");
+  await text("Test Named").click();
+  await expect(setDefault).toBeEnabled();
+  await page.goto("/experience");
+  await expect(scan.locator("option:checked")).toHaveText("Codex · gpt-6.2-sol");
+});
+
 test("removing the only passing shortcut restores the retest block for defaults and scans", async ({
   page,
 }) => {

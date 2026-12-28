@@ -186,7 +186,8 @@ export function testedModels(
     const { provider, engine, outcome } = test;
     const id = receiptIdentity(test);
     const model = provider + "/" + engine;
-    if (!tested.has(id) || !plan.connections.includes(provider) ||
+    if ((test.profileId !== provider && !tested.has(id)) ||
+        !plan.connections.includes(provider) ||
         !providers[provider].engines.includes(engine)) return false;
     if (outcome === "Completed") {
       const saved = plan.profiles
