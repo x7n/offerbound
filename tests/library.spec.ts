@@ -578,6 +578,7 @@ test("delayed shared selections apply once and respect cancel and restore", asyn
 
   const prompts: string[] = [];
   page.on("dialog", async (dialog) => {
+    if (dialog.message().startsWith("Add this role")) return dialog.accept();
     prompts.push(dialog.message());
     await dialog.dismiss();
   });
@@ -601,6 +602,22 @@ test("delayed shared selections apply once and respect cancel and restore", asyn
   await expect(page.locator(".company-head")).toHaveCount(1);
   await page.locator(".company-head").click();
   await expect(button("Edit role")).toHaveCount(1);
+
+  await expect(page.locator("[data-folding]")).toHaveCount(0);
+  await field("Role title", "Manager");
+  await click("Copy from Work Experience");
+  const saveRole = "Save role to Work Experience";
+  await expect(button(role)).toBeEnabled();
+  const share = await delaySelection(saveRole);
+  await expect(button("Copy from Work Experience")).toBeDisabled();
+  await expect(button(role)).toBeDisabled();
+  await share();
+  await expect(button("Copy Cedar Labs · Manager (0 stories)")).toBeEnabled();
+  const secondCopy = await delaySelection(role);
+  await expect(button(saveRole)).toBeDisabled();
+  await secondCopy();
+  await expect(button("Edit role")).toHaveCount(2);
+  await expect(button(saveRole).first()).toBeEnabled();
 
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   await click("Restore as draft");
@@ -641,4 +658,40 @@ test("source review tracks exact lines moved to structured education", async ({ 
   await expect(row.locator("p")).toHaveText(lines);
   await click("Remove education");
   await expect(row.locator("small")).toHaveText("Unassigned · Line 3");
+});
+
+test("closing a preview keeps a delayed duplicate from taking over navigation", async ({ page }) => {
+  const { click, field, fill } = controls(page);
+  await page.goto("/experience");
+  await click("Start a blank resume");
+  await field("Full name", "Riley Chen");
+  await fill("Resume name", "Original resume");
+  await click("Save version");
+  await click("Open and edit");
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await click("Duplicate for a role");
+  await fill("New resume name", "Engineer copy");
+  const pending = await page.evaluateHandle(() => {
+    const add = IDBObjectStore.prototype.add;
+    const state = { release: undefined as (() => void) | undefined };
+    IDBObjectStore.prototype.add = function (...args) {
+      const request = add.apply(this, args);
+      if (this.name === "originals") {
+        IDBObjectStore.prototype.add = add;
+        request.addEventListener("success", (event) => {
+          event.stopImmediatePropagation();
+          state.release = () => request.dispatchEvent(new Event("success"));
+        }, { once: true });
+      }
+      return request;
+    };
+    return state;
+  });
+  await click("Create draft");
+  await expect.poll(() => pending.evaluate((state) => !!state.release)).toBe(true);
+  await click("Close preview");
+  await pending.evaluate((state) => state.release!());
+  await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Original resume");
+  await click("Saved resumes");
+  await expect(page.getByRole("heading", { name: "Engineer copy" })).toBeVisible();
 });

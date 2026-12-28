@@ -282,7 +282,7 @@ export function Work({
                 <RoleSheets
                   key={role.id}
                   {...{ role, source, updateRole, shared }}
-                  onShared={picker.refresh}
+                  picker={picker}
                   number={j + 1}
                   remove={() => {
                     if (
@@ -330,7 +330,7 @@ export function Work({
 }
 
 function RoleSheets({
-  onShared,
+  picker,
   shared,
   role,
   number,
@@ -343,7 +343,7 @@ function RoleSheets({
 }: {
   shared: boolean;
   role: Role;
-  onShared: (draft: Draft) => void;
+  picker: ReturnType<typeof useSharedPicker>;
   number: number;
   source: Resume["source"];
   updateRole: (edit: (r: Role) => void) => void;
@@ -504,7 +504,7 @@ function RoleSheets({
               this role.
             </small>
           ) : (
-            <ShareRole {...{ role, employer, onShared }} />
+            <ShareRole {...{ role, employer, picker }} />
           ))}
       </Sheet>
     </>

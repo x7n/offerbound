@@ -446,7 +446,8 @@ function VersionActions({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            const data = new FormData(e.currentTarget);
+            const form = e.currentTarget;
+            const data = new FormData(form);
             const get = (key: string) => String(data.get(key) ?? "").trim();
             if (disabled || !get("name")) return;
             setBusy(true);
@@ -456,7 +457,7 @@ function VersionActions({
                 targetCompany: get("company") || undefined,
                 targetRole: get("role") || undefined,
               });
-              duplicate(copy.id);
+              if (form.isConnected) duplicate(copy.id);
             } catch {
               setError(true);
               setBusy(false);

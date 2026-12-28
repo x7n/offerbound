@@ -8,21 +8,12 @@ import {
   type Role,
 } from "./store";
 
-async function readForReuse(setStatus: (message: string) => void) {
-  if (sharedWrites.pending) {
-    setStatus("Finish saving shared edits in Profile or Work Experience first.");
-    return;
-  }
-  setStatus("");
-  return sharedRecords();
-}
-
 export function useSharedPicker() {
   const [shared, setShared] = useState<Draft>();
   const [status, setStatus] = useState("");
 
   const request = useRef<symbol | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<"copy" | "share">();
   useLayoutEffect(() => {
     return () => {
       request.current = null;
@@ -31,41 +22,56 @@ export function useSharedPicker() {
 
   function invalidate() {
     request.current = null;
-    setBusy(false);
+    setOperation(undefined);
   }
 
-  async function read(action: (current: Draft) => void | Promise<void>) {
+  async function run(
+    direction: "copy" | "share",
+    action: (current: Draft) => void | Promise<void>,
+    report = setStatus,
+  ) {
     if (request.current) return;
+    if (sharedWrites.pending) {
+      setShared(undefined);
+      report("Finish saving shared edits in Profile or Work Experience first.");
+      return;
+    }
     const id = Symbol();
     request.current = id;
-    setBusy(true);
+    setOperation(direction);
+    report("");
     try {
-      const current = await readForReuse(setStatus);
-      if (request.current !== id) return;
-      if (current) await action(current);
-      else setShared(undefined);
+      const current = await sharedRecords();
+      if (request.current === id) await action(current);
     } catch {
       if (request.current !== id) return;
       setShared(undefined);
-      setStatus("Could not load shared records. Check storage and retry.");
+      report("Could not load shared records. Check storage and retry.");
     } finally {
       if (request.current === id) invalidate();
     }
   }
 
-  function refresh(draft: Draft) {
-    invalidate();
-    setShared((open) => open && draft);
-  }
-
   return {
     shared,
     status,
-    setStatus,
-    busy,
-    read,
+    busy: !!operation,
+    sharing: operation === "share",
+    share(edit: (draft: Draft) => boolean, success: string, failure: string, report = setStatus) {
+      return run("share", async (draft) => {
+        if (!edit(draft)) return;
+        draft.revision++;
+        try {
+          const saved = await sharedRecords(draft);
+          setShared((open) => open && saved);
+          report(success);
+        } catch {
+          report(failure);
+        }
+      }, report);
+    },
     load(apply?: () => void) {
-      return read((current) => {
+      return run("copy", (current) => {
         if (apply && shared?.revision === current.revision) {
           apply();
           setShared(undefined);
@@ -81,7 +87,6 @@ export function useSharedPicker() {
       setShared(undefined);
       setStatus("");
     },
-    refresh,
   };
 }
 
@@ -150,7 +155,7 @@ function ProfileActions({
   change: Change;
   profile: ReturnType<typeof profileFields>;
 }) {
-  const { shared, status, setStatus, busy, read, load, close, refresh } = useSharedPicker();
+  const { shared, status, busy, sharing, share, load, close } = useSharedPicker();
   return (
     <>
       <button disabled={busy} onClick={() => load()}>
@@ -184,28 +189,23 @@ function ProfileActions({
           >
             Replace draft profile
           </button>
-          <button onClick={close}>Cancel</button>
+          <button disabled={sharing} onClick={close}>Cancel</button>
         </div>
       )}
       <button
         disabled={busy}
         onClick={() =>
-          read(async (draft) => {
-            if (
-              !confirm(
+          share(
+            (draft) => {
+              if (!confirm(
                 "Replace shared Profile, including all links and custom fields, with this draft’s profile?",
-              )
-            )
-              return;
-            Object.assign(draft.template, structuredClone(profile));
-            draft.revision++;
-            try {
-              refresh(await sharedRecords(draft));
-              setStatus("Shared profile updated.");
-            } catch {
-              setStatus("Shared profile could not be updated. Reload and retry.");
-            }
-          })
+              )) return false;
+              Object.assign(draft.template, structuredClone(profile));
+              return true;
+            },
+            "Shared profile updated.",
+            "Shared profile could not be updated. Reload and retry.",
+          )
         }
       >
         Update shared profile
@@ -216,36 +216,32 @@ function ProfileActions({
 }
 
 export function ShareRole({
-  onShared,
+  picker,
   role,
   employer,
 }: {
   role: Role;
   employer: string;
-  onShared: (draft: Draft) => void;
+  picker: ReturnType<typeof useSharedPicker>;
 }) {
   const [status, setStatus] = useState("");
   return (
     <>
       <button
-        disabled={!employer.trim() || !(role.title.trim() || role.team.trim())}
-        onClick={async () => {
-          if (
-            !confirm(
-              "Add this role and its stories to shared Work Experience? Source excerpts and approvals stay with this resume.",
-            )
-          )
-            return;
-          try {
-            const draft = await readForReuse(setStatus);
-            if (!draft) return;
-            addRole(draft, employer, role);
-            draft.revision++;
-            onShared(await sharedRecords(draft));
-            setStatus("Role added to Work Experience.");
-          } catch {
-            setStatus("Could not add role. Check storage and retry.");
-          }
+        disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
+        onClick={() => {
+          if (!confirm(
+            "Add this role and its stories to shared Work Experience? Source excerpts and approvals stay with this resume.",
+          )) return;
+          return picker.share(
+            (draft) => {
+              addRole(draft, employer, role);
+              return true;
+            },
+            "Role added to Work Experience.",
+            "Could not add role. Check storage and retry.",
+            setStatus,
+          );
         }}
       >
         Save role to Work Experience
@@ -262,7 +258,7 @@ export function UseRole({
   change: Change;
   picker: ReturnType<typeof useSharedPicker>;
 }) {
-  const { shared, status, busy, load, close } = picker;
+  const { shared, status, busy, sharing, load, close } = picker;
   return (
     <>
       <button disabled={busy} onClick={() => load()}>Copy from Work Experience</button>
@@ -300,7 +296,7 @@ export function UseRole({
               </div>
             )),
           )}
-          <button onClick={close}>Cancel</button>
+          <button disabled={sharing} onClick={close}>Cancel</button>
         </div>
       )}
     </>
