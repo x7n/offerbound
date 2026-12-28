@@ -153,5 +153,5 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
     }
     // A committed journal is also safe to clean on the next library open.
     await settleRestore(db).catch(() => {});
-  });
+  }, "exclusive");
 }

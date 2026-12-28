@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { type DesignTask, evidence, validateDesign } from "../design";
 import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
@@ -336,6 +337,38 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
     page.getByRole("link", { name: "Capacity · Skipped" }),
   ).toBeVisible();
   const { revision, design } = (await state()).sessions[0];
+  // Open the actual canvas and scored history on a fresh, unauthorized device.
+  const settings = await page.context().newPage();
+  await settings.goto("/agents");
+  const download = settings.waitForEvent("download", { timeout: 6000 });
+  await settings.getByRole("button", { name: "Download backup" }).click();
+  const bytes = await readFile(await (await download).path());
+  await settings.close();
+  const backup = JSON.parse(bytes.toString());
+  expect(backup.companies[0].sessions[0].design.reports).toHaveLength(2);
+  expect(bytes.toString()).not.toContain("Preferred");
+  const fresh = await page.context().browser()!.newPage({
+    baseURL: new URL(page.url()).origin, viewport: page.viewportSize(),
+  });
+  try {
+    await fresh.goto("/agents");
+    await fresh.getByLabel("Backup file").setInputFiles({
+      name: "design.json", mimeType: "application/json", buffer: bytes,
+    });
+    await fresh.getByLabel("I confirm the changes").check();
+    await fresh.getByRole("button", { name: "Restore backup" }).click();
+    await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+    const restoredPlan = await fresh.evaluate(k => JSON.parse(localStorage.getItem(k)!), key);
+    expect(restoredPlan.connections).toEqual([]);
+    expect(restoredPlan.tests).toEqual([]);
+    await fresh.goto(url + "&view=Questions");
+    await fresh.getByRole("button", { name: "Resume practice" }).click();
+    await expect(fresh.locator(".drawing canvas.excalidraw__canvas.interactive")).toBeVisible();
+    await expect(fresh.getByText("1 of 7 sections scored")).toBeVisible();
+    await expect(fresh.getByLabel("Design notes")).toHaveValue("Delayed queue");
+  } finally {
+    await fresh.close();
+  }
   expect(rect.width).toBeGreaterThan(30);
   expect((await state()).practice).toBeFalsy();
   await page.reload();

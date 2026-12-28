@@ -416,6 +416,18 @@ test("System Design preserves answer revisions and consistent focus without exte
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  const conflicting = JSON.parse(raw);
+  conflicting.companies[0].sessions[0].revision++;
+  conflicting.companies[0].sessions[0].design.reports[0].answer.scene = "";
+  await inspect(page, conflicting);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const badScene = JSON.parse(raw);
+  const value = badScene.companies[0].sessions[0].design.answer;
+  const drawing = JSON.parse(value.scene);
+  drawing.elements.push({ ...drawing.elements[0], id: "nested", containerId: "queue" });
+  value.scene = JSON.stringify(drawing);
+  await inspect(page, badScene);
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
   const snapshot = saved.sessions[0].question;
   for (const focus of [
     ...[{ topic: "Storage" }, { check: "Estimate writes" }, { priority: "Required" },
@@ -706,7 +718,12 @@ test("v2 defaults require a separate opt-in and never import authorization", asy
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  await page.evaluate(() => {
+    const plan = JSON.parse(localStorage.getItem("offerbound.plan.v2")!);
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({ ...plan, future: "preserve" }));
+  });
   await page.getByLabel("Appearance").selectOption("system");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).future)).toBe("preserve");
   await expect(page.getByLabel("Appearance")).toHaveValue("system");
 });
 
@@ -717,7 +734,9 @@ test("failed plan commit rolls back only newly staged resume rows", async ({ pag
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   const before = await download(page);
-  const incoming = legacyBackup();
+  const record = legacyBackup();
+  const incoming = { ...record, schemaVersion: 2,
+    shared: { template: record.drafts[0].template, companies: [], revision: 1 } };
   await inspect(page, incoming);
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
@@ -833,4 +852,86 @@ test("a committed journal survives interrupted cleanup", async ({ page }) => {
   await page.goto("/agents");
   await inspect(page, data);
   await expect(page.getByText("No changes selected.")).toBeVisible();
+});
+
+test("shared Experience, runbooks and historical assessment evidence round-trip privately", async ({ page }) => {
+  const data = legacyBackup();
+  const company = data.companies[0], s = company.sessions[0];
+  const receipt = {
+    id: crypto.randomUUID(), date: "2026-01-01T00:00:00.000Z", provider: "codex",
+    engine: "gpt-6.2-sol", outcome: "Completed", usage: {},
+  };
+  const signal = { id: crypto.randomUUID(), name: "Ownership", notes: "Check impact", source: "Interview" };
+  const evaluation = {
+    id: crypto.randomUUID(), revision: 1, answer: s.answer, story: s.story, origin: s.origin,
+    rubric: 1, runbook: 1, target: "Cedar", complete: true,
+    findings: [{ name: signal.name, expectation: "Explain the impact", signal, receipt, feedback: {
+      evidence: s.answer, relationship: "demonstrates", verdict: "Meets bar", reason: "Good", followUp: "Impact?",
+    } }],
+  };
+  const backup = {
+    ...data, schemaVersion: 2,
+    shared: { template: data.drafts[0].template, companies: data.drafts[0].companies, revision: 3 },
+    companies: [{ ...company, signals: [signal], runbookVersion: 2,
+      reuse: [{ round: company.practice[0].round, attempt: data.attempts[0].id }],
+      sessions: [{ ...s, answer: "Newer answer", revision: 2, evaluations: [evaluation] }] }],
+    attempts: [{ ...data.attempts[0], assessments: [{
+      ...receipt, id: crypto.randomUUID(), version: "1", assistance: "", answer: "Earlier answer",
+      feedback: { finding: "Check capacity", exercise: "Size a queue" },
+    }] }],
+  };
+  await page.goto("/agents");
+  await inspect(page, { ...backup, shared: { ...backup.shared, revision: 0 } });
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  const incorrect = structuredClone(backup);
+  incorrect.companies[0].sessions[0].evaluations[0].findings[0].feedback.evidence = "Deliver";
+  await inspect(page, incorrect);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  await inspect(page, backup);
+  await expect(page.getByText("Shared Profile and Work Experience (1)")).toBeVisible();
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/experience");
+  await page.getByRole("button", { name: "Profile", exact: true }).click();
+  await expect(page.getByText("Riley", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Work Experience", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cedar Engineer 1 story" })).toBeVisible();
+  await page.goto("/agents");
+  const raw = await download(page);
+  expect(raw).not.toContain(questions[0].prompt);
+  expect(JSON.parse(raw)).toMatchObject({ shared: backup.shared, attempts: backup.attempts, companies: backup.companies });
+  await inspect(page, raw);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
+  const conflict = JSON.parse(raw);
+  conflict.shared.template.name = "Riley Stone";
+  await inspect(page, conflict);
+  await expect(page.getByText("Shared Profile and Work Experience (1)").locator("..")).toContainText("1 conflict");
+  const broken = JSON.parse(raw);
+  broken.companies[0].sessions[0].evaluations[0].origin.versionId = data.versions[1].versionId;
+  await inspect(page, broken);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  expect(await download(page)).toEqual(raw);
+});
+
+test("a shared store failure rolls back resumes and leaves the plan untouched", async ({ page }) => {
+  const data = legacyBackup();
+  await page.goto("/agents");
+  await inspect(page, { ...data, schemaVersion: 2,
+    shared: { template: data.drafts[0].template, companies: [], revision: 1 } });
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function(value, key) {
+      const request = add.call(this, value, key);
+      if (this.name === "records" && key === "shared") this.transaction.abort();
+      return request;
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore failed/)).toBeVisible();
+  await page.reload();
+  expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
+  expect(JSON.parse(await download(page))).toEqual({
+    format: data.format, schemaVersion: 2, companies: [], drafts: [], versions: [], attempts: [], standaloneRoles: [],
+  });
 });

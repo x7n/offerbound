@@ -1,4 +1,4 @@
-import { planKey, readWorkspace } from "./plan";
+import { notifyPlanChange, planKey, readWorkspace } from "./plan";
 import { preferencesFrom, zones, type Defaults } from "./preferences";
 import { frequencies } from "./watches";
 import {
@@ -61,7 +61,12 @@ export function General() {
       if (!workspace) throw Error();
       const defaults = { ...currentDefaults(), ...change };
       if (workspace.plan.defaults) {
-        if (!workspace.save({ ...workspace.plan, defaults })) throw Error();
+        // Change only the defaults. Parsing and saving a projection of the
+        // full workspace would discard unknown fields from newer releases.
+        const raw = localStorage.getItem(planKey);
+        if (!raw || !workspace.isCurrent()) throw Error();
+        localStorage.setItem(planKey, JSON.stringify({ ...JSON.parse(raw), defaults }));
+        notifyPlanChange();
       } else localStorage.setItem(key, JSON.stringify(defaults));
       window.dispatchEvent(new Event("preferenceschange"));
       setError(false);

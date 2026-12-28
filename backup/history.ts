@@ -41,6 +41,13 @@ const drawing = z.object({ elements: z.array(element).max(10000) }).refine(({ el
   for (const e of elements) {
     if ([e.containerId, e.startBinding?.elementId, e.endBinding?.elementId, ...e.boundElements?.map(b => b.id) ?? []]
       .some(ref => ref && (!ids.has(ref) || ref === e.id))) return false;
+    if (e.containerId && (e.type !== "text" ||
+        !["rectangle", "ellipse", "diamond", "arrow"].includes(ids.get(e.containerId)!.type))) return false;
+    for (const target of [e.startBinding, e.endBinding]) {
+      if (target && (e.type !== "arrow" ||
+          !["rectangle", "ellipse", "diamond", "text", "frame"].includes(ids.get(target.elementId)!.type))) return false;
+    }
+    if (e.boundElements?.some(ref => ids.get(ref.id)?.type !== ref.type)) return false;
     let parent = e.frameId;
     const path = new Set<string>();
     while (parent && !seen.has(parent)) {
@@ -89,7 +96,11 @@ export function consistentDesign(s: z.infer<typeof session>) {
   if (!s.design) return true;
   if (s.question.type !== "System design" || written(s.design.answer) !== s.answer) return false;
   const revisions = new Map<number, string>([[s.revision, JSON.stringify(s.design.answer)]]);
+  const scenes = new Map([[s.design.answer.diagramRevision, s.design.answer.scene]]);
   for (const r of s.design.reports) {
+    const { diagramRevision, scene } = r.answer;
+    if (scenes.has(diagramRevision) && scenes.get(diagramRevision) !== scene) return false;
+    scenes.set(diagramRevision, scene);
     const serialized = JSON.stringify(r.answer);
     if (r.revision > s.revision || r.answer.diagramRevision > s.design.answer.diagramRevision ||
         (revisions.has(r.revision) && revisions.get(r.revision) !== serialized)) return false;

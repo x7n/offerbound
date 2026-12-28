@@ -1,3 +1,4 @@
+import { validateCoach } from "../coaching";
 import { defaults } from "../preferences";
 import { z } from "zod";
 import { reuse, signal, application, opening, practice, prompt, session, stage, type Round } from "../interviews";
@@ -285,7 +286,9 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
           e.runbook <= (c.runbookVersion ?? 1), "evaluation revisions");
         for (const f of e.findings) {
           uniqueHistory(f.receipt.id);
-          check(!f.feedback || e.answer.includes(f.feedback.evidence), "evaluation evidence");
+          check(!f.feedback || validateCoach({
+            kind: "criterion", question: promptText(s.question), answer: e.answer, expectation: f.expectation,
+          }, f.feedback), "evaluation evidence");
         }
       }
       for (const change of changes) {

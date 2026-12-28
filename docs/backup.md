@@ -5,7 +5,7 @@ coverage and exclusions before choosing **Download backup**. Save the
 unencrypted JSON privately. It may contain contact details, private answers,
 source excerpts and anything pasted into free text, including sensitive links.
 Offerbound does not scan your writing for secrets. No agent, server, upload,
-watch enrollment or authorization is required to read a file or restore its contents.
+watch enrollment or authorization is needed to read or restore a file.
 
 Choose **Inspect backup** and select the file. The preview reports counts by
 record type, including IDs absent here, identical records and conflicting
@@ -41,8 +41,8 @@ entries in total, including nested lists. An empty snapshot looks like this.
 The [record schema](../backup/format.ts) and [resume adapter](../backup/resumes.ts)
 define the allowed fields. All five arrays are required. Unknown fields,
 unsupported versions, duplicate record identities and broken references fail
-inspection. If the error identifies the file, choose an intact version 1
-export. Do not edit its version number.
+inspection. If the error identifies the file, choose an intact export.
+Do not edit its version number.
 
 Both actions also check the records in this browser. If the error names
 local records, review those records before retrying. For example, deleting
@@ -62,10 +62,10 @@ and its saved versions while those links exist.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
   across sessions. Behavioral sessions can include pasted or linked stories.
-  For System Design, the backup includes only saved answer text and private
+  For System Design, version 1 includes only saved answer text and private
   question focus areas. Topics, checks, priorities and guidance for Junior,
   Senior and Staff must match in order across snapshots of the same question
-  version. Older questions and sessions may omit focus. The backup omits
+  version. Older questions and sessions may omit focus. Version 1 omits
   diagrams, structured design fields, and feedback reports. Coding questions can
   have independent practice logs but no sessions. Role selections must be
   unique. Only Behavioral questions can select criteria, each once from
@@ -98,8 +98,8 @@ and its saved versions while those links exist.
   tailored copies and linked stories against the referenced version.
   Full story labels must also match the employer, role and optional story
   title saved in that version. Older unnumbered labels remain valid.
-  Only an existing version 2 resume database is read. A missing database is
-  empty. An older database requires opening Experience separately first.
+  Inspection reads existing version 2 and 3 resume databases. A missing
+  database is empty. An older database requires opening Experience separately first.
   Older drafts keep their original resume IDs. For drafts without a template,
   the backup places a single email address in the email field and other
   contact text in a custom Contact details field. This conversion leaves
@@ -107,10 +107,29 @@ and its saved versions while those links exist.
 
 ## Version 2 and compatibility
 
-The default download keeps the version 1 contract. Checking **Include General
-defaults** produces version 2 with the same records and one required
-`defaults` object. For example, a device using dark mode, UTC and weekly
-checks exports the following settings.
+Downloads use version 2. It extends the five required version 1 arrays.
+
+- The optional `shared` object holds one revision of the shared Profile
+  and Work Experience library. A different revision or content under that
+  single identity blocks restore. Drafts, archived or active, remain separate.
+- Companies can include runbook signals and revision, and links to reused
+  practice. Sessions include behavioral evaluations, original answers and
+  story references, rewrite history, structured design answers, vector
+  diagrams and feedback reports. History travels with the owning record.
+  A different history under the same session ID is a conflict.
+- Starter assessments retain the candidate's submitted answer and feedback.
+  Public prompt and rubric text come from the exact catalog version. Historical
+  receipts record the provider, engine, usage, outcome, time and ID. They
+  cannot authorize a connection or enable a model.
+- [Diagram and evidence validation](../backup/history.ts) projects vector
+  geometry, labels and bindings from each answer and report. It checks
+  report revisions, tasks and cited evidence against their saved answers.
+  Embedded files, custom data, links and editor state are excluded. Unsupported
+  elements such as images block export instead of losing part of a drawing.
+
+Checking **Include General defaults** adds an optional `defaults` object.
+For example, a device using dark mode, UTC and weekly checks can export
+these settings.
 
 ```json
 {
@@ -138,7 +157,9 @@ openings and practice are marked as restored.
 
 The [library](../resume/store.ts) upgrades to IndexedDB version 3 on use.
 One transaction adds new drafts, originals, immutable versions and a journal
-of their keys. A single localStorage plan write commits the matching restore
+of their keys. A second transaction adds shared Experience and its restore
+ID to the separate Experience database when needed. Only absent keys can
+be added. A single localStorage plan write commits the matching restore
 ID, new plan records and any selected defaults together. A failed write
 rolls back just the journaled additions. After interruption, the next library
 open checks that ID before showing any records. It keeps committed additions
@@ -147,26 +168,17 @@ is pending. Open Experience to finish recovery, then inspect again.
 
 ## Coverage limits
 
-Shared Profile and Work Experience records stored separately from resumes
-are excluded. Only content saved in a resume draft or version is included
-from those records. The snapshot also omits original documents, full source text,
-copy history, review and assessment evidence, scans, evaluation and rewrite
-history, runbook signals, practice reuse links, logos, opening sources and
-descriptions, practice source labels, pending links, watch dismissals and
-runtime reports. No public catalog content, agent profiles, connection
-receipts, credentials, tenant tokens, paths, local service
-files or authorization state are read into the format.
+The snapshot omits original documents, full source text, copy history,
+resume scans and fit reviews, logos, opening sources and descriptions,
+practice source labels, pending links, watch dismissals and service reports.
+The service's watch database remains on the device. Agent profiles, connection
+tests, credentials, tenant tokens, device paths and authorization are excluded.
+User-written text may itself contain sensitive data.
 
-This branch covers the records in the original
-[export](https://github.com/x7n/offerbound/pull/44). Integration for
-[#30](https://github.com/x7n/offerbound/issues/30) still needs the separate
-shared Profile and Work Experience database, archive flags and submitted
-application version references from
-[the resume library](https://github.com/x7n/offerbound/pull/43), and
-[system design](https://github.com/x7n/offerbound/pull/39) diagrams and
-evaluation history. Unsupported fields in files are rejected. A local plan
-that would lose fields on save blocks restore. The service's watch database,
-matches and dismissals stay on the device.
+The application schedule follows the [stored schema](../interviews.ts).
+[Interview debriefs](https://github.com/x7n/offerbound/pull/47) are pending
+in a separate change. This release cannot import unknown schedule fields.
+A local plan that would lose fields on save blocks restore.
 
 ## Synthetic walkthrough
 
@@ -176,4 +188,6 @@ Reimporting the file yields no additions. A different company name under
 the same ID blocks restore. A broken story link or future schema fails
 inspection. Other cases exercise a quota failure, interrupted recovery
 before and after commit, an aborted version write, a stale preview and the
-separate version 2 defaults choice.
+separate version 2 defaults choice. The [design walkthrough](../tests/design.spec.ts)
+draws a shape, checks and scores the answer with synthetic feedback, then
+opens the restored diagram and scores in a fresh browser context.

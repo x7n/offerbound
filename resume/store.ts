@@ -360,11 +360,12 @@ export async function settleRestore(db: Database) {
   await Promise.all([...deletes, tx.objectStore("restore").delete("pending"), tx.done]);
 }
 
-export function withLibrary<T>(run: (db: Database) => Promise<T>) {
-  return navigator.locks.request(libraryLock, async () => {
+export function withLibrary<T>(run: (db: Database) => Promise<T>, mode: LockMode = "shared") {
+  return navigator.locks.request(libraryLock, { mode }, async () => {
     const db = await connect();
     try {
-      await settleRestore(db);
+      if (await db.get("restore", "pending"))
+        await navigator.locks.request("offerbound-restore-recovery", () => settleRestore(db));
       return await run(db);
     } finally {
       db.close();

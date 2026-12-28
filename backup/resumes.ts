@@ -28,7 +28,7 @@ const content = z.object({
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
 });
 export const shared = content.pick({ template: true, companies: true }).extend({
-  revision: z.int().nonnegative(),
+  revision: z.int().positive(),
 });
 export const draft = content.extend({
   archived: z.boolean().optional(), revision: z.int().nonnegative(), versions: z.array(z.uuid()),
