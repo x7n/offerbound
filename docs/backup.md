@@ -143,7 +143,9 @@ Appearance accepts system, light or dark. The time zone must be empty
 (device), UTC or a supported zone. Frequency accepts Daily, Weekly or
 Every 6 hours. Applying defaults requires a second opt-in during preview.
 The version 1 reader migrates records in memory with no defaults, keeping the
-receiving device's preferences. The source file stays unchanged. Unknown
+receiving device's preferences. Version 1 save times are normalized to
+milliseconds. A timestamp requiring finer precision fails before restore.
+The source file stays unchanged. Unknown
 versions and extensions fail before any write.
 
 ## Commit and recovery
@@ -160,7 +162,9 @@ One transaction adds new drafts, originals, immutable versions and a journal
 of their keys. A second transaction adds shared Experience and its restore
 ID to the separate Experience database when needed. Only absent keys can
 be added. A single localStorage plan write commits the matching restore
-ID, new plan records and any selected defaults together. A failed write
+ID, new plan records and any selected defaults together. Later edits in
+General use the separate preferences key and the selected defaults' ID.
+They never rewrite the plan. A failed restore write
 rolls back just the journaled additions. After interruption, the next library
 open checks that ID before showing any records. It keeps committed additions
 or removes uncommitted ones. Inspection stays read-only and stops if recovery

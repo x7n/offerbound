@@ -117,7 +117,7 @@ const schema = z
   .object({
     monitor: identity.optional(),
     restoreId: z.uuid().optional(),
-    defaults: defaults.optional(),
+    defaults: defaults.extend({ generation: z.uuid() }).optional(),
     companies: z.array(company),
     pendingLinks: z.array(z.string()).optional(),
     standaloneRoles: z.array(role).optional(),

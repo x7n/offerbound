@@ -52,6 +52,7 @@ const schema = z.object({
 });
 const fullSession = company.shape.sessions.unwrap().element.safeExtend(history);
 const v2 = schema.extend({
+  versions: z.array(version.safeExtend({ savedAt: z.iso.datetime({ precision: 3 }) })),
   schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
   companies: z.array(company.extend({
     runbookVersion: z.int().positive().optional(), signals: z.array(signal).optional(),
@@ -62,7 +63,12 @@ const v2 = schema.extend({
 export type Snapshot = z.infer<typeof schema>;
 function migrateV1(data: Snapshot) {
   // V1 had no settings. Never synthesize them from the receiving device.
-  return v2.parse({ ...data, schemaVersion: 2 });
+  const versions = data.versions.map(row => {
+    if (/\.\d{3}\d*[1-9]\d*Z$/.test(row.savedAt))
+      throw new BackupError("A saved timestamp exceeds browser millisecond precision.");
+    return { ...row, savedAt: new Date(row.savedAt).toISOString() };
+  });
+  return v2.parse({ ...data, versions, schemaVersion: 2 });
 }
 export const limit = 16 * 1024 * 1024;
 

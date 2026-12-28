@@ -668,8 +668,9 @@ async function confirmRestore(page: Page) {
 
 test("v1 restores exact history and inactive watch preferences once", async ({ page }, info) => {
   const data = legacyBackup();
+  const legacy = { ...data, versions: data.versions.map(v => ({ ...v, savedAt: "2026-01-01T00:00:00Z" })) };
   await page.goto("/agents");
-  await inspect(page, data);
+  await inspect(page, legacy);
   const panel = page.getByRole("region", { name: "Backup & Restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 to add");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

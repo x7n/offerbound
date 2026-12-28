@@ -107,7 +107,7 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
   const id = crypto.randomUUID();
   const commit = () => {
     check();
-    if (!workspace.save({ ...next, restoreId: id, defaults: settings || next.defaults }))
+    if (!workspace.save({ ...next, restoreId: id, defaults: settings ? { ...settings, generation: id } : next.defaults }))
       throw new BackupError("Could not save the restore. Check browser storage and inspect again.");
   };
   await withLibrary(async db => {

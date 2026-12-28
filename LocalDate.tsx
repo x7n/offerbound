@@ -1,4 +1,4 @@
-import { notifyPlanChange, planKey, readWorkspace } from "./plan";
+import { planKey, readWorkspace } from "./plan";
 import { preferencesFrom, storedPreferences, zones, type Defaults } from "./preferences";
 import { frequencies } from "./watches";
 import {
@@ -27,7 +27,12 @@ export function useLocalDate() {
 function read() {
   try {
     const plan = JSON.parse(localStorage.getItem(planKey) ?? "null");
-    return plan?.defaults ? JSON.stringify(plan.defaults) : localStorage.getItem(key);
+    const raw = localStorage.getItem(key);
+    // A restore publishes a new generation in the same write as the plan.
+    // Later General edits stay in preferences and can never overwrite records.
+    if (plan?.defaults && storedPreferences(raw).generation !== plan.defaults.generation)
+      return JSON.stringify(plan.defaults);
+    return raw;
   } catch {
     return null;
   }
@@ -60,20 +65,11 @@ export function General() {
       const workspace = readWorkspace();
       if (!workspace) throw Error();
       const defaults = { ...currentDefaults(), ...change };
-      if (workspace.plan.defaults) {
-        // Change only the defaults. Parsing and saving a projection of the
-        // full workspace would discard unknown fields from newer releases.
-        const raw = localStorage.getItem(planKey);
-        if (!raw || !workspace.isCurrent()) throw Error();
-        const plan = JSON.parse(raw);
-        localStorage.setItem(planKey, JSON.stringify({
-          ...plan, defaults: { ...plan.defaults, ...defaults },
-        }));
-        notifyPlanChange();
-      } else {
-        const existing = storedPreferences(localStorage.getItem(key));
-        localStorage.setItem(key, JSON.stringify({ ...existing, ...defaults }));
-      }
+      const existing = storedPreferences(localStorage.getItem(key));
+      if (!workspace.isCurrent()) throw Error();
+      localStorage.setItem(key, JSON.stringify({
+        ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
+      }));
       window.dispatchEvent(new Event("preferenceschange"));
       setError(false);
     } catch {
