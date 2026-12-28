@@ -21,7 +21,7 @@ import {
   type ReviewLink,
   type ReviewStory,
 } from "./evaluation";
-import { confirmedAnswers, type Confirmation } from "./protocol";
+import { confirmedAnswers, storyFacts, type Confirmation } from "./protocol";
 import { readResult } from "./events";
 import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
 import { criteria } from "./rubric";
@@ -167,10 +167,10 @@ function Interview({
       </div>
     );
   const previousAnswers = confirmedAnswers(story);
-  const reviewWording = !previousAnswers.length && story.wording.trim() &&
-    ![story.contribution, story.context, story.outcome].some(
-      (fact) => fact.trim() === story.wording.trim(),
-    );
+  const facts = storyFacts(story);
+  const wording = story.wording.trim();
+  const reviewWording = !previousAnswers.length && !!wording &&
+    !facts.includes(wording) && wording !== facts.join(" ");
   const confirmed = approved && (!reviewWording || reviewed);
   const input =
     open &&

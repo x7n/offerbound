@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { containsTerm, roleLines, savedRoleMatches, storyRows, type Task } from "./protocol";
+import { containsTerm, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
 import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
@@ -17,9 +17,7 @@ export function completeRewriteFacts(
   sourceBlock?: string,
 ) {
   const { origin } = story;
-  const facts = [story.contribution, story.context, story.outcome]
-    .map((fact) => fact.trim())
-    .filter(Boolean);
+  const facts = storyFacts(story);
   if (origin) {
     if (!savedRoleMatches(origin.block, story, origin)) return false;
   } else {
@@ -127,7 +125,7 @@ export function linkFinding(
       : [story.contribution, story.context, story.outcome, story.wording]
     ).some((value) => containsTerm(value, excerpt)),
   );
-  if (!excerpt.trim() || matches.length !== 1) return;
+  if (matches.length !== 1) return;
   const [{ id }] = matches;
   return {
     storyId: id,

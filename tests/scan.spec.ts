@@ -2543,3 +2543,33 @@ test("duplicated wording requires reconfirming qualifications before replacement
   await manual.getByText("Apply to working draft").click();
   await expect(page.locator(".story-summary")).toContainText(answer);
 });
+
+test("unchanged guided wording needs only the ordinary rewrite consent", async ({ page }) => {
+  const { stream, emit } = await upload(page, source, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByText("Add story", { exact: true }).click();
+  await page.getByText("Guide me").click();
+  await page.getByLabel("Situation").fill(" During onboarding. ");
+  await page.getByLabel("Your action or behavior").fill("Built dashboards.");
+  await page.getByText("Review wording").click();
+  await expect(page.getByLabel("Proposed wording")).toHaveValue("During onboarding. Built dashboards.");
+  await page.getByText("Save story", { exact: true }).click();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [1, 2, 3]) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+    await emit([{
+      type: "complete", data: { feedback: { finding: "Who used them?", excerpt: "Built dashboards." }, usage: {} },
+    }], true);
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  const card = page.locator(".story-feedback").first();
+  await card.getByText("Help me rewrite").click();
+  await card.getByRole("textbox").fill("New hires used them.");
+  await card.getByLabel("I confirm these facts").check();
+  await expect(card.getByLabel(/I reviewed the current wording/)).toHaveCount(0);
+  await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
+});

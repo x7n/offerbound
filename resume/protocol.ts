@@ -74,6 +74,10 @@ const metric = new RegExp(
 
 type ImportedStory = z.infer<typeof section>["stories"][number];
 type Evidence = Pick<ImportedStory, "context" | "contribution" | "outcome">;
+export function storyFacts({ context, contribution, outcome }: Evidence) {
+  return [context, contribution, outcome].map(text => text.trim()).filter(Boolean);
+}
+
 export type Association = Pick<
   ImportedStory,
   "employer" | "title" | "team" | "dates"
@@ -160,7 +164,7 @@ function termBoundary(source: string, index: number) {
 }
 
 export function containsTerm(source: string, quote: string) {
-  return factIndex(source, quote, source, termBoundary) >= 0;
+  return /[\p{L}\p{N}]/u.test(quote) && factIndex(source, quote, source, termBoundary) >= 0;
 }
 
 export function citedEvidence(
@@ -293,7 +297,6 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
     if (
       item?.finding.trim() &&
       item.finding.length <= 3000 &&
-      item.excerpt.trim() &&
       containsTerm(input.text, item.excerpt)
     )
       return item;

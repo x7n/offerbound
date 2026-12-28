@@ -208,6 +208,25 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
     ).feedback;
   }
   expect(verify(valid)).toEqual(valid);
+  const dependent = {
+    ...input, context: "I did not", contribution: "lead the migration",
+    excerpt: "lead the migration", answer: "I tested the rollout.",
+    wording: "I did not lead the migration",
+  };
+  for (const order of [["contribution", "context", "answer"], ["context", "answer", "contribution"]]) {
+    expect(verify({ ...valid, order }, dependent)).toBeUndefined();
+    expect(compose(dependent, { ...valid, order })).toBeUndefined();
+  }
+  const intact = { ...valid, order: ["context", "contribution", "answer"] };
+  expect(verify(intact, dependent)).toEqual(intact);
+  expect(compose(dependent, intact)?.wording).toBe("I did not lead the migration. I tested the rollout.");
+  const measured = {
+    ...dependent, context: "", contribution: "Reduced latency by 40%", outcome: "in simulations only",
+    excerpt: "Reduced latency", wording: "Reduced latency by 40% in simulations only",
+  };
+  expect(compose(measured, { ...valid, order: ["outcome", "contribution", "answer"] })).toBeUndefined();
+  expect(compose(measured, { ...valid, order: ["answer", "contribution", "outcome"] })?.wording)
+    .toBe("I tested the rollout. Reduced latency by 40% in simulations only.");
   const previousAnswers = ["Saved 30% in simulations only.", "Production results are unknown."];
   const successive = rewriteTask.parse({ ...input, previousAnswers });
   expect(verify(valid, successive)).toBeUndefined();
@@ -272,6 +291,11 @@ test("review links and rewrite requests require complete evidence terms", () => 
     expect(linkFinding(review, rows.slice(1), "Java", 1, baseline)).toBeUndefined();
   }
   for (const [text, excerpt, valid] of [
+    ["Built dashboards.", ".", false],
+    ["!!!", "!!!", false],
+    ["。", "。", false],
+    ["分析", "分析", true],
+    ["１２", "１２", true],
     ["JavaScript", "Java", false],
     ["TypeScript", "Script", false],
     ["éJava", "Java", false],
@@ -284,6 +308,9 @@ test("review links and rewrite requests require complete evidence terms", () => 
     ["Reduced by 25%.", "25%", true],
     ["“Café”", "Café", true],
   ] as const) {
+    const row = { ...rows[0], story: { ...stories[0], contribution: text } };
+    for (const baseline of [true, false])
+      expect(!!linkFinding(review, [row], excerpt, 1, baseline), text).toBe(valid);
     const output = validateOutput({ ...review, text }, { finding: "What changed?", excerpt });
     expect(!!output, text).toBe(valid);
     const request = rewriteTask.safeParse({
