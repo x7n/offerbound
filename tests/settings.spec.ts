@@ -114,9 +114,28 @@ test("legacy connections, named defaults and private overrides survive reload an
   await expect(connection.locator("option:checked")).toContainText(
     "Brief review",
   );
-  await page.goto("/agents");
-  await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }));
-  await text("Test Brief review").click();
+  await text("Manage connections").click();
+  await text("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Same engine");
+  await text("Connect Codex").click();
+  await expect(text("Test Same engine")).toBeVisible();
+  const review = text("Select answer and review sharing");
+  for (const name of ["Same engine", "Brief review"]) {
+    await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }), { times: 1 });
+    await text("Test " + name).click();
+    await expect(connection).toHaveValue("");
+    await expect(engine).toHaveValue("");
+    await expect(review).toBeDisabled();
+    if (name === "Same engine") {
+      await text("Test Same engine").click();
+      await expect(text("Same engine test passed.")).toBeVisible();
+      await page.reload();
+      await expect(connection.locator("option:checked")).toContainText("Brief review");
+      await expect(review).toBeEnabled();
+      await text("Manage connections").click();
+      await text("Remove Same engine").click();
+    }
+  }
   const brief = page.getByRole("region", { name: "Brief review" });
   await expect(brief).toContainText("Last test · gpt-6.2-sol · Failed");
   await page.goto("/assess?id=" + id);

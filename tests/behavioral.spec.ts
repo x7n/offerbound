@@ -195,6 +195,18 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await overrideDefault(page.getByLabel("Agent and model"));
   await click("Evaluate response");
   await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
+  const settings = await page.context().newPage();
+  await settings.route("**/local-assessment", (route) =>
+    route.fulfill({ json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} } }),
+  );
+  await settings.goto("/agents");
+  await settings.getByText("Test Alternate", { exact: true }).click();
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await expect(page.getByLabel("Agent and model").locator("option:checked"))
+    .toHaveText("Alternate · Codex · gpt-6.2-sol");
+  await settings.close();
+  await click("Evaluate response");
+  await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
   expect(requests).toHaveLength(0);
   await click("Approve and send");
   await expect(page.getByText(/Request failed/)).toBeVisible();

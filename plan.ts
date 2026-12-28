@@ -149,6 +149,10 @@ export function matchesProfile(test: Plan["tests"][number], profile: Profile) {
     test.provider === profile.provider && test.engine === profile.engine;
 }
 
+export function evaluationKey(test?: Plan["tests"][number]) {
+  return test ? [test.provider, test.engine, test.profileId ?? test.provider].join("/") : "";
+}
+
 export function testedModels(
   plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">,
   purpose: "evaluation" | "scan" = "evaluation",
@@ -157,7 +161,7 @@ export function testedModels(
   const tested = new Set(
     plan.tests.filter((test) => test.outcome === "Completed").map(identity),
   );
-  const blocked = new Set<string>();
+  const latest = new Map<string, boolean>();
   const seen = new Set<string>();
   // Receipts are newest first. Failed retests block older successes across
   // shortcuts, even after removal. A failed first connection grants nothing.
@@ -165,17 +169,15 @@ export function testedModels(
     const { provider, engine, outcome } = test;
     const id = identity(test);
     const model = provider + "/" + engine;
-    if (blocked.has(model) || !plan.connections.includes(provider) ||
+    if (!tested.has(id) || !plan.connections.includes(provider) ||
         !providers[provider].engines.includes(engine)) return false;
-    if (outcome !== "Completed") {
-      if (tested.has(id)) blocked.add(model);
-      return false;
-    }
+    if (!latest.has(model)) latest.set(model, outcome === "Completed");
+    if (!latest.get(model) || outcome !== "Completed") return false;
     if (plan.profiles
       ? !plan.profiles.some((p) => p.provider === provider && p.id === id &&
           (!test.profileId || p.engine === engine))
       : id !== provider) return false;
-    const key = purpose === "scan" ? model : model + "/" + id;
+    const key = purpose === "scan" ? model : evaluationKey(test);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

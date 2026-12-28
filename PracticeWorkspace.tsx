@@ -15,7 +15,7 @@ import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
 import { matchesDraft, session, type Evaluation, type Session } from "./interviews";
 import { useLocalDate } from "./LocalDate";
-import { readWorkspace, testedModels, type Company } from "./plan";
+import { evaluationKey, readWorkspace, testedModels, type Company } from "./plan";
 import { roleLabel } from "./readiness";
 import { anchors, rubricVersion } from "./runbook";
 
@@ -245,9 +245,13 @@ export function PracticeWorkspace({
     return ok;
   }
   const verified = testedModels(plan);
-  const [selection, select] = useState(verified[0]?.id ?? "");
-  const agent = verified.find((t) => t.id === selection);
+  const [selection, select] = useState(evaluationKey(verified[0]));
+  const agent = verified.find((t) => evaluationKey(t) === selection);
   const [review, setReview] = useState<string>();
+  if (selection && !agent) {
+    select("");
+    setReview(undefined);
+  }
   const [active, setActive] = useState<{ index: number; runbook: number }>();
   const [stream, setStream] = useState<Card[]>([]);
   const [message, setMessage] = useState("");
@@ -302,6 +306,7 @@ export function PracticeWorkspace({
       }));
   const consent = JSON.stringify({
     selection,
+    test: agent?.id,
     tasks,
     runbook,
     revision: s.revision,
@@ -608,7 +613,7 @@ export function PracticeWorkspace({
               >
                 <option value="">Choose a tested model</option>
                 {verified.map((t) => (
-                  <option key={t.id} value={t.id}>
+                  <option key={t.id} value={evaluationKey(t)}>
                     {profileLabel(t.provider, t.profileName)} · {t.engine}
                   </option>
                 ))}

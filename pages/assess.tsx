@@ -33,31 +33,24 @@ export default function Assess({
         ? p.provider
         : p.id,
   }));
-  function engineFor(id?: string) {
-    const profile = profiles.find((p) => p.id === id);
-    return profile &&
-      providers[profile.provider].engines.includes(profile.engine)
-      ? profile.engine
-      : "";
-  }
-  const initial = profiles.find(
-    (p) => p.id === plan.defaultProfile &&
-      testedModels(plan).some((test) => matchesProfile(test, p)),
-  );
-  const [destination, setDestination] = useState(initial?.id ?? "");
-  const selected = profiles.find((p) => p.id === destination);
+  const [destination, setDestination] = useState<{ id: string; engine?: string }>({
+    id: plan.defaultProfile ?? "",
+  });
+  const selected = profiles.find((p) => p.id === destination.id);
   const provider = selected?.provider;
-  const [engine, setEngine] = useState(initial?.engine ?? "");
+  const engine = destination.engine ?? selected?.engine ?? "";
   const [review, setReview] = useState<Pick<Workspace, "isCurrent">>();
   const [stale, setStale] = useState(false);
   function clearDestination() {
     setStale(false);
-    setDestination("");
-    setEngine("");
+    setDestination({ id: "" });
     setReview(undefined);
   }
-  useEffect(() => subscribeExternalPlan(clearDestination), []);
-  if (destination && !selected) {
+  useEffect(() => subscribeExternalPlan(() => setReview(undefined)), []);
+  const invalidDefault = selected && destination.engine === undefined &&
+    (selected.id !== plan.defaultProfile ||
+      !testedModels(plan).some((test) => matchesProfile(test, selected)));
+  if (destination.id && (!selected || invalidDefault)) {
     clearDestination();
     return null;
   }
@@ -152,10 +145,15 @@ export default function Assess({
                 value={selected?.value ?? ""}
                 disabled={!!agent.running}
                 onChange={(e) => {
-                  clearDestination();
                   const next = profiles.find((p) => p.value === e.target.value);
-                  setDestination(next?.id ?? "");
-                  setEngine(engineFor(next?.id));
+                  setReview(undefined);
+                  setStale(false);
+                  setDestination({
+                    id: next?.id ?? "",
+                    engine: next && providers[next.provider].engines.includes(next.engine)
+                      ? next.engine
+                      : "",
+                  });
                 }}
               >
                 <option value="">Choose a connection</option>
@@ -172,7 +170,7 @@ export default function Assess({
                 value={engine}
                 disabled={!provider || !!agent.running}
                 onChange={(e) => {
-                  setEngine(e.target.value);
+                  setDestination({ ...destination, engine: e.target.value });
                   setReview(undefined);
                 }}
               >

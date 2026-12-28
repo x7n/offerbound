@@ -562,6 +562,41 @@ test("a late tailored save keeps the newer version selected", async ({ page }) =
   await expect(page.getByText(/Tailored version saved/)).toHaveCount(0);
 });
 
+test("fit keeps the Claude override but requires fresh approval after a successful retest", async ({ page, context }) => {
+  await setup(page, false, true);
+  const settings = await context.newPage();
+  await settings.route("**/local-assessment", (route) =>
+    route.fulfill({ json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} } }),
+  );
+  await settings.goto("/agents");
+  await settings.getByText("Connect Claude Code", { exact: true }).click();
+  const picker = page.getByLabel("Fit agent and model");
+  const label = "Claude Code · claude-sonnet-5-6";
+  await picker.selectOption({ label });
+  const calls: string[] = [];
+  await page.route("**/local-resume", (route) => {
+    calls.push(route.request().postDataJSON().provider);
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback: { checks }, usage: {} } }) + "\n",
+    });
+  });
+  const approve = page.getByText("Approve and send");
+  const result = page.getByText("50% evidence coverage");
+  await approve.click();
+  await expect(result).toBeVisible();
+  await settings.getByText("Test Claude Code", { exact: true }).click();
+  await expect(approve).toBeVisible();
+  await expect(result).toHaveCount(0);
+  await expect(picker.locator("option:checked")).toHaveText(label);
+  await expect(page.getByText(/One call to Claude Code/)).toBeVisible();
+  expect(calls).toEqual(["claude"]);
+  await approve.click();
+  await expect(result).toBeVisible();
+  expect(calls).toEqual(["claude", "claude"]);
+  await expect(page.locator(".fit .receipt")).toHaveCount(2);
+});
+
 test("fit usage stays with each attempt until the picker closes", async ({ page }) => {
   await setup(page, false, true);
   await overrideDefault(page.getByLabel("Fit agent and model"));

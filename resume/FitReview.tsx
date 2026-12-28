@@ -2,7 +2,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReceiptView } from "../AgentControls";
 import { profileLabel, type Receipt } from "../agents";
-import { readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
+import { evaluationKey, readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
 import { openings } from "../postings";
 import { deletionChannel } from "./channels";
 import { readResult } from "./events";
@@ -50,7 +50,7 @@ function Picker({ opening }: { opening: Opening }) {
   }>({ receipts: [] });
   const [selected, select] = useState("");
   const [choice, setChoice] = useState<Choice>();
-  const [model, setModel] = useState<string>();
+  const [model, setModel] = useState("");
   const [message, setMessage] = useState("");
   useEffect(() => {
     const channel = new BroadcastChannel(deletionChannel);
@@ -90,8 +90,8 @@ function Picker({ opening }: { opening: Opening }) {
   }, [record, selected]);
   if (typeof workspace === "string") return <p>Waiting for your local plan.</p>;
   const models = testedModels(workspace.plan);
-  const agent = models.find((t) => t.id === model) ?? models[0];
-  if (model !== agent?.id) setModel(agent?.id);
+  const agent = models.find((t) => evaluationKey(t) === model) ?? models[0];
+  if (model !== evaluationKey(agent)) setModel(evaluationKey(agent));
   const options = records?.flatMap(
     (record) =>
       record.draft.versions?.map((v, i) => (
@@ -133,9 +133,9 @@ function Picker({ opening }: { opening: Opening }) {
       {agent ? (
         <label>
           Fit agent and model
-          <select value={agent.id} onChange={(e) => setModel(e.target.value)}>
+          <select value={model} onChange={(e) => setModel(e.target.value)}>
             {models.map((t) => (
-              <option key={t.id} value={t.id}>
+              <option key={t.id} value={evaluationKey(t)}>
                 {profileLabel(t.provider, t.profileName)} · {t.engine}
               </option>
             ))}
@@ -148,13 +148,7 @@ function Picker({ opening }: { opening: Opening }) {
       )}
       {agent && choice && choice.version.versionId === selected && (
         <Review
-          key={JSON.stringify([
-            selected,
-            agent.id,
-            agent.provider,
-            agent.engine,
-            opening,
-          ])}
+          key={JSON.stringify([selected, agent.id, model, opening])}
           choice={choice}
           workspace={workspace}
           opening={opening}
@@ -268,7 +262,7 @@ function Review({
       if (
         JSON.stringify(posting?.opening) !== JSON.stringify(opening) ||
         !testedModels(next.plan).some(
-          (test) => test.id === agent.id && test.provider === provider && test.engine === engine,
+          (test) => test.id === agent.id && evaluationKey(test) === evaluationKey(agent),
         )
       )
         throw Error();
