@@ -1111,8 +1111,8 @@ test("retry fills missing proposals and reviews only safe stories in source orde
   });
   await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(3);
   const review = await stream.evaluate((s) => JSON.parse(s.calls[2]).task.text);
-  expect(review.split("\n").map((line: string) => line.split(" · ").at(-1))).toEqual([
-    first, ...result.experience[0].contribution.split("\n"),
+  expect(review.split("\n\n").map((line: string) => line.split(" · ").at(-1))).toEqual([
+    first, result.experience[0].contribution,
   ]);
   await complete({ finding: "Describe the tools.", excerpt: first });
   await expect(page.locator(".evaluation")).toContainText("Partial review");
@@ -1171,7 +1171,7 @@ test("repeated role headings defer a prefix and identify the later story by exce
   await expect(page.locator(".evaluation.running")).toBeVisible();
   await expect(note).toContainText(long);
   const review = await stream.evaluate((s) => JSON.parse(s.calls[1]).task.text);
-  expect(review.split("\n")).toEqual([
+  expect(review.split("\n\n")).toEqual([
     "Acme · Engineer · " + short,
     "Acme · Engineer · " + long,
   ]);
@@ -2884,8 +2884,10 @@ for (const [excerpt, contribution] of [
   ["Engineer", "Hired an Engineer."],
   ["Acme · Engineer", "Filled Acme · Engineer openings."],
   ["X", "Published reports on X."],
+  ["Led a team of 3", "Published reports on X."],
 ]) {
-  test("automatic feedback stays in the summary for ambiguous " + excerpt, async ({ page }) => {
+  const unique = excerpt === "Led a team of 3";
+  test("automatic feedback " + (unique ? "links to Acme for " : "stays in the summary for ambiguous ") + excerpt, async ({ page }) => {
     const experience = [
       { employer: "Acme", title: "Engineer", team: "", dates: "", contribution: "Led a team of 3" },
       { employer: "X", title: "Manager", team: "", dates: "", contribution: "Built tools." },
@@ -2903,6 +2905,12 @@ for (const [excerpt, contribution] of [
     await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
     await complete({ finding: "Clarify responsibilities.", excerpt });
     await expect(page.locator(".evaluation q")).toHaveText(excerpt);
+    if (unique) {
+      await page.locator(".company-head").filter({ hasText: "Acme" }).click();
+      await expect(page.locator(".story-feedback q")).toHaveText(excerpt);
+      await expect(page.getByText("Help me rewrite")).toBeVisible();
+      return;
+    }
     await page.locator(".company-head").filter({ hasText: "Beta" }).click();
     await expect(page.locator(".story-feedback")).toHaveCount(0);
     await expect(page.getByText("Help me rewrite")).toHaveCount(0);

@@ -502,7 +502,7 @@ export function useUploadScan(
         const lines = result.stories.map(({ item }, i) =>
           [...metadata[i], item.contribution].join(" · "),
         );
-        const evidence = lines.join("\n");
+        const evidence = lines.join("\n\n");
         const evaluation = resumeRequest.safeParse({
           provider,
           engine,
@@ -558,7 +558,7 @@ export function useUploadScan(
         const baseline = {
           requestId: running.id,
           selection: evidence,
-          link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, { metadata, lines }),
+          link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, metadata.flat()),
           version,
           finding: final.finding,
           excerpt: final.excerpt,

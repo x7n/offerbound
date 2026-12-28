@@ -324,7 +324,7 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
 test("automatic links require one complete occurrence across the submitted selection", () => {
   for (const [contribution, excerpt] of [
     ["Filled Acme · Engineer openings.", "Acme · Engineer"],
-    ["Repeated tools.\nBeta in the report.", "tools.\nBeta"],
+    ["Repeated tools.\n\nBeta in the report.", "tools.\n\nBeta"],
     ["Managed hiring and hiring.", "hiring"],
     ["Go Go Go", "Go Go"],
   ]) {
@@ -334,7 +334,7 @@ test("automatic links require one complete occurrence across the submitted selec
       { employer: "Beta", roles: [{ title: "Manager", team: "", dates: "",
         stories: [{ ...newStory(), contribution }] }] },
     ]);
-    const input = { ...review, text: "Acme · Engineer · Built tools.\nBeta · Manager · " + contribution };
+    const input = { ...review, text: "Acme · Engineer · Built tools.\n\nBeta · Manager · " + contribution };
     const feedback = { finding: "Clarify responsibilities.", excerpt };
     expect(validateOutput(input, feedback)).toEqual(feedback);
     expect(linkFinding(input, rows, excerpt, 1), excerpt).toBeUndefined();
@@ -351,11 +351,36 @@ test("a trailing quantity cannot hide the next employer or role in automatic evi
         stories: [{ ...newStory(), contribution: contributions[i] }] }],
     })));
     const lines = metadata.map((fields, i) => [...fields, contributions[i]].join(" · "));
-    const input = { ...review, text: lines.join("\n") };
+    const input = { ...review, text: lines.join("\n\n") };
     const feedback = { finding: "Clarify responsibilities.", excerpt };
     expect(validateOutput(input, feedback)).toEqual(feedback);
-    expect(linkFinding(input, rows, excerpt, 1, { metadata, lines }), excerpt).toBeUndefined();
-    expect(linkFinding(input, rows, "Built tools.", 1, { metadata, lines })?.storyId).toBe(rows[1].id);
+    expect(linkFinding(input, rows, excerpt, 1, metadata.flat()), excerpt).toBeUndefined();
+    expect(linkFinding(input, rows, "Built tools.", 1, metadata.flat())?.storyId).toBe(rows[1].id);
+  }
+});
+
+test("automatic review accepts a final quantity but rejects a truncated wrapped metric", () => {
+  const feedback = { finding: "Clarify responsibilities.", excerpt: "Led a team of 3" };
+  const engine = "claude-sonnet-5-6";
+  const claude = JSON.stringify({
+    type: "result", subtype: "success", is_error: false,
+    structured_output: feedback, modelUsage: { [engine]: {} },
+  });
+  const codex = [
+    { type: "thread.started", thread_id: "synthetic" },
+    { type: "turn.started" },
+    { type: "item.completed", item: { type: "agent_message", text: JSON.stringify(feedback) } },
+    { type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 6 } },
+  ].map(event => JSON.stringify(event)).join("\n");
+  for (const [suffix, expected] of [
+    ["\n\nX · Manager · Built tools.", feedback],
+    ["\nX the previous size.", undefined],
+    ["\n000 people.", undefined],
+  ] as const) {
+    const input = { ...review, text: "Acme · Engineer · Led a team of 3" + suffix };
+    expect(validateOutput(input, feedback)).toEqual(expected);
+    expect(adapters.claude.parse(claude, engine, input).feedback).toEqual(expected);
+    expect(adapters.codex.parse(codex, "gpt-6.2-sol", input).feedback).toEqual(expected);
   }
 });
 

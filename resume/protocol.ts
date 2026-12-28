@@ -186,10 +186,10 @@ function termBoundary(source: string, index: number) {
   return !wordAfter || !/[\p{L}\p{M}\p{N}\p{Pc}+#][&’'\p{Pd}]$/u.test(left);
 }
 
-export function containsTerm(source: string, quote: string, unique = false, metrics = source) {
+export function containsTerm(source: string, quote: string, unique = false) {
   if (!/[\p{L}\p{N}]/u.test(quote)) return false;
-  const first = factIndex(source, quote, metrics, termBoundary);
-  return first >= 0 && (!unique || factIndex(source, quote, metrics, termBoundary, first + 1) < 0);
+  const first = factIndex(source, quote, source, termBoundary);
+  return first >= 0 && (!unique || factIndex(source, quote, source, termBoundary, first + 1) < 0);
 }
 
 export function containsStoryTerm(story: Evidence & Wording, quote: string) {

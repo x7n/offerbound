@@ -129,13 +129,13 @@ export function linkFinding(
   rows: ReviewStory[],
   excerpt: string,
   revision: number,
-  scan?: { metadata: string[][]; lines: string[] },
+  metadata?: string[],
 ): ReviewLink | undefined {
   const { text } = task;
   const automatic = typeof text === "string";
   if (automatic) {
-    if (scan?.metadata.some(fields => fields.some(value => containsTerm(value, excerpt)))) return;
-    if (!containsTerm(text, excerpt, true, scan?.lines.join("|").trim())) return;
+    if (metadata?.some(value => containsTerm(value, excerpt))) return;
+    if (!containsTerm(text, excerpt, true)) return;
   } else if (text.some(({ role, title }) =>
     containsTerm(role, excerpt) || (title && containsTerm(title, excerpt))
   )) return;
