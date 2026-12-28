@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { containsTerm, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
-import { bullet, continuesBullet, startsRole } from "./roles";
+import { bullet, continuesBullet, describe, startsRole } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
 import { heading as sectionHeading, segmentExperience } from "./template";
@@ -30,7 +30,8 @@ export function rewriteEvidence(
   if (!block || !facts.length) return { complete: false, review };
   const normalized = block.trim().replace(/\r\n/g, "\n");
   const [heading, ...body] = roleLines(normalized);
-  const matches = segmentExperience(source).blocks.filter(({ text }) => {
+  const { blocks } = segmentExperience(source);
+  const matches = blocks.filter(({ text }) => {
     if (!origin) return text === block;
     const role = text.replace(/\r\n/g, "\n");
     const [original] = roleLines(role);
@@ -49,11 +50,20 @@ export function rewriteEvidence(
   const lines = source.split("\n");
   const complete = matches.length > 0 && matches.every(({ scanText, start, end }) => {
     let contextEnd = end;
-    while (
-      contextEnd < lines.length &&
-      !sectionHeading(lines[contextEnd]) &&
-      !startsRole(lines, start, contextEnd)
-    ) contextEnd++;
+    let ambiguous = false;
+    while (contextEnd < lines.length && !sectionHeading(lines[contextEnd])) {
+      if (startsRole(lines, start, contextEnd)) {
+        const line = lines[contextEnd];
+        const next = blocks.find(block => block.start === contextEnd);
+        const header = describe(next ? next.text.split("\n") : [line]);
+        if (header.title && (header.employer || header.dates)) break;
+        if (next) {
+          ambiguous = true;
+          break;
+        }
+      }
+      contextEnd++;
+    }
     const original = lines.slice(start, contextEnd).join("\n").trim();
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (
@@ -70,7 +80,7 @@ export function rewriteEvidence(
       const citation = normalized.lastIndexOf(excerpt, start);
       return citation >= 0 && citation + excerpt.length >= selected[index + facts.length - 1].end;
     });
-    const omitted = original !== scanText || passages.length > facts.length;
+    const omitted = ambiguous || original !== scanText || passages.length > facts.length;
     if ((omitted || (!matched && origin)) && !review.includes(original)) review.push(original);
     return matched;
   });

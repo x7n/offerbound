@@ -303,9 +303,16 @@ function Studio({
       .catch(() => setMessage("Copy history unavailable."));
   }, [initial.id]);
   const upload = useUploadScan(record, approval, change, request);
+  function invalidate(external = true) {
+    if (scan?.storyIds) {
+      request.current?.abort();
+      setScan(undefined);
+    }
+    upload.invalidate(external);
+  }
   const revisionChannel = "offerbound-resume-revisions-" + initial.id;
   const externalSave = useEffectEvent((revision: number) => {
-    if (revision > saved.current) upload.invalidate();
+    if (revision > saved.current) invalidate();
   });
   useEffect(() => {
     const channel = new BroadcastChannel(revisionChannel);
@@ -361,7 +368,7 @@ function Studio({
         pending.delete(agentBase.id);
         setRecord(agentBase);
         if (!error.stored || !sameContent(error.stored, agentBase.draft))
-          upload.invalidate();
+          invalidate();
         setMessage("Another tab saved a newer revision. Reopen before continuing.");
         setState("Saved");
         return false;
@@ -385,7 +392,7 @@ function Studio({
       const contentChanged =
         companiesChanged ||
         !sameTemplate(draft.template, previous.draft.template);
-      if (contentChanged) upload.invalidate(false);
+      if (contentChanged) invalidate(false);
       else {
         if (
           restoring &&
@@ -452,12 +459,12 @@ function Studio({
       latest.current = accepted;
       setRecord(accepted);
       savedDraft(accepted, changed);
-      upload.invalidate(false);
+      invalidate(false);
       setMessage("");
       return true;
     } catch (error) {
       if (error instanceof DraftConflict && !signal.aborted && latest.current === record) {
-        if (!error.stored || !sameContent(error.stored, draft)) upload.invalidate();
+        if (!error.stored || !sameContent(error.stored, draft)) invalidate();
         setMessage("Another tab saved a newer revision. Reopen before continuing.");
       }
       return false;

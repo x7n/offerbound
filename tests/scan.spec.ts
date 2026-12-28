@@ -2603,17 +2603,27 @@ test("local review crosses mixed separators only within the original role", () =
   }
 });
 
-for (const scenario of ["omitted role passages", "excluded bullets", "blank separators"]) {
+test("ambiguous title boundaries require review without exposing the next role", () => {
+  const block = "Cedar Labs | Engineer\n- Led the migration";
+  const text = "Experience\n" + block + "\nSenior Manager\n- Managed a private project.";
+  const role = localCompanies(text)[0].roles[0];
+  expect(rewriteEvidence(role.stories[0], text, role.sourceBlock)).toEqual({
+    complete: true, review: [block],
+  });
+});
+
+for (const scenario of ["omitted role passages", "excluded bullets", "blank separators", "title-like continuation"]) {
+  const continuation = scenario === "title-like continuation";
+  const claim = continuation ? "Led the migration" : "Reduced latency by 40%.";
+  const after = continuation ? "only as acting manager" : "This figure was a projection only.";
   const excluded = scenario !== "omitted role passages";
-  const separator = scenario === "blank separators" ? "\n\n" : "\n";
+  const separator = continuation ? "\n " : scenario === "blank separators" ? "\n\n- " : "\n- ";
   const suffix = scenario === "excluded bullets" ? " See https://example.test" : "";
   test("automatic rewrites require local review of " + scenario, async ({ page }) => {
     const before = "Built a prototype.";
-    const claim = "Reduced latency by 40%.";
-    const after = "This figure was a projection only.";
     const bullets = excluded ? [claim] : [before, claim, after];
     const original = excluded ? [claim, after + suffix] : bullets;
-    const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], original.join(separator + "- ")));
+    const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], original.join(separator)));
     const complete = (feedback: unknown) =>
       emit([{ type: "complete", data: { feedback, usage: {} } }], true);
     await complete({
@@ -2645,15 +2655,14 @@ for (const scenario of ["omitted role passages", "excluded bullets", "blank sepa
     expect(request).not.toContain(before);
     expect(request).not.toContain(after);
     if (excluded) {
-      expect(await stream.evaluate(s => s.calls.join(""))).not.toMatch(/projection only|https:\/\/example\.test/);
+      expect(await stream.evaluate(s => s.calls.join(""))).not.toMatch(/acting manager|projection only|https:\/\/example\.test/);
     }
     await card.getByText("Cancel rewrite").click();
   });
 
   test("sharing a single remaining story requires reviewing " + scenario, async ({ page }) => {
-    const claim = "Reduced latency by 40%.";
-    const qualification = "This figure was a projection only." + suffix;
-    const text = "Experience\nCedar Labs | Engineer\n- " + claim + separator + "- " + qualification;
+    const qualification = after + suffix;
+    const text = "Experience\nCedar Labs | Engineer\n- " + claim + separator + qualification;
     await upload(page, text, false, "local");
     await page.locator(".company-head").click();
     if (!excluded) {
@@ -2683,3 +2692,30 @@ for (const scenario of ["omitted role passages", "excluded bullets", "blank sepa
     await expect(stories.last().getByText("View source excerpt")).toHaveCount(0);
   });
 }
+
+test("editing a story clears manual previews and keeps completed findings", async ({ page }) => {
+  const excerpt = "Built a dashboard.";
+  const { stream, emit } = await upload(page, "Experience\nCedar Labs | Engineer\n- " + excerpt, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("claude/claude-sonnet-5-6");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  const finding = "Who used the dashboard?";
+  await emit([{ type: "complete", data: { feedback: { finding, excerpt }, usage: {} } }], true);
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  const preview = "What changed after release?";
+  await emit([{ type: "started" }, { type: "finding", fields: { finding: preview } }]);
+  await expect(page.getByText(preview, { exact: false })).toHaveCount(2);
+  await page.getByText("Edit story", { exact: true }).click();
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  await contribution.fill("Built tests.");
+  await expect(page.getByText(preview, { exact: false })).toHaveCount(0);
+  await expect.poll(() => stream.evaluate(s => s.aborted)).toBe(true);
+  await expect(page.locator(".live")).toHaveCount(0);
+  await expect(contribution).toHaveValue("Built tests.");
+  await page.getByText(/Earlier Scope finding/).click();
+  await expect(page.getByText("Feedback · " + finding)).toBeVisible();
+});
