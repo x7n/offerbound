@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { prepare, useScope, type Entry } from "./Sharing";
 import type { Workspace } from "../plan";
 import { FileUp } from "lucide-react";
-import { create, type Recognition, type Resume } from "./store";
+import { create, createBlank, type Recognition, type Resume } from "./store";
 
 export default function Import({
   workspace,
@@ -47,12 +47,12 @@ export default function Import({
       const entry = blank
         ? undefined
         : prepare(text, choice, detected?.template);
-      const record = await create(
-        blank
-          ? { blank: true, name: "Blank draft", text: "" }
-          : { name: input?.name ?? "Pasted resume", file: input, text },
-        detected,
-      );
+      const record = blank
+        ? await createBlank()
+        : await create(
+            { name: input?.name ?? "Pasted resume", file: input, text },
+            detected,
+          );
       onCreate(record, entry);
     } catch {
       setPaste(text);

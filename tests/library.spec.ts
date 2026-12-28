@@ -29,8 +29,11 @@ test("blank template, role groups, guided stories and approved copies stay indep
   await click("Edit profile");
   await click("Add field");
   await fill("Field label", "Availability");
-  await fill("Value", "Spring");
+  await fill("Value", "Spring\nSummer");
   await click("Done editing");
+  await page.locator(".resume-field").filter({ hasText: "Availability" }).click();
+  await expect(page.getByRole("textbox", { name: "Availability", exact: true })).toHaveValue("Spring\nSummer");
+  await click("Done");
   await expect(
     page.getByText("Saved in this browser", { exact: true }),
   ).toBeVisible();
@@ -41,7 +44,7 @@ test("blank template, role groups, guided stories and approved copies stay indep
   await expect(page.getByText("Riley Chen")).toHaveCount(0);
   await click("Use current shared profile");
   await click("Replace draft profile");
-  await expect(page.getByText("Spring", { exact: true })).toBeVisible();
+  await expect(page.getByText("Spring Summer", { exact: true })).toBeVisible();
   await field("Full name", "Riley Taylor");
   await click("Add skill");
   await fill("Skill", "Rust");
@@ -192,6 +195,9 @@ test("long imported snapshot, duplicate, compare, restore, archive and scoped de
   await expect(page.locator(".fields .response").last()).toContainText(
     "Riley Taylor",
   );
+  await expect(
+    page.getByRole("button", { name: "Download full resume (.txt)" }),
+  ).toHaveAccessibleDescription(/private information and unverified wording/);
   const download = page.waitForEvent("download");
   await click("Download full resume (.txt)");
   const text = await readFile(await (await download).path(), "utf8");
@@ -254,4 +260,80 @@ test("tab switches preserve local imports and failed shared writes can retry", a
   await page.reload();
   await click("Profile");
   await expect(page.getByText("Riley Chen")).toBeVisible();
+});
+
+test("skill edits preserve imported rows and sibling wording", async ({ page }) => {
+  const { click, fill } = controls(page);
+  await page.goto("/experience");
+  await fill("Paste resume", "Riley Chen\nSkills\nLanguages: Python, TypeScript\nTools: Git; Docker; Vim");
+  await click("Review input");
+  await click("Go to Skills");
+  await click("Add skill");
+  await fill("Skill", "Rust");
+  await click("Save skill");
+  await page.getByText("Docker", { exact: true }).click();
+  await fill("Skill", "Podman");
+  await click("Save skill");
+  await click("Remove Git");
+  await click("Save as a resume");
+  await click("Open and edit");
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  const download = page.waitForEvent("download");
+  await click("Download full resume (.txt)");
+  expect(await readFile(await (await download).path(), "utf8")).toContain(
+    "Skills\nLanguages: Python, TypeScript\nTools: Podman; Vim\nRust",
+  );
+});
+
+test("label-only rows survive snapshots and company and role compare separately", async ({ page }) => {
+  const { button, click, fill } = controls(page);
+  await page.goto("/experience");
+  await click("Start a blank resume");
+  await click("Edit skills");
+  await click("Add skill");
+  await expect(button("Save version")).toBeDisabled();
+  await fill("Category", "Languages");
+  await expect(button("Save version")).toBeEnabled();
+  await click("Done editing");
+  await expect(button("Languages")).toBeVisible();
+  await click("Edit profile");
+  await click("Add link");
+  await fill("Link label", "Portfolio");
+  await click("Add field");
+  await fill("Field label", "Availability");
+  await click("Add field");
+  await click("Done editing");
+  await page.getByText("Other sections", { exact: true }).click();
+  await click("Edit sections");
+  await click("Add section");
+  await fill("Section title", "Certifications");
+  await click("Add section");
+  await click("Done editing");
+  await page.getByText("Target company and role (optional)").click();
+  await fill("Target company", "Acme");
+  await click("Save version");
+  await expect(page.locator(".resume-row")).toContainText("Target company: Acme");
+  await click("Open and edit");
+  await page.locator("summary").filter({ hasText: "Target company: Acme" }).click();
+  await fill("Target company", "");
+  await fill("Role for this resume", "Acme");
+  await click("Save version");
+  await click("Open and edit");
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  const preview = page.locator(".snapshot");
+  await expect(preview).toContainText("Target company: Acme");
+  await expect(preview.getByRole("heading", { name: "Certifications" })).toBeVisible();
+  await click("Compare versions");
+  const columns = page.locator(".fields .response");
+  await expect(columns.first()).toContainText("Target company: Acme");
+  await expect(columns.last()).toContainText("Target role: Acme");
+  const download = page.waitForEvent("download");
+  await click("Download full resume (.txt)");
+  expect(await readFile(await (await download).path(), "utf8")).toBe(
+    "Profile\nPortfolio\nAvailability\n\nSkills\nLanguages\n\nCertifications",
+  );
+  await click("Saved resumes");
+  await click("Start blank");
+  await expect(button("Save version")).toBeDisabled();
+  await expect(page.getByText("Blank draft", { exact: true })).toBeVisible();
 });

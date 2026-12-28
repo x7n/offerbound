@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { deletionChannel } from "./channels";
 import {
   create,
+  createBlank,
   deleteResume,
   readVersion,
   matchesVersion,
@@ -13,7 +14,7 @@ import {
   type Change,
 } from "./store";
 import { readWorkspace, type Plan } from "../plan";
-import { versionSections, versionText } from "./VersionText";
+import { targetText, versionSections, versionText } from "./VersionText";
 
 export function DeleteResume({
   record,
@@ -103,11 +104,7 @@ export function Library({
                 : "Import draft"}
           </span>
           <h2>{resumeName(record)}</h2>
-          <small>
-            {[draft.targetCompany, draft.targetRole]
-              .filter(Boolean)
-              .join(" · ")}
-          </small>
+          <small>{targetText(draft)}</small>
           {draft.tailoredFrom && (
             <small>
               Tailored from {draft.tailoredFrom.label} · Opening{" "}
@@ -187,16 +184,7 @@ export function Library({
           <button className="main" onClick={() => open("")}>
             Upload or paste resume
           </button>
-          <button
-            onClick={() =>
-              run(async () =>
-                open(
-                  (await create({ blank: true, name: "Blank draft", text: "" }))
-                    .id,
-                ),
-              )
-            }
-          >
+          <button onClick={() => run(async () => open((await createBlank()).id))}>
             Start blank
           </button>
         </div>
@@ -302,18 +290,19 @@ function Comparison({
     ) : (
       <p>Loading…</p>
     );
-  const text = (v: ResumeVersion) =>
-    [v.name, v.targetCompany, v.targetRole, versionText(v)]
-      .filter(Boolean)
-      .join("\n");
-  return text(version) === text(compare) ? (
+  return version.name === compare.name &&
+    version.targetCompany === compare.targetCompany &&
+    version.targetRole === compare.targetRole &&
+    versionText(version) === versionText(compare) ? (
     <p>Same resume text and name.</p>
   ) : (
     <div className="fields">
       {[version, compare].map((v, i) => (
         <div key={v.versionId}>
           <h3>Version {i ? index + 1 : number}</h3>
-          <p className="response">{text(v)}</p>
+          <p className="response">
+            {[v.name, targetText(v), versionText(v)].filter(Boolean).join("\n")}
+          </p>
         </div>
       ))}
     </div>
@@ -474,20 +463,19 @@ export function Preview({
       <article aria-label={"Version " + number} className="card snapshot">
         <span className="cap">Version {number} · Read only</span>
         <h2>{version.name}</h2>
-        <small>
-          {[version.targetCompany, version.targetRole]
-            .filter(Boolean)
-            .join(" · ")}
-        </small>
-        <p>Saved wording may include unverified suggestions.</p>
+        <small>{targetText(version)}</small>
         {versionSections(version).map(([title, body], i) => (
           <div key={i}>
             <h3>{title}</h3>
             <p>{body}</p>
           </div>
         ))}
+        <p id="resume-download-warning">
+          This download may include private information and unverified wording.
+        </p>
         <div className="actions">
           <button
+            aria-describedby="resume-download-warning"
             onClick={() => {
               const link = document.createElement("a");
               link.href = URL.createObjectURL(

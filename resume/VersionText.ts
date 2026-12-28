@@ -4,9 +4,19 @@ function join(values: (string | undefined)[], separator = " · ") {
   return values.filter((v) => v?.trim()).join(separator);
 }
 
+export function targetText({
+  targetCompany,
+  targetRole,
+}: Pick<ResumeVersion, "targetCompany" | "targetRole">) {
+  return join([
+    targetCompany && "Target company: " + targetCompany,
+    targetRole && "Target role: " + targetRole,
+  ]);
+}
+
 export function versionSections({ template: t, companies }: ResumeVersion) {
   const pairs = (rows: typeof t.links) =>
-    rows.map(({ label, value }) => value.trim() && join([label, value], ": "));
+    rows.map(({ label, value }) => join([label, value], ": "));
   const sections = [
     [
       "Profile",
@@ -77,9 +87,12 @@ export function versionSections({ template: t, companies }: ResumeVersion) {
         "\n",
       ),
     ],
-    ...t.sections.map(({ label, value }) => [label, value]),
-  ];
-  return sections.filter(([, value]) => value.trim());
+  ].filter(([, value]) => value.trim());
+  return sections.concat(
+    t.sections
+      .filter(({ label, value }) => label.trim() || value.trim())
+      .map(({ label, value }) => [label, value]),
+  );
 }
 
 export function versionText(version: ResumeVersion) {

@@ -166,6 +166,7 @@ export function Profile({ data, change, preview, shared }: Props) {
             {(["links", "custom"] as const).map((group) =>
               data[group].map((row, i) => (
                 <Field
+                  multiline
                   key={group + i}
                   label={row.label || groups[group][2]}
                   value={row.value}
@@ -212,12 +213,49 @@ export function Profile({ data, change, preview, shared }: Props) {
 
 function Skills({ data, change }: Props) {
   const [active, setActive] = useState<number>();
-  const tags = data.skills.flatMap(({ label, value }) =>
-    value
-      .split(/[,;\n]+/)
-      .map((v) => ({ label, value: v.trim() }))
-      .filter((t) => t.value),
-  );
+  const tags = data.skills.flatMap(({ label, value }, row) => {
+    const tokens = Array.from(value.matchAll(/[^,;\n]+/g))
+      .filter(([part]) => part.trim())
+      .map(({ 0: part, index }) => ({
+        start: index + part.length - part.trimStart().length,
+        end: index + part.trimEnd().length,
+        value: part.trim(),
+      }));
+    if (!tokens.length && label.trim())
+      tokens.push({ start: 0, end: value.length, value: "" });
+    return tokens.map((token, i) => ({
+      ...token,
+      label,
+      row,
+      before: tokens[i - 1]?.end,
+      after: tokens[i + 1]?.start,
+    }));
+  });
+
+  function updateTag(index: number, next?: Template["skills"][number]) {
+    const tag = tags[index];
+    change(({ template: { skills } }) => {
+      if (!tag) {
+        if (next) skills.push(next);
+        return;
+      }
+      const { row, label, start, end, before, after } = tag;
+      const source = skills[row];
+      const { value } = source;
+      if (next && next.label === label) {
+        source.value = value.slice(0, start) + next.value + value.slice(end);
+        return;
+      }
+      const left = before === undefined ? [] : [{ label, value: value.slice(0, before) }];
+      const right = after === undefined ? [] : [{ label, value: value.slice(after) }];
+      if (!next && left.length && right.length) {
+        source.value = value.slice(0, start) + value.slice(after);
+      } else {
+        skills.splice(row, 1, ...left, ...(next ? [next] : []), ...right);
+      }
+    });
+    setActive(undefined);
+  }
   return (
     <>
       <div className="actions">
@@ -228,13 +266,8 @@ function Skills({ data, change }: Props) {
               <span>{value}</span>
             </button>
             <button
-              aria-label={"Remove " + value}
-              onClick={() => {
-                change((d) => {
-                  d.template.skills = tags.filter((_, j) => i !== j);
-                });
-                setActive(undefined);
-              }}
+              aria-label={"Remove " + (value || label)}
+              onClick={() => updateTag(i)}
             >
               ×
             </button>
@@ -250,12 +283,10 @@ function Skills({ data, change }: Props) {
             const form = new FormData(e.currentTarget);
             const value = String(form.get("value")).trim();
             if (!value || !value.replace(/[,;\s]/g, "")) return;
-            const next = [...tags];
-            next[active] = { value, label: String(form.get("label")).trim() };
-            change((d) => {
-              d.template.skills = next;
+            updateTag(active, {
+              value,
+              label: String(form.get("label")).trim(),
             });
-            setActive(undefined);
           }}
         >
           <label>

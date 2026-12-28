@@ -245,7 +245,7 @@ export type ResumeVersion = Recognition & Pick<Draft, "targetCompany" | "targetR
 
 export function hasResumeContent({ template, companies }: Recognition) {
   return Object.values(template).some((field) =>
-    typeof field === "string" ? field.trim() : field?.some((row) => "value" in row ? row.value.trim() : Object.values(row).some((value) => value.trim())),
+    typeof field === "string" ? field.trim() : field?.some((row) => Object.values(row).some((value) => value.trim())),
   ) || companies.some(({ employer, roles }) => employer.trim() || roles.some((role) =>
     role.title.trim() || role.team.trim() || role.location?.trim() || role.dates.trim() ||
     role.stories.some((story) => story.title?.trim() || story.context.trim() ||
@@ -391,6 +391,10 @@ export function localCompanies(text: string) {
 }
 
 export type Recognition = Pick<Draft, "companies" | "template">;
+
+export function createBlank() {
+  return create({ blank: true, name: "Blank draft", text: "" });
+}
 
 export async function create(source: Original, detected?: Recognition,
   duplicate?: Pick<Draft, "name" | "targetRole" | "targetCompany">) {

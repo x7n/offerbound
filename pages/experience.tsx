@@ -26,6 +26,7 @@ import {
   type Resume,
 } from "../resume/store";
 import { ExperienceTabs } from "../resume/Shared";
+import { targetText } from "../resume/VersionText";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
@@ -514,9 +515,7 @@ function Studio({
             </label>
             <details>
               <summary>
-                {[draft.targetCompany, draft.targetRole]
-                  .filter(Boolean)
-                  .join(" · ") || "Target company and role (optional)"}
+                {targetText(draft) || "Target company and role (optional)"}
               </summary>
               <div className="fields">
                 {(["targetCompany", "targetRole"] as const).map((key) => (
