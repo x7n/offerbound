@@ -150,16 +150,22 @@ function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
 }
 export function Questions(props: Context) {
   const { company, update } = props;
-  const { query } = useRouter();
+  const router = useRouter();
+  const { query } = router;
   const target = company.roles.find((r) => r.id === query.role);
   const round = target?.stages
     ?.flatMap((s) => s.interviews)
     .find((r) => r.id === query.round);
-  const [selectedRole, setRole] = useState("");
+  const [selectedRole, setRole] = useState(query.draft ? target?.id ?? "" : "");
   const [selectedType, setType] = useState("");
   const role = round ? target!.id : selectedRole;
   const type = round && round.type !== "Other" ? round.type : selectedType;
-  const [open, setOpen] = useState<Session>();
+  const [open, setOpen] = useState<Session | undefined>(() =>
+    company.sessions?.find((s) => s.id === query.draft && !s.finished &&
+      s.role === query.role && s.round === query.round),
+  );
+  if (query.draft !== undefined && open === undefined)
+    return <p>Draft unavailable. Return to Questions.</p>;
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;
   const label = round && target ? roundLabel(target, round) : "Standalone";
@@ -169,7 +175,13 @@ export function Questions(props: Context) {
         {...props}
         initial={open}
         label={label}
-        close={() => setOpen(undefined)}
+        close={() => {
+          if (query.draft) {
+            const params = { ...query };
+            delete params.draft;
+            void router.replace({ pathname: router.pathname, query: params });
+          } else setOpen(undefined);
+        }}
       />
     );
   const drafts = company.sessions?.filter(

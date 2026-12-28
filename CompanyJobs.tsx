@@ -1,3 +1,4 @@
+import { SubmittedResume, VersionPicker } from "./SubmittedResume";
 import { Controls, WatchResults } from "./Monitoring";
 import Intake, { PostingDetails } from "./Intake";
 import { findOpening, postingLink } from "./postings";
@@ -47,6 +48,7 @@ function ApplicationEditor({
   app,
   opening,
 }: Context & { app?: Application; opening?: Opening }) {
+  const today = useLocalDate();
   const role = app?.role ?? opening?.role;
   return (
     <Editor
@@ -58,6 +60,13 @@ function ApplicationEditor({
         return update({
           ...company,
           applications: put(company.applications, {
+            applied: get("applied") || undefined,
+            submitted:
+              app?.submitted ??
+              (get("submitted") ? JSON.parse(get("submitted")) : undefined),
+            followUp: get("due")
+              ? { date: get("due"), done: !!get("done") }
+              : undefined,
             id: app?.id ?? crypto.randomUUID(),
             opening: app?.opening ?? opening?.id,
             role: role ?? get("role"),
@@ -92,9 +101,35 @@ function ApplicationEditor({
         </select>
       </label>
       <label>
+        Date applied
+        <input
+          type="date"
+          name="applied"
+          max={app?.applied && app.applied > today ? app.applied : today}
+          defaultValue={app ? app.applied : today}
+        />
+      </label>
+      {!app?.submitted && (
+        <VersionPicker opening={app?.opening ?? opening?.id} />
+      )}
+      <label>
         Next step
         <input name="next" defaultValue={app?.next} />
       </label>
+      <label>
+        Follow-up due (optional)
+        <input type="date" name="due" defaultValue={app?.followUp?.date} />
+      </label>
+      {app?.followUp && (
+        <label className="check">
+          <input
+            type="checkbox"
+            name="done"
+            defaultChecked={app.followUp.done}
+          />
+          Follow-up completed
+        </label>
+      )}
       <label>
         Notes
         <textarea name="notes" defaultValue={app?.notes} />
@@ -199,19 +234,38 @@ export function Openings(ctx: Context & TargetNavigation) {
           )}
         </div>
         {!company.openings?.length && <p>No saved openings.</p>}
-        {company.openings?.map((o) => (
-          <article className="record" key={o.id}>
-            <strong>{o.title}</strong>
-            <p>{roleLabel(company, o.role)}</p>
-            <small>{o.date}</small>
-            <PostingDetails opening={o} />
-            {company.applications?.some((a) => a.opening === o.id) ? (
-              <p>Application recorded</p>
-            ) : (
-              <ApplicationEditor {...ctx} opening={o} />
-            )}
-          </article>
-        ))}
+        {company.openings?.map((o) => {
+          const recorded = company.applications?.find(
+            (a) => a.opening === o.id,
+          );
+          const role = company.roles.find((r) => r.id === o.role);
+          return (
+            <article
+              className="record"
+              tabIndex={-1}
+              id={"opening-" + o.id}
+              key={o.id}
+            >
+              <strong>{o.title}</strong>
+              <p>{roleLabel(company, o.role)}</p>
+              <small>{o.date}</small>
+              <PostingDetails opening={o} />
+              {recorded ? (
+                <Link
+                  href={
+                    targetUrl(company, role) +
+                    "&view=Applications&application=" +
+                    recorded.id
+                  }
+                >
+                  Application recorded
+                </Link>
+              ) : (
+                <ApplicationEditor {...ctx} opening={o} />
+              )}
+            </article>
+          );
+        })}
       </section>
     </div>
   );
@@ -372,7 +426,38 @@ export function Applications(ctx: Context) {
               <ApplicationEditor {...ctx} app={a} />
             </div>
             <small>{roleLabel(company, a.role)}</small>
+            {a.applied && <small>Applied · {a.applied}</small>}
+            <SubmittedResume
+              company={company}
+              app={a}
+              filter={filter}
+              interview={focused ? selected?.id : undefined}
+            />
             <p>Next step · {a.next || "Undecided"}</p>
+            {a.followUp && (
+              <div className="actions">
+                <span>
+                  Follow-up {a.followUp.done ? "completed" : "due"} ·{" "}
+                  {a.followUp.date}
+                </span>
+                {!a.followUp.done && (
+                  <button
+                    className="quiet"
+                    onClick={() =>
+                      ctx.update({
+                        ...company,
+                        applications: put(company.applications, {
+                          ...a,
+                          followUp: { date: a.followUp!.date, done: true },
+                        }),
+                      })
+                    }
+                  >
+                    Mark follow-up done
+                  </button>
+                )}
+              </div>
+            )}
             <p className="response">{a.notes}</p>
             {(focused && selected
               ? [selected, ...a.schedule.filter((s) => s !== selected)]

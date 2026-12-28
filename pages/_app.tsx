@@ -65,10 +65,10 @@ export default function App({ Component }: AppProps) {
   useEffect(() => {
     if (!ready || previousPath.current === pageKey) return;
     const fragment = window.location.hash.slice(1);
-    const round = fragment.startsWith("round-")
+    const destination = fragment.startsWith("round-") || fragment.startsWith("opening-")
       ? document.getElementById(fragment)
       : null;
-    if (round) round.focus();
+    if (destination) destination.focus();
     else if (previousPath.current !== null)
       document.querySelector("h1")?.focus({ preventScroll: true });
     previousPath.current = pageKey;

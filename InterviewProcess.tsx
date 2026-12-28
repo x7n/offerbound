@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { useLocalDate } from "./LocalDate";
+import { useLocalDate, useLocalTime } from "./LocalDate";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp } from "lucide-react";
@@ -413,7 +413,7 @@ export default function InterviewProcess(
     (a) => a.role === role.id && a.id === query.application,
   );
   const selected = application?.schedule.find((s) => s.id === query.interview);
-  const { rounds, next, records } = preparation(company, role, plan, today);
+  const { rounds, next, records } = preparation(company, role, plan, today, useLocalTime());
   const expectedCount =
     role.stages?.reduce((n, s) => n + s.interviews.length, 0) ?? 0;
   const planned = rounds.slice(0, expectedCount);

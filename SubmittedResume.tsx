@@ -1,0 +1,85 @@
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { Application } from "./interviews";
+import type { Company } from "./plan";
+import { library, type Resume } from "./resume/store";
+
+export function VersionPicker({ opening }: { opening?: string }) {
+  const [rows, setRows] = useState<Resume[] | null>();
+  useEffect(() => {
+    library()
+      .then(setRows)
+      .catch(() => setRows(null));
+  }, []);
+  const options = rows?.flatMap(
+    ({ id, draft }) =>
+      draft.versions?.map(({ name, versionId }, index) => {
+        const label = (name || "Saved resume") + " · Version " + (index + 1);
+        return (
+          <option
+            key={versionId}
+            value={JSON.stringify({
+              resumeId: id,
+              versionId,
+              label,
+              number: index + 1,
+            })}
+          >
+            {label} · {versionId.slice(0, 8)}
+            {opening &&
+              draft.tailoredFrom?.openingId === opening &&
+              " · Tailored for this opening"}
+          </option>
+        );
+      }) ?? [],
+  );
+  return (
+    <label>
+      Resume submitted (optional)
+      <select name="submitted" disabled={!options?.length}>
+        <option value="">No version recorded</option>
+        {options}
+      </select>
+      <small>
+        {rows === null
+          ? "Resume library unavailable. Retry later."
+          : !rows
+            ? "Loading versions…"
+            : !options?.length
+              ? "Save a version in Experience to link it here."
+              : "Choose the saved version you sent. This link stays fixed."}
+      </small>
+    </label>
+  );
+}
+
+export function SubmittedResume({
+  company,
+  app,
+  filter,
+  interview,
+}: {
+  company: Company;
+  app: Application;
+  filter?: string;
+  interview?: string;
+}) {
+  const sent = app.submitted;
+  if (!sent) return null;
+  const params = new URLSearchParams({
+    company: company.id,
+    role: app.role,
+    application: app.id,
+    resume: sent.resumeId,
+    version: sent.versionId,
+  });
+  if (interview) params.set("interview", interview);
+  return (
+    <small>
+      Submitted resume ·{" "}
+      <Link href={"/experience?" + params + (filter ? "#" + filter : "")}>
+        {sent.label} · {sent.versionId.slice(0, 8)}
+      </Link>
+    </small>
+  );
+}

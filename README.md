@@ -183,7 +183,7 @@ starter assessments stay with their original goal.
 
 The company’s **Openings** tab also saves manual postings and watch
 preferences. See [Local opening watches](#local-opening-watches). After applying
-externally, confirm submission in **Record application**. Nothing is
+externally, confirm the date and submission in **Record application**. Nothing is
 submitted by Offerbound. In the company’s **Applications** tab, update the
 status and next step or schedule a linked or different interview. If you
 later link a different interview to an expected round, earlier work stays
@@ -204,20 +204,21 @@ record. If you linked a different round after practicing it, use
 **Original interview history** to find the earlier work.
 **Back to applications** restores the filter.
 
-The status list (#27) covers part of the design in #15. For related features,
-see [resume fit and tailoring](#check-resume-fit-and-tailor-a-copy) and
-[local opening watches](#local-opening-watches). Submitted resume versions,
-dated follow-ups and debriefs remain separate work.
+When recording or editing an application, optionally choose the saved
+resume version you sent, including a [tailored copy](#check-resume-fit-and-tailor-a-copy).
+The submitted link stays fixed. Open it from the list or details to review
+the read-only version in Experience. Deleting the resume removes its versions
+and leaves the reference unavailable. Add a follow-up date and describe the
+action in **Next step**. Use **Mark follow-up done** after completing it.
 
-On Today, choose **Open preparation** to return to the recommended
-round in Overview. Both views prioritize the selected role's earliest
-interview scheduled for today or later. The time of day in the
-[workspace time zone](#settings) and interview completion affect **Next**
-in Applications but do not change preparation priority.
-Cancelled interviews and applications marked
-**Closed** or **Accepted** keep their history but no longer affect scheduling
-priority. For tied dates or unscheduled expected rounds, saved drafts come
-first, then rounds with fewer attempts.
+Today checks all companies in the [workspace time zone](#settings).
+Remaining interviews today come first, then overdue and due follow-ups
+(oldest first), future interviews, unfinished practice, local watch matches
+and saved openings without an application. Tied interview slots favor drafts,
+then fewer attempts, then saved order. **Open interview** shows the exact
+appointment. **Open preparation** goes to its round in Overview. Completing,
+cancelling or moving an interview changes the priority and keeps practice
+history. With no pending action, Today returns to the selected focus.
 
 ## Local opening watches
 

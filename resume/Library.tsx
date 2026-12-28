@@ -101,7 +101,7 @@ export function VersionHistory({ record }: { record: Resume }) {
   );
 }
 
-function Preview({
+export function Preview({
   resumeId,
   versionId,
   number,

@@ -1,3 +1,6 @@
+import { useRouter } from "next/router";
+import Link from "next/link";
+import { targetUrl } from "../readiness";
 import { ResumeScan, type Entry } from "../resume/Sharing";
 import { ScanFlow } from "../resume/ScanFlow";
 import { canScanOriginal, useUploadScan } from "../resume/Scanning";
@@ -20,7 +23,7 @@ import {
   type Change,
   type Resume,
 } from "../resume/store";
-import { Library, VersionHistory } from "../resume/Library";
+import { Library, VersionHistory, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
 import { Editor } from "../resume/Editor";
@@ -45,6 +48,31 @@ function initialSelection(rows: Resume[]) {
 }
 
 export default function Experience(workspace: Workspace) {
+  const router = useRouter();
+  const { query } = router;
+  if (query.version !== undefined || query.resume !== undefined || query.application !== undefined) {
+    const company = workspace.plan.companies.find((c) => c.id === query.company);
+    const role = company?.roles.find((r) => r.id === query.role);
+    const app = company?.applications?.find((a) => a.id === query.application && a.role === role?.id);
+    const sent = app?.submitted;
+    if (!company || !app || !sent || sent.resumeId !== query.resume || sent.versionId !== query.version)
+      return <p role="alert">Submitted version unavailable. <Link href="/applications">Back to applications</Link></p>;
+    const interview = app.schedule.find((s) => s.id === query.interview);
+    const filter = router.asPath.split("#")[1];
+    const back = targetUrl(company, role) + "&view=Applications&application=" + app.id + (interview ? "&interview=" + interview.id : "") + (filter ? "#" + filter : "");
+    return (
+      <div className="studio">
+        <Link href={back}>Back to application</Link>
+        <h1 tabIndex={-1}>Submitted resume</h1>
+        <p>{company.name} · {app.title} · {sent.versionId.slice(0, 8)}</p>
+        <Preview {...sent} close={() => void router.push(back)} />
+      </div>
+    );
+  }
+  return <ExperienceLibrary {...workspace} />;
+}
+
+function ExperienceLibrary(workspace: Workspace) {
   const [approvedScan, setApprovedScan] = useState<{
     id: string;
     approval: Entry;

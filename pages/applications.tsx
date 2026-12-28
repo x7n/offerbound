@@ -1,3 +1,4 @@
+import { SubmittedResume } from "../SubmittedResume";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import {
@@ -47,11 +48,7 @@ function ApplicationRow({
       (a.time ?? "24:00").localeCompare(b.time ?? "24:00"),
   );
   function upcoming(item: Scheduled) {
-    return (
-      !item.completed &&
-      activeInterview(app, item, today) &&
-      (item.date !== today || !item.time || item.time >= now)
-    );
+    return activeInterview(app, item, today, now);
   }
   const next = ordered.find(upcoming);
   const matches = ordered.filter((item) => interviewStatus(item) === filter);
@@ -97,6 +94,8 @@ function ApplicationRow({
       <div>
         <small>Application</small>
         <strong>{app.status}</strong>
+        <SubmittedResume app={app} company={company} filter={filterHash(filter).slice(1)} />
+        {app.followUp && !app.followUp.done && <small>Follow-up due · {app.followUp.date}</small>}
       </div>
       <div>
         <small>Interview</small>

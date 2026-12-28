@@ -121,6 +121,14 @@ export const application = z.object({
   role: z.uuid(),
   opening: z.uuid().optional(),
   status: z.enum(statuses),
+  applied: z.iso.date().optional(),
+  submitted: z.object({
+    resumeId: name,
+    versionId: name,
+    number: z.int().positive(),
+    label: name,
+  }).optional(),
+  followUp: z.object({ date: z.iso.date(), done: z.boolean() }).optional(),
   next: z.string(),
   notes: z.string(),
   schedule: z.array(scheduled),
@@ -170,9 +178,10 @@ export function slot(item: Pick<Scheduled, "date" | "time">) {
   return item.date + (item.time ? " · " + item.time : "");
 }
 
-export function activeInterview(app: Application, item: Scheduled, today: string) {
-  return !item.cancelled && app.status !== "Closed" &&
-    app.status !== "Accepted" && item.date >= today;
+export function activeInterview(app: Application, item: Scheduled, today: string, now: string) {
+  return !item.completed && !item.cancelled && app.status !== "Closed" &&
+    app.status !== "Accepted" && (item.date > today ||
+      (item.date === today && (!item.time || item.time >= now)));
 }
 
 function position(role: Role, id: string) {
@@ -287,6 +296,7 @@ export function preparation(
   role: Role,
   plan: Plan,
   date: string,
+  now: string,
 ) {
   const records = history(plan);
   const dates = (company.applications ?? [])
@@ -297,7 +307,7 @@ export function preparation(
         ...scheduleLabels(company, a, s),
         status: a.status,
         past: s.date < date,
-        active: activeInterview(a, s, date),
+        active: activeInterview(a, s, date, now),
       })),
     );
   const rounds = [

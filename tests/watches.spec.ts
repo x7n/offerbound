@@ -656,6 +656,8 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       path: info.outputPath("today.png"),
       fullPage: true,
     });
+    await next.getByRole("link", { name: "Review match" }).click();
+    await expect(next.locator(".watch-report article").first()).toBeFocused();
     const editor = await next.context().newPage();
     await editor.goto(origin);
     await next.getByLabel("Save under").selectOption(roles[1].id);

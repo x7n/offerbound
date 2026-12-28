@@ -444,7 +444,7 @@ function MatchCard({
     }
   }
   return (
-    <article className="record">
+    <article className="record" tabIndex={-1} id={"match-" + source}>
       <strong>{title}</strong>
       {error && <p role="alert">{error}</p>}
       <p>Title matches all words in {roles.map((r) => r.title).join(" · ")}</p>
@@ -495,6 +495,40 @@ function MatchCard({
   );
 }
 
+function savedSources(plan: Plan) {
+  const seen = new Set<string>();
+  for (const company of plan.companies) {
+    for (const opening of company.openings ?? []) {
+      const link = postingLink(opening.source);
+      if (link?.endpoint) seen.add(link.source);
+    }
+  }
+  return seen;
+}
+
+export function useNextMatch(plan: Plan) {
+  const reports = useContext(Reports);
+  if (!plan.monitor || !Array.isArray(reports)) return;
+  const seen = savedSources(plan);
+  for (const report of reports) {
+    const company = plan.companies.find((c) => c.id === report.id);
+    if (!company?.monitor) continue;
+    for (const match of report.matches) {
+      const link = postingLink(match.source);
+      if (!link?.endpoint || seen.has(link.source)) continue;
+      seen.add(link.source);
+      const role = company.roles.find((r) => r.watch && match.roles.includes(r.id));
+      if (role) return {
+        caption: "Watched opening",
+        title: match.title,
+        reason: company.name + " · Title matches your watch for " + role.title + ".",
+        href: "#match-" + encodeURIComponent(match.source),
+        action: "Review match",
+      };
+    }
+  }
+}
+
 export function WatchResults({
   navigation,
   companyId,
@@ -509,13 +543,7 @@ export function WatchResults({
     return !companyId && (reports === "offline" || reports === "unsynced") ? (
       <Offline pending={reports === "unsynced"} />
     ) : null;
-  const seen = new Set<string>();
-  for (const company of plan.companies) {
-    for (const opening of company.openings ?? []) {
-      const link = postingLink(opening.source);
-      if (link?.endpoint) seen.add(link.source);
-    }
-  }
+  const seen = savedSources(plan);
   return reports.map((report) => {
     const company = plan.companies.find((c) => c.id === report.id);
     if (!company?.monitor || (companyId && companyId !== company.id))
