@@ -752,7 +752,8 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       next.getByText("New matches found at the last check."),
     ).toBeVisible();
     await next.goto(url);
-    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
+    const state = next.locator(".watch-toggle [role=status]");
+    await expect(state).toHaveText("Watch active");
     const follows = next.getByRole("checkbox", { name: /^Role:/ });
     await next.route(endpoint, (route) => route.abort());
     for (const view of [origin, origin + "/openings", url]) {
@@ -776,9 +777,9 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await follows.first().check();
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
     const toggle = next.locator(".watch-toggle button");
-    const state = next.locator(".watch-toggle [role=status]");
     async function checkWatch(label: string) {
       await expect(state).toHaveText(label);
+      await expect(next.locator(".watch-report").getByRole("heading", { level: 2 })).toHaveText("Harbor Labs");
       await expect(toggle).toBeFocused();
       for (const control of [toggle, state]) {
         await expect(control).toHaveCSS("font-size", "13px");
@@ -791,7 +792,6 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(toggle).toHaveText("Resume watch");
     await toggle.press("Enter");
     await checkWatch("Watch active");
-    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
     const pauseSync = next.waitForRequest(
       (r) => r.url() === endpoint && r.postDataJSON()?.watches?.[0]?.paused,
     );
@@ -861,7 +861,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     const unchanged = await request.post(endpoint, { headers, data: stopped });
     expect(await unchanged.json()).toMatchObject([{ next: null }]);
     await retry.click();
-    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
+    await expect(state).toHaveText("Watch active");
     await next.getByRole("button", { name: "Pause watch" }).click();
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
     const active: Sync = JSON.parse(payload);

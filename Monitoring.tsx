@@ -567,8 +567,8 @@ export function useWatchResults(navigation: TargetNavigation, companyId?: string
         <h2>
           <Link href={targetUrl(company) + "&view=Openings"}>
             {company.name}
-          </Link>{" "}
-          · {paused ? "Paused" : "Watching"}
+          </Link>
+          {!companyId && (paused ? " · Paused" : " · Watching")}
         </h2>
         {report.outcome ? (
           <p>
