@@ -577,6 +577,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     }
     const limited = await browser.newContext({ storageState });
     const quota = await limited.newPage();
+    await quota.clock.install();
     await quota.addInitScript(() => {
       localStorage.removeItem("offerbound.watch.acknowledged");
       const write = Storage.prototype.setItem;
@@ -591,6 +592,11 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(quota.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
     await expect(quota.getByText(/Title matches all words in/)).toHaveCount(3);
     await expect(quota.getByText(/Local service unavailable/)).toHaveCount(0);
+    await quota.route(endpoint, (route) => route.abort());
+    await quota.clock.fastForward(5000);
+    await expect(quota.getByText(/Local service unavailable/)).toBeVisible();
+    await expect(quota.getByText(/Changes are pending/)).toHaveCount(0);
+    await expect(quota.getByText(/Title matches all words in/)).toHaveCount(0);
     await limited.close();
     const context = await browser.newContext({ storageState });
     const next = await context.newPage();
@@ -873,6 +879,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await retry.click();
     await expect(next.getByText(/Could not retry/)).toBeVisible();
     await next.evaluate((raw) => localStorage.setItem("offerbound.plan.v2", raw), original);
+    await next.clock.install();
     await next.reload();
     await next.evaluate(() => {
       const write = Storage.prototype.setItem;
@@ -886,6 +893,11 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByText("No watches scheduled.")).toBeVisible();
     await expect(next.getByText(/could not save the confirmation/)).toBeVisible();
     await expect(next.getByText(/Local service unavailable/)).toHaveCount(0);
+    await next.route(endpoint, (route) => route.abort());
+    await next.clock.fastForward(30000);
+    await expect(next.getByText(/Live monitoring and alerts are unavailable/)).toBeVisible();
+    await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
+    await next.unroute(endpoint);
     await next.reload();
     await expect(next.getByText("No watches scheduled.")).toBeVisible();
     const recovered = await next.evaluate(() =>

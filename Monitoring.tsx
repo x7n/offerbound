@@ -107,7 +107,7 @@ export function Monitoring({
       }
       if (!stale) {
         let storageFailed = false;
-        let confirmed = false;
+        let confirmed = !!reports;
         try {
           if (reports && token) {
             if (localStorage.getItem(acknowledgedWatch) !== body)
@@ -118,7 +118,12 @@ export function Monitoring({
         } catch {
           storageFailed = true;
         }
-        setSnapshot({ body, reports, storageFailed, confirmed });
+        setSnapshot((previous) => ({
+          body,
+          reports,
+          storageFailed,
+          confirmed: confirmed || (previous?.body === body && previous.confirmed),
+        }));
         timer = window.setTimeout(refresh, reports?.length ? 5000 : 30000);
       }
     }
@@ -205,9 +210,9 @@ export function Monitoring({
         <p role="alert">
           Watch settings exceed the 64 KiB limit. Other changes are pending.{" "}
           {conflict === undefined && "The last synced schedules may still run. "}
-          {current?.reports || current?.confirmed
+          {current?.confirmed
             ? "Pauses and deletions synced."
-            : "Pauses and deletions are pending."}{" "}
+            : "Pauses and deletions are unconfirmed."}{" "}
           Remove watches or deselect roles to sync all changes.
         </p>
       )}
@@ -220,7 +225,7 @@ function Offline({ pending }: { pending: boolean }) {
   return (
     <p>
       Local service unavailable.{" "}
-      {pending && "Changes are pending. The last synced schedule may still run. "}
+      {pending && "Changes are pending or could not be confirmed. The last synced schedule may still run. "}
       Reconnect with npm run local on this port.
     </p>
   );
