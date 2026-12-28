@@ -680,6 +680,10 @@ test("editing another shortcut preserves the pending name and engine", async ({
   await expect(text("Test Brief review")).toHaveCount(0);
   await expect(name).toHaveValue("Second opinion");
   await expect(engine).toHaveValue("gpt-6.2-astra");
+  await other.getByText("Remove Codex", { exact: true }).click();
+  await expect(text("Add another Codex")).toHaveCount(0);
+  await expect(name).toHaveValue("Second opinion");
+  await expect(engine).toHaveValue("gpt-6.2-astra");
   await text("Connect Codex").click();
   await expect(text("Test Second opinion")).toBeVisible();
   await expect(name).toHaveValue("");

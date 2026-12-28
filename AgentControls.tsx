@@ -398,27 +398,17 @@ export function Connections({
         );
       })}
       <div className="grid">
-        {ids.map((id) => {
-          const connected = plan.connections.includes(id);
-          const add = (
-            <AddConnection
-              profiles={profiles}
-              provider={id}
-              busy={busy}
-              connected={connected}
-              test={test}
-              last={plan.tests.find((t) => t.provider === id)}
-            />
-          );
-          return connected ? (
-            <details key={id}>
-              <summary>Add another {providers[id].name}</summary>
-              {add}
-            </details>
-          ) : (
-            <div key={id}>{add}</div>
-          );
-        })}
+        {ids.map((id) => (
+          <AddConnection
+            key={id}
+            profiles={profiles}
+            provider={id}
+            busy={busy}
+            connected={plan.connections.includes(id)}
+            test={test}
+            last={plan.tests.find((t) => t.provider === id)}
+          />
+        ))}
       </div>
       <small className="disconnect-note">
         Removing the last connection for a provider disconnects it here. History
@@ -452,18 +442,19 @@ function AddConnection({
   last?: Receipt;
 }) {
   const { name, engines } = providers[provider];
-  const [label, setLabel] = useState(connected ? "" : name);
+  const [draft, setDraft] = useState<string>();
+  const label = draft ?? (connected ? "" : name);
   const [submitted, setSubmitted] = useState<string>();
   // Only saving this draft should reset it, including a successful retry.
   if (submitted && profiles.some((p) => p.id === submitted)) {
     setSubmitted(undefined);
-    setLabel("");
+    setDraft(undefined);
   }
   const profileName = normalizeName(label);
   const [engine, setEngine] = useState(
     last && engines.includes(last.engine) ? last.engine : engines[0],
   );
-  return (
+  const form = (
     <div className="add-agent">
       <strong>{name}</strong>
       {!connected && last && (
@@ -477,7 +468,7 @@ function AddConnection({
           value={label}
           maxLength={48}
           disabled={busy}
-          onChange={(e) => setLabel(e.target.value)}
+          onChange={(e) => setDraft(e.target.value)}
         />
       </label>
       <label>
@@ -504,5 +495,13 @@ function AddConnection({
         Connect {name}
       </button>
     </div>
+  );
+  return connected ? (
+    <details>
+      <summary>Add another {name}</summary>
+      {form}
+    </details>
+  ) : (
+    form
   );
 }
