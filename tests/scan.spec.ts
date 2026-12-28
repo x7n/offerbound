@@ -1616,12 +1616,15 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
     await expect(card.getByText("Approve and draft rewrite")).toBeDisabled();
     await card.getByLabel("I confirm these facts").check();
   };
+  const unsavedRule = page.getByRole("textbox", { name: "Impact", exact: true });
+  await unsavedRule.fill("Unfinished criterion");
   await help();
   expect(await calls()).toHaveLength(5);
   const draft = card.getByText("Approve and draft rewrite");
   await draft.click();
   await expect.poll(async () => (await calls()).length).toBe(6);
   await card.getByText("Cancel rewrite").click();
+  await expect(unsavedRule).toHaveValue("Unfinished criterion");
   await expect(card.getByRole("textbox")).toHaveValue(answer);
   await draft.click();
   await expect.poll(async () => (await calls()).length).toBe(7);
@@ -1737,4 +1740,31 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await expect(page.getByText("Help me rewrite")).toHaveCount(0);
   await expect(wording).toHaveValue("My latest edit.");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
+});
+
+test("a failed baseline write remains recoverable without a success message", async ({ page }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === "drafts") {
+        IDBObjectStore.prototype.put = put;
+        request.addEventListener("success", () => this.transaction.abort());
+      }
+      return request;
+    };
+  });
+  await complete({ finding: "Explain the impact.", excerpt: "Built a release dashboard" });
+  await expect(page.getByText(/Evaluation could not be saved/)).toBeVisible();
+  await expect(page.getByText(/Evaluation complete/)).toHaveCount(0);
+  await page.getByText("Retry save").click();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.reload();
+  await page.getByText("Continue review").click();
+  await expect(page.locator(".evaluation")).toContainText("Explain the impact.");
 });

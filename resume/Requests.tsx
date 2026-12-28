@@ -292,7 +292,6 @@ export function Requests({
       setBusy(false);
     }
   }
-  if (busy && !scan) return null;
   return (
     <>
       <Runbook
@@ -312,6 +311,7 @@ export function Requests({
         }}
       />
       <section
+        hidden={busy && !scan}
         ref={panel}
         className={busy ? "section requests running" : "section requests"}
       >

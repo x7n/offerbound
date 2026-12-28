@@ -566,8 +566,9 @@ export function useUploadScan(
         evaluating.current = false;
         setJob(undefined);
         setReview(baseline);
-        setStatus(completed + "Evaluation complete.");
-        void commit((d) => {
+        const saving = completed + "Saving evaluation…";
+        setStatus(saving);
+        const persisted = await commit((d) => {
           if (d.baseline) (d.previousBaselines ??= []).push(d.baseline);
           d.baseline = baseline;
           d.receipts.push({
@@ -576,6 +577,8 @@ export function useUploadScan(
             task: "Baseline review",
           });
         });
+        setStatus(previous => previous !== saving ? previous : completed +
+          (persisted ? "Evaluation complete." : "Evaluation could not be saved. Check the draft save status."));
       } catch {
         if (!mounted) return;
         if (signal.aborted) running.outcome = "Canceled";

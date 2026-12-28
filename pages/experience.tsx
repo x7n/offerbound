@@ -669,7 +669,7 @@ function Studio({
             </PendingDraftCopies>
             </Evaluation.Provider>
           </ScanFlow>
-          {!upload.running && (
+          <div hidden={upload.running}>
             <Requests
               {...{
                 record,
@@ -682,7 +682,7 @@ function Studio({
                 setScan,
               }}
             />
-          )}
+          </div>
           {draft.previousBaselines?.map((item, i) => (
             <details key={item.requestId ?? i}>
               <summary>Earlier scan · {item.version}</summary>

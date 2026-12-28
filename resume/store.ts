@@ -679,6 +679,7 @@ export async function saveTailored(
       const story = stories[index];
       if (!story || !wording.trim() || wording.trim() === story.wording.trim() ||
           !supportedNumbers({ ...story, wording })) throw Error();
+      delete story.confirmation;
       story.wording = wording.trim();
     }
     const resumeId = Date.now() + "-" + crypto.randomUUID();
