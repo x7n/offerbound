@@ -148,25 +148,20 @@ export type Workspace = {
 const tenantKey = "offerbound.watch.tenant";
 export const acknowledgedWatch = "offerbound.watch.acknowledged";
 
-function watchTenant(token?: string) {
-  const existing = localStorage.getItem(tenantKey);
-  if (existing) return existing;
-  const tenant = token ?? crypto.randomUUID();
-  localStorage.setItem(tenantKey, tenant);
-  return tenant;
-}
-
 export function startWatch(start: () => boolean) {
   return navigator.locks.request("offerbound.first-watch", () => {
-    watchTenant();
+    if (localStorage.getItem(tenantKey) === null)
+      localStorage.setItem(tenantKey, crypto.randomUUID());
     return start();
   });
 }
 
-export async function ownsWatch(token: string) {
-  const tenant = localStorage.getItem(tenantKey) ??
-    await navigator.locks.request("offerbound.first-watch", () => watchTenant(token));
-  return tenant === token;
+export function ownsWatch(token: string) {
+  try {
+    return localStorage.getItem(tenantKey) === token;
+  } catch {
+    return false;
+  }
 }
 
 const legacyKey = "offerbound.plan.v1";

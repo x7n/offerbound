@@ -529,6 +529,42 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     });
     await stop();
     stop = await start();
+    for (const key of [null, crypto.randomUUID()]) {
+      const isolated = await browser.newContext({ storageState });
+      const tab = await isolated.newPage();
+      const requests: string[] = [];
+      tab.on("request", (r) => {
+        if (r.url() === endpoint) requests.push(r.url());
+      });
+      await tab.addInitScript((value) => {
+        const name = "offerbound.watch.tenant";
+        if (value === null) localStorage.removeItem(name);
+        else localStorage.setItem(name, value);
+      }, key);
+      await tab.goto(url);
+      await expect(tab.getByText(/watch key is missing or does not match/)).toBeVisible();
+      await expect(tab.getByText(/Local service unavailable/)).toHaveCount(0);
+      expect(requests).toEqual([]);
+      expect(await tab.evaluate(() => localStorage.getItem("offerbound.watch.tenant"))).toBe(key);
+      await isolated.close();
+    }
+    const limited = await browser.newContext({ storageState });
+    const quota = await limited.newPage();
+    await quota.addInitScript(() => {
+      localStorage.removeItem("offerbound.watch.acknowledged");
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "offerbound.watch.acknowledged")
+          throw new DOMException("Storage full", "QuotaExceededError");
+        write.call(this, key, value);
+      };
+    });
+    await quota.goto(origin);
+    await expect(quota.getByText(/could not save the confirmation/)).toBeVisible();
+    await expect(quota.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
+    await expect(quota.getByText(/Title matches all words in/)).toHaveCount(3);
+    await expect(quota.getByText(/Local service unavailable/)).toHaveCount(0);
+    await limited.close();
     const context = await browser.newContext({ storageState });
     const next = await context.newPage();
     let release!: () => void;
@@ -746,7 +782,18 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByText(/Could not retry/)).toBeVisible();
     await next.evaluate((raw) => localStorage.setItem("offerbound.plan.v2", raw), original);
     await next.reload();
+    await next.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "offerbound.plan.v2" && JSON.parse(value).monitor?.cleared)
+          throw new DOMException("Storage full", "QuotaExceededError");
+        write.call(this, key, value);
+      };
+    });
     await retry.click();
+    await expect(next.getByText(/No watches scheduled.*could not save the confirmation/)).toBeVisible();
+    await expect(next.getByText(/Local service unavailable/)).toHaveCount(0);
+    await next.reload();
     await expect(next.getByText("No watches scheduled.")).toBeVisible();
     const recovered = await next.evaluate(() =>
       JSON.parse(localStorage.getItem("offerbound.plan.v2")!),

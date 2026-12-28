@@ -42,6 +42,8 @@ type Snapshot = {
   reports?: Report[];
   conflict?: { token: string; revision: number };
   retryFailed?: boolean;
+  storageFailed?: boolean;
+  keyMismatch?: boolean;
 };
 const Reports = createContext<Report[] | "pending" | "offline" | "blocked">(
   "pending",
@@ -64,18 +66,18 @@ export function Monitoring({
     (snapshot?.conflict?.token === token ? snapshot?.conflict?.revision : undefined) ??
     (oversized && pending?.withdrawalsOnly ? undefined : pending?.revision);
   useEffect(() => {
-    if (conflict !== undefined || (body === "null" && !probe)) return;
     let stale = false;
     let timer: number;
     async function refresh() {
+      if (token && !ownsWatch(token)) {
+        setSnapshot({ body, keyMismatch: true });
+        return;
+      }
+      if (conflict !== undefined || (body === "null" && !probe)) return;
       let reports: Report[] | undefined;
       try {
         if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
           throw Error();
-        if (token && body !== "null") {
-          if (!(await ownsWatch(token))) throw Error();
-          if (stale) return;
-        }
         const response = await fetch("/local-watches", {
           method: "POST",
           body,
@@ -106,29 +108,32 @@ export function Monitoring({
             setSnapshot({ body, conflict: { token, revision }, retryFailed: true });
           return;
         }
-        if (response.ok) {
-          const result = response.status === 204 ? [] : await response.json();
-          if (!stale && body !== "null")
-            localStorage.setItem(acknowledgedWatch, body);
-          reports = result;
-        }
+        if (response.ok)
+          reports = response.status === 204 ? [] : await response.json();
       } catch {
         /* The local service may be stopped. */
       }
       if (!stale) {
-        if (reports?.length === 0 && body !== "null" && !oversized) {
-          const latest = readWorkspace();
-          if (
-            latest?.plan.monitor &&
-            !latest.plan.companies.some((c) => c.monitor) &&
-            syncBody(latest.plan).body === body
-          )
-            latest.save({
-              ...latest.plan,
-              monitor: { ...latest.plan.monitor, cleared: true },
-            });
+        let storageFailed = false;
+        if (reports && body !== "null") {
+          try {
+            localStorage.setItem(acknowledgedWatch, body);
+            if (!reports.length && !oversized) {
+              const latest = readWorkspace();
+              storageFailed =
+                !latest?.plan.monitor ||
+                latest.plan.companies.some((c) => c.monitor) ||
+                syncBody(latest.plan).body !== body ||
+                !latest.save({
+                  ...latest.plan,
+                  monitor: { ...latest.plan.monitor, cleared: true },
+                });
+            }
+          } catch {
+            storageFailed = true;
+          }
         }
-        setSnapshot({ body, reports });
+        setSnapshot({ body, reports, storageFailed });
         timer = window.setTimeout(refresh, reports?.length ? 5000 : 30000);
       }
     }
@@ -140,6 +145,10 @@ export function Monitoring({
   }, [body, probe, oversized, conflict, token]);
   const current = snapshot?.body === body ? snapshot : undefined;
   function retry() {
+    if (token && !ownsWatch(token)) {
+      setSnapshot({ body, keyMismatch: true });
+      return;
+    }
     const latest = readWorkspace();
     const monitor = latest?.plan.monitor;
     if (
@@ -172,14 +181,27 @@ export function Monitoring({
   return (
     <Reports.Provider
       value={
-        oversized || conflict !== undefined
+        current?.keyMismatch || oversized || conflict !== undefined
           ? "blocked"
           : current
             ? (current.reports ?? "offline")
             : "pending"
       }
     >
-      {conflict !== undefined && (
+      {current?.storageFailed && (
+        <p role="alert">
+          {!oversized && current.reports?.length === 0 && "No watches scheduled. "}
+          The local service confirmed the update, but this browser could not
+          save the confirmation. Check browser storage.
+        </p>
+      )}
+      {current?.keyMismatch ? (
+        <p role="alert">
+          Cannot sync watches. This browser’s watch key is missing or does not
+          match the plan. The last synced schedule may still run. Check the
+          browser profile and site storage, then reload.
+        </p>
+      ) : conflict !== undefined && (
         <div role="alert">
           Watch settings conflict with the local service. The last synced
           schedule may still run.{" "}
