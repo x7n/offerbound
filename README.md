@@ -183,10 +183,10 @@ starter assessments stay with their original goal.
 The company’s **Openings** tab also saves manual postings and watch
 preferences. See [Local opening watches](#local-opening-watches). After applying
 externally, confirm submission in **Record application**. Nothing is
-submitted by Offerbound. In **Applications**, update the status and next
-step or schedule a linked or different interview. If you later link a
-different interview to an expected round, earlier work stays with the
-original interview.
+submitted by Offerbound. In the company’s **Applications** tab, update the
+status and next step or schedule a linked or different interview. If you
+later link a different interview to an expected round, earlier work stays
+with the original interview.
 
 Open **Applications** in the main navigation to compare companies. The
 interview filter matches any round, including earlier rounds. **Not scheduled**
@@ -194,9 +194,11 @@ means no interview has been recorded. **Closed** filters application status.
 Choose a dated interview to see it first in the company record. Use
 **Reschedule** to change its date or optional local time, mark it completed,
 or cancel it. Earlier slots stay visible. A past date alone does not confirm
-completion. The next slot excludes completed and cancelled interviews and
-uses local times to distinguish same-day slots. **Back to applications**
-restores the filter.
+completion. **Next** marks the earliest upcoming interview, skipping
+completed and cancelled rounds and applications marked **Closed** or
+**Accepted**. On the same day, timed interviews come before those with
+no time set. Expand **Other interviews** to see additional rounds.
+**Back to applications** restores the filter.
 
 This list covers part of #15. Submitted resume versions,
 fit review and tailoring, monitoring, dated follow-ups and debriefs remain

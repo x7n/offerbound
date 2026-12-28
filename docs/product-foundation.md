@@ -34,6 +34,8 @@ activity.
   record an external session. Return to the evidence behind a recommendation.
 - **Jobs** tracks openings from discovery to outcome. Compare a posting with
   experience, tailor materials and record what happened after applying.
+  See the [sitemap](information-architecture.md#sitemap-and-ownership) for
+  how this work splits between Openings and Applications.
 - **Experience** stores reusable facts, project stories, supporting evidence and
   approved resume wording. Correct a fact here and identify affected drafts.
 
