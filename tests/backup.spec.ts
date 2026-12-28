@@ -65,6 +65,51 @@ test("empty workspace stays empty through inspection and invalid files", async (
   expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
 });
 
+test("legacy resume contacts become template fields without changing stored drafts or IDs", async ({ page }) => {
+  await page.goto("/agents");
+  const contacts = [
+    { id: "early", contact: "early@example.test" },
+    { id: "1780000000000-" + crypto.randomUUID(), contact: "Line one\nLine two" },
+    { id: "blank", contact: "" },
+  ];
+  await page.evaluate(rows => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open("offerbound-resumes", 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      const originals = db.createObjectStore("originals");
+      const drafts = db.createObjectStore("drafts");
+      db.createObjectStore("versions");
+      db.createObjectStore("copies");
+      for (const { id, contact } of rows) {
+        originals.add({ name: "Early.txt", text: "Private source" }, id);
+        drafts.add({ revision: 4, companies: [], contact, receipts: [], findings: [] }, id);
+      }
+    };
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => { request.result.close(); resolve(); };
+  }), contacts);
+  const before = await page.context().storageState({ indexedDB: true });
+  const raw = await download(page);
+  const data = JSON.parse(raw);
+  const template = { name: "", email: "", phone: "", location: "", authorization: "",
+    links: [], custom: [], summary: "", skills: [], education: "", sections: [] };
+  const draft = { revision: 4, companies: [], versions: [] };
+  expect(data.drafts).toHaveLength(3);
+  expect(data.drafts).toEqual(expect.arrayContaining([
+    { ...draft, resumeId: "early", template: { ...template, email: "early@example.test" } },
+    { ...draft, resumeId: contacts[1].id, template: { ...template,
+      custom: [{ label: "Contact details", value: "Line one\nLine two" }] } },
+    { ...draft, resumeId: "blank", template },
+  ]));
+  expect(raw).not.toContain("Private source");
+  await inspect(page, raw);
+  await expect(page.getByText("Resume drafts (3)").locator("..")).toContainText("3 identical");
+  expect(await page.context().storageState({ indexedDB: true })).toEqual(before);
+  data.drafts[0].resumeId = "";
+  await inspect(page, data);
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+});
+
 test("missing local story sources block download and comparison without blaming a valid file", async ({ page }) => {
   const id = () => crypto.randomUUID();
   const question = { id: id(), type: "Behavioral", text: "A challenge?", roles: [], detail: "" };

@@ -1,7 +1,7 @@
 import { openDB } from "idb";
 import { z } from "zod";
 import { hasResumeContent, type Draft, type ResumeVersion } from "../resume/store";
-import { template } from "../resume/template";
+import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
 const story = z.object({
@@ -16,7 +16,7 @@ const job = z.object({
   period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
   stories: z.array(story),
 });
-const resumeId = text.regex(/^\d+-[a-f0-9-]{36}$/).refine(id => z.uuid().safeParse(id.slice(id.indexOf("-") + 1)).success);
+const resumeId = text.min(1).refine(id => id === id.trim());
 const content = z.object({
   resumeId,
   name: text.optional(), targetCompany: text.optional(), targetRole: text.optional(),
@@ -33,6 +33,16 @@ export const draft = content.extend({
 export const version = content.extend({
   name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime(),
 }).refine(hasResumeContent);
+
+function legacyTemplate(value: unknown) {
+  const contact = text.optional().parse(value);
+  const fields = emptyTemplate();
+  if (contact) {
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) fields.email = contact;
+    else fields.custom.push({ label: "Contact details", value: contact });
+  }
+  return fields;
+}
 
 // library() can initialize or upgrade storage and normalizes missing IDs.
 // A snapshot must do neither, including when the DB disappears during open.
@@ -54,8 +64,9 @@ export async function readResumes() {
     ]);
     if (JSON.stringify(ids) !== JSON.stringify(originals)) throw Error();
     return {
-      drafts: rows.map((row: Draft, index) => ({
-        resumeId: ids[index], name: row.name, template: row.template, companies: row.companies,
+      drafts: rows.map((row: Partial<Draft>, index) => ({
+        resumeId: ids[index], name: row.name, companies: row.companies,
+        template: row.template === undefined ? legacyTemplate(row.contact) : row.template,
         archived: row.archived, targetCompany: row.targetCompany, targetRole: row.targetRole,
         tailoredFrom: row.tailoredFrom, revision: row.revision,
         versions: (row.versions ?? []).map(header => header.versionId),

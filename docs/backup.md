@@ -86,7 +86,10 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   title saved in that version. Older unnumbered labels remain valid.
   Only an existing version 2 resume database is read. A missing database is
   empty. An older database requires opening Experience separately first.
-  Legacy records without stable IDs cannot be safely exported.
+  Older drafts keep their original resume IDs. For drafts without a template,
+  the backup places a single email address in the email field and other
+  contact text in a custom Contact details field. This conversion leaves
+  the stored draft unchanged. Records without stable IDs cannot be exported.
 
 ## Coverage limits
 
