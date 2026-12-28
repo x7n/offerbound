@@ -265,6 +265,23 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   const canvas = page.locator(".drawing canvas.excalidraw__canvas.interactive");
   await expect(canvas).toBeVisible();
   await canvas.scrollIntoViewIfNeeded();
+  if (info.project.name === "desktop") {
+    const zoom = page.locator(".drawing .reset-zoom-button");
+    await expect(zoom).toBeVisible();
+    // The canvas stays dark even when the surrounding workspace is light.
+    const contrast = await zoom.evaluate((button) => {
+      function luminance(rgb: string) {
+        const [r, g, b] = rgb.match(/\d+/g)!.map((channel) => {
+          const value = Number(channel) / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+      const { color, backgroundColor } = getComputedStyle(button);
+      return (luminance(color) + 0.05) / (luminance(backgroundColor) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+  }
   await page.screenshot({ path: info.outputPath("architecture.png") });
   await canvas.click();
   await page.keyboard.press("r");

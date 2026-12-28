@@ -6,6 +6,9 @@ destinations and their detail views. Settings at `/agents` controls
 `light-dark()` at the token definition so a saved preference wins over the
 device setting, including inside forms and Resume Studio.
 
+In System Design, apply Prism to the surrounding workspace. Keep the
+[Excalidraw canvas and toolbar](../Drawing.tsx) dark in both themes.
+
 ## Surfaces and actions
 
 - Use `--canvas` for the workspace and inset records, `--panel` for raised

@@ -108,7 +108,6 @@ people edit there. A summary elsewhere links to the same record.
 - **Profile** owns contact details, work authorization, links and custom
   fields. **Work Experience** owns employers, roles and their stories.
   See [how to reuse shared records](../README.md#shared-profile-and-work-experience).
-  Personal agent configuration lives in account settings.
 - **Projects** groups contributions. **Facts** stores individual claims
   with provenance and verification state. Link a fact to its project and
   reuse it in multiple **Stories** with situation, action and result.

@@ -54,20 +54,21 @@
     border-radius: 6px;
     padding: 4px 7px;
   }
-  button {
+  /* Excalidraw owns its dark toolbar in both workspace themes. */
+  button:where(:not(.drawing *)) {
     color: var(--ink);
     border: 1px solid var(--line);
     background: var(--panel);
-  }
-  button:hover {
-    background: var(--accent-bg);
-    border-color: var(--accent);
-  }
-  button.main,
-  button[aria-pressed="true"] {
-    background: var(--accent);
-    color: var(--on-accent);
-    border-color: transparent;
+    &:hover {
+      background: var(--accent-bg);
+      border-color: var(--accent);
+    }
+    &.main,
+    &[aria-pressed="true"] {
+      background: var(--accent);
+      color: var(--on-accent);
+      border-color: transparent;
+    }
   }
   label {
     display: block;
