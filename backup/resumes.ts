@@ -19,16 +19,16 @@ const job = z.object({
 const resumeId = text.regex(/^\d+-[a-f0-9-]{36}$/).refine(id => z.uuid().safeParse(id.slice(id.indexOf("-") + 1)).success);
 const content = z.object({
   resumeId,
-  name: text.optional(),
+  name: text.optional(), targetCompany: text.optional(), targetRole: text.optional(),
   template: template.pick({
     name: true, email: true, phone: true, location: true, authorization: true,
-    links: true, custom: true, summary: true, skills: true, education: true, sections: true,
+    links: true, custom: true, summary: true, skills: true, education: true, schools: true, sections: true,
   }),
   companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
 });
 export const draft = content.extend({
-  revision: z.int().nonnegative(), versions: z.array(z.uuid()),
+  archived: z.boolean().optional(), revision: z.int().nonnegative(), versions: z.array(z.uuid()),
 }).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
 export const version = content.extend({
   name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime(),
@@ -56,6 +56,7 @@ export async function readResumes() {
     return {
       drafts: rows.map((row: Draft, index) => ({
         resumeId: ids[index], name: row.name, template: row.template, companies: row.companies,
+        archived: row.archived, targetCompany: row.targetCompany, targetRole: row.targetRole,
         tailoredFrom: row.tailoredFrom, revision: row.revision,
         versions: (row.versions ?? []).map(header => header.versionId),
       })),

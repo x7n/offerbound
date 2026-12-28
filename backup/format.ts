@@ -23,7 +23,7 @@ const company = z.object({
   })).optional(),
   applications: z.array(application.pick({
     id: true, title: true, role: true, opening: true, status: true,
-    next: true, notes: true, schedule: true,
+    applied: true, submitted: true, followUp: true, next: true, notes: true, schedule: true,
   })).optional(),
   sessions: z.array(session.pick({
     id: true, role: true, round: true, question: true, label: true, answer: true,
@@ -118,7 +118,7 @@ function inventory(data: Snapshot) {
     }
   }
   check(linked === versions.size);
-  const parents = new Map(data.drafts.map(r => [r.resumeId, r.tailoredFrom]));
+  const resumes = new Map(data.drafts.map(r => [r.resumeId, r]));
   const verified = new Set<string>();
   for (const r of data.drafts) {
     const path = new Set<string>();
@@ -126,7 +126,7 @@ function inventory(data: Snapshot) {
     while (current && !verified.has(current)) {
       check(!path.has(current));
       path.add(current);
-      current = parents.get(current)?.resumeId;
+      current = resumes.get(current)?.tailoredFrom?.resumeId;
     }
     for (const id of path) verified.add(id);
   }
@@ -196,6 +196,10 @@ function inventory(data: Snapshot) {
     }
     for (const a of c.applications ?? []) {
       check(roles.has(a.role) && (!a.opening || sources.get(a.opening) === a.role));
+      if (a.submitted) {
+        const { resumeId, versionId, number } = a.submitted;
+        check(resumes.get(resumeId)?.versions[number - 1] === versionId);
+      }
       for (const s of a.schedule) {
         check(!s.expected || (expected.has(s.expected) && rounds.get(s.expected) === a.role));
         round(s.id, a.role);
@@ -250,7 +254,7 @@ function inventory(data: Snapshot) {
   }
   for (const r of [...data.drafts, ...data.versions]) {
     const from = r.tailoredFrom;
-    check(JSON.stringify(from) === JSON.stringify(parents.get(r.resumeId)));
+    check(JSON.stringify(from) === JSON.stringify(resumes.get(r.resumeId)?.tailoredFrom));
     check(!from || (from.resumeId !== r.resumeId && openings.has(from.openingId) && versions.has(key(from))));
   }
   for (const a of data.attempts) {

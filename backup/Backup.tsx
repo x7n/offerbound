@@ -63,7 +63,8 @@ export function Backup({ plan, isCurrent }: Pick<Workspace, "plan" | "isCurrent"
       <details>
         <summary>What stays out of the backup?</summary>
         <p>
-          Original files and source documents, copy history, reviews and assessments,
+          Shared Profile and Work Experience records stored separately from resumes are excluded.
+          The backup also omits original files and source documents, copy history, reviews and assessments,
           runbook signals, reuse links, logos, opening descriptions and source links,
           watch results and dismissals, public questions, connections, credentials and device settings.
           Check your own notes and resume text for sensitive information before downloading.

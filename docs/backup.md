@@ -40,8 +40,11 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   Goals require a date or weekly budget.
   Board, cadence and pause preferences belong to the company. Follow flags
   belong to roles. Openings keep ID, role, title, location and date.
-  Applications include scheduling history. Opening and interview links must
-  stay within the same role.
+  Applications include scheduling history, the applied date, follow-up date
+  and completion status, and the submitted resume link when recorded. The
+  submitted version ID must match the immutable version at the recorded
+  one-based position in that resume's history. Opening and interview links
+  must stay within the same role.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
   across sessions. Behavioral sessions can include pasted or linked stories.
@@ -62,8 +65,10 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   with interview practice. They carry only a catalog ID and version alongside
   the candidate's own scope, answer, ID and timestamp.
   Export requires the saved prompt to match the known catalog entry.
-- Resume drafts include structured profile and work experience, revision
-  and ordered saved version IDs. Revision covers at least the saved version
+- Resume drafts and immutable versions include profile and work experience
+  content, structured schools, target company and target role. Drafts also
+  include archive status, revision and ordered saved version IDs. Older
+  records may omit optional fields. Revision covers at least the saved version
   count. Working drafts may be blank. Saved versions require profile or
   experience content. Tailored drafts require a saved version. Immutable
   versions use the pair of resume and version IDs. Backups include
@@ -77,7 +82,9 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
 
 ## Coverage limits
 
-This is a partial snapshot. It omits original documents, full source text,
+Shared Profile and Work Experience records stored separately from resumes
+are excluded. Only content saved in a resume draft or version is included
+from those records. The snapshot also omits original documents, full source text,
 copy history, review and assessment evidence, scans, evaluation and rewrite
 history, runbook signals, practice reuse links, logos, opening sources and
 descriptions, practice source labels, pending links, watch dismissals and
@@ -87,9 +94,7 @@ files or authorization state are read into the format.
 
 The remaining work in [#30](https://github.com/x7n/offerbound/issues/30)
 includes portable defaults, explicit migrations, conflict resolution, atomic
-restore and rollback. Extend the adapters when the resume library in
-[#29](https://github.com/x7n/offerbound/issues/29), application version links
-and additional practice and watch schemas settle. This first slice
+restore and rollback. This first slice
 ([#42](https://github.com/x7n/offerbound/issues/42)) cannot recover a workspace.
 
 ## Synthetic walkthrough
