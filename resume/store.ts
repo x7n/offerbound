@@ -255,7 +255,7 @@ export function hasResumeContent({ template, companies }: Recognition) {
 }
 
 export function resumeName({ draft, source }: Resume) {
-  return draft.name?.trim() || (source.blank ? "Untitled resume" : source.name);
+  return draft.name?.trim() || (source.blank && !source.blocks ? "Untitled resume" : source.name);
 }
 
 function versionCompanies(companies: Company[]) {

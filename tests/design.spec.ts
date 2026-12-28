@@ -374,9 +374,18 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
     expect(restoredPlan.tests).toEqual([]);
     await fresh.goto(url + "&view=Questions");
     await fresh.getByRole("button", { name: "Resume practice" }).click();
-    await expect(fresh.locator(".drawing canvas.excalidraw__canvas.interactive")).toBeVisible();
+    const restoredCanvas = fresh.locator(".drawing canvas.excalidraw__canvas.interactive");
+    await expect(restoredCanvas).toBeVisible();
     await expect(fresh.getByText("1 of 7 sections scored")).toBeVisible();
     await expect(fresh.getByLabel("Design notes")).toHaveValue("Delayed queue");
+    await restoredCanvas.click();
+    await fresh.keyboard.press("ControlOrMeta+a");
+    await fresh.keyboard.press("ArrowRight");
+    await expect.poll(() => fresh.evaluate(({ key, id }) => {
+      const saved = JSON.parse(localStorage.getItem(key + "." + localStorage.getItem(key + ".generation"))!);
+      const drawing = JSON.parse(saved.companies[0].sessions[0].design.answer.scene);
+      return drawing.elements.find((e: { id: string }) => e.id === id)?.x;
+    }, { key, id: rect.id })).toBeGreaterThan(rect.x);
   } finally {
     await fresh.close();
   }

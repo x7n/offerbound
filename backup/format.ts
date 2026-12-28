@@ -116,7 +116,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     try {
       restoredOriginal([r]);
     } catch {
-      throw new BackupError("Cannot verify approved resume evidence. Each citation needs a matching role or proposal block. Original documents are excluded.");
+      throw new BackupError("Cannot verify approved resume evidence. Check contributions, wording, numbers and cited role or proposal blocks. Original documents are excluded.");
     }
     const ids = new Set<string>();
     const stories = new Map<string, Story>();

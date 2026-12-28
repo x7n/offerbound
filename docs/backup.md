@@ -126,7 +126,9 @@ Downloads use version 2. It extends the five required version 1 arrays.
   cannot authorize a connection or enable a model.
 - [Diagram and evidence validation](../backup/history.ts) projects vector
   geometry, labels and bindings from each answer and report. It checks
-  report revisions, tasks and cited evidence against their saved answers.
+  paths, arrowheads, elbow bindings, pen pressure and text layout in both
+  copies. Report tasks and evidence must agree with the saved answer and
+  historical target. Later company, role and round renames remain valid.
   Completed reports require all applicable sections. Interrupted reports keep
   a partial history ending in a failed or canceled request. Behavioral rewrites
   must reference a finding and preserve both input passages. Feedback must
@@ -173,6 +175,8 @@ from the draft and its versions for citation checks. Clearing draft wording
 does not discard its source block or grant approval. Each block and excerpt
 is limited to 8,000 characters. An approved citation without a matching block,
 including an inherited employer that needs the missing original, blocks restore.
+Manual approvals also need a contribution and wording with supported numbers.
+An unnamed draft matching its latest version keeps that version's display name.
 The file cannot establish the authenticity of the original document. Source labels for
 openings and practice are marked as restored.
 
@@ -182,10 +186,12 @@ of their keys. Every restore journals both plan generations, including
 changes limited to plan records or General defaults. A second transaction
 adds shared Experience and its restore ID to the separate Experience
 database when needed. Only absent keys can
-be added. Restore marks publication pending before the final comparison,
-stages the plan and selected defaults under a fresh localStorage key, then
-publishes its generation ID in one write. Ordinary saves check for pending
-publication before and after writing. Recovery removes the inactive plan
+be added. Plan and General saves queue a shared Web Lock before checking
+for pending publication. Their synchronous writes finish before the lock
+callback can run and release the lock. Restore marks publication pending,
+then waits for exclusive access before the final comparison. It stages the
+plan and selected defaults under a fresh localStorage key and publishes
+its generation ID in one write. Recovery removes the inactive plan
 and clears the pending marker under the library lock.
 Storage must temporarily accommodate both plans. Later edits in
 General use the separate preferences key and the selected defaults' ID.

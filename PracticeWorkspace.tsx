@@ -32,7 +32,7 @@ import {
   type Company,
 } from "./plan";
 import { roleLabel } from "./readiness";
-import { anchors, documentedSignals, rubricVersion, signalExpectation } from "./runbook";
+import { anchors, documentedSignals, noRoleTarget, rubricVersion, signalExpectation } from "./runbook";
 
 type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
@@ -48,7 +48,7 @@ function activeEvaluation(s: Session, company: Company) {
   return matching.findLast((e) => e.complete) ?? matching.at(-1);
 }
 function target(company: Company, s: Session) {
-  return s.role ? roleLabel(company, s.role) : "No role · General baseline";
+  return s.role ? roleLabel(company, s.role) : noRoleTarget;
 }
 function Evidence({ card, index }: { card: Card; index: number }) {
   const { feedback, receipt } = card;

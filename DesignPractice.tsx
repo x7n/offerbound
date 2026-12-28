@@ -7,6 +7,7 @@ import { coaching } from "./coaching";
 import {
   anchors,
   designBrief,
+  designTarget,
   evidence,
   expectations,
   level,
@@ -184,14 +185,7 @@ export function DesignPractice({
   role,
 }: PracticeProps) {
   const q = s.question;
-  const target = [
-    company.name,
-    role?.title || "No role",
-    role?.level && "Role level: " + role.level,
-    label,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const target = designTarget(company.name, role?.title ?? "", role?.level ?? "", label);
   const answer: Answer = s.design?.answer ?? {
     fields: { "Design notes": s.answer },
     scene: "",

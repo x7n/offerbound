@@ -196,7 +196,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
             schools: [{ ...school, token: "SECRET" }],
             links: [{ label: "Portfolio", value: "example.test", token: "SECRET" }], custom: [], summary: "", skills: [], education: "", sections: [] },
           companies: [{ id: crypto.randomUUID(), employer: "Cedar", roles: [{ id: crypto.randomUUID(),
-            title: "Engineer", team: "", dates: "", stories: [{ id: storyId, context: "", contribution: "",
+            title: "Engineer", team: "", dates: "", stories: [{ id: storyId, context: "", contribution: "Built a dashboard",
               outcome: "", excerpt: "", wording: "Built a dashboard", approved: true, proposal: "", token: "SECRET" }] }] }],
         };
         tx.objectStore("originals").put({ name: "SECRET", text: "SECRET" }, resumeId);
@@ -386,19 +386,32 @@ test("System Design preserves answer revisions and consistent focus without exte
   const api = { ...capacity, topic: "API", check: "Handle retries", priority: "Deep dive" };
   const question = { id: id(), type: "System design", version: 2, text: "Design a queue",
     detail: "", roles: [], focus: [capacity, api] };
+  const shape = {
+    x: 0, y: 0, width: 100, height: 30, angle: 0, strokeColor: "#111111",
+    backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid",
+    roughness: 1, opacity: 100, groupIds: [], seed: 1, version: 1, versionNonce: 1,
+    isDeleted: false, updated: 1, locked: false,
+  };
+  const path = { ...shape, points: [[0, 0], [100, 30]], lastCommittedPoint: null };
+  const line = { ...path, startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null };
   const answer = {
     fields: { API: "POST /jobs", "Design notes": "  Partition by tenant.\nKeep ordering.  " },
     scene: JSON.stringify({ elements: [{
-      id: "queue", type: "text", text: "PRIVATE_SCENE", originalText: "PRIVATE_SCENE",
-      x: 0, y: 0, width: 100, height: 30, angle: 0, strokeColor: "#111111",
-      backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid",
-      roughness: 1, opacity: 100, groupIds: [], seed: 1, version: 1, versionNonce: 1,
-      isDeleted: false, updated: 1, locked: false, fontFamily: 1, fontSize: 20,
+      ...shape, id: "queue", type: "text", text: "PRIVATE_SCENE", originalText: "PRIVATE_SCENE",
+      fontFamily: 1, fontSize: 20, textAlign: "left",
+      verticalAlign: "top", lineHeight: 1.25, containerId: null, autoResize: true,
       link: "https://example.test/?token=SECRET", customData: { token: "SECRET" },
+    }, { ...line, id: "line", type: "line" },
+    { ...path, id: "pen", type: "freedraw", simulatePressure: false, pressures: [0.3, 0.7] },
+    { ...shape, id: "box", type: "rectangle", boundElements: [{ id: "edge", type: "arrow" }] },
+    { ...line, id: "edge", type: "arrow", elbowed: true, endArrowhead: "arrow",
+      points: [[0, 0], [50, 0], [50, 30], [100, 30]],
+      startBinding: { elementId: "box", focus: 0, gap: 0, fixedPoint: [1.05, 0.5] },
+      fixedSegments: [{ index: 2, start: [50, 0], end: [50, 30] }], startIsSpecial: false, endIsSpecial: false,
     }], files: { private: "SECRET" } }),
     diagramRevision: 1, level: "Senior",
   };
-  const report = { revision: 1, answer, runbook: 1, rubric: 1, target: "PRIVATE_REPORT", check: "API",
+  const report = { revision: 1, answer, runbook: 1, rubric: 1, target: "Cedar · No role · Standalone", check: "API",
     complete: true, cards: [{
       task: { kind: "design", mode: "Check", question: question.text, constraints: "", version: 2,
         rubric: 1, runbook: 1, company: "Cedar", role: "", level: "Senior", anchor: anchors.Senior,
@@ -411,8 +424,8 @@ test("System Design preserves answer revisions and consistent focus without exte
       feedback: { evidence: "POST /jobs", strength: "Concrete endpoint", judgment: "Supported", next: "Specify retries", score: 0 },
     }] };
   const written = "API: POST /jobs\n\n  Partition by tenant.\nKeep ordering.  ";
-  const session = { id: id(), question, label: "Practice", answer: written, revision: 1,
-    evaluations: [], changes: [], design: { target: "PRIVATE_TARGET", answer, reports: [report] } };
+  const session = { id: id(), question, label: "Standalone", answer: written, revision: 1,
+    evaluations: [], changes: [], design: { target: "Cedar · No role · Standalone", answer, reports: [report] } };
   const plan = { selected: company, attempts: [], monitor: { token, revision: 1, dismissed: [] },
     companies: [{ id: company, name: "Cedar", roles: [], questions: [question], sessions: [session] }] };
   await page.goto("/agents");
@@ -424,8 +437,8 @@ test("System Design preserves answer revisions and consistent focus without exte
   const data = JSON.parse(raw);
   const saved = data.companies[0];
   expect(saved.questions).toEqual([question]);
-  expect(saved.sessions[0]).toMatchObject({ id: session.id, question, label: "Practice", answer: written, revision: 1,
-    design: { target: "PRIVATE_TARGET", reports: [{ target: "PRIVATE_REPORT" }] } });
+  expect(saved.sessions[0]).toMatchObject({ id: session.id, question, label: "Standalone", answer: written, revision: 1,
+    design: { target: "Cedar · No role · Standalone", reports: [{ target: "Cedar · No role · Standalone" }] } });
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
@@ -434,7 +447,8 @@ test("System Design preserves answer revisions and consistent focus without exte
   await inspect(page, checkOnly);
   await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
   const card = report.cards[0];
-  for (const cards of [[], [{ ...card, task: { ...card.task, brief: [] } }], [card, { ...card, receipt: { ...card.receipt, id: id() } }],
+  for (const cards of [[], [{ ...card, task: { ...card.task, company: "Pine" } }],
+    [{ ...card, task: { ...card.task, role: "Engineer" } }], [{ ...card, task: { ...card.task, brief: [] } }], [card, { ...card, receipt: { ...card.receipt, id: id() } }],
     [{ ...card, feedback: undefined }], [{ ...card, task: { ...card.task, mode: "Score" } }],
     [{ ...card, receipt: { ...card.receipt, outcome: "Failed" } }]]) {
     const invalid = JSON.parse(raw);
@@ -447,6 +461,25 @@ test("System Design preserves answer revisions and consistent focus without exte
   conflicting.companies[0].sessions[0].design.reports[0].answer.scene = "";
   await inspect(page, conflicting);
   await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  for (const [index, patch] of [
+    [0, { lineHeight: 0 }], [0, { fontFamily: 4 }], [0, { originalText: undefined }],
+    [0, { textAlign: undefined }], [0, { verticalAlign: undefined }], [0, { fontSize: -1 }],
+    [1, { points: [[0, 0]] }], [1, { startArrowhead: "unknown" }],
+    [2, { pressures: [0.1] }], [2, { simulatePressure: undefined }],
+    [4, { points: [[0, 0]] }], [4, { endArrowhead: "unknown" }],
+    [4, { fixedSegments: [{ index: 4, start: [50, 0], end: [50, 30] }] }],
+    ...["focus", "gap", "fixedPoint", "mode"].map(key => [4, { startBinding: {
+      elementId: "box", focus: 0, gap: 0, fixedPoint: [1.05, 0.5], [key]: key === "mode" ? "inside" : undefined,
+    } }] as const),
+  ] as const) {
+    const invalid = JSON.parse(raw);
+    const design = invalid.companies[0].sessions[0].design;
+    const scene = JSON.parse(design.answer.scene);
+    Object.assign(scene.elements[index], patch);
+    design.answer.scene = design.reports[0].answer.scene = JSON.stringify(scene);
+    await inspect(page, invalid);
+    await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  }
   const badScene = JSON.parse(raw);
   const value = badScene.companies[0].sessions[0].design.answer;
   const drawing = JSON.parse(value.scene);
@@ -454,9 +487,8 @@ test("System Design preserves answer revisions and consistent focus without exte
   value.scene = JSON.stringify(drawing);
   await inspect(page, badScene);
   await expect(page.getByText("Invalid or unknown")).toBeVisible();
-  drawing.elements[0].type = "rectangle";
-  drawing.elements[0].boundElements = [{ id: "nested", type: "text" }];
-  delete drawing.elements[1].containerId;
+  drawing.elements[0] = { ...shape, type: "rectangle", id: "queue", boundElements: [{ id: "nested", type: "text" }] };
+  drawing.elements.at(-1).containerId = null;
   value.scene = JSON.stringify(drawing);
   await inspect(page, badScene);
   await expect(page.getByText("Invalid or unknown")).toBeVisible();
@@ -662,7 +694,7 @@ function legacyBackup() {
   const template = { name: "Riley", email: "", phone: "", location: "", authorization: "",
     links: [], custom: [], summary: "", skills: [], education: "", sections: [] };
   const companies = [{ id: id(), employer: "Cedar", roles: [{ id: id(), title: "Engineer", team: "", dates: "",
-    stories: [{ id: storyId, context: "", contribution: "", outcome: "", excerpt: "",
+    stories: [{ id: storyId, context: "", contribution: "Built a dashboard", outcome: "", excerpt: "",
       wording: "Built a dashboard", approved: true, proposal: "" }] }] }];
   const content = { resumeId, name: "Platform resume", template, companies };
   const question = { id: id(), type: "Behavioral", text: "A challenge?", roles: [role], detail: "" };
@@ -760,6 +792,45 @@ test("replay normalizes optional histories and only reuses completed practice fr
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.reload();
   await inspect(page, backup);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
+});
+
+test("manual approvals require supported wording in drafts and immutable versions", async ({ page }) => {
+  await page.goto("/agents");
+  for (const collection of ["drafts", "versions"] as const) {
+    for (const patch of [{ contribution: "" }, { wording: "" }, { wording: "Built 30 dashboards" }]) {
+      const invalid = JSON.parse(JSON.stringify(legacyBackup()));
+      Object.assign(invalid[collection][0].companies[0].roles[0].stories[0], patch);
+      await inspect(page, invalid);
+      await expect(page.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+    }
+  }
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+  await inspect(page, legacyBackup());
+  await expect(page.getByLabel("I confirm the changes")).toBeVisible();
+});
+
+test("unnamed matching drafts keep the saved name without a duplicate version", async ({ page }) => {
+  const data = legacyBackup();
+  const draft = data.drafts[0];
+  Reflect.deleteProperty(draft, "name");
+  const latest = data.versions[1];
+  latest.companies = draft.companies;
+  latest.template = draft.template;
+  latest.name = "Pasted resume";
+  await page.goto("/agents");
+  await inspect(page, data);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/experience");
+  await expect(page.getByRole("heading", { name: latest.name })).toBeVisible();
+  await expect(page.getByText(/Draft edited/)).toHaveCount(0);
+  await page.getByText("Open and edit").click();
+  await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue(latest.name);
+  await expect(page.getByText("Draft matches version 2")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save version" })).toBeDisabled();
+  await page.goto("/agents");
+  await inspect(page, data);
   await expect(page.getByText("No changes selected.")).toBeVisible();
 });
 
@@ -964,6 +1035,54 @@ test("a synchronous version write failure aborts staged originals and drafts", a
   expect(JSON.parse(await download(page))).toMatchObject({ drafts: [], versions: [], companies: [] });
 });
 
+test("a save already writing when restore starts reports the retained edit", async ({ page }) => {
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2" || key === "offerbound.preferences.v1")
+        write.call(this, "offerbound.plan.v2.pending", crypto.randomUUID());
+      write.call(this, key, value);
+    };
+  });
+  await page.goto("/targets");
+  await page.getByRole("button", { name: "Add target" }).click();
+  await page.getByLabel("Company name").fill("First writer");
+  await page.getByText("Save target").click();
+  await expect(page.getByRole("heading", { name: "First writer", exact: true })).toBeVisible();
+  await page.evaluate(() => localStorage.removeItem("offerbound.plan.v2.pending"));
+  await page.goto("/agents");
+  await page.getByLabel("Appearance").selectOption("dark");
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  await expect(page.getByText(/Could not save defaults/)).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem("offerbound.plan.v2.pending"));
+  await page.reload();
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  expect(JSON.parse(await download(page)).companies).toMatchObject([{ name: "First writer" }]);
+});
+
+test("restore waits for a prior writer and rejects its outdated preview", async ({ page }) => {
+  await page.goto("/agents");
+  await inspect(page, legacyBackup());
+  await page.evaluate(() => new Promise<void>(ready => {
+    void navigator.locks.request("offerbound-plan-writers", { mode: "shared" }, () =>
+      new Promise<void>(release => {
+        window.addEventListener("finish-edit", () => {
+          localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+            companies: [{ id: crypto.randomUUID(), name: "Retained", roles: [] }], selected: null, attempts: [],
+          }));
+          release();
+        }, { once: true });
+        ready();
+      }));
+  }));
+  await confirmRestore(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("offerbound.plan.v2.pending"))).not.toBeNull();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-edit")));
+  await expect(page.getByText(/Workspace changed/)).toBeVisible();
+  await page.reload();
+  expect(JSON.parse(await download(page))).toMatchObject({ companies: [{ name: "Retained" }], drafts: [], versions: [] });
+});
+
 test("an ordinary target save cannot succeed inside restore publication", async ({ page }) => {
   await page.goto("/agents");
   await page.evaluate(() => {
@@ -1067,7 +1186,7 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   sharedCompanies[0].roles[0].stories[0].approved = false;
   const evaluation = {
     id: crypto.randomUUID(), revision: 1, answer: s.answer, story: s.story, origin: s.origin,
-    rubric: 1, runbook: 1, target: "Cedar", complete: true,
+    rubric: 1, runbook: 1, target: 'Role: "Former · Engineer" · Location: West', complete: true,
     findings: [{ name: "Judgment", expectation: behavioralAnchors(question)[0].expectation, receipt, feedback: {
       evidence: s.answer, relationship: "demonstrates", verdict: "Meets bar", reason: "Good", followUp: "Impact?",
     } }],
@@ -1104,6 +1223,19 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   wrongSignal.companies[0].sessions[0].evaluations[0].findings.push(signalFinding);
   await inspect(page, wrongSignal);
   await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  for (const target of ["Cedar", "No role · General baseline", "Role: Engineer · Level: Senior"]) {
+    const invalid = structuredClone(backup);
+    invalid.companies[0].sessions[0].evaluations[0].target = target;
+    await inspect(page, invalid);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  const unscoped = structuredClone(backup);
+  Reflect.deleteProperty(unscoped.companies[0].sessions[0], "role");
+  await inspect(page, unscoped);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  unscoped.companies[0].sessions[0].evaluations[0].target = "No role · General baseline";
+  await inspect(page, unscoped);
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
   const wrongCriterion = structuredClone(backup);
   wrongCriterion.companies[0].sessions[0].evaluations[0].findings[0].expectation = "Explain the impact";
   await inspect(page, wrongCriterion);

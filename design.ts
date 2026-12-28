@@ -44,6 +44,10 @@ export const focus = z.object({
   Staff: z.string(),
 });
 export type Focus = z.infer<typeof focus>;
+export function designTarget(company: string, title: string, level: string, label: string) {
+  return [company, title || "No role", level && "Role level: " + level, label].filter(Boolean).join(" · ");
+}
+
 export function designBrief(topics: Focus[] | undefined, level: keyof typeof anchors) {
   return (topics ?? []).flatMap((f) =>
     f.priority === "Out of scope"

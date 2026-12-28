@@ -64,17 +64,18 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
         retain(role.sourceBlock);
         for (const item of role.stories) {
           retain(item.origin?.block);
-          if (!item.approved || (!item.excerpt && !item.proposal && !item.origin && !item.detected)) continue;
+          if (!item.approved) continue;
+          const cited = item.excerpt || item.proposal || item.origin || item.detected;
           const block = item.proposal ? item.origin?.block : role.sourceBlock;
-          if (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin ||
-              !supported({ name: "", text: "", blocks: [block] }, item, { employer, ...role }) ||
+          if ((cited && (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
+              !supported({ name: "", text: "", blocks: block ? [block] : [] }, item, { employer, ...role }) ||
               (original && !supported(original, item, { employer, ...role })))
             throw new Error("Unverified resume citation");
         }
       }
     }
   }
-  return { name: "Restored resume", blank: true, text: "", blocks: [...blocks] };
+  return { name: "Untitled resume", blank: true, text: "", blocks: [...blocks] };
 }
 
 function legacyTemplate(value: unknown) {

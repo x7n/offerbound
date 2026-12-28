@@ -2,6 +2,7 @@ import type { Company, Role } from "./plan";
 import type { Prompt } from "./interviews";
 
 export const rubricVersion = 1;
+export const noRoleTarget = "No role · General baseline";
 export const criteria = {
   "Context and stakes": [
     "Identify who was affected and the risk",
@@ -42,15 +43,7 @@ export function anchors(question: Prompt, role?: Role) {
     (level === "junior" || level === "senior" || level === "staff")
       ? "Engineering · " + levels[level]
       : general;
-  return checks(question, anchor);
-}
 
-export function historicalChecks(question: Prompt, scoped: boolean) {
-  const baselines = scoped ? [general, ...Object.values(levels).map(value => "Engineering · " + value)] : [general];
-  return baselines.map(anchor => checks(question, anchor));
-}
-
-function checks(question: Prompt, anchor: string) {
   return Object.entries(criteria)
     .filter(
       ([name]) =>

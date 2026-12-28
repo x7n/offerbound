@@ -1,6 +1,6 @@
 import { currentDefaults } from "../LocalDate";
-import { activeGeneration, beginPlanRestore, questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
-import { openExperience, settleRestore, withLibrary } from "../resume/store";
+import { activeGeneration, publishRestore, questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
+import { matchesVersion, openExperience, settleRestore, withLibrary } from "../resume/store";
 import { projection } from "../watches";
 import { BackupError, compare, inspect, project, unchanged, type Snapshot } from "./format";
 import { readUnlocked, restoredOriginal } from "./resumes";
@@ -79,17 +79,19 @@ function materialize({ drafts, versions }: Pick<Snapshot, "drafts" | "versions">
   const byId = new Map(saved.map(v => [JSON.stringify([v.resumeId, v.versionId]), v]));
   return {
     saved,
-    rows: drafts.map(({ resumeId, versions, ...draft }) => ({
-      resumeId,
-      original: restoredOriginal([draft, ...versions.map(id => byId.get(JSON.stringify([resumeId, id]))!)]),
-      draft: {
-        ...draft, receipts: [], findings: [],
-        versions: versions.map(id => {
-          const { versionId, name, savedAt } = byId.get(JSON.stringify([resumeId, id]))!;
-          return { versionId, name, savedAt };
-        }),
-      },
-    })),
+    rows: drafts.map(({ resumeId, versions, ...content }) => {
+      const history = versions.map(id => byId.get(JSON.stringify([resumeId, id]))!);
+      const latestVersion = history.at(-1);
+      const original = restoredOriginal([content, ...history]);
+      const draft = {
+        ...content, receipts: [], findings: [],
+        versions: history.map(({ versionId, name, savedAt }) => ({ versionId, name, savedAt })),
+      };
+      if (draft.name === undefined && latestVersion && matchesVersion({
+        id: resumeId, draft, source: { ...original, name: latestVersion.name }, latestVersion,
+      })) original.name = latestVersion.name;
+      return { resumeId, original, draft };
+    }),
   };
 }
 
@@ -142,10 +144,11 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
           ]);
         } finally { experience.close(); }
       }
-      beginPlanRestore(id);
-      check();
-      if (!workspace.save({ ...next, restoreId: id, defaults: settings ? { ...settings, generation: id } : next.defaults }))
-        throw new BackupError("Could not save the restore. Check browser storage and inspect again.");
+      await publishRestore(id, () => {
+        check();
+        if (!workspace.save({ ...next, restoreId: id, defaults: settings ? { ...settings, generation: id } : next.defaults }))
+          throw new BackupError("Could not save the restore. Check browser storage and inspect again.");
+      });
     } catch (error) {
       await settleRestore(db);
       throw error;

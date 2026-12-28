@@ -273,12 +273,18 @@ export function activeGeneration() {
   return id === null ? null : z.uuid().parse(id);
 }
 
-export function beginPlanRestore(id: string) {
+const writerLock = "offerbound-plan-writers";
+
+export function publishRestore(id: string, commit: () => void) {
   localStorage.setItem(pendingKey, id);
+  return navigator.locks.request(writerLock, commit);
 }
 
-export function pendingRestore() {
-  return localStorage.getItem(pendingKey);
+export function writeWorkspace(isCurrent: () => boolean, storageKey: string, value: string) {
+  void navigator.locks.request(writerLock, { mode: "shared" }, () => undefined);
+  if (localStorage.getItem(pendingKey) !== null || !isCurrent()) return false;
+  localStorage.setItem(storageKey, value);
+  return true;
 }
 
 export function settlePlan(id: string, previous?: string | null) {
@@ -288,7 +294,7 @@ export function settlePlan(id: string, previous?: string | null) {
     localStorage.removeItem(generationPlan(previous));
     if (previous === null) localStorage.removeItem(legacyKey);
   }
-  if (pendingRestore() === id) localStorage.removeItem(pendingKey);
+  if (localStorage.getItem(pendingKey) === id) localStorage.removeItem(pendingKey);
   return committed;
 }
 
@@ -366,20 +372,11 @@ export function readWorkspace(
           const previous = activeGeneration();
           const id = parsed.data.restoreId;
           if (id !== plan.restoreId) {
-            if (!id || pendingRestore() !== id || !isCurrent()) return false;
+            if (!id || localStorage.getItem(pendingKey) !== id || !isCurrent()) return false;
             localStorage.setItem(generationPlan(id), serialized);
             if (!isCurrent()) return false;
             localStorage.setItem(generationKey, id);
-          } else {
-            if (pendingRestore() !== null || !isCurrent()) return false;
-            localStorage.setItem(generationPlan(previous), serialized);
-            const pending = pendingRestore();
-            if (activeGeneration() !== previous) {
-              localStorage.removeItem(generationPlan(previous));
-              return false;
-            }
-            if (pending !== null) return false;
-          }
+          } else if (!writeWorkspace(isCurrent, generationPlan(previous), serialized)) return false;
           notifyPlanChange();
           return true;
         } catch {
