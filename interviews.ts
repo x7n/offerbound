@@ -174,6 +174,12 @@ export function interviewStatus(item: Scheduled) {
   return item.previous?.length ? "Rescheduled" : "Scheduled";
 }
 
+export function compareSlots(a?: Scheduled, b?: Scheduled) {
+  if (!a || !b) return Number(!!b) - Number(!!a);
+  return a.date.localeCompare(b.date) ||
+    (a.time ?? "24:00").localeCompare(b.time ?? "24:00");
+}
+
 export function slot(item: Pick<Scheduled, "date" | "time">) {
   return item.date + (item.time ? " · " + item.time : "");
 }
@@ -334,7 +340,7 @@ export function preparation(
     const original = dates.find((s) => s.id === r.id);
     const schedule = dates
       .filter((s) => (s.expected ?? s.id) === r.id && s.active)
-      .sort((a, b) => a.date.localeCompare(b.date))[0];
+      .sort(compareSlots)[0];
     const questions = (company.questions ?? []).filter(
       (q) =>
         (q.type === r.type || r.type === "Other") &&
@@ -352,9 +358,7 @@ export function preparation(
     .filter((r) => r.schedule || !r.original)
     .sort(
       (a, b) =>
-        (a.schedule?.date ?? "9999-12-31").localeCompare(
-          b.schedule?.date ?? "9999-12-31",
-        ) ||
+        compareSlots(a.schedule, b.schedule) ||
         Number(!!b.draftPrompt) - Number(!!a.draftPrompt) ||
         a.attempts.length - b.attempts.length,
     )[0];

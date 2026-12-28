@@ -1,5 +1,5 @@
 import { nextAction } from "../today";
-import { WatchResults, useNextMatch } from "../Monitoring";
+import { useWatchResults } from "../Monitoring";
 import { useState } from "react";
 import { useLocalDate, useLocalTime } from "../LocalDate";
 import { preparation, recommendation } from "../interviews";
@@ -27,7 +27,8 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
   const { plan } = props;
   const today = useLocalDate();
   const now = useLocalTime();
-  const priority = nextAction(plan, today, now, useNextMatch(plan));
+  const { results, nextMatch } = useWatchResults(props);
+  const priority = nextAction(plan, today, now, nextMatch);
   const target = plan.companies.find((c) => c.id === plan.selected);
   const role = target?.roles.find((r) => r.id === plan.selectedRole);
   const { history, areas, remaining, goal } = readiness(plan, target, role);
@@ -76,7 +77,7 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
           <Orbit />
         </section>
       )}
-      <WatchResults navigation={props} />
+      {results}
       {showIntake && (
         <Intake navigation={props} setHasDraft={props.setHasDraft} />
       )}

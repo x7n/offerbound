@@ -335,3 +335,59 @@ test("Harbor Labs priorities follow the workspace clock and retain linked practi
   await expect(page.getByLabel("Response")).toHaveValue("Draft answer");
   expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).companies[1].practice, key)).toEqual(practice);
 });
+
+test("Overview follows the earliest appointment before a later draft", async ({ page }) => {
+  const rounds = ["Panel", "Screen"].map((name) => ({ id: id(), name, type: "Other" }));
+  const role = {
+    id: id(), title: "Engineer", level: "", location: "",
+    stages: [{ id: id(), name: "Loop", order: "Parallel", interviews: rounds }],
+  };
+  const date = "2035-01-02";
+  const company = {
+    id: id(), name: "Cedar", roles: [role],
+    applications: [{
+      id: id(), title: "Core", role: role.id, status: "Interviewing", next: "", notes: "",
+      schedule: [
+        { id: id(), date, expected: rounds[1].id },
+        { id: id(), date, time: "15:00", expected: rounds[0].id },
+        { id: id(), date, time: "09:00", expected: rounds[1].id },
+      ],
+    }],
+    practice: [{
+      id: id(), role: role.id, round: rounds[0].id, name: "Panel", paused: true,
+      prompt: "Discuss a project", kind: "New practice", source: "Self",
+      date, assistance: "", notes: "Draft",
+    }],
+  };
+  await page.goto("/");
+  await page.evaluate(({ key, company }) => {
+    localStorage.setItem(key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] }));
+  }, { key, company });
+  await page.reload();
+  await expect(page.locator(".hero")).toContainText("09:00");
+  await page.getByText("Open preparation").click();
+  const next = page.locator(".process .next-up");
+  await expect(next.locator("h2")).toHaveText("Screen");
+  await expect(next).toContainText("Interview 3");
+});
+
+test("Today suggests fit only for openings with a description", async ({ page }) => {
+  const role = { id: id(), title: "Engineer", level: "", location: "" };
+  const opening = { id: id(), role: role.id, title: "Core", date: "2026-01-01", source: "Board" };
+  const company = { id: id(), name: "Cedar", roles: [role] };
+  for (const description of [undefined, "Build dashboards"]) {
+    await page.goto("/");
+    const saved = { ...company, openings: [{ ...opening, description }] };
+    await page.evaluate(({ key, saved }) => {
+      localStorage.setItem(key, JSON.stringify({ companies: [saved], selected: saved.id, attempts: [] }));
+    }, { key, saved });
+    await page.reload();
+    const hero = page.locator(".hero");
+    await expect(hero).toContainText("No application recorded yet.");
+    await expect(hero.getByText(/Check resume fit/)).toHaveCount(description ? 1 : 0);
+    await hero.getByText("Review opening").click();
+    const card = page.locator("#opening-" + opening.id);
+    await expect(card).toBeVisible();
+    await expect(card.getByRole("button", { name: "Check resume fit" })).toHaveCount(description ? 1 : 0);
+  }
+});

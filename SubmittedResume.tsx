@@ -2,14 +2,30 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Application } from "./interviews";
 import type { Company } from "./plan";
+import { deletionChannel } from "./resume/channels";
 import { library, type Resume } from "./resume/store";
 
 export function VersionPicker({ opening }: { opening?: string }) {
   const [rows, setRows] = useState<Resume[] | null>();
   useEffect(() => {
+    const channel = new BroadcastChannel(deletionChannel);
+    const deleted = new Set<string>();
+    let active = true;
+    channel.onmessage = ({ data }) => {
+      deleted.add(data);
+      setRows((current) => current?.filter((row) => row.id !== data) ?? current);
+    };
     library()
-      .then(setRows)
-      .catch(() => setRows(null));
+      .then((records) => {
+        if (active) setRows(records.filter((row) => !deleted.has(row.id)));
+      })
+      .catch(() => {
+        if (active) setRows(null);
+      });
+    return () => {
+      active = false;
+      channel.close();
+    };
   }, []);
   const options = rows?.flatMap(
     ({ id, draft }) =>

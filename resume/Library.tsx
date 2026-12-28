@@ -1,3 +1,4 @@
+import { deletionChannel } from "./channels";
 import { useEffect, useState } from "react";
 import {
   readVersion,
@@ -114,9 +115,22 @@ export function Preview({
 }) {
   const [version, setVersion] = useState<ResumeVersion | null>();
   useEffect(() => {
+    const channel = new BroadcastChannel(deletionChannel);
+    let active = true;
+    channel.onmessage = ({ data }) => {
+      if (data !== resumeId) return;
+      active = false;
+      setVersion(null);
+    };
     readVersion(resumeId, versionId)
-      .then((value) => setVersion(value ?? null))
-      .catch(() => setVersion(null));
+      .catch(() => null)
+      .then((value) => {
+        if (active) setVersion(value ?? null);
+      });
+    return () => {
+      active = false;
+      channel.close();
+    };
   }, [resumeId, versionId]);
   if (version === null)
     return <p role="alert">Could not open this version. Close and retry.</p>;

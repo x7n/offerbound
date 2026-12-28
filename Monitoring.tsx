@@ -379,10 +379,12 @@ function MatchCard({
   navigation,
   company,
   match,
+  roles,
 }: {
   navigation: TargetNavigation;
   company: Company;
   match: Match;
+  roles: Company["roles"];
 }) {
   const { plan, save } = navigation;
   const [actions, setActions] = useContext(MatchActions)!;
@@ -391,12 +393,8 @@ function MatchCard({
   function update(change: MatchState) {
     setActions((old) => ({ ...old, [key]: { ...old[key], ...change } }));
   }
-  const roles = company.roles.filter(
-    (r) => r.watch && match.roles.includes(r.id),
-  );
   const role = roles.find((r) => r.id === selected) ?? roles[0];
   const { source, title } = match;
-  if (!role) return null;
   function finish(saved: boolean) {
     update({
       busy: false,
@@ -506,48 +504,39 @@ function savedSources(plan: Plan) {
   return seen;
 }
 
-export function useNextMatch(plan: Plan) {
-  const reports = useContext(Reports);
-  if (!plan.monitor || !Array.isArray(reports)) return;
-  const seen = savedSources(plan);
-  for (const report of reports) {
-    const company = plan.companies.find((c) => c.id === report.id);
-    if (!company?.monitor) continue;
-    for (const match of report.matches) {
-      const link = postingLink(match.source);
-      if (!link?.endpoint || seen.has(link.source)) continue;
-      seen.add(link.source);
-      const role = company.roles.find((r) => r.watch && match.roles.includes(r.id));
-      if (role) return {
-        caption: "Watched opening",
-        title: match.title,
-        reason: company.name + " · Title matches your watch for " + role.title + ".",
-        href: "#match-" + encodeURIComponent(match.source),
-        action: "Review match",
-      };
-    }
-  }
-}
-
-export function WatchResults({
-  navigation,
-  companyId,
-}: {
-  navigation: TargetNavigation;
-  companyId?: string;
-}) {
+export function useWatchResults(navigation: TargetNavigation, companyId?: string) {
   const reports = useContext(Reports);
   const { plan } = navigation;
-  if (!plan.monitor) return null;
+  if (!plan.monitor) return { results: null };
   if (!Array.isArray(reports))
-    return !companyId && (reports === "offline" || reports === "unsynced") ? (
-      <Offline pending={reports === "unsynced"} />
-    ) : null;
+    return {
+      results: !companyId && (reports === "offline" || reports === "unsynced") ? (
+        <Offline pending={reports === "unsynced"} />
+      ) : null,
+    };
   const seen = savedSources(plan);
-  return reports.map((report) => {
+  const groups = reports.flatMap((report) => {
     const company = plan.companies.find((c) => c.id === report.id);
-    if (!company?.monitor || (companyId && companyId !== company.id))
-      return null;
+    if (!company?.monitor || (companyId && companyId !== company.id)) return [];
+    const matches = report.matches.flatMap((match) => {
+      const link = postingLink(match.source);
+      if (!link?.endpoint || seen.has(link.source)) return [];
+      const roles = company.roles.filter((r) => r.watch && match.roles.includes(r.id));
+      if (!roles.length) return [];
+      seen.add(link.source);
+      return [{ match, roles }];
+    });
+    return [{ report, company, matches }];
+  });
+  const first = groups.find((group) => group.matches.length);
+  const nextMatch = first && {
+    caption: "Watched opening",
+    title: first.matches[0].match.title,
+    reason: first.company.name + " · Title matches your watch for " + first.matches[0].roles[0].title + ".",
+    href: "#match-" + encodeURIComponent(first.matches[0].match.source),
+    action: "Review match",
+  };
+  const results = groups.map(({ report, company, matches }) => {
     const paused = report.next === null;
     return (
       <section className="panel watch-report" key={report.id}>
@@ -575,20 +564,17 @@ export function WatchResults({
               ? "Checking…"
               : time(report.next)}
         </small>
-        {report.matches.map((match) => {
-          const link = postingLink(match.source);
-          if (!link?.endpoint || seen.has(link.source)) return null;
-          seen.add(link.source);
-          return (
-            <MatchCard
-              key={match.source}
-              navigation={navigation}
-              company={company}
-              match={match}
-            />
-          );
-        })}
+        {matches.map(({ match, roles }) => (
+          <MatchCard
+            key={match.source}
+            navigation={navigation}
+            company={company}
+            match={match}
+            roles={roles}
+          />
+        ))}
       </section>
     );
   });
+  return { results, nextMatch };
 }

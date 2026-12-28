@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import {
   activeInterview,
   applicationLabel,
+  compareSlots,
   interviewStatus,
   scheduleLabels,
   slot,
@@ -42,11 +43,7 @@ function ApplicationRow({
   const role = company.roles.find((r) => r.id === app.role);
   const url =
     targetUrl(company, role) + "&view=Applications&application=" + app.id;
-  const ordered = [...app.schedule].sort(
-    (a, b) =>
-      a.date.localeCompare(b.date) ||
-      (a.time ?? "24:00").localeCompare(b.time ?? "24:00"),
-  );
+  const ordered = [...app.schedule].sort(compareSlots);
   function upcoming(item: Scheduled) {
     return activeInterview(app, item, today, now);
   }

@@ -992,3 +992,42 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await stop();
   }
 });
+
+test("Today recommends the first visible watched match across duplicate links", async ({ page }) => {
+  const company = {
+    id: crypto.randomUUID(), name: "Harbor",
+    roles: [{ ...roles[0], level: "", location: "", watch: true }],
+    monitor: { board: "harbor", cadence: "Daily", paused: false },
+    openings: [{
+      id: crypto.randomUUID(), role: roles[0].id, title: "Saved",
+      source: jobs[0].source, date: "2026-01-01",
+    }],
+  };
+  const match = { source: jobs[1].source, title: "Platform Engineer II", roles: [roles[0].id] };
+  await page.route("**/local-watches", (route) => route.fulfill({
+    json: [{
+      id: company.id, next: null,
+      matches: [
+        { ...match, source: jobs[0].source + "?ref=board", title: "Already saved" },
+        { ...match, roles: [roles[1].id], title: "Unwatched" },
+        match,
+        { ...match, source: match.source + "?ref=board", title: "Duplicate" },
+      ],
+    }],
+  }));
+  await page.goto("/");
+  await page.evaluate(({ company, token }) => {
+    localStorage.setItem("offerbound.watch.tenant", token);
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      companies: [company], selected: company.id, attempts: [],
+      monitor: { token, revision: 1, previous: 0, dismissed: [] },
+    }));
+  }, { company, token: config.token });
+  await page.reload();
+  await expect(page.locator(".hero h2")).toHaveText(match.title);
+  const card = page.locator(".watch-report article");
+  await expect(card).toHaveCount(1);
+  await expect(card.locator("strong")).toHaveText(match.title);
+  await page.getByRole("link", { name: "Review match" }).click();
+  await expect(card).toBeFocused();
+});

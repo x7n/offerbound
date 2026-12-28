@@ -1,6 +1,7 @@
 import {
   activeInterview,
   applicationLabel,
+  compareSlots,
   preparation,
   scheduleLabels,
   slot,
@@ -85,7 +86,8 @@ export function nextAction(
           company.name +
           " · " +
           saved.title +
-          " · No application recorded yet. Check resume fit before applying.",
+          " · No application recorded yet." +
+          (saved.description ? " Check resume fit before applying." : ""),
         href:
           targetUrl(
             company,
@@ -100,11 +102,7 @@ export function nextAction(
   // Today’s remaining slots precede due work. Future slots follow it.
   // Preserve plan order on equal dates, times and preparation evidence.
   const follow = followUps.sort((a, b) => a.date.localeCompare(b.date))[0];
-  const ordered = interviews.sort(
-    (a, b) =>
-      a.item.date.localeCompare(b.item.date) ||
-      (a.item.time ?? "24:00").localeCompare(b.item.time ?? "24:00"),
-  );
+  const ordered = interviews.sort((a, b) => compareSlots(a.item, b.item));
   const first = ordered[0]?.item;
   if (follow && first?.date !== today) {
     const { company, app, href, date } = follow;
@@ -125,7 +123,7 @@ export function nextAction(
   if (!first) return draft ?? match ?? opening;
 
   const tied = ordered.filter(
-    ({ item }) => item.date === first.date && item.time === first.time,
+    ({ item }) => compareSlots(item, first) === 0,
   );
   const candidates = tied.map((entry) => {
     const { company, role, item } = entry;

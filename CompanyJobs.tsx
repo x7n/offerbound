@@ -1,5 +1,5 @@
 import { SubmittedResume, VersionPicker } from "./SubmittedResume";
-import { Controls, WatchResults } from "./Monitoring";
+import { Controls, useWatchResults } from "./Monitoring";
 import Intake, { PostingDetails } from "./Intake";
 import { findOpening, postingLink } from "./postings";
 import Link from "next/link";
@@ -171,6 +171,7 @@ function DateSeen() {
 
 export function Openings(ctx: Context & TargetNavigation) {
   const { company, update } = ctx;
+  const { results } = useWatchResults(ctx, company.id);
   return (
     <div className="stack">
       <Intake navigation={ctx} companyId={company.id} />
@@ -194,7 +195,7 @@ export function Openings(ctx: Context & TargetNavigation) {
         ))}
         <Controls key={company.id} {...ctx} />
       </section>
-      <WatchResults navigation={ctx} companyId={company.id} />
+      {results}
       <section className="panel">
         <div className="actions spread">
           <h2>Saved openings</h2>

@@ -65,7 +65,7 @@ export default function Experience(workspace: Workspace) {
         <Link href={back}>Back to application</Link>
         <h1 tabIndex={-1}>Submitted resume</h1>
         <p>{company.name} · {app.title} · {sent.versionId.slice(0, 8)}</p>
-        <Preview {...sent} close={() => void router.push(back)} />
+        <Preview key={JSON.stringify([sent.resumeId, sent.versionId])} {...sent} close={() => void router.push(back)} />
       </div>
     );
   }

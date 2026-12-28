@@ -337,3 +337,44 @@ test("saving and naming a local import preserves scan access and another tab ope
   ).toBeVisible();
   await expect(page.getByText("Scan saved original")).toHaveCount(0);
 });
+
+test("deletion clears a submitted preview and an open application picker", async ({
+  page,
+  context,
+}) => {
+  await create(page);
+  await page.getByText("Save as a resume").click();
+  await page.getByText("Open and edit").click();
+  const [[resumeId, versionId]] = await keys(page);
+  const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+  const app = {
+    id: crypto.randomUUID(), role: role.id, title: "Core", status: "Applied",
+    schedule: [], next: "", notes: "",
+    submitted: { resumeId, versionId, number: 1, label: "Pasted resume" },
+  };
+  const company = {
+    id: crypto.randomUUID(), name: "Cedar", roles: [role], applications: [app],
+  };
+  await page.evaluate((company) => {
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      companies: [company], selected: company.id, attempts: [],
+    }));
+  }, company);
+  const editor = await context.newPage();
+  await editor.goto("/targets?company=" + company.id + "&role=" + role.id + "&view=Applications");
+  await editor.getByText("Record application").click();
+  const picker = editor.getByLabel("Resume submitted");
+  await picker.selectOption({ index: 1 });
+  const preview = await context.newPage();
+  await preview.goto("/applications");
+  await preview.getByRole("link", { name: /Pasted resume/ }).click();
+  const snapshot = preview.getByRole("article", { name: "Version 1" });
+  await expect(snapshot).toContainText("riley@example.test");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByText("Delete resume").click();
+  await expect(preview.getByText(/Could not open this version/)).toBeVisible();
+  await expect(snapshot).toHaveCount(0);
+  await expect(picker).toHaveValue("");
+  await expect(picker).toBeDisabled();
+  await expect(picker.locator("option")).toHaveCount(1);
+});
