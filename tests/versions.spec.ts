@@ -563,7 +563,7 @@ test("editing an application retains an unavailable historical submission", asyn
   )).toMatchObject({ title: "Updated", submitted });
 });
 
-test("a saved version with only private story facts explains why downloads are unavailable", async ({ page }) => {
+test("a saved version with only private story facts keeps TXT empty and explains unavailable formats", async ({ page }) => {
   await page.goto("/experience");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await click("Start a blank resume");
@@ -581,7 +581,13 @@ test("a saved version with only private story facts explains why downloads are u
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const preview = page.getByRole("article", { name: "Version 1" });
   await expect(preview).toContainText("no resume wording to export");
-  await expect(preview.getByRole("button", { name: /Download/ })).toHaveCount(0);
+  await expect(preview.getByRole("button", { name: /Download (PDF|Word)/ })).toHaveCount(0);
+  const txt = preview.getByRole("button", { name: "Download full resume (.txt)" });
+  await expect(txt).toHaveAccessibleDescription(/private information and unverified wording/);
+  const download = page.waitForEvent("download");
+  await txt.click();
+  const { readFile } = await import("node:fs/promises");
+  expect(await readFile(await (await download).path(), "utf8")).toBe("");
   await preview.getByText("Story details").click();
   await expect(preview.getByText("Contribution: Private work")).toBeVisible();
 });

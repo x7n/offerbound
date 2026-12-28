@@ -571,32 +571,29 @@ export function Preview({
           </div>
         ))}
         <StoryDetails facts={storyFacts(version)} />
-        {sections.length ? (
-          <p id="resume-download-warning">
-            This download may include private information and unverified wording.
-            Downloading does not approve stories.
-          </p>
-        ) : (
-          <p>This saved version has no resume wording to export.</p>
+        {!sections.length && (
+          <p>This saved version has no resume wording to export as PDF or Word. The TXT file will be empty.</p>
         )}
+        <p id="resume-download-warning">
+          This download may include private information and unverified wording.
+          Downloading does not approve stories.
+        </p>
         <div className="actions">
+          <button
+            aria-describedby="resume-download-warning"
+            onClick={() =>
+              download(
+                new Blob([versionText(version)], {
+                  type: "text/plain;charset=utf-8",
+                }),
+                version.name + " - v" + number + ".txt",
+              )
+            }
+          >
+            Download full resume (.txt)
+          </button>
           {sections.length > 0 && (
-            <>
-              <button
-                aria-describedby="resume-download-warning"
-                onClick={() =>
-                  download(
-                    new Blob([versionText(version)], {
-                      type: "text/plain;charset=utf-8",
-                    }),
-                    version.name + " - v" + number + ".txt",
-                  )
-                }
-              >
-                Download full resume (.txt)
-              </button>
-              <FormattedDownloads version={version} number={number} />
-            </>
+            <FormattedDownloads version={version} number={number} />
           )}
           <button onClick={close}>Close preview</button>
         </div>
