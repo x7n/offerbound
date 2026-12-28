@@ -1,3 +1,4 @@
+import { followedRole, identity, preferences, projection, syncBody } from "./watches";
 import { useState, useSyncExternalStore } from "react";
 import { assessment, provider, receipt } from "./agents";
 import {
@@ -66,15 +67,15 @@ const goal = z.object({
   hours: z.number().min(0.5).max(80).multipleOf(0.5).optional(),
 });
 const role = z.object({
-  id: z.uuid(),
+  ...followedRole.shape,
   stages: z.array(stage).optional(),
   watch: z.boolean().optional(),
-  title: z.string().trim().min(1).max(100),
   level: z.string().max(80),
   location: z.string().max(80),
   goal: goal.optional(),
 });
 const company = z.object({
+  monitor: preferences.optional(),
   id: z.uuid(),
   name: z.string(),
   logo: z
@@ -109,6 +110,7 @@ const attempt = z.object({
 });
 const schema = z
   .object({
+    monitor: identity.optional(),
     companies: z.array(company),
     pendingLinks: z.array(z.string()).optional(),
     standaloneRoles: z.array(role).optional(),
@@ -142,6 +144,44 @@ export type Workspace = {
   isCurrent: () => boolean;
   save: (next: Plan) => boolean;
 };
+
+const tenantKey = "offerbound.watch.tenant";
+const acknowledgedWatch = "offerbound.watch.acknowledged";
+let confirmedBody: string | undefined;
+
+export function prepareWatch(body: string, activating: boolean) {
+  if (confirmedBody !== body) confirmedBody = undefined;
+  if (activating) {
+    const acknowledged = localStorage.getItem(acknowledgedWatch);
+    if (acknowledged && acknowledged !== body)
+      localStorage.removeItem(acknowledgedWatch);
+  }
+}
+
+export function watchConfirmed(body: string, received = false) {
+  if (received) {
+    confirmedBody = body;
+    if (localStorage.getItem(acknowledgedWatch) !== body)
+      localStorage.setItem(acknowledgedWatch, body);
+  }
+  return confirmedBody === body || localStorage.getItem(acknowledgedWatch) === body;
+}
+
+export function startWatch(start: () => boolean) {
+  return navigator.locks.request("offerbound.first-watch", () => {
+    if (localStorage.getItem(tenantKey) === null)
+      localStorage.setItem(tenantKey, crypto.randomUUID());
+    return start();
+  });
+}
+
+export function ownsWatch(token: string) {
+  try {
+    return localStorage.getItem(tenantKey) === token;
+  } catch {
+    return false;
+  }
+}
 
 const legacyKey = "offerbound.plan.v1";
 const key = "offerbound.plan.v2";
@@ -184,6 +224,9 @@ export function readWorkspace(
         ? { companies: [], selected: null, attempts: [] }
         : JSON.parse(raw),
     );
+    const tenant = localStorage.getItem(tenantKey);
+    if (tenant && !plan.monitor)
+      plan.monitor = identity.parse({ token: tenant, revision: 1, dismissed: [] });
     const isCurrent = () => read() === raw;
     return {
       plan,
@@ -192,7 +235,23 @@ export function readWorkspace(
         try {
           const parsed = schema.safeParse(next);
           if (!parsed.success || !isCurrent()) return false;
-          localStorage.setItem(key, JSON.stringify(parsed.data));
+          const watches = projection(parsed.data);
+          if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
+            const acknowledged = watchConfirmed(syncBody(plan).body);
+            parsed.data.monitor = {
+              token: plan.monitor?.token ??
+                identity.shape.token.parse(localStorage.getItem(tenantKey)),
+              previous: acknowledged && plan.monitor
+                ? plan.monitor.revision
+                : plan.monitor?.previous ?? 0,
+              revision: (plan.monitor?.revision ?? 0) + 1,
+              dismissed: parsed.data.monitor?.dismissed ?? [],
+              withdrawalsOnly: plan.monitor?.withdrawalsOnly,
+            };
+          }
+          const serialized = JSON.stringify(parsed.data);
+          if (!isCurrent()) return false;
+          localStorage.setItem(key, serialized);
           window.dispatchEvent(new Event("planchange"));
           return true;
         } catch {

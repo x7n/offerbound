@@ -2,26 +2,8 @@ import { z } from "zod";
 import { normalizeName } from "./NameLookup";
 import type { Company, Plan, Role } from "./plan";
 
-export function postingLink(input: string) {
-  const text = input.trim();
-  if (!/^https?:\/\//i.test(text) || /[\s\\]/.test(text) || !URL.canParse(text))
-    return;
-  const url = new URL(text);
-  if (url.username || url.password) return;
-  const host = /^https:\/\/(?:job-)?boards\.greenhouse\.io(?=\/)/i.exec(text);
-  const match =
-    host &&
-    /^\/([a-zA-Z0-9_-]{1,100})\/jobs\/([1-9]\d{0,14})\/?(?:[?#].*)?$/.exec(
-      text.slice(host[0].length),
-    );
-  if (!match) return { source: text };
-  const [, board, id] = match;
-  return {
-    source: `https://job-boards.greenhouse.io/${board}/jobs/${id}`,
-    endpoint: `https://boards-api.greenhouse.io/v1/boards/${board}/jobs/${id}`,
-    id: Number(id),
-  };
-}
+import { postingLink, publicJSON } from "./greenhouse";
+export { postingLink };
 
 const job = z.object({
   id: z.number(),
@@ -66,32 +48,7 @@ function description(content: string) {
 export async function readPosting(source: string) {
   const link = postingLink(source);
   if (!link?.endpoint) return;
-  const response = await fetch(link.endpoint, {
-    credentials: "omit",
-    redirect: "error",
-    referrerPolicy: "no-referrer",
-    cache: "no-store",
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!response.body) return;
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let size = 0;
-  let json = "";
-  try {
-    const type = response.headers.get("content-type")?.split(";")[0].trim();
-    if (!response.ok || type?.toLowerCase() !== "application/json") return;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 512 * 1024) return;
-      json += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    await reader.cancel();
-  }
-  const data = job.parse(JSON.parse(json + decoder.decode()));
+  const data = job.parse(await publicJSON(link.endpoint, 512 * 1024));
   if (
     data.id !== link.id ||
     postingLink(data.absolute_url)?.source !== link.source
@@ -153,18 +110,28 @@ export function findOpening(plan: Plan, source: string) {
 export function savePosting(
   plan: Plan,
   source: string,
-  data: NonNullable<Awaited<ReturnType<typeof readPosting>>>,
+  data: {
+    company: string;
+    title: string;
+    description?: string;
+    location?: string;
+  },
+  target?: { company: Company; role: Role },
 ) {
-  const existing = plan.companies.find((c) => matches(c.name, data.company));
-  const { company, role } = attachRole(
-    existing ?? {
-      name: data.company,
-      id: crypto.randomUUID(),
-      roles: [],
-    },
-    data.title,
-    data.location,
-  );
+  const existing =
+    target?.company ??
+    plan.companies.find((c) => matches(c.name, data.company));
+  const { company, role } =
+    target ??
+    attachRole(
+      existing ?? {
+        name: data.company,
+        id: crypto.randomUUID(),
+        roles: [],
+      },
+      data.title,
+      data.location,
+    );
   const opening = {
     id: crypto.randomUUID(),
     role: role.id,

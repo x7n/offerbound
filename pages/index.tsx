@@ -1,3 +1,4 @@
+import { WatchResults } from "../Monitoring";
 import { useState } from "react";
 import { useLocalDate } from "../LocalDate";
 import { preparation, recommendation } from "../interviews";
@@ -54,6 +55,7 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
             : "View readiness"}
         </Link>
       )}
+      <WatchResults navigation={props} />
       {showIntake && (
         <Intake navigation={props} setHasDraft={props.setHasDraft} />
       )}

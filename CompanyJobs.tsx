@@ -1,3 +1,4 @@
+import { Controls, WatchResults } from "./Monitoring";
 import Intake, { PostingDetails } from "./Intake";
 import { findOpening, postingLink } from "./postings";
 import { useState } from "react";
@@ -123,10 +124,6 @@ export function Openings(ctx: Context & TargetNavigation) {
       <Intake navigation={ctx} companyId={company.id} />
       <section className="panel">
         <h2>Watch preferences</h2>
-        <p>
-          Preferences only. Live board monitoring and alerts are unavailable.
-          Save openings manually below.
-        </p>
         {!company.roles.length && <p>Add a role to get started.</p>}
         {company.roles.map((r) => (
           <label key={r.id} className="check">
@@ -143,7 +140,9 @@ export function Openings(ctx: Context & TargetNavigation) {
             {roleName(r)}
           </label>
         ))}
+        <Controls key={company.id} {...ctx} />
       </section>
+      <WatchResults navigation={ctx} companyId={company.id} />
       <section className="panel">
         <div className="actions spread">
           <h2>Saved openings</h2>

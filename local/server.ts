@@ -1,3 +1,7 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { monitoring } from "./watches.ts";
+import { syncRequest } from "../watches.ts";
 // Only this explicitly started loopback server imports the CLI adapters.
 import { createServer } from "node:http";
 import next from "next";
@@ -14,6 +18,8 @@ await app.prepare();
 const handle = app.getRequestHandler();
 const shutdown = new AbortController();
 let active: ReturnType<typeof run> | undefined;
+let monitor: ReturnType<typeof monitoring> | undefined;
+let timer: NodeJS.Timeout | undefined;
 const server = createServer(async (req, res) => {
   const headers = req.headers;
   if (
@@ -28,7 +34,9 @@ const server = createServer(async (req, res) => {
   }
   res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
   const resume = req.url === "/local-resume";
-  if (!resume && req.url !== "/local-assessment") return handle(req, res);
+  const watches = req.url === "/local-watches";
+  if (!watches && !resume && req.url !== "/local-assessment")
+    return handle(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (
     req.method !== "POST" ||
@@ -48,9 +56,25 @@ const server = createServer(async (req, res) => {
       if (size > 65536) throw Error();
       chunks.push(chunk);
     }
-    input = (resume ? resumeRequest.or(scanRequest) : request).parse(
-      JSON.parse(Buffer.concat(chunks).toString()),
-    );
+    const data = JSON.parse(Buffer.concat(chunks).toString());
+    if (watches) {
+      if (!monitor || shutdown.signal.aborted) return res.writeHead(503).end();
+      if (data === null) return res.writeHead(204).end();
+      const config = syncRequest.parse(data);
+      try {
+        const reports = monitor.sync(config);
+        if (!reports)
+          return res
+            .writeHead(409, { "Watch-Revision": monitor.revision(config.token) })
+            .end();
+        return res
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify(reports));
+      } catch {
+        return res.writeHead(503).end();
+      }
+    }
+    input = (resume ? resumeRequest.or(scanRequest) : request).parse(data);
   } catch {
     res.writeHead(400).end();
     return;
@@ -101,13 +125,25 @@ const server = createServer(async (req, res) => {
   } finally {
     active = undefined;
   }
-}).listen(port, hostname, () =>
-  console.log("Offerbound local agents at http://" + host),
-);
+}).listen(port, hostname, () => {
+  try {
+    monitor = monitoring(join(homedir(), ".offerbound", String(port)));
+    timer = setInterval(() => {
+      monitor
+        ?.tick()
+        .catch(() => console.error("Could not commit opening check."));
+    }, 2000);
+  } catch {
+    console.error("Local opening watches unavailable.");
+  }
+  console.log("Offerbound local agents at http://" + host);
+});
 
 async function stop() {
   if (shutdown.signal.aborted) return;
   server.close();
+  clearInterval(timer);
+  monitor?.close();
   shutdown.abort();
   server.closeAllConnections();
   // run settles only after the child closes and its temporary directory is removed.
