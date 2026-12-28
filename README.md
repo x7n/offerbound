@@ -122,9 +122,11 @@ missing**. Coverage is the percentage of possible points across up to 12
 extracted requirements. Only **Resume** wording counts. **Work Experience**
 can show confirmed facts that the wording leaves out.
 
-When a requirement cites a verified story, **Suggested wording** starts
-with its confirmed contribution and outcome. Review or edit the text and
-check **I verified this change. Include it.** for each change you want.
+**Suggested wording** offers one edit per distinct story selected from
+the citations, starting with its confirmed contribution and outcome.
+The wording must differ from the current text and use only numbers from
+the story's verified facts. Review or edit the text and check
+**I verified this change. Include it.** for each change you want.
 Editing clears that confirmation. **Save tailored version** creates a
 separate resume in **Experience** linked to the opening and base version.
 The base and its working draft stay unchanged. The copy retains the
@@ -419,8 +421,10 @@ one editing tab and synthetic material. Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
 **Delete resume** asks for confirmation and cancels the active request.
 It removes only this resume, its original, draft, versions, receipts, findings and
-local export history. Other open tabs discard this resume too. Story copies
-you already confirmed in question practice stay with that work. Downloads,
+local export history. Other open tabs discard this resume too. Delete
+[tailored copies](#check-resume-fit-and-tailor-a-copy) separately to remove
+their data. Story copies you already confirmed in question practice stay
+with that work. Downloads,
 clipboard contents and requests already sent are outside the browser library.
 
 ### Save and reopen a resume
