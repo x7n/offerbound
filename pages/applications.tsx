@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import {
   activeInterview,
@@ -22,6 +23,10 @@ const filters = [
   "Cancelled",
   "Closed",
 ];
+
+function filterHash(filter: string) {
+  return filter === filters[0] ? "" : "#" + encodeURIComponent(filter);
+}
 
 function localTime() {
   return new Date().toTimeString().slice(0, 5);
@@ -49,6 +54,7 @@ function ApplicationRow({
   );
   function upcoming(item: Scheduled) {
     return (
+      !item.completed &&
       activeInterview(app, item, today) &&
       (item.date !== today || !item.time || item.time >= now)
     );
@@ -63,7 +69,7 @@ function ApplicationRow({
       s.interviews.some((r) => r.id === item.expected),
     );
     return (
-      <Link key={item.id} href={url + "&interview=" + item.id}>
+      <Link key={item.id} href={url + "&interview=" + item.id + filterHash(filter)}>
         <span>
           {item === next && "Next · "}
           {interviewStatus(item)}
@@ -109,7 +115,7 @@ function ApplicationRow({
           </details>
         )}
       </div>
-      <Link href={url}>
+      <Link href={url + filterHash(filter)}>
         {ordered.length ? "Details" : "Schedule interview"}
       </Link>
     </article>
@@ -117,15 +123,9 @@ function ApplicationRow({
 }
 
 export default function Applications({ plan }: Workspace) {
-  const key = "offerbound.applicationFilter";
-  const [filter, setFilter] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem(key);
-      return filters.find((s) => s === saved) ?? filters[0];
-    } catch {
-      return filters[0];
-    }
-  });
+  const router = useRouter();
+  const hash = router.asPath.split("#")[1];
+  const filter = filters.find((value) => encodeURIComponent(value) === hash) ?? filters[0];
   const [now, setNow] = useState(localTime);
   useEffect(() => {
     let timer: number;
@@ -155,13 +155,11 @@ export default function Applications({ plan }: Workspace) {
             <select
               value={filter}
               onChange={(event) => {
-                const value = event.target.value;
-                setFilter(value);
-                try {
-                  sessionStorage.setItem(key, value);
-                } catch {
-                  // The list still works when browser storage is restricted.
-                }
+                void router.replace(
+                  "/applications" + filterHash(event.target.value),
+                  undefined,
+                  { scroll: false },
+                );
               }}
             >
               {filters.map((value) => (

@@ -194,7 +194,9 @@ means no interview has been recorded. **Closed** filters application status.
 Choose a dated interview to see it first in the company record. Use
 **Reschedule** to change its date or optional local time, mark it completed,
 or cancel it. Earlier slots stay visible. A past date alone does not confirm
-completion. **Back to applications** restores the filter.
+completion. The next slot excludes completed and cancelled interviews and
+uses local times to distinguish same-day slots. **Back to applications**
+restores the filter.
 
 This list covers part of #15. Submitted resume versions,
 fit review and tailoring, monitoring, dated follow-ups and debriefs remain
@@ -202,8 +204,7 @@ separate work.
 
 On Today, choose **Open preparation** to return to the recommended
 round in Overview. Both views prioritize the selected role's earliest
-interview by date for today or later. The Applications list also uses local
-times to distinguish same-day slots. Completed or cancelled interviews and
+interview scheduled for today or later. Cancelled interviews and
 applications marked **Closed** or **Accepted** keep their history but
 no longer affect scheduling priority. For tied dates or unscheduled
 expected rounds, saved drafts come first, then rounds with fewer attempts.

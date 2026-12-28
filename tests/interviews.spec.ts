@@ -804,6 +804,16 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   await view("Today");
   await expect(page.locator(".hero h2")).toHaveText("Practice Coding");
   await expect(page.locator(".hero")).toContainText("Core · Interview 1");
+  await page.locator("header").getByText("Applications").click();
+  await page.getByRole("link", { name: /2035-10-10/ }).click();
+  for (const link of ["Practice and history", "Original interview history"]) {
+    await page.getByText(link, { exact: false }).click();
+    await expect(historical).toContainText("Historical round · Linked to Coding");
+    await expect(historical).toContainText(
+      "2035-10-10 · Core · Interview 1 · Coding · Scheduled · Applied",
+    );
+    await page.goBack();
+  }
 });
 
 test.describe("local day changes", () => {

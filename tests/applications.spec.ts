@@ -127,10 +127,21 @@ test("applications keep exact parallel interviews, other companies and practice 
     await expect(filter).toBeFocused();
   }
   await page.getByRole("link", { name: /10:00/ }).click();
+  await expect(page.getByText("Back to applications")).toBeVisible();
   await page.reload();
   const selected = page.locator("article [aria-current]");
   await expect(selected).toContainText("10:00 · Behavioral");
   await expect(rows).toHaveCount(1);
+  await page.locator("header").getByText("Applications").click();
+  await filter.selectOption("Closed");
+  await expect(filter).toHaveValue("Closed");
+  await page.goBack();
+  await page.getByText("Back to applications").click();
+  await expect(filter).toHaveValue("Scheduled");
+  await rows.getByText("Details").click();
+  await page.getByText("Back to applications").click();
+  await expect(filter).toHaveValue("Scheduled");
+  await page.getByRole("link", { name: /10:00/ }).click();
   await selected.getByText(/Practice and history/).click();
   const history = page.locator("#round-" + rounds[1].id);
   await expect(history).toBeInViewport();
@@ -201,4 +212,45 @@ test("applications keep exact parallel interviews, other companies and practice 
     untimed,
   ]);
   expect(stored.companies[1].applications[0].schedule[0].name).toBe("Intro");
+});
+
+test("completion changes the next slot without changing Today or Overview", async ({
+  page,
+}) => {
+  const role = { id: id(), title: "Platform", level: "", location: "" };
+  const company = {
+    id: id(),
+    name: "Harbor",
+    roles: [role],
+    applications: [
+      {
+        id: id(),
+        role: role.id,
+        title: "Core",
+        status: "Interviewing",
+        next: "",
+        notes: "",
+        schedule: [
+          { id: id(), name: "Screen", date: "2035-01-01", completed: true },
+          { id: id(), name: "Panel", date: "2035-01-02" },
+        ],
+      },
+    ],
+  };
+  await page.goto("/applications");
+  await page.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [key, JSON.stringify({
+      companies: [company],
+      selected: company.id,
+      selectedRole: role.id,
+      attempts: [],
+    })],
+  );
+  await page.reload();
+  await expect(page.getByRole("link", { name: /Next · Scheduled/ })).toContainText("Panel");
+  await page.getByRole("link", { name: "Today" }).click();
+  await expect(page.locator(".hero h2")).toHaveText("Practice Screen");
+  await page.getByText("Open preparation").click();
+  await expect(page.locator(".process .next-up h2")).toHaveText("Screen");
 });

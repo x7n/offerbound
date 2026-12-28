@@ -328,7 +328,8 @@ function Schedule({
 }
 export function Applications(ctx: Context) {
   const { company } = ctx;
-  const { query } = useRouter();
+  const { query, asPath } = useRouter();
+  const filter = asPath.split("#")[1];
   const focused = query.application !== undefined;
   const records = company.applications?.filter(
     (a) => !focused || (a.id === query.application && a.role === query.role),
@@ -338,7 +339,9 @@ export function Applications(ctx: Context) {
     <section className="panel">
       {focused ? (
         <>
-          <Link href="/applications">Back to applications</Link>
+          <Link href={"/applications" + (filter ? "#" + filter : "")}>
+            Back to applications
+          </Link>
           {!records?.length ? (
             <p>Application unavailable.</p>
           ) : (

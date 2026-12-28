@@ -171,7 +171,7 @@ export function slot(item: Pick<Scheduled, "date" | "time">) {
 }
 
 export function activeInterview(app: Application, item: Scheduled, today: string) {
-  return !item.cancelled && !item.completed && app.status !== "Closed" &&
+  return !item.cancelled && app.status !== "Closed" &&
     app.status !== "Accepted" && item.date >= today;
 }
 

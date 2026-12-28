@@ -505,6 +505,7 @@ export default function InterviewProcess(
             {practice(r)}
           </div>
         </div>
+        {linked && <small>Historical round · Linked to {linked}</small>}
         {focused && selected && application ? (
           <p>
             {slot(selected)} · {focused.context} · {focused.name} ·{" "}
@@ -512,7 +513,6 @@ export default function InterviewProcess(
           </p>
         ) : schedule && (
           <p>
-            {linked && "Historical round · Linked to " + linked + " · "}
             {schedule.cancelled && "Cancelled · "}
             {schedule.completed && "Completed · "}
             {schedule.past && "Past · "}
