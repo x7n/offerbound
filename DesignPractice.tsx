@@ -239,25 +239,30 @@ export function DesignPractice({
     anchor: anchors[answer.level],
     brief,
   };
-  function tasks(check?: Section) {
+  const inputs = names.map((section) => ({
+    section,
+    values: evidence(answer, section),
+  }));
+  function tasks(check?: Section): DesignTask[] {
     const result: DesignTask[] = [];
-    for (const section of check ? [check] : names) {
-      const values = evidence(answer, section);
+    for (const { section, values } of inputs) {
+      if (check && section !== check) continue;
       if (values.length)
         result.push({
           ...shared,
           section,
           mode: check ? "Check" : "Score",
+          context: check
+            ? undefined
+            : inputs
+                .filter((row) => row.section !== section)
+                .flatMap((row) => row.values),
           expectation: expectations[section],
           evidence: values,
         });
     }
     if (!check && result.length) {
       const values = result.flatMap((t) => t.evidence);
-      for (const task of result)
-        task.context = result
-          .filter((t) => t !== task)
-          .flatMap((t) => t.evidence);
       for (const signal of company.signals ?? []) {
         if (!signal.source.trim() && !signal.notes.trim()) continue;
         result.push({
