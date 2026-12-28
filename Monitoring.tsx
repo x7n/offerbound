@@ -40,7 +40,7 @@ const MatchActions = createContext<
 type Snapshot = {
   body: string;
   reports?: Report[];
-  conflict?: { token: string; revision: number };
+  conflict?: number;
   retryFailed?: boolean;
   storageFailed?: boolean;
   confirmedEmpty?: boolean;
@@ -63,12 +63,10 @@ export function Monitoring({
   const { body, oversized } = syncBody(plan);
   const token = plan.monitor?.token;
   const empty = !!token && !plan.companies.some((c) => c.monitor);
-  if (snapshot && snapshot.body !== body && !snapshot.conflict)
-    setSnapshot(undefined);
-  const pending = plan.monitor?.conflict;
-  const conflict =
-    (snapshot?.conflict?.token === token ? snapshot?.conflict?.revision : undefined) ??
-    (oversized && pending?.withdrawalsOnly ? undefined : pending?.revision);
+  if (snapshot && snapshot.body !== body) setSnapshot(undefined);
+  const current = snapshot?.body === body ? snapshot : undefined;
+  const conflict = current?.conflict ??
+    (!oversized && plan.monitor?.withdrawalsOnly ? plan.monitor.previous : undefined);
   useEffect(() => {
     let stale = false;
     let timer: number;
@@ -99,22 +97,7 @@ export function Monitoring({
         });
         if (response.status === 409 && token) {
           const revision = Number(response.headers.get("Watch-Revision"));
-          const latest = readWorkspace();
-          const monitor = latest?.plan.monitor;
-          if (stale) return;
-          if (
-            !latest ||
-            monitor?.token !== token ||
-            syncBody(latest.plan).body !== body ||
-            !latest.save({
-              ...latest.plan,
-              monitor: {
-                ...monitor,
-                conflict: { revision, withdrawalsOnly: false },
-              },
-            })
-          )
-            setSnapshot({ body, conflict: { token, revision }, retryFailed: true });
+          if (!stale) setSnapshot({ body, conflict: revision });
           return;
         }
         if (response.ok)
@@ -145,7 +128,6 @@ export function Monitoring({
       clearTimeout(timer);
     };
   }, [body, probe, oversized, empty, conflict, token]);
-  const current = snapshot?.body === body ? snapshot : undefined;
   const unavailable = current?.confirmedEmpty || !token ? "unavailable" : "offline";
   function retry() {
     if (token && !ownsWatch(token)) {
@@ -167,19 +149,15 @@ export function Monitoring({
         monitor: {
           ...monitor,
           revision: Math.max(conflict, monitor.revision) + 1,
-          previous: monitor.conflict?.withdrawalsOnly
-            ? (monitor.previous ?? conflict)
-            : conflict,
-          conflict: oversized
-            ? { revision: conflict, withdrawalsOnly: true }
-            : undefined,
+          previous: conflict,
+          withdrawalsOnly: oversized || undefined,
         },
       })
     ) {
       setSnapshot(undefined);
       return;
     }
-    setSnapshot({ body, conflict: snapshot?.conflict, retryFailed: true });
+    setSnapshot({ body, conflict, retryFailed: true });
   }
   return (
     <Reports.Provider

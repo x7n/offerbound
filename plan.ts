@@ -228,10 +228,12 @@ export function readWorkspace(
                 : plan.monitor?.previous ?? 0,
               revision: (plan.monitor?.revision ?? 0) + 1,
               dismissed: parsed.data.monitor?.dismissed ?? [],
-              conflict: plan.monitor?.conflict,
+              withdrawalsOnly: plan.monitor?.withdrawalsOnly,
             };
           }
-          localStorage.setItem(key, JSON.stringify(parsed.data));
+          const serialized = JSON.stringify(parsed.data);
+          if (!isCurrent()) return false;
+          localStorage.setItem(key, serialized);
           window.dispatchEvent(new Event("planchange"));
           return true;
         } catch {

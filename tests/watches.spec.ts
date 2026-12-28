@@ -649,6 +649,38 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await next.getByRole("link", { name: "Openings", exact: true }).click();
     await expect(next).toHaveURL(origin + "/openings");
     await expect(failure).toBeVisible();
+    const competingEdit = await next.evaluate(() => {
+      const key = "offerbound.plan.v2";
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].roles[0].location = "Seattle";
+      const newer = JSON.stringify(plan);
+      const stringify = JSON.stringify;
+      JSON.stringify = new Proxy(stringify, {
+        apply(target, receiver, args) {
+          const serialized = Reflect.apply(target, receiver, args);
+          if (
+            args[0]?.companies &&
+            args[0]?.monitor?.dismissed.length > plan.monitor.dismissed.length
+          ) {
+            JSON.stringify = stringify;
+            localStorage.setItem(key, newer);
+          }
+          return serialized;
+        },
+      });
+      return newer;
+    });
+    await dismiss.click();
+    expect(
+      await next.evaluate(() => localStorage.getItem("offerbound.plan.v2")),
+    ).toBe(competingEdit);
+    await next.evaluate(() => {
+      window.dispatchEvent(new StorageEvent("storage", {
+        key: "offerbound.plan.v2",
+        storageArea: localStorage,
+      }));
+    });
+    await expect(failure).toBeVisible();
     await dismiss.click();
     await expect(failure).toHaveCount(0);
     await expect(
@@ -751,9 +783,11 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     });
     active.previous = active.revision - 1;
     expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
+    const oversizedPlan = await next.evaluate(() => localStorage.getItem("offerbound.plan.v2"));
     await next.reload();
     const retryConsent = next.getByRole("button", { name: "Retry pauses and deletions" });
     await expect(retryConsent).toBeVisible();
+    expect(await next.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBe(oversizedPlan);
     await next.getByLabel("Company frequency").selectOption("Weekly");
     await next.reload();
     await expect(next.getByLabel("Company frequency")).toHaveValue("Weekly");
@@ -776,23 +810,24 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     active.revision += 10;
     expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
     await next.unroute(endpoint);
-    await next.evaluate(() => {
+    const original = await next.evaluate(() => {
       const key = "offerbound.plan.v2";
       const plan = JSON.parse(localStorage.getItem(key)!);
       delete plan.monitor;
       plan.companies[0].name = "Preserved manual edit";
-      localStorage.setItem(key, JSON.stringify(plan));
+      const raw = JSON.stringify(plan);
+      localStorage.setItem(key, raw);
+      return raw;
     });
     await next.reload();
     await expect(retry).toBeVisible();
     await expect(next.getByText(/Local service unavailable/)).toHaveCount(0);
-    const original = await next.evaluate(() => {
+    expect(await next.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBe(original);
+    await next.evaluate(() => {
       const key = "offerbound.plan.v2";
-      const raw = localStorage.getItem(key)!;
-      const plan = JSON.parse(raw);
-      plan.monitor.token = crypto.randomUUID();
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.monitor = { token: crypto.randomUUID(), revision: 1, dismissed: [] };
       localStorage.setItem(key, JSON.stringify(plan));
-      return raw;
     });
     await retry.click();
     await expect(next.getByText(/Could not retry/)).toBeVisible();

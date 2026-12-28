@@ -13,10 +13,7 @@ export const identity = z.object({
   revision: z.int().positive(),
   previous: z.int().nonnegative().optional(),
   dismissed: z.array(z.string()),
-  conflict: z.strictObject({
-    revision: z.int().nonnegative(),
-    withdrawalsOnly: z.boolean(),
-  }).optional(),
+  withdrawalsOnly: z.literal(true).optional(),
 });
 export const followedRole = z.strictObject({
   id: z.uuid(),
