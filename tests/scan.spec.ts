@@ -2859,6 +2859,27 @@ test("editing a story clears manual previews and keeps completed findings", asyn
   await expect(page.getByText("Feedback · " + finding)).toBeVisible();
 });
 
+test("manual feedback matching a title and a contribution stays in the summary", async ({ page }) => {
+  const { stream, emit } = await upload(page, "Experience\nAcme | Engineer\n- Built tools.\n\nBeta | Manager\n- Hired an Engineer.", false, "local");
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [1, 2, 3]) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+    await emit([{ type: "complete", data: {
+      feedback: { finding: "Clarify responsibilities.", excerpt: "Engineer" }, usage: {},
+    } }], true);
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  const summary = page.locator("section:has(> h2:text-is('Whole-resume findings'))");
+  await expect(summary.locator("q")).toHaveText(["Engineer", "Engineer", "Engineer"]);
+  await page.locator(".company-head").filter({ hasText: "Beta" }).click();
+  await expect(page.locator(".story-feedback")).toHaveCount(0);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+});
+
 test("automatic feedback matching a title and a contribution stays in the summary", async ({ page }) => {
   const { stream, emit } = await upload(page, "Experience\nAcme | Engineer\n- Built tools.\n\nBeta | Manager\n- Hired an Engineer.");
   const complete = (feedback: unknown) =>

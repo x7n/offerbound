@@ -399,6 +399,27 @@ test("imported rewrite facts follow consecutive passages in the cited source", (
   expect(eligible(latency, costs, "", repeated, latency + "\n- " + costs)).toBe(true);
 });
 
+test("selected role and story titles disambiguate manual evidence without becoming evidence", () => {
+  const rows = reviewStories([
+    { employer: "Acme", roles: [{
+      title: "Engineer", team: "Platform", location: "Boston", dates: "2022",
+      stories: [{ ...newStory(), title: "Hiring", contribution: "Built tools." }],
+    }] },
+    { employer: "Beta", roles: [{
+      title: "Manager", team: "", dates: "",
+      stories: [{ ...newStory(), contribution: "Hiring an Engineer from Acme for Platform in Boston in 2022." }],
+    }] },
+  ]);
+  for (const excerpt of ["Acme", "Engineer", "Platform", "Boston", "2022", "Hiring"]) {
+    const feedback = { finding: "Clarify responsibilities.", excerpt };
+    const input = { ...review, text: rows.map(row => row.fields) };
+    expect(validateOutput(input, feedback)).toEqual(feedback);
+    expect(linkFinding(input, rows, excerpt, 1), excerpt).toBeUndefined();
+    expect(validateOutput({ ...review, text: [rows[0].fields] }, feedback)).toBeUndefined();
+    expect(linkFinding({ ...review, text: [rows[1].fields] }, rows.slice(1), excerpt, 1)?.storyId).toBe(rows[1].id);
+  }
+});
+
 test("manual evidence quotes one story field and leaves shared quotes in the summary", () => {
   const stories = ["Reduced delays.", "Improved visibility."].map(outcome => ({
     ...newStory(), title: "Reporting", context: "During rollout.",

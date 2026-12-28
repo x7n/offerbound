@@ -131,7 +131,9 @@ export function linkFinding(
   revision: number,
   automaticRoleFields?: string[],
 ): ReviewLink | undefined {
-  if (automaticRoleFields?.some(value => containsTerm(value, excerpt))) return;
+  const metadata = automaticRoleFields ??
+    rows.flatMap(({ fields }) => [fields.role, fields.title]);
+  if (metadata.some(value => value && containsTerm(value, excerpt))) return;
   const matches = rows.filter(({ story }) =>
     automaticRoleFields ? containsTerm(story.contribution, excerpt) : containsStoryTerm(story, excerpt),
   );
