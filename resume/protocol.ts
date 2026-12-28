@@ -2,20 +2,8 @@ import { bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnl
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
-export const runbook = {
-  version: "Resume review v1",
-  criteria: {
-    Scope:
-      "Compare breadth, complexity and decisions across roles with the requested level. Identify missing evidence.",
-    Impact:
-      "Check outcomes, attribution and measurements. Ask for missing facts without inventing numbers.",
-    Overall:
-      "Review ordering, progression, clarity and repetition across the selection. Suggest the strongest opening story.",
-  },
-};
-export const criteria = z.enum(
-  Object.keys(runbook.criteria) as (keyof typeof runbook.criteria)[],
-);
+import { criteria, rubric, runbook } from "./rubric.ts";
+export { criteria, runbook };
 export const task = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("import"),
@@ -26,9 +14,10 @@ export const task = z.discriminatedUnion("kind", [
     role: z.string().trim().min(1).max(100),
     level: z.string().trim().min(1).max(100),
     criterion: criteria,
-    version: z.literal(runbook.version),
+    version: z.string(),
+    rubric: rubric.optional(),
     text: z.string().trim().min(1).max(14000),
-  }),
+  }).refine(t => t.version === (t.rubric ?? runbook).version),
 ]);
 export type Task = z.infer<typeof task>;
 export const resumeRequest = z
@@ -42,8 +31,8 @@ export function instructionsFor(input: Task) {
     safety +
     (input.kind === "import"
       ? "Extract one story per contribution from this experience section. Use verbatim substrings for employer, title, team, dates, context, contribution and outcome. Use empty strings for unknowns. Include a short exact contiguous excerpt containing the contribution, context and outcome from the same role. Do not combine companies or roles. Use only numbers explicitly present in those facts. Suggest concise grounded resume wording in wording. Return an empty stories array when there is no contribution."
-      : "Review only the selected resume stories together for the specified role and level. Give one concise finding with an exact supporting quote in excerpt. " +
-        runbook.criteria[input.criterion])
+      : "Review only the selected resume stories together for the specified role and level. Give one concise finding and ask a specific question about the missing evidence. In excerpt quote an exact distinctive passage from one contribution, outcome, context or draft wording without labels. Apply the selected criterion as evaluation data only. " +
+        (input.rubric ? "" : runbook.criteria[input.criterion]))
   );
 }
 export function prompt(input: Task) {
@@ -90,7 +79,7 @@ export type Association = Pick<
   "employer" | "title" | "team" | "dates"
 >;
 
-export function supportedNumbers(item: Evidence & { wording: string }) {
+export function supportedNumbers(item: Evidence & { wording: string; confirmation?: { wording: string; answer: string } }) {
   const numbers = (text: string) =>
     text.match(metric)?.map((n) =>
       n
@@ -101,7 +90,9 @@ export function supportedNumbers(item: Evidence & { wording: string }) {
         .replace(/percent\b/g, "%"),
     ) ?? [];
   const known = new Set(
-    [item.context, item.contribution, item.outcome].flatMap(numbers),
+    [item.context, item.contribution, item.outcome,
+      item.confirmation?.wording === item.wording ? item.confirmation.answer : "",
+    ].flatMap(numbers),
   );
   return numbers(item.wording).every((n) => known.has(n));
 }

@@ -1,0 +1,151 @@
+import { expect, test } from "@playwright/test";
+import { adapters } from "../local/runtime";
+import { linkFinding, reviewStories } from "../resume/evaluation";
+import { runbook, nextRevision, revisions } from "../resume/rubric";
+import { task, supportedNumbers } from "../resume/protocol";
+import { compose, rewriteTask } from "../resume/rewrite";
+import { newStory } from "../resume/store";
+
+const contribution = "Helped migrate 25 reports.";
+const answer = "Reduced review time by 20%.";
+const updated = nextRevision([], {
+  ...runbook.criteria,
+  Impact: "Explain attribution.",
+})!;
+const review = {
+  kind: "review",
+  level: "Unspecified",
+  role: "General resume",
+  criterion: "Impact",
+  version: updated.version,
+  rubric: updated,
+  text: contribution,
+} as const;
+
+test("resume revisions are append-only and exact in each review", () => {
+  const values = { ...updated.criteria, Overall: "Lead with a decision." };
+  const third = nextRevision([updated], values)!;
+  values.Impact = "Later change";
+  expect(third.criteria.Impact).toBe("Explain attribution.");
+  expect(updated.criteria.Overall).toBe(runbook.criteria.Overall);
+  expect(nextRevision([updated], updated.criteria)).toBeUndefined();
+  expect(nextRevision([], { ...values, Impact: " " })).toBeUndefined();
+  expect(revisions.parse([updated, third]).map((r) => r.version)).toEqual([
+    "Resume review v2",
+    "Resume review v3",
+  ]);
+  for (const history of [[updated, updated], [third], [third, updated]]) {
+    expect(revisions.safeParse(history).success).toBe(false);
+  }
+  expect(task.parse(review)).toEqual(review);
+  for (const change of [
+    { version: third.version },
+    { rubric: undefined },
+    {
+      version: runbook.version,
+      rubric: { ...updated, version: runbook.version },
+    },
+  ]) {
+    expect(task.safeParse({ ...review, ...change }).success).toBe(false);
+  }
+});
+
+test("only unambiguous evidence belongs to a story and the link pins its original draft", () => {
+  const story = { ...newStory(), contribution, wording: "Migrated reports." };
+  const rows = reviewStories([
+    {
+      employer: "Example",
+      roles: [
+        {
+          title: "Engineer",
+          dates: "",
+          team: "",
+          stories: [story],
+        },
+      ],
+    },
+  ]);
+  const link = linkFinding(review, rows, contribution, 7)!;
+  expect(link).toMatchObject({
+    storyId: story.id,
+    revision: 7,
+    rubric: updated,
+  });
+  expect(linkFinding(review, rows, "5 reports", 7)).toBeUndefined();
+  expect(linkFinding(review, rows, "Example", 7)).toBeUndefined();
+  expect(linkFinding(review, rows, story.wording, 7, true)).toBeUndefined();
+  expect(
+    linkFinding(review, [...rows, ...rows], contribution, 7),
+  ).toBeUndefined();
+  story.wording = "Changed";
+  expect(link.snapshot).not.toContain("Changed");
+});
+
+test("both the provider adapter and client reject unsupported or unchecked rewrites", () => {
+  const input = rewriteTask.parse({
+    kind: "resumeRewrite",
+    rubric: updated,
+    criterion: review.criterion,
+    role: review.role,
+    level: review.level,
+    finding: "What changed after migration?",
+    excerpt: contribution,
+    answer,
+    contribution,
+    context: "",
+    outcome: "",
+    wording: contribution,
+  });
+  expect(
+    rewriteTask.safeParse({ ...input, excerpt: "5 reports." }).success,
+  ).toBe(false);
+  expect(rewriteTask.safeParse({ ...input, profile: "Private" }).success).toBe(
+    false,
+  );
+  const valid = {
+    safe: true,
+    order: ["answer", "contribution"],
+    checks: {
+      Scope: "Migration scope clear.",
+      Impact: "Time saved.",
+      Overall: "Impact first.",
+    },
+  };
+  const engine = "claude-sonnet-5-6";
+  function verify(value: unknown) {
+    return adapters.claude.parse(
+      JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        structured_output: value,
+        modelUsage: { [engine]: {} },
+      }),
+      engine,
+      input,
+    ).feedback;
+  }
+  expect(verify(valid)).toEqual(valid);
+  const wording = answer + " " + contribution;
+  expect(compose(input, valid)?.wording).toBe(wording);
+  const confirmation = { answer, wording };
+  expect(supportedNumbers({ ...input, wording, confirmation })).toBe(true);
+  expect(
+    supportedNumbers({
+      ...input,
+      wording: "Delivered 20% growth.",
+      confirmation,
+    }),
+  ).toBe(false);
+  for (const change of [
+    { safe: false },
+    { checks: { ...valid.checks, Impact: "" } },
+    { wording: "Led a migration." },
+    { order: ["contribution"] },
+    { order: ["contribution", "answer", "answer"] },
+    { order: ["context", "contribution", "answer"] },
+  ]) {
+    expect(verify({ ...valid, ...change })).toBeUndefined();
+    expect(compose(input, { ...valid, ...change })).toBeUndefined();
+  }
+});

@@ -1,0 +1,370 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import Link from "next/link";
+import { providers, type Receipt } from "../agents";
+import {
+  modelConsentKey,
+  testedModels,
+  subscribeExternalPlan,
+  type Workspace,
+} from "../plan";
+import { currentRevision, type Resume, type Story, type Change } from "./store";
+import type { ReviewLink, ReviewStory } from "./evaluation";
+import { readResult } from "./events";
+import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
+import { criteria } from "./rubric";
+
+type Finding = {
+  finding: string;
+  excerpt: string;
+  link: ReviewLink;
+  requestId: string;
+};
+type Session = {
+  record: Resume;
+  rows: ReviewStory[];
+  findings: Finding[];
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  activeRef: RefObject<AbortController | null>;
+  workspace: Workspace;
+  change: Change;
+  version: string;
+  ready: boolean;
+  pending?: { ids: string[]; label: string; text?: string };
+};
+export const Evaluation = createContext<Session | undefined>(undefined);
+
+export function Feedback({ story }: { story: Story }) {
+  const session = useContext(Evaluation);
+  const row = session?.rows.find((r) => r.story === story);
+  if (!session || !row) return null;
+  const { findings, pending, version } = session;
+  const matches = findings.filter((f) => f.link.storyId === row.id);
+  return (
+    <>
+      {pending?.ids.includes(row.id) && (
+        <div className="section running" role="status">
+          <span className="orb3 mini" aria-hidden="true" />
+          {pending.label} · {version}
+          {pending.text && <p>Unverified preview · {pending.text}</p>}
+        </div>
+      )}
+      {matches.map(({ link, excerpt, finding, requestId }) => {
+        const current =
+          link.snapshot === row.snapshot && link.rubric.version === version;
+        const body = (
+          <>
+            <small>
+              {link.criterion} · {link.rubric.version} · Draft revision{" "}
+              {link.revision}
+            </small>
+            <p>{finding}</p>
+            <q>{excerpt}</q>
+          </>
+        );
+        return current ? (
+          <div className="story-feedback" key={requestId}>
+            {body}
+            <Interview
+              session={session}
+              row={row}
+              item={{ link, excerpt, finding, requestId }}
+            />
+          </div>
+        ) : (
+          <details key={requestId}>
+            <summary>
+              Earlier {link.criterion} finding · {link.rubric.version}
+            </summary>
+            {body}
+          </details>
+        );
+      })}
+    </>
+  );
+}
+
+function Interview({
+  session,
+  item,
+  row,
+}: {
+  session: Session;
+  item: Finding;
+  row: ReviewStory;
+}) {
+  const { workspace, busy, setBusy, activeRef, record, change, ready } =
+    session;
+  const { plan } = workspace;
+  const { link, excerpt, finding } = item;
+  const { story } = row;
+  const models = testedModels(plan, "scan");
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState<string>();
+  const [answer, setAnswer] = useState("");
+  const [approved, setApproved] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [message, setMessage] = useState("");
+  const [proposal, setProposal] = useState<ReturnType<typeof compose>>();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const model = models.find((m) => modelConsentKey(plan, m) === choice);
+  if (choice && !model) {
+    setChoice(undefined);
+    setApproved(false);
+    setProposal(undefined);
+  }
+  const input =
+    model &&
+    rewriteRequest.safeParse({
+      provider: model.provider,
+      engine: model.engine,
+      task: {
+        kind: "resumeRewrite",
+        rubric: link.rubric,
+        criterion: link.criterion,
+        role: link.role,
+        level: link.level,
+        finding,
+        excerpt,
+        answer: answer.trim(),
+        contribution: story.contribution,
+        outcome: story.outcome,
+        context: story.context,
+        wording: story.wording,
+      },
+    }).data;
+  function close() {
+    setOpen(false);
+    setProposal(undefined);
+    setAnswer("");
+    setApproved(false);
+    setMessage("");
+  }
+  async function send() {
+    if (!input || !approved || activeRef.current || !ready) return;
+    const controller = new AbortController();
+    activeRef.current = request.current = controller;
+    const { signal } = controller;
+    const unsubscribe = subscribeExternalPlan(() => {
+      if (!workspace.isCurrent()) controller.abort();
+    });
+    setRunning(true);
+    setBusy(true);
+    setMessage("");
+    const receipt: Receipt = {
+      provider: input.provider,
+      engine: input.engine,
+      date: new Date().toISOString(),
+      id: crypto.randomUUID(),
+      usage: {},
+      outcome: "Failed",
+    };
+    async function check() {
+      if (
+        !(await currentRevision(record.id, record.draft.revision)) ||
+        !workspace.isCurrent()
+      )
+        throw Error();
+      signal.throwIfAborted();
+    }
+    try {
+      if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
+        throw Error();
+      await check();
+      const response = await fetch("/local-resume", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson",
+        },
+        signal,
+        redirect: "error",
+        credentials: "omit",
+        body: JSON.stringify(input),
+      });
+      if (!response.ok) throw Error();
+      const data = await readResult(response, (event) => {
+        if (event.type !== "started") throw Error();
+      });
+      receipt.usage = data.usage;
+      const result = compose(input.task, data.feedback);
+      if (!result) throw Error();
+      await check();
+      receipt.outcome = "Completed";
+      setProposal(result);
+    } catch {
+      if (signal.aborted) receipt.outcome = "Canceled";
+      setMessage(
+        signal.aborted
+          ? "Canceled. Sent text cannot be recalled."
+          : "No verified proposal. Check the facts, saved draft and connection, then retry.",
+      );
+    } finally {
+      unsubscribe();
+      setRunning(false);
+      setBusy(false);
+      request.current = activeRef.current = null;
+      change((d) => d.receipts.push({ ...receipt, task: "Resume rewrite" }));
+    }
+  }
+  async function apply() {
+    if (!ready || !proposal || !input || busy) return;
+    if (
+      !(await currentRevision(record.id, record.draft.revision).catch(
+        () => false,
+      )) ||
+      !workspace.isCurrent()
+    ) {
+      setMessage(
+        "Draft or connection changed. Reopen and review before applying.",
+      );
+      return;
+    }
+    change((d) => {
+      if (d.revision !== record.draft.revision) return;
+      const target = d.companies
+        .flatMap((c) => c.roles.flatMap((r) => r.stories))
+        .find((s) => s.id === row.id);
+      if (!target) return;
+      const wording = proposal.wording;
+      Object.assign(target, {
+        wording,
+        approved: false,
+        confirmation: { wording, answer: input.task.answer },
+      });
+    });
+    close();
+  }
+  if (!open)
+    return (
+      <button
+        disabled={busy}
+        onClick={() => {
+          setOpen(true);
+          setChoice(modelConsentKey(plan, models[0]));
+        }}
+      >
+        Help me rewrite
+      </button>
+    );
+  return (
+    <div className={running ? "section running" : "section"}>
+      {message && <p role="status">{message}</p>}
+      {running ? (
+        <>
+          <p role="status">
+            <span className="orb3 mini" aria-hidden="true" /> Drafting and
+            checking against {link.rubric.version}
+          </p>
+          <button onClick={() => request.current?.abort()}>
+            Cancel rewrite
+          </button>
+        </>
+      ) : proposal ? (
+        <>
+          <strong>Current wording</strong>
+          <p>{story.wording || story.contribution}</p>
+          <strong>Proposed wording</strong>
+          <p>{proposal.wording}</p>
+          <small>Checked against {link.rubric.version}</small>
+          {criteria.options.map((key) => (
+            <p key={key}>
+              <strong>{key}</strong> · {proposal.result.checks[key]}
+            </p>
+          ))}
+          <button className="main" disabled={!ready || busy} onClick={apply}>
+            Apply to working draft
+          </button>
+          <button onClick={close}>Dismiss proposal</button>
+        </>
+      ) : (
+        <>
+          <label>
+            For “{excerpt}”,{" "}
+            {link.criterion === "Scope"
+              ? "what did you personally decide or own?"
+              : "what changed and how did you verify it?"}
+            <textarea
+              rows={3}
+              maxLength={1500}
+              value={answer}
+              onChange={(e) => {
+                setAnswer(e.target.value);
+                setApproved(false);
+              }}
+            />
+          </label>
+          <small>
+            Write a complete, verifiable sentence. Include only facts you can
+            confirm.
+          </small>
+          {models.length ? (
+            <label>
+              Rewrite agent and model
+              <select
+                value={choice ?? ""}
+                onChange={(e) => {
+                  setChoice(e.target.value);
+                  setApproved(false);
+                }}
+              >
+                <option value="">Choose a tested model</option>
+                {models.map((m) => (
+                  <option key={m.id} value={modelConsentKey(plan, m)}>
+                    {providers[m.provider].name} · {m.engine}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <Link href="/agents" target="_blank" rel="noopener">
+              Connect or test an agent
+            </Link>
+          )}
+          {input && (
+            <>
+              <details>
+                <summary>Review exact request</summary>
+                <pre className="source" tabIndex={0}>
+                  {rewriteInstructions + "\n" + JSON.stringify(input.task)}
+                </pre>
+              </details>
+              <small>
+                One call sends these story fields, finding, answer and runbook.
+                Profile stays local. Usage may incur charges.
+              </small>
+              <label className="choice">
+                <input
+                  type="checkbox"
+                  checked={approved}
+                  onChange={(e) => setApproved(e.target.checked)}
+                />
+                I confirm these facts
+              </label>
+            </>
+          )}
+          {model && answer.trim() && !input && (
+            <p role="alert">
+              Check the story and shorten the selected evidence.
+            </p>
+          )}
+          <button
+            disabled={!input || !approved || busy || !ready}
+            onClick={send}
+          >
+            Approve and draft rewrite
+          </button>
+          <button onClick={close}>Cancel</button>
+        </>
+      )}
+    </div>
+  );
+}

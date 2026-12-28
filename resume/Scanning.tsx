@@ -1,3 +1,4 @@
+import { linkFinding, reviewStories } from "./evaluation";
 import {
   useRef,
   useEffect,
@@ -205,6 +206,8 @@ export function applyScan(
 export type Review = {
   version?: string;
   preliminary?: string;
+  storyIds?: string[];
+  preview?: string;
   count?: number;
   partial?: boolean;
   pending?: boolean;
@@ -438,6 +441,7 @@ export function useUploadScan(
           checked = undefined;
           if (!edited.current) setReview({});
         }
+        let reviewed: ReturnType<typeof reviewStories> = [];
         const saved = await commit((d) => {
           if (canScanOriginal(initial.draft)) {
             const stories = result.stories.map(({ block, item }) => ({
@@ -451,6 +455,9 @@ export function useUploadScan(
               { ...result, stories },
               initial.source.text,
             );
+            reviewed = reviewStories(d.companies).filter(({ story }) =>
+              stories.some(({ block, item }) =>
+                story.origin?.block === block && story.contribution === item.contribution));
           }
           d.receipts.push({
             ...running,
@@ -519,24 +526,34 @@ export function useUploadScan(
         evaluating.current = true;
         running = receipt();
         setStatus(label + " · Finishing evaluation");
-        setReview({
+        const pending = {
           preliminary: checked?.note,
+          storyIds: reviewed.map(row => row.id),
           pending: true,
           count: result.stories.length,
           partial: job?.partial,
-        });
+        };
+        setReview(pending);
         const answer = await call(
           evaluation,
           (event) => {
-            if (event.type !== "started" && event.type !== "finding")
-              throw Error();
+            if (event.type === "started") setReview(pending);
+            else if (event.type === "finding" && provider === "claude" &&
+                (event.fields.finding?.length ?? 0) <= 3000)
+              setReview({ ...pending, preview: event.fields.finding });
+            else throw Error();
           },
           running,
         );
         check();
         const final = validateOutput(evaluation.task, answer);
-        if (edited.current || !final || !("finding" in final)) throw Error();
+        if (evaluation.task.kind !== "review" || !final || !("finding" in final) ||
+            !await currentRevision(initial.id, before + 1) || edited.current) throw Error();
+        check();
         const baseline = {
+          requestId: running.id,
+          selection: evidence,
+          link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, true),
           version: runbook.version,
           finding: final.finding,
           excerpt: final.excerpt,
@@ -627,7 +644,7 @@ export function useUploadScan(
     invalidate,
     edit: (edit: Parameters<Change>[0]) => {
       invalidate(false);
-      change(edit);
+      return change(edit);
     },
     start: (entry: Entry) => {
       setRun((r) => r + 1);

@@ -1161,9 +1161,11 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(text("Overall finding")).toHaveCount(0);
   await wording.fill("Built automated tests.");
   finish();
-  await expect(text("Overall finding")).toBeVisible();
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(text("Impact finding")).toHaveCount(0);
+  await expect(text("Overall finding")).toHaveCount(0);
   expect(calls.slice(3)).toEqual(
-    reviews("Principal").map((task) => ({ ...claude, task })),
+    reviews("Principal").slice(0, 2).map((task) => ({ ...claude, task })),
   );
   await expect(wording).toBeFocused();
   expect(JSON.stringify(calls)).not.toMatch(
@@ -1171,10 +1173,11 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   );
   await expect(text("Saved in this browser")).toBeVisible();
   await page.reload();
-  await expect(text("Overall finding")).toBeVisible();
+  await expect(text("Scope finding")).toBeVisible();
+  await expect(text("Overall finding")).toHaveCount(0);
   const snapshots = page.locator("article details q + p.response");
   expect(await snapshots.allTextContents()).toEqual(
-    reviews("Principal").map((task) => task.text),
+    reviews("Principal").slice(0, 1).map((task) => task.text),
   );
   await head.click();
   await expect(text("Built automated tests.")).toBeVisible();

@@ -1,3 +1,6 @@
+import { Runbook } from "./Runbook";
+import type { Rubric } from "./rubric";
+import { linkFinding, reviewStories } from "./evaluation";
 import { readResult, type StreamEvent } from "./events";
 import { Live, type Scan } from "./Live";
 import { useEffect, useRef, type RefObject, useState, useMemo } from "react";
@@ -23,7 +26,12 @@ import {
   type Task,
 } from "./protocol";
 import { experienceBlocks } from "./template";
-import { appendSection, type Resume, type Change } from "./store";
+import {
+  currentRevision,
+  appendSection,
+  type Resume,
+  type Change,
+} from "./store";
 
 const requestBatch = resumeRequest.array().min(1).max(12);
 
@@ -36,7 +44,11 @@ export function Requests({
   activeRef,
   scan,
   setScan,
+  history = [],
+  saveRevision,
 }: {
+  history?: Rubric[];
+  saveRevision?: (book: Rubric) => void;
   scan?: Scan;
   setScan: (scan?: Scan) => void;
   activeRef: RefObject<AbortController | null>;
@@ -55,6 +67,7 @@ export function Requests({
   const [level, setLevel] = useState("");
   const [destination, setDestination] = useState("");
   const [preview, setPreview] = useState<{
+    revision: number;
     requests: ResumeRequest[];
     profileIds: string[];
     testIds: string;
@@ -66,31 +79,13 @@ export function Requests({
   const { source, draft } = record;
   const importing = mode === "import";
   const excerpts = useMemo(() => experienceBlocks(source.text), [source.text]);
-  const choices = importing
-    ? excerpts
-    : draft.companies.flatMap((c) =>
-        c.roles.flatMap((r) =>
-          r.stories
-            .filter((s) => s.contribution.trim())
-            .map((s) =>
-              [
-                [c.employer, r.title, r.team, r.location, r.dates]
-                  .filter(Boolean)
-                  .join(" · "),
-                s.title && "Story: " + s.title,
-                s.context && "Context: " + s.context,
-                "Contribution: " + s.contribution,
-                s.outcome && "Outcome: " + s.outcome,
-                s.wording &&
-                  s.wording !== s.contribution &&
-                  "Draft wording: " + s.wording,
-              ]
-                .filter(Boolean)
-                .join("\n"),
-            ),
-        ),
-      );
-  const keys = choices.map((text, i) => JSON.stringify([i, text]));
+  const book = history.at(-1) ?? runbook;
+  const rows = reviewStories(draft.companies);
+  const choices = importing ? excerpts : rows.map((row) => row.text);
+  const keys = choices.map((text, i) =>
+    importing ? JSON.stringify([i, text]) : rows[i].snapshot,
+  );
+  const selected = rows.filter((row) => selection.includes(row.snapshot));
   const chosen = choices.filter((_, i) => selection.includes(keys[i]));
   if (importing && custom.trim()) chosen.push(custom);
   const [provider, engine] = destination.split("/") as [Provider, string];
@@ -104,7 +99,8 @@ export function Requests({
     .join("/");
   if (
     preview &&
-    (preview.testIds !== testIds ||
+    ((!importing && preview.revision !== draft.revision) ||
+      preview.testIds !== testIds ||
       !profileIds.some((id) => preview.profileIds.includes(id)))
   ) {
     setPreview(undefined);
@@ -117,7 +113,8 @@ export function Requests({
         role,
         level,
         criterion,
-        version: runbook.version,
+        version: book.version,
+        rubric: history.at(-1),
       }));
   const requests = requestBatch.safeParse(
     tasks.map((task) => ({ provider, engine, task })),
@@ -125,13 +122,21 @@ export function Requests({
   const valid =
     connected &&
     requests?.every(
-      ({ task }) =>
-        task.kind === "review" ||
-        (containsFact(source.text, task.text) &&
-          roleBlocks(task.text).every(clearRole)),
+      (request) =>
+        new Blob([JSON.stringify(request)]).size <= 65536 &&
+        validTask(request.task),
     );
+  function validTask(task: Task) {
+    return (
+      task.kind === "review" ||
+      (containsFact(source.text, task.text) &&
+        roleBlocks(task.text).every(clearRole))
+    );
+  }
   const confirmed =
-    valid && preview && JSON.stringify(preview.requests) === JSON.stringify(requests);
+    valid &&
+    preview &&
+    JSON.stringify(preview.requests) === JSON.stringify(requests);
   function reset() {
     setPreview(undefined);
     setSelection([]);
@@ -147,6 +152,15 @@ export function Requests({
     reset();
     let completed = 0;
     let stories = 0;
+    async function checkRevision() {
+      if (
+        !importing &&
+        !(await currentRevision(record.id, preview!.revision + completed))
+      )
+        throw Error("Stale review");
+      controller.signal.throwIfAborted();
+      if (!workspace.isCurrent()) throw Error();
+    }
     try {
       for (const input of preview.requests) {
         const { task, provider, engine } = input;
@@ -175,9 +189,10 @@ export function Requests({
           started: false,
           streaming: provider === "claude",
           cards: [],
+          storyIds: importing ? undefined : selected.map((row) => row.id),
         };
-        function show(event:StreamEvent) {
-          if(event.type==="field" || event.type==="fit")throw Error();
+        function show(event: StreamEvent) {
+          if (event.type === "field" || event.type === "fit") throw Error();
           if (controller.signal.aborted || !workspace.isCurrent()) return;
           if (event.type === "started") {
             view.started = true;
@@ -206,6 +221,7 @@ export function Requests({
             location.protocol !== "http:"
           )
             throw Error();
+          await checkRevision();
           const res = await fetch("/local-resume", {
             method: "POST",
             headers: {
@@ -222,16 +238,24 @@ export function Requests({
           if (!res.ok) throw Error();
           const data = await readResult(res, show);
           receipt.usage = data.usage;
-          controller.signal.throwIfAborted();
-          if (!workspace.isCurrent()) throw Error();
+          await checkRevision();
           const output = validateOutput(task, data.feedback);
           if (!output) throw Error();
           receipt.outcome = "Completed";
-          change((d) => {
-            if ("stories" in output) appendSection(d, output, task.text, source.text);
+          await change((d) => {
+            if ("stories" in output)
+              appendSection(d, output, task.text, source.text);
             else if (task.kind === "review")
               d.findings.push({
                 ...output,
+                ...(saveRevision && {
+                  link: linkFinding(
+                    task,
+                    selected,
+                    output.excerpt,
+                    preview.revision,
+                  ),
+                }),
                 criterion: task.criterion,
                 target: [task.level, task.role, task.version].join(" · "),
                 selection: task.text,
@@ -247,7 +271,7 @@ export function Requests({
           setStatus(
             receipt.outcome === "Canceled"
               ? "Canceled. Sent text cannot be recalled. Completed results remain."
-              : "Request failed. Check the local server, agent login and selected evidence. Completed results remain.",
+              : "Request failed. Check saved changes, the local server, agent login and selected evidence. Completed results remain.",
           );
           return;
         }
@@ -257,8 +281,9 @@ export function Requests({
           " complete · " +
           completed +
           (completed === 1 ? " call. " : " calls. ") +
-          (importing && !stories ? "No stories returned. Try a narrower excerpt or add a story manually." :
-            "Check the results against your source."),
+          (importing && !stories
+            ? "No stories returned. Try a narrower excerpt or add a story manually."
+            : "Check the results against your source."),
       );
     } finally {
       setScan();
@@ -266,215 +291,250 @@ export function Requests({
       setBusy(false);
     }
   }
+  if (busy && !scan) return null;
   return (
-    <section ref={panel} className={busy ? "section requests running" : "section requests"}>
-      <div className="actions">
-        {busy && <span className="orb3" aria-hidden="true" />}
-        <h2>{importing ? "Import experience" : "Whole-resume review"}</h2>
-        {busy && (
-          <button onClick={() => activeRef.current?.abort()}>
-            Cancel request
-          </button>
-        )}
-      </div>
-      <p role="status">
-        {busy ? status : confirmed ? "Review before sharing · Nothing sent yet" : status}
-      </p>
-      {scan && <Live scan={scan} />}
-      {busy && (
-        <small>
-          Each completed request adds its verified{" "}
-          {importing ? "section" : "finding"} immediately. You can keep editing
-          above.
-        </small>
+    <>
+      {saveRevision && (
+        <Runbook
+          history={history}
+          save={saveRevision}
+          disabled={busy}
+          rerun={() => {
+            reset();
+            setMode("review");
+            setRole(role.trim() || "General resume");
+            setLevel(level.trim() || "Unspecified");
+            setSelection(rows.map((row) => row.snapshot));
+            panel.current?.scrollIntoView({ block: "start" });
+          }}
+        />
       )}
-      {!busy && (
-        <>
-          <div className="actions">
-            {!source.blank && (
-              <button
-                aria-pressed={importing}
-                onClick={() => {
-                  reset();
-                  setMode("import");
-                }}
-              >
-                Extract stories
-              </button>
-            )}
-            <button
-              aria-pressed={!importing}
-              onClick={() => {
-                reset();
-                setMode("review");
-              }}
-            >
-              Evaluate with runbook
+      <section
+        ref={panel}
+        className={busy ? "section requests running" : "section requests"}
+      >
+        <div className="actions">
+          {busy && <span className="orb3" aria-hidden="true" />}
+          <h2>{importing ? "Import experience" : "Whole-resume review"}</h2>
+          {busy && (
+            <button onClick={() => activeRef.current?.abort()}>
+              Cancel request
             </button>
-          </div>
-          {!importing && (
-            <>
-              <p>
-                {runbook.version} · Review the selected stories together.
-                Unselected material stays outside the review.
-              </p>
-              <div className="grid">
-                <label>
-                  Target role
-                  <input
-                    value={role}
-                    onChange={(e) => {
-                      setRole(e.target.value);
-                      setPreview(undefined);
-                    }}
-                  />
-                </label>
-                <label>
-                  Level
-                  <input
-                    value={level}
-                    onChange={(e) => {
-                      setLevel(e.target.value);
-                      setPreview(undefined);
-                    }}
-                  />
-                </label>
-              </div>
-              {Object.entries(runbook.criteria).map(([k, v]) => (
-                <p key={k}>
-                  <strong>{k}</strong> · {v}
-                </p>
-              ))}
-            </>
           )}
-          {!plan.connections.length ? (
-            <p>
-              <Link href="/agents" target="_blank" rel="noopener">
-                Connect a personal agent (opens in a new tab)
-              </Link>{" "}
-              for optional help, or edit manually above.
-            </p>
-          ) : (
-            <>
-              <label>
-                Destination
-                <select
-                  value={connected ? destination : ""}
-                  onChange={(e) => {
+        </div>
+        <p role="status">
+          {busy
+            ? status
+            : confirmed
+              ? "Review before sharing · Nothing sent yet"
+              : status}
+        </p>
+        {scan && <Live scan={scan} />}
+        {busy && (
+          <small>
+            Each completed request adds its verified{" "}
+            {importing ? "section" : "finding"} immediately. You can keep
+            editing above.
+          </small>
+        )}
+        {!busy && (
+          <>
+            <div className="actions">
+              {!source.blank && (
+                <button
+                  aria-pressed={importing}
+                  onClick={() => {
                     reset();
-                    setDestination(e.target.value);
+                    setMode("import");
                   }}
                 >
-                  <option value="">Choose an agent and model</option>
-                  {plan.connections.map((id) =>
-                    providers[id].engines.map((model) => (
-                      <option value={id + "/" + model} key={model}>
-                        {providers[id].name} · {model}
-                      </option>
-                    )),
-                  )}
-                </select>
-              </label>
-              <details open={!importing || !!selection.length || !!custom}>
-                <summary>
-                  {importing ? "Choose experience excerpts" : "Choose stories"}
-                </summary>
-                <p>
-                  Nothing is selected initially. Check for contact details and
-                  private material. Filtering can miss them.
-                </p>
-                {importing && (
-                  <p>
-                    Select a role and its contributions. Check the source
-                    matches above for any unassigned text. Use a narrower
-                    excerpt for ambiguous roles.
-                  </p>
-                )}
-                {choices.map((text, i) => (
-                  <label className="choice" key={i}>
-                    <input
-                      type="checkbox"
-                      checked={selection.includes(keys[i])}
-                      onChange={(e) => {
-                        setPreview(undefined);
-                        setSelection(
-                          e.target.checked
-                            ? [...selection, keys[i]]
-                            : selection.filter((n) => n !== keys[i]),
-                        );
-                      }}
-                    />
-                    <span className="response">{text}</span>
-                  </label>
-                ))}
-                {importing ? (
-                  <label>
-                    Additional exact excerpt from original
-                    <textarea
-                      value={custom}
-                      onChange={(e) => {
-                        setPreview(undefined);
-                        setCustom(e.target.value);
-                      }}
-                    />
-                  </label>
-                ) : (
-                  !choices.length && (
-                    <p>Add a contribution before requesting a review.</p>
-                  )
-                )}
-              </details>
-              {chosen.length > 0 && !valid && connected && (
-                <p role="alert">
-                  {importing
-                    ? "Keep the heading and contribution on separate lines and include complete numbers."
-                    : "Enter the target role and level."}{" "}
-                  Select up to 12 sections of 8,000 characters each or 14,000
-                  characters total for review.
-                </p>
-              )}
-              {confirmed ? (
-                <>
-                  <h3>
-                    {providers[provider].name} · {engine}{" "}
-                    · {preview.requests.length} calls
-                  </h3>
-                  <p>
-                    {provider === "claude"
-                      ? "Claude may preview unverified fields as they arrive."
-                      : "Codex returns text at request completion."}{" "}
-                    Only validated results are saved. The CLI adds its own
-                    system context and output schema. Editing during the run
-                    leaves the approved requests unchanged. Provider usage may
-                    incur charges.
-                  </p>
-                  {preview.requests.map((r, i) => (
-                    <div key={i}>
-                      <strong>Call {i + 1}</strong>
-                      <pre tabIndex={0} className="source">
-                        {prompt(r.task)}
-                      </pre>
-                    </div>
-                  ))}
-                  <div className="actions">
-                    <button className="main" onClick={send}>
-                      Approve and send
-                    </button>
-                    <button onClick={reset}>Cancel sharing</button>
-                  </div>
-                </>
-              ) : (
-                <button
-                  disabled={!valid}
-                  onClick={() => requests && setPreview({ requests, profileIds, testIds })}
-                >
-                  Preview requests
+                  Extract stories
                 </button>
               )}
-            </>
-          )}
-        </>
-      )}
-    </section>
+              <button
+                aria-pressed={!importing}
+                onClick={() => {
+                  reset();
+                  setMode("review");
+                }}
+              >
+                Evaluate with runbook
+              </button>
+            </div>
+            {!importing && (
+              <>
+                <p>
+                  {book.version} · Review the selected stories together.
+                  Unselected material stays outside the review.
+                </p>
+                <div className="grid">
+                  <label>
+                    Target role
+                    <input
+                      value={role}
+                      onChange={(e) => {
+                        setRole(e.target.value);
+                        setPreview(undefined);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Level
+                    <input
+                      value={level}
+                      onChange={(e) => {
+                        setLevel(e.target.value);
+                        setPreview(undefined);
+                      }}
+                    />
+                  </label>
+                </div>
+                {Object.entries(book.criteria).map(([k, v]) => (
+                  <p key={k}>
+                    <strong>{k}</strong> · {v}
+                  </p>
+                ))}
+              </>
+            )}
+            {!plan.connections.length ? (
+              <p>
+                <Link href="/agents" target="_blank" rel="noopener">
+                  Connect a personal agent (opens in a new tab)
+                </Link>{" "}
+                for optional help, or edit manually above.
+              </p>
+            ) : (
+              <>
+                <label>
+                  Destination
+                  <select
+                    value={connected ? destination : ""}
+                    onChange={(e) => {
+                      reset();
+                      setDestination(e.target.value);
+                    }}
+                  >
+                    <option value="">Choose an agent and model</option>
+                    {plan.connections.map((id) =>
+                      providers[id].engines.map((model) => (
+                        <option value={id + "/" + model} key={model}>
+                          {providers[id].name} · {model}
+                        </option>
+                      )),
+                    )}
+                  </select>
+                </label>
+                <details open={!importing || !!selection.length || !!custom}>
+                  <summary>
+                    {importing
+                      ? "Choose experience excerpts"
+                      : "Choose stories"}
+                  </summary>
+                  <p>
+                    Nothing is selected initially. Check for contact details and
+                    private material. Filtering can miss them.
+                  </p>
+                  {importing && (
+                    <p>
+                      Select a role and its contributions. Check the source
+                      matches above for any unassigned text. Use a narrower
+                      excerpt for ambiguous roles.
+                    </p>
+                  )}
+                  {choices.map((text, i) => (
+                    <label className="choice" key={i}>
+                      <input
+                        type="checkbox"
+                        checked={selection.includes(keys[i])}
+                        onChange={(e) => {
+                          setPreview(undefined);
+                          setSelection(
+                            e.target.checked
+                              ? [...selection, keys[i]]
+                              : selection.filter((n) => n !== keys[i]),
+                          );
+                        }}
+                      />
+                      <span className="response">{text}</span>
+                    </label>
+                  ))}
+                  {importing ? (
+                    <label>
+                      Additional exact excerpt from original
+                      <textarea
+                        value={custom}
+                        onChange={(e) => {
+                          setPreview(undefined);
+                          setCustom(e.target.value);
+                        }}
+                      />
+                    </label>
+                  ) : (
+                    !choices.length && (
+                      <p>Add a contribution before requesting a review.</p>
+                    )
+                  )}
+                </details>
+                {chosen.length > 0 && !valid && connected && (
+                  <p role="alert">
+                    {importing
+                      ? "Keep the heading and contribution on separate lines and include complete numbers."
+                      : "Enter the target role and level."}{" "}
+                    Select up to 12 sections of 8,000 characters each or 14,000
+                    characters total for review.
+                  </p>
+                )}
+                {confirmed ? (
+                  <>
+                    <h3>
+                      {providers[provider].name} · {engine} ·{" "}
+                      {preview.requests.length} calls
+                    </h3>
+                    <p>
+                      {provider === "claude"
+                        ? "Claude may preview unverified fields as they arrive."
+                        : "Codex returns text at request completion."}{" "}
+                      Only validated results are saved. The CLI adds its own
+                      system context and output schema. Editing during the run
+                      stops an outdated review. Provider usage may incur
+                      charges.
+                    </p>
+                    {preview.requests.map((r, i) => (
+                      <div key={i}>
+                        <strong>Call {i + 1}</strong>
+                        <pre tabIndex={0} className="source">
+                          {prompt(r.task)}
+                        </pre>
+                      </div>
+                    ))}
+                    <div className="actions">
+                      <button className="main" onClick={send}>
+                        Approve and send
+                      </button>
+                      <button onClick={reset}>Cancel sharing</button>
+                    </div>
+                  </>
+                ) : (
+                  <button
+                    disabled={!valid}
+                    onClick={() =>
+                      requests &&
+                      setPreview({
+                        revision: draft.revision,
+                        requests,
+                        profileIds,
+                        testIds,
+                      })
+                    }
+                  >
+                    Preview requests
+                  </button>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </section>
+    </>
   );
 }

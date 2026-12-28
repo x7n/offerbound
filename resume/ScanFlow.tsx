@@ -155,6 +155,9 @@ export function ScanFlow({
                 <p>{review.preliminary}</p>
               </article>
             )}
+            {review.pending && review.preview && (
+              <p>Unverified preview · {review.preview}</p>
+            )}
             {review.finding ? (
               <article className="card">
                 <strong>

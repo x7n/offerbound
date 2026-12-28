@@ -1,4 +1,5 @@
 import type { DesignTask } from "../design.ts";
+import type { RewriteRequest } from "../resume/rewrite.ts";
 import {
   fieldProjection,
   type ScanRequest,
@@ -52,6 +53,7 @@ export function project(task: ScanTask | FitTask | DesignTask, send: Send) {
 export function observe(
   input:
     | ResumeRequest
+    | RewriteRequest
     | ScanRequest
     | { provider: string; task: FitTask | DesignTask },
   send: Send,
@@ -76,12 +78,7 @@ export function observe(
       }
       return;
     }
-    if (
-      input.task.kind === "design" ||
-      input.task.kind === "scan" ||
-      input.task.kind === "fit"
-    )
-      return;
+    if (input.task.kind !== "import") return;
     const rows = (value as { stories?: unknown })?.stories;
     if (!Array.isArray(rows) || rows.length > 40) return;
     for (const [index, row] of rows.entries()) {
