@@ -135,6 +135,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   const history = page.locator("#round-" + rounds[1].id);
   await expect(history).toBeInViewport();
   await expect(history).toContainText("10:00 · Payments");
+  await expect(history).toContainText("Behavioral · Scheduled · Interviewing");
   await history.locator("summary").click();
   await expect(history).toContainText("Team example");
   await page.goBack();

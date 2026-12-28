@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   hasRoundHistory,
+  interviewStatus,
   scheduleLabels,
   slot,
   roundTypes,
@@ -481,8 +482,11 @@ export default function InterviewProcess(
     );
   }
   function interview(r: Interview) {
-    const focused = application && selected &&
-      (selected.expected === r.id || selected.id === r.id);
+    const focused =
+      application && selected &&
+      (selected.expected === r.id || selected.id === r.id)
+        ? scheduleLabels(company, application, selected)
+        : undefined;
     const schedule = r.original ?? r.schedule;
     const linked = r.original?.linked;
     return (
@@ -501,9 +505,10 @@ export default function InterviewProcess(
             {practice(r)}
           </div>
         </div>
-        {focused ? (
+        {focused && selected && application ? (
           <p>
-            {slot(selected)} · {scheduleLabels(company, application, selected).context} · {application.status}
+            {slot(selected)} · {focused.context} · {focused.name} ·{" "}
+            {interviewStatus(selected)} · {application.status}
           </p>
         ) : schedule && (
           <p>

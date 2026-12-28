@@ -55,7 +55,7 @@ function ApplicationRow({
   }
   const next = ordered.find(upcoming);
   const matches = ordered.filter((item) => interviewStatus(item) === filter);
-  const showAll = !matches.length;
+  const candidates = matches.length ? matches : ordered;
 
   function interview(item: Scheduled) {
     const { label } = scheduleLabels(company, app, item);
@@ -81,9 +81,11 @@ function ApplicationRow({
     );
   }
 
-  const primary = showAll
-    ? (next ?? ordered.at(-1))
-    : (matches.find(upcoming) ?? matches.at(-1));
+  const latest = candidates.at(-1);
+  const primary =
+    candidates.find(upcoming) ??
+    candidates.findLast((s) => s.date === latest?.date && s.time) ??
+    latest;
   const others = ordered.filter((s) => s !== primary && s !== next);
   return (
     <article className="panel application-row">
