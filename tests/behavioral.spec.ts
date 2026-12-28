@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { session } from "../interviews";
 import { testedModels } from "../plan";
 import { anchors } from "../runbook";
 import { coaching, rewrite, validateCoach } from "../coaching";
@@ -374,8 +375,12 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   const [s] = (await state()).sessions;
   expect(s.origin.versionId).toBeTruthy();
   expect(JSON.stringify(s)).not.toContain("riley@example.test");
-  await page.getByLabel("Your response").clear();
-  await page.getByLabel("Your response").fill("An unrelated response.");
+  const response = page.getByLabel("Your response");
+  await response.press("End");
+  await page.keyboard.insertText(" I checked adoption.");
+  expect((await state()).sessions[0].origin).toEqual(s.origin);
+  await response.selectText();
+  await page.keyboard.insertText("An unrelated response.");
   await click("Finish practice");
   const [replacement] = (await state()).sessions;
   expect(replacement.story).toBeUndefined();
@@ -466,7 +471,7 @@ test("BP: both orders must fit before sharing a rewrite", () => {
   expect(request(99).success).toBe(false);
 });
 
-test("BP: retry saves the proposal and clearing retires assistance", async ({ page }) => {
+test("BP: retry saves the proposal and replacement retires assistance", async ({ page }) => {
   const { click, state, url } = await seed(page);
   await page.goto(url);
   await page.getByText("Browse questions").first().click();
@@ -519,8 +524,11 @@ test("BP: retry saves the proposal and clearing retires assistance", async ({ pa
   await expect(response).toHaveValue(original + "\n\n" + context);
   expect(requests).toBe(2);
   expect((await state()).sessions[0].rewritten).toBe(true);
-  await response.clear();
-  await response.fill("I wrote a different response.");
+  await response.press("End");
+  await page.keyboard.insertText(" I checked again.");
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.selectText();
+  await page.keyboard.insertText("I wrote a different response.");
   await click("Finish practice");
   const saved = await state();
   expect(saved.sessions[0].changes[0].applied).toBe(true);
@@ -568,4 +576,58 @@ test("PH: a changed interview cannot accept a stale draft's first edit", async (
   await expect(page.getByText("Merge lists")).toBeVisible();
   expect((await state()).sessions).toBeUndefined();
   expect((await state()).practice).toBeUndefined();
+});
+
+test("BP: failed reassessment keeps completed feedback and both receipts", async ({
+  page,
+}) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByText("Start from a private story").click();
+  await page.getByLabel("Paste a Work Experience story").fill(answer);
+  await click("Use this story");
+  await page.getByLabel("Your response").clear();
+  expect((await state()).sessions[0].story).toBeUndefined();
+  await page.getByLabel("Your response").fill(answer);
+  let requests = 0;
+  await page.route("**/local-assessment", (route) => {
+    if (++requests > 1)
+      return route.fulfill({ status: 502, json: { usage: {} } });
+    return route.fulfill({
+      json: {
+        usage: {},
+        feedback: {
+          relationship: "inconclusive",
+          verdict: "Insufficient evidence",
+          evidence: answer,
+          reason: "Scope unclear.",
+          followUp: "What was the impact?",
+        },
+      },
+    });
+  });
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText("Improve with agent")).toBeVisible();
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText(/Draft saved locally · Evaluated/)).toBeVisible();
+  await click("Improve with agent");
+  await expect(page.getByLabel(/Additional evidence/)).toBeVisible();
+  await click("Keep my response");
+  await click("Finish practice");
+  const saved = await state();
+  expect(saved.practice[0].assistance).toBe("Evaluated");
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText(/Leadership.* · Evaluated/)).toBeVisible();
+  const [record] = saved.sessions;
+  const [completed, failed] = record.evaluations;
+  expect(completed.findings[0].receipt.outcome).toBe("Completed");
+  expect(failed.findings[0].receipt.outcome).toBe("Failed");
+  expect(session.safeParse(record).success).toBe(true);
+  delete completed.findings[0].feedback.relationship;
+  expect(session.safeParse(record).success).toBe(false);
 });

@@ -44,7 +44,7 @@ const finding = z.object({
   name,
   expectation: name,
   signal: signal.optional(),
-  feedback: judgment.partial({ relationship: true }).optional(),
+  feedback: judgment.optional(),
   receipt,
 });
 const attribution = {

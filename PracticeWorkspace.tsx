@@ -24,13 +24,13 @@ type Check = Pick<Card, "name" | "expectation" | "signal">;
 type Props = Context & { initial: Session; close: () => void };
 
 function activeEvaluation(s: Session, company: Company) {
-  const latest = s.evaluations.at(-1);
-  if (
-    latest?.revision === s.revision &&
-    latest.runbook === (company.runbookVersion ?? 1) &&
-    latest.rubric === rubricVersion
-  )
-    return latest;
+  const matching = s.evaluations.filter(
+    (e) =>
+      e.revision === s.revision &&
+      e.runbook === (company.runbookVersion ?? 1) &&
+      e.rubric === rubricVersion,
+  );
+  return matching.findLast((e) => e.complete) ?? matching.at(-1);
 }
 function status(evaluated?: boolean) {
   return evaluated ? "Evaluated" : "Unassessed";
@@ -140,6 +140,17 @@ export function PracticeWorkspace({
   close,
 }: Props) {
   const [s, setSession] = useState(initial);
+  const response = useRef<HTMLTextAreaElement>(null);
+  const replacing = useRef(false);
+  useEffect(() => {
+    const field = response.current!;
+    function beforeInput() {
+      replacing.current =
+        field.selectionStart === 0 && field.selectionEnd === field.value.length;
+    }
+    field.addEventListener("beforeinput", beforeInput);
+    return () => field.removeEventListener("beforeinput", beforeInput);
+  }, []);
 
   const [unsaved, setUnsaved] = useState(false);
   const [stored, setStored] = useState(
@@ -269,11 +280,6 @@ export function PracticeWorkspace({
     save({
       ...s,
       ...patch,
-      ...(!answer.trim() && {
-        story: undefined,
-        origin: undefined,
-        rewritten: undefined,
-      }),
       answer,
       revision: s.revision + 1,
     });
@@ -443,10 +449,21 @@ export function PracticeWorkspace({
         <label>
           {q.type === "Behavioral" ? "Your response" : "Design notes"}
           <textarea
+            ref={response}
             rows={8}
             disabled={busy || conflict}
             value={s.answer}
-            onChange={(e) => edit(e.target.value)}
+            onChange={(e) => {
+              const answer = e.target.value;
+              const resetSource = replacing.current || !answer.trim();
+              replacing.current = false;
+              edit(
+                answer,
+                resetSource
+                  ? { story: undefined, origin: undefined, rewritten: undefined }
+                  : undefined,
+              );
+            }}
           />
         </label>
         <small>
