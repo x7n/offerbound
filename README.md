@@ -565,10 +565,20 @@ Reading a version grants no permission to share it or evaluate Profile.
 For submitted versions, see [Applications and Today](#applications-and-today).
 For backup coverage and limits, see [local backup and inspection](docs/backup.md).
 
-Select a version to **Download full resume (.txt)**. Review the warning
-before sharing the file. It includes the selected version’s private Profile
-and any unverified wording. **Story details** are separate from the
-downloaded resume text. Downloading does not approve stories.
+Open a saved version or follow a submitted resume link. Choose
+**Download full resume (.txt)**, **Download PDF** or **Download Word (.docx)**.
+The formatted files use one single-column Offerbound template and a generic
+versioned filename. They use the selected snapshot, including private Profile
+fields and any unverified wording. Check the file before sharing it.
+**Story details** are separate from downloaded wording. Downloading does
+not approve stories or change the draft, original or submission.
+
+The browser generates both formats locally without an agent. PDF embeds
+subsets of locally packaged Noto Sans and Noto Sans SC (SIL Open Font
+License). If a character is unavailable, use Word or TXT. Word paragraphs
+are editable and use fonts available on the reader’s device. Line and page
+breaks can vary. Neither format reproduces the imported layout.
+
 **Compare versions** shows resume text and story facts side by side
 when versions differ. **Restore as draft** replaces the
 working draft after confirmation and leaves every saved version intact.

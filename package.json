@@ -12,18 +12,23 @@
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "local": "node --experimental-strip-types local/server.ts",
-    "assets": "node -e \"require('node:fs').cpSync('node_modules/@excalidraw/excalidraw/dist/prod/fonts','public/excalidraw/fonts',{recursive:true})\"",
+    "assets": "node -e \"require('node:fs').cpSync('node_modules/@excalidraw/excalidraw/dist/prod/fonts','public/excalidraw/fonts',{recursive:true})\" && node resume/fonts.mjs",
     "predev": "npm run assets",
     "prebuild": "npm run assets"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
+    "@expo-google-fonts/noto-sans": "^0.4.2",
+    "@expo-google-fonts/noto-sans-sc": "^0.4.4",
+    "docx": "^9.22.0",
+    "fontkit": "^3.1.1",
     "idb": "^8.0.4",
     "lucide-react": "^1.96.0",
     "mammoth": "^1.13.1",
     "next": "^16.5.3",
     "partial-json": "0.1.7",
     "pdfjs-dist": "^6.5.438",
+    "pdfkit": "^0.21.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"
@@ -31,6 +36,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
+    "@types/pdfkit": "^0.17.7",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",

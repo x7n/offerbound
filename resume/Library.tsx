@@ -1,5 +1,6 @@
 import { download } from "./download";
-import { useEffect, useState } from "react";
+import { paragraphs } from "./formatted";
+import { useEffect, useRef, useState } from "react";
 import { deletionChannel } from "./channels";
 import {
   create,
@@ -501,6 +502,44 @@ function VersionActions({
   );
 }
 
+function FormattedDownloads({ version, number }: { version: ResumeVersion; number: number }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  async function saveFile(format: "PDF" | "Word") {
+    setBusy(format);
+    setError("");
+    try {
+      const lines = paragraphs(version);
+      const file = format === "PDF"
+        ? await (await import("./pdfExport")).pdf(lines)
+        : await (await import("./word")).word(lines);
+      if (active.current)
+        download(file, `Offerbound-resume-v${number}.${format === "PDF" ? "pdf" : "docx"}`);
+    } catch {
+      setError(`Could not create ${format}. Retry or choose another format.`);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return <>
+    {(["PDF", "Word"] as const).map(format => (
+      <button key={format} type="button" aria-describedby="resume-download-warning"
+        aria-disabled={!!busy} onClick={() => !busy && void saveFile(format)}>
+        {format === "PDF" ? "Download PDF" : "Download Word (.docx)"}
+      </button>
+    ))}
+    {busy && <span role="status">Preparing {busy}…</span>}
+    {error && <span role="alert">{error}</span>}
+  </>;
+}
+
 export function Preview({
   resumeId,
   versionId,
@@ -533,6 +572,7 @@ export function Preview({
         <StoryDetails facts={storyFacts(version)} />
         <p id="resume-download-warning">
           This download may include private information and unverified wording.
+          Downloading does not approve stories.
         </p>
         <div className="actions">
           <button
@@ -548,6 +588,7 @@ export function Preview({
           >
             Download full resume (.txt)
           </button>
+          <FormattedDownloads version={version} number={number} />
           <button onClick={close}>Close preview</button>
         </div>
       </article>

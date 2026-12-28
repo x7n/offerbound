@@ -562,3 +562,120 @@ test("editing an application retains an unavailable historical submission", asyn
     JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0].applications[0],
   )).toMatchObject({ title: "Updated", submitted });
 });
+
+test("formatted downloads use only the selected saved wording, including submitted versions", async ({ page }, info) => {
+  const { app } = await submittedApplication(page);
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("Newer candidate");
+  await page.getByText("Save version", { exact: true }).click();
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  const { resumeId, versionId } = app.submitted;
+  const heading = "Staff Engineer, " + "International Infrastructure & Developer Experience ".repeat(4);
+  await page.evaluate(({ resumeId, versionId, heading }) => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open("offerbound-resumes");
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction("versions", "readwrite");
+      const store = tx.objectStore("versions");
+      const key = [resumeId, versionId];
+      const read = store.get(key);
+      read.onsuccess = () => {
+        const version = read.result;
+        Object.assign(version.template, {
+          name: "Zoë Łukasz 张三", summary: "", custom: [{ label: "Availability", value: "München & 東京" }],
+          skills: [{ label: "Languages", value: "C++, Go <3" }],
+          schools: [{ school: "Université", degree: "BS", subject: "Math", dates: "2012", location: "Paris", details: "Honors" }],
+          sections: [{ label: "Awards", value: "Best in class" }],
+        });
+        const story = { title: "Reliability", wording: "Reduced latency by 25% – “fast” isn’t enough.", context: "Private context", contribution: "", outcome: "" };
+        version.companies = [{ employer: "Cedar Labs", roles: [
+          { title: heading, team: "Platform", dates: "2020–2025", location: "Zürich", stories: [story] },
+          { title: "Engineer", team: "", dates: "2012–2020", location: "Oslo",
+            stories: Array.from({ length: 72 }, (_, i) => ({ ...story, title: "", wording: "Project " + i + ". " + story.wording })) },
+        ] }];
+        store.put(version, key);
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+  }), { resumeId, versionId, heading });
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  const preview = page.locator(".snapshot");
+  await expect(preview).toContainText("Zoë");
+  const state = async () => (await page.context().storageState({ indexedDB: true })).origins;
+  const before = await state();
+  expect(JSON.stringify(before)).toContain("offerbound-resumes");
+  const unexpected: string[] = [];
+  const track = (request: import("@playwright/test").Request) => {
+    const url = new URL(request.url());
+    if (url.origin !== info.project.use.baseURL || request.method() !== "GET" ||
+        !/^\/(?:_next\/static\/|resume-fonts\/NotoSans(?:SC)?_(?:400Regular|700Bold)\.ttf$)/.test(url.pathname) ||
+        url.search) unexpected.push(request.url());
+  };
+  page.on("request", track);
+  async function save(name: string, extension: string) {
+    const button = preview.getByRole("button", { name });
+    await expect(button).toHaveAccessibleDescription(/private information and unverified wording/);
+    const file = page.waitForEvent("download", { timeout: 10000 });
+    await button.press("Enter");
+    const download = await file;
+    expect(download.suggestedFilename()).toBe("Offerbound-resume-v1." + extension);
+    const path = info.outputPath("resume." + extension);
+    await download.saveAs(path);
+    return path;
+  }
+  await page.route("**/resume-fonts/*", route => route.abort());
+  await preview.getByText("Download PDF").click();
+  await expect(preview.getByRole("alert")).toContainText("Could not create PDF");
+  await page.unroute("**/resume-fonts/*");
+  const pdf = await save("Download PDF", "pdf");
+  await expect(preview.getByRole("alert")).toHaveCount(0);
+  page.off("request", track);
+  await page.goto("/applications");
+  await page.getByRole("link", { name: /Pasted resume/ }).click();
+  await expect(preview).toContainText("Zoë");
+  page.on("request", track);
+  await page.evaluate(() => {
+    const create = URL.createObjectURL;
+    URL.createObjectURL = () => {
+      URL.createObjectURL = create;
+      throw Error("Download unavailable");
+    };
+  });
+  await preview.getByText("Download Word (.docx)").press("Space");
+  await expect(preview.getByRole("alert")).toContainText("Could not create Word");
+  const word = await save("Download Word", "docx");
+  await expect(preview.getByRole("alert")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const { readFile } = await import("node:fs/promises");
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const parsed = await getDocument({ data: new Uint8Array(await readFile(pdf)) }).promise;
+  expect(parsed.numPages).toBeGreaterThan(1);
+  const pages: string[] = [];
+  for (let i = 1; i <= parsed.numPages; i++) {
+    const sheet = await parsed.getPage(i);
+    const { items } = await sheet.getTextContent();
+    pages.push(items.map(item => "str" in item ? item.str + (item.hasEOL ? " " : "") : "").join(""));
+  }
+  const mammoth = await import("mammoth");
+  const { value } = await mammoth.extractRawText({ path: word });
+  const wording = "Reduced latency by 25% – “fast” isn’t enough.";
+  const expected = [
+    "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 東京",
+    "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
+    heading + " · Platform · 2020–2025 · Zürich", "Reliability", wording,
+    "Engineer · 2012–2020 · Oslo",
+    ...Array.from({ length: 72 }, (_, i) => "Project " + i + ". " + wording),
+    "", "Education", "Pacific College", "Université · BS · Math · 2012 · Paris · Honors",
+    "", "Awards", "Best in class",
+  ];
+  const txt = page.waitForEvent("download");
+  await preview.getByText("Download full resume (.txt)").click();
+  expect(await readFile(await (await txt).path(), "utf8")).toBe(expected.join("\n"));
+  const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
+  for (const text of [pages.join(" "), value])
+    expect(normalize(text)).toBe(normalize(expected.slice(1).join(" ")));
+  expect(unexpected).toEqual([]);
+  expect(await state()).toEqual(before);
+});
