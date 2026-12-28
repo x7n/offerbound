@@ -3,6 +3,7 @@ import { mkdir, symlink } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { fitInstructions, type FitTask } from "../resume/fit.ts";
 import { scanInstructions, type ScanTask } from "../resume/scan.ts";
 import { project, scanOutputLimit, type Send } from "./progress.ts";
 
@@ -27,7 +28,7 @@ export const disabledTools = [
 export async function codexScan(
   root: string,
   model: string,
-  task: ScanTask,
+  task: ScanTask | FitTask,
   format: string,
   signal: AbortSignal,
   send: Send,
@@ -132,7 +133,8 @@ export async function codexScan(
               approvalPolicy: "never",
               sandbox: "read-only",
               cwd,
-              baseInstructions: scanInstructions,
+              baseInstructions:
+                task.kind === "fit" ? fitInstructions : scanInstructions,
             },
             2,
           );

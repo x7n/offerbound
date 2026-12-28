@@ -1,0 +1,308 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fitProjection, validateFit, type FitTask } from "../resume/fit";
+
+const posting =
+  "Build dashboards. Support 12 teams. Operate Kubernetes clusters.";
+const contribution = "Built release dashboards for 12 teams.";
+const wording = "Built release dashboards.";
+const edited = "Developed release dashboards for 12 teams.";
+const checks = [
+  "Build dashboards.",
+  "Support 12 teams.",
+  "Operate Kubernetes clusters.",
+].map((requirement, i) => ({
+  requirement,
+  status: ["Supported", "Partial evidence", "Evidence missing"][i],
+  resume: i === 2 ? -1 : 0,
+  experience: i === 2 ? -1 : 0,
+  recommendation: [
+    "Keep the dashboard example.",
+    "Mention the team count.",
+    "Add cluster evidence if available.",
+  ][i],
+}));
+
+test("rejects uncited coverage, invented requirements and private stream fields", () => {
+  const task: FitTask = {
+    kind: "fit",
+    posting,
+    evidence: [{ wording, contribution, context: "", outcome: "" }],
+  };
+  expect(validateFit(task, { checks })).toBeTruthy();
+  for (const patch of [
+    { resume: -1 },
+    { experience: 1 },
+    { requirement: "Build APIs" },
+    { status: "Evidence missing" },
+    { reasoning: "private" },
+  ]) {
+    expect(
+      validateFit(task, { checks: [{ ...checks[0], ...patch }] }),
+    ).toBeUndefined();
+  }
+  const show = fitProjection(task);
+  expect(show({ checks: [{ ...checks[0], reasoning: "private" }] })).toEqual(
+    [],
+  );
+  expect(
+    show({ checks: [checks[0], { requirement: "Support" }] }),
+  ).toHaveLength(1);
+});
+
+async function setup(page: Page) {
+  await page.goto("/experience");
+  await page
+    .getByLabel("Paste resume")
+    .fill(
+      [
+        "Casey Chen",
+        "private@example.test",
+        "Experience",
+        "Cedar Labs",
+        "Software Engineer",
+        "2020 - Present",
+        "- " + contribution,
+        "- Unverified private story.",
+      ].join("\n"),
+    );
+  await page.getByText("Review input").click();
+  const head = page.locator(".company-head");
+  await expect(head).toBeVisible();
+  if ((await head.getAttribute("aria-expanded")) === "false")
+    await head.click();
+  await page.getByText("Edit story", { exact: true }).first().click();
+  await page.getByLabel("Resume wording").fill(wording);
+  await page.getByText("Done editing", { exact: true }).click();
+  await page
+    .getByLabel(/verified the facts/)
+    .first()
+    .check();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await page.getByText("Open and edit").click();
+  await page.getByLabel("Resume name").fill("Second snapshot");
+  await page.getByText("Save version", { exact: true }).click();
+  await page.getByText("Open and edit").click();
+  await page.getByLabel("Resume name").fill("Private draft");
+  await expect(
+    page.getByText("Saved in this browser", { exact: true }),
+  ).toBeVisible();
+  const openingId = await page.evaluate((posting) => {
+    const role = crypto.randomUUID(),
+      id = crypto.randomUUID();
+    localStorage.setItem(
+      "offerbound.plan.v2",
+      JSON.stringify({
+        companies: [
+          {
+            id: crypto.randomUUID(),
+            name: "Harbor Labs",
+            roles: [{ id: role, title: "Engineer", level: "", location: "" }],
+            openings: [
+              {
+                id,
+                role,
+                title: "Engineer",
+                date: "2026-01-01",
+                source: "Job board",
+                description: posting,
+              },
+            ],
+          },
+        ],
+        selected: null,
+        attempts: [],
+        connections: ["codex"],
+        tests: [
+          {
+            id: crypto.randomUUID(),
+            date: new Date().toISOString(),
+            provider: "codex",
+            engine: "gpt-6.2-sol",
+            outcome: "Completed",
+            usage: {},
+          },
+        ],
+      }),
+    );
+    return id;
+  }, posting);
+  await page.goto("/openings");
+  await page.getByText("Check resume fit").click();
+  await page.getByLabel("Saved resume version").selectOption({ index: 1 });
+  await expect(page.locator(".fit h3").first()).toContainText(
+    "Pasted resume · Version 1",
+  );
+  await expect(page.locator(".fit option:checked").first()).toContainText(
+    "Pasted resume",
+  );
+  return openingId;
+}
+
+async function snapshots(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open("offerbound-resumes");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const tx = db.transaction(["versions", "drafts"]);
+    const versions = tx.objectStore("versions").getAll();
+    const drafts = tx.objectStore("drafts").getAll();
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+    return { versions: versions.result, drafts: drafts.result };
+  });
+}
+
+const live = process.env.OFFERBOUND_LIVE === "1";
+test("review a saved version, confirm an edit and recheck only the separate copy", async ({
+  page,
+}, info) => {
+  test.setTimeout(live ? 240000 : 45000);
+  const calls: FitTask[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/local-resume")) calls.push(r.postDataJSON().task);
+  });
+  if (!live)
+    await page.route("**/local-resume", (route) =>
+      route.fulfill({
+        contentType: "application/x-ndjson",
+        body:
+          JSON.stringify({
+            type: "complete",
+            data: { feedback: { checks }, usage: {} },
+          }) + "\n",
+      }),
+    );
+  const openingId = await setup(page);
+  const before = await snapshots(page);
+  const versionId = await page.getByLabel("Saved resume version").inputValue();
+  const original = before.versions.find((v) => v.versionId === versionId);
+  expect(calls).toHaveLength(0);
+  await page.getByText("Approve and send").click();
+  const score = page.getByText(/% evidence coverage/);
+  await expect(score).toBeVisible({ timeout: 100000 });
+  expect(calls[0]).toEqual({
+    kind: "fit",
+    posting,
+    evidence: [{ wording, contribution, context: "", outcome: "" }],
+  });
+  if (!live) {
+    await expect(score).toHaveText("50% evidence coverage");
+    await expect(
+      page.getByText("Partial evidence", { exact: true }),
+    ).toBeVisible();
+  }
+  await expect(
+    page.getByText("Evidence missing", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByLabel("Proposed wording")).toHaveValue(contribution);
+  await page.locator(".fit").screenshot({ path: info.outputPath("fit.png") });
+  const include = page.getByLabel(/I verified this change/);
+  await include.check();
+  await page.getByLabel("Proposed wording").fill("Built 100 dashboards.");
+  await expect(include).toBeDisabled();
+  await page.getByLabel("Proposed wording").fill(edited);
+  await expect(include).not.toBeChecked();
+  await include.check();
+  await page.getByText("Save tailored version").click();
+  await expect(page.locator(".fit h3").first()).toContainText(
+    "(tailored) · Version 1",
+  );
+  await expect(score).toHaveCount(0);
+  const copyId = await page.getByLabel("Saved resume version").inputValue();
+  const after = await snapshots(page);
+  expect(after.versions).toHaveLength(3);
+  expect(after.versions).toEqual(expect.arrayContaining(before.versions));
+  expect(after.drafts).toEqual(expect.arrayContaining(before.drafts));
+  const copy = after.versions.find((v) => v.versionId === copyId);
+  expect(copy.tailoredFrom).toMatchObject({
+    openingId,
+    resumeId: original.resumeId,
+    versionId,
+  });
+  expect(copy.resumeId).not.toBe(original.resumeId);
+  expect(copy.companies[0].roles[0].stories[0].wording).toBe(edited);
+  expect(calls).toHaveLength(1);
+  await page.getByText("Approve and send").click();
+  await expect(score).toBeVisible({ timeout: 100000 });
+  expect(calls[1].evidence[0].wording).toBe(edited);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+  await page.goto("/experience");
+  await expect(page.getByText(/Tailored from Pasted resume/)).toBeVisible();
+});
+
+if (!live)
+  test("cancel, retry and discard a stale response on version change", async ({
+    page,
+  }) => {
+    await setup(page);
+    await page.evaluate((checks) => {
+      const original = window.fetch;
+      let first = true;
+      window.fetch = async (url, options) => {
+        if (!first || url !== "/local-resume") return original(url, options);
+        first = false;
+        const stream = new ReadableStream({
+          start(controller) {
+            const event = {
+              type: "fit",
+              checks: [
+                checks[0],
+                {
+                  requirement: "Support 12 teams.",
+                  resume: 0,
+                  recommendation: "Mention the team",
+                },
+              ],
+            };
+            controller.enqueue(
+              new TextEncoder().encode(JSON.stringify(event) + "\n"),
+            );
+            options?.signal?.addEventListener("abort", () =>
+              controller.error(new Error("Canceled")),
+            );
+          },
+        });
+        return new Response(stream, {
+          headers: { "Content-Type": "application/x-ndjson" },
+        });
+      };
+    }, checks);
+    const delayed = Promise.withResolvers<void>();
+    await page.route("**/local-resume", async (route) => {
+      await delayed.promise;
+      await route.fulfill({
+        contentType: "application/x-ndjson",
+        body:
+          JSON.stringify({
+            type: "complete",
+            data: { feedback: { checks }, usage: {} },
+          }) + "\n",
+      });
+    });
+    await page.getByText("Approve and send").click();
+    await expect(page.locator(".fit .running")).toContainText(
+      "Mention the team",
+    );
+    await expect(page.locator(".fit article").first()).toContainText(
+      "Keep the dashboard example.",
+    );
+    await expect(page.getByText(/% evidence coverage/)).toHaveCount(0);
+    await page.getByText("Cancel check").click();
+    const retry = page.waitForRequest("**/local-resume");
+    await page.getByText("Retry", { exact: true }).click();
+    await retry;
+    await expect(page.locator(".fit .running")).toBeVisible();
+    await page.getByLabel("Saved resume version").selectOption({ index: 2 });
+    delayed.resolve();
+    await expect(page.locator(".fit h3").first()).toContainText(
+      "Second snapshot · Version 2",
+    );
+    await expect(page.getByText(/% evidence coverage/)).toHaveCount(0);
+  });

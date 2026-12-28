@@ -1,3 +1,4 @@
+import { Fit } from "./resume/FitReview";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { readWorkspace } from "./plan";
@@ -30,6 +31,7 @@ export function PostingDetails({ opening }: Pick<Record, "opening">) {
       ) : (
         <small>{opening.source}</small>
       )}
+      {opening.description && <Fit key={opening.id} opening={opening} />}
     </>
   );
 }

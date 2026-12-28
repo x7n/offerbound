@@ -44,6 +44,9 @@ export function Library({
                     : "Import draft"}
               </span>
               <h2>{resumeName(record)}</h2>
+              {draft.tailoredFrom && (
+                <small>Tailored from {draft.tailoredFrom.label} · Opening {draft.tailoredFrom.openingId.slice(0, 8)}</small>
+              )}
               <small>
                 {latest
                   ? latest.savedAt.toLocaleString() +

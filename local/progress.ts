@@ -1,20 +1,21 @@
 import {
   fieldProjection,
-  type FieldEvent,
   type ScanRequest,
   type ScanTask,
 } from "../resume/scan.ts";
+import { fitProjection, type FitTask } from "../resume/fit.ts";
 import { parse, Allow } from "partial-json";
-import { progress, type Progress } from "../resume/events.ts";
+import { progress, type StreamEvent } from "../resume/events.ts";
 import { section, type ResumeRequest } from "../resume/protocol.ts";
 
 export const scanOutputLimit = 1024 * 1024;
 
 // Only the schema tool's input deltas are presentation data. Neither assistant
 // text, reasoning, tools, raw JSON nor diagnostics cross this boundary.
-export type Send = (event: Progress | FieldEvent) => void;
-export function project(task: ScanTask, send: Send) {
-  const fields = fieldProjection(task);
+export type Send = (event: StreamEvent) => void;
+export function project(task: ScanTask | FitTask, send: Send) {
+  const fields =
+    task.kind === "fit" ? fitProjection(task) : fieldProjection(task);
   return (fragment: string) => {
     if (fragment.length > scanOutputLimit) throw Error();
     let value;
@@ -26,7 +27,10 @@ export function project(task: ScanTask, send: Send) {
     for (const event of fields(value)) send(event);
   };
 }
-export function observe(input: ResumeRequest | ScanRequest, send: Send) {
+export function observe(
+  input: ResumeRequest | ScanRequest | { provider: string; task: FitTask },
+  send: Send,
+) {
   let projectScan: ReturnType<typeof project> | undefined;
   let buffer = "",
     fragment = "";
@@ -47,7 +51,7 @@ export function observe(input: ResumeRequest | ScanRequest, send: Send) {
       }
       return;
     }
-    if (input.task.kind === "scan") return;
+    if (input.task.kind === "scan" || input.task.kind === "fit") return;
     const rows = (value as { stories?: unknown })?.stories;
     if (!Array.isArray(rows) || rows.length > 40) return;
     for (const [index, row] of rows.entries()) {
@@ -91,7 +95,7 @@ export function observe(input: ResumeRequest | ScanRequest, send: Send) {
         Number.isInteger(event.index)
       ) {
         block = event.index;
-        if (input.task.kind === "scan") {
+        if (input.task.kind === "scan" || input.task.kind === "fit") {
           send({ type: "started" });
           projectScan = project(input.task, send);
         }

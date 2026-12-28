@@ -63,10 +63,18 @@ const company = z.object({
   roles: z.array(role),
 });
 const versionHeader = z.object({
+  name: z.string().optional(),
   versionId: z.string(),
   savedAt: z.date(),
 });
+const lineage = z.object({
+  openingId: z.string(),
+  resumeId: z.string(),
+  versionId: z.string(),
+  label: z.string(),
+});
 const draft = z.object({
+  tailoredFrom: lineage.optional(),
   name: z.string().optional(),
   versions: z.array(versionHeader).optional(),
   metadataWrites: z.number().int().nonnegative().optional(),
@@ -223,6 +231,7 @@ export function approvedText({ source, draft }: Resume) {
 }
 
 export type ResumeVersion = Recognition & {
+  tailoredFrom?: z.infer<typeof lineage>;
   resumeId: string;
   versionId: string;
   name: string;
@@ -439,13 +448,14 @@ export async function saveVersion(record: Resume): Promise<Resume> {
       ...draft,
       metadataWrites: (draft.metadataWrites ?? 0) + 1,
       revision,
-      versions: [...(stored.versions ?? []), { versionId, savedAt }],
+      versions: [...(stored.versions ?? []), { versionId, savedAt, name: resumeName(record) }],
     };
     // Use the same field order as restored drafts for content comparisons.
     const normalized = restoreDraft(draft);
     const latestVersion = {
       resumeId: id, versionId, savedAt, name: resumeName(record),
       template: normalized.template, companies: normalized.companies,
+      tailoredFrom: normalized.tailoredFrom,
     };
     await Promise.all([
       tx.objectStore("versions").add(latestVersion, [id, versionId]),
@@ -587,6 +597,61 @@ export async function deleteResume(id: string, expected: number) {
       drafts.delete(id),
       tx.done,
     ]);
+  } finally {
+    db.close();
+  }
+}
+
+// Keep these indices in snapshot order. They never refer to the mutable draft.
+export function confirmedStories(version: ResumeVersion, source: Original) {
+  return version.companies.flatMap(({ employer, roles }) =>
+    roles.flatMap((role) =>
+      role.stories.filter((story) =>
+        story.approved && supported(source, story, { employer, ...role }),
+      ),
+    ),
+  );
+}
+
+export async function saveTailored(
+  from: z.infer<typeof lineage>,
+  name: string,
+  edits: Map<number, string>,
+) {
+  const db = await connect();
+  try {
+    const tx = db.transaction(["originals", "drafts", "versions"], "readwrite");
+    const originals = tx.objectStore("originals");
+    const versions = tx.objectStore("versions");
+    const base = await versions.get([from.resumeId, from.versionId]);
+    const source = await originals.get(from.resumeId);
+    if (!base || !source || !edits.size) throw Error();
+    const stories = confirmedStories(base, source);
+    for (const [index, wording] of edits) {
+      const story = stories[index];
+      if (!story || !wording.trim() || wording.trim() === story.wording.trim() ||
+          !supportedNumbers({ ...story, wording })) throw Error();
+      story.wording = wording.trim();
+    }
+    const resumeId = Date.now() + "-" + crypto.randomUUID();
+    const versionId = crypto.randomUUID();
+    const savedAt = new Date();
+    const draft = restoreDraft({
+      name, tailoredFrom: from, revision: 1, metadataWrites: 1,
+      companies: base.companies, template: base.template,
+      versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
+    });
+    const version: ResumeVersion = {
+      resumeId, versionId, savedAt, name, tailoredFrom: from,
+      companies: draft.companies, template: draft.template,
+    };
+    await Promise.all([
+      originals.add(source, resumeId),
+      tx.objectStore("drafts").add(draft, resumeId),
+      versions.add(version, [resumeId, versionId]),
+      tx.done,
+    ]);
+    return { id: resumeId, draft, source, latestVersion: version };
   } finally {
     db.close();
   }

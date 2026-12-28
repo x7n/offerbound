@@ -1,0 +1,483 @@
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { providers, type Receipt } from "../agents";
+import { testedModels, usePlan, type Workspace } from "../plan";
+import type { openings } from "../postings";
+import { readResult } from "./events";
+import { fitRequest, validateFit, type Check, type FitTask } from "./fit";
+import { supportedNumbers } from "./protocol";
+import {
+  confirmedStories,
+  library,
+  readVersion,
+  saveTailored,
+  type Resume,
+  type ResumeVersion,
+} from "./store";
+
+type Opening = ReturnType<typeof openings>[number]["opening"];
+type Choice = { version: ResumeVersion; number: number; record: Resume };
+
+export function Fit({ opening }: { opening: Opening }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Close fit review" : "Check resume fit"}
+      </button>
+      {open && <Picker opening={opening} />}
+    </div>
+  );
+}
+
+function Picker({ opening }: { opening: Opening }) {
+  const workspace = usePlan();
+  const [records, setRecords] = useState<Resume[]>();
+  const [selected, select] = useState("");
+  const [choice, setChoice] = useState<Choice>();
+  const [model, setModel] = useState("");
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    const channel = new BroadcastChannel("offerbound-resume-deletions");
+    channel.onmessage = ({ data }) => {
+      setRecords((rows) => rows?.filter((r) => r.id !== data));
+      setChoice((c) => (c?.record.id === data ? undefined : c));
+    };
+    library()
+      .then(setRecords)
+      .catch(() => setMessage("Cannot read resumes. Close and retry."));
+    return () => channel.close();
+  }, []);
+  useEffect(() => {
+    let active = true;
+    const record = records?.find((r) =>
+      r.draft.versions?.some((v) => v.versionId === selected),
+    );
+    if (record) {
+      const number =
+        record.draft.versions!.findIndex((v) => v.versionId === selected) + 1;
+      readVersion(record.id, selected)
+        .then((version) => {
+          if (!active) return;
+          if (!version) throw Error();
+          setChoice({ version, number, record });
+        })
+        .catch(() => {
+          if (active) setMessage("Version unavailable. Close and retry.");
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [records, selected]);
+  if (typeof workspace === "string") return <p>Waiting for your local plan.</p>;
+  const models = testedModels(workspace.plan);
+  const agent = models.find((t) => t.id === model) ?? models[0];
+  const options = records?.flatMap(
+    (record) =>
+      record.draft.versions?.map((v, i) => (
+        <option key={v.versionId} value={v.versionId}>
+          {v.name ??
+            (choice?.version.versionId === v.versionId
+              ? choice.version.name
+              : record.latestVersion?.name + " history")}{" "}
+          · Version {i + 1} · {v.versionId.slice(0, 8)}
+        </option>
+      )) ?? [],
+  );
+  return (
+    <section className="studio fit">
+      <span className="cap">Resume fit · {opening.title}</span>
+      {message && <p role="status">{message}</p>}
+      {!!options?.length && (
+        <label>
+          Saved resume version
+          <select
+            value={selected}
+            onChange={(e) => {
+              setMessage("");
+              setChoice(undefined);
+              select(e.target.value);
+            }}
+          >
+            <option value="">Choose a version</option>
+            {options}
+          </select>
+        </label>
+      )}
+      {options && !options.length && (
+        <p>
+          Save a version with verified stories in{" "}
+          <Link href="/experience">Experience</Link>.
+        </p>
+      )}
+      {agent ? (
+        <label>
+          Fit agent and model
+          <select value={agent.id} onChange={(e) => setModel(e.target.value)}>
+            {models.map((t) => (
+              <option key={t.id} value={t.id}>
+                {providers[t.provider].name} · {t.engine}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p>
+          <Link href="/agents">Connect and test an agent</Link> to check fit.
+        </p>
+      )}
+      {agent && choice && choice.version.versionId === selected && (
+        <Review
+          key={selected + agent.id + agent.engine + opening.description}
+          choice={choice}
+          workspace={workspace}
+          opening={opening}
+          agent={agent}
+          saved={(copy) => {
+            setRecords((rows) => [copy, ...(rows ?? [])]);
+            select(copy.latestVersion.versionId);
+            setMessage(
+              "Tailored version saved in Experience. Review its evidence and approve a fresh check.",
+            );
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function Review({
+  choice,
+  workspace,
+  opening,
+  agent,
+  saved,
+}: {
+  choice: Choice;
+  workspace: Workspace;
+  opening: Opening;
+  agent: Receipt;
+  saved: (record: Awaited<ReturnType<typeof saveTailored>>) => void;
+}) {
+  const { version, record, number } = choice;
+  const label =
+    version.name +
+    " · Version " +
+    number +
+    " · " +
+    version.versionId.slice(0, 8);
+  const evidence = confirmedStories(version, record.source).map(
+    ({ wording, contribution, context, outcome }) => ({
+      wording,
+      contribution,
+      context,
+      outcome,
+    }),
+  );
+  const task: FitTask = {
+    kind: "fit",
+    posting: opening.description!,
+    evidence,
+  };
+  const { provider, engine } = agent;
+  const input = fitRequest.safeParse({ provider, engine, task }).data;
+  const body = JSON.stringify(input ?? null);
+  const [rows, setRows] = useState<Partial<Check>[]>([]);
+  const [result, setResult] = useState<Check[]>();
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState("");
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  async function send() {
+    if (active.current || !input) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
+    setRows([]);
+    setResult(undefined);
+    setRunning(true);
+    setError("");
+    function current() {
+      signal.throwIfAborted();
+      if (!workspace.isCurrent()) throw Error();
+    }
+    try {
+      if (
+        location.hostname !== "127.0.0.1" ||
+        location.protocol !== "http:" ||
+        !(await readVersion(record.id, version.versionId))
+      )
+        throw Error();
+      current();
+      const response = await fetch("/local-resume", {
+        method: "POST",
+        body,
+        signal,
+        credentials: "omit",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson",
+        },
+      });
+      if (!response.ok) throw Error();
+      const data = await readResult(response, (event) => {
+        current();
+        if (event.type === "started") setRows([]);
+        else if (event.type === "fit") setRows(event.checks);
+        else throw Error();
+      });
+      current();
+      const checked = validateFit(task, data.feedback);
+      if (!checked) throw Error();
+      setResult(checked.checks);
+    } catch {
+      setRows([]);
+      setError(
+        signal.aborted
+          ? "Canceled. Already sent text cannot be recalled."
+          : "Could not verify this review. Check the local agent, version and connection, then retry.",
+      );
+    } finally {
+      active.current = null;
+      setRunning(false);
+    }
+  }
+  if (!evidence.length)
+    return (
+      <p>
+        No verified stories in {label}. Approve wording in{" "}
+        <Link href="/experience">Experience</Link> and save a new version.
+      </p>
+    );
+  if (!input || new TextEncoder().encode(body).length > 65536)
+    return (
+      <p>
+        The description or verified evidence exceeds the request limit. Nothing
+        sent.
+      </p>
+    );
+  const cards =
+    result ?? (running && !rows.length ? [{} as Partial<Check>] : rows);
+  const points = result?.reduce(
+    (sum, c) =>
+      sum +
+      (c.status === "Supported"
+        ? 1
+        : c.status === "Partial evidence"
+          ? 0.5
+          : 0),
+    0,
+  );
+  return (
+    <>
+      <h3>{label}</h3>
+      <p>
+        One call to {providers[provider].name} · {engine} sends the job
+        description and verified wording and facts from this version only.
+        Personal details in that text may be shared. Provider usage may apply.
+      </p>
+      <details>
+        <summary>
+          Preview exact evidence ({evidence.length}{" "}
+          {evidence.length === 1 ? "story" : "stories"})
+        </summary>
+        <pre className="response">{JSON.stringify(task, null, 2)}</pre>
+      </details>
+      {error && <p role="alert">{error}</p>}
+      {running ? (
+        <button onClick={() => active.current?.abort()}>Cancel check</button>
+      ) : (
+        !result && (
+          <button className="main" onClick={send}>
+            {error ? "Retry" : "Approve and send"}
+          </button>
+        )
+      )}
+      {running && (
+        <p role="status">
+          Checking requirement {cards.length} · Waiting for validation
+        </p>
+      )}
+      {result && points !== undefined && (
+        <div role="status" className="section">
+          <h2>
+            {Math.round((100 * points) / result.length)}% evidence coverage
+          </h2>
+          <p>
+            {points} of {result.length} points across extracted requirements.
+            Supported earns 1, partial ½, missing 0. Only verified resume
+            wording counts. This is not a hiring prediction.
+          </p>
+          <strong>What to improve first</strong>
+          <p>
+            {
+              (result.find((c) => c.status !== "Supported") ?? result[0])
+                .recommendation
+            }
+          </p>
+        </div>
+      )}
+      {cards.map((row, i) => {
+        const busy = running && i === cards.length - 1;
+        const resume = evidence[row.resume ?? -1];
+        const facts = evidence[row.experience ?? -1];
+        return (
+          <article key={i} className={"section" + (busy ? " running" : "")}>
+            <div className="actions">
+              {busy && <span aria-hidden className="orb3 mini" />}
+              <strong>
+                {row.requirement || "Reading posting requirements…"}
+              </strong>
+            </div>
+            {row.status && <span className="pill">{row.status}</span>}
+            {resume && <p>Resume · “{resume.wording}”</p>}
+            {facts && (
+              <p>
+                Work Experience ·{" "}
+                {[facts.context, facts.contribution, facts.outcome]
+                  .filter(Boolean)
+                  .join(" ")}
+              </p>
+            )}
+            <p>{row.recommendation}</p>
+          </article>
+        );
+      })}
+      {result && (
+        <Tailor
+          checks={result}
+          evidence={evidence}
+          save={async (edits) => {
+            const copy = await saveTailored(
+              {
+                openingId: opening.id,
+                resumeId: record.id,
+                versionId: version.versionId,
+                label,
+              },
+              opening.title + " (tailored)",
+              edits,
+            );
+            saved(copy);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Tailor({
+  checks,
+  evidence,
+  save,
+}: {
+  checks: Check[];
+  evidence: FitTask["evidence"];
+  save: (edits: Map<number, string>) => Promise<void>;
+}) {
+  const [edits, setEdits] = useState(() =>
+    [
+      ...new Set(
+        checks.map((c) => (c.experience >= 0 ? c.experience : c.resume)),
+      ),
+    ]
+      .filter((i) => i >= 0)
+      .map((i) => {
+        const { contribution, outcome } = evidence[i];
+        return {
+          i,
+          selected: false,
+          wording: [contribution, outcome].filter(Boolean).join(" "),
+        };
+      }),
+  );
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const selected = edits.filter((e) => e.selected);
+  if (!edits.length) return <p>No related verified stories to tailor.</p>;
+  return (
+    <section className="section">
+      <h2>Suggested wording</h2>
+      <p>
+        Start with confirmed facts. Edit and confirm each change for a separate
+        copy. Your original and draft stay unchanged.
+      </p>
+      {edits.map((edit) => {
+        const { i, wording } = edit;
+        const story = evidence[i];
+        const valid =
+          !!wording.trim() &&
+          wording.trim() !== story.wording.trim() &&
+          supportedNumbers({ ...story, wording });
+        function change(patch: Partial<typeof edit>) {
+          setEdits(edits.map((e) => (e === edit ? { ...e, ...patch } : e)));
+        }
+        return (
+          <div key={i}>
+            <strong>
+              {
+                checks.find((c) => c.experience === i || c.resume === i)
+                  ?.requirement
+              }
+            </strong>
+            <p>Current wording · {story.wording}</p>
+            <p>
+              Confirmed facts ·{" "}
+              {[story.context, story.contribution, story.outcome]
+                .filter(Boolean)
+                .join(" ")}
+            </p>
+            <label>
+              Proposed wording
+              <textarea
+                rows={3}
+                disabled={saving}
+                value={wording}
+                maxLength={8000}
+                onChange={(e) =>
+                  change({ wording: e.target.value, selected: false })
+                }
+              />
+            </label>
+            {!valid && (
+              <small>
+                Enter different wording using only verified numbers.
+              </small>
+            )}
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={edit.selected}
+                disabled={!valid || saving}
+                onChange={(e) => change({ selected: e.target.checked })}
+              />
+              I verified this change. Include it.
+            </label>
+          </div>
+        );
+      })}
+      {failed && (
+        <p role="alert">
+          Could not save. Check storage and the original version, then retry.
+        </p>
+      )}
+      <button
+        className="main"
+        disabled={!selected.length || saving}
+        onClick={async () => {
+          setSaving(true);
+          try {
+            await save(new Map(selected.map((e) => [e.i, e.wording])));
+          } catch {
+            setFailed(true);
+            setSaving(false);
+          }
+        }}
+      >
+        Save tailored version
+      </button>
+    </section>
+  );
+}
