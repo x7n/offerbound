@@ -1,6 +1,6 @@
 import { followedRole, identity, preferences, projection, syncBody } from "./watches";
 import { useState, useSyncExternalStore } from "react";
-import { assessment, provider, receipt } from "./agents";
+import { assessment, provider, providers, receipt } from "./agents";
 import {
   session,
   stage,
@@ -142,6 +142,19 @@ const schema = z
     );
   });
 export type Plan = z.infer<typeof schema>;
+export function testedModels(plan: Pick<Plan, "connections" | "tests">) {
+  // Connections are provider-wide. A successful test for one engine does
+  // not authorize sending to another engine on that connection.
+  return plan.tests.filter(
+    (r, i) =>
+      plan.connections.includes(r.provider) &&
+      providers[r.provider].engines.includes(r.engine) &&
+      r.outcome === "Completed" &&
+      plan.tests.findIndex(
+        (t) => t.provider === r.provider && t.engine === r.engine,
+      ) === i,
+  );
+}
 export type Workspace = {
   plan: Plan;
   isCurrent: () => boolean;

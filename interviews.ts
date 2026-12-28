@@ -47,7 +47,14 @@ const finding = z.object({
   feedback: judgment.optional(),
   receipt,
 });
+const attribution = {
+  story: z.string().optional(),
+  origin: z
+    .object({ resumeId: name, versionId: name, storyId: name, label: name })
+    .optional(),
+};
 export const evaluation = z.object({
+  ...attribution,
   id: z.uuid(),
   revision: z.number(),
   answer: nonblank,
@@ -66,10 +73,8 @@ export const session = z.object({
   answer: z.string(),
   revision: z.number(),
   finished: z.iso.date().optional(),
-  story: z.string().optional(),
-  origin: z
-    .object({ resumeId: name, versionId: name, storyId: name, label: name })
-    .optional(),
+  evaluated: z.boolean().optional(),
+  ...attribution,
   evaluations: z.array(evaluation),
   changes: z.array(
     z.object({

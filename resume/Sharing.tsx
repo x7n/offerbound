@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { providers, type Provider } from "../agents";
-import type { Workspace } from "../plan";
+import { testedModels, type Workspace } from "../plan";
 import { segmentExperience, readTemplate } from "./template";
 import { safeLine } from "./roles";
 import {
@@ -38,17 +38,7 @@ export type Entry = { approval?: Approval; message: string };
 
 export function useScope(workspace: Workspace) {
   const { plan } = workspace;
-  // Connections are provider-wide. A successful test for one engine does
-  // not authorize sending to another engine on that connection.
-  const verified = plan.tests.filter(
-    (r, i) =>
-      plan.connections.includes(r.provider) &&
-      providers[r.provider].engines.includes(r.engine) &&
-      r.outcome === "Completed" &&
-      plan.tests.findIndex(
-        (t) => t.provider === r.provider && t.engine === r.engine,
-      ) === i,
-  );
+  const verified = testedModels(plan);
   const [selection, setSelection] = useState(verified[0]?.id ?? "");
   const [profile, setProfile] = useState(false);
   const selected = verified.find((t) => t.id === selection);

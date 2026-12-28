@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { testedModels } from "../plan";
 import { anchors } from "../runbook";
 import { rewrite, validateCoach } from "../coaching";
 
@@ -144,6 +145,12 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
   await browse.first().click();
   await click("Resume practice");
   await expect(page.getByLabel("Your response")).toHaveValue("First round");
+  await click("Finish practice");
+  expect((await state()).practice[0]).toMatchObject({
+    round: stages[0].interviews[0].id,
+    prompt: "Describe a difficult decision.\nAn incident",
+    notes: "First round",
+  });
 });
 test("BP: private story, consent, retry and evidence-only rewrite approval", async ({
   page,
@@ -239,6 +246,10 @@ test("RB: level anchors, missing evidence and unsupported claims", () => {
   expect(anchor("Senior")).toContain("Independently");
   expect(anchor("Staff")).toContain("across teams");
   expect(anchor("")).toContain("General baseline");
+  for (const title of ["Platform Product Manager", "Software Sales Representative", "Backend Analyst", "Frontend Designer"]) {
+    expect(anchors(question, { ...role, title, level: "Senior" })[0].expectation)
+      .toContain("General baseline");
+  }
   const task = {
     question: question.text,
     answer,
@@ -300,7 +311,10 @@ test("RB: separate company checks retain their own runbook and core evidence", a
     await page.getByLabel("Filter by role").selectOption(roles[0].id);
     await click(i ? "Resume practice" : "Practice question");
     if (!i) await page.getByLabel("Your response").fill(answer);
-    else await expect(page.getByText(/Feedback is out of date/)).toBeVisible();
+    else {
+      await expect(page.getByText(/Feedback is out of date/)).toBeVisible();
+      await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
+    }
     await click("Evaluate response");
     await click("Approve and send");
     if (!i) {
@@ -323,6 +337,15 @@ test("RB: separate company checks retain their own runbook and core evidence", a
   expect(old.runbook).toBe(2);
   expect(latest.runbook).toBe(3);
   expect(old.findings[1].signal.name).toBe("Escalate early");
+  await click("Resume practice");
+  await click("Finish practice");
+  await page.getByRole("link", { name: "Runbook" }).click();
+  await click("Edit signal");
+  await page.getByLabel("Private notes").fill("Updated observation");
+  await click("Save signal");
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText(/Standalone · Evaluated/)).toBeVisible();
 });
 test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   await page.goto("/experience");
@@ -348,4 +371,79 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   const [s] = (await state()).sessions;
   expect(s.origin.versionId).toBeTruthy();
   expect(JSON.stringify(s)).not.toContain("riley@example.test");
+  await page.getByLabel("Your response").clear();
+  await page.getByLabel("Your response").fill("An unrelated response.");
+  await click("Finish practice");
+  const [replacement] = (await state()).sessions;
+  expect(replacement.story).toBeUndefined();
+  expect(replacement.origin).toBeUndefined();
+});
+
+test("BP: qualifications survive extraction and cannot support an opposite verdict", () => {
+  const task = {
+    question: question.text,
+    expectation: "Personal ownership",
+    answer: "I did not\nlead the migration.",
+    kind: "criterion" as const,
+  };
+  const revision = {
+    ...task,
+    kind: "rewrite" as const,
+    context: "I reviewed the plan. Only as an observer.",
+    followUp: "What did you do?",
+  };
+  expect(rewrite(revision, { order: [1, 2] })).toBeUndefined();
+  expect(rewrite(revision, { order: [1, 0] })).toBe(
+    "I reviewed the plan. Only as an observer.\n\nI did not\nlead the migration.",
+  );
+  const feedback = { reason: "Owned the migration.", followUp: "How?" };
+  for (const verdict of ["Meets bar", "Below bar"]) {
+    for (const evidence of ["migration", "lead the migration.", task.answer])
+      expect(validateCoach(task, { ...feedback, verdict, evidence })).toBeUndefined();
+  }
+  const positive = { ...feedback, verdict: "Meets bar", evidence: "I led the migration." };
+  expect(validateCoach({ ...task, answer: positive.evidence }, positive)).toEqual(positive);
+});
+
+test("BP: only the latest successful test for a connected model qualifies", () => {
+  const receipt = {
+    id: crypto.randomUUID(),
+    date: new Date().toISOString(),
+    provider: "codex" as const,
+    engine: "gpt-6.2-sol",
+    outcome: "Completed" as const,
+    usage: {},
+  };
+  const other = { ...receipt, id: crypto.randomUUID(), engine: "gpt-6.2-astra" };
+  expect(testedModels({
+    connections: ["codex"],
+    tests: [
+      { ...receipt, id: crypto.randomUUID(), outcome: "Failed" },
+      receipt,
+      other,
+      { ...receipt, engine: "unavailable" },
+      { ...receipt, provider: "claude", engine: "claude-sonnet-5-6" },
+    ],
+  })).toEqual([other]);
+});
+
+test("PH: a changed interview cannot accept a stale draft's first edit", async ({ page }) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const other = await page.context().newPage();
+  await other.goto(url);
+  await other.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].roles[0].stages[0].interviews[0].type = "Coding";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await expect(page.getByLabel("Your response")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Finish practice" })).toBeDisabled();
+  await click("Back to questions");
+  await expect(page.getByLabel("Filter by type")).toHaveValue("Coding");
+  await expect(page.getByText("Merge lists")).toBeVisible();
+  expect((await state()).sessions).toBeUndefined();
+  expect((await state()).practice).toBeUndefined();
 });

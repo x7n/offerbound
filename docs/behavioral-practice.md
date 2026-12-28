@@ -44,7 +44,7 @@ section editor ships. Coding stays authoring-only. Public changes belong in
   signal provenance and request receipts. Show stale feedback separately.
   Failed requests allow another explicit review and retry.
 - BP-2. Supply additional evidence for one finding. Review sharing again.
-  Proposals select and order complete sentences from both inputs. Reject
+  Proposals order both inputs as intact passages. Reject
   unknown indices and invented excerpts. Only Apply rewrite revises the
   response and invalidates its active feedback.
 

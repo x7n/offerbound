@@ -289,7 +289,7 @@ export default function CompanyPage({
         ))}
       </nav>
       {View ? (
-        <View key={router.asPath} {...context} />
+        <View key={company.id} {...context} />
       ) : (
         <>
           <div className="actions scopes">

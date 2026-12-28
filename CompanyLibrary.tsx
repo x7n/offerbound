@@ -144,10 +144,10 @@ export function Questions(props: Context) {
   const round = target?.stages
     ?.flatMap((s) => s.interviews)
     .find((r) => r.id === query.round);
-  const [role, setRole] = useState(round ? target!.id : "");
-  const [type, setType] = useState<string>(
-    round && round.type !== "Other" ? round.type : "",
-  );
+  const [selectedRole, setRole] = useState("");
+  const [selectedType, setType] = useState("");
+  const role = round ? target!.id : selectedRole;
+  const type = round && round.type !== "Other" ? round.type : selectedType;
   const [open, setOpen] = useState<Session>();
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;

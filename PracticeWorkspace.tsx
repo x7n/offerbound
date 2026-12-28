@@ -14,7 +14,7 @@ import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
 import { session, type Evaluation, type Session } from "./interviews";
 import { useLocalDate } from "./LocalDate";
-import { readWorkspace, type Company } from "./plan";
+import { readWorkspace, testedModels, type Company } from "./plan";
 import { roleLabel } from "./readiness";
 import { anchors, rubricVersion } from "./runbook";
 
@@ -22,10 +22,17 @@ type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
 type Props = Context & { initial: Session; close: () => void };
 
-function status(s: Session) {
-  return s.evaluations.some((e) => e.complete && e.revision === s.revision)
-    ? "Evaluated"
-    : "Unassessed";
+function activeEvaluation(s: Session, company: Company) {
+  const latest = s.evaluations.at(-1);
+  if (
+    latest?.revision === s.revision &&
+    latest.runbook === (company.runbookVersion ?? 1) &&
+    latest.rubric === rubricVersion
+  )
+    return latest;
+}
+function status(evaluated?: boolean) {
+  return evaluated ? "Evaluated" : "Unassessed";
 }
 function target(company: Company, s: Session) {
   return s.role ? roleLabel(company, s.role) : "No role · General baseline";
@@ -66,6 +73,7 @@ function Reports({ session: s }: { session: Session }) {
             {e.target} · Question v{s.question.version ?? 1} · Rubric v
             {e.rubric}
           </p>
+          {e.story && <small>{e.origin?.label ?? "Private story"}</small>}
           <p className="response">{e.answer}</p>
           {e.findings.map((c, i) => (
             <div className="record" key={i}>
@@ -108,7 +116,7 @@ export function SessionHistory({
   return (
     <div className="record">
       <strong>
-        {s.finished} · {s.label} · {status(s)}
+        {s.finished} · {s.label} · {status(s.evaluated)}
       </strong>
       <small>
         {target(company, s)} ·{" "}
@@ -136,7 +144,14 @@ export function PracticeWorkspace({
   const [stored, setStored] = useState(
     company.sessions?.find((d) => d.id === initial.id),
   );
+  const role = company.roles.find((r) => r.id === s.role);
+  const round = role?.stages
+    ?.flatMap((stage) => stage.interviews)
+    .find((r) => r.id === s.round);
   const conflict =
+    (!!s.role && !role) ||
+    (!!s.round &&
+      (!round || (round.type !== "Other" && round.type !== s.question.type))) ||
     JSON.stringify(stored) !==
       JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
     !!company.sessions?.some(
@@ -148,7 +163,6 @@ export function PracticeWorkspace({
         d.role === s.role,
     );
   const date = useLocalDate();
-  const role = company.roles.find((r) => r.id === s.role);
   const q = s.question;
   const source =
     s.origin?.label ?? (s.story ? "Private story" : "Written response");
@@ -156,40 +170,35 @@ export function PracticeWorkspace({
     if (conflict) return false;
     const record = { ...company, sessions: put(company.sessions, next) };
     if (next.finished && next.round && next.role) {
-      record.practice = put(company.practice, {
-        id: next.id,
-        role: next.role,
-        round: next.round,
-        name: next.label,
-        question: q.id,
-        prompt: q.text,
-        notes: next.answer,
-        date: next.finished,
-        kind: "New practice",
-        source,
-        assistance: [
-          status(next),
-          next.changes.some((c) => c.applied) ? "Agent rewrite applied" : "",
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      });
+      record.practice = [
+        {
+          id: next.id,
+          role: next.role,
+          round: next.round,
+          name: next.label,
+          question: q.id,
+          prompt: question,
+          notes: next.answer,
+          date: next.finished,
+          kind: "New practice",
+          source,
+          assistance: [
+            status(next.evaluated),
+            next.changes.some((c) => c.applied) ? "Agent rewrite applied" : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        },
+        ...(company.practice ?? []),
+      ];
     }
     const ok = update(record);
     if (ok) setStored(session.parse(next));
     setUnsaved(!ok);
-    setSession(ok ? next : { ...next, finished: undefined });
+    setSession(ok ? next : { ...next, finished: undefined, evaluated: undefined });
     return ok;
   }
-  const verified = plan.tests.filter(
-    (t, i) =>
-      plan.connections.includes(t.provider) &&
-      providers[t.provider].engines.includes(t.engine) &&
-      t.outcome === "Completed" &&
-      plan.tests.findIndex(
-        (r) => r.provider === t.provider && r.engine === t.engine,
-      ) === i,
-  );
+  const verified = testedModels(plan);
   const [selection, select] = useState(verified[0]?.id ?? "");
   const agent = verified.find((t) => t.id === selection);
   const [review, setReview] = useState<string>();
@@ -219,14 +228,9 @@ export function PracticeWorkspace({
     });
   }
   const runbook = company.runbookVersion ?? 1;
-  const current = s.evaluations.at(-1);
-  const matches =
-    current &&
-    current.revision === s.revision &&
-    current.runbook === runbook &&
-    current.rubric === rubricVersion;
+  const current = activeEvaluation(s, company);
   const cards =
-    busy && index === undefined ? stream : matches ? current.findings : [];
+    busy && index === undefined ? stream : current?.findings ?? [];
   const chosen = index === undefined ? undefined : cards[index];
   const question = [q.text, q.detail].filter(Boolean).join("\n");
   const tasks: Coach[] = chosen?.feedback
@@ -261,7 +265,13 @@ export function PracticeWorkspace({
   }
   function edit(answer: string, patch: Partial<Session> = {}) {
     reset();
-    save({ ...s, ...patch, answer, revision: s.revision + 1 });
+    save({
+      ...s,
+      ...patch,
+      ...(!answer.trim() && { story: undefined, origin: undefined }),
+      answer,
+      revision: s.revision + 1,
+    });
   }
   async function send() {
     if (
@@ -289,6 +299,8 @@ export function PracticeWorkspace({
       id: crypto.randomUUID(),
       answer: s.answer,
       revision: s.revision,
+      story: s.story,
+      origin: s.origin,
       runbook,
       target: target(company, s),
       rubric: rubricVersion,
@@ -441,7 +453,7 @@ export function PracticeWorkspace({
             : stored
               ? "Draft saved locally"
               : "Saved locally as you type"}{" "}
-          · {status(s)}
+          · {status(current?.complete)}
         </small>
         {conflict && (
           <p role="alert">
@@ -453,7 +465,8 @@ export function PracticeWorkspace({
           <button
             disabled={disabled || !s.answer.trim()}
             onClick={() => {
-              if (save({ ...s, finished: date })) close();
+              if (save({ ...s, finished: date, evaluated: !!current?.complete }))
+                close();
             }}
           >
             Finish practice
@@ -495,7 +508,7 @@ export function PracticeWorkspace({
               </select>
             </label>
           )}
-          {current && !matches && (
+          {!!s.evaluations.length && !current && (
             <p>Feedback is out of date. Evaluate again.</p>
           )}
           {index !== undefined && !chosen && (
