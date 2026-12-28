@@ -850,3 +850,49 @@ for (const change of ["opening", "model test", "connection", "model recovery"]) 
     await expect(page.getByLabel("Proposed wording")).toHaveCount(0);
   });
 }
+
+test("tailoring another story keeps a verified rewrite in fit and approved text", async ({ page }) => {
+  await page.route("**/local-resume", route => route.fulfill({
+    contentType: "application/x-ndjson",
+    body: JSON.stringify({ type: "complete", data: { feedback: { checks }, usage: {} } }) + "\n",
+  }));
+  await setup(page);
+  const id = await page.getByLabel("Saved resume version").inputValue();
+  const verified = "Updated release notes. Reduced delays by 20%.";
+  await page.evaluate(async ({ id, verified }) => {
+    const db = await new Promise<IDBDatabase>(resolve => {
+      const request = indexedDB.open("offerbound-resumes");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction("versions", "readwrite");
+    const versions = tx.objectStore("versions");
+    const all = versions.getAll();
+    all.onsuccess = () => {
+      const version = all.result.find(v => v.versionId === id);
+      const story = version.companies[0].roles[0].stories[1];
+      Object.assign(story, {
+        contribution: "Updated release notes.", excerpt: "", wording: verified, approved: true,
+        confirmation: { wording: verified, answer: "Reduced delays by 20%." },
+      });
+      versions.put(version, [version.resumeId, id]);
+    };
+    await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); });
+    db.close();
+  }, { id, verified });
+  await page.reload();
+  await page.getByText("Check resume fit").click();
+  await page.getByLabel("Saved resume version").selectOption(id);
+  const preview = page.locator(".fit pre.response");
+  await expect(preview).toContainText(verified);
+  await page.getByText("Approve and send").click();
+  await page.getByLabel(/I verified this change/).check();
+  await expect(page.getByText("Save tailored version")).toBeDisabled();
+  await page.getByLabel(/Keep these confirmed answers/).check();
+  await page.getByText("Save tailored version").click();
+  await expect(page.locator(".fit h3").first()).toContainText("(tailored) · Version 1");
+  await expect(preview).toContainText(verified);
+  await expect(preview).not.toContainText("confirmation");
+  await page.goto("/experience");
+  await page.getByRole("article").filter({ hasText: /Tailored from Pasted resume/ }).getByText("Open and edit").click();
+  await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Approved wording" }) }).locator(".source").last()).toContainText(verified);
+});

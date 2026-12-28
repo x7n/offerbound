@@ -128,7 +128,9 @@ the citations, starting with its confirmed contribution and outcome.
 The wording must differ from the current text and use only numbers from
 the story's verified facts. Review or edit the text and check
 **I verified this change. Include it.** for each change you want.
-Editing clears that confirmation. **Save tailored version** creates a
+Editing clears that confirmation. When an unchanged story needs a confirmed
+answer to support a number, review its wording and agree to keep the answer
+in the private tailored copy. **Save tailored version** creates a
 separate resume in **Experience** linked to the opening and base version.
 The base and its working draft stay unchanged. The copy retains the
 original text for evidence checks even if you delete the base.

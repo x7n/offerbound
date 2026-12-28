@@ -440,7 +440,7 @@ function Review({
         <Tailor
           checks={result}
           input={input}
-          save={async (edits) => {
+          save={async (edits, retainEvidence) => {
             const copy = await saveTailored(
               {
                 openingId: opening.id,
@@ -450,6 +450,7 @@ function Review({
               },
               opening.title + " (tailored)",
               edits,
+              retainEvidence,
             );
             saved(copy, mounted.current);
           }}
@@ -466,7 +467,7 @@ function Tailor({
 }: {
   checks: Check[];
   input: FitRequest;
-  save: (edits: Map<number, string>) => Promise<void>;
+  save: (edits: Map<number, string>, retainEvidence: number[]) => Promise<void>;
 }) {
   const { evidence } = input.task;
   const [edits, setEdits] = useState(() => {
@@ -491,6 +492,11 @@ function Tailor({
   const selected = new Map(
     edits.filter((e) => e.selected).map((e) => [e.i, e.wording.trim()]),
   );
+  const retain = evidence.flatMap((story, i) =>
+    !selected.has(i) && !supportedNumbers(story) ? [i] : [],
+  );
+  const [consent, setConsent] = useState<number[]>([]);
+  const confirmed = retain.every(i => consent.includes(i));
   const tooLarge =
     selected.size > 0 &&
     !fitRequest.safeParse({
@@ -565,6 +571,17 @@ function Tailor({
           </div>
         );
       })}
+      {retain.length > 0 && (
+        <div>
+          <p>These unchanged stories need their confirmed answers to stay approved.</p>
+          <ul>{retain.map(i => <li key={i}>{evidence[i].wording}</li>)}</ul>
+          <label className="choice">
+            <input type="checkbox" disabled={saving} checked={confirmed}
+              onChange={e => setConsent(e.target.checked ? retain : [])} />
+            Keep these confirmed answers in the private tailored copy.
+          </label>
+        </div>
+      )}
       {tooLarge && (
         <p role="alert">
           These changes exceed the recheck limit. Shorten the wording or
@@ -578,11 +595,11 @@ function Tailor({
       )}
       <button
         className="main"
-        disabled={!selected.size || tooLarge || saving}
+        disabled={!selected.size || !confirmed || tooLarge || saving}
         onClick={async () => {
           setSaving(true);
           try {
-            await save(selected);
+            await save(selected, retain);
           } catch {
             setFailed(true);
             setSaving(false);

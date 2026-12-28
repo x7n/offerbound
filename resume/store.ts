@@ -412,18 +412,18 @@ export function localCompanies(text: string) {
 
 export type Recognition = Pick<Draft, "companies" | "template">;
 
-function copyCompanies(companies: Company[]) {
-  const copy = structuredClone(companies);
-  for (const company of copy) {
+function copyCompanies(companies: Company[], retain = new Set<Story>()) {
+  const copy = structuredClone({ companies, retain });
+  for (const company of copy.companies) {
     for (const role of company.roles) {
       for (const story of role.stories) {
-        if (!story.confirmation) continue;
+        if (!story.confirmation || copy.retain.has(story)) continue;
         delete story.confirmation;
         if (!supportedNumbers(story)) story.approved = false;
       }
     }
   }
-  return copy;
+  return copy.companies;
 }
 
 export function createBlank() {
@@ -704,6 +704,7 @@ export async function saveTailored(
   from: z.infer<typeof lineage>,
   name: string,
   edits: Map<number, string>,
+  retainEvidence: number[],
 ) {
   const db = await connect();
   try {
@@ -715,6 +716,12 @@ export async function saveTailored(
     if (!base || !original || !edits.size) throw Error();
     const source = { name, text: original.text, blank: original.blank };
     const stories = confirmedStories(base.companies, source);
+    const retain = new Set<Story>();
+    for (const [index, story] of stories.entries()) {
+      if (edits.has(index) || supportedNumbers({ ...story, confirmation: undefined })) continue;
+      if (!retainEvidence.includes(index)) throw Error();
+      retain.add(story);
+    }
     for (const [index, wording] of edits) {
       const story = stories[index];
       if (!story || !wording.trim() || wording.trim() === story.wording.trim() ||
@@ -726,7 +733,7 @@ export async function saveTailored(
     const savedAt = new Date();
     const draft = restoreDraft({
       name, tailoredFrom: from, revision: 1,
-      companies: copyCompanies(base.companies), template: base.template,
+      companies: copyCompanies(base.companies, retain), template: base.template,
       versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
     });
     const version: ResumeVersion = {

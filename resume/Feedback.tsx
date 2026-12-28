@@ -92,7 +92,7 @@ export function Feedback({ story }: { story: Story }) {
   return (
     <>
       {pending?.ids.includes(row.id) && (
-        <div className="section running" role="status">
+        <div className="section" role="status">
           <span className="orb3 mini" aria-hidden="true" />
           {pending.label} · {version}
           {pending.text && <p>Unverified preview · {pending.text}</p>}
