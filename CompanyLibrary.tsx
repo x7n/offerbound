@@ -18,21 +18,32 @@ export function Runbook({ company, update }: Context) {
         title={signal ? "Edit signal" : "Add signal"}
         quiet={!!signal}
         action="Save signal"
-        submit={(get) =>
-          get("name")
-            ? update({
-                ...company,
-                runbookVersion: (company.runbookVersion ?? 1) + 1,
-                signals: put(company.signals, {
-                  id: signal?.id ?? crypto.randomUUID(),
-                  name: get("name"),
-                  notes: get("notes"),
-                  example: get("example"),
-                  source: get("source"),
-                }),
-              })
-            : "Enter a signal."
-        }
+        submit={(get) => {
+          const name = get("name");
+          if (!name) return "Enter a signal.";
+          const source = get("source");
+          const notes = get("notes").replace(/\r\n?/g, "\n");
+          const example = get("example");
+          if (
+            signal &&
+            signal.name.trim() === name &&
+            signal.source.trim() === source &&
+            signal.notes.replace(/\r\n?/g, "\n").trim() === notes.trim() &&
+            (signal.example ?? "").trim() === example
+          )
+            return true;
+          return update({
+            ...company,
+            runbookVersion: (company.runbookVersion ?? 1) + 1,
+            signals: put(company.signals, {
+              id: signal?.id ?? crypto.randomUUID(),
+              name,
+              source,
+              notes,
+              example,
+            }),
+          });
+        }}
       >
         <label>
           Culture or evaluation signal

@@ -354,7 +354,15 @@ test("RB: separate company checks retain their own runbook and core evidence", a
   expect(old.runbook).toBe(2);
   expect(latest.runbook).toBe(3);
   expect(old.findings[1].signal.name).toBe("Escalate early");
+  await page.getByRole("link", { name: "Runbook" }).click();
+  await click("Edit signal");
+  await click("Save signal");
+  expect((await state()).runbookVersion).toBe(3);
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  await page.getByLabel("Filter by role").selectOption(roles[0].id);
   await click("Resume practice");
+  await expect(page.getByText("Improve with agent")).toHaveCount(2);
   await click("Finish practice");
   await page.getByRole("link", { name: "Runbook" }).click();
   await click("Edit signal");
@@ -403,7 +411,24 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
     origin: s.origin,
   });
   await response.selectText();
-  await page.keyboard.insertText("An unrelated response.");
+  await page.keyboard.type("An unrelated response.");
+  expect((await state()).sessions[0].origin).toBeUndefined();
+  const groupedEdit = (inputType: string, value: string) =>
+    response.evaluate((field: HTMLTextAreaElement, change) => {
+      field.setRangeText(change.value, 0, field.value.length);
+      field.dispatchEvent(new InputEvent("input", {
+        bubbles: true,
+        inputType: change.inputType,
+      }));
+    }, { inputType, value });
+  await groupedEdit("historyUndo", edited);
+  await expect(response).toHaveValue(edited);
+  expect((await state()).sessions[0]).toMatchObject({
+    story: s.story,
+    origin: s.origin,
+  });
+  await groupedEdit("historyRedo", "An unrelated response.");
+  await expect(response).toHaveValue("An unrelated response.");
   await click("Finish practice");
   const [replacement] = (await state()).sessions;
   expect(replacement.story).toBeUndefined();
@@ -752,4 +777,30 @@ test("QB: cleared notes release the draft for an updated prompt", async ({ page 
   await expect(page.getByRole("heading", { name: "Design a scheduler" })).toBeVisible();
   await expect(notes).toHaveValue("");
   expect((await state()).sessions).toHaveLength(0);
+});
+
+test("RB: an empty example preserves a legacy signal until it changes", async ({
+  page,
+}) => {
+  const { click, state, url } = await seed(page);
+  await page.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].signals = [{
+      id: crypto.randomUUID(),
+      name: "Ownership",
+      source: "Briefing",
+      notes: "First line\r\nSecond line",
+    }];
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.goto(url + "&view=Runbook");
+  await click("Edit signal");
+  await page.getByLabel("Source", { exact: true }).fill(" Briefing ");
+  await click("Save signal");
+  await expect(page.getByRole("heading", { name: "Runbook · v1" })).toBeVisible();
+  expect((await state()).signals[0].example).toBeUndefined();
+  await click("Edit signal");
+  await page.getByLabel("Example in action").fill("Follow up after launch");
+  await click("Save signal");
+  expect((await state()).runbookVersion).toBe(2);
 });

@@ -145,7 +145,6 @@ export function PracticeWorkspace({
   const replacing = useRef(false);
   const removed = useRef<{
     answer: string;
-    replacement: string;
     source: Pick<Session, "story" | "origin" | "rewritten">;
   } | null>(null);
   useEffect(() => {
@@ -470,22 +469,18 @@ export function PracticeWorkspace({
               const { inputType } = e.nativeEvent as InputEvent;
               const previous = removed.current;
               const undo = inputType === "historyUndo";
-              const replace = inputType === "historyRedo"
-                ? previous?.answer === s.answer && previous.replacement === answer
-                : replacing.current && !undo;
+              const replace =
+                inputType === "historyRedo"
+                  ? previous?.answer === s.answer
+                  : replacing.current && !undo;
               replacing.current = false;
-              if (
-                undo &&
-                previous?.answer === answer &&
-                previous.replacement === s.answer
-              ) {
+              if (undo && previous?.answer === answer) {
                 edit(answer, previous.source);
               } else if (!answer.trim() || replace) {
                 const { story, origin, rewritten } = s;
                 if (story || rewritten)
                   removed.current = {
                     answer: s.answer,
-                    replacement: answer,
                     source: { story, origin, rewritten },
                   };
                 edit(answer, {
@@ -494,6 +489,7 @@ export function PracticeWorkspace({
                   rewritten: undefined,
                 });
               } else {
+                if (!undo && (s.story || s.rewritten)) removed.current = null;
                 edit(answer);
               }
             }}
