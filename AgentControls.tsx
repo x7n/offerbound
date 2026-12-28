@@ -24,7 +24,7 @@ type Pending =
 function lastSuccessfulTest(plan: Plan, provider: Provider) {
   return plan.tests.find(
     (test) => test.provider === provider && test.outcome === "Completed",
-  )?.id;
+  );
 }
 
 // Older plans only recorded provider IDs. Keep resume authorization provider-wide.
@@ -33,9 +33,7 @@ export function profilesFor(plan: Plan): Profile[] {
     const saved = plan.profiles?.filter((p) => p.provider === provider);
     if (saved?.length) return saved;
     const { name, engines } = providers[provider];
-    const last = plan.tests.find(
-      (t) => t.provider === provider && t.outcome === "Completed",
-    );
+    const last = lastSuccessfulTest(plan, provider);
     return [
       { id: provider, name, provider, engine: last?.engine ?? engines[0] },
     ];
@@ -81,7 +79,7 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
         connect &&
         (previousIds.length
           ? profiles.some((p) => previousIds.includes(p.id))
-          : lastSuccessfulTest(plan, connect.provider) === previousSuccess) &&
+          : lastSuccessfulTest(plan, connect.provider)?.id === previousSuccess) &&
         !profiles.some(
           (p) =>
             p.id === connect.id ||
@@ -299,7 +297,7 @@ export function Connections({
     agent.store({
       test: { ...run.receipt, profileId: id, profileName: name },
       connect: add && run.feedback ? profile : undefined,
-      previousSuccess: lastSuccessfulTest(plan, provider),
+      previousSuccess: lastSuccessfulTest(plan, provider)?.id,
       previousIds: profiles
         .filter((p) => p.provider === provider)
         .map((p) => p.id),

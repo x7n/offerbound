@@ -1,33 +1,28 @@
 :root {
-  --ink: #191d36;
-  --canvas: #f4f5ff;
-  --panel: #fff;
-  --accent: #5543bc;
-  --on-accent: #fff;
-  --muted: #555a74;
-  --line: #dfe1f0;
+  color-scheme: light dark;
+  --ink: light-dark(#191d36, #f2f2ff);
+  --canvas: light-dark(#f4f5ff, #0a0b17);
+  --panel: light-dark(#fff, #121525);
+  --accent: light-dark(#5543bc, #c2b1ff);
+  --on-accent: light-dark(#fff, #19142d);
+  --muted: light-dark(#555a74, #bac0dc);
+  --line: light-dark(#dfe1f0, #30344d);
+  --brand-light: url("/prism-light.png");
+  --brand-dark: url("/prism-dark.png");
+  --brand: var(--brand-light);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-appearance="light"]) {
-    color-scheme: dark;
-    --ink: #f2f2ff;
-    --canvas: #0a0b17;
-    --panel: #121525;
-    --accent: #c2b1ff;
-    --on-accent: #19142d;
-    --muted: #bac0dc;
-    --line: #30344d;
+  :root {
+    --brand: var(--brand-dark);
   }
+}
+:root[data-appearance="light"] {
+  color-scheme: light;
+  --brand: var(--brand-light);
 }
 :root[data-appearance="dark"] {
   color-scheme: dark;
-  --ink: #f2f2ff;
-  --canvas: #0a0b17;
-  --panel: #121525;
-  --accent: #c2b1ff;
-  --on-accent: #19142d;
-  --muted: #bac0dc;
-  --line: #30344d;
+  --brand: var(--brand-dark);
 }
 * {
   box-sizing: border-box;
@@ -94,15 +89,7 @@ button.row:hover {
   flex: none;
   width: 32px;
   height: 32px;
-  background: url("/prism-light.png") center / contain no-repeat;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-appearance="light"]) .brand span {
-    background-image: url("/prism-dark.png");
-  }
-}
-:root[data-appearance="dark"] .brand span {
-  background-image: url("/prism-dark.png");
+  background: var(--brand) center / contain no-repeat;
 }
 nav {
   gap: clamp(14px, 4vw, 38px);
