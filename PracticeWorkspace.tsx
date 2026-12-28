@@ -422,7 +422,7 @@ export function PracticeWorkspace({
       <div className="section">
         {q.type === "Behavioral" && !s.answer && !disabled && (
           <StoryPicker
-            useStory={(story, origin) => edit(story, { story, origin })}
+            onConfirm={(story, origin) => edit(story, { story, origin })}
           />
         )}
         <label>

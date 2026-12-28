@@ -39,9 +39,9 @@ async function savedStories() {
   return stories;
 }
 export function StoryPicker({
-  useStory,
+  onConfirm,
 }: {
-  useStory: (text: string, origin?: Source) => void;
+  onConfirm: (text: string, origin?: Source) => void;
 }) {
   const [text, setText] = useState("");
   const [choices, setChoices] =
@@ -76,7 +76,7 @@ export function StoryPicker({
         <div className="record" key={origin.versionId + origin.storyId}>
           <small>{origin.label}</small>
           <p className="response">{text}</p>
-          <button onClick={() => useStory(text, origin)}>
+          <button onClick={() => onConfirm(text, origin)}>
             Confirm and use story
           </button>
         </div>
@@ -85,7 +85,7 @@ export function StoryPicker({
         Paste a Work Experience story
         <textarea value={text} onChange={(e) => setText(e.target.value)} />
       </label>
-      <button disabled={!text.trim()} onClick={() => useStory(text)}>
+      <button disabled={!text.trim()} onClick={() => onConfirm(text)}>
         Use this story
       </button>
     </details>
