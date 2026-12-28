@@ -16,7 +16,8 @@ authenticity. No restore, replacement or automatic migration is available.
 
 ## Version 1 contract
 
-The file is UTF-8 JSON up to 16 MiB. An empty snapshot looks like this.
+Downloads and inspections support UTF-8 JSON up to 16 MiB and 10,000 array
+entries in total, including nested lists. An empty snapshot looks like this.
 
 ```json
 {
@@ -41,12 +42,16 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   Applications include scheduling history. Opening and interview links must
   stay within the same role.
 - Private questions, practice sessions with question snapshots and interview
-  practice entries retain their IDs. A finished session and its interview
-  entry are separate projections. Starter answers carry only a catalog ID
+  practice entries retain their IDs. Each question version must be consistent
+  across sessions. Round sessions must match the expected role and format
+  (Other accepts any format). A finished round session requires a matching
+  practice entry with the same ID. Independent logs remain separate.
+  Starter answers carry only a catalog ID
   and version alongside the candidate's own scope, answer, ID and timestamp.
   Export requires the saved prompt to match the known catalog entry.
 - Resume drafts include structured profile and work experience, revision
-  and ordered saved version IDs. Immutable versions use the pair of resume
+  and ordered saved version IDs. Revision covers at least the saved version
+  count. Tailored drafts require a saved version. Immutable versions use the pair of resume
   and version IDs. A linked practice story must exist in that exact version.
   Tailored copies reference the source version and saved opening. A missing
   or deleted source blocks the snapshot. No latest-version substitution occurs.

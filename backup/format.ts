@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { application, practice, prompt, session, stage } from "../interviews";
+import { application, opening, practice, prompt, session, stage, type Round } from "../interviews";
 import { questions, type Plan } from "../plan";
 import { preferences } from "../watches";
 import { draft, readResumes, version } from "./resumes";
@@ -17,8 +17,8 @@ const company = z.object({
   id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(role),
   monitor: preferences.optional(),
   questions: z.array(prompt).optional(),
-  openings: z.array(z.object({
-    id, role: id, title: text.min(1), location: text.optional(), date: z.iso.date(),
+  openings: z.array(opening.pick({
+    id: true, role: true, title: true, location: true, date: true,
   })).optional(),
   applications: z.array(application.pick({
     id: true, title: true, role: true, opening: true, status: true,
@@ -27,15 +27,15 @@ const company = z.object({
   sessions: z.array(session.pick({
     id: true, role: true, round: true, question: true, label: true, answer: true,
     revision: true, finished: true, story: true, origin: true,
-  }).extend({ revision: z.int().nonnegative() })).optional(),
+  }).extend({ revision: z.int().nonnegative() }).refine(s => !s.finished || !!s.answer.trim())).optional(),
   practice: z.array(practice.pick({
     id: true, role: true, round: true, name: true, question: true, paused: true, prompt: true,
     kind: true, date: true, assistance: true, notes: true,
-  })).optional(),
+  }).refine(p => p.kind !== "New practice" || !!p.notes.trim())).optional(),
 });
 const attempt = z.object({
   id, company: id.nullable(), role: id.optional(), goal: id.optional(),
-  question: text.min(1), catalogVersion: text.min(1), response: text, date: z.iso.datetime(),
+  question: text.min(1), catalogVersion: text.min(1), response: text.regex(/\S/), date: z.iso.datetime(),
 });
 const header = { format: "offerbound.local-backup", schemaVersion: 1 } as const;
 const schema = z.object({
@@ -49,6 +49,22 @@ export const limit = 16 * 1024 * 1024;
 export class BackupError extends Error {}
 function check(valid: unknown): asserts valid {
   if (!valid) throw new BackupError("Duplicate ID or broken reference. Choose a complete export with its original versions.");
+}
+
+function checkSize(value: unknown) {
+  let remaining = 10_000;
+  function visit(item: unknown, depth: number) {
+    if (!item || typeof item !== "object") return;
+    if (depth > 24) throw new BackupError("Invalid backup nesting.");
+    if (Array.isArray(item)) {
+      remaining -= item.length;
+      if (remaining < 0) throw new BackupError("Version 1 supports up to 10,000 array entries in total.");
+      for (const child of item) visit(child, depth + 1);
+    } else {
+      for (const key in item) visit(Reflect.get(item, key), depth + 1);
+    }
+  }
+  visit(value, 0);
 }
 
 function inventory(data: Snapshot) {
@@ -115,6 +131,7 @@ function inventory(data: Snapshot) {
     goalIds.add(value.id);
   }
   const rounds = new Map<string, string>();
+  const expected = new Map<string, Round["type"]>();
   function round(id: string, role: string) {
     check(!rounds.has(id));
     rounds.set(id, role);
@@ -126,11 +143,16 @@ function inventory(data: Snapshot) {
     for (const stage of r.stages ?? []) {
       check(!stageIds.has(stage.id));
       stageIds.add(stage.id);
-      for (const interview of stage.interviews) round(interview.id, r.id);
+      for (const interview of stage.interviews) {
+        round(interview.id, r.id);
+        expected.set(interview.id, interview.type);
+      }
     }
   }
   for (const r of data.standaloneRoles) target(r, null);
   const companies = new Map(data.companies.map(c => [c.id, c]));
+  const logs = new Map(data.companies.flatMap(c =>
+    (c.practice ?? []).map(p => [p.id, { company: c.id, practice: p }] as const)));
   for (const c of data.companies) {
     add("Companies", c.id, { name: c.name, goal: c.goal });
     uniqueGoal(c.goal);
@@ -138,8 +160,17 @@ function inventory(data: Snapshot) {
     const roles = new Set(c.roles.map(r => r.id));
     for (const r of c.roles) target(r, c.id);
     const prompts = new Map(c.questions?.map(q => [q.id, q]));
-    for (const q of c.questions ?? []) {
+    const snapshots = new Map<string, string>();
+    function question(q: z.infer<typeof prompt>) {
       check(q.roles.every(role => roles.has(role)));
+      const version = q.version ?? 1;
+      const key = q.id + "/" + version;
+      const value = JSON.stringify([q.text, q.detail, q.type, q.roles, q.criteria]);
+      check(!snapshots.has(key) || snapshots.get(key) === value);
+      snapshots.set(key, value);
+    }
+    for (const q of c.questions ?? []) {
+      question(q);
       add("Private questions", q.id, [c.id, q]);
     }
     const sources = new Map<string, string>();
@@ -149,7 +180,6 @@ function inventory(data: Snapshot) {
       openings.add(o.id);
       add("Saved openings", o.id, [c.id, o]);
     }
-    const expected = new Set(c.roles.flatMap(r => r.stages?.flatMap(s => s.interviews.map(i => i.id)) ?? []));
     for (const a of c.applications ?? []) {
       check(roles.has(a.role) && (!a.opening || sources.get(a.opening) === a.role));
       for (const s of a.schedule) {
@@ -161,11 +191,21 @@ function inventory(data: Snapshot) {
     for (const s of c.sessions ?? []) {
       const q = prompts.get(s.question.id);
       check(q && (s.question.version ?? 1) <= (q.version ?? 1));
-      if ((q.version ?? 1) === (s.question.version ?? 1))
-        check(JSON.stringify(q) === JSON.stringify(s.question));
-      check(s.question.roles.every(role => roles.has(role)));
-      check(!s.role || roles.has(s.role));
-      check(!s.round || (s.role && rounds.get(s.round) === s.role));
+      question(s.question);
+      check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))));
+      if (s.round) {
+        const type = expected.get(s.round);
+        check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type));
+      }
+      const log = logs.get(s.id);
+      if (s.finished && s.round) {
+        check(log?.company === c.id);
+        const p = log.practice;
+        check(p.role === s.role && p.round === s.round && p.question === s.question.id &&
+          p.prompt === [s.question.text, s.question.detail].filter(Boolean).join("\n") &&
+          p.name === s.label && p.notes === s.answer && p.date === s.finished &&
+          p.kind === "New practice" && !p.paused);
+      } else check(!log);
       check(!s.origin || (s.story && versions.get(key(s.origin))?.get(s.origin.storyId) === s.story));
       add("Practice sessions", s.id, [c.id, s]);
     }
@@ -201,6 +241,7 @@ export async function snapshot(plan: Plan) {
     })),
     ...await readResumes(),
   });
+  checkSize(data);
   return { data, records: inventory(data) };
 }
 
@@ -218,6 +259,7 @@ export function inspect(raw: unknown) {
     throw new BackupError("Choose an Offerbound backup JSON file.");
   if (!("schemaVersion" in raw) || raw.schemaVersion !== header.schemaVersion)
     throw new BackupError("Unsupported schema version. Choose a version 1 backup.");
+  checkSize(raw);
   const parsed = schema.safeParse(raw);
   if (!parsed.success || !unchanged(raw, parsed.data))
     throw new BackupError("Invalid or unknown records. Choose an unedited version 1 export.");

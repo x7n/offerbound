@@ -30,7 +30,7 @@ const content = z.object({
 });
 export const draft = content.extend({
   revision: z.int().nonnegative(), versions: z.array(z.uuid()),
-});
+}).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
 export const version = content.extend({
   name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime(),
 });

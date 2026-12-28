@@ -51,6 +51,14 @@ test("empty workspace stays empty through inspection and invalid files", async (
     await expect(page.getByText(error)).toBeVisible();
     await expect(page.getByText("No records in this backup.")).toHaveCount(0);
   }
+  const excess = Array(10_001).fill(0);
+  for (const input of [
+    ...["companies", "standaloneRoles", "attempts", "drafts", "versions"].map(key => ({ ...empty, [key]: excess })),
+    { ...empty, drafts: [{ template: { links: excess } }] },
+  ]) {
+    await inspect(page, input);
+    await expect(page.getByText("10,000 array entries")).toBeVisible();
+  }
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
 });
@@ -128,7 +136,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   const data = JSON.parse(raw);
   expect(data.attempts[0].catalogVersion).toBe(questions[0].version);
   expect(data.companies[0].applications[0].opening).toBe(opening);
-  await inspect(page, raw, true);
+  await inspect(page, raw);
   const panel = page.getByRole("region", { name: "Backup & Restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 identical");
   await expect(panel.getByText("Watches (1)")).toBeVisible();
@@ -154,5 +162,66 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
     await expect(panel.getByText("Resume versions (2)")).toHaveCount(0);
   }
+  const tailored = { ...data.drafts[0], resumeId: "1780000000001-" + crypto.randomUUID(),
+    versions: [], tailoredFrom: { resumeId, versionId, openingId: opening, label: "Cedar" } };
+  for (const change of [
+    { drafts: [{ ...data.drafts[0], revision: 1 }] },
+    { drafts: [...data.drafts, tailored] },
+    { attempts: [{ ...JSON.parse(raw).attempts[0], response: " " }] },
+  ]) {
+    await inspect(page, { ...JSON.parse(raw), ...change });
+    await expect(panel.getByText("Invalid or unknown")).toBeVisible();
+  }
   expect(writes).toEqual([]);
+});
+
+test("inspection checks historical question scope and completed round logs", async ({ page }) => {
+  await page.goto("/agents");
+  const id = () => crypto.randomUUID();
+  const role = id(), other = id(), round = id(), coding = id(), scheduled = id();
+  const question = { id: id(), type: "Behavioral", text: "Why?", detail: "Explain.", roles: [role] };
+  const session = { id: id(), question, role, round, label: "Panel", answer: "Example", revision: 1,
+    finished: "2026-01-01" };
+  const log = { id: session.id, role, round, name: "Panel", question: question.id,
+    prompt: "Why?\nExplain.", notes: "Example", date: "2026-01-01", kind: "New practice", assistance: "" };
+  const standalone = { id: id(), question: { ...question, version: 1 }, label: "Draft", answer: "", revision: 0 };
+  const target = { id: other, title: "Engineer", level: "", location: "" };
+  const company = {
+    id: id(), name: "Cedar", roles: [target, { ...target, id: role, stages: [{
+      id: id(), name: "Panel", order: "Parallel", interviews: [
+        { id: round, type: "Other", name: "Panel" }, { id: coding, type: "Coding", name: "Code" },
+      ],
+    }] }],
+    questions: [{ ...question, version: 2, roles: [other], text: "New prompt" }],
+    applications: [{ id: id(), role, title: "Engineer", status: "Applied", next: "", notes: "",
+      schedule: [{ id: scheduled, date: log.date, name: "Call" }] }],
+    sessions: [session, standalone],
+    practice: [log, { ...log, id: id(), round: scheduled, kind: "External practice", notes: "" }],
+  };
+  const data = { format: "offerbound.local-backup", schemaVersion: 1, companies: [company],
+    standaloneRoles: [], attempts: [], drafts: [], versions: [] };
+  await inspect(page, data);
+  await expect(page.getByText("Interview practice (2)")).toBeVisible();
+  for (const change of [
+    { practice: [] },
+    ...[{ name: "Different" }, { prompt: "Why?" }, { notes: "Different" }, { paused: true },
+      { date: "2026-01-02" }, { kind: "Previous practice" }, { question: undefined }, { round: scheduled }]
+      .map(fields => ({ practice: [{ ...log, ...fields }] })),
+    { sessions: [{ ...session, finished: undefined }] },
+    { sessions: [{ ...session, round: undefined }] },
+    { sessions: [{ ...standalone, role: other }] },
+    ...[coding, scheduled].map(round => ({ sessions: [{ ...session, round, finished: undefined }] })),
+    { sessions: [session, { ...standalone, question: { ...question, text: "Contradiction" } }] },
+  ]) {
+    await inspect(page, { ...data, companies: [{ ...company, ...change }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  const opening = { id: id(), role, title: "Engineer", date: log.date };
+  for (const change of [
+    { openings: [{ ...opening, title: " " }] }, { openings: [{ ...opening, location: "" }] },
+    { sessions: [{ ...session, answer: " " }] }, { practice: [{ ...log, notes: " " }] },
+  ]) {
+    await inspect(page, { ...data, companies: [{ ...company, ...change }] });
+    await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  }
 });
