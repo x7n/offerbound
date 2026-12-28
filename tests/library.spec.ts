@@ -415,3 +415,119 @@ test("story facts compare independently of downloaded wording", async ({ page })
     "Experience\nCedar Labs\nFixed retries.",
   );
 });
+
+test("shared pickers refresh contributions and recheck other tabs before copying", async ({
+  page, context,
+}) => {
+  const { click, field, button } = controls(page);
+  const other = await context.newPage();
+  const edit = controls(other);
+  await other.goto("/experience");
+  await page.goto("/experience");
+  await click("Start a blank resume");
+  await field("Full name", "Riley Chen");
+  await click("Use current shared profile");
+  await expect(page.getByText("Shared profile is empty.")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await click("Update shared profile");
+  await expect(page.locator(".card .response").filter({ hasText: "Riley Chen" })).toBeVisible();
+  await edit.click("Profile");
+  await edit.field("Full name", "Taylor Reed");
+  const saved = other.getByText("Saved in this browser", { exact: true });
+  await expect(saved).toBeVisible();
+  await click("Replace draft profile");
+  await expect(page.getByText(/Shared records changed/)).toBeVisible();
+  await expect(page.locator(".resume-field").filter({ hasText: "Riley Chen" })).toBeVisible();
+  await expect(page.locator(".card .response").filter({ hasText: "Taylor Reed" })).toBeVisible();
+  await click("Replace draft profile");
+  await expect(page.locator(".resume-field").filter({ hasText: "Taylor Reed" })).toBeVisible();
+
+  await click("Add company");
+  await field("Company", "Cedar Labs");
+  await field("Role title", "Engineer");
+  await click("Add story");
+  await click("Write it yourself");
+  await controls(page).fill("Story", "Built tests.");
+  await click("Save story");
+  await click("Copy from Work Experience");
+  await expect(page.getByText("No shared roles yet.")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await click("Save role to Work Experience");
+  const copy = button("Copy Cedar Labs · Engineer (1 stories)");
+  await expect(copy).toBeVisible();
+  await edit.click("Saved resumes");
+  await edit.click("Work Experience");
+  await other.locator(".company-head").click();
+  await edit.click("Edit story");
+  await other.getByRole("textbox", { name: "Resume wording" }).fill("Built new tests.");
+  await edit.click("Done editing");
+  await expect(saved).toBeVisible();
+  await copy.click();
+  await expect(page.getByText(/Shared records changed/)).toBeVisible();
+  await expect(button("Edit role")).toHaveCount(1);
+  await page.getByText("Review stories", { exact: true }).click();
+  await expect(page.getByText(/Built new tests/)).toBeVisible();
+  await copy.click();
+  await expect(button("Edit role")).toHaveCount(2);
+  await expect(page.locator(".story-summary").last()).toContainText("Built new tests.");
+});
+
+test("unavailable storage blocks deletion without claiming a submission", async ({ page }) => {
+  const { click, button, field } = controls(page);
+  await page.goto("/experience");
+  await click("Start a blank resume");
+  await field("Full name", "Riley Chen");
+  await click("Save version");
+  for (const view of ["library", "editor"]) {
+    if (view === "editor") await click("Open and edit");
+    await page.evaluate(() => {
+      const get = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key === "offerbound.plan.v2") {
+          Storage.prototype.getItem = get;
+          throw new DOMException("Unavailable", "SecurityError");
+        }
+        return get.call(this, key);
+      };
+    });
+    await click("Delete resume");
+    const dialog = page.getByRole("group", { name: "Confirm deletion" });
+    await expect(dialog).toContainText("Check browser storage access");
+    await expect(dialog).not.toContainText("linked to an application");
+    await expect(button("Delete permanently")).toHaveCount(0);
+    await click("Cancel");
+    await click("Delete resume");
+    await expect(button("Delete permanently")).toBeEnabled();
+    await click("Cancel");
+  }
+});
+
+test("Present disables both end date editors for shared and draft roles", async ({ page }) => {
+  const { click, field, fill } = controls(page);
+  await page.goto("/experience");
+  await click("Work Experience");
+  for (const view of ["shared", "draft"]) {
+    if (view === "draft") {
+      await click("Saved resumes");
+      await click("Start a blank resume");
+    }
+    await click("Add company");
+    await field("Start date", "2021");
+    await click("Edit role");
+    await fill("End date", "2023");
+    const present = page.getByLabel("Present", { exact: true });
+    await present.check();
+    await expect(page.getByLabel("End date")).toBeDisabled();
+    await click("Done editing");
+    const end = page.locator(".resume-field").filter({ hasText: "End date" });
+    await expect(end).toBeDisabled();
+    await expect(end).toContainText("Present");
+    await click("Edit role");
+    await present.uncheck();
+    await click("Done editing");
+    await expect(end).toBeEnabled();
+    await field("End date", "2024");
+    await expect(page.locator(".company-head")).toContainText("2021 - 2024");
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  }
+});

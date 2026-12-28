@@ -18,6 +18,39 @@ async function readForReuse(setStatus: (message: string) => void) {
   return draft;
 }
 
+export function useSharedPicker() {
+  const [shared, setShared] = useState<Draft>();
+  const [status, setStatus] = useState("");
+
+  async function load(apply?: () => void) {
+    let current;
+    try {
+      current = await readForReuse(setStatus);
+    } catch {
+      setShared(undefined);
+      setStatus("Could not load shared records. Check storage and retry.");
+      return;
+    }
+    if (apply && current && shared?.revision === current.revision) {
+      apply();
+      setShared(undefined);
+      return;
+    }
+    setShared(current);
+    if (apply && current)
+      setStatus("Shared records changed. Review the updated choices and try again.");
+  }
+
+  return {
+    shared,
+    status,
+    setStatus,
+    load,
+    close: () => setShared(undefined),
+    refresh: (draft: Draft) => setShared((open) => open && draft),
+  };
+}
+
 function copyProfile({
   name,
   email,
@@ -72,19 +105,10 @@ export function CopyProfile({
   change: Change;
   data: Draft["template"];
 }) {
-  const [shared, setShared] = useState<Draft>();
-  const [status, setStatus] = useState("");
+  const { shared, status, setStatus, load, close, refresh } = useSharedPicker();
   return (
     <>
-      <button
-        onClick={async () => {
-          try {
-            setShared(await readForReuse(setStatus));
-          } catch {
-            setStatus("Unable to read shared profile.");
-          }
-        }}
-      >
+      <button onClick={() => load()}>
         Use current shared profile
       </button>
       {shared && (
@@ -104,16 +128,17 @@ export function CopyProfile({
               .join("\n") || "Shared profile is empty."}
           </p>
           <button
-            onClick={() => {
-              change((d) =>
-                Object.assign(d.template, copyProfile(shared.template)),
-              );
-              setShared(undefined);
-            }}
+            onClick={() =>
+              load(() =>
+                change((d) =>
+                  Object.assign(d.template, copyProfile(shared.template)),
+                ),
+              )
+            }
           >
             Replace draft profile
           </button>
-          <button onClick={() => setShared(undefined)}>Cancel</button>
+          <button onClick={close}>Cancel</button>
         </div>
       )}
       <button
@@ -129,7 +154,7 @@ export function CopyProfile({
               return;
             Object.assign(draft.template, copyProfile(data));
             draft.revision++;
-            await sharedRecords(draft);
+            refresh(await sharedRecords(draft));
             setStatus("Shared profile updated.");
           } catch {
             setStatus("Shared profile could not be updated. Reload and retry.");
@@ -144,11 +169,13 @@ export function CopyProfile({
 }
 
 export function ShareRole({
+  onShared,
   role,
   employer,
 }: {
   role: Role;
   employer: string;
+  onShared: (draft: Draft) => void;
 }) {
   const [status, setStatus] = useState("");
   return (
@@ -167,7 +194,7 @@ export function ShareRole({
             if (!draft) return;
             addRole(draft, employer, role);
             draft.revision++;
-            await sharedRecords(draft);
+            onShared(await sharedRecords(draft));
             setStatus("Role added to Work Experience.");
           } catch {
             setStatus("Could not add role. Check storage and retry.");
@@ -181,44 +208,51 @@ export function ShareRole({
   );
 }
 
-export function UseRole({ change }: { change: Change }) {
-  const [shared, setShared] = useState<Draft>();
-  const [error, setError] = useState("");
+export function UseRole({
+  change,
+  picker,
+}: {
+  change: Change;
+  picker: ReturnType<typeof useSharedPicker>;
+}) {
+  const { shared, status, load, close } = picker;
   return (
     <>
-      <button
-        onClick={async () => {
-          try {
-            setShared(await readForReuse(setError));
-          } catch {
-            setError("Could not load shared roles.");
-          }
-        }}
-      >
-        Copy from Work Experience
-      </button>
-      {error && <small role="alert">{error}</small>}
+      <button onClick={() => load()}>Copy from Work Experience</button>
+      {status && <small role="alert">{status}</small>}
       {shared && (
         <div className="card">
           {!shared.companies.length && <p>No shared roles yet.</p>}
           {shared.companies.map((c) =>
             c.roles.map((role) => (
-              <button
-                key={role.id}
-                onClick={() => {
-                  change((d) => addRole(d, c.employer, role));
-                  setShared(undefined);
-                }}
-              >
-                Copy{" "}
-                {[c.employer, role.title, role.team, role.dates]
-                  .filter(Boolean)
-                  .join(" · ")}{" "}
-                ({role.stories.length} stories)
-              </button>
+              <div key={role.id}>
+                <button
+                  onClick={() =>
+                    load(() => change((d) => addRole(d, c.employer, role)))
+                  }
+                >
+                  Copy{" "}
+                  {[c.employer, role.title, role.team, role.dates]
+                    .filter(Boolean)
+                    .join(" · ")}{" "}
+                  ({role.stories.length} stories)
+                </button>
+                {!!role.stories.length && (
+                  <details>
+                    <summary>Review stories</summary>
+                    {role.stories.map((story) => (
+                      <p key={story.id} className="response">
+                        {[story.title, story.wording, story.context, story.contribution, story.outcome]
+                          .filter(Boolean)
+                          .join("\n")}
+                      </p>
+                    ))}
+                  </details>
+                )}
+              </div>
             )),
           )}
-          <button onClick={() => setShared(undefined)}>Cancel</button>
+          <button onClick={close}>Cancel</button>
         </div>
       )}
     </>

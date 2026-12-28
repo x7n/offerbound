@@ -28,16 +28,22 @@ export function DeleteResume({
   disabled?: boolean;
   remove: () => void;
 }) {
-  const [confirm, setConfirm] = useState<number>();
-  const [protectedAtClick, setProtected] = useState(false);
-  if (confirm !== record.draft.revision)
+  const [confirm, setConfirm] = useState<{
+    revision: number;
+    status: "unavailable" | "linked" | "clear";
+  }>();
+  if (confirm?.revision !== record.draft.revision)
     return (
       <button
         disabled={disabled}
         onClick={() => {
           const current = readWorkspace();
-          setProtected(!current || !!submissions(current.plan, record.id).size);
-          setConfirm(record.draft.revision);
+          setConfirm({
+            revision: record.draft.revision,
+            status: !current
+              ? "unavailable"
+              : submissions(current.plan, record.id).size ? "linked" : "clear",
+          });
         }}
       >
         Delete resume
@@ -47,13 +53,15 @@ export function DeleteResume({
     <div className="card" role="group" aria-label="Confirm deletion">
       <strong>Delete {resumeName(record)}?</strong>
       <p>
-        {linked || protectedAtClick
+        {confirm.status === "unavailable"
+          ? "Could not check submitted versions. Check browser storage access, cancel and try again."
+          : linked || confirm.status === "linked"
           ? "A submitted version is linked to an application. Archive this resume to keep the submission accessible."
           : "Permanently remove this original, draft, all saved versions, findings, receipts and export history from this browser. Active requests will stop and other tabs will lose unsaved edits. Shared records, other resumes and downloads stay intact. Sent requests cannot be recalled."}
       </p>
       <div className="actions">
         <button onClick={() => setConfirm(undefined)}>Cancel</button>
-        {!linked && !protectedAtClick && (
+        {!linked && confirm.status === "clear" && (
           <button disabled={disabled} onClick={remove}>
             Delete permanently
           </button>

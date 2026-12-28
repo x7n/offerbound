@@ -32,12 +32,14 @@ export function Field({
   update,
   multiline = false,
   hideEmpty = false,
+  disabled = false,
 }: {
   label: string;
   value: string;
   update: (value: string) => void;
   multiline?: boolean;
   hideEmpty?: boolean;
+  disabled?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -72,6 +74,7 @@ export function Field({
   ) : (
     <button
       ref={trigger}
+      disabled={disabled}
       className="resume-field"
       onClick={() => setEditing(true)}
     >

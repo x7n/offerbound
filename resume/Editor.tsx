@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { type Scan } from "./Live";
 import { active, PartialCard, type Preview } from "./Scanning";
 import { AddStory } from "./AddStory";
-import { ShareRole, UseRole } from "./Reuse";
+import { ShareRole, UseRole, useSharedPicker } from "./Reuse";
 import { Edit, Field } from "./Edit";
 import { Details } from "./Details";
 import { Folder, Sheet } from "./Folder";
@@ -210,6 +210,7 @@ export function Work({
   preview?: Preview;
   shared?: boolean;
 }) {
+  const picker = useSharedPicker();
   const empty = !draft.companies.length;
   const suggestions = useMemo(
     () => (empty && source.text ? localCompanies(source.text) : []),
@@ -242,7 +243,7 @@ export function Work({
         >
           Add company
         </button>
-        {!shared && <UseRole change={change} />}
+        {!shared && <UseRole change={change} picker={picker} />}
         {suggestions.length > 0 && (
           <button
             disabled={!!scan}
@@ -281,6 +282,7 @@ export function Work({
                 <RoleSheets
                   key={role.id}
                   {...{ role, source, updateRole, shared }}
+                  onShared={picker.refresh}
                   number={j + 1}
                   remove={() => {
                     if (
@@ -328,6 +330,7 @@ export function Work({
 }
 
 function RoleSheets({
+  onShared,
   shared,
   role,
   number,
@@ -340,6 +343,7 @@ function RoleSheets({
 }: {
   shared: boolean;
   role: Role;
+  onShared: (draft: Draft) => void;
   number: number;
   source: Resume["source"];
   updateRole: (edit: (r: Role) => void) => void;
@@ -349,8 +353,14 @@ function RoleSheets({
   only: boolean;
 }) {
   const period = role.period ?? readPeriod(role.dates);
-  function setPeriod(patch: Partial<typeof period>) {
+  function editDetails(edit: (r: Role) => void) {
     updateRole((r) => {
+      edit(r);
+      r.stories.forEach((s) => (s.approved = false));
+    });
+  }
+  function setPeriod(patch: Partial<typeof period>) {
+    editDetails((r) => {
       r.period = { ...period, ...patch };
       const { start, end, present } = r.period;
       const originalDates = r.stories.find((s) => s.origin)?.origin?.dates;
@@ -363,8 +373,56 @@ function RoleSheets({
         originalDates && normalize(range) === normalize(originalDates)
           ? originalDates
           : range;
-      r.stories.forEach((s) => (s.approved = false));
     });
+  }
+  function fields(inline: boolean) {
+    function field(
+      label: string,
+      value: string,
+      update: (value: string) => void,
+      date = false,
+      disabled = false,
+    ) {
+      return inline ? (
+        <Field
+          key={label}
+          label={label}
+          value={disabled ? "Present" : value}
+          update={update}
+          disabled={disabled}
+        />
+      ) : (
+        <label key={label}>
+          {label}
+          <input
+            disabled={disabled}
+            value={disabled ? "" : value}
+            placeholder={date ? "Month or year" : undefined}
+            onChange={(e) => update(e.target.value)}
+          />
+        </label>
+      );
+    }
+    const labels = { title: "Role title", team: "Team", location: "Role location" };
+    const dates = (
+      <>
+        {field("Start date", period.start, (start) => setPeriod({ start }), true)}
+        {field("End date", period.end, (end) => setPeriod({ end }), true, period.present)}
+      </>
+    );
+    return (
+      <>
+        {number === 1 && field("Company", employer, rename)}
+        {(["title", "team", "location"] as const).map((key) =>
+          field(labels[key], role[key] ?? "", (value) =>
+            editDetails((r) => {
+              r[key] = value;
+            }),
+          ),
+        )}
+        {inline ? dates : <div className="fields">{dates}</div>}
+      </>
+    );
   }
   return (
     <>
@@ -388,91 +446,11 @@ function RoleSheets({
                   .filter(Boolean)
                   .join(" · ") || "New role"}
               </h3>
-              <div className="fields">
-                {number === 1 && (
-                  <Field label="Company" value={employer} update={rename} />
-                )}
-                {(["title", "team", "location"] as const).map((key) => (
-                  <Field
-                    key={key}
-                    label={
-                      {
-                        title: "Role title",
-                        team: "Team",
-                        location: "Role location",
-                      }[key]
-                    }
-                    value={role[key] ?? ""}
-                    update={(value) =>
-                      updateRole((r) => {
-                        r[key] = value;
-                        r.stories.forEach((s) => (s.approved = false));
-                      })
-                    }
-                  />
-                ))}
-                <Field
-                  label="Start date"
-                  value={period.start}
-                  update={(start) => setPeriod({ start })}
-                />
-                <Field
-                  label="End date"
-                  value={period.present ? "Present" : period.end}
-                  update={(end) => setPeriod({ end, present: false })}
-                />
-              </div>
+              <div className="fields">{fields(true)}</div>
             </>
           }
         >
-          {number === 1 && (
-            <label>
-              Company
-              <input
-                value={employer}
-                onChange={(e) => rename(e.target.value)}
-              />
-            </label>
-          )}
-          {(["title", "team", "location"] as const).map((key) => (
-            <label key={key}>
-              {
-                {
-                  title: "Role title",
-                  team: "Team",
-                  location: "Role location",
-                }[key]
-              }
-              <input
-                value={role[key] ?? ""}
-                onChange={(e) =>
-                  updateRole((r) => {
-                    r[key] = e.target.value;
-                    r.stories.forEach((s) => (s.approved = false));
-                  })
-                }
-              />
-            </label>
-          ))}
-          <div className="fields">
-            <label>
-              Start date
-              <input
-                value={period.start}
-                placeholder="Month or year"
-                onChange={(e) => setPeriod({ start: e.target.value })}
-              />
-            </label>
-            <label>
-              End date
-              <input
-                disabled={period.present}
-                value={period.present ? "" : period.end}
-                placeholder="Month or year"
-                onChange={(e) => setPeriod({ end: e.target.value })}
-              />
-            </label>
-          </div>
+          {fields(false)}
           <label className="choice">
             <input
               type="checkbox"
@@ -526,7 +504,7 @@ function RoleSheets({
               this role.
             </small>
           ) : (
-            <ShareRole {...{ role, employer }} />
+            <ShareRole {...{ role, employer, onShared }} />
           ))}
       </Sheet>
     </>
