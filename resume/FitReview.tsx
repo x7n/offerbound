@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReceiptView } from "../AgentControls";
-import { providers, type Receipt } from "../agents";
+import { profileLabel, type Receipt } from "../agents";
 import { readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
 import { openings } from "../postings";
 import { deletionChannel } from "./channels";
@@ -136,7 +136,7 @@ function Picker({ opening }: { opening: Opening }) {
           <select value={agent.id} onChange={(e) => setModel(e.target.value)}>
             {models.map((t) => (
               <option key={t.id} value={t.id}>
-                {providers[t.provider].name} · {t.engine}
+                {profileLabel(t.provider, t.profileName)} · {t.engine}
               </option>
             ))}
           </select>
@@ -288,6 +288,8 @@ function Review({
         date: new Date().toISOString(),
         provider,
         engine,
+        profileId: agent.profileId,
+        profileName: agent.profileName,
         label,
         outcome: "Failed",
         usage: {},
@@ -364,7 +366,7 @@ function Review({
     <>
       <h3>{label}</h3>
       <p>
-        One call to {providers[provider].name} · {engine} sends the job
+        One call to {profileLabel(agent.provider, agent.profileName)} · {engine} sends the job
         description and verified wording and facts from this version only.
         Personal details in that text may be shared. Provider usage may apply.
       </p>

@@ -72,4 +72,9 @@ export const assessment = receipt.extend({
   version: z.string(),
 });
 export type Receipt = z.infer<typeof receipt>;
+export function profileLabel(provider: Provider, name?: string) {
+  const label = providers[provider].name;
+  return name && name !== label ? name + " · " + label : label;
+}
+
 export type Assessment = z.infer<typeof assessment>;

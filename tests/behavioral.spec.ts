@@ -1,3 +1,4 @@
+import { namedProfiles, overrideDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 import { session } from "../interviews";
 import { testedModels } from "../plan";
@@ -21,7 +22,7 @@ const round = () => ({
   name: "Leadership",
   type: "Behavioral",
 });
-async function seed(page: Page) {
+async function seed(page: Page, named = false) {
   const stages = [
     {
       id: crypto.randomUUID(),
@@ -85,6 +86,7 @@ async function seed(page: Page) {
     ([key, value]) => localStorage.setItem(key, value),
     [key, JSON.stringify(data)],
   );
+  const alternate = named ? await namedProfiles(page) : undefined;
   const url = "/targets?company=" + company.id + "&role=" + roles[0].id;
   await page.goto(url + "&view=Questions");
   const click = (name: string) =>
@@ -94,7 +96,7 @@ async function seed(page: Page) {
       (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
       key,
     );
-  return { click, state, roles, url, stages };
+  return { click, state, roles, url, stages, alternate };
 }
 test("QB and PH: aligned filters, exact draft scope, standalone and round history", async ({
   page,
@@ -158,7 +160,7 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
 }, info) => {
   test.setTimeout(live ? 300000 : 45000);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const { click, state, roles } = await seed(page);
+  const { click, state, roles, alternate } = await seed(page, true);
   const requests: unknown[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/local-assessment")) requests.push(r.postDataJSON());
@@ -190,7 +192,9 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await page.getByLabel("Paste a Work Experience story").fill(answer);
   await click("Use this story");
   await expect(page.getByText(/No documented company signal/)).toBeVisible();
+  await overrideDefault(page.getByLabel("Agent and model"));
   await click("Evaluate response");
+  await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
   expect(requests).toHaveLength(0);
   await click("Approve and send");
   await expect(page.getByText(/Request failed/)).toBeVisible();
@@ -224,6 +228,13 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   );
   await click("Finish practice");
   const [s] = (await state()).sessions;
+  for (const request of requests)
+    expect(Object.keys(request as object).sort()).toEqual(["coach", "engine", "provider"]);
+  for (const receipt of [
+    s.evaluations[0].findings[0].receipt,
+    s.evaluations[1].findings[0].receipt,
+    s.changes[0].receipt,
+  ]) expect(receipt).toMatchObject({ profileId: alternate, profileName: "Alternate" });
   expect(s.story).toBe(answer);
   expect(s.changes[0].applied).toBe(true);
   expect(s.evaluations[1]).toMatchObject({
@@ -683,6 +694,26 @@ test("BP: only the latest successful test for a connected model qualifies", () =
       { ...receipt, provider: "claude", engine: "claude-sonnet-5-6" },
     ],
   })).toEqual([other]);
+  const claude = {
+    ...receipt,
+    id: crypto.randomUUID(),
+    provider: "claude" as const,
+    engine: "claude-sonnet-5-6",
+  };
+  expect(testedModels({
+    connections: ["codex", "claude"],
+    profiles: [
+      { id: "codex", name: "Codex", provider: "codex", engine: receipt.engine },
+      { id: "claude", name: "Claude", provider: "claude", engine: claude.engine },
+    ],
+    defaultProfile: "codex",
+    tests: [
+      { ...receipt, id: crypto.randomUUID(), outcome: "Failed" },
+      claude,
+      receipt,
+      other,
+    ],
+  })).toEqual([claude, other]);
 });
 
 test("PH: a changed interview cannot accept a stale draft's first edit", async ({ page }) => {

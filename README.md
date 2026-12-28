@@ -291,8 +291,8 @@ Open **Agents** to reach Settings at `/agents`. General saves preferences
 in this browser at this origin. Appearance follows the system unless you
 choose Light or Dark. The Resume Studio and Today hero keep their dark
 canvases. The workspace time zone defaults to the device time zone. It
-sets today for interview priority, new round practice entries and manual
-openings. URL imports use the workspace date when the posting arrives.
+sets today for goal dates, interview priority, new round practice entries
+and manual openings. URL imports use the workspace date when the posting arrives.
 Saved calendar dates stay fixed. Activity timestamps and the browser tab
 icon follow device settings.
 Settings does not offer a global watch cadence, backup or restore.
@@ -320,7 +320,8 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
    A successful connection saves the requested engine. **Add another**
    creates a separate named shortcut to the same CLI login. Account switching
    happens outside Offerbound. **Set as default** preselects a connection
-   and engine for newly opened practice assessments. See
+   and engine for new assessments, behavioral evaluations and fit checks
+   while that model remains eligible. See
    [resume scan selection](#scan-a-resume-with-a-connected-agent) for
    separate sharing controls.
    Remove clears that connection and its default, keeping the CLI signed

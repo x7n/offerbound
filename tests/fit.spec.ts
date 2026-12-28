@@ -1,3 +1,4 @@
+import { namedProfiles, overrideDefault } from "./profiles";
 import { expect, test, type Page } from "@playwright/test";
 import { fitProjection, validateFit, type FitTask } from "../resume/fit";
 
@@ -166,7 +167,7 @@ test("sentence and list separators cannot inflate fit coverage or change display
   expect(validateFit(task, result)).toEqual(result);
 });
 
-async function setup(page: Page, upload = false) {
+async function setup(page: Page, upload = false, named = false) {
   await page.goto("/experience");
   const text = [
     "Casey Chen",
@@ -256,6 +257,7 @@ async function setup(page: Page, upload = false) {
     );
     return id;
   }, upload ? posting + "界".repeat(18000) : posting);
+  if (named) await namedProfiles(page);
   await page.goto("/openings");
   await page.getByText("Check resume fit").click();
   await page.getByLabel("Saved resume version").selectOption({ index: 1 });
@@ -561,7 +563,13 @@ test("a late tailored save keeps the newer version selected", async ({ page }) =
 });
 
 test("fit usage stays with each attempt until the picker closes", async ({ page }) => {
-  await setup(page);
+  await setup(page, false, true);
+  await overrideDefault(page.getByLabel("Fit agent and model"));
+  await expect(page.getByText(/One call to Alternate · Codex/)).toBeVisible();
+  const requests: object[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/local-resume")) requests.push(r.postDataJSON());
+  });
   const before = await snapshots(page);
   const version = await page.getByLabel("Saved resume version").inputValue();
   const events = [
@@ -593,9 +601,12 @@ test("fit usage stays with each attempt until the picker closes", async ({ page 
   await expect(completed).toContainText("Cache read Unreported · Cache write 3");
   await expect(completed).toContainText("Cost $0 ·");
   await page.getByLabel("Saved resume version").selectOption({ index: 2 });
+  expect(requests).toHaveLength(2);
+  for (const request of requests)
+    expect(Object.keys(request).sort()).toEqual(["engine", "provider", "task"]);
   for (const receipt of [failed, completed]) {
     await expect(receipt).toContainText("Pasted resume · Version 1 · " + version.slice(0, 8));
-    await expect(receipt).toContainText("Codex · Requested gpt-6.2-sol");
+    await expect(receipt).toContainText("Alternate · Codex · Requested gpt-6.2-sol");
   }
   expect(await snapshots(page)).toEqual(before);
   await page.getByText("Close fit review").click();

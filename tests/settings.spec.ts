@@ -114,7 +114,17 @@ test("legacy connections, named defaults and private overrides survive reload an
   await expect(connection.locator("option:checked")).toContainText(
     "Brief review",
   );
+  await page.goto("/agents");
+  await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }));
+  await text("Test Brief review").click();
+  const brief = page.getByRole("region", { name: "Brief review" });
+  await expect(brief).toContainText("Last test · gpt-6.2-sol · Failed");
+  await page.goto("/assess?id=" + id);
+  await expect(connection).toHaveValue("");
+  await expect(text("Select answer and review sharing")).toBeDisabled();
   await text("Manage connections").click();
+  await brief.getByText("Clear default").click();
+  await expect(brief.getByText("Set as default")).toBeDisabled();
   await text("Remove Brief review").click();
   await text("Remove Claude Code").click();
   await page.reload();
@@ -134,6 +144,77 @@ test("legacy connections, named defaults and private overrides survive reload an
 
 test.describe("UTC device", () => {
   test.use({ timezoneId: "UTC" });
+
+  test("saved company and role goals keep their dates when the workspace moves ahead", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2035-10-11T06:55:00Z"));
+    await page.goto("/agents");
+    const zone = page.getByLabel("Workspace time zone");
+    await zone.selectOption("America/Los_Angeles");
+    const role = { id: crypto.randomUUID(), title: "Platform", level: "", location: "" };
+    const company = { id: crypto.randomUUID(), name: "Harbor Labs", roles: [role] };
+    await page.evaluate((company) => localStorage.setItem("offerbound.plan.v2",
+      JSON.stringify({ companies: [company], selected: company.id, attempts: [] }),
+    ), company);
+    const url = "/targets?company=" + company.id;
+    const scopes = [url, url + "&role=" + role.id];
+    const date = page.getByLabel("Ready by");
+    for (const scope of scopes) {
+      await page.goto(scope);
+      await page.getByText("Set a goal", { exact: true }).click();
+      await expect(date).toHaveAttribute("min", "2035-10-10");
+      await date.fill("2035-10-10");
+      await page.getByText("Save goal").click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+    }
+    await page.goto("/agents");
+    await zone.selectOption("UTC");
+    await expect(page.getByText(/Today is 2035-10-11/)).toBeVisible();
+    for (const scope of scopes) {
+      await page.goto(scope);
+      await page.getByText("Edit goal", { exact: true }).click();
+      await expect(date).toHaveValue("2035-10-10");
+      await date.fill("2035-10-09");
+      await expect(date).toHaveAttribute("min", "2035-10-11");
+      await page.getByText("Save goal").click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await date.fill("2035-10-10");
+      await page.getByLabel("Hours per week").fill("4");
+      await page.getByText("Save goal").click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await page.reload();
+      await expect(page.getByText(/4 hours per week/)).toBeVisible();
+      await expect(page.locator('time[datetime="2035-10-10"]')).toBeVisible();
+    }
+  });
+
+  test("Next interview follows the workspace clock across zone changes", async ({ page, context }) => {
+    await page.clock.setFixedTime(new Date("2035-10-11T06:55:00Z"));
+    await page.goto("/agents");
+    const zone = page.getByLabel("Workspace time zone");
+    await zone.selectOption("America/Los_Angeles");
+    const role = { id: crypto.randomUUID(), title: "Platform", level: "", location: "" };
+    const app = {
+      id: crypto.randomUUID(), role: role.id, title: "Payments",
+      status: "Interviewing", next: "", notes: "",
+      schedule: [
+        { id: crypto.randomUUID(), name: "Screen", date: "2035-10-10", time: "15:00" },
+        { id: crypto.randomUUID(), name: "Panel", date: "2035-10-11", time: "03:00" },
+        { id: crypto.randomUUID(), name: "Final", date: "2035-10-11", time: "09:00" },
+      ],
+    };
+    const company = { id: crypto.randomUUID(), name: "Harbor Labs", roles: [role], applications: [app] };
+    await page.evaluate((company) => localStorage.setItem("offerbound.plan.v2",
+      JSON.stringify({ companies: [company], selected: company.id, attempts: [] }),
+    ), company);
+    const list = await context.newPage();
+    await list.goto("/applications");
+    const next = list.getByRole("link", { name: /Next · Scheduled/ });
+    await expect(next).toContainText("03:00 · Panel");
+    await zone.selectOption("UTC");
+    await expect(next).toContainText("09:00 · Final");
+    await zone.selectOption("America/Los_Angeles");
+    await expect(next).toContainText("03:00 · Panel");
+  });
 
   test("appearance and the scheduling day follow browser preferences across tabs", async ({
     page,
@@ -246,6 +327,9 @@ test("a retired default requires a supported engine before review", async ({
   await page.goto("/assess?id=" + id);
   const review = page.getByText("Select answer and review sharing");
   await expect(review).toBeDisabled();
+  const connection = page.getByRole("combobox", { name: "Connection", exact: true });
+  await expect(connection).toHaveValue("");
+  await connection.selectOption("codex");
   await page
     .getByRole("combobox", { name: "Engine", exact: true })
     .selectOption("gpt-6.2-sol");

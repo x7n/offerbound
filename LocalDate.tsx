@@ -11,6 +11,12 @@ const key = "offerbound.preferences.v1";
 const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 const LocalDate = createContext("");
 
+const LocalTime = createContext("");
+
+export function useLocalTime() {
+  return useContext(LocalTime);
+}
+
 export function useLocalDate() {
   return useContext(LocalDate);
 }
@@ -146,5 +152,15 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   const date = workspaceDate(now, timeZone);
-  return <LocalDate.Provider value={date}>{children}</LocalDate.Provider>;
+  const time = now.toLocaleTimeString("en-GB", {
+    timeZone: timeZone || undefined,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return (
+    <LocalDate.Provider value={date}>
+      <LocalTime.Provider value={time}>{children}</LocalTime.Provider>
+    </LocalDate.Provider>
+  );
 }

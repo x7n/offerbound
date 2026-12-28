@@ -1,6 +1,6 @@
 import { followedRole, identity, preferences, projection, syncBody } from "./watches";
 import { useState, useSyncExternalStore } from "react";
-import { assessment, profile, provider, providers, receipt } from "./agents";
+import { assessment, profile, provider, providers, receipt, type Profile } from "./agents";
 import {
   session,
   stage,
@@ -144,6 +144,11 @@ const schema = z
     );
   });
 export type Plan = z.infer<typeof schema>;
+export function matchesProfile(test: Plan["tests"][number], profile: Profile) {
+  return (test.profileId ?? test.provider) === profile.id &&
+    test.provider === profile.provider && test.engine === profile.engine;
+}
+
 export function testedModels(
   plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">,
   purpose: "evaluation" | "scan" = "evaluation",
@@ -176,7 +181,9 @@ export function testedModels(
     return true;
   });
   if (purpose === "evaluation" && plan.defaultProfile) {
-    const preferred = eligible.findIndex((test) => identity(test) === plan.defaultProfile);
+    const profile = plan.profiles?.find((p) => p.id === plan.defaultProfile);
+    if (!profile) return eligible;
+    const preferred = eligible.findIndex((test) => matchesProfile(test, profile));
     if (preferred > 0) eligible.unshift(...eligible.splice(preferred, 1));
   }
   return eligible;

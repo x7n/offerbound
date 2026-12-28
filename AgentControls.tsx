@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   failedResult,
   ids,
+  profileLabel,
   providers,
   result,
   type AgentRequest,
@@ -10,7 +11,7 @@ import {
   type Provider,
   type Profile,
 } from "./agents";
-import { readWorkspace, type Plan, type usePlan, type Workspace } from "./plan";
+import { matchesProfile, readWorkspace, testedModels, type Plan, type usePlan, type Workspace } from "./plan";
 
 type Pending =
   | { assessment: Assessment; attemptId: string }
@@ -186,10 +187,7 @@ export function ReceiptView({ entry, task }: { entry: Receipt; task: string }) {
         {task} · {entry.outcome}
       </strong>
       <small>
-        {entry.profileName &&
-          entry.profileName !== providers[entry.provider].name &&
-          entry.profileName + " · "}
-        {providers[entry.provider].name} · Requested {entry.engine} ·{" "}
+        {profileLabel(entry.provider, entry.profileName)} · Requested {entry.engine} ·{" "}
         {new Date(entry.date).toLocaleString()} · {entry.id.slice(0, 8)}
       </small>
       <small>
@@ -273,6 +271,7 @@ export function Connections({
   onManage,
 }: Pick<Workspace, "plan" | "save"> & { agent: Agent; onManage?: () => void }) {
   const profiles = profilesFor(plan);
+  const models = testedModels(plan);
   const busy = !!agent.running || !!agent.pending;
   function update(next: Plan, message: string) {
     onManage?.();
@@ -316,6 +315,7 @@ export function Connections({
         const supported = providers[provider].engines.includes(engine);
         const remaining = profiles.filter((p) => p.id !== id);
         const isDefault = plan.defaultProfile === id;
+        const eligible = models.some((test) => matchesProfile(test, profile));
         return (
           <section key={id} className="connection" aria-label={name}>
             <div>
@@ -346,7 +346,7 @@ export function Connections({
               <button
                 type="button"
                 className="quiet"
-                disabled={busy || (!isDefault && !supported)}
+                disabled={busy || (!isDefault && !eligible)}
                 onClick={() =>
                   update(
                     {

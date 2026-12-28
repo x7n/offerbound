@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
 import {
   activeInterview,
   applicationLabel,
@@ -10,7 +9,7 @@ import {
   type Application,
   type Scheduled,
 } from "../interviews";
-import { useLocalDate } from "../LocalDate";
+import { useLocalDate, useLocalTime } from "../LocalDate";
 import type { Company, Workspace } from "../plan";
 import { roleLabel, targetUrl } from "../readiness";
 
@@ -28,22 +27,17 @@ function filterHash(filter: string) {
   return filter === filters[0] ? "" : "#" + encodeURIComponent(filter);
 }
 
-function localTime() {
-  return new Date().toTimeString().slice(0, 5);
-}
-
 function ApplicationRow({
   company,
   app,
   filter,
-  now,
 }: {
   company: Company;
   app: Application;
   filter: string;
-  now: string;
 }) {
   const today = useLocalDate();
+  const now = useLocalTime();
   const role = company.roles.find((r) => r.id === app.role);
   const url =
     targetUrl(company, role) + "&view=Applications&application=" + app.id;
@@ -126,16 +120,6 @@ export default function Applications({ plan }: Workspace) {
   const router = useRouter();
   const hash = router.asPath.split("#")[1];
   const filter = filters.find((value) => encodeURIComponent(value) === hash) ?? filters[0];
-  const [now, setNow] = useState(localTime);
-  useEffect(() => {
-    let timer: number;
-    function refresh() {
-      setNow(localTime());
-      timer = window.setTimeout(refresh, 60000 - (Date.now() % 60000));
-    }
-    refresh();
-    return () => window.clearTimeout(timer);
-  }, []);
   const entries = plan.companies.flatMap((company) =>
     (company.applications ?? []).map((app) => ({ company, app })),
   );
@@ -174,7 +158,6 @@ export default function Applications({ plan }: Workspace) {
                 company={company}
                 app={app}
                 filter={filter}
-                now={now}
               />
             ))}
             {!visible.length && (

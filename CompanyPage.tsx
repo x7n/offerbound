@@ -94,6 +94,7 @@ export default function CompanyPage({
     mode: DialogMode;
     role?: Role;
     goal?: Company["goal"];
+    date?: string;
   } | undefined>(router.query.addRole === "1" ? { mode: "add" } : undefined);
   const mode = draft?.mode;
   const draftRole = draft?.role;
@@ -123,7 +124,7 @@ export default function CompanyPage({
     clearStatus();
     setError("");
     setDraft(
-      nextMode === "add" ? { mode: nextMode } : { mode: nextMode, role, goal },
+      nextMode === "add" ? { mode: nextMode } : { mode: nextMode, role, goal, date: goal?.date },
     );
   }
   useEffect(() => {
@@ -456,7 +457,7 @@ export default function CompanyPage({
                 ? "Edit role"
                 : "Add role"}
           </h2>
-          {mode === "goal" ? (
+          {draft?.mode === "goal" ? (
             <>
               <p>{draftRole ? roleName(draftRole) : "Whole company"}</p>
               <label>
@@ -464,8 +465,11 @@ export default function CompanyPage({
                 <input
                   type="date"
                   name="date"
-                  min={today}
-                  defaultValue={draftGoal?.date}
+                  min={draftGoal?.date && draft.date === draftGoal.date && draft.date < today
+                    ? draft.date
+                    : today}
+                  value={draft.date ?? ""}
+                  onChange={(e) => setDraft({ ...draft, date: e.target.value })}
                 />
               </label>
               <label>

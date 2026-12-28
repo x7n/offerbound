@@ -2,7 +2,7 @@ import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
-import { failedResult, providers, usage, type Receipt } from "./agents";
+import { failedResult, profileLabel, usage, type Receipt } from "./agents";
 import {
   coaching,
   evidenceLimit,
@@ -370,6 +370,8 @@ export function PracticeWorkspace({
           id: crypto.randomUUID(),
           provider,
           engine,
+          profileId: agent.profileId,
+          profileName: agent.profileName,
           date: new Date().toISOString(),
           usage: {},
           outcome: "Failed",
@@ -453,7 +455,7 @@ export function PracticeWorkspace({
     <section className="section">
       <h3>Review before sharing</h3>
       <p>
-        {tasks.length} request(s) to {providers[agent.provider].name} ·{" "}
+        {tasks.length} request(s) to {profileLabel(agent.provider, agent.profileName)} ·{" "}
         {agent.engine}. Your provider may charge for each. Only the following
         text is shared.
       </p>
@@ -607,7 +609,7 @@ export function PracticeWorkspace({
                 <option value="">Choose a tested model</option>
                 {verified.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {providers[t.provider].name} · {t.engine}
+                    {profileLabel(t.provider, t.profileName)} · {t.engine}
                   </option>
                 ))}
               </select>

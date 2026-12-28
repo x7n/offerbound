@@ -9,8 +9,8 @@ import {
   ReceiptView,
   type Agent,
 } from "../AgentControls";
-import { providers, type Assessment } from "../agents";
-import { questions, subscribeExternalPlan, type Workspace } from "../plan";
+import { profileLabel, providers, type Assessment } from "../agents";
+import { matchesProfile, questions, subscribeExternalPlan, testedModels, type Workspace } from "../plan";
 
 export default function Assess({
   plan,
@@ -40,11 +40,14 @@ export default function Assess({
       ? profile.engine
       : "";
   }
-  const initial = profiles.find((p) => p.id === plan.defaultProfile);
+  const initial = profiles.find(
+    (p) => p.id === plan.defaultProfile &&
+      testedModels(plan).some((test) => matchesProfile(test, p)),
+  );
   const [destination, setDestination] = useState(initial?.id ?? "");
   const selected = profiles.find((p) => p.id === destination);
   const provider = selected?.provider;
-  const [engine, setEngine] = useState(engineFor(initial?.id));
+  const [engine, setEngine] = useState(initial?.engine ?? "");
   const [review, setReview] = useState<Pick<Workspace, "isCurrent">>();
   const [stale, setStale] = useState(false);
   function clearDestination() {
@@ -158,9 +161,7 @@ export default function Assess({
                 <option value="">Choose a connection</option>
                 {profiles.map((p) => (
                   <option key={p.id} value={p.value}>
-                    {p.name === providers[p.provider].name
-                      ? p.name
-                      : p.name + " · " + providers[p.provider].name}
+                    {profileLabel(p.provider, p.name)}
                   </option>
                 ))}
               </select>
