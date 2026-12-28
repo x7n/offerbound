@@ -396,8 +396,7 @@ function MatchCard({
   );
   const role = roles.find((r) => r.id === selected) ?? roles[0];
   const { source, title } = match;
-  if (!role || !postingLink(source)?.endpoint || findOpening(plan, source))
-    return null;
+  if (!role) return null;
   function finish(saved: boolean) {
     update({
       busy: false,
@@ -511,6 +510,12 @@ export function WatchResults({
       <Offline pending={reports === "unsynced"} />
     ) : null;
   const seen = new Set<string>();
+  for (const company of plan.companies) {
+    for (const opening of company.openings ?? []) {
+      const link = postingLink(opening.source);
+      if (link?.endpoint) seen.add(link.source);
+    }
+  }
   return reports.map((report) => {
     const company = plan.companies.find((c) => c.id === report.id);
     if (!company?.monitor || (companyId && companyId !== company.id))
@@ -543,8 +548,9 @@ export function WatchResults({
               : time(report.next)}
         </small>
         {report.matches.map((match) => {
-          if (seen.has(match.source)) return null;
-          seen.add(match.source);
+          const link = postingLink(match.source);
+          if (!link?.endpoint || seen.has(link.source)) return null;
+          seen.add(link.source);
           return (
             <MatchCard
               key={match.source}
