@@ -159,8 +159,8 @@
     padding: 17px;
     min-width: 0;
   }
-  /* Keep the beam off both scan summaries and any parent of a live card. */
-  .section.running:not(.activity, .intro > .actions, :has(.section.running)) {
+  /* Scan summaries and the request container can be busy without doing scan work. */
+  .section.running:not(.activity, .intro > .actions, .requests) {
     border: 1px solid transparent;
     background:
       linear-gradient(var(--panel), var(--panel)) padding-box,

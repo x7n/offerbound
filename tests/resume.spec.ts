@@ -880,7 +880,7 @@ test("piped contributions and dated titles keep their original role boundaries",
 });
 
 async function expectLiveBeam(page: Page) {
-  await expect(page.locator(".live .running")).toHaveCSS("animation-name", "beam");
+  await expect(page.locator(".live article").last()).toHaveCSS("animation-name", "beam");
   const beams = await page.locator(".studio .running").evaluateAll((nodes) =>
     nodes.filter((node) => getComputedStyle(node).animationName === "beam").length,
   );
@@ -921,6 +921,14 @@ for (const provider of ["claude", "codex"]) {
     }, provider);
     await expect(live).toContainText(provider === "claude" ? "Temporary suggestion" : "Codex is working");
     await expectLiveBeam(page);
+    if (provider === "claude") {
+      await stream.evaluate((controller) => {
+        const next = { type: "story", index: 1, fields: { wording: "Second draft" } };
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(next) + "\n"));
+      });
+      await expect(live.locator("article")).toHaveCount(2);
+      await expectLiveBeam(page);
+    }
     await expect(page.getByText(/Story 1 · Proposal/i)).toHaveCount(0);
     const item = { ...story, employer: "Acme", dates: "", contribution, excerpt: contribution, wording: "Final suggestion" };
     await stream.evaluate((controller, item) => {
