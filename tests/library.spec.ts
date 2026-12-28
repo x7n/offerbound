@@ -576,6 +576,24 @@ test("delayed shared selections apply once and respect cancel and restore", asyn
   await replace();
   await expect(page.getByText("Riley Chen", { exact: true })).toBeVisible();
 
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.message());
+    await dialog.dismiss();
+  });
+  await click("Use current shared profile");
+  const staleReplace = await delaySelection("Replace draft profile");
+  await field("Email", "new@example.test");
+  await staleReplace();
+  await expect(button("Replace draft profile")).toHaveCount(0);
+  await expect(page.getByText("new@example.test", { exact: true })).toBeVisible();
+
+  const staleUpdate = await delaySelection("Update shared profile");
+  await field("Email", "current@example.test");
+  await staleUpdate();
+  await expect(button("Update shared profile")).toBeEnabled();
+  expect(prompts).toEqual([]);
+
   const role = "Copy Cedar Labs · Engineer (0 stories)";
   await click("Copy from Work Experience");
   const copy = await delaySelection(role);
@@ -588,9 +606,14 @@ test("delayed shared selections apply once and respect cancel and restore", asyn
   await click("Restore as draft");
   await click("Copy from Work Experience");
   const lateCopy = await delaySelection(role);
+  const lateUpdate = await delaySelection("Update shared profile");
   await click("Replace working draft");
   await expect(page.locator(".company-head")).toHaveCount(0);
   await lateCopy();
+  await lateUpdate();
+  await click("Use current shared profile");
+  await expect(page.getByText("Shared profile is empty.")).toBeVisible();
+  expect(prompts).toEqual([]);
   await expect(page.getByText("Draft matches version 1")).toBeVisible();
   await expect(page.locator(".company-head")).toHaveCount(0);
 });

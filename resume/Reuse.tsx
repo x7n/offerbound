@@ -34,31 +34,28 @@ export function useSharedPicker() {
     setBusy(false);
   }
 
-  async function load(apply?: () => void) {
+  async function read(action: (current: Draft) => void | Promise<void>) {
     if (request.current) return;
     const id = Symbol();
     request.current = id;
     setBusy(true);
-    let current;
     try {
-      current = await readForReuse(setStatus);
+      const current = await readForReuse(setStatus);
+      if (request.current !== id) return;
+      if (current) await action(current);
+      else setShared(undefined);
     } catch {
       if (request.current !== id) return;
-      invalidate();
       setShared(undefined);
       setStatus("Could not load shared records. Check storage and retry.");
-      return;
+    } finally {
+      if (request.current === id) invalidate();
     }
-    if (request.current !== id) return;
+  }
+
+  function refresh(draft: Draft) {
     invalidate();
-    if (apply && current && shared?.revision === current.revision) {
-      apply();
-      setShared(undefined);
-      return;
-    }
-    setShared(current);
-    if (apply && current)
-      setStatus("Shared records changed. Review the updated choices and try again.");
+    setShared((open) => open && draft);
   }
 
   return {
@@ -66,20 +63,29 @@ export function useSharedPicker() {
     status,
     setStatus,
     busy,
-    load,
+    read,
+    load(apply?: () => void) {
+      return read((current) => {
+        if (apply && shared?.revision === current.revision) {
+          apply();
+          setShared(undefined);
+          return;
+        }
+        setShared(current);
+        if (apply)
+          setStatus("Shared records changed. Review the updated choices and try again.");
+      });
+    },
     close() {
       invalidate();
       setShared(undefined);
       setStatus("");
     },
-    refresh(draft: Draft) {
-      invalidate();
-      setShared((open) => open && draft);
-    },
+    refresh,
   };
 }
 
-function copyProfile({
+function profileFields({
   name,
   email,
   phone,
@@ -88,7 +94,7 @@ function copyProfile({
   links,
   custom,
 }: Draft["template"]) {
-  return structuredClone({
+  return {
     name,
     email,
     phone,
@@ -96,7 +102,7 @@ function copyProfile({
     authorization,
     links,
     custom,
-  });
+  };
 }
 
 function addRole(draft: Draft, employer: string, role: Role) {
@@ -133,7 +139,18 @@ export function CopyProfile({
   change: Change;
   data: Draft["template"];
 }) {
-  const { shared, status, setStatus, busy, load, close, refresh } = useSharedPicker();
+  const profile = profileFields(data);
+  return <ProfileActions key={JSON.stringify(profile)} profile={profile} change={change} />;
+}
+
+function ProfileActions({
+  change,
+  profile,
+}: {
+  change: Change;
+  profile: ReturnType<typeof profileFields>;
+}) {
+  const { shared, status, setStatus, busy, read, load, close, refresh } = useSharedPicker();
   return (
     <>
       <button disabled={busy} onClick={() => load()}>
@@ -146,7 +163,7 @@ export function CopyProfile({
             shared details?
           </p>
           <p className="response">
-            {Object.values(copyProfile(shared.template))
+            {Object.values(profileFields(shared.template))
               .flatMap((value) =>
                 typeof value === "string"
                   ? value
@@ -160,7 +177,7 @@ export function CopyProfile({
             onClick={() =>
               load(() =>
                 change((d) =>
-                  Object.assign(d.template, copyProfile(shared.template)),
+                  Object.assign(d.template, structuredClone(profileFields(shared.template))),
                 ),
               )
             }
@@ -171,24 +188,25 @@ export function CopyProfile({
         </div>
       )}
       <button
-        onClick={async () => {
-          try {
-            const draft = await readForReuse(setStatus);
-            if (!draft) return;
+        disabled={busy}
+        onClick={() =>
+          read(async (draft) => {
             if (
               !confirm(
                 "Replace shared Profile, including all links and custom fields, with this draft’s profile?",
               )
             )
               return;
-            Object.assign(draft.template, copyProfile(data));
+            Object.assign(draft.template, structuredClone(profile));
             draft.revision++;
-            refresh(await sharedRecords(draft));
-            setStatus("Shared profile updated.");
-          } catch {
-            setStatus("Shared profile could not be updated. Reload and retry.");
-          }
-        }}
+            try {
+              refresh(await sharedRecords(draft));
+              setStatus("Shared profile updated.");
+            } catch {
+              setStatus("Shared profile could not be updated. Reload and retry.");
+            }
+          })
+        }
       >
         Update shared profile
       </button>
