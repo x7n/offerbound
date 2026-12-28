@@ -391,3 +391,29 @@ test("Today suggests fit only for openings with a description", async ({ page })
     await expect(card.getByRole("button", { name: "Check resume fit" })).toHaveCount(description ? 1 : 0);
   }
 });
+
+test("Today and Overview break equal preparation ties in saved appointment order", async ({ page }) => {
+  const [panel, screen] = ["Panel", "Screen"].map((name) => ({ id: id(), name, type: "Other" }));
+  const role = {
+    id: id(), title: "Engineer", level: "", location: "",
+    stages: [{ id: id(), name: "Loop", order: "Parallel", interviews: [panel, screen] }],
+  };
+  const schedule = [screen, panel].map((round) => ({
+    id: id(), date: "2035-01-02", expected: round.id,
+  }));
+  const company = {
+    id: id(), name: "Cedar", roles: [role],
+    applications: [{
+      id: id(), title: "Core", role: role.id, status: "Interviewing", next: "", notes: "", schedule,
+    }],
+  };
+  await page.goto("/");
+  await page.evaluate(({ key, company }) => {
+    localStorage.setItem(key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] }));
+  }, { key, company });
+  await page.reload();
+  await expect(page.locator(".hero h2")).toHaveText("Practice Screen");
+  await page.getByText("Open preparation").click();
+  await expect(page).toHaveURL(new RegExp("interview=" + schedule[0].id + "#round-" + screen.id + "$"));
+  await expect(page.locator(".process .next-up h2")).toHaveText("Screen");
+});

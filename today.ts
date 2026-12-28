@@ -1,6 +1,7 @@
 import {
   activeInterview,
   applicationLabel,
+  comparePreparation,
   compareSlots,
   preparation,
   scheduleLabels,
@@ -125,18 +126,15 @@ export function nextAction(
   const tied = ordered.filter(
     ({ item }) => compareSlots(item, first) === 0,
   );
-  const candidates = tied.map((entry) => {
+  const candidates = tied.map((entry, order) => {
     const { company, role, item } = entry;
     const round = preparation(company, role, plan, today, now).rounds.find(
       (r) => r.id === (item.expected ?? item.id),
     );
-    return { ...entry, round };
+    return { entry, round, schedule: item, order };
   });
-  const { company, app, item, base, href, round } = candidates.sort(
-    (a, b) =>
-      Number(!!b.round?.draftPrompt) - Number(!!a.round?.draftPrompt) ||
-      (a.round?.attempts.length ?? 0) - (b.round?.attempts.length ?? 0),
-  )[0];
+  const { entry, round } = candidates.sort(comparePreparation)[0];
+  const { company, app, item, base, href } = entry;
   const labels = scheduleLabels(company, app, item);
   const interview = "&interview=" + item.id;
   return {

@@ -297,6 +297,21 @@ function history(plan: Plan) {
   return [...saved, ...starter];
 }
 
+type PreparationCandidate = {
+  schedule?: Scheduled;
+  round?: { draftPrompt?: string; attempts: readonly unknown[] };
+  order: number;
+};
+
+export function comparePreparation(a: PreparationCandidate, b: PreparationCandidate) {
+  return (
+    compareSlots(a.schedule, b.schedule) ||
+    Number(!!b.round?.draftPrompt) - Number(!!a.round?.draftPrompt) ||
+    (a.round?.attempts.length ?? 0) - (b.round?.attempts.length ?? 0) ||
+    a.order - b.order
+  );
+}
+
 export function preparation(
   company: Company,
   role: Role,
@@ -356,12 +371,12 @@ export function preparation(
   });
   const next = rounds
     .filter((r) => r.schedule || !r.original)
-    .sort(
-      (a, b) =>
-        compareSlots(a.schedule, b.schedule) ||
-        Number(!!b.draftPrompt) - Number(!!a.draftPrompt) ||
-        a.attempts.length - b.attempts.length,
-    )[0];
+    .map((round) => ({
+      round,
+      schedule: round.schedule,
+      order: dates.indexOf(round.schedule),
+    }))
+    .sort(comparePreparation)[0]?.round;
   return { rounds, next, records };
 }
 
