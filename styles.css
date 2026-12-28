@@ -732,6 +732,7 @@ main > .watch-report { margin: 14px 0; }
   padding-block: 18px;
 }
 .application-row > a { justify-self: end; }
+.submitted-resume { display: block; }
 .application-row details { padding: 0; border: none; }
 .application-row summary { padding-block: 10px; }
 @media (max-width: 720px) {
@@ -745,7 +746,8 @@ main > .watch-report { margin: 14px 0; }
   header nav svg { display: none; }
   header nav a { justify-content: center; padding-block: 4px; font-size: .8125rem; }
   .application-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .application-row > div:nth-child(2) { display: flex; align-items: baseline; gap: 10px; }
+  .application-row > div:nth-child(2) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .application-row > div:nth-child(2) > small:not(:first-child) { flex-basis: 100%; }
 }
 
 .connection {

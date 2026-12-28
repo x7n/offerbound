@@ -337,3 +337,86 @@ test("saving and naming a local import preserves scan access and another tab ope
   ).toBeVisible();
   await expect(page.getByText("Scan saved original")).toHaveCount(0);
 });
+
+async function submittedApplication(page: Page) {
+  await create(page);
+  await page.getByText("Save as a resume").click();
+  await page.getByText("Open and edit").click();
+  const [[resumeId, versionId]] = await keys(page);
+  const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+  const other = { ...role, id: crypto.randomUUID(), title: "Designer" };
+  const interview = { id: crypto.randomUUID(), name: "Screen", date: "2035-01-01" };
+  const app = {
+    id: crypto.randomUUID(), role: role.id, title: "Core", status: "Applied",
+    schedule: [interview], next: "", notes: "",
+    submitted: { resumeId, versionId, number: 1, label: "Pasted resume" },
+  };
+  const company = {
+    id: crypto.randomUUID(), name: "Cedar", roles: [role, other], applications: [app],
+  };
+  await page.evaluate((company) => {
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      companies: [company], selected: company.id, attempts: [],
+    }));
+  }, company);
+  return { company, role, other, app, interview };
+}
+
+test("both submitted resume controls restore the originating scope after reload", async ({ page }) => {
+  const { company, role, other, app, interview } = await submittedApplication(page);
+  const target = "/targets?company=" + company.id;
+  const detail = target + "&role=" + role.id + "&view=Applications&application=" + app.id;
+  const origins = [
+    "/applications",
+    "/applications#Scheduled",
+    target + "&view=Applications",
+    target + "&role=" + other.id + "&view=Applications",
+    detail,
+    detail + "&interview=" + interview.id + "#Scheduled",
+  ];
+  for (const origin of origins) {
+    const filtered = origin === "/applications#Scheduled";
+    const status = page.getByLabel("Interview status");
+    if (filtered) {
+      await page.goto("/applications");
+      await status.selectOption("Scheduled");
+      await expect(page).toHaveURL(origin);
+      await expect(status).toHaveValue("Scheduled");
+    } else {
+      await page.goto(origin);
+    }
+    for (const control of ["Back to application", "Close preview"]) {
+      await page.getByRole("link", { name: /Pasted resume/ }).click();
+      await expect(page.getByRole("heading", { name: "Submitted resume" })).toBeVisible();
+      await page.reload();
+      await expect(page.getByRole("article", { name: "Version 1" })).toContainText("riley@example.test");
+      await page.getByText(control, { exact: true }).click();
+      await expect(page).toHaveURL(origin);
+      if (filtered) await expect(status).toHaveValue("Scheduled");
+    }
+  }
+});
+
+test("deletion clears a submitted preview and an open application picker", async ({
+  page,
+  context,
+}) => {
+  const { company, role } = await submittedApplication(page);
+  const editor = await context.newPage();
+  await editor.goto("/targets?company=" + company.id + "&role=" + role.id + "&view=Applications");
+  await editor.getByText("Record application").click();
+  const picker = editor.getByLabel("Resume submitted");
+  await picker.selectOption({ index: 1 });
+  const preview = await context.newPage();
+  await preview.goto("/applications");
+  await preview.getByRole("link", { name: /Pasted resume/ }).click();
+  const snapshot = preview.getByRole("article", { name: "Version 1" });
+  await expect(snapshot).toContainText("riley@example.test");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByText("Delete resume").click();
+  await expect(preview.getByText(/Could not open this version/)).toBeVisible();
+  await expect(snapshot).toHaveCount(0);
+  await expect(picker).toHaveValue("");
+  await expect(picker).toBeDisabled();
+  await expect(picker.locator("option")).toHaveCount(1);
+});

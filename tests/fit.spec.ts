@@ -403,8 +403,35 @@ test("review a saved version, confirm an edit and recheck only the separate copy
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBeTruthy();
+  await page.getByText("View application options").click();
+  await page.getByText("Record application").click();
+  const picker = page.getByLabel("Resume submitted");
+  const option = picker.locator("option").filter({ hasText: "Tailored for this opening" });
+  await expect(option).toContainText(copyId.slice(0, 8));
+  await picker.selectOption({ label: await option.innerText() });
+  await page.getByLabel("I applied externally").check();
+  await page.getByText("Save application").click();
+  await page.getByText("Application recorded").click();
+  const sent = page.getByRole("link", { name: new RegExp(copyId.slice(0, 8)) });
+  await expect(sent).toBeVisible();
+  const detail = page.url();
   await page.goto("/experience");
-  await expect(page.getByText(/Tailored from Pasted resume/)).toBeVisible();
+  const tailored = page.getByRole("article").filter({ hasText: /Tailored from Pasted resume/ });
+  await tailored.getByText("Open and edit").click();
+  await page.getByLabel("Resume name").fill("Newer draft");
+  await page.getByText("Save version", { exact: true }).click();
+  await expect(page.getByText(/Version 2 saved/)).toBeVisible();
+  await page.goto(detail);
+  await sent.click();
+  await expect(page.getByRole("heading", { name: "Submitted resume" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("article", { name: "Version 1" })).toContainText(edited);
+  await expect(page.getByText("Newer draft")).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.get("resume")).toBe(copy.resumeId);
+  expect(new URL(page.url()).searchParams.get("version")).toBe(copyId);
+  await page.getByText("Back to application", { exact: true }).click();
+  await expect(page).toHaveURL(detail);
+  await expect(sent).toBeVisible();
 });
 
 if (!live)

@@ -2,7 +2,7 @@ import { useFit } from "./resume/FitReview";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { readWorkspace } from "./plan";
-import { targetLink, type TargetNavigation } from "./readiness";
+import { targetLink, targetUrl, type TargetNavigation } from "./readiness";
 import {
   postingLink,
   findOpening,
@@ -65,6 +65,11 @@ function OpeningCard({
       <h2>{opening.title}</h2>
       <Details opening={opening} />
       {controls}
+      {role && (
+        <Link href={targetUrl(company, role) + "&view=Openings#opening-" + opening.id}>
+          View application options
+        </Link>
+      )}
       {role && (
         <Link {...targetLink(navigation, company, role)}>
           Continue company setup

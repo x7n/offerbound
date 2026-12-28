@@ -1,6 +1,7 @@
-import { WatchResults } from "../Monitoring";
+import { nextAction } from "../today";
+import { useWatchResults } from "../Monitoring";
 import { useState } from "react";
-import { useLocalDate } from "../LocalDate";
+import { useLocalDate, useLocalTime } from "../LocalDate";
 import { preparation, recommendation } from "../interviews";
 import Orbit from "../Orbit";
 import Link from "next/link";
@@ -25,6 +26,9 @@ import {
 export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
   const { plan } = props;
   const today = useLocalDate();
+  const now = useLocalTime();
+  const { results, nextMatch } = useWatchResults(props);
+  const priority = nextAction(plan, today, now, nextMatch);
   const target = plan.companies.find((c) => c.id === plan.selected);
   const role = target?.roles.find((r) => r.id === plan.selectedRole);
   const { history, areas, remaining, goal } = readiness(plan, target, role);
@@ -33,7 +37,7 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
   );
   const next = remaining[0]?.question;
   const round =
-    target && role ? preparation(target, role, plan, today).next : undefined;
+    !priority && target && role ? preparation(target, role, plan, today, now).next : undefined;
   const empty = !target && !history.length;
   const [showIntake, setShowIntake] = useState(empty);
   if (empty && !showIntake) setShowIntake(true);
@@ -55,11 +59,29 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
             : "View readiness"}
         </Link>
       )}
-      <WatchResults navigation={props} />
+      {priority && (
+        <section className="hero">
+          <span className="caption">{priority.caption}</span>
+          <h2>{priority.preparation && "Practice "}<em>{priority.title}</em></h2>
+          <p>{priority.reason}</p>
+          <div className="actions">
+            {priority.href.startsWith("#") ? (
+              <a className="primary" href={priority.href}>{priority.action}<ArrowRight /></a>
+            ) : (
+              <Link className="primary" href={priority.href}>{priority.action}<ArrowRight /></Link>
+            )}
+            {priority.preparation && (
+              <Link className="secondary" href={priority.preparation}>Open preparation</Link>
+            )}
+          </div>
+          <Orbit />
+        </section>
+      )}
+      {results}
       {showIntake && (
         <Intake navigation={props} setHasDraft={props.setHasDraft} />
       )}
-      <section className="hero">
+      {!priority && <section className="hero">
         <span className="caption">
           {round
             ? "Interview preparation"
@@ -139,7 +161,7 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
           </Link>
         )}
         <Orbit />
-      </section>
+      </section>}
       {!empty && (
         <div className="grid">
           <section className="panel coverage">

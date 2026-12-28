@@ -1,8 +1,13 @@
+import { SubmittedResume } from "../SubmittedResume";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import {
   activeInterview,
   applicationLabel,
+  applicationFilter,
+  applicationFilters,
+  filterHash,
+  compareSlots,
   interviewStatus,
   scheduleLabels,
   slot,
@@ -12,20 +17,6 @@ import {
 import { useLocalDate, useLocalTime } from "../LocalDate";
 import type { Company, Workspace } from "../plan";
 import { roleLabel, targetUrl } from "../readiness";
-
-const filters = [
-  "All statuses",
-  "Not scheduled",
-  "Scheduled",
-  "Rescheduled",
-  "Completed",
-  "Cancelled",
-  "Closed",
-];
-
-function filterHash(filter: string) {
-  return filter === filters[0] ? "" : "#" + encodeURIComponent(filter);
-}
 
 function ApplicationRow({
   company,
@@ -41,17 +32,9 @@ function ApplicationRow({
   const role = company.roles.find((r) => r.id === app.role);
   const url =
     targetUrl(company, role) + "&view=Applications&application=" + app.id;
-  const ordered = [...app.schedule].sort(
-    (a, b) =>
-      a.date.localeCompare(b.date) ||
-      (a.time ?? "24:00").localeCompare(b.time ?? "24:00"),
-  );
+  const ordered = [...app.schedule].sort(compareSlots);
   function upcoming(item: Scheduled) {
-    return (
-      !item.completed &&
-      activeInterview(app, item, today) &&
-      (item.date !== today || !item.time || item.time >= now)
-    );
+    return activeInterview(app, item, today, now);
   }
   const next = ordered.find(upcoming);
   const matches = ordered.filter((item) => interviewStatus(item) === filter);
@@ -97,6 +80,8 @@ function ApplicationRow({
       <div>
         <small>Application</small>
         <strong>{app.status}</strong>
+        <SubmittedResume app={app} company={company} list="global" filter={filter} />
+        {app.followUp && !app.followUp.done && <small>Follow-up due · {app.followUp.date}</small>}
       </div>
       <div>
         <small>Interview</small>
@@ -118,13 +103,12 @@ function ApplicationRow({
 
 export default function Applications({ plan }: Workspace) {
   const router = useRouter();
-  const hash = router.asPath.split("#")[1];
-  const filter = filters.find((value) => encodeURIComponent(value) === hash) ?? filters[0];
+  const filter = applicationFilter(router.asPath);
   const entries = plan.companies.flatMap((company) =>
     (company.applications ?? []).map((app) => ({ company, app })),
   );
   const visible = entries.filter(({ app }) => {
-    if (filter === filters[0]) return true;
+    if (filter === applicationFilters[0]) return true;
     if (filter === "Closed") return app.status === "Closed";
     if (filter === "Not scheduled") return !app.schedule.length;
     return app.schedule.some((item) => interviewStatus(item) === filter);
@@ -146,7 +130,7 @@ export default function Applications({ plan }: Workspace) {
                 );
               }}
             >
-              {filters.map((value) => (
+              {applicationFilters.map((value) => (
                 <option key={value}>{value}</option>
               ))}
             </select>

@@ -121,6 +121,14 @@ export const application = z.object({
   role: z.uuid(),
   opening: z.uuid().optional(),
   status: z.enum(statuses),
+  applied: z.iso.date().optional(),
+  submitted: z.object({
+    resumeId: name,
+    versionId: name,
+    number: z.int().positive(),
+    label: name,
+  }).optional(),
+  followUp: z.object({ date: z.iso.date(), done: z.boolean() }).optional(),
   next: z.string(),
   notes: z.string(),
   schedule: z.array(scheduled),
@@ -160,19 +168,45 @@ export function matchesDraft(
   );
 }
 
+export const applicationFilters = [
+  "All statuses",
+  "Not scheduled",
+  "Scheduled",
+  "Rescheduled",
+  "Completed",
+  "Cancelled",
+  "Closed",
+];
+
+export function filterHash(filter: string) {
+  return filter === applicationFilters[0] ? "" : "#" + encodeURIComponent(filter);
+}
+
+export function applicationFilter(path: string) {
+  const hash = path.split("#")[1];
+  return applicationFilters.find((value) => encodeURIComponent(value) === hash) ?? applicationFilters[0];
+}
+
 export function interviewStatus(item: Scheduled) {
   if (item.cancelled) return "Cancelled";
   if (item.completed) return "Completed";
   return item.previous?.length ? "Rescheduled" : "Scheduled";
 }
 
+export function compareSlots(a?: Scheduled, b?: Scheduled) {
+  if (!a || !b) return Number(!!b) - Number(!!a);
+  return a.date.localeCompare(b.date) ||
+    (a.time ?? "24:00").localeCompare(b.time ?? "24:00");
+}
+
 export function slot(item: Pick<Scheduled, "date" | "time">) {
   return item.date + (item.time ? " · " + item.time : "");
 }
 
-export function activeInterview(app: Application, item: Scheduled, today: string) {
-  return !item.cancelled && app.status !== "Closed" &&
-    app.status !== "Accepted" && item.date >= today;
+export function activeInterview(app: Application, item: Scheduled, today: string, now: string) {
+  return !item.completed && !item.cancelled && app.status !== "Closed" &&
+    app.status !== "Accepted" && (item.date > today ||
+      (item.date === today && (!item.time || item.time >= now)));
 }
 
 function position(role: Role, id: string) {
@@ -282,11 +316,27 @@ function history(plan: Plan) {
   return [...saved, ...starter];
 }
 
+type PreparationCandidate = {
+  schedule?: Scheduled;
+  round?: { draftPrompt?: string; attempts: readonly unknown[] };
+  order: number;
+};
+
+export function comparePreparation(a: PreparationCandidate, b: PreparationCandidate) {
+  return (
+    compareSlots(a.schedule, b.schedule) ||
+    Number(!!b.round?.draftPrompt) - Number(!!a.round?.draftPrompt) ||
+    (a.round?.attempts.length ?? 0) - (b.round?.attempts.length ?? 0) ||
+    a.order - b.order
+  );
+}
+
 export function preparation(
   company: Company,
   role: Role,
   plan: Plan,
   date: string,
+  now: string,
 ) {
   const records = history(plan);
   const dates = (company.applications ?? [])
@@ -297,7 +347,7 @@ export function preparation(
         ...scheduleLabels(company, a, s),
         status: a.status,
         past: s.date < date,
-        active: activeInterview(a, s, date),
+        active: activeInterview(a, s, date, now),
       })),
     );
   const rounds = [
@@ -324,7 +374,7 @@ export function preparation(
     const original = dates.find((s) => s.id === r.id);
     const schedule = dates
       .filter((s) => (s.expected ?? s.id) === r.id && s.active)
-      .sort((a, b) => a.date.localeCompare(b.date))[0];
+      .sort(compareSlots)[0];
     const questions = (company.questions ?? []).filter(
       (q) =>
         (q.type === r.type || r.type === "Other") &&
@@ -340,14 +390,12 @@ export function preparation(
   });
   const next = rounds
     .filter((r) => r.schedule || !r.original)
-    .sort(
-      (a, b) =>
-        (a.schedule?.date ?? "9999-12-31").localeCompare(
-          b.schedule?.date ?? "9999-12-31",
-        ) ||
-        Number(!!b.draftPrompt) - Number(!!a.draftPrompt) ||
-        a.attempts.length - b.attempts.length,
-    )[0];
+    .map((round) => ({
+      round,
+      schedule: round.schedule,
+      order: dates.indexOf(round.schedule),
+    }))
+    .sort(comparePreparation)[0]?.round;
   return { rounds, next, records };
 }
 
