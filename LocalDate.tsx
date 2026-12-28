@@ -109,12 +109,16 @@ export function General() {
   );
 }
 
+function workspaceDate(instant: Date, timeZone: string) {
+  return instant.toLocaleDateString("sv-SE", {
+    timeZone: timeZone || undefined,
+  });
+}
+
 // URL intake can finish after midnight or a change in another tab.
 export function currentWorkspaceDate() {
   const { timeZone } = preferencesFrom(read());
-  return new Date().toLocaleDateString("sv-SE", {
-    timeZone: timeZone || undefined,
-  });
+  return workspaceDate(new Date(), timeZone);
 }
 
 export function LocalDateProvider({ children }: { children: ReactNode }) {
@@ -141,8 +145,6 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("pageshow", refresh);
     };
   }, []);
-  const date = now.toLocaleDateString("sv-SE", {
-    timeZone: timeZone || undefined,
-  });
+  const date = workspaceDate(now, timeZone);
   return <LocalDate.Provider value={date}>{children}</LocalDate.Provider>;
 }
