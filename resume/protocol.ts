@@ -144,8 +144,23 @@ function factIndex(source: string, quote: string, metrics = source, boundary?: B
   return start;
 }
 
-export function containsFact(source: string, quote: string, boundary?: Boundary) {
-  return factIndex(source, quote, source, boundary) >= 0;
+export function containsFact(source: string, quote: string) {
+  return factIndex(source, quote) >= 0;
+}
+
+function termBoundary(source: string, index: number) {
+  const left = source.slice(0, index);
+  const right = source.slice(index);
+  const wordBefore = /[\p{L}\p{M}\p{N}\p{Pc}+#]$/u.test(left);
+  const wordAfter = /^[\p{L}\p{M}\p{N}\p{Pc}+#]/u.test(right);
+  if (wordAfter && (wordBefore || left.endsWith("."))) return false;
+  if (wordBefore && /^[.&’'\p{Pd}][\p{L}\p{M}\p{N}\p{Pc}+#]/u.test(right))
+    return false;
+  return !wordAfter || !/[\p{L}\p{M}\p{N}\p{Pc}+#][&’'\p{Pd}]$/u.test(left);
+}
+
+export function containsTerm(source: string, quote: string) {
+  return factIndex(source, quote, source, termBoundary) >= 0;
 }
 
 export function citedEvidence(
@@ -279,7 +294,7 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
       item?.finding.trim() &&
       item.finding.length <= 3000 &&
       item.excerpt.trim() &&
-      containsFact(input.text, item.excerpt)
+      containsTerm(input.text, item.excerpt)
     )
       return item;
   } else {

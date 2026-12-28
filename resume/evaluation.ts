@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { containsFact, roleLines, savedRoleMatches, storyRows, type Task } from "./protocol";
+import { containsTerm, roleLines, savedRoleMatches, storyRows, type Task } from "./protocol";
 import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
@@ -125,7 +125,7 @@ export function linkFinding(
     (baseline
       ? [story.contribution]
       : [story.contribution, story.context, story.outcome, story.wording]
-    ).some((value) => containsFact(value, excerpt)),
+    ).some((value) => containsTerm(value, excerpt)),
   );
   if (!excerpt.trim() || matches.length !== 1) return;
   const [{ id }] = matches;

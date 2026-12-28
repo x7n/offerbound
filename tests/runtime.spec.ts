@@ -347,7 +347,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
 test("only structured tool deltas reach the live resume card", async () => {
   const {observe}=await import("../local/progress");
   const events:unknown[]=[];
-  const feed=observe({provider:"claude",engine:"claude-sonnet-5-6",task:{kind:"import",text:"Northwind\nBuilt tests."}},event=>events.push(event));
+  const feed=observe({provider:"claude",task:{kind:"import",text:"Northwind\nBuilt tests."}},event=>events.push(event));
   const send=(event:object)=>feed(JSON.stringify({type:"stream_event",event:{index:0,...event}})+"\n");
   send({type:"content_block_start",content_block:{type:"thinking"}});
   send({type:"content_block_delta",delta:{type:"thinking_delta",thinking:"Private"}});
@@ -362,7 +362,7 @@ test("structured deltas update every changed story exactly once", async () => {
   const { observe } = await import("../local/progress");
   const events: unknown[] = [];
   const feed = observe({
-    provider: "claude", engine: "claude-sonnet-5-6",
+    provider: "claude",
     task: { kind: "import", text: "Northwind\nBuilt tests.\nLed hiring." },
   }, event => events.push(event));
   const send = (event: object) => feed(JSON.stringify({
@@ -454,4 +454,26 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     if (previous === undefined) delete process.env.HOME;
     else process.env.HOME = previous;
   }
+});
+
+test("design progress projects only the structured strength without an engine", async () => {
+  const { observe } = await import("../local/progress");
+  const events: unknown[] = [];
+  const feed = observe({
+    provider: "claude",
+    task: {
+      kind: "design", mode: "Check", question: "Design stable retries",
+      constraints: "", version: 2, rubric: 1, runbook: 3,
+      company: "Harbor", role: "Engineer", level: "Senior", anchor: "Prioritize constraints.",
+      section: "Architecture", expectation: "Trace the path.",
+      brief: [], evidence: [{ field: "Design notes", value: "Queue" }],
+    },
+  }, event => events.push(event));
+  for (const event of [
+    { type: "content_block_start", content_block: { type: "tool_use", name: "StructuredOutput" } },
+    { type: "content_block_delta", delta: {
+      type: "input_json_delta", partial_json: '{"evidence":"Private","strength":"Queued"}',
+    } },
+  ]) feed(JSON.stringify({ type: "stream_event", event: { index: 0, ...event } }) + "\n");
+  expect(events).toEqual([{ type: "started" }, { type: "finding", fields: { finding: "Queued" } }]);
 });

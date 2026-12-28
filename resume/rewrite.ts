@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
 import { criteria, rubric } from "./rubric.ts";
-import { containsFact, supportedNumbers } from "./protocol.ts";
+import { containsTerm, supportedNumbers } from "./protocol.ts";
 
 const fact = z.string().max(8000);
 const required = fact.regex(/\S/);
@@ -22,7 +22,7 @@ export const rewriteTask = z
   })
   .refine((t) =>
     [t.contribution, t.context, t.outcome, t.wording].some((value) =>
-      containsFact(value, t.excerpt),
+      containsTerm(value, t.excerpt),
     ),
   );
 export type RewriteTask = z.infer<typeof rewriteTask>;

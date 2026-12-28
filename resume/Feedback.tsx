@@ -143,6 +143,7 @@ function Interview({
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<string>();
   const [approved, setApproved] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
   const [proposal, setProposal] = useState<ReturnType<typeof compose>>();
@@ -166,6 +167,11 @@ function Interview({
       </div>
     );
   const previousAnswers = confirmedAnswers(story);
+  const reviewWording = !previousAnswers.length && story.wording.trim() &&
+    ![story.contribution, story.context, story.outcome].some(
+      (fact) => fact.trim() === story.wording.trim(),
+    );
+  const confirmed = approved && (!reviewWording || reviewed);
   const input =
     open &&
     model &&
@@ -189,12 +195,13 @@ function Interview({
     }).data;
   function close() {
     setOpen(false);
+    setReviewed(false);
     setProposal(undefined);
     setApproved(false);
     setMessage("");
   }
   async function send() {
-    if (!input || !approved || activeRef.current || !ready) return;
+    if (!input || !confirmed || activeRef.current || !ready) return;
     const controller = new AbortController();
     activeRef.current = request.current = controller;
     const { signal } = controller;
@@ -319,6 +326,13 @@ function Interview({
         </>
       ) : (
         <>
+          {reviewWording && (
+            <div>
+              <strong>Current wording</strong>
+              <p className="response">{story.wording}</p>
+              <p>Include any qualifications that still apply in your answer. The rewrite will replace this wording.</p>
+            </div>
+          )}
           {previousAnswers.length > 0 && (
             <div>
               <strong>Earlier confirmed answers included in this request</strong>
@@ -340,6 +354,7 @@ function Interview({
               value={answer}
               onChange={(e) => {
                 setAnswer(e.target.value);
+                setReviewed(false);
                 setApproved(false);
               }}
             />
@@ -383,6 +398,16 @@ function Interview({
                 One call sends these story fields, quote, answer and runbook.
                 Profile stays local. Usage may incur charges.
               </small>
+              {reviewWording && (
+                <label className="choice">
+                  <input
+                    type="checkbox"
+                    checked={reviewed}
+                    onChange={(e) => setReviewed(e.target.checked)}
+                  />
+                  I reviewed the current wording and included all applicable qualifications in my answer.
+                </label>
+              )}
               <label className="choice">
                 <input
                   type="checkbox"
@@ -399,7 +424,7 @@ function Interview({
             </p>
           )}
           <button
-            disabled={!input || !approved || busy || !ready}
+            disabled={!input || !confirmed || busy || !ready}
             onClick={send}
           >
             Approve and draft rewrite

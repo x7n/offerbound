@@ -48,7 +48,6 @@ export function project(task: ScanTask | FitTask | DesignTask, send: Send) {
 export function observe(
   input: {
     provider: string;
-    engine: string;
     task: Task | ScanTask | FitTask | DesignTask;
   },
   send: Send,

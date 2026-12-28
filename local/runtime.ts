@@ -249,8 +249,7 @@ export async function run(
   send?: Send,
 ) {
   const { provider, engine } = input;
-  const coach = "coach" in input ? input.coach : undefined;
-  const task = "task" in input ? input.task : coach;
+  const task = "task" in input ? input.task : "coach" in input ? input.coach : undefined;
   const message =
     "task" in input
       ? input.task.kind === "scan" || input.task.kind === "fit"
@@ -307,11 +306,10 @@ export async function run(
     await writeFile(join(cwd, "schema.json"), format);
     signal.throwIfAborted();
     const notify =
-      send && coach?.kind === "design"
-        ? observe({ provider, engine, task: coach }, send)
-        : send && "task" in input && input.task.kind !== "resumeRewrite"
-          ? observe({ provider, engine, task: input.task }, send)
-          : undefined;
+      send && task && task.kind !== "resumeRewrite" &&
+      task.kind !== "criterion" && task.kind !== "rewrite"
+        ? observe({ provider, task }, send)
+        : undefined;
     const args = adapter.args(
       engine,
       task?.kind === "design" ||

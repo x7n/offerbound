@@ -106,7 +106,7 @@ test("scan fields are section scoped and final evidence must match the same comp
   ).toEqual([]);
   const events: unknown[] = [];
   const feed = observe(
-    { provider: "claude", engine: "claude-sonnet-5-6", task },
+    { provider: "claude", task },
     (e) => events.push(e),
   );
   const send = (event: object) =>
@@ -2509,4 +2509,37 @@ test("a failed baseline write remains recoverable without a success message", as
   await page.reload();
   await page.getByText("Continue review").click();
   await expect(page.locator(".evaluation")).toContainText("Explain the impact.");
+});
+
+test("duplicated wording requires reconfirming qualifications before replacement", async ({ page }) => {
+  const qualification = "These measurements were simulations only.";
+  const agent = await pendingRewrite(page, qualification);
+  const proposal = {
+    safe: true, order: ["contribution", "answer"],
+    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+  };
+  await agent.complete(proposal);
+  await page.getByText("Apply to working draft").click();
+  await page.getByLabel(/verified the facts/).check();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await page.getByText("Duplicate for a role").click();
+  await page.getByText("Create draft", { exact: true }).click();
+  await page.locator(".company-head").click();
+  await expect(page.getByText("Confirmed evidence")).toHaveCount(0);
+  const manual = await answerManualReview(page, agent);
+  await manual.getByLabel("I confirm these facts").check();
+  const send = manual.getByText("Approve and draft rewrite");
+  await expect(send).toBeDisabled();
+  await expect(manual.locator("p.response").filter({ hasText: qualification })).toBeVisible();
+  const answer = "The operations team. " + qualification;
+  await manual.getByRole("textbox").fill(answer);
+  await manual.getByLabel("I confirm these facts").check();
+  await manual.getByLabel(/I reviewed the current wording/).check();
+  await send.click();
+  await expect.poll(() => agent.stream.evaluate(s => s.calls.length)).toBe(7);
+  await agent.complete(proposal);
+  await manual.getByText("Apply to working draft").click();
+  await expect(page.locator(".story-summary")).toContainText(answer);
 });

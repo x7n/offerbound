@@ -259,3 +259,38 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
     expect(compose(input, { ...valid, ...change })).toBeUndefined();
   }
 });
+
+test("review links and rewrite requests require complete evidence terms", () => {
+  const stories = ["Built Java services.", "Built JavaScript dashboards."].map(
+    contribution => ({ ...newStory(), contribution }),
+  );
+  const rows = reviewStories([{
+    employer: "Example", roles: [{ title: "Engineer", team: "", dates: "", stories }],
+  }]);
+  for (const baseline of [true, false]) {
+    expect(linkFinding(review, rows, "Java", 1, baseline)?.storyId).toBe(stories[0].id);
+    expect(linkFinding(review, rows.slice(1), "Java", 1, baseline)).toBeUndefined();
+  }
+  for (const [text, excerpt, valid] of [
+    ["JavaScript", "Java", false],
+    ["TypeScript", "Script", false],
+    ["éJava", "Java", false],
+    ["Cafe\u0301", "Cafe", false],
+    ["Used C++.", "C", false],
+    ["Built Node.js services", "Node", false],
+    ["Reduced by 25%", "25", false],
+    ["JavaScript, Java.", "Java", true],
+    ["Used (C++), Node.js.", "C++", true],
+    ["Reduced by 25%.", "25%", true],
+    ["“Café”", "Café", true],
+  ] as const) {
+    const output = validateOutput({ ...review, text }, { finding: "What changed?", excerpt });
+    expect(!!output, text).toBe(valid);
+    const request = rewriteTask.safeParse({
+      kind: "resumeRewrite", rubric: updated, criterion: review.criterion,
+      role: review.role, level: review.level, excerpt, answer,
+      contribution: text, context: "", outcome: "", wording: "",
+    });
+    expect(request.success, text).toBe(valid);
+  }
+});
