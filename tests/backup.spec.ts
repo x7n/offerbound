@@ -188,6 +188,37 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   expect(writes).toEqual([]);
 });
 
+test("unversioned question edits preserve completed and paused logs", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const role = id(), other = id(), round = id();
+  const question = { id: id(), type: "Behavioral", roles: [other], text: "Edited prompt", detail: "" };
+  const practice = [false, true].map(paused => ({
+    id: id(), paused, role, round, name: "Code", question: question.id, prompt: "Original problem",
+    notes: "Solution", date: "2026-01-01", kind: "New practice", assistance: "", source: "Offerbound",
+  }));
+  const target = { id: other, title: "Designer", level: "", location: "" };
+  const company = {
+    id: id(), name: "Cedar", questions: [question], practice,
+    roles: [target, { ...target, id: role, title: "Engineer", stages: [{
+      id: id(), name: "Panel", order: "Single", interviews: [{ id: round, name: "Code", type: "Coding" }],
+    }] }],
+  };
+  await page.goto("/agents");
+  await page.evaluate(c => localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+    companies: [c], selected: c.id, attempts: [],
+  })), company);
+  await page.reload();
+  const raw = await download(page);
+  const saved = JSON.parse(raw);
+  expect(saved.companies[0].questions).toEqual([question]);
+  expect(saved.companies[0].practice).toMatchObject(practice.map(({ id, paused, prompt }) => ({ id, paused, prompt })));
+  await inspect(page, raw);
+  await expect(page.getByText("Interview practice (2)").locator("..")).toContainText("2 identical");
+  saved.companies[0].questions = [];
+  await inspect(page, saved);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+});
+
 test("inspection checks historical question scope and completed round logs", async ({ page }) => {
   await page.goto("/agents");
   const id = () => crypto.randomUUID();
@@ -218,7 +249,7 @@ test("inspection checks historical question scope and completed round logs", asy
   const starter = { id: id(), company: null, question: questions[0].id, catalogVersion: questions[0].version,
     date: "2026-01-01T00:00:00Z", response: "Check orders" };
   const independent = { ...log, id: id() };
-  const current = { ...company, questions: [question], sessions: [], practice: [independent] };
+  const current = { ...company, questions: [{ ...question, version: 1 }], sessions: [], practice: [independent] };
   await inspect(page, { ...data, companies: [current], attempts: [starter] });
   await expect(page.getByText("Starter answers (1)")).toBeVisible();
   for (const entry of company.practice) {

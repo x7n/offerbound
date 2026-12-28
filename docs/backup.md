@@ -52,9 +52,11 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   practice entry with the same ID. Independent logs remain separate.
   Only one unfinished session may exist per question ID, format, role and
   round. Each round allows one paused log, for New practice only.
-  Independent logs linked to an unedited question must match its role scope,
-  round format and prompt. After edits, the original question version for
-  an independent log cannot be verified. Starter answers cannot share IDs
+  Completed and paused independent logs must reference existing roles,
+  rounds and any linked questions. Only explicit question version 1 proves
+  the original role scope, format and prompt. Older questions without a
+  version could be edited in place, so their logs retain the original prompt
+  just like logs for later versions. Starter answers cannot share IDs
   with interview practice. They carry only a catalog ID and version alongside
   the candidate's own scope, answer, ID and timestamp.
   Export requires the saved prompt to match the known catalog entry.

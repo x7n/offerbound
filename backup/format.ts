@@ -168,7 +168,7 @@ function inventory(data: Snapshot) {
     const roles = new Set(c.roles.map(r => r.id));
     for (const r of c.roles) target(r, c.id);
     const prompts = new Map(c.questions?.map(q => [q.id, {
-      version: q.version ?? 1, type: q.type, roles: new Set(q.roles), text: promptText(q),
+      version: q.version, type: q.type, roles: new Set(q.roles), text: promptText(q),
     }]));
     const snapshots = new Map<string, string>();
     function question(q: z.infer<typeof prompt>) {
@@ -205,7 +205,7 @@ function inventory(data: Snapshot) {
     const drafts = new Set<string>();
     for (const s of c.sessions ?? []) {
       const q = prompts.get(s.question.id);
-      check(q && (s.question.version ?? 1) <= q.version);
+      check(q && (s.question.version ?? 1) <= (q.version ?? 1));
       question(s.question);
       check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))));
       if (s.round) {
