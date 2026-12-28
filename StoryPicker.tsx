@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Session } from "./interviews";
+import { deletionChannel } from "./resume/channels";
 
 type Source = NonNullable<Session["origin"]>;
 async function savedStories() {
@@ -47,6 +48,16 @@ export function StoryPicker({
   const [choices, setChoices] =
     useState<Awaited<ReturnType<typeof savedStories>>>();
   const [error, setError] = useState(false);
+  const deleted = useRef(new Set<string>());
+  useEffect(() => {
+    const channel = new BroadcastChannel(deletionChannel);
+    channel.onmessage = ({ data }) => {
+      if (typeof data !== "string") return;
+      deleted.current.add(data);
+      setChoices((rows) => rows?.filter(({ origin }) => origin.resumeId !== data));
+    };
+    return () => channel.close();
+  }, []);
   return (
     <details>
       <summary>Start from a private story</summary>
@@ -54,7 +65,8 @@ export function StoryPicker({
         onClick={async () => {
           setError(false);
           try {
-            setChoices(await savedStories());
+            const rows = await savedStories();
+            setChoices(rows.filter(({ origin }) => !deleted.current.has(origin.resumeId)));
           } catch {
             setError(true);
           }
@@ -76,7 +88,9 @@ export function StoryPicker({
         <div className="record" key={origin.versionId + origin.storyId}>
           <small>{origin.label}</small>
           <p className="response">{text}</p>
-          <button onClick={() => onConfirm(text, origin)}>
+          <button onClick={() => {
+            if (!deleted.current.has(origin.resumeId)) onConfirm(text, origin);
+          }}>
             Confirm and use story
           </button>
         </div>

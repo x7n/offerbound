@@ -397,6 +397,23 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   expect(s.origin.versionId).toBeTruthy();
   expect(JSON.stringify(s)).not.toContain("riley@example.test");
   const response = page.getByLabel("Your response");
+  const library = await page.context().newPage();
+  await library.goto("/experience");
+  await library.getByText("Open and edit").click();
+  await response.selectText();
+  await response.press("Backspace");
+  await page.getByText("Start from a private story").click();
+  await click("Browse saved stories");
+  await expect(page.getByText("Confirm and use story")).toBeVisible();
+  library.once("dialog", (dialog) => dialog.accept());
+  await library.getByText("Delete resume").click();
+  await expect(page.getByText("No stories in saved versions.")).toBeVisible();
+  await expect(page.getByText("Confirm and use story")).toHaveCount(0);
+  await expect(page.getByText(/Built a dashboard/)).toHaveCount(0);
+  await library.close();
+  await response.focus();
+  await response.evaluate(() => document.execCommand("undo"));
+  expect((await state()).sessions[0].origin).toEqual(s.origin);
   const groupedEdit = (inputType: string, value: string) =>
     response.evaluate((field: HTMLTextAreaElement, change) => {
       field.setRangeText(change.value, 0, field.value.length);
@@ -424,6 +441,21 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
     await groupedEdit("historyUndo", s.answer);
     expect((await state()).sessions[0].origin).toEqual(s.origin);
   }
+  await response.selectText();
+  await response.press("Backspace");
+  await page.keyboard.insertText("Unrelated");
+  await response.selectText();
+  await response.press("Backspace");
+  await groupedEdit("historyUndo", "Unrelated");
+  expect((await state()).sessions[0].story).toBeUndefined();
+  await groupedEdit("historyUndo", "");
+  await groupedEdit("historyUndo", s.answer);
+  expect((await state()).sessions[0].origin).toEqual(s.origin);
+  await groupedEdit("historyRedo", "");
+  await groupedEdit("historyRedo", "Unrelated");
+  expect((await state()).sessions[0].origin).toBeUndefined();
+  await groupedEdit("historyUndo", "");
+  await groupedEdit("historyUndo", s.answer);
   await response.press("End");
   await page.keyboard.insertText(" I checked adoption.");
   expect((await state()).sessions[0].origin).toEqual(s.origin);
@@ -595,6 +627,14 @@ test("BP: retry saves the proposal and replacement retires assistance", async ({
   expect(cleared.rewritten).toBeUndefined();
   expect(cleared.changes[0].applied).toBe(true);
   expect(cleared.evaluations).toHaveLength(1);
+  await page.keyboard.insertText("Unrelated");
+  await response.selectText();
+  await response.press("Backspace");
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue("Unrelated");
+  expect((await state()).sessions[0].rewritten).toBeUndefined();
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue("");
   await response.evaluate(() => document.execCommand("undo"));
   await expect(response).toHaveValue(original + "\n\n" + context);
   expect((await state()).sessions[0].rewritten).toBe(true);
