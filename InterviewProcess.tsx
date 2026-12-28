@@ -476,7 +476,7 @@ export default function InterviewProcess(
     const schedule = r.original ?? r.schedule;
     const linked = r.original?.linked;
     return (
-      <article className="record" key={r.id}>
+      <article className="record" key={r.id} id={"round-" + r.id} tabIndex={-1}>
         <div className="actions spread">
           <div>
             <strong>{r.label}</strong>

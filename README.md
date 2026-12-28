@@ -196,13 +196,14 @@ Choose a dated interview to see it first in the company record. Use
 or cancel it. Earlier slots stay visible. A past date alone does not confirm
 completion. **Back to applications** restores the filter.
 
-This list covers part of #15. Submitted resume versions, posting capture,
+This list covers part of #15. Submitted resume versions,
 fit review and tailoring, monitoring, dated follow-ups and debriefs remain
 separate work.
 
 On Today, choose **Open preparation** to return to the recommended
 round in Overview. Both views prioritize the selected role's earliest
-interview scheduled for today or later. Completed or cancelled interviews and
+interview by date for today or later. The Applications list also uses local
+times to distinguish same-day slots. Completed or cancelled interviews and
 applications marked **Closed** or **Accepted** keep their history but
 no longer affect scheduling priority. For tied dates or unscheduled
 expected rounds, saved drafts come first, then rounds with fewer attempts.

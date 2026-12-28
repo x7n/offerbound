@@ -88,6 +88,8 @@ test("applications keep exact parallel interviews, other companies and practice 
   };
   const plan = {
     companies: [harbor, cedar],
+    pendingLinks: ["https://example.com/jobs/12"],
+    standaloneRoles: [{ ...other, id: id() }],
     attempts: [],
     selected: cedar.id,
     selectedRole: other.id,
@@ -116,16 +118,25 @@ test("applications keep exact parallel interviews, other companies and practice 
   await rows.first().locator("summary").click();
   await expect(rows.first().getByText(/15:00/)).toBeVisible();
   for (const status of ["Closed", "Cancelled", "Completed", "Scheduled"]) {
+    await filter.focus();
     await filter.selectOption(status);
     await expect(filter).toHaveValue(status);
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(status);
+    await expect(filter).toBeFocused();
   }
   await page.getByRole("link", { name: /10:00/ }).click();
   await page.reload();
   const selected = page.locator("article [aria-current]");
   await expect(selected).toContainText("10:00 · Behavioral");
   await expect(rows).toHaveCount(1);
+  await selected.getByText(/Practice and history/).click();
+  const history = page.locator("#round-" + rounds[1].id);
+  await expect(history).toBeInViewport();
+  await history.locator("summary").click();
+  await expect(history).toContainText("Team example");
+  await page.goBack();
+  await expect(selected).toContainText("10:00 · Behavioral");
   const dialog = page.getByRole("dialog");
   const save = async () => {
     await dialog.getByText("Save interview").click();
@@ -171,6 +182,8 @@ test("applications keep exact parallel interviews, other companies and practice 
     (k) => JSON.parse(localStorage.getItem(k)!),
     key,
   );
+  expect(stored.pendingLinks).toEqual(plan.pendingLinks);
+  expect(stored.standaloneRoles).toEqual(plan.standaloneRoles);
   expect(stored.companies[0].practice).toEqual(practice);
   expect(stored.companies[0].applications[0].schedule).toEqual([
     later,

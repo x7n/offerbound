@@ -17,7 +17,7 @@ import {
   type Application,
   type Scheduled,
 } from "./interviews";
-import { roleLabel, roleName, type TargetNavigation } from "./readiness";
+import { roleLabel, roleName, targetUrl, type TargetNavigation } from "./readiness";
 import type { Company, Role } from "./plan";
 
 type Opening = NonNullable<Company["openings"]>[number];
@@ -378,6 +378,8 @@ export function Applications(ctx: Context) {
               : a.schedule
             ).map((s) => {
               const { label, linked } = scheduleLabels(company, a, s);
+              const role = company.roles.find((r) => r.id === a.role);
+              const practice = targetUrl(company, role) + "#round-";
               return (
                 <div
                   className="actions spread"
@@ -396,6 +398,16 @@ export function Applications(ctx: Context) {
                     <small>
                       {linked ? "Linked to " + linked : "Different round"}
                     </small>
+                    {focused && role && (
+                      <>
+                        <Link href={practice + (s.expected ?? s.id)}>
+                          Practice and history · {linked ?? label}
+                        </Link>
+                        {s.expected && hasRoundHistory(company, s.id) && (
+                          <Link href={practice + s.id}>Original interview history</Link>
+                        )}
+                      </>
+                    )}
                   </div>
                   <Schedule {...ctx} app={a} item={s} />
                 </div>
