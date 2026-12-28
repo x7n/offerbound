@@ -143,6 +143,11 @@ export function PracticeWorkspace({
   const [s, setSession] = useState(initial);
   const response = useRef<HTMLTextAreaElement>(null);
   const replacing = useRef(false);
+  const removed = useRef<{
+    answer: string;
+    replacement: string;
+    source: Pick<Session, "story" | "origin" | "rewritten">;
+  } | null>(null);
   useEffect(() => {
     const field = response.current!;
     function beforeInput() {
@@ -177,7 +182,17 @@ export function PracticeWorkspace({
   function save(draft: Session) {
     if (conflict) return false;
     const next = { ...draft, label };
-    const record = { ...company, sessions: put(company.sessions, next) };
+    const discard =
+      !next.finished &&
+      !next.answer &&
+      !next.evaluations.length &&
+      !next.changes.length;
+    const record = {
+      ...company,
+      sessions: discard
+        ? company.sessions?.filter((d) => d.id !== next.id)
+        : put(company.sessions, next),
+    };
     if (next.finished && next.round && next.role) {
       record.practice = [
         {
@@ -202,7 +217,7 @@ export function PracticeWorkspace({
       ];
     }
     const ok = update(record);
-    if (ok) setStored(session.parse(next));
+    if (ok) setStored(discard ? undefined : session.parse(next));
     setUnsaved(!ok);
     setSession(ok ? next : { ...next, finished: undefined, evaluated: undefined });
     return ok;
@@ -452,14 +467,35 @@ export function PracticeWorkspace({
             value={s.answer}
             onChange={(e) => {
               const answer = e.target.value;
-              const resetSource = replacing.current || !answer.trim();
+              const { inputType } = e.nativeEvent as InputEvent;
+              const previous = removed.current;
+              const undo = inputType === "historyUndo";
+              const replace = inputType === "historyRedo"
+                ? previous?.answer === s.answer && previous.replacement === answer
+                : replacing.current && !undo;
               replacing.current = false;
-              edit(
-                answer,
-                resetSource
-                  ? { story: undefined, origin: undefined, rewritten: undefined }
-                  : undefined,
-              );
+              if (
+                undo &&
+                previous?.answer === answer &&
+                previous.replacement === s.answer
+              ) {
+                edit(answer, previous.source);
+              } else if (!answer.trim() || replace) {
+                const { story, origin, rewritten } = s;
+                if (story || rewritten)
+                  removed.current = {
+                    answer: s.answer,
+                    replacement: answer,
+                    source: { story, origin, rewritten },
+                  };
+                edit(answer, {
+                  story: undefined,
+                  origin: undefined,
+                  rewritten: undefined,
+                });
+              } else {
+                edit(answer);
+              }
             }}
           />
         </label>

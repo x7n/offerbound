@@ -392,6 +392,16 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   await response.press("End");
   await page.keyboard.insertText(" I checked adoption.");
   expect((await state()).sessions[0].origin).toEqual(s.origin);
+  const edited = await response.inputValue();
+  await response.selectText();
+  await response.press("Backspace");
+  expect((await state()).sessions).toHaveLength(0);
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue(edited);
+  expect((await state()).sessions[0]).toMatchObject({
+    story: s.story,
+    origin: s.origin,
+  });
   await response.selectText();
   await page.keyboard.insertText("An unrelated response.");
   await click("Finish practice");
@@ -537,11 +547,27 @@ test("BP: retry saves the proposal and replacement retires assistance", async ({
   await expect(response).toHaveValue(original + "\n\n" + context);
   expect(requests).toBe(2);
   expect((await state()).sessions[0].rewritten).toBe(true);
-  await response.press("End");
+  await response.selectText();
+  await response.press("Backspace");
+  const [cleared] = (await state()).sessions;
+  expect(cleared.answer).toBe("");
+  expect(cleared.rewritten).toBeUndefined();
+  expect(cleared.changes[0].applied).toBe(true);
+  expect(cleared.evaluations).toHaveLength(1);
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue(original + "\n\n" + context);
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.press("ArrowRight");
   await page.keyboard.insertText(" I checked again.");
+  await expect(response).toHaveValue(original + "\n\n" + context + " I checked again.");
   expect((await state()).sessions[0].rewritten).toBe(true);
   await response.selectText();
   await page.keyboard.insertText("I wrote a different response.");
+  expect((await state()).sessions[0].rewritten).toBeUndefined();
+  await response.evaluate(() => document.execCommand("undo"));
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.evaluate(() => document.execCommand("redo"));
+  await expect(response).toHaveValue("I wrote a different response.");
   await click("Finish practice");
   const saved = await state();
   expect(saved.sessions[0].changes[0].applied).toBe(true);
@@ -602,7 +628,7 @@ test("BP: failed reassessment keeps completed feedback and both receipts", async
   await page.getByLabel("Paste a Work Experience story").fill(answer);
   await click("Use this story");
   await page.getByLabel("Your response").clear();
-  expect((await state()).sessions[0].story).toBeUndefined();
+  expect((await state()).sessions).toHaveLength(0);
   await page.getByLabel("Your response").fill(answer);
   let requests = 0;
   await page.route("**/local-assessment", (route) => {
@@ -708,4 +734,22 @@ test("PH: reordered interviews use their position at finish", async ({ page }) =
   await browse.first().click();
   await page.getByText("Practice history (1)").click();
   await expect(page.getByText(/Interview 2 · Unassessed/)).toBeVisible();
+});
+
+test("QB: cleared notes release the draft for an updated prompt", async ({ page }) => {
+  const { click, state } = await seed(page);
+  const card = page.locator("article").filter({ hasText: "Design a queue" });
+  await card.getByText("Practice question").click();
+  const notes = page.getByLabel("Design notes");
+  await notes.fill("Bound queue depth.");
+  await notes.clear();
+  await click("Back to questions");
+  await card.getByText("Edit question").click();
+  await page.getByLabel("Design prompt").fill("Design a scheduler");
+  await click("Save question");
+  const updated = page.locator("article").filter({ hasText: "Design a scheduler" });
+  await updated.getByText("Practice question").click();
+  await expect(page.getByRole("heading", { name: "Design a scheduler" })).toBeVisible();
+  await expect(notes).toHaveValue("");
+  expect((await state()).sessions).toHaveLength(0);
 });
