@@ -522,6 +522,12 @@ export default function InterviewProcess(
             {schedule.status}
           </p>
         )}
+        {focused && selected?.debrief && (
+          <details>
+            <summary>Private debrief</summary>
+            <p className="response">{selected.debrief}</p>
+          </details>
+        )}
         {!!r.attempts.length && (
           <details>
             <summary>Practice history ({r.attempts.length})</summary>
