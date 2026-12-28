@@ -114,9 +114,11 @@ every role. Choose **Practice question** to write a behavioral response or
 system design notes. You can add and edit coding questions here.
 
 For round credit, start from **Browse questions** on an expected interview
-in **Overview**. Practice saves as you type. Return through the same round
-or standalone role selection and choose **Resume practice** to continue
-with the original prompt. **Finish practice** saves the attempt in
+in **Overview**. Your response or design notes save locally as you type.
+Return through the same round or standalone role selection and choose
+**Resume practice** to continue with the original prompt. If the question's
+type or role links changed, look above the question list for **Resume**
+followed by the original prompt. **Finish practice** saves the attempt in
 **Practice history** under the question. Standalone attempts stay there
 even when you select a role.
 
@@ -125,8 +127,10 @@ private story** and confirm the text to copy. For optional feedback,
 [connect and test a local agent](#optional-local-agents), then choose
 **Evaluate response**. Review the model, request count and text before
 **Approve and send**. Company checks can share private runbook notes and
-examples. Choose **Improve with agent** on a finding to add evidence and
-review a separate rewrite request. **Apply rewrite** replaces your answer.
+examples. Choose **Improve with agent** on a finding to add evidence.
+Unsent evidence stays in the editor. Copy it before leaving or returning
+to evaluation. Choose **Propose rewrite** to review a separate request.
+**Apply rewrite** replaces your answer.
 See [Behavioral practice](docs/behavioral-practice.md) for scoring and
 history details.
 
