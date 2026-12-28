@@ -184,7 +184,7 @@ function inventory(data: Snapshot) {
       }
       const version = q.version ?? 1;
       const key = q.id + "/" + version;
-      const value = JSON.stringify([q.text, q.detail, q.type, q.roles, q.criteria]);
+      const value = JSON.stringify([q.text, q.detail, q.type, q.roles, q.criteria, q.focus]);
       check(!snapshots.has(key) || snapshots.get(key) === value);
       snapshots.set(key, value);
     }

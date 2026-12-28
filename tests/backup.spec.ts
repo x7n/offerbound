@@ -169,7 +169,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   const panel = page.getByRole("region", { name: "Backup & Restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 identical");
   await expect(panel.getByText("Watches (1)")).toBeVisible();
-  await expect(panel.getByText("For System Design, the backup includes only saved answer text.")).toBeVisible();
+  await expect(panel.getByText("saved answer text and private question focus areas with their checks, priorities and level-specific guidance")).toBeVisible();
   await expect(panel.getByText("It omits diagrams, structured design fields, and feedback reports.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.screenshot({ path: info.outputPath("preview.png") });
@@ -298,6 +298,63 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     await expect(panel.getByText("Invalid or unknown")).toBeVisible();
   }
   expect(writes).toEqual([]);
+});
+
+test("System Design backs up written answers and consistent private focus without scenes or reports", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const company = id(), token = id();
+  const capacity = { topic: "Capacity", check: "Estimate peak load", priority: "Required",
+    Junior: "Estimate reads", Senior: "Explain bursts", Staff: "Bound overload" };
+  const api = { ...capacity, topic: "API", check: "Handle retries", priority: "Deep dive" };
+  const question = { id: id(), type: "System design", version: 2, text: "Design a queue",
+    detail: "", roles: [], focus: [capacity, api] };
+  const answer = {
+    fields: { API: "POST /jobs", "Design notes": "  Partition by tenant.\nKeep ordering.  " },
+    scene: JSON.stringify({ elements: [{ type: "text", text: "PRIVATE_SCENE" }] }),
+    diagramRevision: 1, level: "Senior",
+  };
+  const report = { revision: 1, answer, runbook: 1, rubric: 1, target: "PRIVATE_REPORT", complete: false, cards: [] };
+  const written = "API: POST /jobs\n\n  Partition by tenant.\nKeep ordering.  ";
+  const session = { id: id(), question, label: "Practice", answer: written, revision: 1,
+    evaluations: [], changes: [], design: { target: "PRIVATE_TARGET", answer, reports: [report] } };
+  const plan = { selected: company, attempts: [], monitor: { token, revision: 1, dismissed: [] },
+    companies: [{ id: company, name: "Cedar", roles: [], questions: [question], sessions: [session] }] };
+  await page.goto("/agents");
+  await page.evaluate(plan => localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan)), plan);
+  await page.reload();
+  const raw = await download(page);
+  for (const marker of [token, "PRIVATE_SCENE", "PRIVATE_REPORT", "PRIVATE_TARGET"])
+    expect(raw).not.toContain(marker);
+  const data = JSON.parse(raw);
+  const saved = data.companies[0];
+  expect(saved.questions).toEqual([question]);
+  expect(saved.sessions).toEqual([{ id: session.id, question, label: "Practice", answer: written, revision: 1 }]);
+  await inspect(page, raw);
+  await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  const snapshot = saved.sessions[0].question;
+  for (const focus of [
+    ...[{ topic: "Storage" }, { check: "Estimate writes" }, { priority: "Required" },
+      { Junior: "" }, { Senior: "" }, { Staff: "" }].map(change => [capacity, { ...api, ...change }]),
+    [api, capacity], [capacity], undefined,
+  ]) {
+    snapshot.focus = focus;
+    await inspect(page, data);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  snapshot.focus = [{ ...capacity, topic: "" }];
+  await inspect(page, data);
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  snapshot.version = 1;
+  snapshot.focus = [capacity];
+  const historical = structuredClone(saved.sessions[0]);
+  historical.id = id();
+  historical.finished = "2026-01-01";
+  saved.sessions.push(historical);
+  await inspect(page, data);
+  await expect(page.getByText("Practice sessions (2)")).toBeVisible();
+  historical.question.focus[0].topic = "Storage";
+  await inspect(page, data);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
 });
 
 test("unversioned question edits preserve completed and paused logs", async ({ page }) => {

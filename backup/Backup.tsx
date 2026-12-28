@@ -59,7 +59,8 @@ export function Backup({ plan, isCurrent }: Pick<Workspace, "plan" | "isCurrent"
       <p>
         Includes resume drafts and saved versions, targets, watch preferences,
         private questions, practice answers, opening details, applications and interviews.
-        For System Design, the backup includes only saved answer text.
+        For System Design, it includes only saved answer text and private question focus
+        areas with their checks, priorities and level-specific guidance.
         It omits diagrams, structured design fields, and feedback reports.
       </p>
       <details>
