@@ -13,7 +13,7 @@ import {
 } from "./coaching";
 import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
-import { session, type Evaluation, type Session } from "./interviews";
+import { matchesDraft, session, type Evaluation, type Session } from "./interviews";
 import { useLocalDate } from "./LocalDate";
 import { readWorkspace, testedModels, type Company } from "./plan";
 import { roleLabel } from "./readiness";
@@ -21,7 +21,7 @@ import { anchors, rubricVersion } from "./runbook";
 
 type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
-type Props = Context & { initial: Session; close: () => void };
+type Props = Context & { initial: Session; label: string; close: () => void };
 
 function activeEvaluation(s: Session, company: Company) {
   const matching = s.evaluations.filter(
@@ -137,6 +137,7 @@ export function PracticeWorkspace({
   plan,
   update,
   initial,
+  label,
   close,
 }: Props) {
   const [s, setSession] = useState(initial);
@@ -167,19 +168,15 @@ export function PracticeWorkspace({
     JSON.stringify(stored) !==
       JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
     !!company.sessions?.some(
-      (d) =>
-        !d.finished &&
-        d.id !== s.id &&
-        d.question.id === s.question.id &&
-        d.round === s.round &&
-        d.role === s.role,
+      (d) => d.id !== s.id && matchesDraft(d, s),
     );
   const date = useLocalDate();
   const q = s.question;
   const source =
     s.origin?.label ?? (s.story ? "Private story" : "Written response");
-  function save(next: Session) {
+  function save(draft: Session) {
     if (conflict) return false;
+    const next = { ...draft, label };
     const record = { ...company, sessions: put(company.sessions, next) };
     if (next.finished && next.round && next.role) {
       record.practice = [
@@ -438,7 +435,7 @@ export function PracticeWorkspace({
       <h2 className="response">{q.text}</h2>
       <p className="response">{q.detail}</p>
       <small>
-        {s.label} · {target(company, s)}
+        {label} · {target(company, s)}
       </small>
       <div className="section">
         {q.type === "Behavioral" && !s.answer && !disabled && (

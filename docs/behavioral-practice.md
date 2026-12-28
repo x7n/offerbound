@@ -14,10 +14,11 @@ section editor ships. Coding stays authoring-only. Public changes belong in
 - QB-3 and QB-4. Practice question opens the displayed prompt. Browse questions
   on an expected interview locks its role and compatible type. Other interviews
   allow any supported type. Leave round returns to standalone browsing.
-- PH-1. The session identity includes company, question, optional role and
-  optional round IDs. Save the response locally while editing. Reopen the
-  original question snapshot after edits. Finish practice requires a nonblank
-  response and seals the session. A later attempt starts fresh.
+- PH-1. The session identity includes question type, company and question IDs,
+  and optional role and round IDs. Save the response locally while editing.
+  Reopen the original question snapshot after edits.
+  Finish practice seals a nonblank response with the current round label.
+  A later attempt starts fresh.
 - PH-2. All completed sessions appear under the question. Only round launches
   also write a practice record for that exact role and interview in the same
   transaction. Drafts and standalone sessions add no round coverage. An

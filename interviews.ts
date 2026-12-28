@@ -140,6 +140,19 @@ export type Application = z.infer<typeof application>;
 export type Scheduled = z.infer<typeof scheduled>;
 export type Practice = z.infer<typeof practice>;
 
+export function matchesDraft(
+  draft: Session,
+  scope: Pick<Session, "question" | "role" | "round">,
+) {
+  return (
+    !draft.finished &&
+    draft.question.id === scope.question.id &&
+    draft.question.type === scope.question.type &&
+    draft.role === scope.role &&
+    draft.round === scope.round
+  );
+}
+
 function position(role: Role, id: string) {
   for (const [index, stage] of (role.stages ?? []).entries()) {
     const interview = stage.interviews.findIndex((r) => r.id === id);
@@ -208,6 +221,8 @@ export function scheduleLabels(
 
 export function provenance(company: Company, practice: Practice) {
   const details = [practice.kind, practice.source, practice.assistance];
+  if (company.sessions?.some((s) => s.id === practice.id))
+    return details.join(" · ");
   const role = company.roles.find((r) => r.id === practice.role);
   const location = role && position(role, practice.round);
   if (location) return [...details, location].join(" · ");

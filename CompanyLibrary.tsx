@@ -1,6 +1,6 @@
 import { useRouter } from "next/router";
 import Link from "next/link";
-import { roundLabel, type Session } from "./interviews";
+import { matchesDraft, roundLabel, type Session } from "./interviews";
 import { targetUrl } from "./readiness";
 import { criteria } from "./runbook";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
@@ -151,29 +151,28 @@ export function Questions(props: Context) {
   const [open, setOpen] = useState<Session>();
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;
+  const label = round && target ? roundLabel(target, round) : "Standalone";
   if (open)
     return (
       <PracticeWorkspace
         {...props}
         initial={open}
+        label={label}
         close={() => setOpen(undefined)}
       />
     );
-  const label = round && target ? roundLabel(target, round) : "Standalone";
   const drafts = company.sessions?.filter(
     (s) => !s.finished && s.round === round?.id,
   );
-  function launch(q: Prompt, selected: string) {
-    const saved = drafts?.find(
-      (s) => s.question.id === q.id && s.role === (selected || undefined),
-    );
+  function scope(question: Prompt) {
+    return { question, round: round?.id, role: role || undefined };
+  }
+  function launch(q: Prompt, saved?: Session) {
     setOpen(
       saved ?? {
+        ...scope(q),
         id: crypto.randomUUID(),
         label,
-        round: round?.id,
-        role: selected || undefined,
-        question: q,
         answer: "",
         revision: 0,
         evaluations: [],
@@ -276,16 +275,11 @@ export function Questions(props: Context) {
           (s) =>
             (!role || s.role === role) &&
             (!type || type === s.question.type) &&
-            !visible?.some(
-              (q) =>
-                q.id === s.question.id &&
-                (role || undefined) === s.role &&
-                q.type === s.question.type,
-            ),
+            !visible?.some((q) => matchesDraft(s, scope(q))),
         )
         .map((s) => (
           <button key={s.id} className="quiet" onClick={() => setOpen(s)}>
-            Resume {s.question.text} ·{" "}
+            Resume {s.question.text} · {s.question.type} ·{" "}
             {s.role ? roleLabel(company, s.role) : label}
           </button>
         ))}
@@ -301,9 +295,7 @@ export function Questions(props: Context) {
           company.sessions?.filter(
             (s) => s.finished && s.question.id === q.id,
           ) ?? [];
-        const saved = drafts?.find(
-          (s) => s.question.id === q.id && s.role === (role || undefined),
-        );
+        const saved = drafts?.find((s) => matchesDraft(s, scope(q)));
         const count = history.length + (past?.length ?? 0);
         return (
           <article className="record" key={q.id}>
@@ -323,7 +315,7 @@ export function Questions(props: Context) {
             </small>
             {q.type !== "Coding" && (
               <div className="actions">
-                <button onClick={() => launch(q, role)}>
+                <button onClick={() => launch(q, saved)}>
                   {saved ? "Resume practice" : "Practice question"}
                 </button>
                 {saved && saved.question.version !== q.version && (

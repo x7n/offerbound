@@ -34,7 +34,7 @@ const levels = {
 };
 export function anchors(question: Prompt, role?: Role) {
   const level = role?.level.trim().toLowerCase();
-  const engineering = /\b(engineer|developer|sre)\b/i.test(role?.title ?? "");
+  const engineering = /\b(engineer|developer|sre)$/i.test(role?.title.trim() ?? "");
   const anchor =
     engineering &&
     (level === "junior" || level === "senior" || level === "staff")

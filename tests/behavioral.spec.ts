@@ -248,7 +248,20 @@ test("RB: level anchors, missing evidence and unsupported claims", () => {
   expect(anchor("Senior")).toContain("Independently");
   expect(anchor("Staff")).toContain("across teams");
   expect(anchor("")).toContain("General baseline");
-  for (const title of ["Platform Product Manager", "Software Sales Representative", "Backend Analyst", "Frontend Designer"]) {
+  for (const title of ["Application Developer", "SRE", "Platform Engineer"]) {
+    expect(anchors(question, { ...role, title, level: "Senior" })[0].expectation)
+      .toContain("Independently");
+  }
+  for (const title of [
+    "Platform Product Manager",
+    "Software Sales Representative",
+    "Backend Analyst",
+    "Frontend Designer",
+    "Developer Relations Manager",
+    "Developer Marketing Manager",
+    "Engineer Recruiter",
+    "SRE Manager",
+  ]) {
     expect(anchors(question, { ...role, title, level: "Senior" })[0].expectation)
       .toContain("General baseline");
   }
@@ -630,4 +643,69 @@ test("BP: failed reassessment keeps completed feedback and both receipts", async
   expect(session.safeParse(record).success).toBe(true);
   delete completed.findings[0].feedback.relationship;
   expect(session.safeParse(record).success).toBe(false);
+});
+
+test("QB: changing type keeps distinct drafts for the same question", async ({
+  page,
+}) => {
+  const { click, state } = await seed(page);
+  const card = page.locator("article").filter({ hasText: question.text });
+  const type = page.getByLabel("Filter by type");
+  await card.getByText("Practice question").click();
+  await page.getByLabel("Your response").fill(answer);
+  await click("Back to questions");
+  await card.getByText("Edit question").click();
+  await page.getByLabel("Question type").selectOption("System design");
+  await click("Save question");
+  await expect(card.getByText("Resume practice")).toHaveCount(0);
+  const original = page.getByRole("button", { name: /Resume Describe.*Behavioral/ });
+  await expect(original).toHaveCount(1);
+  await type.selectOption("System design");
+  await expect(original).toHaveCount(0);
+  await card.getByText("Practice question").click();
+  await page.getByLabel("Design notes").fill("Partition by region.");
+  await click("Back to questions");
+  await type.selectOption("Behavioral");
+  await original.click();
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  await page.getByLabel("Your response").fill("Updated answer.");
+  await click("Back to questions");
+  await type.selectOption("System design");
+  await card.getByText("Resume practice").click();
+  await expect(page.getByLabel("Design notes")).toHaveValue("Partition by region.");
+  expect((await state()).sessions).toHaveLength(2);
+});
+
+test("PH: reordered interviews use their position at finish", async ({ page }) => {
+  const { click, state, url, stages } = await seed(page);
+  const browse = page.getByText("Browse questions");
+  const reorder = async () => {
+    await page.goto(url);
+    await click("Edit process");
+    await click("Move interview 1 down");
+    await click("Save process");
+  };
+  await page.goto(url);
+  await browse.first().click();
+  await click("Practice question");
+  await page.getByLabel("Your response").fill(answer);
+  await reorder();
+  await browse.last().click();
+  await click("Resume practice");
+  const label = "Leadership · Stage 1 · Onsite · Interview 2";
+  await expect(page.locator(".practice-session")).toContainText(label);
+  await click("Finish practice");
+  const saved = await state();
+  expect(saved.sessions[0].label).toBe(label);
+  expect(saved.practice[0]).toMatchObject({
+    round: stages[0].interviews[0].id,
+    name: label,
+  });
+  await reorder();
+  const activity = page.getByRole("heading", { name: "Role activity" }).locator("..");
+  await expect(activity).toContainText(label);
+  await expect(activity).not.toContainText("Interview 1");
+  await browse.first().click();
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText(/Interview 2 · Unassessed/)).toBeVisible();
 });
