@@ -40,11 +40,11 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   If editing is unavailable, add a separate role to preserve history.
   For the suggested starter area, choose **Start practice**. With a role
   process or schedule in place, the link reads **Starter practice**.
-  The link above Today's practice card returns to the selected focus.
+  The link above Today's recommendation returns to the selected focus.
 - **Practice** offers three original infrastructure questions. Each covers
   one area of the same starter plan for every company. These are practice
-  suggestions, not claims about a company's interviews. Today and the
-  question list opened from the Practice tab follow your current selection.
+  suggestions, not claims about a company's interviews. Readiness on Today
+  and the question list opened from Practice follow your current selection.
   Links for a specific focus and drafts already open keep their original
   focus even if you switch targets in another tab. If a switch fails while
   Practice is opening, check the focus above the questions before answering.
@@ -181,13 +181,17 @@ the response. To reuse a saved attempt, choose it explicitly. Only the
 linked round gains coverage. Prompt edits preserve logged work and
 starter assessments stay with their original goal.
 
+### Applications and Today
+
 The company’s **Openings** tab also saves manual postings and watch
-preferences. See [Local opening watches](#local-opening-watches). After applying
-externally, confirm the date and submission in **Record application**. Nothing is
-submitted by Offerbound. In the company’s **Applications** tab, update the
-status and next step or schedule a linked or different interview. If you
-later link a different interview to an expected round, earlier work stays
-with the original interview.
+preferences. See [Local opening watches](#local-opening-watches). From a
+saved posting, choose **View application options** to reach that tab.
+After applying externally, choose **Record application** and confirm
+**I applied externally**. **Date applied** defaults to today and can be
+cleared. Offerbound submits nothing. In the company’s **Applications** tab,
+update the status and next step or schedule a linked or different interview.
+If you later link a different interview to an expected round, earlier work
+stays with the original interview.
 
 Open **Applications** in the main navigation to compare companies. The
 interview filter matches any round, including earlier rounds. **Not scheduled**
@@ -206,19 +210,27 @@ record. If you linked a different round after practicing it, use
 
 When recording or editing an application, optionally choose the saved
 resume version you sent, including a [tailored copy](#check-resume-fit-and-tailor-a-copy).
-The submitted link stays fixed. Open it from the list or details to review
-the read-only version in Experience. Deleting the resume removes its versions
-and leaves the reference unavailable. Add a follow-up date and describe the
-action in **Next step**. Use **Mark follow-up done** after completing it.
+Once saved, the link cannot be changed. Open it from the list or details
+to review the exact read-only version in Experience. Closing the preview
+restores the list and its filters or the application and selected interview.
+Deleting the resume leaves the application intact. Its link becomes
+unavailable and never opens a newer version.
+
+Add a follow-up date and describe the action in **Next step**. Use
+**Mark follow-up done** after completing it.
 
 Today checks all companies in the [workspace time zone](#settings).
 Remaining interviews today come first, then overdue and due follow-ups
 (oldest first), future interviews, unfinished practice, local watch matches
-and saved openings without an application. Tied interview slots favor drafts,
+and saved openings without an application. Today skips interviews and
+follow-ups for **Closed** or **Accepted** applications. Timed interviews
+drop out once their time passes. Tied interview slots favor drafts,
 then fewer attempts, then saved order. **Open interview** shows the exact
 appointment. **Open preparation** goes to its round in Overview. Completing,
 cancelling or moving an interview changes the priority and keeps practice
 history. With no pending action, Today returns to the selected focus.
+
+These application handoffs (#37) are part of the workflow in #15.
 
 ## Local opening watches
 
@@ -519,8 +531,8 @@ references for tailored copies. A missing pair returns `undefined`.
 Never fall back to the latest draft. Storage errors reject the read.
 Treat all fields as private, including source excerpts and proposals.
 Reading a version grants no permission to share it or evaluate Profile.
-Deleting the resume removes these copies. Application retention and
-backup restore are separate future work.
+For submitted versions, see [Applications and Today](#applications-and-today).
+Backup restore remains future work.
 
 ### Scan a resume with a connected agent
 

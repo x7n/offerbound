@@ -97,8 +97,8 @@ export function SubmittedResume({
   if (listRole) params.set("listRole", listRole);
   if (interview) params.set("interview", interview);
   return (
-    <small>
-      Submitted resume ·{" "}
+    <small className="submitted-resume">
+      Submitted resume
       <Link href={"/experience?" + params + filterHash(filter)}>
         {sent.label} · {sent.versionId.slice(0, 8)}
       </Link>
