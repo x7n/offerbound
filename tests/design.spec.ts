@@ -279,8 +279,10 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
     ).elements;
   await expect.poll(async () => (await scene())[0]?.type).toBe("rectangle");
   const rect = (await scene())[0];
+  let checkedEvidence: DesignTask["evidence"] = [];
   await page.route("**/local-assessment", async (route) => {
     const t: DesignTask = route.request().postDataJSON().coach;
+    if (t.mode === "Check") checkedEvidence = t.evidence;
     const diagram = t.evidence.find((e) => e.field === "Diagram")!.value;
     expect(JSON.parse(diagram)).toMatchObject({
       id: rect.id,
@@ -298,20 +300,25 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
               strength: "Queue shown",
               judgment: "Supported",
               next: "How is load limited?",
-              score: 3,
+              score: t.mode === "Check" ? 0 : 3,
             },
             usage: {},
           },
         }) + "\n",
     });
   });
+  const architecture = page.locator("#design-Architecture");
+  const check = architecture.getByText(/^Draft check ·/);
+  await click("Check architecture");
+  await click("Approve and send");
+  await expect(check).toBeVisible();
   await click("Evaluate full design");
   await click("Approve and send");
   await expect(page.getByText("1 of 7 sections scored")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Capacity · Skipped" }),
   ).toBeVisible();
-  const revision = (await state()).sessions[0].revision;
+  const { revision, design } = (await state()).sessions[0];
   expect(rect.width).toBeGreaterThan(30);
   expect((await state()).practice).toBeFalsy();
   await page.reload();
@@ -321,9 +328,18 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await canvas.click();
 
   expect((await state()).sessions[0].revision).toBe(revision);
+  await expect(check).toBeVisible();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("ArrowRight");
   await expect.poll(async () => (await scene())[0]?.x).toBeGreaterThan(rect.x);
+  await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await scene())[0]?.x).toBe(rect.x);
+  const restored = (await state()).sessions[0].design.answer;
+  expect(restored.diagramRevision).toBeGreaterThan(design.answer.diagramRevision);
+  expect(evidence(restored, "Architecture")).toEqual(checkedEvidence);
+  await expect(architecture.getByText(/Check out of date/)).toBeVisible();
+  await expect(check).toHaveCount(0);
   await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
   await click("Back to questions");
   await page.goto(url);
