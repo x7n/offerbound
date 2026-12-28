@@ -48,7 +48,8 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
   across sessions. Behavioral sessions can include pasted or linked stories.
-  System design sessions support written notes only. Coding questions can
+  For System Design, the backup includes only saved answer text. It omits
+  diagrams, structured design fields, and feedback reports. Coding questions can
   have independent practice logs but no sessions. Role selections must be
   unique. Only Behavioral questions can select criteria, each once from
   the evaluation rubric. Round sessions must match the expected role and

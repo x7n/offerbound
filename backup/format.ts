@@ -201,8 +201,9 @@ function inventory(data: Snapshot) {
         const saved = versions.get(key(a.submitted));
         check(saved && saved.number === a.submitted.number);
         const { label } = a.submitted;
-        if (label !== saved.name && / · Version \d+$/.test(label))
-          check(label === saved.name + " · Version " + saved.number || label === "Saved resume · Version " + saved.number);
+        if (label !== saved.name.trim() && / · Version \d+$/.test(label))
+          check(label === (saved.name + " · Version " + saved.number).trim() ||
+            label === "Saved resume · Version " + saved.number);
       }
       for (const s of a.schedule) {
         check(!s.expected || (expected.has(s.expected) && rounds.get(s.expected) === a.role));
@@ -238,8 +239,8 @@ function inventory(data: Snapshot) {
         const saved = versions.get(key(s.origin));
         check(saved && s.story && saved.stories.get(s.origin.storyId) === s.story);
         const { label } = s.origin;
-        if (label !== saved.name && / · Version \d+(?: · |$)/.test(label)) {
-          const prefix = saved.name + " · Version " + saved.number;
+        if (label !== saved.name.trim() && / · Version \d+(?: · |$)/.test(label)) {
+          const prefix = (saved.name + " · Version " + saved.number).trim();
           check(label === prefix || label.startsWith(prefix + " · "));
         }
       }

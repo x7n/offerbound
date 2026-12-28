@@ -86,7 +86,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
       questions: [question],
       sessions: [{ id: crypto.randomUUID(), role, question, label: "Practice", answer: "Delivered",
         revision: 1, evaluations: [], changes: [], story: "Built a dashboard",
-        origin: { resumeId, versionId, storyId, label: "Dashboard" } }],
+        origin: { resumeId, versionId, storyId, label: "Resume · Version 2 · Cedar · Engineer" } }],
     }],
     attempts: [{ id: crypto.randomUUID(), company, role, question: questions[0].id, prompt: questions[0].prompt,
       response: "Check orders", date: "2026-01-01T00:00:00Z" }],
@@ -116,7 +116,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
         const tx = db.transaction(Array.from(db.objectStoreNames), "readwrite");
         const savedAt = new Date();
         const content = {
-          name: "Resume", template: { name: "Riley", email: "", phone: "", location: "", authorization: "",
+          name: " Resume", template: { name: "Riley", email: "", phone: "", location: "", authorization: "",
             schools: [{ ...school, token: "SECRET" }],
             links: [{ label: "Portfolio", value: "example.test", token: "SECRET" }], custom: [], summary: "", skills: [], education: "", sections: [] },
           companies: [{ id: crypto.randomUUID(), employer: "Cedar", roles: [{ id: crypto.randomUUID(),
@@ -157,6 +157,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   for (const value of [token, "SECRET", "codex", questions[0].prompt]) expect(raw).not.toContain(value);
   const data = JSON.parse(raw);
   for (const row of [...data.drafts, ...data.versions]) {
+    expect(row.name).toBe(" Resume");
     expect(row.template.schools).toEqual([school]);
     expect(row.template.links).toEqual(row.versionId === earlier ? [] : [{ label: "Portfolio", value: "example.test" }]);
   }
@@ -168,6 +169,8 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   const panel = page.getByRole("region", { name: "Backup & Restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 identical");
   await expect(panel.getByText("Watches (1)")).toBeVisible();
+  await expect(panel.getByText("For System Design, the backup includes only saved answer text.")).toBeVisible();
+  await expect(panel.getByText("It omits diagrams, structured design fields, and feedback reports.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.screenshot({ path: info.outputPath("preview.png") });
   await panel.getByText("What stays out of the backup?").click();
@@ -208,6 +211,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   await inspect(page, renamed);
   await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
   const legacy = JSON.parse(raw);
+  legacy.companies[0].sessions[0].origin.label = "Dashboard";
   for (const row of [legacy.drafts[0], legacy.versions.find((v: { versionId: string }) => v.versionId === versionId)]) {
     delete row.archived;
     delete row.targetCompany;
@@ -264,12 +268,12 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     versions: [], tailoredFrom: { resumeId, versionId, openingId: opening, label: "Cedar" } };
   const copyId = crypto.randomUUID();
   const copy = JSON.parse(raw);
-  const from = { ...tailored.tailoredFrom, label: "Resume · Version 2 · " + versionId.slice(0, 8) };
+  const from = { ...tailored.tailoredFrom, label: " Resume · Version 2 · " + versionId.slice(0, 8) };
   copy.drafts.push({ ...tailored, tailoredFrom: from, versions: [copyId] });
   copy.versions.push({ ...saved, resumeId: tailored.resumeId, versionId: copyId, tailoredFrom: from });
   await inspect(page, copy);
   await expect(panel.getByText("Resume versions (3)")).toBeVisible();
-  for (const prefix of ["Resume · Version 1", "Other · Version 2"]) {
+  for (const prefix of [" Resume · Version 1", "Other · Version 2", "Resume · Version 2"]) {
     from.label = prefix + " · " + versionId.slice(0, 8);
     await inspect(page, copy);
     await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
