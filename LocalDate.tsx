@@ -1,4 +1,4 @@
-import { planKey, readWorkspace } from "./plan";
+import { readPlanStorage, readWorkspace } from "./plan";
 import { preferencesFrom, storedPreferences, zones, type Defaults } from "./preferences";
 import { frequencies } from "./watches";
 import {
@@ -26,7 +26,7 @@ export function useLocalDate() {
 
 function read() {
   try {
-    const plan = JSON.parse(localStorage.getItem(planKey) ?? "null");
+    const plan = JSON.parse(readPlanStorage() || "null");
     const raw = localStorage.getItem(key);
     // A restore publishes a new generation in the same write as the plan.
     // Later General edits stay in preferences and can never overwrite records.

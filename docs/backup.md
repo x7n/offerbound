@@ -124,6 +124,12 @@ Downloads use version 2. It extends the five required version 1 arrays.
 - [Diagram and evidence validation](../backup/history.ts) projects vector
   geometry, labels and bindings from each answer and report. It checks
   report revisions, tasks and cited evidence against their saved answers.
+  Completed reports require all applicable sections. Interrupted reports keep
+  a partial history ending in a failed or canceled request. Behavioral rewrites
+  must reference a finding and preserve both input passages. Feedback must
+  match the receipt outcome. Replay ignores empty optional histories and
+  compares starter assessments newest first. Only completed practice from
+  another round and starter answers can be reused.
   Embedded files, custom data, links and editor state are excluded. Unsupported
   elements such as images block export instead of losing part of a drawing.
 
@@ -154,15 +160,22 @@ versions and extensions fail before any write.
 additions before confirmation. The browser plan and resume snapshot are
 checked again under the resume library's Web Lock. A changed preview must
 be inspected again. An existing application, answer or resume never gets
-replaced. Restored originals are blank placeholders. Source labels for
+replaced. The restored resume keeps only validated role and proposal blocks
+from the draft and its versions for citation checks. Each block and excerpt
+is limited to 8,000 characters. An approved citation without a matching block,
+including an inherited employer that needs the missing original, blocks restore.
+The file cannot establish the authenticity of the original document. Source labels for
 openings and practice are marked as restored.
 
 The [library](../resume/store.ts) upgrades to IndexedDB version 3 on use.
 One transaction adds new drafts, originals, immutable versions and a journal
 of their keys. A second transaction adds shared Experience and its restore
 ID to the separate Experience database when needed. Only absent keys can
-be added. A single localStorage plan write commits the matching restore
-ID, new plan records and any selected defaults together. Later edits in
+be added. Restore stages the plan and selected defaults under a fresh
+localStorage key, then publishes its generation ID in one write. Ordinary
+saves stay synchronous and write only to their generation, so a late save
+from another tab cannot overwrite the commit or its recovery decision.
+Storage must temporarily accommodate both plans. Later edits in
 General use the separate preferences key and the selected defaults' ID.
 They never rewrite the plan. A failed restore write
 rolls back just the journaled additions. After interruption, the next library

@@ -352,13 +352,24 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   });
   try {
     await fresh.goto("/agents");
+    const invalid = structuredClone(backup);
+    const scores = invalid.companies[0].sessions[0].design.reports[1].cards;
+    for (const cards of [[{ ...scores[0], task: { ...scores[0].task, context: undefined } }],
+      [...scores, { ...scores[0], receipt: { ...scores[0].receipt, id: crypto.randomUUID() } }]]) {
+      invalid.companies[0].sessions[0].design.reports[1].cards = cards;
+      await fresh.getByLabel("Backup file").setInputFiles({
+        name: "invalid.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(invalid)),
+      });
+      await expect(fresh.getByText("Duplicate ID or broken reference")).toBeVisible();
+    }
     await fresh.getByLabel("Backup file").setInputFiles({
       name: "design.json", mimeType: "application/json", buffer: bytes,
     });
     await fresh.getByLabel("I confirm the changes").check();
     await fresh.getByRole("button", { name: "Restore backup" }).click();
     await expect(fresh.getByText(/Restore complete/)).toBeVisible();
-    const restoredPlan = await fresh.evaluate(k => JSON.parse(localStorage.getItem(k)!), key);
+    const restoredPlan = await fresh.evaluate(k =>
+      JSON.parse(localStorage.getItem(k + "." + localStorage.getItem(k + ".generation"))!), key);
     expect(restoredPlan.connections).toEqual([]);
     expect(restoredPlan.tests).toEqual([]);
     await fresh.goto(url + "&view=Questions");

@@ -1,12 +1,11 @@
-import { validateCoach } from "../coaching";
 import { defaults } from "../preferences";
 import { z } from "zod";
 import { reuse, signal, application, opening, practice, prompt, session, stage, type Round } from "../interviews";
-import { questions, type Plan } from "../plan";
+import { newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
-import { assessments, consistentDesign, history } from "./history";
-import { draft, readResumes, shared, version } from "./resumes";
+import { assessments, consistentBehavior, consistentDesign, history } from "./history";
+import { draft, readResumes, restoredOriginal, shared, version } from "./resumes";
 
 const id = z.uuid();
 const text = z.string();
@@ -114,6 +113,11 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   const versions = new Map<string, { name: string; number: number; stories: Map<string, Story> }>();
   const key = (r: { resumeId: string; versionId: string }) => JSON.stringify([r.resumeId, r.versionId]);
   for (const r of [...data.drafts, ...data.versions]) {
+    try {
+      restoredOriginal([r]);
+    } catch {
+      throw new BackupError("Cannot verify approved resume evidence. Each citation needs a matching role or proposal block. Original documents are excluded.");
+    }
     const ids = new Set<string>();
     const stories = new Map<string, Story>();
     function unique(id: string) {
@@ -202,7 +206,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     check(!historical.has(id), "assessment history");
     historical.add(id);
   }
-  const attempts = new Set([...logs.keys(), ...data.attempts.map(a => a.id)]);
+  const attempts = new Set(data.attempts.map(a => a.id));
   for (const c of data.companies) {
     if (c.signals || c.runbookVersion) {
       for (const signal of c.signals ?? []) uniqueHistory(signal.id);
@@ -282,27 +286,16 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       } else check(!log, "practice logs");
       const evaluations = s.evaluations ?? [];
       const changes = s.changes ?? [];
-      check(!s.design || consistentDesign({ ...s, evaluations, changes }), "design revisions");
-      check(s.question.type === "Behavioral" || (!evaluations.length && !changes.length), "evaluation type");
-      const ids = new Set(evaluations.map(e => e.id));
+      const session = { ...s, evaluations, changes };
+      check(consistentDesign(session, c), "design revisions");
+      check(s.question.type === "Behavioral" ? consistentBehavior(session, c, promptText(s.question)) :
+        !evaluations.length && !changes.length && !s.rewritten, "evaluation history");
       for (const e of evaluations) {
         uniqueHistory(e.id);
-        check(e.revision <= s.revision && (e.revision !== s.revision ||
-          (e.answer === s.answer && e.story === s.story && JSON.stringify(e.origin) === JSON.stringify(s.origin))) &&
-          e.runbook <= (c.runbookVersion ?? 1), "evaluation revisions");
-        for (const f of e.findings) {
-          uniqueHistory(f.receipt.id);
-          check(!f.feedback || validateCoach({
-            kind: "criterion", question: promptText(s.question), answer: e.answer, expectation: f.expectation,
-          }, f.feedback), "evaluation evidence");
-        }
+        for (const f of e.findings) uniqueHistory(f.receipt.id);
       }
-      for (const change of changes) {
-        uniqueHistory(change.receipt.id);
-        check(ids.has(change.evaluation), "rewrite evaluations");
-      }
+      for (const change of changes) uniqueHistory(change.receipt.id);
       for (const r of s.design?.reports ?? []) {
-        check(r.runbook <= (c.runbookVersion ?? 1), "design runbook revisions");
         for (const card of r.cards) uniqueHistory(card.receipt.id);
       }
       for (const { origin, story: wording } of [s, ...evaluations]) {
@@ -320,7 +313,9 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       add("Practice sessions", s.id, [c.id, s]);
     }
     for (const link of c.reuse ?? []) {
-      check(roles.has(rounds.get(link.round) ?? "") && attempts.has(link.attempt), "practice reuse links");
+      const log = logs.get(link.attempt)?.practice;
+      check(roles.has(rounds.get(link.round) ?? "") &&
+        (attempts.has(link.attempt) || (log && !log.paused && log.round !== link.round)), "practice reuse links");
       add("Practice reuse", JSON.stringify([link.round, link.attempt]), c.id);
     }
     const paused = new Set<string>();
@@ -361,7 +356,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     check(questions.some(q => q.id === a.question && q.version === a.catalogVersion), "starter answers");
     for (const assessment of a.assessments ?? []) {
       uniqueHistory(assessment.id);
-      check(assessment.version === a.catalogVersion, "starter assessment versions");
+      check(assessment.version === a.catalogVersion && (assessment.outcome === "Completed") === !!assessment.feedback, "starter assessment versions");
     }
     add("Starter answers", a.id, a);
   }
@@ -419,6 +414,16 @@ export function inspect(raw: unknown) {
   if (!parsed.success || !unchanged(raw, parsed.data))
     throw new BackupError("Invalid or unknown records. Choose an unedited export.");
   const data = parsed.data.schemaVersion === 1 ? migrateV1(parsed.data) : parsed.data;
+  for (const company of data.companies) {
+    for (const session of company.sessions ?? []) {
+      if (!session.evaluations?.length) delete session.evaluations;
+      if (!session.changes?.length) delete session.changes;
+    }
+  }
+  for (const attempt of data.attempts) {
+    if (attempt.assessments?.length) attempt.assessments.sort(newestFirst);
+    else delete attempt.assessments;
+  }
   return { source: raw.schemaVersion, data, records: inventory(data, "file") };
 }
 

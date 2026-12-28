@@ -1,18 +1,20 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { libraryLock, hasResumeContent, type Draft, type ResumeVersion } from "../resume/store";
+import { libraryLock, hasResumeContent, supported, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { clearRole } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
+const citation = text.max(8000);
 const story = z.object({
   id: z.uuid(), title: text.optional(), context: text, contribution: text,
-  outcome: text, excerpt: text, wording: text, approved: z.boolean(),
+  outcome: text, excerpt: citation, wording: text, approved: z.boolean(),
   detected: z.boolean().optional(), proposal: text,
-  origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
+  origin: z.object({ block: citation, employer: text, title: text, team: text, dates: text }).optional(),
 });
 const job = z.object({
   id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
-  sourceBlock: text.optional(), sourceEmployer: text.optional(),
+  sourceBlock: citation.optional(), sourceEmployer: text.optional(),
   period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
   stories: z.array(story),
 });
@@ -36,6 +38,28 @@ export const draft = content.extend({
 export const version = content.extend({
   name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime(),
 }).refine(hasResumeContent);
+
+export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], original?: Original): Original {
+  const blocks = new Set<string>();
+  for (const { companies } of records) {
+    for (const { employer, roles } of companies) {
+      for (const role of roles) {
+        for (const item of role.stories) {
+          if (!item.excerpt && !item.proposal && !item.origin && !item.detected) continue;
+          const block = item.proposal ? item.origin?.block : role.sourceBlock;
+          if (block && clearRole(block) && item.excerpt && !!item.proposal === !!item.origin &&
+              supported({ name: "", text: "", blocks: [block] }, item, { employer, ...role }) &&
+              (!original || supported(original, item, { employer, ...role }))) {
+            blocks.add(block);
+          } else if (item.approved) {
+            throw new Error("Unverified resume citation");
+          }
+        }
+      }
+    }
+  }
+  return { name: "Restored resume", blank: true, text: "", blocks: [...blocks] };
+}
 
 function legacyTemplate(value: unknown) {
   const contact = text.optional().parse(value);
@@ -81,11 +105,14 @@ export async function readUnlocked() {
     const tx = db.transaction(["drafts", "versions", "originals"], "readonly");
     const drafts = tx.objectStore("drafts");
     const versions = tx.objectStore("versions");
-    const [ids, originals, rows, keys, saved] = await Promise.all([
+    const [ids, originals, rows, keys, saved, sources] = await Promise.all([
       drafts.getAllKeys(), tx.objectStore("originals").getAllKeys(), drafts.getAll(),
-      versions.getAllKeys(), versions.getAll(), tx.done,
+      versions.getAllKeys(), versions.getAll(), tx.objectStore("originals").getAll(), tx.done,
     ]);
     if (JSON.stringify(ids) !== JSON.stringify(originals)) throw Error();
+    const byId = new Map(ids.map((id, i) => [id, sources[i]] as const));
+    for (const [i, row] of rows.entries()) restoredOriginal([row], sources[i]);
+    for (const row of saved) restoredOriginal([row], byId.get(row.resumeId));
     return {
       shared: records,
       drafts: rows.map((row: Partial<Draft>, index) => ({

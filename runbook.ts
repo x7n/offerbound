@@ -56,7 +56,7 @@ export function anchors(question: Prompt, role?: Role) {
     }));
 }
 
-export function documentedSignals(company: Company) {
+export function documentedSignals(company: Pick<Company, "signals">) {
   return (company.signals ?? [])
     .filter((signal) => signal.source.trim() || signal.notes.trim())
     .map((signal) => ({

@@ -3,7 +3,7 @@ import { questions, readPlanStorage, type Company, type Plan, type Workspace } f
 import { openExperience, settleRestore, withLibrary } from "../resume/store";
 import { projection } from "../watches";
 import { BackupError, compare, inspect, project, unchanged, type Snapshot } from "./format";
-import { readUnlocked } from "./resumes";
+import { readUnlocked, restoredOriginal } from "./resumes";
 
 type Incoming = ReturnType<typeof inspect>;
 type Current = ReturnType<typeof project>;
@@ -81,6 +81,7 @@ function materialize({ drafts, versions }: Pick<Snapshot, "drafts" | "versions">
     saved,
     rows: drafts.map(({ resumeId, versions, ...draft }) => ({
       resumeId,
+      original: restoredOriginal([draft, ...versions.map(id => byId.get(JSON.stringify([resumeId, id]))!)]),
       draft: {
         ...draft, receipts: [], findings: [],
         versions: versions.map(id => {
@@ -123,8 +124,8 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
       writes.push(tx.objectStore("restore").add({
         id, shared: !!shared, drafts: rows.map(r => r.resumeId), versions: keys,
       }, "pending"));
-      for (const { resumeId, draft } of rows) {
-        writes.push(tx.objectStore("originals").add({ name: "Restored resume", blank: true, text: "" }, resumeId));
+      for (const { resumeId, draft, original } of rows) {
+        writes.push(tx.objectStore("originals").add(original, resumeId));
         writes.push(tx.objectStore("drafts").add(draft, resumeId));
       }
       saved.forEach((v, index) => writes.push(tx.objectStore("versions").add(v, keys[index])));

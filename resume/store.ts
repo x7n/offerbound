@@ -1,4 +1,4 @@
-import { planKey, readWorkspace, type Plan } from "../plan";
+import { generationPlan, readPlanStorage, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
@@ -110,6 +110,7 @@ const original = z.object({
   text: z.string(),
   blank: z.boolean().optional(),
   file: z.instanceof(File).optional(),
+  blocks: z.array(z.string()).optional(),
 });
 
 export type Story = z.infer<typeof story>;
@@ -191,12 +192,12 @@ export function supported(source: Original, item: Story, role: StoryRole) {
     if (
       block &&
       block.includes(item.excerpt) &&
-      containsFact(source.text, block) &&
+      (source.blocks ? source.blocks.includes(block) : containsFact(source.text, block)) &&
       describe(block.split("\n")).title &&
       clearRole(block)
     )
       return citedEvidence(block, item, roleLines(block)[0]);
-    return citedEvidence(source.text, item);
+    return !source.blocks && citedEvidence(source.text, item);
   }
 
   const { origin } = item;
@@ -214,7 +215,7 @@ export function supported(source: Original, item: Story, role: StoryRole) {
     role.title === origin.title &&
     role.team === origin.team &&
     role.dates === origin.dates &&
-    containsFact(source.text, origin.block) &&
+    (source.blocks ? source.blocks.includes(origin.block) : containsFact(source.text, origin.block)) &&
     savedRoleMatches(origin.block, item, origin)
   );
 }
@@ -336,7 +337,10 @@ type Database = IDBPDatabase<Library>;
 export async function settleRestore(db: Database) {
   const pending = await db.get("restore", "pending");
   if (!pending) return;
-  const committed = JSON.parse(localStorage.getItem(planKey) ?? "null")?.restoreId === pending.id;
+  const raw = readPlanStorage();
+  if (raw === false) throw Error();
+  const committed = JSON.parse(raw ?? "null")?.restoreId === pending.id;
+  if (!committed) localStorage.removeItem(generationPlan(pending.id));
   if (pending.shared) {
     const experience = await openExperience();
     try {
@@ -679,7 +683,7 @@ export async function saveTailored(
     const base = await versions.get([from.resumeId, from.versionId]);
     const original = await originals.get(from.resumeId);
     if (!base || !original || !edits.size) throw Error();
-    const source = { name, text: original.text, blank: original.blank };
+    const source = { name, text: original.text, blank: original.blank, blocks: original.blocks };
     const stories = confirmedStories(base.companies, source);
     for (const [index, wording] of edits) {
       const story = stories[index];

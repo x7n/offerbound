@@ -117,6 +117,8 @@ export function Backup(workspace: Workspace) {
       <div role="status">
         {message && <p>{message}</p>}
         {review && <>
+          {review.incoming.data.drafts.length > 0 && <p>Resume evidence is limited to cited role and proposal blocks.
+            Original documents are excluded. Unsupported citations cannot be approved.</p>}
           {review.rows.length ? <ul className="backup-summary">
             {review.rows.map(row => <li key={row.kind}>
               <strong>{row.kind} ({row.count})</strong>{" "}

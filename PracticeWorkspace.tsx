@@ -15,6 +15,7 @@ import {
 import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
 import {
+  findingLabel,
   matchesDraft,
   session,
   type Evaluation,
@@ -49,9 +50,6 @@ function status(evaluated?: boolean) {
 }
 function target(company: Company, s: Session) {
   return s.role ? roleLabel(company, s.role) : "No role · General baseline";
-}
-function findingLabel(card: Card, index: number) {
-  return `${card.signal ? "Company signal" : "Core"} · ${index + 1} · ${card.name}`;
 }
 function Evidence({ card, index }: { card: Card; index: number }) {
   const { feedback, receipt } = card;

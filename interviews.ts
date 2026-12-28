@@ -93,6 +93,9 @@ export const session = z.object({
 });
 export type Session = z.infer<typeof session>;
 export type Evaluation = z.infer<typeof evaluation>;
+export function findingLabel(card: Evaluation["findings"][number], index: number) {
+  return `${card.signal ? "Company signal" : "Core"} · ${index + 1} · ${card.name}`;
+}
 export const opening = z.object({
   id: z.uuid(),
   title: name,

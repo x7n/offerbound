@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { anchors, expectations } from "../design";
 import { questions } from "../plan";
 
 async function inspect(page: Page, data: unknown, keyboard = false) {
@@ -396,7 +397,15 @@ test("System Design preserves answer revisions and consistent focus without exte
     }], files: { private: "SECRET" } }),
     diagramRevision: 1, level: "Senior",
   };
-  const report = { revision: 1, answer, runbook: 1, rubric: 1, target: "PRIVATE_REPORT", complete: false, cards: [] };
+  const report = { revision: 1, answer, runbook: 1, rubric: 1, target: "PRIVATE_REPORT", check: "API",
+    complete: true, cards: [{
+      task: { kind: "design", mode: "Check", question: question.text, constraints: "", version: 2,
+        rubric: 1, runbook: 1, company: "Cedar", role: "", level: "Senior", anchor: anchors.Senior,
+        section: "API", expectation: expectations.API, brief: [], evidence: [{ field: "API", value: "POST /jobs" }] },
+      receipt: { id: id(), date: "2026-01-01T00:00:00Z", provider: "codex", engine: "gpt-6.2-sol",
+        outcome: "Completed", usage: {} },
+      feedback: { evidence: "POST /jobs", strength: "Concrete endpoint", judgment: "Supported", next: "Specify retries", score: 0 },
+    }] };
   const written = "API: POST /jobs\n\n  Partition by tenant.\nKeep ordering.  ";
   const session = { id: id(), question, label: "Practice", answer: written, revision: 1,
     evaluations: [], changes: [], design: { target: "PRIVATE_TARGET", answer, reports: [report] } };
@@ -416,6 +425,15 @@ test("System Design preserves answer revisions and consistent focus without exte
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  const card = report.cards[0];
+  for (const cards of [[], [card, { ...card, receipt: { ...card.receipt, id: id() } }],
+    [{ ...card, feedback: undefined }], [{ ...card, task: { ...card.task, mode: "Score" } }],
+    [{ ...card, receipt: { ...card.receipt, outcome: "Failed" } }]]) {
+    const invalid = JSON.parse(raw);
+    invalid.companies[0].sessions[0].design.reports[0].cards = cards;
+    await inspect(page, invalid);
+    await expect(page.getByText(/Invalid or unknown|Duplicate ID or broken reference/)).toBeVisible();
+  }
   const conflicting = JSON.parse(raw);
   conflicting.companies[0].sessions[0].revision++;
   conflicting.companies[0].sessions[0].design.reports[0].answer.scene = "";
@@ -448,6 +466,7 @@ test("System Design preserves answer revisions and consistent focus without exte
   await inspect(page, data);
   await expect(page.getByText("Invalid or unknown")).toBeVisible();
   snapshot.version = 1;
+  saved.sessions[0].design.reports = [];
   snapshot.focus = [capacity];
   const historical = structuredClone(saved.sessions[0]);
   historical.id = id();
@@ -701,6 +720,65 @@ test("v1 restores exact history and inactive watch preferences once", async ({ p
   await expect(page.getByRole("article", { name: "Version 2" })).toContainText("Taylor");
 });
 
+test("replay normalizes optional histories and only reuses completed practice from another round", async ({ page }) => {
+  const data = legacyBackup();
+  const company = data.companies[0];
+  const log = company.practice[0];
+  const other = company.applications[0].schedule[0].id;
+  const assessment = { date: "2026-01-01T00:00:00Z", provider: "codex", engine: "gpt-6.2-sol",
+    version: "1", outcome: "Canceled", usage: {}, assistance: "", answer: "Earlier answer" };
+  const backup = { ...data, schemaVersion: 2, companies: [{ ...company,
+    sessions: [{ ...company.sessions[0], evaluations: [], changes: [] }],
+    reuse: [{ round: other, attempt: log.id }],
+  }], attempts: [{ ...data.attempts[0], assessments: [] },
+    { ...data.attempts[0], id: crypto.randomUUID(), assessments: [
+      { ...assessment, id: crypto.randomUUID() },
+      { ...assessment, date: "2026-01-02T00:00:00Z", id: crypto.randomUUID() },
+    ] }] };
+  await page.goto("/agents");
+  for (const [round, paused] of [[log.round, false], [other, true]] as const) {
+    await inspect(page, { ...backup, companies: [{ ...backup.companies[0],
+      practice: [{ ...log, paused }], reuse: [{ round, attempt: log.id }] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, backup);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  await inspect(page, backup);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
+});
+
+test("approved citations survive restore while unsupported version evidence blocks inspection", async ({ page }) => {
+  const data = legacyBackup();
+  const role = data.drafts[0].companies[0].roles[0];
+  const block = "Cedar | Engineer\n- Built a dashboard";
+  Object.assign(role, { sourceBlock: block });
+  Object.assign(role.stories[0], { contribution: "Built a dashboard", excerpt: "Built a dashboard" });
+  const backup = JSON.parse(JSON.stringify(data));
+  const version = backup.versions[0].companies[0].roles[0].stories[0];
+  version.proposal = version.wording;
+  version.origin = { block, employer: "Cedar", title: "Engineer", team: "", dates: "" };
+  await page.goto("/agents");
+  version.excerpt = "Unrelated claim";
+  await inspect(page, backup);
+  await expect(page.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+  version.excerpt = "Built a dashboard";
+  await inspect(page, backup);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page)).versions).toContainEqual(backup.versions[0]);
+  await page.goto("/experience");
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button", { name: "Go to Experience" }).click();
+  await page.getByRole("button", { name: "Cedar Engineer 1 story" }).click();
+  const approval = page.getByRole("checkbox", { name: /verified the facts/ });
+  await expect(approval).toBeChecked();
+  await approval.uncheck();
+  await approval.check();
+  await expect(approval).toBeChecked();
+});
+
 test("v2 defaults require a separate opt-in and never import authorization", async ({ page }) => {
   await page.goto("/agents");
   await page.getByLabel("Appearance").selectOption("dark");
@@ -725,14 +803,15 @@ test("v2 defaults require a separate opt-in and never import authorization", asy
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Appearance")).toHaveValue("dark");
-  await page.evaluate(() => {
-    const plan = JSON.parse(localStorage.getItem("offerbound.plan.v2")!);
-    localStorage.setItem("offerbound.plan.v2", JSON.stringify({ ...plan, future: "preserve",
+  const key = await page.evaluate(() => "offerbound.plan.v2." + localStorage.getItem("offerbound.plan.v2.generation"));
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...plan, future: "preserve",
       defaults: { ...plan.defaults, future: "keep too" } }));
-  });
+  }, key);
   await page.getByLabel("Appearance").selectOption("system");
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).future)).toBe("preserve");
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).defaults.future)).toBe("keep too");
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key))
+    .toMatchObject({ future: "preserve", defaults: { future: "keep too" } });
   await expect(page.getByLabel("Appearance")).toHaveValue("system");
 });
 
@@ -750,7 +829,7 @@ test("failed plan commit rolls back only newly staged resume rows", async ({ pag
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
-      if (key === "offerbound.plan.v2") throw new DOMException("Full", "QuotaExceededError");
+      if (key === "offerbound.plan.v2.generation") throw new DOMException("Full", "QuotaExceededError");
       write.call(this, key, value);
     };
   });
@@ -767,7 +846,7 @@ test("closing between IndexedDB and plan commit recovers before the library is r
     // Simulate termination after staging by preventing the plan and cleanup transaction.
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
-      if (key === "offerbound.plan.v2") {
+      if (key === "offerbound.plan.v2.generation") {
         IDBDatabase.prototype.transaction = () => { throw Error("Interrupted"); };
         throw Error("Interrupted");
       }
@@ -813,17 +892,18 @@ test("restore keeps the exact archived submission and refuses newer local schedu
   saved.companies[0].applications[0].submitted.versionId = data.versions[1].versionId;
   await inspect(page, saved);
   await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
-  const newer = await page.evaluate(() => {
-    const value = JSON.parse(localStorage.getItem("offerbound.plan.v2")!);
+  const key = await page.evaluate(() => "offerbound.plan.v2." + localStorage.getItem("offerbound.plan.v2.generation"));
+  const newer = await page.evaluate(key => {
+    const value = JSON.parse(localStorage.getItem(key)!);
     value.companies[0].applications[0].schedule[0].futureField = "Keep me";
-    localStorage.setItem("offerbound.plan.v2", JSON.stringify(value));
+    localStorage.setItem(key, JSON.stringify(value));
     return JSON.stringify(value);
-  });
+  }, key);
   await page.reload();
   await inspect(page, legacyBackup());
   await expect(page.getByText(/workspace contains unsupported data/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toEqual(newer);
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toEqual(newer);
 });
 
 test("a synchronous version write failure aborts staged originals and drafts", async ({ page }) => {
@@ -850,12 +930,18 @@ test("a committed journal survives interrupted cleanup", async ({ page }) => {
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
       write.call(this, key, value);
-      if (key === "offerbound.plan.v2")
+      if (key === "offerbound.plan.v2.generation")
         IDBDatabase.prototype.transaction = () => { throw Error("Cleanup interrupted"); };
     };
   });
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const stale = await page.context().newPage();
+  await stale.goto("/agents");
+  await stale.evaluate(() => localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+    companies: [], selected: null, attempts: [],
+  })));
+  await stale.close();
   await page.goto("/experience");
   await expect(page.getByText("Open and edit")).toBeVisible();
   await page.goto("/agents");
@@ -871,19 +957,23 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
     engine: "gpt-6.2-sol", outcome: "Completed", usage: {},
   };
   const signal = { id: crypto.randomUUID(), name: "Ownership", notes: "Check impact", source: "Interview" };
+  const question = { ...s.question, criteria: ["Judgment"] };
   const evaluation = {
     id: crypto.randomUUID(), revision: 1, answer: s.answer, story: s.story, origin: s.origin,
     rubric: 1, runbook: 1, target: "Cedar", complete: true,
-    findings: [{ name: signal.name, expectation: "Explain the impact", signal, receipt, feedback: {
+    findings: [{ name: "Judgment", expectation: "Explain the impact", receipt, feedback: {
       evidence: s.answer, relationship: "demonstrates", verdict: "Meets bar", reason: "Good", followUp: "Impact?",
     } }],
   };
   const backup = {
     ...data, schemaVersion: 2,
     shared: { template: data.drafts[0].template, companies: data.drafts[0].companies, revision: 3 },
-    companies: [{ ...company, signals: [signal], runbookVersion: 2,
+    companies: [{ ...company, questions: [question], signals: [signal], runbookVersion: 2,
       reuse: [{ round: company.practice[0].round, attempt: data.attempts[0].id }],
-      sessions: [{ ...s, answer: "Newer answer", revision: 2, evaluations: [evaluation] }] }],
+      sessions: [{ ...s, question, answer: "Newer answer", revision: 3, evaluations: [evaluation], changes: [{
+        evaluation: evaluation.id, criterion: "Core · 1 · Judgment", context: "Checked metrics",
+        receipt: { ...receipt, id: crypto.randomUUID() }, proposal: "Delivered\n\nChecked metrics", applied: true,
+      }] }] }],
     attempts: [{ ...data.attempts[0], assessments: [{
       ...receipt, id: crypto.randomUUID(), version: "1", assistance: "", answer: "Earlier answer",
       feedback: { finding: "Check capacity", exercise: "Size a queue" },
@@ -892,6 +982,25 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   await page.goto("/agents");
   await inspect(page, { ...backup, shared: { ...backup.shared, revision: 0 } });
   await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  for (const patch of [{ criterion: "Unknown" }, { proposal: undefined }, { proposal: "Unrelated" },
+    { context: "Changed" }, { receipt: { ...receipt, id: crypto.randomUUID(), outcome: "Failed" } }]) {
+    const invalid = structuredClone(backup);
+    Object.assign(invalid.companies[0].sessions[0].changes[0], patch);
+    await inspect(page, invalid);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  const repeated = structuredClone(backup);
+  repeated.companies[0].sessions[0].evaluations.push({
+    ...evaluation, id: crypto.randomUUID(), answer: "Different answer",
+    findings: [{ ...evaluation.findings[0], receipt: { ...receipt, id: crypto.randomUUID() },
+      feedback: { ...evaluation.findings[0].feedback, evidence: "Different answer" } }],
+  });
+  await inspect(page, repeated);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const failed = structuredClone(backup);
+  failed.attempts[0].assessments[0].outcome = "Failed";
+  await inspect(page, failed);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
   const incorrect = structuredClone(backup);
   incorrect.companies[0].sessions[0].evaluations[0].findings[0].feedback.evidence = "Deliver";
   await inspect(page, incorrect);

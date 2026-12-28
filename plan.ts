@@ -59,7 +59,7 @@ export const questions = [
   },
 ];
 
-function newestFirst(a: { date: string }, b: { date: string }) {
+export function newestFirst(a: { date: string }, b: { date: string }) {
   return Date.parse(b.date) - Date.parse(a.date);
 }
 
@@ -260,11 +260,21 @@ export function ownsWatch(token: string) {
 }
 
 const legacyKey = "offerbound.plan.v1";
-export const planKey = "offerbound.plan.v2";
-const key = planKey;
+const key = "offerbound.plan.v2";
+const generationKey = key + ".generation";
+export function generationPlan(id: string) {
+  return key + "." + id;
+}
+
+function activeKey() {
+  const id = localStorage.getItem(generationKey);
+  return id === null ? key : generationPlan(z.uuid().parse(id));
+}
 export function readPlanStorage() {
   try {
-    return localStorage.getItem(key) ?? localStorage.getItem(legacyKey);
+    const active = activeKey();
+    const raw = localStorage.getItem(active);
+    return raw ?? (active === key ? localStorage.getItem(legacyKey) : false);
   } catch {
     return false;
   }
@@ -274,7 +284,7 @@ export function subscribeExternalPlan(refresh: () => void) {
   function changed(event: StorageEvent) {
     if (
       event.storageArea === localStorage &&
-      (event.key === key || event.key === legacyKey || event.key === null)
+      (event.key?.startsWith(key) || event.key === legacyKey || event.key === null)
     )
       refresh();
   }
@@ -331,8 +341,31 @@ export function readWorkspace(
             };
           }
           const serialized = JSON.stringify(parsed.data);
+          const previous = activeKey();
           if (!isCurrent()) return false;
-          localStorage.setItem(key, serialized);
+          const id = parsed.data.restoreId;
+          if (id !== plan.restoreId) {
+            if (!id) return false;
+            const nextKey = generationPlan(id);
+            localStorage.setItem(nextKey, serialized);
+            try {
+              if (!isCurrent()) {
+                localStorage.removeItem(nextKey);
+                return false;
+              }
+              localStorage.setItem(generationKey, id);
+            } catch (error) {
+              localStorage.removeItem(nextKey);
+              throw error;
+            }
+            try { localStorage.removeItem(previous); } catch {}
+          } else {
+            localStorage.setItem(previous, serialized);
+            if (activeKey() !== previous) {
+              localStorage.removeItem(previous);
+              return false;
+            }
+          }
           notifyPlanChange();
           return true;
         } catch {
