@@ -313,7 +313,12 @@ export function preparation(
         (!q.roles.length || q.roles.includes(role.id)),
     );
     const draft = company.practice?.find((p) => p.round === r.id && p.paused);
-    return { ...r, attempts, original, schedule, questions, draft };
+    const draftPrompt =
+      draft?.prompt ??
+      company.sessions?.find(
+        (s) => !s.finished && s.round === r.id && s.role === role.id,
+      )?.question.text;
+    return { ...r, attempts, original, schedule, questions, draft, draftPrompt };
   });
   const next = rounds
     .filter((r) => r.schedule || !r.original)
@@ -322,7 +327,7 @@ export function preparation(
         (a.schedule?.date ?? "9999-12-31").localeCompare(
           b.schedule?.date ?? "9999-12-31",
         ) ||
-        Number(!!b.draft) - Number(!!a.draft) ||
+        Number(!!b.draftPrompt) - Number(!!a.draftPrompt) ||
         a.attempts.length - b.attempts.length,
     )[0];
   return { rounds, next, records };
@@ -333,7 +338,7 @@ export function recommendation(
 ) {
   if (round.schedule)
     return `Upcoming interview · ${round.schedule.date} · ${round.schedule.context}`;
-  if (round.draft) return "Resume your saved draft.";
+  if (round.draftPrompt) return "Resume your saved draft.";
   return round.attempts.length
     ? "Revisit this round."
     : "No attempts yet for this round.";

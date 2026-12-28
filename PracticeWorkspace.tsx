@@ -38,7 +38,10 @@ function status(evaluated?: boolean) {
 function target(company: Company, s: Session) {
   return s.role ? roleLabel(company, s.role) : "No role · General baseline";
 }
-function Evidence({ card }: { card: Card }) {
+function findingLabel(card: Card, index: number) {
+  return `${card.signal ? "Company signal" : "Core"} · ${index + 1} · ${card.name}`;
+}
+function Evidence({ card, index }: { card: Card; index: number }) {
   const { feedback, receipt } = card;
   return (
     <>
@@ -56,7 +59,7 @@ function Evidence({ card }: { card: Card }) {
       )}
       <details>
         <summary>Request receipt</summary>
-        <ReceiptView entry={receipt} task={card.name} />
+        <ReceiptView entry={receipt} task={findingLabel(card, index)} />
       </details>
     </>
   );
@@ -78,11 +81,9 @@ function Reports({ session: s }: { session: Session }) {
           <p className="response">{e.answer}</p>
           {e.findings.map((c, i) => (
             <div className="record" key={i}>
-              <strong>
-                {c.signal ? "Company signal" : "Core"} · {c.name}
-              </strong>
+              <strong>{findingLabel(c, i)}</strong>
               <p>{c.expectation}</p>
-              <Evidence card={c} />
+              <Evidence card={c} index={i} />
             </div>
           ))}
           {e.complete && !e.findings.some((c) => c.signal) && (
@@ -365,10 +366,10 @@ export function PracticeWorkspace({
         } catch {
           if (control.signal.aborted) receipt.outcome = "Canceled";
         }
-        if (coach.kind === "rewrite" && current && chosen) {
+        if (coach.kind === "rewrite" && current && index !== undefined) {
           const change = {
             evaluation: current.id,
-            criterion: chosen.name,
+            criterion: findingLabel(current.findings[index], index),
             context,
             proposal: rewrite(coach, feedback),
             receipt,
@@ -469,10 +470,10 @@ export function PracticeWorkspace({
               const { inputType } = e.nativeEvent as InputEvent;
               const previous = removed.current;
               const undo = inputType === "historyUndo";
-              const replace =
-                inputType === "historyRedo"
-                  ? previous?.answer === s.answer
-                  : replacing.current && !undo;
+              const redo = inputType === "historyRedo";
+              const replace = redo
+                ? previous?.answer === s.answer
+                : replacing.current && !undo;
               replacing.current = false;
               if (undo && previous?.answer === answer) {
                 edit(answer, previous.source);
@@ -489,7 +490,8 @@ export function PracticeWorkspace({
                   rewritten: undefined,
                 });
               } else {
-                if (!undo && (s.story || s.rewritten)) removed.current = null;
+                if (!undo && !redo && (s.story || s.rewritten))
+                  removed.current = null;
                 edit(answer);
               }
             }}
@@ -604,7 +606,7 @@ export function PracticeWorkspace({
                     </p>
                   )}
                   <p className="response">{check.expectation}</p>
-                  {card && <Evidence card={card} />}
+                  {card && <Evidence card={card} index={i} />}
                   {card?.feedback && !busy && index === undefined && (
                     <button
                       onClick={() => {
