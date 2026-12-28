@@ -1,3 +1,11 @@
+import {
+  coachPrompt,
+  judgment,
+  proposal,
+  validateCoach,
+  type Coach,
+  type Coaching,
+} from "../coaching.ts";
 import { observe, scanOutputLimit, type Send } from "./progress.ts";
 import { codexScan, disabledTools } from "./codexScan.ts";
 import {
@@ -45,7 +53,7 @@ const probe = {
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
-  task?: Task | ScanTask,
+  task?: Task | ScanTask | Coach,
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -56,9 +64,11 @@ function validated(
   };
   if (task) {
     const output =
-      task.kind === "scan"
-        ? validateScan(task, value)
-        : validateOutput(task, value);
+      task.kind === "criterion" || task.kind === "rewrite"
+        ? validateCoach(task, value)
+        : task.kind === "scan"
+          ? validateScan(task, value)
+          : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }
   const parsed = feedback.safeParse(value);
@@ -72,7 +82,7 @@ interface Adapter {
   parse(
     stdout: string,
     engine: string,
-    task?: Task | ScanTask,
+    task?: Task | ScanTask | Coach,
   ): ReturnType<typeof validated>;
 }
 
@@ -213,26 +223,33 @@ export const adapters: Record<Provider, Adapter> = {
 };
 
 export async function run(
-  input: AgentRequest | ResumeRequest | ScanRequest,
+  input: AgentRequest | Coaching | ResumeRequest | ScanRequest,
   signal: AbortSignal,
   send?: Send,
 ) {
   const { provider, engine } = input;
-  const task = "task" in input ? input.task : undefined;
+  const coach = "coach" in input ? input.coach : undefined;
+  const task = "task" in input ? input.task : coach;
   const message =
     "task" in input
       ? input.task.kind === "scan"
         ? JSON.stringify(input.task)
         : prompt(input.task)
-      : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
+      : "coach" in input
+        ? coachPrompt(input.coach)
+        : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
   const format = task
     ? JSON.stringify(
         z.toJSONSchema(
-          task.kind === "scan"
-            ? scanOutput
-            : task.kind === "import"
-              ? section
-              : finding,
+          task.kind === "criterion"
+            ? judgment
+            : task.kind === "rewrite"
+              ? proposal
+              : task.kind === "scan"
+                ? scanOutput
+                : task.kind === "import"
+                  ? section
+                  : finding,
           {
             target: "draft-7",
           },
@@ -258,11 +275,13 @@ export async function run(
     const notify = send && "task" in input ? observe(input, send) : undefined;
     const args = adapter.args(
       engine,
-      task?.kind === "scan"
-        ? scanInstructions
-        : task
-          ? instructionsFor(task)
-          : instructions,
+      task?.kind === "criterion" || task?.kind === "rewrite"
+        ? coachPrompt(task).split("\n")[0]
+        : task?.kind === "scan"
+          ? scanInstructions
+          : task
+            ? instructionsFor(task)
+            : instructions,
       format,
     );
     if (notify && provider === "claude") {

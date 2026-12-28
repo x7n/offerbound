@@ -1,0 +1,63 @@
+# Company question practice v1
+
+This slice of [#14](https://github.com/x7n/offerbound/issues/14) covers private
+questions and behavioral practice. System design uses written notes until its
+section editor ships. Coding stays authoring-only. Public changes belong in
+[#17](https://github.com/x7n/offerbound/issues/17).
+
+## Launch and persistence
+
+- QB-1 and QB-2. Type and Role default to All on one row. Match both filters,
+  including company-wide prompts for any role. Trim-check the prompt, preserve
+  formatting and snapshot its type, details, selected criteria and version.
+  Empty role lists mean all roles in this company.
+- QB-3 and QB-4. Practice question opens the displayed prompt. Browse questions
+  on an expected interview locks its role and compatible type. Other interviews
+  allow any supported type. Leave round returns to standalone browsing.
+- PH-1. The session identity includes question type, company and question IDs,
+  and optional role and round IDs. Save the response locally while editing.
+  Reopen the original question snapshot after edits. Clearing the response
+  removes the draft unless it has evaluation or rewrite history.
+  Finish practice seals a nonblank response with the current round label.
+  A later attempt starts fresh.
+- PH-2. All completed sessions appear under the question. Only round launches
+  also write a practice record for that exact role and interview in the same
+  transaction. Drafts and standalone sessions add no round coverage. An
+  unassessed response can count toward coverage. Evaluation never changes
+  starter proficiency.
+
+## Evaluation and editing
+
+- BP-1. Write directly, paste a story or browse the latest saved versions.
+  Only stories confirmed from saved versions include source IDs in local
+  practice history. Pasted stories carry no resume identifiers.
+  No resume is read automatically. Review the exact text and tested destination
+  before sending. Each criterion uses a separate local agent request. Completed
+  findings appear in order. Active cards use the shared orb and border beam,
+  with readable progress even when animation is disabled.
+- RB-1 through RB-3. The [versioned rubric](../runbook.ts) selects an
+  engineering expectation by role title and level, falling back to a labeled
+  general baseline. Select criteria per question or leave the selection
+  empty to use them all. Each finding gives an
+  expectation, verbatim evidence when present, judgment, explanation and
+  follow-up. Below bar requires contrary evidence. Missing evidence warrants
+  Insufficient evidence. Core requests exclude company signals. Each documented
+  signal gets separate feedback. Without a source or note there is no basis.
+- RB-4. Signal changes advance the company runbook version. Keep old results
+  with their target, answer revision, question snapshot, rubric, expectations,
+  signal provenance and request receipts. Show stale feedback separately.
+  Failed requests allow another explicit review and retry.
+- BP-2. Supply additional evidence for one finding. Review sharing again.
+  Proposals order both inputs as intact passages. Reject
+  unknown indices and invented excerpts. Only Apply rewrite revises the
+  response and invalidates its active feedback.
+
+## Verification
+
+Run `npm test -- tests/behavioral.spec.ts tests/interviews.spec.ts` after
+building. Both Playwright projects cover bank scope, history and agent consent.
+For a synthetic live run, start the loopback server with `PORT` set to a
+dedicated port. Set `OFFERBOUND_LIVE=1` and `OFFERBOUND_TEST_PORT` to use
+that server and run `npm test -- tests/behavioral.spec.ts --workers=1`
+so both projects share the server one at a time. This contacts Codex and
+may incur charges.

@@ -708,3 +708,18 @@ main > .watch-report { margin: 14px 0; }
 .watch-report, .watch-controls { overflow-wrap: anywhere; }
 .watch-report .actions, .watch-controls .actions { margin-top: 12px; }
 .watch-report label, .watch-controls label { display: block; margin-top: 12px; }
+.bank-filters {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+}
+.bank-filters select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.practice-session select { max-width: 100%; }
+.practice-session button:disabled { opacity: .55; cursor: default; }
+.practice-session .section > .actions { margin-top: 14px; }
+.practice-session > h2 { margin-top: 1.25rem; }
+.practice-session article button + button { margin-top: 8px; }

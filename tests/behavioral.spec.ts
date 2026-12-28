@@ -1,0 +1,1182 @@
+import { test, expect, type Page } from "@playwright/test";
+import { session } from "../interviews";
+import { testedModels } from "../plan";
+import { anchors } from "../runbook";
+import { coaching, rewrite, validateCoach } from "../coaching";
+
+const live = process.env.OFFERBOUND_LIVE === "1";
+const key = "offerbound.plan.v2";
+const answer = "I paused the rollout.";
+const context = "I checked the error rate with the on-call engineer.";
+const question = {
+  id: crypto.randomUUID(),
+  type: "Behavioral" as const,
+  text: "Describe a difficult decision.",
+  detail: "An incident",
+  roles: [],
+  criteria: ["Personal ownership"],
+};
+const round = () => ({
+  id: crypto.randomUUID(),
+  name: "Leadership",
+  type: "Behavioral",
+});
+async function seed(page: Page) {
+  const stages = [
+    {
+      id: crypto.randomUUID(),
+      name: "Onsite",
+      order: "Parallel",
+      interviews: [round(), round()],
+    },
+  ];
+  const roles = ["Senior", "Junior"].map((level) => ({
+    id: crypto.randomUUID(),
+    title: "Platform Engineer",
+    level,
+    location: "",
+    stages: level === "Senior" ? stages : [],
+  }));
+  const company = {
+    id: crypto.randomUUID(),
+    name: "Harbor Labs",
+    roles,
+    questions: [
+      question,
+      {
+        ...question,
+        id: crypto.randomUUID(),
+        text: "Other team",
+        roles: [roles[1].id],
+      },
+      {
+        ...question,
+        id: crypto.randomUUID(),
+        text: "Design a queue",
+        type: "System design",
+      },
+      {
+        ...question,
+        id: crypto.randomUUID(),
+        text: "Merge lists",
+        type: "Coding",
+      },
+    ],
+  };
+  await page.goto("/targets");
+  const data = {
+    companies: [company],
+    selected: company.id,
+    selectedRole: roles[0].id,
+    attempts: [],
+    connections: ["codex"],
+    tests: [
+      {
+        id: crypto.randomUUID(),
+        date: new Date().toISOString(),
+        provider: "codex",
+        engine: "gpt-6.2-sol",
+        outcome: "Completed",
+        usage: {},
+      },
+    ],
+  };
+  await page.evaluate(
+    ([key, value]) => localStorage.setItem(key, value),
+    [key, JSON.stringify(data)],
+  );
+  const url = "/targets?company=" + company.id + "&role=" + roles[0].id;
+  await page.goto(url + "&view=Questions");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const state = () =>
+    page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
+      key,
+    );
+  return { click, state, roles, url, stages };
+}
+test("QB and PH: aligned filters, exact draft scope, standalone and round history", async ({
+  page,
+}) => {
+  const { click, state, roles, url, stages } = await seed(page);
+  const type = page.getByLabel("Filter by type"),
+    role = page.getByLabel("Filter by role");
+  await expect(type).toHaveValue("");
+  await expect(role).toHaveValue("");
+  expect((await type.boundingBox())?.y).toBe((await role.boundingBox())?.y);
+  await page
+    .getByText("Design a queue")
+    .locator("..")
+    .getByText("Practice question")
+    .click();
+  await page.getByLabel("Design notes").fill("A bounded queue");
+  await click("Back to questions");
+  await type.selectOption("Behavioral");
+  await role.selectOption(roles[0].id);
+  await expect(page.getByText("Other team")).toHaveCount(0);
+  await expect(page.getByText("Merge lists")).toHaveCount(0);
+  await click("Practice question");
+  await page.getByLabel("Your response").fill(answer);
+  await page.reload();
+  await role.selectOption(roles[0].id);
+  await type.selectOption("Behavioral");
+  await click("Resume practice");
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  await click("Finish practice");
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText(/Standalone · Unassessed/)).toBeVisible();
+  await page.goto(url);
+  await expect(page.getByText(/0 of 2 expected/)).toBeVisible();
+  const browse = page.getByText("Browse questions");
+  await browse.first().click();
+  await expect(type).toHaveValue("Behavioral");
+  await expect(role).toHaveValue(roles[0].id);
+  await click("Practice question");
+  await page.getByLabel("Your response").fill("First round");
+  await page.goto(url);
+  await browse.last().click();
+  await click("Practice question");
+  await expect(page.getByLabel("Your response")).toHaveValue("");
+  await page.getByLabel("Your response").fill("Second round");
+  await click("Finish practice");
+  expect((await state()).practice[0].round).toBe(stages[0].interviews[1].id);
+  await page.goto(url);
+  await expect(page.getByText(/1 of 2 expected/)).toBeVisible();
+  await browse.first().click();
+  await click("Resume practice");
+  await expect(page.getByLabel("Your response")).toHaveValue("First round");
+  await click("Finish practice");
+  expect((await state()).practice[0]).toMatchObject({
+    round: stages[0].interviews[0].id,
+    prompt: "Describe a difficult decision.\nAn incident",
+    notes: "First round",
+  });
+});
+test("BP: private story, consent, retry and evidence-only rewrite approval", async ({
+  page,
+}, info) => {
+  test.setTimeout(live ? 300000 : 45000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { click, state, roles } = await seed(page);
+  const requests: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/local-assessment")) requests.push(r.postDataJSON());
+  });
+  await page.route("**/local-assessment", async (route) => {
+    if (requests.length === 1)
+      return route.fulfill({ status: 502, json: { usage: {} } });
+    if (live) return route.continue();
+    await route.fulfill({
+      json: {
+        usage: { input: 2 },
+        feedback:
+          requests.length === 2
+            ? {
+                evidence: answer,
+                relationship: "inconclusive",
+                verdict: "Insufficient evidence",
+                reason: "Decision scope unclear.",
+                followUp: "How did you verify the result?",
+              }
+            : { order: [0, 1] },
+      },
+    });
+  });
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  await page.getByLabel("Filter by role").selectOption(roles[0].id);
+  await click("Practice question");
+  await page.getByText("Start from a private story").click();
+  await page.getByLabel("Paste a Work Experience story").fill(answer);
+  await click("Use this story");
+  await expect(page.getByText(/No documented company signal/)).toBeVisible();
+  await click("Evaluate response");
+  expect(requests).toHaveLength(0);
+  await click("Approve and send");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText("Improve with agent")).toBeVisible({
+    timeout: 100000,
+  });
+  await click("Improve with agent");
+  await page.getByLabel(/Additional evidence/).fill(context);
+  await click("Propose rewrite");
+  expect(requests).toHaveLength(2);
+  await click("Approve and send");
+  await expect(page.getByText("Apply rewrite")).toBeVisible({
+    timeout: 100000,
+  });
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+  if (live)
+    await page.screenshot({
+      path: info.outputPath("proposal.png"),
+      fullPage: true,
+    });
+  await click("Apply rewrite");
+  await expect(page.getByLabel("Your response")).toHaveValue(
+    new RegExp("error rate"),
+  );
+  await click("Finish practice");
+  const [s] = (await state()).sessions;
+  expect(s.story).toBe(answer);
+  expect(s.changes[0].applied).toBe(true);
+  expect(s.evaluations[1]).toMatchObject({
+    revision: 1,
+    answer,
+    rubric: 1,
+    runbook: 1,
+    complete: true,
+  });
+  expect(s.evaluations[1].target).toContain("Senior");
+  expect(s.revision).toBe(2);
+});
+test("RB: level anchors, missing evidence and unsupported claims", () => {
+  const role = {
+    id: crypto.randomUUID(),
+    title: "Software Engineer",
+    location: "",
+  };
+  const anchor = (level: string) =>
+    anchors(question, { ...role, level })[0].expectation;
+  expect(anchor("Junior")).toContain("guidance");
+  expect(anchor("Senior")).toContain("Independently");
+  expect(anchor("Staff")).toContain("across teams");
+  expect(anchor("")).toContain("General baseline");
+  for (const title of ["Application Developer", "SRE", "Platform Engineer"]) {
+    expect(anchors(question, { ...role, title, level: "Senior" })[0].expectation)
+      .toContain("Independently");
+  }
+  for (const title of [
+    "Platform Product Manager",
+    "Software Sales Representative",
+    "Backend Analyst",
+    "Frontend Designer",
+    "Developer Relations Manager",
+    "Developer Marketing Manager",
+    "Engineer Recruiter",
+    "SRE Manager",
+  ]) {
+    expect(anchors(question, { ...role, title, level: "Senior" })[0].expectation)
+      .toContain("General baseline");
+  }
+  const task = {
+    question: question.text,
+    answer,
+    expectation: anchor("Junior"),
+  };
+  expect(
+    validateCoach(
+      { ...task, kind: "criterion" },
+      {
+        evidence: "invented",
+        relationship: "demonstrates",
+        verdict: "Meets bar",
+        reason: "OK",
+        followUp: "Why?",
+      },
+    ),
+  ).toBeUndefined();
+  expect(
+    rewrite(
+      { ...task, kind: "rewrite", context, followUp: "Why?" },
+      { order: [0, 2] },
+    ),
+  ).toBeUndefined();
+});
+test("RB: separate company checks retain their own runbook and core evidence", async ({
+  page,
+}) => {
+  const { click, state, roles } = await seed(page);
+  const requests: string[] = [];
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/local-assessment", async (route) => {
+    const input = route.request().postDataJSON();
+    requests.push(input.coach.expectation);
+    if (requests.length === 2) await wait;
+    await route.fulfill({
+      json: {
+        usage: {},
+        feedback: {
+          verdict: "Insufficient evidence",
+          relationship: "inconclusive",
+          reason: "No scope.",
+          evidence: answer,
+          followUp: "Who was affected?",
+        },
+      },
+    });
+  });
+  for (const [i, signal] of ["Escalate early", "Follow through"].entries()) {
+    await page.getByRole("link", { name: "Runbook" }).click();
+    await click(i ? "Edit signal" : "Add signal");
+    await page.getByLabel("Culture or evaluation signal").fill(signal);
+    await page.getByLabel("Private notes").fill("Candidate observation");
+    await page.getByLabel("Example in action").fill("Call on-call");
+    await click("Save signal");
+    await page.getByRole("link", { name: "Questions", exact: true }).click();
+    await page.getByLabel("Filter by type").selectOption("Behavioral");
+    await page.getByLabel("Filter by role").selectOption(roles[0].id);
+    await click(i ? "Resume practice" : "Practice question");
+    if (!i) await page.getByLabel("Your response").fill(answer);
+    else {
+      await expect(page.getByText(/Feedback is out of date/)).toBeVisible();
+      await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
+    }
+    await click("Evaluate response");
+    await click("Approve and send");
+    if (!i) {
+      await expect(page.getByText("Evaluating 2 of 2")).toBeVisible();
+      await expect(page.locator(".running .orb3")).toHaveCSS(
+        "animation-name",
+        "none",
+      );
+      await expect(page.getByText("Who was affected?")).toBeVisible();
+      release();
+    }
+    await expect(page.getByText("Improve with agent")).toHaveCount(2);
+    await click("Back to questions");
+  }
+  expect(requests[0]).toBe(requests[2]);
+  expect(requests[0]).not.toContain("Candidate observation");
+  expect(requests[1]).toContain("Escalate early");
+  expect(requests[3]).toContain("Follow through");
+  const [old, latest] = (await state()).sessions[0].evaluations;
+  expect(old.runbook).toBe(2);
+  expect(latest.runbook).toBe(3);
+  expect(old.findings[1].signal.name).toBe("Escalate early");
+  await page.getByRole("link", { name: "Runbook" }).click();
+  await click("Edit signal");
+  await click("Save signal");
+  expect((await state()).runbookVersion).toBe(3);
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  await page.getByLabel("Filter by role").selectOption(roles[0].id);
+  await click("Resume practice");
+  await expect(page.getByText("Improve with agent")).toHaveCount(2);
+  await click("Finish practice");
+  await page.getByRole("link", { name: "Runbook" }).click();
+  await click("Edit signal");
+  await page.getByLabel("Private notes").fill("Updated observation");
+  await click("Save signal");
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText(/Standalone · Evaluated/)).toBeVisible();
+});
+test("BP: only a confirmed saved story enters practice", async ({ page }) => {
+  await page.goto("/experience");
+  await page
+    .getByLabel("Paste resume")
+    .fill(
+      "Riley Chen\nriley@example.test\nExperience\nCedar Labs\nSoftware Engineer\n2020 - Present\n- Built a dashboard for 12 teams.\nEducation\nPacific College",
+    );
+  await page.getByText("Review input").click();
+  await page.getByRole("button", { name: "Save as a resume" }).click();
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  const { click, state, roles } = await seed(page);
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  await page.getByLabel("Filter by role").selectOption(roles[0].id);
+  await click("Practice question");
+  await page.getByText("Start from a private story").click();
+  await click("Browse saved stories");
+  await expect(page.getByLabel("Your response")).toHaveValue("");
+  await click("Confirm and use story");
+  await expect(page.getByLabel("Your response")).toHaveValue(
+    /Built a dashboard/,
+  );
+  const [s] = (await state()).sessions;
+  expect(s.origin.versionId).toBeTruthy();
+  expect(JSON.stringify(s)).not.toContain("riley@example.test");
+  const response = page.getByLabel("Your response");
+  const library = await page.context().newPage();
+  await library.goto("/experience");
+  await library.getByText("Open and edit").click();
+  await response.selectText();
+  await response.press("Backspace");
+  await page.getByText("Start from a private story").click();
+  await click("Browse saved stories");
+  await expect(page.getByText("Confirm and use story")).toBeVisible();
+  library.once("dialog", (dialog) => dialog.accept());
+  await library.getByText("Delete resume").click();
+  await expect(page.getByText("No stories in saved versions.")).toBeVisible();
+  await expect(page.getByText("Confirm and use story")).toHaveCount(0);
+  await expect(page.getByText(/Built a dashboard/)).toHaveCount(0);
+  await library.close();
+  await response.focus();
+  await response.evaluate(() => document.execCommand("undo"));
+  expect((await state()).sessions[0].origin).toEqual(s.origin);
+  const groupedEdit = (inputType: string, value: string) =>
+    response.evaluate((field: HTMLTextAreaElement, change) => {
+      field.setRangeText(change.value, 0, field.value.length);
+      field.dispatchEvent(new InputEvent("input", {
+        bubbles: true,
+        inputType: change.inputType,
+      }));
+    }, { inputType, value });
+  async function checkGroupedDeletion(value: string) {
+    for (const key of ["Backspace", "Delete"]) {
+      await response.focus();
+      await response.evaluate((field: HTMLTextAreaElement, position: number) => {
+        field.setSelectionRange(position, position);
+      }, key === "Backspace" ? value.length : 0);
+      for (let i = 0; i < value.length; i++) await page.keyboard.press(key);
+      await expect(response).toHaveValue("");
+      expect((await state()).sessions).toHaveLength(0);
+      await groupedEdit("historyUndo", value);
+      await expect(response).toHaveValue(value);
+      expect((await state()).sessions[0]).toMatchObject({
+        story: s.story,
+        origin: s.origin,
+      });
+      await groupedEdit("historyRedo", "");
+      expect((await state()).sessions).toHaveLength(0);
+      await groupedEdit("historyUndo", value);
+      expect((await state()).sessions[0].origin).toEqual(s.origin);
+    }
+  }
+  await checkGroupedDeletion(s.answer);
+  await response.selectText();
+  await response.press("Backspace");
+  await page.keyboard.insertText("Unrelated");
+  await response.selectText();
+  await response.press("Backspace");
+  await groupedEdit("historyUndo", "Unrelated");
+  expect((await state()).sessions[0].story).toBeUndefined();
+  await groupedEdit("historyUndo", "");
+  await groupedEdit("historyUndo", s.answer);
+  expect((await state()).sessions[0].origin).toEqual(s.origin);
+  await groupedEdit("historyRedo", "");
+  await groupedEdit("historyRedo", "Unrelated");
+  expect((await state()).sessions[0].origin).toBeUndefined();
+  await groupedEdit("historyUndo", "");
+  await groupedEdit("historyUndo", s.answer);
+  await response.press("End");
+  await page.keyboard.insertText(" I checked adoption.");
+  expect((await state()).sessions[0].origin).toEqual(s.origin);
+  const edited = await response.inputValue();
+  await checkGroupedDeletion(edited);
+  await response.selectText();
+  await response.press("Backspace");
+  expect((await state()).sessions).toHaveLength(0);
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue(edited);
+  expect((await state()).sessions[0]).toMatchObject({
+    story: s.story,
+    origin: s.origin,
+  });
+  await response.selectText();
+  await page.keyboard.type("An unrelated response.");
+  expect((await state()).sessions[0].origin).toBeUndefined();
+  await groupedEdit("historyUndo", edited);
+  await expect(response).toHaveValue(edited);
+  expect((await state()).sessions[0]).toMatchObject({
+    story: s.story,
+    origin: s.origin,
+  });
+  await groupedEdit("historyUndo", s.answer);
+  await groupedEdit("historyRedo", edited);
+  expect((await state()).sessions[0].origin).toEqual(s.origin);
+  await groupedEdit("historyRedo", "An unrelated response.");
+  await expect(response).toHaveValue("An unrelated response.");
+  await click("Finish practice");
+  const [replacement] = (await state()).sessions;
+  expect(replacement.story).toBeUndefined();
+  expect(replacement.origin).toBeUndefined();
+});
+
+test("BP: rewrites preserve qualifications and verdicts must match evidence relationships", () => {
+  const task = {
+    question: question.text,
+    expectation: "Personal ownership",
+    answer: "I did not\nlead the migration.",
+    kind: "criterion" as const,
+  };
+  const revision = {
+    ...task,
+    kind: "rewrite" as const,
+    context: "I reviewed the plan. Only as an observer.",
+    followUp: "What did you do?",
+  };
+  expect(rewrite(revision, { order: [1, 2] })).toBeUndefined();
+  expect(rewrite(revision, { order: [1, 0] })).toBe(
+    "I reviewed the plan. Only as an observer.\n\nI did not\nlead the migration.",
+  );
+  const feedback = {
+    reason: "Ownership is unclear.",
+    followUp: "What did you own?",
+    relationship: "inconclusive",
+    verdict: "Insufficient evidence",
+    evidence: task.answer,
+  };
+  expect(validateCoach(task, feedback)).toEqual(feedback);
+  for (const verdict of ["Meets bar", "Below bar"]) {
+    expect(validateCoach(task, { ...feedback, verdict })).toBeUndefined();
+    for (const evidence of ["migration", "lead the migration."])
+      expect(validateCoach(task, {
+        ...feedback,
+        relationship: verdict === "Meets bar" ? "demonstrates" : "contradicts",
+        verdict,
+        evidence,
+      })).toBeUndefined();
+  }
+  const outcome = {
+    ...feedback,
+    evidence: "I verified that no orders were lost.",
+    relationship: "demonstrates",
+    verdict: "Meets bar",
+    reason: "Checked the outcome.",
+  };
+  expect(validateCoach({
+    ...task,
+    expectation: "Verify the result.",
+    answer: outcome.evidence,
+  }, outcome)).toEqual(outcome);
+  const contrary = {
+    ...feedback,
+    evidence: "I passed responsibility on without a handoff.",
+    relationship: "contradicts",
+    verdict: "Below bar",
+    reason: "Abandoned responsibility.",
+  };
+  expect(validateCoach({ ...task, answer: contrary.evidence }, contrary)).toEqual(contrary);
+  expect(validateCoach({ ...task, answer: contrary.evidence }, {
+    ...contrary,
+    verdict: "Meets bar",
+  })).toBeUndefined();
+});
+
+test("BP: both orders must fit before sharing a rewrite", () => {
+  const request = (length: number) => coaching.safeParse({
+    provider: "codex",
+    engine: "gpt-6.2-sol",
+    coach: {
+      kind: "rewrite",
+      question: question.text,
+      expectation: "Ownership",
+      answer: " " + "a".repeat(7900),
+      context: "b".repeat(length) + " ",
+      followUp: "What did you own?",
+    },
+  });
+  expect(request(98).success).toBe(true);
+  expect(request(99).success).toBe(false);
+});
+
+test("BP: retry saves the proposal and replacement retires assistance", async ({ page }) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const response = page.getByLabel("Your response");
+  const original = "A".repeat(7900);
+  await response.fill(original);
+  let requests = 0;
+  await page.route("**/local-assessment", async (route) => {
+    requests++;
+    const feedback = route.request().postDataJSON().coach.kind === "rewrite"
+      ? { order: [0, 1] }
+      : {
+          relationship: "inconclusive",
+          verdict: "Insufficient evidence",
+          evidence: "",
+          reason: "No ownership shown.",
+          followUp: "What did you do?",
+        };
+    await route.fulfill({ json: { usage: {}, feedback } });
+  });
+  await click("Evaluate response");
+  await click("Approve and send");
+  await click("Improve with agent");
+  const additional = page.getByLabel(/Additional evidence/);
+  await expect(page.getByText("98 characters remaining for additional evidence.")).toBeVisible();
+  await additional.fill("B".repeat(200));
+  await expect(page.getByText("Remove 102 characters to fit the rewrite.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Propose rewrite" })).toBeDisabled();
+  await additional.fill(context);
+  await click("Propose rewrite");
+  await page.evaluate((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Storage full", "QuotaExceededError");
+      }
+      write.call(this, name, value);
+    };
+  }, key);
+  await click("Approve and send");
+  const apply = page.getByRole("button", { name: "Apply rewrite" });
+  await expect(apply).toBeDisabled();
+  await click("Retry saving");
+  await expect(apply).toBeEnabled();
+  await expect(response).toHaveValue(original);
+  expect((await state()).sessions[0].changes[0].applied).toBe(false);
+  await click("Apply rewrite");
+  await expect(response).toHaveValue(original + "\n\n" + context);
+  expect(requests).toBe(2);
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.selectText();
+  await response.press("Backspace");
+  const [cleared] = (await state()).sessions;
+  expect(cleared.answer).toBe("");
+  expect(cleared.rewritten).toBeUndefined();
+  expect(cleared.changes[0].applied).toBe(true);
+  expect(cleared.evaluations).toHaveLength(1);
+  await page.keyboard.insertText("Unrelated");
+  await response.selectText();
+  await response.press("Backspace");
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue("Unrelated");
+  expect((await state()).sessions[0].rewritten).toBeUndefined();
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue("");
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue(original + "\n\n" + context);
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.press("ArrowRight");
+  await page.keyboard.insertText(" I checked again.");
+  await expect(response).toHaveValue(original + "\n\n" + context + " I checked again.");
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.selectText();
+  await page.keyboard.insertText("I wrote a different response.");
+  expect((await state()).sessions[0].rewritten).toBeUndefined();
+  await response.evaluate(() => document.execCommand("undo"));
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.evaluate(() => document.execCommand("undo"));
+  await expect(response).toHaveValue(original + "\n\n" + context);
+  await response.evaluate(() => document.execCommand("redo"));
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await response.evaluate(() => document.execCommand("redo"));
+  await expect(response).toHaveValue("I wrote a different response.");
+  await click("Finish practice");
+  const saved = await state();
+  expect(saved.sessions[0].changes[0].applied).toBe(true);
+  expect(saved.practice[0].assistance).toBe("Unassessed");
+});
+
+test("BP: only the latest successful test for a connected model qualifies", () => {
+  const receipt = {
+    id: crypto.randomUUID(),
+    date: new Date().toISOString(),
+    provider: "codex" as const,
+    engine: "gpt-6.2-sol",
+    outcome: "Completed" as const,
+    usage: {},
+  };
+  const other = { ...receipt, id: crypto.randomUUID(), engine: "gpt-6.2-astra" };
+  expect(testedModels({
+    connections: ["codex"],
+    tests: [
+      { ...receipt, id: crypto.randomUUID(), outcome: "Failed" },
+      receipt,
+      other,
+      { ...receipt, engine: "unavailable" },
+      { ...receipt, provider: "claude", engine: "claude-sonnet-5-6" },
+    ],
+  })).toEqual([other]);
+});
+
+test("PH: a changed interview cannot accept a stale draft's first edit", async ({ page }) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const other = await page.context().newPage();
+  await other.goto(url);
+  await other.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].roles[0].stages[0].interviews[0].type = "Coding";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await expect(page.getByLabel("Your response")).not.toBeEditable();
+  await expect(page.getByRole("button", { name: "Finish practice" })).toBeDisabled();
+  await click("Back to questions");
+  await expect(page.getByLabel("Filter by type")).toHaveValue("Coding");
+  await expect(page.getByText("Merge lists")).toBeVisible();
+  expect((await state()).sessions).toBeUndefined();
+  expect((await state()).practice).toBeUndefined();
+});
+
+test("BP: failed reassessment and rewrite retain usage and completed feedback", async ({
+  page,
+}) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByText("Start from a private story").click();
+  await page.getByLabel("Paste a Work Experience story").fill(answer);
+  await click("Use this story");
+  await page.getByLabel("Your response").clear();
+  expect((await state()).sessions).toHaveLength(0);
+  await page.getByLabel("Your response").fill(answer);
+  let requests = 0;
+  const assessmentUsage = { input: 38, output: 12, cacheRead: 8, cost: 0.003 };
+  const rewriteUsage = { input: 52, output: 19, cacheWrite: 6, cost: 0.005 };
+  await page.route("**/local-assessment", (route) => {
+    if (++requests > 1)
+      return route.fulfill({
+        status: 502,
+        json: {
+          usage: route.request().postDataJSON().coach.kind === "rewrite"
+            ? rewriteUsage
+            : assessmentUsage,
+        },
+      });
+    return route.fulfill({
+      json: {
+        usage: {},
+        feedback: {
+          relationship: "inconclusive",
+          verdict: "Insufficient evidence",
+          evidence: answer,
+          reason: "Scope unclear.",
+          followUp: "What was the impact?",
+        },
+      },
+    });
+  });
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText("Improve with agent")).toBeVisible();
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText(/Draft saved locally · Evaluated/)).toBeVisible();
+  await click("Improve with agent");
+  await page.getByLabel(/Additional evidence/).fill(context);
+  await click("Propose rewrite");
+  await click("Approve and send");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText("Apply rewrite")).toHaveCount(0);
+  await click("Keep my response");
+  await click("Finish practice");
+  const saved = await state();
+  expect(saved.practice[0].assistance).toBe("Evaluated");
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText(/Leadership.* · Evaluated/)).toBeVisible();
+  const [record] = saved.sessions;
+  const [completed, failed] = record.evaluations;
+  expect(completed.findings[0].receipt.outcome).toBe("Completed");
+  expect(failed.findings[0].receipt).toMatchObject({
+    outcome: "Failed",
+    usage: assessmentUsage,
+  });
+  expect(record.changes[0].receipt).toMatchObject({
+    outcome: "Failed",
+    usage: rewriteUsage,
+  });
+  expect(session.safeParse(record).success).toBe(true);
+  delete completed.findings[0].feedback.relationship;
+  expect(session.safeParse(record).success).toBe(false);
+});
+
+test("QB: changing type keeps distinct drafts for the same question", async ({
+  page,
+}) => {
+  const { click, state } = await seed(page);
+  const card = page.locator("article").filter({ hasText: question.text });
+  const type = page.getByLabel("Filter by type");
+  await card.getByText("Practice question").click();
+  await page.getByLabel("Your response").fill(answer);
+  await click("Back to questions");
+  await card.getByText("Edit question").click();
+  await page.getByLabel("Question type").selectOption("System design");
+  await click("Save question");
+  await expect(card.getByText("Resume practice")).toHaveCount(0);
+  const original = page.getByRole("button", { name: /Resume Describe.*Behavioral/ });
+  await expect(original).toHaveCount(1);
+  await type.selectOption("System design");
+  await expect(original).toHaveCount(0);
+  await card.getByText("Practice question").click();
+  await page.getByLabel("Design notes").fill("Partition by region.");
+  await click("Back to questions");
+  await type.selectOption("Behavioral");
+  await original.click();
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  await page.getByLabel("Your response").fill("Updated answer.");
+  await click("Back to questions");
+  await type.selectOption("System design");
+  await card.getByText("Resume practice").click();
+  await expect(page.getByLabel("Design notes")).toHaveValue("Partition by region.");
+  expect((await state()).sessions).toHaveLength(2);
+});
+
+test("PH: reordered interviews use their position at finish", async ({ page }) => {
+  const { click, state, url, stages } = await seed(page);
+  const browse = page.getByText("Browse questions");
+  const reorder = async () => {
+    await page.goto(url);
+    await click("Edit process");
+    await click("Move interview 1 down");
+    await click("Save process");
+  };
+  await page.goto(url);
+  await browse.first().click();
+  await click("Practice question");
+  await page.getByLabel("Your response").fill(answer);
+  await reorder();
+  await browse.last().click();
+  await click("Resume practice");
+  const label = "Leadership · Stage 1 · Onsite · Interview 2";
+  await expect(page.locator(".practice-session")).toContainText(label);
+  await click("Finish practice");
+  const saved = await state();
+  expect(saved.sessions[0].label).toBe(label);
+  expect(saved.practice[0]).toMatchObject({
+    round: stages[0].interviews[0].id,
+    name: label,
+  });
+  await reorder();
+  const activity = page.getByRole("heading", { name: "Role activity" }).locator("..");
+  await expect(activity).toContainText(label);
+  await expect(activity).not.toContainText("Interview 1");
+  await browse.first().click();
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText(/Interview 2 · Unassessed/)).toBeVisible();
+});
+
+test("QB: cleared notes release the draft for an updated prompt", async ({ page }) => {
+  const { click, state } = await seed(page);
+  const card = page.locator("article").filter({ hasText: "Design a queue" });
+  await card.getByText("Practice question").click();
+  const notes = page.getByLabel("Design notes");
+  const formatted = "  Bound queue depth.\n";
+  await notes.fill(formatted);
+  expect((await state()).sessions[0].answer).toBe(formatted);
+  await notes.fill("  \n\t");
+  await click("Back to questions");
+  await card.getByText("Edit question").click();
+  await page.getByLabel("Design prompt").fill("Design a scheduler");
+  await click("Save question");
+  const updated = page.locator("article").filter({ hasText: "Design a scheduler" });
+  await updated.getByText("Practice question").click();
+  await expect(page.getByRole("heading", { name: "Design a scheduler" })).toBeVisible();
+  await expect(notes).toHaveValue("");
+  expect((await state()).sessions).toHaveLength(0);
+});
+
+test("RB: an empty example preserves a legacy signal until it changes", async ({
+  page,
+}) => {
+  const { click, state, url } = await seed(page);
+  await page.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].signals = [{
+      id: crypto.randomUUID(),
+      name: "Ownership",
+      source: "Briefing",
+      notes: "First line\r\nSecond line",
+    }];
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.goto(url + "&view=Runbook");
+  await click("Edit signal");
+  await page.getByLabel("Source", { exact: true }).fill(" Briefing ");
+  await click("Save signal");
+  await expect(page.getByRole("heading", { name: "Runbook · v1" })).toBeVisible();
+  expect((await state()).signals[0].example).toBeUndefined();
+  await click("Edit signal");
+  await page.getByLabel("Example in action").fill("Follow up after launch");
+  await click("Save signal");
+  expect((await state()).runbookVersion).toBe(2);
+});
+
+test("PH: Overview recommends the saved question in the second round", async ({
+  page,
+}) => {
+  const { click, url, stages } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").last().click();
+  await click("Practice question");
+  await page.getByLabel("Your response").fill(answer);
+  await page.goto(url);
+  const next = page.locator(".process .next-up");
+  await expect(next.locator("h2")).toContainText("Interview 2");
+  await expect(next).toContainText("Resume your saved draft.");
+  await expect(next).toContainText("Draft · Describe a difficult decision.");
+  await next.getByRole("link", { name: "Resume question practice" }).click();
+  expect(new URL(page.url()).searchParams.get("round")).toBe(stages[0].interviews[1].id);
+  await click("Resume practice");
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  await click("Finish practice");
+  await page.goto(url);
+  await expect(next.locator("h2")).toContainText("Interview 1");
+  await expect(next.getByRole("button", { name: "Start practice" })).toBeVisible();
+});
+
+test("BP: rewrite receipts distinguish identically named findings", async ({ page }) => {
+  const { click, url, state } = await seed(page);
+  await page.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].signals = ["First", "Second"].map((notes) => ({
+      id: crypto.randomUUID(),
+      name: "Personal ownership",
+      notes,
+      source: "",
+    }));
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.route("**/local-assessment", (route) => {
+    const feedback = route.request().postDataJSON().coach.kind === "rewrite"
+      ? { order: [0, 1] }
+      : {
+          relationship: "inconclusive",
+          verdict: "Insufficient evidence",
+          evidence: answer,
+          reason: "Scope unclear.",
+          followUp: "What did you own?",
+        };
+    return route.fulfill({ json: { usage: {}, feedback } });
+  });
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByLabel("Your response").fill(answer);
+  await click("Evaluate response");
+  await click("Approve and send");
+  const improve = page.getByRole("button", { name: "Improve with agent" });
+  await expect(improve).toHaveCount(3);
+  await improve.last().click();
+  await page.getByLabel(/Additional evidence/).fill(context);
+  await click("Propose rewrite");
+  await click("Approve and send");
+  await expect(page.getByText("Proposed rewrite")).toBeVisible();
+  await click("Keep my response");
+  await click("Finish practice");
+  expect((await state()).sessions[0].changes[0].criterion).toBe(
+    "Company signal · 3 · Personal ownership",
+  );
+  await page.getByText("Practice history (1)").click();
+  await page.getByText(/Evaluation · Response/).click();
+  await expect(page.getByText("Rewrite · Company signal · 3 · Personal ownership · Completed")).toBeVisible();
+});
+
+for (const kind of ["criterion", "rewrite"]) {
+  test(`BP: leave a conflicting ${kind} result without overwriting the saved draft`, async ({ page }) => {
+    const { click, state, url } = await seed(page);
+    await page.goto(url);
+    await page.getByText("Browse questions").first().click();
+    await click("Practice question");
+    const response = page.getByLabel("Your response");
+    await response.fill(answer);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/local-assessment", async (route) => {
+      const coach = route.request().postDataJSON().coach;
+      if (coach.kind === kind) await pending;
+      const feedback = coach.kind === "rewrite"
+        ? { order: [0, 1] }
+        : {
+            relationship: "inconclusive",
+            verdict: "Insufficient evidence",
+            evidence: answer,
+            reason: "Scope unclear.",
+            followUp: "What did you own?",
+          };
+      await route.fulfill({ json: { usage: {}, feedback } });
+    });
+    await click("Evaluate response");
+    if (kind === "rewrite") {
+      await click("Approve and send");
+      await click("Improve with agent");
+      await page.getByLabel(/Additional evidence/).fill(context);
+      await click("Propose rewrite");
+    }
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await other.getByRole("button", { name: "Resume practice" }).click();
+    await click("Approve and send");
+    await expect(page.getByText("Cancel request")).toBeVisible();
+    await other.getByLabel("Your response").fill("Newer saved answer.");
+    await expect(page.getByText(/This draft changed elsewhere/)).toBeVisible();
+    release();
+    await expect(page.getByText(/Unsaved ·/)).toBeVisible();
+    await expect(response).toHaveValue(answer);
+    await expect(response).toBeEnabled();
+    await expect(response).not.toBeEditable();
+    await expect(page.getByText("Retry saving")).toHaveCount(0);
+    await click("Discard local copy and return to questions");
+    await click("Resume practice");
+    await expect(response).toHaveValue("Newer saved answer.");
+    const [saved] = (await state()).sessions;
+    expect(saved.changes).toHaveLength(0);
+    expect(saved.evaluations).toHaveLength(kind === "rewrite" ? 1 : 0);
+  });
+}
+
+test("RB: streaming feedback never appears under revised company checks", async ({ page }) => {
+  const { click, url } = await seed(page);
+  await page.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].signals = ["First", "Second"].map((name) => ({
+      id: crypto.randomUUID(),
+      name,
+      notes: "Original expectation",
+      source: "",
+    }));
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByLabel("Your response").fill(answer);
+  const other = await page.context().newPage();
+  await other.goto(url + "&view=Runbook");
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/local-assessment", async (route) => {
+    const { expectation } = route.request().postDataJSON().coach;
+    if (expectation.includes("Company signal: Second")) await pending;
+    await route.fulfill({ json: {
+      usage: {},
+      feedback: {
+        relationship: "inconclusive",
+        verdict: "Insufficient evidence",
+        evidence: answer,
+        reason: expectation.includes("Company signal: First") ? "First assessment" : "Other assessment",
+        followUp: "What did you own?",
+      },
+    } });
+  });
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText("Evaluating 3 of 3")).toBeVisible();
+  await expect(page.getByText("First assessment")).toBeVisible();
+  await other.getByRole("button", { name: "Edit signal" }).first().click();
+  await other.getByLabel("Private notes").fill("Revised expectation");
+  await other.getByRole("button", { name: "Save signal" }).click();
+  await expect(page.getByText(/Revised expectation/)).toBeVisible();
+  await expect(page.getByText("First assessment")).toHaveCount(0);
+  await expect(page.locator(".running")).toHaveCount(0);
+  await expect(page.getByText("Cancel request")).toBeVisible();
+  release();
+  await click("Retry saving");
+  await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
+  await page.getByText(/Evaluation · Response/).click();
+  await expect(page.getByText("First assessment")).toBeVisible();
+});
+
+test("BP: persistent quota failure allows discarding only the unsaved evaluation", async ({
+  page,
+}) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const response = page.getByLabel("Your response");
+  await response.fill(answer);
+  const saved = await state();
+  await page.route("**/local-assessment", (route) =>
+    route.fulfill({
+      json: {
+        usage: {},
+        feedback: {
+          relationship: "inconclusive",
+          verdict: "Insufficient evidence",
+          evidence: answer,
+          reason: "Scope unclear.",
+          followUp: "What did you own?",
+        },
+      },
+    }),
+  );
+  await page.evaluate((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key)
+        throw new DOMException("Storage full", "QuotaExceededError");
+      write.call(this, name, value);
+    };
+  }, key);
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText(/Unsaved · Evaluated/)).toBeVisible();
+  await click("Retry saving");
+  await expect(page.getByText("Retry saving")).toBeVisible();
+  await click("Discard local copy and return to questions");
+  await click("Resume practice");
+  await expect(response).toHaveValue(answer);
+  await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
+  expect(await state()).toEqual(saved);
+});
+
+for (const change of ["runbook change", "response edit"]) {
+  test(`BP: stale follow-up evidence stays copyable after a ${change}`, async ({
+    page,
+  }) => {
+    const { click, url, state } = await seed(page);
+    await page.goto(url);
+    await page.getByText("Browse questions").first().click();
+    await click("Practice question");
+    const response = page.getByLabel("Your response");
+    const longAnswer = (answer + " ").padEnd(7998, "a");
+    await response.fill(change === "response edit" ? longAnswer : answer);
+    const requests: unknown[] = [];
+    await page.route("**/local-assessment", (route) => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: {
+          usage: {},
+          feedback: {
+            relationship: "inconclusive",
+            verdict: "Insufficient evidence",
+            evidence: answer,
+            reason: "Scope unclear.",
+            followUp: "What did you own?",
+          },
+        },
+      });
+    });
+    await click("Evaluate response");
+    await click("Approve and send");
+    await click("Improve with agent");
+    const evidence = page.getByLabel(/Additional evidence/);
+    const privateText = "I checked the report.\n  Only the first page.";
+    await evidence.fill(privateText);
+    if (change === "response edit") {
+      await expect(page.getByText(/Shorten your response/)).toBeVisible();
+      await response.press("Backspace");
+      await expect(response).toHaveValue(longAnswer.slice(0, -1));
+      await expect(evidence).not.toBeEditable();
+      await expect(evidence).toHaveValue(privateText);
+      await response.fill(answer);
+    } else {
+      await click("Propose rewrite");
+      await expect(page.getByText("Approve and send")).toBeVisible();
+      const other = await page.context().newPage();
+      await other.goto(url + "&view=Runbook");
+      await other.getByRole("button", { name: "Add signal" }).click();
+      await other.getByLabel("Culture or evaluation signal").fill("Ownership");
+      await other.getByLabel("Private notes").fill("Verify impact.");
+      await other.getByRole("button", { name: "Save signal" }).click();
+    }
+    await expect(page.getByText(/Copy this text before leaving/)).toBeVisible();
+    await expect(evidence).toHaveValue(privateText);
+    await expect(evidence).toBeEnabled();
+    await expect(evidence).not.toBeEditable();
+    await expect(page.getByText("Approve and send")).toHaveCount(0);
+    await expect(page.getByText("Propose rewrite")).toHaveCount(0);
+    expect(requests).toHaveLength(1);
+    expect(JSON.stringify(await state())).not.toContain("Only the first page.");
+    await click("Return to evaluation");
+    await click("Evaluate response");
+    await click("Approve and send");
+    const improve = page.getByRole("button", { name: "Improve with agent" });
+    await expect(improve).toHaveCount(change === "response edit" ? 1 : 2);
+    await expect(evidence).toHaveCount(0);
+    expect(JSON.stringify(requests)).not.toContain("Only the first page.");
+    await improve.last().click();
+    await expect(evidence).toHaveValue("");
+    await expect(evidence).toBeEditable();
+  });
+}

@@ -407,7 +407,12 @@ export default function InterviewProcess(
   const expectedCount =
     role.stages?.reduce((n, s) => n + s.interviews.length, 0) ?? 0;
   const planned = rounds.slice(0, expectedCount);
+  function questionsUrl(r: Interview) {
+    return targetUrl(company, role) + "&view=Questions&round=" + r.id;
+  }
   function practice(r: Interview, primary = false) {
+    if (primary && r.draftPrompt && !r.draft)
+      return <Link href={questionsUrl(r)}>Resume question practice</Link>;
     return (
       <Editor
         title={"Practice · " + r.label}
@@ -479,7 +484,12 @@ export default function InterviewProcess(
               {r.type} · {r.attempts.length ? "Practiced" : "No attempts"}
             </small>
           </div>
-          {practice(r)}
+          <div className="actions">
+            {!r.original && (
+              <Link href={questionsUrl(r)}>Browse questions</Link>
+            )}
+            {practice(r)}
+          </div>
         </div>
         {schedule && (
           <p>
@@ -527,8 +537,8 @@ export default function InterviewProcess(
                 <span className="caption">Next practice</span>
                 <h2>{next.label}</h2>
                 <p>{recommendation(next)}</p>
-                {next.draft ? (
-                  <p>Draft · {next.draft.prompt}</p>
+                {next.draftPrompt ? (
+                  <p>Draft · {next.draftPrompt}</p>
                 ) : (
                   next.questions[0] && <p>{next.questions[0].text}</p>
                 )}

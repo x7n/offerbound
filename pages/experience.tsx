@@ -21,6 +21,7 @@ import {
   type Resume,
 } from "../resume/store";
 import { Library, VersionHistory } from "../resume/Library";
+import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
 import { Editor } from "../resume/Editor";
 import { Requests } from "../resume/Requests";
@@ -28,7 +29,6 @@ import { Requests } from "../resume/Requests";
 // Keep failed writes in this tab across client-side navigation. A stale
 // revision stays stale so recovery cannot overwrite newer edits.
 const pending = new Map<string, { record: Resume; expected: number }>();
-const deletionChannel = "offerbound-resume-deletions";
 
 function download(blob: Blob, name: string) {
   const link = document.createElement("a");
