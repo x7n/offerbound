@@ -91,6 +91,7 @@ test("private debrief follows one actual interview through completion and resche
   const selected = page.locator("article [aria-current]");
   const dialog = page.getByRole("dialog");
   const field = dialog.getByLabel(/What came up/);
+  const complete = dialog.getByLabel("Mark interview complete");
   async function save() {
     await dialog.getByText("Save debrief").click();
     await expect(dialog).toBeHidden();
@@ -102,12 +103,12 @@ test("private debrief follows one actual interview through completion and resche
   await page.reload();
   await selected.getByText("Edit debrief").click();
   await expect(field).toHaveValue(note);
-  await expect(dialog.getByLabel("Mark interview complete")).not.toBeChecked();
+  await expect(complete).not.toBeChecked();
   await field.fill("Discard this");
   await dialog.getByText("Cancel").click();
   await selected.getByText("Edit debrief").click();
   await expect(field).toHaveValue(note);
-  await dialog.getByLabel("Mark interview complete").check();
+  await complete.check();
   await save();
   await selected.getByText(/next on Today/).click();
   await expect(open).toHaveAttribute("href", new RegExp(schedule[1].id));
@@ -124,8 +125,15 @@ test("private debrief follows one actual interview through completion and resche
     .locator("div.actions.spread")
     .filter({ hasText: "10:00" })
     .last();
+  await first.getByText("Edit debrief").click();
+  await expect(complete).toBeChecked();
+  await complete.uncheck();
+  await save();
+  await page.goto("/");
+  await expect(open).toHaveAttribute("href", new RegExp(schedule[0].id));
+  await page.goBack();
+  await expect(first.locator(".response")).toHaveText(note);
   await first.getByText("Reschedule", { exact: true }).click();
-  await dialog.getByLabel("Interview completed").uncheck();
   await dialog.getByLabel("Local time").fill("09:00");
   await dialog.getByText("Save interview").click();
   await expect(dialog).toBeHidden();
@@ -147,6 +155,18 @@ test("private debrief follows one actual interview through completion and resche
   await history.getByText(/Practice history/).click();
   await expect(history).toContainText("Saved evidence");
   await page.goBack();
+  await selected.getByText("Reschedule", { exact: true }).click();
+  await dialog.getByLabel("Interview cancelled").check();
+  await dialog.getByText("Save interview").click();
+  await expect(dialog).toBeHidden();
+  await expect(selected).toContainText("Cancelled");
+  await expect(
+    selected.getByRole("button", { name: /Add debrief|Edit debrief/ }),
+  ).toHaveCount(0);
+  await selected.getByText("Private debrief").click();
+  await expect(selected.locator(".response")).toHaveText(
+    "Practice conflict examples",
+  );
   await selected.getByText(/Practice and history/).click();
   await history.getByText("Private debrief").click();
   await expect(history).toContainText("Practice conflict examples");
@@ -164,6 +184,7 @@ test("private debrief follows one actual interview through completion and resche
           {
             ...schedule[1],
             expected: rounds[0].id,
+            cancelled: true,
             debrief: "Practice conflict examples",
           },
         ],

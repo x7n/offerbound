@@ -306,7 +306,7 @@ function Debrief({
             schedule: put(app.schedule, {
               ...item,
               debrief: get("debrief").trim() || undefined,
-              completed: !item.cancelled && !!get("completed"),
+              completed: !!get("completed"),
             }),
           }),
         })
@@ -320,12 +320,10 @@ function Debrief({
         What came up? What would you practice next?
         <textarea name="debrief" rows={5} defaultValue={item.debrief} />
       </label>
-      {!item.cancelled && (
-        <label className="check">
-          <input type="checkbox" name="completed" defaultChecked={item.completed} />
-          Mark interview complete
-        </label>
-      )}
+      <label className="check">
+        <input type="checkbox" name="completed" defaultChecked={item.completed} />
+        Mark interview complete
+      </label>
     </Editor>
   );
 }
@@ -577,9 +575,7 @@ export function Applications(ctx: Context) {
                   </div>
                   <div className="actions">
                     <Schedule {...ctx} app={a} item={s} />
-                    {(!s.cancelled || s.debrief) && (
-                      <Debrief {...ctx} app={a} item={s} />
-                    )}
+                    {!s.cancelled && <Debrief {...ctx} app={a} item={s} />}
                   </div>
                 </div>
               );
