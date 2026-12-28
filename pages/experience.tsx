@@ -7,7 +7,7 @@ import { ScanFlow } from "../resume/ScanFlow";
 import { canScanOriginal, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
-import { useEffect, useEffectEvent, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState, useRef } from "react";
 import type { Workspace } from "../plan";
 import { ReceiptView } from "../AgentControls";
 import {
@@ -208,7 +208,13 @@ function ExperienceLibrary(workspace: Workspace) {
         approvedScan?.id === current.id ? approvedScan.approval : undefined
       }
       workspace={workspace}
-      duplicate={(id) => void open(id)}
+      duplicate={(copy, navigate) => {
+        if (navigate) return void open(copy.id);
+        setNotice("Copy available in Saved resumes.");
+        setRecords((rows) =>
+          rows && !rows.some((row) => row.id === copy.id) ? [copy, ...rows] : rows,
+        );
+      }}
       records={records.filter((r) => !r.draft.archived)}
       back={(message) => {
         setApprovedScan(undefined);
@@ -242,7 +248,7 @@ function Studio({
   onDeleted,
   notice,
 }: {
-  duplicate: (id: string) => void;
+  duplicate: (copy: Resume, navigate: boolean) => void;
   onDeleted: () => void;
   notice: string;
   initial: Resume;
@@ -365,13 +371,13 @@ function Studio({
   const versions = draft.versions ?? [];
   const empty = !hasResumeContent(draft);
   const unchanged = matchesVersion(record);
-  const canSnapshot =
-    !busy &&
-    !deleting &&
-    state === "Saved" &&
-    pendingCopies === 0 &&
-    !empty &&
-    !unchanged;
+  const canNavigate = !busy && !deleting && state === "Saved";
+  const ready = canNavigate && pendingCopies === 0;
+  const canOpenCopy = useRef(false);
+  useLayoutEffect(() => {
+    canOpenCopy.current = ready;
+  }, [ready]);
+  const canSnapshot = ready && !empty && !unchanged;
   async function snapshot() {
     if (!canSnapshot || writing.current) return;
     setSnapshotting(true);
@@ -482,7 +488,7 @@ function Studio({
                   : "Save as a resume"}
               </button>
               <button
-                disabled={deleting || busy || state !== "Saved"}
+                disabled={!canNavigate}
                 onClick={() => back("")}
               >
                 Saved resumes
@@ -529,19 +535,25 @@ function Studio({
             </details>
             <VersionHistory
               record={record}
-              duplicate={duplicate}
+              duplicate={(copy, active) =>
+                duplicate(
+                  copy,
+                  active && canOpenCopy.current && !writing.current &&
+                    !retired.current && latest.current.draft.revision === draft.revision,
+                )
+              }
               restore={(edit) => {
                 void change(edit, true);
                 setEditorKey((key) => key + 1);
               }}
               linked={submissions(workspace.plan, record.id)}
-              disabled={busy || state !== "Saved" || deleting}
+              disabled={!canNavigate}
             />
           </>
         )}
         <div className="actions">
           <button
-            disabled={deleting || busy || state !== "Saved"}
+            disabled={!canNavigate}
             onClick={() => select(-1)}
           >
             Import another resume
@@ -564,7 +576,7 @@ function Studio({
           <label>
             Resume library
             <select
-              disabled={deleting || busy || state !== "Saved"}
+              disabled={!canNavigate}
               value={records.findIndex((r) => r.id === record.id)}
               onChange={(e) => select(Number(e.target.value))}
             >

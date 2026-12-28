@@ -315,7 +315,7 @@ export function UseRole({
                   }
                 >
                   Copy{" "}
-                  {[c.employer, role.title, role.team, role.dates]
+                  {[c.employer, role.title, role.team, role.dates, role.location]
                     .filter(Boolean)
                     .join(" · ")}{" "}
                   ({role.stories.length} stories)

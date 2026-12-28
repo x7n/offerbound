@@ -213,7 +213,7 @@ export function Library({
 type Actions = {
   record: Resume;
   restore: Change;
-  duplicate: (id: string) => void;
+  duplicate: (copy: Resume, active: boolean) => void;
   disabled: boolean;
 };
 
@@ -450,6 +450,7 @@ function VersionActions({
             const data = new FormData(form);
             const get = (key: string) => String(data.get(key) ?? "").trim();
             if (disabled || !get("name")) return;
+            setError(false);
             setBusy(true);
             try {
               const copy = await create(record.source, version, {
@@ -457,9 +458,11 @@ function VersionActions({
                 targetCompany: get("company") || undefined,
                 targetRole: get("role") || undefined,
               });
-              if (form.isConnected) duplicate(copy.id);
+              duplicate(copy, form.isConnected);
+              setMode("");
             } catch {
               setError(true);
+            } finally {
               setBusy(false);
             }
           }}

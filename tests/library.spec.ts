@@ -700,40 +700,83 @@ test("source review tracks exact lines moved to structured education", async ({ 
   await expect(row.locator("small")).toHaveText("Unassigned · Line 3");
 });
 
-test("closing a preview keeps a delayed duplicate from taking over navigation", async ({ page }) => {
-  const { click, field, fill } = controls(page);
+for (const action of ["close preview", "save edit", "fail edit"]) {
+  test(`delayed duplicate respects the original draft after ${action}`, async ({ page }) => {
+    const { click, field, fill } = controls(page);
+    await page.goto("/experience");
+    await click("Start a blank resume");
+    await field("Full name", "Riley Chen");
+    await fill("Resume name", "Original resume");
+    await click("Save version");
+    await click("Open and edit");
+    await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+    await click("Duplicate for a role");
+    await fill("New resume name", "Engineer copy");
+    const pending = await page.evaluateHandle(() => {
+      const add = IDBObjectStore.prototype.add;
+      const state = { release: undefined as (() => void) | undefined };
+      IDBObjectStore.prototype.add = function (...args) {
+        const request = add.apply(this, args);
+        if (this.name === "originals") {
+          IDBObjectStore.prototype.add = add;
+          request.addEventListener("success", (event) => {
+            event.stopImmediatePropagation();
+            state.release = () => request.dispatchEvent(new Event("success"));
+          }, { once: true });
+        }
+        return request;
+      };
+      return state;
+    });
+    await click("Create draft");
+    await expect.poll(() => pending.evaluate((state) => !!state.release)).toBe(true);
+    if (action === "close preview") {
+      await click("Close preview");
+    } else {
+      if (action === "fail edit") {
+        await page.evaluate(() => {
+          const put = IDBObjectStore.prototype.put;
+          IDBObjectStore.prototype.put = function (...args) {
+            const request = put.apply(this, args);
+            if (this.name === "drafts") {
+              IDBObjectStore.prototype.put = put;
+              request.addEventListener("success", () => this.transaction.abort());
+            }
+            return request;
+          };
+        });
+      }
+      await fill("Resume name", "Edited resume");
+      await expect(page.getByText(action === "fail edit" ? "Retry save" : "Saved in this browser", { exact: true })).toBeVisible();
+    }
+    await pending.evaluate((state) => state.release!());
+    await expect(page.getByText("Copy available in Saved resumes.")).toBeVisible();
+    await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue(
+      action === "close preview" ? "Original resume" : "Edited resume",
+    );
+    if (action === "fail edit") await click("Retry save");
+    await click("Saved resumes");
+    await expect(page.getByRole("heading", { name: "Engineer copy" })).toBeVisible();
+  });
+}
+
+test("shared role choices distinguish locations and copy the selected city", async ({ page }) => {
+  const { button, click, field } = controls(page);
   await page.goto("/experience");
   await click("Start a blank resume");
-  await field("Full name", "Riley Chen");
-  await fill("Resume name", "Original resume");
-  await click("Save version");
-  await click("Open and edit");
-  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
-  await click("Duplicate for a role");
-  await fill("New resume name", "Engineer copy");
-  const pending = await page.evaluateHandle(() => {
-    const add = IDBObjectStore.prototype.add;
-    const state = { release: undefined as (() => void) | undefined };
-    IDBObjectStore.prototype.add = function (...args) {
-      const request = add.apply(this, args);
-      if (this.name === "originals") {
-        IDBObjectStore.prototype.add = add;
-        request.addEventListener("success", (event) => {
-          event.stopImmediatePropagation();
-          state.release = () => request.dispatchEvent(new Event("success"));
-        }, { once: true });
-      }
-      return request;
-    };
-    return state;
-  });
-  await click("Create draft");
-  await expect.poll(() => pending.evaluate((state) => !!state.release)).toBe(true);
-  await click("Close preview");
-  await pending.evaluate((state) => state.release!());
-  await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Original resume");
-  await click("Saved resumes");
-  await expect(page.getByRole("heading", { name: "Engineer copy" })).toBeVisible();
+  await click("Add company");
+  await field("Company", "Cedar");
+  await field("Role title", "Engineer");
+  for (const city of ["Seattle", "Boston"]) {
+    await field("Role location", city);
+    page.once("dialog", (dialog) => dialog.accept());
+    await click("Save role to Work Experience");
+    await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  }
+  await click("Copy from Work Experience");
+  await expect(button("Copy Cedar · Engineer · Boston (0 stories)")).toBeVisible();
+  await click("Copy Cedar · Engineer · Seattle (0 stories)");
+  await expect(page.getByRole("heading", { name: "Engineer · Seattle" })).toBeVisible();
 });
 
 test("leaving during the shared read never prompts for a role contribution", async ({ page }) => {
