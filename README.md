@@ -193,7 +193,7 @@ Open **Applications** in the main navigation to compare companies. The
 interview filter matches any round, including earlier rounds. **Not scheduled**
 means no interview has been recorded. **Closed** filters application status.
 Choose a dated interview to open its application with that round first. Use
-**Reschedule** to change its date or optional local time, mark it completed,
+**Reschedule** to change its date or optional time, mark it completed,
 or cancel it. Earlier slots stay visible. A past date alone does not confirm
 completion. **Next** marks the earliest upcoming interview, skipping
 completed and cancelled rounds and applications marked **Closed** or
@@ -211,11 +211,13 @@ dated follow-ups and debriefs remain separate work.
 
 On Today, choose **Open preparation** to return to the recommended
 round in Overview. Both views prioritize the selected role's earliest
-interview scheduled for today or later. Local time and completion affect
-**Next** in Applications but do not change preparation priority. Cancelled
-interviews and applications marked **Closed** or **Accepted** keep their
-history but no longer affect scheduling priority. For tied dates or unscheduled
-expected rounds, saved drafts come first, then rounds with fewer attempts.
+interview scheduled for today or later. The time of day in the
+[workspace time zone](#settings) and interview completion affect **Next**
+in Applications but do not change preparation priority.
+Cancelled interviews and applications marked
+**Closed** or **Accepted** keep their history but no longer affect scheduling
+priority. For tied dates or unscheduled expected rounds, saved drafts come
+first, then rounds with fewer attempts.
 
 ## Local opening watches
 
@@ -460,7 +462,8 @@ Drop or choose a text PDF (up to 50 pages), Word DOCX,
 UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
 Check the agent, model and sharing notice **before** choosing a file,
 dropping it or pasting into the empty resume field. Each action saves a
-local original and starts a scan immediately if a tested model is
+local original and starts a scan immediately if an
+[eligible model](#scan-a-resume-with-a-connected-agent) is
 selected and the recognized text fits the scan limits. For a private
 draft choose **Keep everything local** first, or **Start a blank resume**.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
@@ -594,6 +597,11 @@ evaluation. Existing free-form contact notes appear under custom fields.
 Add role locations and dates or mark a role **Present**. Use **Add role
 or team** within a company and **Add story** for more contributions.
 Export includes only approved story wording.
+
+For **Extract stories** and **Evaluate with runbook**, choose any listed
+model from a connected provider. If you test that model in another
+tab or remove every connection that provider had when you opened the
+preview, choose **Preview requests** again before sending.
 
 1. Choose **Keep everything local** and paste “EXPERIENCE”,
    “Northwind | Engineer” and “Built tests.” on separate lines.
