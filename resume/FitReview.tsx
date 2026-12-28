@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { providers, type Receipt } from "../agents";
 import { testedModels, usePlan, type Workspace } from "../plan";
 import type { openings } from "../postings";
@@ -56,11 +56,11 @@ function Picker({ opening }: { opening: Opening }) {
       .catch(() => setMessage("Cannot read resumes. Close and retry."));
     return () => channel.close();
   }, []);
+  const record = records?.find((r) =>
+    r.draft.versions?.some((v) => v.versionId === selected),
+  );
   useEffect(() => {
     let active = true;
-    const record = records?.find((r) =>
-      r.draft.versions?.some((v) => v.versionId === selected),
-    );
     if (record) {
       const number =
         record.draft.versions!.findIndex((v) => v.versionId === selected) + 1;
@@ -77,7 +77,7 @@ function Picker({ opening }: { opening: Opening }) {
     return () => {
       active = false;
     };
-  }, [records, selected]);
+  }, [record, selected]);
   if (typeof workspace === "string") return <p>Waiting for your local plan.</p>;
   const models = testedModels(workspace.plan);
   const agent = models.find((t) => t.id === model) ?? models[0];
@@ -137,13 +137,20 @@ function Picker({ opening }: { opening: Opening }) {
       )}
       {agent && choice && choice.version.versionId === selected && (
         <Review
-          key={selected + agent.id + agent.engine + opening.description}
+          key={JSON.stringify([
+            selected,
+            agent.id,
+            agent.provider,
+            agent.engine,
+            opening.description,
+          ])}
           choice={choice}
           workspace={workspace}
           opening={opening}
           agent={agent}
-          saved={(copy) => {
+          saved={(copy, current) => {
             setRecords((rows) => [copy, ...(rows ?? [])]);
+            if (!current) return;
             select(copy.latestVersion.versionId);
             setMessage(
               "Tailored version saved in Experience. Review its evidence and approve a fresh check.",
@@ -166,7 +173,10 @@ function Review({
   workspace: Workspace;
   opening: Opening;
   agent: Receipt;
-  saved: (record: Awaited<ReturnType<typeof saveTailored>>) => void;
+  saved: (
+    record: Awaited<ReturnType<typeof saveTailored>>,
+    current: boolean,
+  ) => void;
 }) {
   const { version, record, number } = choice;
   const label =
@@ -175,27 +185,41 @@ function Review({
     number +
     " · " +
     version.versionId.slice(0, 8);
-  const evidence = confirmedStories(version, record.source).map(
-    ({ wording, contribution, context, outcome }) => ({
-      wording,
-      contribution,
-      context,
-      outcome,
-    }),
-  );
-  const task: FitTask = {
-    kind: "fit",
-    posting: opening.description!,
-    evidence,
-  };
   const { provider, engine } = agent;
-  const input = fitRequest.safeParse({ provider, engine, task }).data;
+  const task = useMemo<FitTask>(
+    () => ({
+      kind: "fit",
+      posting: opening.description!,
+      evidence: confirmedStories(version.companies, record.source).map(
+        ({ wording, contribution, context, outcome }) => ({
+          wording,
+          contribution,
+          context,
+          outcome,
+        }),
+      ),
+    }),
+    [version, record.source, opening.description],
+  );
+  const { evidence } = task;
+  const input = useMemo(
+    () => fitRequest.safeParse({ provider, engine, task }).data,
+    [provider, engine, task],
+  );
+  const preview = useMemo(() => JSON.stringify(task, null, 2), [task]);
   const [rows, setRows] = useState<Partial<Check>[]>([]);
   const [result, setResult] = useState<Check[]>();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      active.current?.abort();
+    };
+  }, []);
   async function send() {
     if (active.current || !input) return;
     const controller = new AbortController();
@@ -294,7 +318,7 @@ function Review({
           Preview exact evidence ({evidence.length}{" "}
           {evidence.length === 1 ? "story" : "stories"})
         </summary>
-        <pre className="response">{JSON.stringify(task, null, 2)}</pre>
+        <pre className="response">{preview}</pre>
       </details>
       {error && <p role="alert">{error}</p>}
       {running ? (
@@ -375,7 +399,7 @@ function Review({
               opening.title + " (tailored)",
               edits,
             );
-            saved(copy);
+            saved(copy, mounted.current);
           }}
         />
       )}

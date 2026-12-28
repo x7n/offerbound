@@ -215,18 +215,19 @@ export function supported(source: Original, item: Story, role: StoryRole) {
   );
 }
 
-export function approvedText({ source, draft }: Resume) {
-  return draft.companies
-    .flatMap(({ employer, roles }) =>
-      roles.flatMap(({ stories, ...role }) =>
-        stories
-          .filter(
-            (item) =>
-              item.approved && supported(source, item, { employer, ...role }),
-          )
-          .map((item) => item.wording),
+export function confirmedStories(companies: Company[], source: Original) {
+  return companies.flatMap(({ employer, roles }) =>
+    roles.flatMap((role) =>
+      role.stories.filter((story) =>
+        story.approved && supported(source, story, { employer, ...role }),
       ),
-    )
+    ),
+  );
+}
+
+export function approvedText({ source, draft }: Resume) {
+  return confirmedStories(draft.companies, source)
+    .map((story) => story.wording)
     .join("\n\n");
 }
 
@@ -602,17 +603,6 @@ export async function deleteResume(id: string, expected: number) {
   }
 }
 
-// Keep these indices in snapshot order. They never refer to the mutable draft.
-export function confirmedStories(version: ResumeVersion, source: Original) {
-  return version.companies.flatMap(({ employer, roles }) =>
-    roles.flatMap((role) =>
-      role.stories.filter((story) =>
-        story.approved && supported(source, story, { employer, ...role }),
-      ),
-    ),
-  );
-}
-
 export async function saveTailored(
   from: z.infer<typeof lineage>,
   name: string,
@@ -627,7 +617,7 @@ export async function saveTailored(
     const original = await originals.get(from.resumeId);
     if (!base || !original || !edits.size) throw Error();
     const source = { name, text: original.text, blank: original.blank };
-    const stories = confirmedStories(base, source);
+    const stories = confirmedStories(base.companies, source);
     for (const [index, wording] of edits) {
       const story = stories[index];
       if (!story || !wording.trim() || wording.trim() === story.wording.trim() ||

@@ -392,3 +392,31 @@ test("shorten crossed proposals before saving a text-only, edited copy", async (
   await expect(page.getByLabel("Resume name")).toHaveValue("Engineer (tailored)");
   await expect(page.getByText("Scan saved original")).toHaveCount(0);
 });
+
+test("a late tailored save keeps the newer version selected", async ({ page }) => {
+  await page.route("**/local-resume", (route) =>
+    route.fulfill({
+      contentType: "application/x-ndjson",
+      body: JSON.stringify({
+        type: "complete",
+        data: { feedback: { checks }, usage: {} },
+      }) + "\n",
+    }),
+  );
+  await setup(page);
+  await page.getByText("Approve and send").click();
+  await page.getByLabel(/I verified this change/).check();
+  const picker = page.getByLabel("Saved resume version");
+  const next = await page.getByText("Save tailored version").evaluate((save) => {
+    const versions = document.querySelector<HTMLSelectElement>(".fit select")!;
+    if (!(save instanceof HTMLButtonElement)) throw Error();
+    save.click();
+    versions.selectedIndex = 2;
+    versions.dispatchEvent(new Event("change", { bubbles: true }));
+    return versions.options[2].value;
+  });
+  await expect(picker.locator("option")).toHaveCount(4);
+  await expect(picker).toHaveValue(next);
+  await expect(page.locator(".fit h3").first()).toContainText("Second snapshot");
+  await expect(page.getByText(/Tailored version saved/)).toHaveCount(0);
+});
