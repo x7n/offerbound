@@ -226,7 +226,7 @@ export function PracticeWorkspace({
   const [selection, select] = useState(verified[0]?.id ?? "");
   const agent = verified.find((t) => t.id === selection);
   const [review, setReview] = useState<string>();
-  const [active, setActive] = useState<number>();
+  const [active, setActive] = useState<{ index: number; runbook: number }>();
   const [stream, setStream] = useState<Card[]>([]);
   const [message, setMessage] = useState("");
   const [index, setIndex] = useState<number>();
@@ -253,8 +253,12 @@ export function PracticeWorkspace({
   }
   const runbook = company.runbookVersion ?? 1;
   const current = activeEvaluation(s, company);
-  const cards =
-    busy && index === undefined ? stream : current?.findings ?? [];
+  const stale = active && active.runbook !== runbook;
+  const cards = stale
+    ? []
+    : busy && index === undefined
+      ? stream
+      : current?.findings ?? [];
   const chosen = index === undefined ? undefined : cards[index];
   const question = [q.text, q.detail].filter(Boolean).join("\n");
   const tasks: Coach[] = chosen?.feedback
@@ -333,7 +337,7 @@ export function PracticeWorkspace({
     try {
       for (const [i, coach] of tasks.entries()) {
         if (!workspace.isCurrent() || control.signal.aborted) throw Error();
-        setActive(index ?? i);
+        setActive({ index: index ?? i, runbook });
         const receipt: Receipt = {
           id: crypto.randomUUID(),
           provider,
@@ -443,8 +447,10 @@ export function PracticeWorkspace({
         <span className="cap">
           {q.type} · Question v{q.version ?? 1}
         </span>
-        <button onClick={close} disabled={busy || unsaved}>
-          Back to questions
+        <button onClick={close} disabled={busy || (unsaved && !conflict)}>
+          {unsaved && conflict
+            ? "Discard local copy and return to questions"
+            : "Back to questions"}
         </button>
       </div>
       <h2 className="response">{q.text}</h2>
@@ -463,7 +469,8 @@ export function PracticeWorkspace({
           <textarea
             ref={response}
             rows={8}
-            disabled={busy || conflict}
+            disabled={busy}
+            readOnly={conflict}
             value={s.answer}
             onChange={(e) => {
               const answer = e.target.value;
@@ -508,10 +515,13 @@ export function PracticeWorkspace({
         </small>
         {conflict && (
           <p role="alert">
-            This draft changed elsewhere. Copy your text before reopening.
+            This draft changed elsewhere. Copy any text you want to keep before
+            returning to questions to reopen the saved draft.
           </p>
         )}
-        {unsaved && <button onClick={() => save(s)}>Retry saving</button>}
+        {unsaved && !conflict && (
+          <button onClick={() => save(s)}>Retry saving</button>
+        )}
         <div className="actions">
           <button
             disabled={disabled || !s.answer.trim()}
@@ -559,10 +569,11 @@ export function PracticeWorkspace({
               </select>
             </label>
           )}
-          {!!s.evaluations.length && !current && (
+          {stale && <p role="status">Runbook changed. Feedback is out of date.</p>}
+          {!stale && !!s.evaluations.length && !current && (
             <p>Feedback is out of date. Evaluate again.</p>
           )}
-          {index !== undefined && !chosen && (
+          {!busy && index !== undefined && !chosen && (
             <button onClick={reset}>Return to evaluation</button>
           )}
           {index === undefined && !busy && (
@@ -589,7 +600,7 @@ export function PracticeWorkspace({
           <p aria-live="polite">{message}</p>
           {checks.map((check, i) => {
             const card = cards[i];
-            const running = i === active;
+            const running = !stale && i === active?.index;
             return (
               <div key={i}>
                 {i === coreCount && <h2>Company signals</h2>}
@@ -646,7 +657,8 @@ export function PracticeWorkspace({
                             Additional evidence · {chosen.feedback.followUp}
                             <textarea
                               value={context}
-                              disabled={disabled}
+                              disabled={busy}
+                              readOnly={unsaved || conflict}
                               onChange={(e) => {
                                 setContext(e.target.value);
                                 setReview(undefined);

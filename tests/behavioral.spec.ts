@@ -640,7 +640,7 @@ test("PH: a changed interview cannot accept a stale draft's first edit", async (
     plan.companies[0].roles[0].stages[0].interviews[0].type = "Coding";
     localStorage.setItem(key, JSON.stringify(plan));
   }, key);
-  await expect(page.getByLabel("Your response")).toBeDisabled();
+  await expect(page.getByLabel("Your response")).not.toBeEditable();
   await expect(page.getByRole("button", { name: "Finish practice" })).toBeDisabled();
   await click("Back to questions");
   await expect(page.getByLabel("Filter by type")).toHaveValue("Coding");
@@ -880,4 +880,109 @@ test("BP: rewrite receipts distinguish identically named findings", async ({ pag
   await page.getByText("Practice history (1)").click();
   await page.getByText(/Evaluation · Response/).click();
   await expect(page.getByText("Rewrite · Company signal · 3 · Personal ownership · Completed")).toBeVisible();
+});
+
+for (const kind of ["criterion", "rewrite"]) {
+  test(`BP: leave a conflicting ${kind} result without overwriting the saved draft`, async ({ page }) => {
+    const { click, state, url } = await seed(page);
+    await page.goto(url);
+    await page.getByText("Browse questions").first().click();
+    await click("Practice question");
+    const response = page.getByLabel("Your response");
+    await response.fill(answer);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/local-assessment", async (route) => {
+      const coach = route.request().postDataJSON().coach;
+      if (coach.kind === kind) await pending;
+      const feedback = coach.kind === "rewrite"
+        ? { order: [0, 1] }
+        : {
+            relationship: "inconclusive",
+            verdict: "Insufficient evidence",
+            evidence: answer,
+            reason: "Scope unclear.",
+            followUp: "What did you own?",
+          };
+      await route.fulfill({ json: { usage: {}, feedback } });
+    });
+    await click("Evaluate response");
+    if (kind === "rewrite") {
+      await click("Approve and send");
+      await click("Improve with agent");
+      await page.getByLabel(/Additional evidence/).fill(context);
+      await click("Propose rewrite");
+    }
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await other.getByRole("button", { name: "Resume practice" }).click();
+    await click("Approve and send");
+    await expect(page.getByText("Cancel request")).toBeVisible();
+    await other.getByLabel("Your response").fill("Newer saved answer.");
+    await expect(page.getByText(/This draft changed elsewhere/)).toBeVisible();
+    release();
+    await expect(page.getByText(/Unsaved ·/)).toBeVisible();
+    await expect(response).toHaveValue(answer);
+    await expect(response).toBeEnabled();
+    await expect(response).not.toBeEditable();
+    await expect(page.getByText("Retry saving")).toHaveCount(0);
+    await click("Discard local copy and return to questions");
+    await click("Resume practice");
+    await expect(response).toHaveValue("Newer saved answer.");
+    const [saved] = (await state()).sessions;
+    expect(saved.changes).toHaveLength(0);
+    expect(saved.evaluations).toHaveLength(kind === "rewrite" ? 1 : 0);
+  });
+}
+
+test("RB: streaming feedback never appears under revised company checks", async ({ page }) => {
+  const { click, url } = await seed(page);
+  await page.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].signals = ["First", "Second"].map((name) => ({
+      id: crypto.randomUUID(),
+      name,
+      notes: "Original expectation",
+      source: "",
+    }));
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByLabel("Your response").fill(answer);
+  const other = await page.context().newPage();
+  await other.goto(url + "&view=Runbook");
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/local-assessment", async (route) => {
+    const { expectation } = route.request().postDataJSON().coach;
+    if (expectation.includes("Company signal: Second")) await pending;
+    await route.fulfill({ json: {
+      usage: {},
+      feedback: {
+        relationship: "inconclusive",
+        verdict: "Insufficient evidence",
+        evidence: answer,
+        reason: expectation.includes("Company signal: First") ? "First assessment" : "Other assessment",
+        followUp: "What did you own?",
+      },
+    } });
+  });
+  await click("Evaluate response");
+  await click("Approve and send");
+  await expect(page.getByText("Evaluating 3 of 3")).toBeVisible();
+  await expect(page.getByText("First assessment")).toBeVisible();
+  await other.getByRole("button", { name: "Edit signal" }).first().click();
+  await other.getByLabel("Private notes").fill("Revised expectation");
+  await other.getByRole("button", { name: "Save signal" }).click();
+  await expect(page.getByText(/Revised expectation/)).toBeVisible();
+  await expect(page.getByText("First assessment")).toHaveCount(0);
+  await expect(page.locator(".running")).toHaveCount(0);
+  await expect(page.getByText("Cancel request")).toBeVisible();
+  release();
+  await click("Retry saving");
+  await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
+  await page.getByText(/Evaluation · Response/).click();
+  await expect(page.getByText("First assessment")).toBeVisible();
 });
