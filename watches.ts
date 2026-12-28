@@ -5,7 +5,7 @@ import type { Plan } from "./plan";
 export const frequencies = { Daily: 24, "Every 6 hours": 6, Weekly: 168 };
 export const preferences = z.strictObject({
   board: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/),
-  cadence: z.enum(["Daily", "Every 6 hours", "Weekly"]),
+  cadence: z.enum(Object.keys(frequencies) as (keyof typeof frequencies)[]),
   paused: z.boolean(),
 });
 export const identity = z.strictObject({
@@ -13,6 +13,10 @@ export const identity = z.strictObject({
   revision: z.int().positive(),
   dismissed: z.array(z.string()),
   cleared: z.literal(true).optional(),
+  conflict: z.strictObject({
+    revision: z.int().positive(),
+    withdrawalsOnly: z.boolean(),
+  }).optional(),
 });
 const config = preferences.extend({
   id: z.uuid(),

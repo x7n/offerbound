@@ -36,6 +36,29 @@ const jobs = [roles[1].title, roles[2].title, "Frontend Engineer"].map(
 );
 const day = 86400000;
 
+test("watch settings accept only the advertised check intervals", async ({}, info) => {
+  const db = monitoring(info.outputPath("db"), () => day, async () => []);
+  for (const [cadence, hours] of [
+    ["Every 6 hours", 6],
+    ["Daily", 24],
+    ["Weekly", 168],
+  ] as const) {
+    const request = syncRequest.parse({
+      ...config,
+      token: crypto.randomUUID(),
+      watches: [{ ...config.watches[0], cadence }],
+    });
+    db.sync(request);
+    await db.tick();
+    expect(db.sync(request)?.[0].next).toBe(day + hours * 3600000);
+  }
+  expect(syncRequest.safeParse({
+    ...config,
+    watches: [{ ...config.watches[0], cadence: "Hourly" }],
+  }).success).toBe(false);
+  db.close();
+});
+
 test("one due read, edits, failures, recovery, stale revisions and restart", async ({}, info) => {
   let now = day;
   let calls = 0;
@@ -371,7 +394,8 @@ test("loopback watch runs with browser closed, survives restart and saves into t
         })
       ).status(),
     ).toBe(400);
-    const page = await browser.newPage();
+    const firstContext = await browser.newContext();
+    const page = await firstContext.newPage();
     const company = {
       id: crypto.randomUUID(),
       name: "Harbor Labs",
@@ -396,11 +420,49 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await page
       .getByLabel("Official Greenhouse board URL")
       .fill("https://job-boards.greenhouse.io/harbor");
+    const startButton = page.getByRole("button", { name: "Start watch" });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    });
+    await startButton.click();
+    await expect(page.getByText(/Could not coordinate the first watch/)).toBeVisible();
+    await page.evaluate(() => Reflect.deleteProperty(navigator, "locks"));
+    const second = await firstContext.newPage();
+    await second.goto(url);
+    await second.getByLabel("Official Greenhouse board URL").fill(
+      "https://job-boards.greenhouse.io/harbor",
+    );
+    const tokens = new Set<string>();
+    firstContext.on("request", (r) => {
+      if (r.url() === endpoint && r.postDataJSON()?.token)
+        tokens.add(r.postDataJSON().token);
+    });
+    const holder = await firstContext.newPage();
+    await holder.goto(origin);
+    await holder.evaluate(() => new Promise<void>((held) => {
+      void navigator.locks.request("offerbound.first-watch", () =>
+        new Promise<void>((release) => {
+          window.addEventListener("release", () => release(), { once: true });
+          held();
+        }),
+      );
+    }));
+    await Promise.all([
+      startButton.click(),
+      second.getByRole("button", { name: "Start watch" }).click(),
+    ]);
+    await expect.poll(() => holder.evaluate(async () =>
+      (await navigator.locks.query()).pending?.filter(
+        (lock) => lock.name === "offerbound.first-watch",
+      ).length,
+    )).toBe(2);
     const synced = page.waitForResponse(
       (r) => r.url() === endpoint && r.status() === 200,
     );
-    await page.getByRole("button", { name: "Start watch" }).click();
+    await holder.evaluate(() => window.dispatchEvent(new Event("release")));
     const payload = (await synced).request().postData()!;
+    await expect(second.getByRole("button", { name: "Pause watch" })).toBeVisible();
+    expect([...tokens]).toEqual([JSON.parse(payload).token]);
     expect(payload).not.toContain("private-level");
     expect(payload).not.toContain(company.name);
     const storageState = await page.context().storageState();
@@ -500,6 +562,9 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       next.getByText("New matches found at the last check."),
     ).toBeVisible();
     await next.goto(url);
+    const pauseSync = next.waitForRequest(
+      (r) => r.url() === endpoint && r.postDataJSON()?.watches?.[0]?.paused,
+    );
     await next.getByRole("button", { name: "Pause watch" }).click();
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
     await next.reload();
@@ -526,6 +591,28 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       },
     ]);
     expect(saved.applications).toBeUndefined();
+    const retry = next.getByRole("button", {
+      name: "Use this browser’s watch settings",
+    });
+    const stopped = (await pauseSync).postDataJSON();
+    await next.evaluate(() => {
+      const key = "offerbound.plan.v2";
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].monitor.paused = false;
+      localStorage.setItem(key, JSON.stringify(plan));
+    });
+    await next.reload();
+    await expect(retry).toBeVisible();
+    await next.getByLabel("Company frequency").selectOption("Every 6 hours");
+    await next.reload();
+    await expect(retry).toBeVisible();
+    await expect(next.getByLabel("Company frequency")).toHaveValue("Every 6 hours");
+    const unchanged = await request.post(endpoint, { headers, data: stopped });
+    expect(await unchanged.json()).toMatchObject([{ next: null }]);
+    await retry.click();
+    await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
+    await next.getByRole("button", { name: "Pause watch" }).click();
+    await expect(next.getByText(/Next due · Paused/)).toBeVisible();
     const active: Sync = JSON.parse(payload);
     active.revision = await next.evaluate(() => {
       const key = "offerbound.plan.v2";
@@ -540,23 +627,30 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     });
     expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
     await next.reload();
-    await next.getByRole("button", { name: "Retry pauses and deletions" }).click();
+    const retryConsent = next.getByRole("button", { name: "Retry pauses and deletions" });
+    await expect(retryConsent).toBeVisible();
+    await next.getByLabel("Company frequency").selectOption("Weekly");
+    await next.reload();
+    await expect(next.getByLabel("Company frequency")).toHaveValue("Weekly");
+    await expect(retryConsent).toBeVisible();
+    expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
+    await retryConsent.click();
     await expect(next.getByText(/Pauses and deletions synced/)).toBeVisible();
     const paused = {
       ...active,
-      revision: active.revision + 1,
+      revision: active.revision + 2,
       watches: [{ ...active.watches[0], paused: true }],
     };
     const confirmed = await request.post(endpoint, { headers, data: paused });
     expect(await confirmed.json()).toMatchObject([{ next: null }]);
     await next.route(endpoint, (route) => route.abort());
     await next.getByRole("button", { name: "Delete watch" }).click();
+    await retry.click();
     await expect(next.getByText(/Changes are pending/)).toBeVisible();
     active.revision += 10;
     expect((await request.post(endpoint, { headers, data: active })).status()).toBe(200);
     await next.unroute(endpoint);
     await next.reload();
-    const retry = next.getByRole("button", { name: "Use this browser’s watch settings" });
     await expect(retry).toBeVisible();
     await expect(next.getByText(/Local service unavailable/)).toHaveCount(0);
     const original = await next.evaluate(() => {

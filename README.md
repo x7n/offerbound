@@ -140,6 +140,7 @@ No agent or credentials are needed. In **Targets**, open a company's
 **Openings** tab. Select roles, paste its official hosted Greenhouse board
 URL (for example `https://job-boards.greenhouse.io/harbor`), choose a
 frequency and select **Start watch**. Existing checkboxes alone never opt in.
+The first watch requires browser support for Web Locks to coordinate tabs.
 Keep using manual capture for other sources.
 
 Wait for **Watching** before closing the browser. The first check is due
@@ -170,7 +171,9 @@ Saved openings and dismissals stay in the browser.
 If tabs make conflicting edits, review the current browser settings before
 choosing **Use this browser’s watch settings** to replace the service settings.
 For oversized updates, **Retry pauses and deletions** applies only those
-withdrawals. The previous schedule can run until the service confirms the change.
+withdrawals. Edits and reloads leave the conflict in place until you confirm
+the full settings. The previous schedule can run until the service confirms
+the change.
 
 Browser storage holds a random workspace key, settings and dismissed links.
 Only the key, revision, company ID, board, schedule, followed role IDs and

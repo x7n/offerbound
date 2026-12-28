@@ -201,6 +201,7 @@ export function readWorkspace(
               token: plan.monitor?.token ?? crypto.randomUUID(),
               revision: (plan.monitor?.revision ?? 0) + 1,
               dismissed: parsed.data.monitor?.dismissed ?? [],
+              conflict: plan.monitor?.conflict,
             };
           }
           localStorage.setItem(key, JSON.stringify(parsed.data));

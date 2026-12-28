@@ -33,7 +33,7 @@ const MatchActions = createContext<
 type Snapshot = {
   body: string;
   reports?: Report[];
-  conflict?: number;
+  conflict?: { token: string; revision: number };
   retryFailed?: boolean;
 };
 const Reports = createContext<Report[] | "pending" | "offline" | "blocked">(
@@ -51,8 +51,13 @@ export function Monitoring({
   const actions = useState<Actions>({});
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const { body, oversized } = syncBody(plan);
+  const token = plan.monitor?.token;
+  const pending = plan.monitor?.conflict;
+  const conflict =
+    (snapshot?.conflict?.token === token ? snapshot?.conflict?.revision : undefined) ??
+    (oversized && pending?.withdrawalsOnly ? undefined : pending?.revision);
   useEffect(() => {
-    if (body === "null" && !probe) return;
+    if (conflict !== undefined || (body === "null" && !probe)) return;
     let stale = false;
     let timer: number;
     async function refresh() {
@@ -70,9 +75,24 @@ export function Monitoring({
           keepalive: true,
           signal: AbortSignal.timeout(5000),
         });
-        if (response.status === 409) {
-          const conflict = Number(response.headers.get("Watch-Revision"));
-          if (!stale) setSnapshot({ body, conflict });
+        if (response.status === 409 && token) {
+          const revision = Number(response.headers.get("Watch-Revision"));
+          const latest = readWorkspace();
+          const monitor = latest?.plan.monitor;
+          if (stale) return;
+          if (
+            !latest ||
+            monitor?.token !== token ||
+            syncBody(latest.plan).body !== body ||
+            !latest.save({
+              ...latest.plan,
+              monitor: {
+                ...monitor,
+                conflict: { revision, withdrawalsOnly: false },
+              },
+            })
+          )
+            setSnapshot({ body, conflict: { token, revision }, retryFailed: true });
           return;
         }
         if (response.ok)
@@ -102,9 +122,8 @@ export function Monitoring({
       stale = true;
       clearTimeout(timer);
     };
-  }, [body, probe, oversized]);
+  }, [body, probe, oversized, conflict, token]);
   const current = snapshot?.body === body ? snapshot : undefined;
-  const conflict = current?.conflict;
   function retry() {
     const latest = readWorkspace();
     const monitor = latest?.plan.monitor;
@@ -115,14 +134,22 @@ export function Monitoring({
       syncBody(latest.plan).body === body &&
       conflict !== undefined &&
       Number.isSafeInteger(conflict) &&
-      conflict >= monitor.revision &&
+      conflict > 0 &&
       latest.save({
         ...latest.plan,
-        monitor: { ...monitor, revision: conflict + 1 },
+        monitor: {
+          ...monitor,
+          revision: Math.max(conflict, monitor.revision) + 1,
+          conflict: oversized
+            ? { revision: conflict, withdrawalsOnly: true }
+            : undefined,
+        },
       })
-    )
+    ) {
+      setSnapshot(undefined);
       return;
-    setSnapshot({ body, conflict, retryFailed: true });
+    }
+    setSnapshot({ body, conflict: snapshot?.conflict, retryFailed: true });
   }
   return (
     <Reports.Provider
@@ -152,7 +179,7 @@ export function Monitoring({
       )}
       {oversized && (
         <p role="alert">
-          Watch settings exceed the 64 KiB limit. Other changes are pending.
+          Watch settings exceed the 64 KiB limit. Other changes are pending.{" "}
           {conflict === undefined && "The last synced schedules may still run. "}
           {current?.reports
             ? "Pauses and deletions synced."
@@ -254,7 +281,7 @@ export function Controls({ company, update, plan }: Context) {
         </>
       ) : (
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const board =
@@ -266,14 +293,26 @@ export function Controls({ company, update, plan }: Context) {
                 "Enter a hosted Greenhouse board URL without a job path or query.",
               );
             setError("");
-            update({
-              ...company,
-              monitor: {
-                board,
-                cadence: data.get("cadence") as Config["cadence"],
-                paused: false,
-              },
-            });
+            const start = () =>
+              update({
+                ...company,
+                monitor: {
+                  board,
+                  cadence: data.get("cadence") as Config["cadence"],
+                  paused: false,
+                },
+              });
+            if (plan.monitor) {
+              start();
+              return;
+            }
+            try {
+              await navigator.locks.request("offerbound.first-watch", start);
+            } catch {
+              setError(
+                "Could not coordinate the first watch across tabs. Use a browser with Web Locks enabled.",
+              );
+            }
           }}
         >
           <label>
