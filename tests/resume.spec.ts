@@ -1150,9 +1150,9 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(text("Preview requests")).toBeDisabled();
   await page.getByLabel("Target role").fill("Engineer");
   await expect(text("Preview requests")).toBeDisabled();
-  await page.getByLabel("Level").fill("Staff");
+  await page.getByLabel("Level", { exact: true }).fill("Staff");
   await preview(model, reviews("Staff"));
-  await page.getByLabel("Level").fill(" Principal ");
+  await page.getByLabel("Level", { exact: true }).fill(" Principal ");
   await expect(text("Approve and send")).toHaveCount(0);
   await preview(model, reviews("Principal"));
   await text("Approve and send").click();
