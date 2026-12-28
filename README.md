@@ -48,8 +48,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   Links for a specific focus and drafts already open keep their original
   focus even if you switch targets in another tab. If a switch fails while
   Practice is opening, check the focus above the questions before answering.
-- **Experience** opens the [resume studio](#resume-studio) to organize
-  work stories and export approved wording.
+- **Experience** opens the [resume studio](#resume-studio) to manage resume
+  versions, reuse profile details and work stories, and export approved wording.
 
 For the starter set, whole-company, role and independent practice have separate
 histories. Coverage counts each attempted area once for the current focus
@@ -469,7 +469,8 @@ See the [product foundation](docs/product-foundation.md),
 
 ## Resume studio
 
-Open **Experience**. In **Saved resumes** (#29), choose **Start blank**
+Open **Experience**. If your library is empty, the import screen opens
+directly. From the **Saved resumes** list (#29), choose **Start blank**
 to build a resume from scratch or **Upload or paste resume** to import one.
 From an open draft, choose **Import another resume**.
 Drop or choose a text PDF (up to 50 pages), Word DOCX,
@@ -497,8 +498,9 @@ Use a private profile, one editing tab and synthetic material.
 Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
 Use **Archive** to move a resume to **Archived resumes**. Choose
-**Restore resume** to return it to the active list. **Delete resume**
-asks for confirmation in place and cancels the active request.
+**Restore resume** to return it to the active list. For a resume without
+an [application link](#applications-and-today), **Delete resume** asks
+for confirmation in place and cancels the active request.
 It removes only this resume, its original, draft, versions, receipts, findings and
 local export history. Shared records stay intact. Other open tabs discard
 this resume and any unsaved edits to it. Delete
@@ -542,13 +544,10 @@ Reading a version grants no permission to share it or evaluate Profile.
 For submitted versions, see [Applications and Today](#applications-and-today).
 Backup restore remains future work.
 
-Deleting an unlinked resume removes its copies. A submission linked
-to any version, even in a closed application, protects the resume from
-deletion. Archive it to keep the submission available.
-
 Select a version to **Download full resume (.txt)**. Review the warning
 before sharing the file. It includes the selected version’s private Profile
-and any unverified wording. Downloading does not approve stories.
+and any unverified wording. **Story details** are separate from the
+downloaded resume text. Downloading does not approve stories.
 **Compare versions** shows resume text and story facts side by side
 when versions differ. **Restore as draft** replaces the
 working draft after confirmation and leaves every saved version intact.
