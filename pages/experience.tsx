@@ -540,10 +540,6 @@ function Studio({
                     : "Scan saved original"}
                 </summary>
                 <ResumeScan
-                  key={
-                    workspace.plan.tests.map((t) => t.id).join("/") +
-                    workspace.plan.connections.join("/")
-                  }
                   workspace={workspace}
                   source={source.text}
                   start={upload.start}
