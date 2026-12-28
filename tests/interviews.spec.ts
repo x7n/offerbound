@@ -57,7 +57,7 @@ function controls(page: Page) {
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   const view = (name: string) =>
-    (name === "Openings" ? page.getByRole("navigation", { name: "Company views" }) : page)
+    (name === "Openings" || name === "Applications" ? page.getByRole("navigation", { name: "Company views" }) : page)
       .getByRole("link", { name, exact: true }).click();
   const dialog = page.getByRole("dialog");
   const field = (name: string) => dialog.getByLabel(name);
@@ -804,6 +804,28 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   await view("Today");
   await expect(page.locator(".hero h2")).toHaveText("Practice Coding");
   await expect(page.locator(".hero")).toContainText("Core · Interview 1");
+  await page.locator("header").getByText("Applications").click();
+  await page.getByRole("link", { name: /2035-10-10/ }).click();
+  const expected = page.getByRole("article").filter({
+    has: page.getByRole("link", { name: "Browse questions" }),
+  });
+  for (const [link, round, firstControl] of [
+    ["Practice and history", expected, "Browse questions"],
+    ["Original interview history", historical, "Practice round"],
+  ] as const) {
+    await page.getByText(link, { exact: false }).press("Enter");
+    await expect(round).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(round.getByText(firstControl, { exact: true })).toBeFocused();
+    await page.reload();
+    await expect(round).toBeFocused();
+    await expect(round).toBeInViewport();
+    await expect(historical).toContainText("Historical round · Linked to Coding");
+    await expect(historical).toContainText(
+      "2035-10-10 · Core · Interview 1 · Coding · Scheduled · Applied",
+    );
+    await page.goBack();
+  }
 });
 
 test.describe("local day changes", () => {

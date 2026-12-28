@@ -1,3 +1,4 @@
+import { useRouter } from "next/router";
 import { useLocalDate } from "./LocalDate";
 import { useState } from "react";
 import Link from "next/link";
@@ -5,6 +6,9 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   hasRoundHistory,
+  interviewStatus,
+  scheduleLabels,
+  slot,
   roundTypes,
   preparation,
   recommendation,
@@ -403,6 +407,11 @@ export default function InterviewProcess(
 ) {
   const { role, company, plan, update } = props;
   const today = useLocalDate();
+  const { query } = useRouter();
+  const application = company.applications?.find(
+    (a) => a.role === role.id && a.id === query.application,
+  );
+  const selected = application?.schedule.find((s) => s.id === query.interview);
   const { rounds, next, records } = preparation(company, role, plan, today);
   const expectedCount =
     role.stages?.reduce((n, s) => n + s.interviews.length, 0) ?? 0;
@@ -473,10 +482,15 @@ export default function InterviewProcess(
     );
   }
   function interview(r: Interview) {
+    const focused =
+      application && selected &&
+      (selected.expected === r.id || selected.id === r.id)
+        ? scheduleLabels(company, application, selected)
+        : undefined;
     const schedule = r.original ?? r.schedule;
     const linked = r.original?.linked;
     return (
-      <article className="record" key={r.id}>
+      <article className="record" key={r.id} id={"round-" + r.id} tabIndex={-1}>
         <div className="actions spread">
           <div>
             <strong>{r.label}</strong>
@@ -491,10 +505,16 @@ export default function InterviewProcess(
             {practice(r)}
           </div>
         </div>
-        {schedule && (
+        {linked && <small>Historical round · Linked to {linked}</small>}
+        {focused && selected && application ? (
           <p>
-            {linked && "Historical round · Linked to " + linked + " · "}
+            {slot(selected)} · {focused.context} · {focused.name} ·{" "}
+            {interviewStatus(selected)} · {application.status}
+          </p>
+        ) : schedule && (
+          <p>
             {schedule.cancelled && "Cancelled · "}
+            {schedule.completed && "Completed · "}
             {schedule.past && "Past · "}
             {schedule.date} · {r.original ? schedule.application : schedule.context} ·{" "}
             {schedule.name} ·{" "}

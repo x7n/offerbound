@@ -1,19 +1,28 @@
 import { Controls, WatchResults } from "./Monitoring";
 import Intake, { PostingDetails } from "./Intake";
 import { findOpening, postingLink } from "./postings";
+import Link from "next/link";
+import { useRouter } from "next/router";
 import { useState } from "react";
 import { useLocalDate } from "./LocalDate";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   applicationLabel,
   hasRoundHistory,
+  interviewStatus,
+  slot,
   roundLabel,
   scheduleLabels,
   statuses,
   type Application,
   type Scheduled,
 } from "./interviews";
-import { roleLabel, roleName, type TargetNavigation } from "./readiness";
+import {
+  roleLabel,
+  roleName,
+  targetUrl,
+  type TargetNavigation,
+} from "./readiness";
 import type { Company, Role } from "./plan";
 
 type Opening = NonNullable<Company["openings"]>[number];
@@ -222,6 +231,16 @@ function Schedule({
       quiet
       action="Save interview"
       submit={(get) => {
+        const date = get("date");
+        const time = get("time") || undefined;
+        const cancelled = !!get("cancelled");
+        const completed = !!get("completed");
+        if (completed && cancelled)
+          return "Choose either completed or cancelled.";
+        const previous =
+          item && (item.date !== date || item.time !== time)
+            ? [...(item.previous ?? []), { date: item.date, time: item.time }]
+            : item?.previous;
         const id = item?.id ?? crypto.randomUUID();
         const expected = get("expected") || undefined;
         const name = get("name") || undefined;
@@ -234,9 +253,12 @@ function Schedule({
             schedule: put(app.schedule, {
               id,
               expected,
-              cancelled: !!get("cancelled"),
+              cancelled,
+              completed,
+              previous,
               name,
-              date: get("date"),
+              date,
+              time,
             }),
           }),
         });
@@ -273,6 +295,16 @@ function Schedule({
           Interview cancelled
         </label>
       )}
+      {item && (
+        <label className="check">
+          <input
+            type="checkbox"
+            name="completed"
+            defaultChecked={item.completed}
+          />
+          Interview completed
+        </label>
+      )}
       <label>
         Recruiter’s label
         <input name="name" readOnly={hasHistory} defaultValue={item?.name} />
@@ -287,23 +319,50 @@ function Schedule({
         Scheduled date
         <input type="date" name="date" required defaultValue={item?.date} />
       </label>
+      <label>
+        Local time (optional)
+        <input type="time" name="time" defaultValue={item?.time} />
+      </label>
     </Editor>
   );
 }
 export function Applications(ctx: Context) {
   const { company } = ctx;
+  const { query, asPath } = useRouter();
+  const filter = asPath.split("#")[1];
+  const focused = query.application !== undefined;
+  const records = company.applications?.filter(
+    (a) => !focused || (a.id === query.application && a.role === query.role),
+  );
+  const selected = records?.[0]?.schedule.find((s) => s.id === query.interview);
   return (
     <section className="panel">
-      <div className="actions spread">
-        <h2>All applications</h2>
-        {!!company.roles.length && <ApplicationEditor {...ctx} />}
-      </div>
-      <p>
-        {company.roles.length
-          ? "Track applications you submitted yourself. Link interviews to keep earlier practice in view."
-          : "Add a role before recording an application."}
-      </p>
-      {company.applications?.map((a) => {
+      {focused ? (
+        <>
+          <Link href={"/applications" + (filter ? "#" + filter : "")}>
+            Back to applications
+          </Link>
+          {!records?.length ? (
+            <p>Application unavailable.</p>
+          ) : (
+            query.interview !== undefined &&
+            !selected && <p>Interview unavailable.</p>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="actions spread">
+            <h2>All applications</h2>
+            {!!company.roles.length && <ApplicationEditor {...ctx} />}
+          </div>
+          <p>
+            {company.roles.length
+              ? "Track applications you submitted yourself. Link interviews to keep earlier practice in view."
+              : "Add a role before recording an application."}
+          </p>
+        </>
+      )}
+      {records?.map((a) => {
         return (
           <article key={a.id} className="record">
             <div className="actions spread">
@@ -315,16 +374,49 @@ export function Applications(ctx: Context) {
             <small>{roleLabel(company, a.role)}</small>
             <p>Next step · {a.next || "Undecided"}</p>
             <p className="response">{a.notes}</p>
-            {a.schedule.map((s) => {
+            {(focused && selected
+              ? [selected, ...a.schedule.filter((s) => s !== selected)]
+              : a.schedule
+            ).map((s) => {
               const { label, linked } = scheduleLabels(company, a, s);
+              const role = company.roles.find((r) => r.id === a.role);
+              const practice =
+                targetUrl(company, role) +
+                "&application=" +
+                a.id +
+                "&interview=" +
+                s.id +
+                "#round-";
               return (
-                <div className="actions spread" key={s.id}>
+                <div
+                  className="actions spread"
+                  key={s.id}
+                  aria-current={focused && s === selected ? "true" : undefined}
+                >
                   <div>
-                    {s.cancelled && "Cancelled · "}
-                    {s.date} · {label}
+                    <small>
+                      {interviewStatus(s)}
+                      {focused && s === selected && " · Selected interview"}
+                    </small>
+                    {slot(s)} · {label}
+                    {s.previous?.map((past, index) => (
+                      <small key={index}>Previously · {slot(past)}</small>
+                    ))}
                     <small>
                       {linked ? "Linked to " + linked : "Different round"}
                     </small>
+                    {focused && role && (
+                      <>
+                        <Link href={practice + (s.expected ?? s.id)}>
+                          Practice and history · {linked ?? label}
+                        </Link>
+                        {s.expected && hasRoundHistory(company, s.id) && (
+                          <Link href={practice + s.id}>
+                            Original interview history
+                          </Link>
+                        )}
+                      </>
+                    )}
                   </div>
                   <Schedule {...ctx} app={a} item={s} />
                 </div>

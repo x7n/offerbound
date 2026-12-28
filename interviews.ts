@@ -104,9 +104,16 @@ const scheduled = z
     id: z.uuid(),
     expected: z.uuid().optional(),
     cancelled: z.boolean().optional(),
+    completed: z.boolean().optional(),
+    time: z.iso.time({ precision: -1 }).optional(),
+    previous: z.array(z.object({
+      date: z.iso.date(),
+      time: z.iso.time({ precision: -1 }).optional(),
+    })).optional(),
     name: name.optional(),
     date: z.iso.date(),
   })
+  .refine((s) => !(s.completed && s.cancelled))
   .refine((s) => !!s.expected || !!s.name);
 export const application = z.object({
   id: z.uuid(),
@@ -151,6 +158,21 @@ export function matchesDraft(
     draft.role === scope.role &&
     draft.round === scope.round
   );
+}
+
+export function interviewStatus(item: Scheduled) {
+  if (item.cancelled) return "Cancelled";
+  if (item.completed) return "Completed";
+  return item.previous?.length ? "Rescheduled" : "Scheduled";
+}
+
+export function slot(item: Pick<Scheduled, "date" | "time">) {
+  return item.date + (item.time ? " · " + item.time : "");
+}
+
+export function activeInterview(app: Application, item: Scheduled, today: string) {
+  return !item.cancelled && app.status !== "Closed" &&
+    app.status !== "Accepted" && item.date >= today;
 }
 
 function position(role: Role, id: string) {
@@ -275,11 +297,7 @@ export function preparation(
         ...scheduleLabels(company, a, s),
         status: a.status,
         past: s.date < date,
-        active:
-          !s.cancelled &&
-          a.status !== "Closed" &&
-          a.status !== "Accepted" &&
-          s.date >= date,
+        active: activeInterview(a, s, date),
       })),
     );
   const rounds = [

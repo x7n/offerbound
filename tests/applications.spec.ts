@@ -1,0 +1,267 @@
+import { expect, test } from "@playwright/test";
+
+const id = () => crypto.randomUUID();
+const key = "offerbound.plan.v2";
+
+test("applications keep exact parallel interviews, other companies and practice through status changes", async ({
+  page,
+}, info) => {
+  const rounds = ["Systems", "Behavioral"].map((name) => ({
+    id: id(),
+    name,
+    type: "Other",
+  }));
+  const role = {
+    id: id(),
+    title: "Platform",
+    level: "",
+    location: "",
+    stages: [
+      { id: id(), name: "Onsite", order: "Parallel", interviews: rounds },
+    ],
+  };
+  const later = {
+    id: id(),
+    expected: rounds[0].id,
+    date: "2035-01-02",
+    time: "15:00",
+  };
+  const earlier = {
+    id: id(),
+    expected: rounds[1].id,
+    date: "2035-01-02",
+    time: "10:00",
+  };
+  const prior = {
+    id: id(),
+    name: "Screen",
+    date: "2020-04-02",
+    completed: true,
+  };
+  const untimed = { id: id(), name: "Lunch", date: earlier.date };
+  const app = {
+    id: id(),
+    role: role.id,
+    title: "Payments",
+    status: "Interviewing",
+    next: "Prepare",
+    notes: "Panel notes",
+    schedule: [later, prior, earlier, untimed],
+  };
+  const practice = [true, false].map((paused) => ({
+    id: id(),
+    round: rounds[1].id,
+    role: role.id,
+    name: "Behavioral",
+    paused,
+    prompt: "Lead a project",
+    kind: "New practice",
+    source: "Self",
+    date: "2026-02-01",
+    assistance: "",
+    notes: "Team example",
+  }));
+  const harbor = {
+    id: id(),
+    name: "Harbor Labs",
+    roles: [role],
+    practice,
+    applications: [
+      app,
+      {
+        ...app,
+        id: id(),
+        status: "Closed",
+        schedule: [
+          { id: id(), date: "2035-05-05", name: "Final", cancelled: true },
+        ],
+      },
+    ],
+  };
+  const other = { id: id(), title: "Design", level: "", location: "" };
+  const cedar = {
+    id: id(),
+    name: "Cedar",
+    roles: [other],
+    applications: [
+      { ...app, id: id(), role: other.id, status: "Applied", schedule: [] },
+    ],
+  };
+  const plan = {
+    companies: [harbor, cedar],
+    pendingLinks: ["https://example.com/jobs/12"],
+    standaloneRoles: [{ ...other, id: id() }],
+    attempts: [],
+    selected: cedar.id,
+    selectedRole: other.id,
+  };
+  await page.goto("/applications");
+  await expect(page.getByText("No applications recorded yet")).toBeVisible();
+  await page.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [key, JSON.stringify(plan)],
+  );
+  await page.reload();
+  const filter = page.getByLabel("Interview status");
+  const rows = page.getByRole("article");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("Next · Scheduled");
+  await expect(rows.first()).toContainText("10:00 · Behavioral");
+  await expect(rows.first()).toContainText("Onsite · Parallel");
+  await expect(rows.nth(1)).not.toContainText("Next");
+  await expect(rows.last()).toContainText("Not scheduled");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({ path: info.outputPath("list.png"), fullPage: true });
+  await rows.first().locator("summary").click();
+  await expect(rows.first().getByText(/15:00/)).toBeVisible();
+  for (const status of ["Closed", "Cancelled", "Completed", "Scheduled"]) {
+    await filter.focus();
+    await filter.selectOption(status);
+    await expect(filter).toHaveValue(status);
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText(status);
+    await expect(filter).toBeFocused();
+  }
+  async function skipAndReload() {
+    const url = page.url();
+    await page.getByRole("link", { name: "Skip to content" }).press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(page).toHaveURL(url);
+    await page.reload();
+  }
+  await skipAndReload();
+  await expect(filter).toHaveValue("Scheduled");
+  await page.getByRole("link", { name: /10:00/ }).click();
+  await expect(page.getByText("Back to applications")).toBeVisible();
+  await skipAndReload();
+  const selected = page.locator("article [aria-current]");
+  await expect(selected).toContainText("10:00 · Behavioral");
+  await expect(rows).toHaveCount(1);
+  await page.locator("header").getByText("Applications").click();
+  await filter.selectOption("Closed");
+  await expect(filter).toHaveValue("Closed");
+  await page.goBack();
+  await page.getByText("Back to applications").click();
+  await expect(filter).toHaveValue("Scheduled");
+  await rows.getByText("Details").click();
+  await expect(page.getByText("Back to applications")).toBeVisible();
+  await skipAndReload();
+  await page.getByText("Back to applications").click();
+  await expect(filter).toHaveValue("Scheduled");
+  await page.getByRole("link", { name: /10:00/ }).click();
+  await selected.getByText(/Practice and history/).click();
+  const history = page.locator("#round-" + rounds[1].id);
+  await expect(history).toBeInViewport();
+  await expect(history).toContainText("10:00 · Payments");
+  await expect(history).toContainText("Behavioral · Scheduled · Interviewing");
+  await history.locator("summary").click();
+  await expect(history).toContainText("Team example");
+  await page.goBack();
+  await expect(selected).toContainText("10:00 · Behavioral");
+  const dialog = page.getByRole("dialog");
+  const save = async () => {
+    await dialog.getByText("Save interview").click();
+    await expect(dialog).toBeHidden();
+  };
+  const back = () => page.getByText("Back to applications").click();
+  await selected.getByText("Reschedule").click();
+  await dialog.getByLabel("Local time").fill("16:00");
+  await save();
+  await expect(selected).toContainText("Previously · 2035-01-02 · 10:00");
+  await back();
+  await expect(filter).toHaveValue("Scheduled");
+  await expect(rows.getByRole("link", { name: /Next/ })).toContainText("15:00");
+  await filter.selectOption("Rescheduled");
+  await rows.getByRole("link", { name: /16:00/ }).click();
+  await selected.getByText("Reschedule", { exact: true }).click();
+  await dialog.getByLabel("Interview completed").check();
+  await save();
+  await back();
+  await expect(
+    page.getByText("No applications match this status."),
+  ).toBeVisible();
+  await filter.selectOption("Completed");
+  await rows.getByRole("link", { name: /16:00/ }).click();
+  await selected.getByText("Reschedule", { exact: true }).click();
+  await dialog.getByLabel("Interview completed").uncheck();
+  await dialog.getByLabel("Interview cancelled").check();
+  await save();
+  await back();
+  await filter.selectOption("Cancelled");
+  await expect(rows).toHaveCount(2);
+  await filter.selectOption("Not scheduled");
+  await rows.getByText("Schedule interview").click();
+  await expect(page.getByRole("heading", { name: "Cedar" })).toBeVisible();
+  await expect(selected).toHaveCount(0);
+  await page.getByRole("button", { name: "Schedule interview" }).click();
+  await dialog.getByLabel("Recruiter").fill("Intro");
+  await dialog.getByLabel("Scheduled date").fill("2035-06-01");
+  await save();
+  await back();
+  await expect(rows).toHaveCount(0);
+  const stored = await page.evaluate(
+    (k) => JSON.parse(localStorage.getItem(k)!),
+    key,
+  );
+  expect(stored.pendingLinks).toEqual(plan.pendingLinks);
+  expect(stored.standaloneRoles).toEqual(plan.standaloneRoles);
+  expect(stored.companies[0].practice).toEqual(practice);
+  expect(stored.companies[0].applications[0].schedule).toEqual([
+    later,
+    prior,
+    {
+      ...earlier,
+      time: "16:00",
+      previous: [{ date: earlier.date, time: earlier.time }],
+      cancelled: true,
+      completed: false,
+    },
+    untimed,
+  ]);
+  expect(stored.companies[1].applications[0].schedule[0].name).toBe("Intro");
+});
+
+test("completion changes the next slot without changing Today or Overview", async ({
+  page,
+}) => {
+  const role = { id: id(), title: "Platform", level: "", location: "" };
+  const company = {
+    id: id(),
+    name: "Harbor",
+    roles: [role],
+    applications: [
+      {
+        id: id(),
+        role: role.id,
+        title: "Core",
+        status: "Interviewing",
+        next: "",
+        notes: "",
+        schedule: [
+          { id: id(), name: "Screen", date: "2035-01-01", completed: true },
+          { id: id(), name: "Panel", date: "2035-01-02" },
+        ],
+      },
+    ],
+  };
+  await page.goto("/applications");
+  await page.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [key, JSON.stringify({
+      companies: [company],
+      selected: company.id,
+      selectedRole: role.id,
+      attempts: [],
+    })],
+  );
+  await page.reload();
+  await expect(page.getByRole("link", { name: /Next · Scheduled/ })).toContainText("Panel");
+  await page.getByRole("link", { name: "Today" }).click();
+  await expect(page.locator(".hero h2")).toHaveText("Practice Screen");
+  await page.getByText("Open preparation").click();
+  await expect(page.locator(".process .next-up h2")).toHaveText("Screen");
+});

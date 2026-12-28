@@ -723,3 +723,27 @@ main > .watch-report { margin: 14px 0; }
 .practice-session .section > .actions { margin-top: 14px; }
 .practice-session > h2 { margin-top: 1.25rem; }
 .practice-session article button + button { margin-top: 8px; }
+
+.application-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.6fr) 10rem;
+  align-items: start;
+  gap: 16px;
+  padding-block: 18px;
+}
+.application-row > a { justify-self: end; }
+.application-row details { padding: 0; border: none; }
+.application-row summary { padding-block: 10px; }
+@media (max-width: 720px) {
+  .application-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 12px; }
+  .application-row > :is(div:first-child, a) { grid-column: 1 / -1; }
+  .application-row > a { justify-self: start; }
+}
+@media (max-width: 27rem) {
+  header .bar { min-height: 52px; padding-block: 4px; }
+  header nav { display: grid; grid-template-columns: repeat(3, 1fr); }
+  header nav svg { display: none; }
+  header nav a { justify-content: center; padding-block: 4px; font-size: .8125rem; }
+  .application-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .application-row > div:nth-child(2) { display: flex; align-items: baseline; gap: 10px; }
+}

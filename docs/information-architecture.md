@@ -5,8 +5,8 @@ before a company posts an opening. They should be able to save the company,
 practice a design question and collect evidence of their work without ever
 creating a job.
 
-**Chosen direction.** Keep Today, Targets, Practice, Jobs and Experience in
-that order. Use Prism Refraction, an adaptive workspace and a personal agent
+**Chosen direction.** Follow the [sitemap](#sitemap-and-ownership) order.
+Use Prism Refraction, an adaptive workspace and a personal agent
 that works within a task. Support one candidate first. Keep each person's
 activity private as more people join.
 
@@ -23,9 +23,10 @@ people edit there. A summary elsewhere links to the same record.
 | --- | --- | --- |
 | Today | Daily plan, Readiness | Decide what to do next. |
 | Targets | Companies, Roles, Goals | Choose a direction early. |
-| Practice | Plan, Questions, Mock, History, Readiness | Rehearse and assess. |
-| Jobs | Pipeline, Interviews, Offers | Act on a specific opportunity. |
+| Openings | Pipeline, Job detail | Review a posting and prepare to apply. |
+| Applications | Status list, Interviews, Offers | Track interview rounds. |
 | Experience | Profile, Projects, Facts, Stories, Resumes | Reuse evidence. |
+| Practice | Plan, Questions, Mock, History, Readiness | Rehearse and assess. |
 
 ### Today
 
@@ -39,7 +40,7 @@ people edit there. A summary elsewhere links to the same record.
   Use “No evidence yet” for an unassessed skill. Never infer a low score
   from missing data.
 - Moving a rehearsal to tomorrow changes the daily plan. Rescheduling a
-  real interview opens Jobs. Completing a session in Practice updates
+  real interview opens Applications. Completing a session in Practice updates
   its linked task wherever the task appears.
 
 ### Targets
@@ -51,7 +52,7 @@ people edit there. A summary elsewhere links to the same record.
   preserves those private fields and reveals no other person's interest.
 - **Company detail** contains Overview, Roles and Interview process.
   Capture expected stages, sources, dates and uncertainties. A role can
-  refine the company process. Link to actual rounds under Jobs separately.
+  refine the company process. Link to actual rounds in Applications.
 - **Roles** lists the candidate's roles across companies. Each role opens
   under its company and can exist without a posting. Removing the last
   role leaves the company on the shortlist.
@@ -85,16 +86,18 @@ people edit there. A summary elsewhere links to the same record.
   from question links, company, role or agent feedback. Reassigning an
   attempt moves its contribution between summaries without duplicating it.
 
-### Jobs
+### Openings and Applications
 
-- **Pipeline** collects saved postings and tracks each opportunity through
-  application, interviews and outcome. Allow a posting without a prior
+- **Pipeline** collects saved postings. Allow a posting without a prior
   target. Link a matching target without changing its priority.
-- **Job detail** opens Posting, Fit, Application, Interviews and Offer.
+- **Job detail** opens Posting and Fit. Link to the application, interviews
+  and offer in Applications.
   Retain the posting snapshot used for fit. Map each requirement to
   selected facts or explicit gaps. Link a tailored resume version from
   Experience. Record approval, export and manual submission separately.
   Only the candidate's confirmation marks an application submitted.
+- **Status list** tracks applications across companies through interviews
+  and outcome. Open the company record to edit an application or round.
 - **Interviews** and **Offers** aggregate the corresponding job records.
   A scheduled round owns its time, time zone, logistics and private
   debrief. Link a rehearsal from Practice. An offer owns terms, deadline
@@ -109,21 +112,21 @@ people edit there. A summary elsewhere links to the same record.
   reuse it in multiple **Stories** with situation, action and result.
 - **Resumes** owns base documents and tailored versions. Show the source
   facts and a change comparison before approval. Editing an approved
-  version creates a draft. Preserve the exact version recorded in Jobs
+  version creates a draft. Preserve the exact version recorded in Applications
   even if the source story changes.
 
 ## Shell and wayfinding
 
 **Desktop.** Place the brand, task agent and account control above the
-five persistent text links. Give the active section a bold label and a
+persistent text links. Give the active section a bold label and a
 solid 3 px underline on a flat Canvas background. Follow with
 local links, then the page heading and primary action. On detail pages
 show the parent trail, for example Targets / Northstar / Roles / Staff
 Infrastructure. Keep sibling views close to their record.
 
 **Mobile.** Keep the same order and labels beneath a compact header.
-Collapse the account control to a labeled icon. When five labels no longer
-fit, show the current section and a “Sections” disclosure listing all five.
+Collapse the account control to a labeled icon. When the links no longer
+fit in one row, wrap them into a grid.
 Keep the local level separate. Replace its row with a named disclosure
 such as “Practice views · History” as soon as the row would wrap. Opening
 it shows every sibling in desktop order with the current one marked.
@@ -132,7 +135,7 @@ to discover a destination.
 
 **Navigation state.** Give each section, local view and record a direct
 link. Use links for destinations and buttons for actions. From Today,
-opening an interview selects Jobs. Back restores the original day, scroll
+opening an interview selects Applications. Back restores the original day, scroll
 position and focus. Preserve filters when returning to a list. On a direct
 visit without history, offer the canonical parent. If a record becomes
 unavailable, show a safe return link without exposing private details.
@@ -178,7 +181,7 @@ agent run nor resume approval sends an application.
 
 ## Prism Refraction
 
-Use the study's base palette consistently across the five sections.
+Use the study's base palette consistently across all sections.
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
@@ -241,7 +244,7 @@ These synthetic checks describe expected behavior for design review.
    Link the question to that round and Lakefield, then unlink Lakefield.
    Check History after each change. The original attempt and response
    remain intact. Schedule the same question for Today. Expect one
-   question, one remaining link and an empty Jobs pipeline.
+   question, one remaining link and an empty Openings pipeline.
 2. **External rehearsal.** Practice the question in a separate editor.
    In Practice / History log the attempt without a goal or skill. Select
    one paragraph for assessment. Cancel the transfer and verify the
@@ -251,13 +254,13 @@ These synthetic checks describe expected behavior for design review.
    new assessed attempt from Today through Practice to the session.
    A separate Lakefield goal stays unchanged. Usage distinguishes a
    reported zero output from an unreported input.
-3. **Fit and application.** Save a Northstar opening in Jobs. Compare
+3. **Fit and application.** Save a Northstar opening in Openings. Compare
    the posting with two selected facts. Leave an unsupported requirement
    as a gap. Review the tailored draft in Experience, approve and export.
    Expect the job to remain unsubmitted until the candidate applies on
-   the employer site and records submission in Jobs.
+   the employer site and records submission in Openings.
 4. **Interview and debrief.** Open tomorrow's round from Today on mobile.
    Start a linked mock, exit focus and return to the round. After the
-   interview save a debrief in Jobs and choose one follow-up exercise
+   interview save a debrief in Applications and choose one follow-up exercise
    for Practice. Expect the private debrief to stay out of agent context
    and the company's expected process to remain unchanged.

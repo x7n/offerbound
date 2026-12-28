@@ -2,7 +2,8 @@ import { Monitoring } from "../Monitoring";
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { BriefcaseBusiness, ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
+import { useRouter } from "next/router";
+import { ClipboardList, BriefcaseBusiness, ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { questions, usePlan } from "../plan";
@@ -14,11 +15,13 @@ const sections = {
   "/": { label: "Today", icon: Orbit },
   "/targets": { label: "Targets", icon: Target },
   "/openings": { label: "Openings", icon: BriefcaseBusiness },
-  "/practice": { label: "Practice", icon: BookOpen },
+  "/applications": { label: "Applications", icon: ClipboardList },
   "/experience": { label: "Experience", icon: FileText },
+  "/practice": { label: "Practice", icon: BookOpen },
 };
 
-export default function App({ Component, router }: AppProps) {
+export default function App({ Component }: AppProps) {
+  const router = useRouter();
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;
@@ -57,12 +60,19 @@ export default function App({ Component, router }: AppProps) {
     router.pathname === "/assess" ||
     (router.pathname === "/practice" &&
       questions.some((q) => q.id === router.query.question));
-  const previousPath = useRef(router.asPath);
+  const pageKey = router.pathname === "/applications" ? router.pathname : router.asPath;
+  const previousPath = useRef<string | null>(null);
   useEffect(() => {
-    if (ready && previousPath.current !== router.asPath)
+    if (!ready || previousPath.current === pageKey) return;
+    const fragment = window.location.hash.slice(1);
+    const round = fragment.startsWith("round-")
+      ? document.getElementById(fragment)
+      : null;
+    if (round) round.focus();
+    else if (previousPath.current !== null)
       document.querySelector("h1")?.focus({ preventScroll: true });
-    if (ready) previousPath.current = router.asPath;
-  }, [router.asPath, ready]);
+    previousPath.current = pageKey;
+  }, [pageKey, ready]);
 
   return (
     <LocalDateProvider>
@@ -85,7 +95,16 @@ export default function App({ Component, router }: AppProps) {
           href="/prism-dark-small.png"
         />
       </Head>
-      <a href="#main" className="skip">
+      <a
+        href="#main"
+        className="skip"
+        onClick={(event) => {
+          event.preventDefault();
+          const main = document.getElementById("main");
+          main?.focus({ preventScroll: true });
+          main?.scrollIntoView();
+        }}
+      >
         Skip to content
       </a>
       <header>
@@ -118,7 +137,7 @@ export default function App({ Component, router }: AppProps) {
           ))}
         </nav>
       </header>
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         <div role="status" aria-live="polite">
           {status && (
             <>
@@ -139,7 +158,7 @@ export default function App({ Component, router }: AppProps) {
         ) : ready ? (
           <Monitoring plan={workspace.plan} probe={router.query.view === "Openings"}>
             <Component
-              key={router.asPath}
+              key={pageKey}
               {...(router.pathname === "/targets" && { search, setSearch })}
               {...((router.pathname === "/" || router.pathname === "/openings") && {
                 hasDraft,
