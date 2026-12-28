@@ -611,7 +611,7 @@ test("formatted downloads use only the selected saved wording, including submitt
       read.onsuccess = () => {
         const version = read.result;
         Object.assign(version.template, {
-          name: "Zoë Łukasz 张三", summary: "", custom: [{ label: "Availability", value: "München & 東京" }],
+          name: "Zoë Łukasz 张三", summary: "東京\nŁódź", custom: [{ label: "Availability", value: "München & 京都" }],
           skills: [{ label: "Languages", value: "C++, Go <3" }],
           schools: [{ school: "Université", degree: "BS", subject: "Math", dates: "2012", location: "Paris", details: "Honors" }],
           sections: [{ label: "Awards", value: "Best in class" }],
@@ -685,14 +685,28 @@ test("formatted downloads use only the selected saved wording, including submitt
   for (let i = 1; i <= parsed.numPages; i++) {
     const sheet = await parsed.getPage(i);
     const { items } = await sheet.getTextContent();
+    if (i === 1) {
+      const text = items.filter(item => "str" in item);
+      const tokyo = text.find(item => item.str === "東京");
+      const lodz = text.find(item => item.str === "Łódź");
+      expect(tokyo).toBeDefined();
+      expect(lodz).toBeDefined();
+      expect(tokyo!.transform[5] - lodz!.transform[5]).toBeGreaterThan(10);
+    }
     pages.push(items.map(item => "str" in item ? item.str + (item.hasEOL ? " " : "") : "").join(""));
   }
   const mammoth = await import("mammoth");
-  const { value } = await mammoth.extractRawText({ path: word });
+  const { value: html } = await mammoth.convertToHtml({ path: word });
+  const wordText = await page.evaluate(markup => {
+    const doc = new DOMParser().parseFromString(markup, "text/html");
+    doc.querySelectorAll("br").forEach(br => br.replaceWith("\n"));
+    return Array.from(doc.body.children, element => element.textContent).join("\n");
+  }, html);
+  expect(wordText).toContain("東京\nŁódź");
   const wording = "Reduced latency by 25% – “fast” isn’t enough.";
   const expected = [
-    "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 東京",
-    "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
+    "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 京都",
+    "", "Summary", "東京", "Łódź", "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
     heading + " · Platform · 2020–2025 · Zürich", "Reliability", wording,
     "Engineer · 2012–2020 · Oslo",
     ...Array.from({ length: 72 }, (_, i) => "Project " + i + ". " + wording),
@@ -703,7 +717,7 @@ test("formatted downloads use only the selected saved wording, including submitt
   await preview.getByText("Download full resume (.txt)").click();
   expect(await readFile(await (await txt).path(), "utf8")).toBe(expected.join("\n"));
   const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
-  for (const text of [pages.join(" "), value])
+  for (const text of [pages.join(" "), wordText])
     expect(normalize(text)).toBe(normalize(expected.slice(1).join(" ")));
   expect(unexpected).toEqual([]);
   expect(await state()).toEqual(before);

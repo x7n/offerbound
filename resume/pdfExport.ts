@@ -14,7 +14,7 @@ async function loadFont(family: string, bold: boolean) {
   if (!("hasGlyphForCodePoint" in font)) throw new Error("Invalid font");
   return {
     bytes,
-    supports: (c: string) => c === "\n" || font.hasGlyphForCodePoint(c.codePointAt(0)!),
+    supports: (c: string) => font.hasGlyphForCodePoint(c.codePointAt(0)!),
   };
 }
 
@@ -27,7 +27,9 @@ export async function pdf(lines: Paragraphs) {
   ]);
   const doc = new PDFDocument({ size: "LETTER", margin, font: "" });
   const blob = toBlob(doc);
-  const rows = lines.map(({ text, size, bold, before, color }) => {
+  const rows = lines.flatMap(line => line.text.split("\n").map((text, index) => ({
+    ...line, text: text || " ", before: index === 0 ? line.before : 0,
+  }))).map(({ text, size, bold, before, color }) => {
     const primary = bold ? strong : regular;
     const fallback = bold ? strongSC : regularSC;
     const chars = Array.from(text);
