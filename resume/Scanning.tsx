@@ -496,10 +496,13 @@ export function useUploadScan(
           "Scan complete · " +
           (fields.size ? "" : "Final answer only. ") +
           (job?.omitted ? "Some information may have stayed local. " : "");
-        const evidence = result.stories
-          .map(({ item }) => [item.employer, item.title, item.team, item.dates, item.contribution]
-            .filter(Boolean).join(" · "))
-          .join("\n");
+        const metadata = result.stories.map(({ item }) =>
+          [item.employer, item.title, item.team, item.dates].filter(Boolean),
+        );
+        const lines = result.stories.map(({ item }, i) =>
+          [...metadata[i], item.contribution].join(" · "),
+        );
+        const evidence = lines.join("\n");
         const evaluation = resumeRequest.safeParse({
           provider,
           engine,
@@ -555,7 +558,7 @@ export function useUploadScan(
         const baseline = {
           requestId: running.id,
           selection: evidence,
-          link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1),
+          link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, { metadata, lines }),
           version,
           finding: final.finding,
           excerpt: final.excerpt,

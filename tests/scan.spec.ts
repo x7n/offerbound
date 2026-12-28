@@ -2883,18 +2883,22 @@ test("manual feedback matching a title and a contribution stays in the summary",
 for (const [excerpt, contribution] of [
   ["Engineer", "Hired an Engineer."],
   ["Acme · Engineer", "Filled Acme · Engineer openings."],
+  ["X", "Published reports on X."],
 ]) {
   test("automatic feedback stays in the summary for ambiguous " + excerpt, async ({ page }) => {
-    const { stream, emit } = await upload(page, "Experience\nAcme | Engineer\n- Built tools.\n\nBeta | Manager\n- " + contribution);
+    const experience = [
+      { employer: "Acme", title: "Engineer", team: "", dates: "", contribution: "Led a team of 3" },
+      { employer: "X", title: "Manager", team: "", dates: "", contribution: "Built tools." },
+      { employer: "Beta", title: "Analyst", team: "", dates: "", contribution },
+    ];
+    const source = experience.map(row => row.employer + " | " + row.title + "\n- " + row.contribution).join("\n\n");
+    const { stream, emit } = await upload(page, "Experience\n" + source);
     const complete = (feedback: unknown) =>
       emit([{ type: "complete", data: { feedback, usage: {} } }], true);
     await complete({
       profile: { ...result.profile, name: "" },
       links: [], custom: [], skills: [], sections: [], education: "", summary: "",
-      experience: [
-        { employer: "Acme", title: "Engineer", team: "", dates: "", contribution: "Built tools." },
-        { employer: "Beta", title: "Manager", team: "", dates: "", contribution },
-      ],
+      experience,
     });
     await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
     await complete({ finding: "Clarify responsibilities.", excerpt });

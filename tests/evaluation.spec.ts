@@ -342,6 +342,23 @@ test("automatic links require one complete occurrence across the submitted selec
   }
 });
 
+test("a trailing quantity cannot hide the next employer or role in automatic evidence", () => {
+  for (const excerpt of ["X", "X · Manager", "3"]) {
+    const contributions = ["Led a team of 3", "Built tools.", "Published reports on " + excerpt + "."];
+    const metadata = [["Acme", "Engineer"], ["X", "Manager"], ["Beta", "Analyst"]];
+    const rows = reviewStories(metadata.map(([employer, title], i) => ({
+      employer, roles: [{ title, team: "", dates: "",
+        stories: [{ ...newStory(), contribution: contributions[i] }] }],
+    })));
+    const lines = metadata.map((fields, i) => [...fields, contributions[i]].join(" · "));
+    const input = { ...review, text: lines.join("\n") };
+    const feedback = { finding: "Clarify responsibilities.", excerpt };
+    expect(validateOutput(input, feedback)).toEqual(feedback);
+    expect(linkFinding(input, rows, excerpt, 1, { metadata, lines }), excerpt).toBeUndefined();
+    expect(linkFinding(input, rows, "Built tools.", 1, { metadata, lines })?.storyId).toBe(rows[1].id);
+  }
+});
+
 test("review links and rewrite requests require complete evidence terms", () => {
   const stories = ["Built Java services.", "Built JavaScript dashboards."].map(
     contribution => ({ ...newStory(), contribution }),
