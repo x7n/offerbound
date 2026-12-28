@@ -96,6 +96,8 @@ const labels = {
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
 function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
+  const [prompt, setPrompt] = useState(q?.text ?? "");
+  const [detail, setDetail] = useState(q?.detail ?? "");
   const [type, setType] = useState<Prompt["type"]>(q?.type ?? "Behavioral");
   return (
     <>
@@ -113,13 +115,24 @@ function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
       </label>
       <label>
         {labels[type][0]}
-        <textarea name="text" required defaultValue={q?.text} />
+        <textarea
+          name="text"
+          required
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+        />
       </label>
       <label>
         {labels[type][1]}
-        <textarea name="detail" defaultValue={q?.detail} />
+        <textarea
+          name="detail"
+          value={detail}
+          onChange={(e) => setDetail(e.target.value)}
+        />
       </label>
-      {type === "System design" && <DesignFocus initial={q?.focus}/>}
+      {type === "System design" && (
+        <DesignFocus initial={q?.focus} prompt={prompt} detail={detail} />
+      )}
       {type === "Behavioral" && (
         <fieldset>
           <legend>Evaluate these criteria (leave blank for all)</legend>
@@ -216,14 +229,16 @@ export function Questions(props: Context) {
         action="Save question"
         submit={(get, data) => {
           if (!get("text").trim()) return "Enter a prompt.";
-          const brief=focus.array().safeParse(JSON.parse(get("focus")||"[]"));
-          if(!brief.success)return "Enter a check for each focus area.";
+          const brief = focus
+            .array()
+            .safeParse(JSON.parse(get("focus") || "[]"));
+          if (!brief.success) return "Enter a check for each focus area.";
           const saved = update({
             ...company,
             questions: put(company.questions, {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
-              focus: brief.data.length?brief.data:undefined,
+              focus: brief.data.length ? brief.data : undefined,
               criteria: data.getAll("criteria").map(String),
               type: get("type") as Prompt["type"],
               text: get("text"),

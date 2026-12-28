@@ -14,9 +14,20 @@ import {
 } from "./coaching";
 import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
-import { matchesDraft, session, type Evaluation, type Session } from "./interviews";
+import {
+  matchesDraft,
+  session,
+  type Evaluation,
+  type Session,
+} from "./interviews";
 import { useLocalDate } from "./LocalDate";
-import { evaluationKey, modelConsentKey, readWorkspace, testedModels, type Company } from "./plan";
+import {
+  evaluationKey,
+  modelConsentKey,
+  readWorkspace,
+  testedModels,
+  type Company,
+} from "./plan";
 import { roleLabel } from "./readiness";
 import { anchors, rubricVersion } from "./runbook";
 
@@ -117,14 +128,17 @@ export function SessionHistory({
   session: Session;
 }) {
   return (
-    <div className="record">
+    <div className={s.design ? "record design" : "record"}>
       <strong>
         {s.finished} · {s.label} · {status(s.evaluated)}
       </strong>
       <small>
-        {target(company, s)} ·{" "}
-        {s.origin?.label ?? (s.story ? "Private story" : "Written response")} ·
-        Question v{s.question.version ?? 1}
+        {s.design?.target ?? target(company, s)} ·{" "}
+        {s.design
+          ? "System design"
+          : (s.origin?.label ??
+            (s.story ? "Private story" : "Written response"))}{" "}
+        · Question v{s.question.version ?? 1}
       </small>
       <p className="response">{s.question.text}</p>
       <p className="response">{s.question.detail}</p>
@@ -165,7 +179,8 @@ export function PracticeWorkspace({
         field.selectionStart === 0 && field.selectionEnd === field.value.length;
       if (
         field.selectionStart !== field.selectionEnd ||
-        (inputType !== "deleteContentBackward" && inputType !== "deleteContentForward")
+        (inputType !== "deleteContentBackward" &&
+          inputType !== "deleteContentForward")
       ) {
         deletion.current = null;
       } else if (
@@ -197,13 +212,13 @@ export function PracticeWorkspace({
       (!round || (round.type !== "Other" && round.type !== s.question.type))) ||
     JSON.stringify(stored) !==
       JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
-    !!company.sessions?.some(
-      (d) => d.id !== s.id && matchesDraft(d, s),
-    );
+    !!company.sessions?.some((d) => d.id !== s.id && matchesDraft(d, s));
   const date = useLocalDate();
   const q = s.question;
-  const source = q.type === "System design" ? "System design" :
-    s.origin?.label ?? (s.story ? "Private story" : "Written response");
+  const source =
+    q.type === "System design"
+      ? "System design"
+      : (s.origin?.label ?? (s.story ? "Private story" : "Written response"));
   function save(draft: Session) {
     if (conflict) return false;
     const next = { ...draft, label };
@@ -245,7 +260,9 @@ export function PracticeWorkspace({
     const ok = update(record);
     if (ok) setStored(discard ? undefined : session.parse(next));
     setUnsaved(!ok);
-    setSession(ok ? next : { ...next, finished: undefined, evaluated: undefined });
+    setSession(
+      ok ? next : { ...next, finished: undefined, evaluated: undefined },
+    );
     return ok;
   }
   const verified = testedModels(plan);
@@ -288,7 +305,7 @@ export function PracticeWorkspace({
     ? []
     : busy && index === undefined
       ? stream
-      : current?.findings ?? [];
+      : (current?.findings ?? []);
   const chosen = index === undefined ? undefined : cards[index];
   const question = [q.text, q.detail].filter(Boolean).join("\n");
   const tasks: Coach[] = chosen?.feedback
@@ -447,7 +464,22 @@ export function PracticeWorkspace({
       setActive(undefined);
     }
   }
-  if(q.type==="System design")return <DesignPractice {...{s,company,plan,label,save,close,conflict,unsaved,stored:!!stored}}/>;
+  if (q.type === "System design")
+    return (
+      <DesignPractice
+        {...{
+          s,
+          company,
+          plan,
+          label,
+          save,
+          close,
+          conflict,
+          unsaved,
+          stored: !!stored,
+        }}
+      />
+    );
   const limit = evidenceLimit(s.answer);
   const disabled = busy || unsaved || conflict;
   const canSend =
@@ -464,9 +496,9 @@ export function PracticeWorkspace({
     <section className="section">
       <h3>Review before sharing</h3>
       <p>
-        {tasks.length} request(s) to {profileLabel(agent.provider, agent.profileName)} ·{" "}
-        {agent.engine}. Your provider may charge for each. Only the following
-        text is shared.
+        {tasks.length} request(s) to{" "}
+        {profileLabel(agent.provider, agent.profileName)} · {agent.engine}. Your
+        provider may charge for each. Only the following text is shared.
       </p>
       <p className="response">{question}</p>
       <p className="response">{s.answer}</p>
@@ -522,9 +554,11 @@ export function PracticeWorkspace({
               const undo = inputType === "historyUndo";
               const redo = inputType === "historyRedo";
               const empty = !answer.trim();
-              const group = deletion.current?.type === inputType ? deletion.current : null;
+              const group =
+                deletion.current?.type === inputType ? deletion.current : null;
               if (empty || !group) deletion.current = null;
-              else deletion.current = { ...group, caret: e.target.selectionStart };
+              else
+                deletion.current = { ...group, caret: e.target.selectionStart };
               const replace = redo
                 ? previous?.replacedAnswer === s.answer
                 : replacing.current && !undo;
@@ -532,7 +566,8 @@ export function PracticeWorkspace({
               const restored =
                 previous?.replacedAnswer === answer ||
                 (!s.answer.trim() &&
-                  (previous?.beforeDeletion === answer || previous?.original === answer));
+                  (previous?.beforeDeletion === answer ||
+                    previous?.original === answer));
               if (undo && previous && restored) {
                 edit(answer, previous.source);
               } else if (empty || replace) {
@@ -581,7 +616,9 @@ export function PracticeWorkspace({
           <button
             disabled={disabled || !s.answer.trim()}
             onClick={() => {
-              if (save({ ...s, finished: date, evaluated: !!current?.complete }))
+              if (
+                save({ ...s, finished: date, evaluated: !!current?.complete })
+              )
                 close();
             }}
           >
@@ -624,7 +661,9 @@ export function PracticeWorkspace({
               </select>
             </label>
           )}
-          {stale && <p role="status">Runbook changed. Feedback is out of date.</p>}
+          {stale && (
+            <p role="status">Runbook changed. Feedback is out of date.</p>
+          )}
           {!stale && !!s.evaluations.length && !current && (
             <p>Feedback is out of date. Evaluate again.</p>
           )}

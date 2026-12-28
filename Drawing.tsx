@@ -16,7 +16,13 @@ export default function Drawing({
   const [initial] = useState<ExcalidrawInitialDataState>(() =>
     scene ? { ...JSON.parse(scene), scrollToContent: true } : {},
   );
-  const last = useRef(scene);
+  // Excalidraw normalizes bindings and property order on restore. Compare
+  // element revisions so that opening a diagram is not itself an edit.
+  const last = useRef(
+    JSON.stringify(
+      (initial.elements ?? []).map((e) => [e.id, e.version, e.versionNonce]),
+    ),
+  );
   return (
     <Excalidraw
       initialData={initial}
@@ -37,6 +43,11 @@ export default function Drawing({
       onChange={(elements, _, files) => {
         if (locked) return;
         const live = elements.filter((e) => !e.isDeleted);
+        const revision = JSON.stringify(
+          live.map((e) => [e.id, e.version, e.versionNonce]),
+        );
+        if (last.current === revision) return;
+        last.current = revision;
         const images = live.flatMap((e) =>
           e.type === "image" && e.fileId && files[e.fileId]
             ? [[e.fileId, files[e.fileId]]]
@@ -48,10 +59,7 @@ export default function Drawing({
               files: Object.fromEntries(images),
             })
           : "";
-        if (next !== last.current) {
-          last.current = next;
-          change(next);
-        }
+        change(next);
       }}
     >
       <MainMenu>

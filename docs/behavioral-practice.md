@@ -2,7 +2,8 @@
 
 This slice of [#14](https://github.com/x7n/offerbound/issues/14) covers private
 questions and behavioral practice. See also [system design
-practice](system-design-practice.md). Coding stays authoring-only. Public changes belong in
+practice](system-design-practice.md). Coding stays authoring-only.
+Public changes belong in
 [#17](https://github.com/x7n/offerbound/issues/17).
 
 ## Launch and persistence

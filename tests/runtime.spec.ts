@@ -250,7 +250,7 @@ exit 1
 const send = data => console.log(JSON.stringify(data));
 const frame = { threadId:"thread", turnId:"turn" };
 const item = {type:"agentMessage",id:"answer",phase:"final_answer"};
-const answer = ${JSON.stringify(answer)};
+let answer = ${JSON.stringify(answer)};
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
   const {method,params,id} = JSON.parse(line);
   if (method==="initialize") send({id,result:{}});
@@ -259,6 +259,9 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     approvalPolicy:"never",instructionSources:[],thread:{id:"thread",ephemeral:true}
   }});
   if (method!=="turn/start") return;
+  if(JSON.parse(params.input[0].text).kind==="design"){
+    answer=JSON.stringify({evidence:"Queue",strength:"Queued",judgment:"Supported",next:"What bounds retries?",score:0});
+  }
   require("node:fs").appendFileSync(process.env.HOME+"/turn",params.input[0].text);
   send({id,result:{turn:{id:"turn"}}});
   send({method:"item/started",params:{...frame,item}});
@@ -291,6 +294,25 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
       ]);
       expect(await readFile(join(home,"turn"),"utf8")).toBe(JSON.stringify(task));
     }
+    const coach = {
+      kind: "design", mode: "Check", question: "Design stable retries",
+      constraints: "", version: 2, rubric: 1, runbook: 3,
+      company: "Harbor", role: "Engineer", level: "Senior", anchor: "Prioritize constraints.",
+      section: "Architecture", expectation: "Trace the path.",
+      brief: [], evidence: [{field: "Design notes", value: "Queue"}],
+    };
+    const design = await request.post(origin + "/local-assessment", {
+      headers: { origin, "sec-fetch-site": "same-origin", Accept: "application/x-ndjson" },
+      data: { provider: "codex", engine: "gpt-6.2-sol", coach },
+    });
+    expect((await design.text()).trim().split("\n").map(line=>JSON.parse(line))).toEqual([
+      {type:"started"},
+      {type:"finding", fields:{finding:"Queued"}},
+      {type:"complete",data:{feedback:{
+        evidence:"Queue", strength:"Queued", judgment:"Supported", next:"What bounds retries?", score:0,
+      },usage:{}}},
+    ]);
+    expect(await readFile(join(home,"turn"),"utf8")).toBe(JSON.stringify(task)+JSON.stringify(coach));
   } finally {
     server.kill();
     await closed;

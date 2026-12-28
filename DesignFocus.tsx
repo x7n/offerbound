@@ -53,9 +53,17 @@ function create(topic: string, check = ""): Focus {
     Staff: "",
   };
 }
-export function DesignFocus({ initial }: { initial?: Focus[] }) {
+export function DesignFocus({
+  initial,
+  prompt,
+  detail,
+}: {
+  initial?: Focus[];
+  prompt: string;
+  detail: string;
+}) {
   const [items, set] = useState(initial ?? []);
-  const [preview, show] = useState<string>();
+  const [preview, show] = useState<boolean>();
   function patch(topic: string, change: Partial<Focus>) {
     set(items.map((f) => (f.topic === topic ? { ...f, ...change } : f)));
     show(undefined);
@@ -144,18 +152,16 @@ export function DesignFocus({ initial }: { initial?: Focus[] }) {
           ))}
         </div>
       ))}
-      <button
-        type="button"
-        onClick={(e) => {
-          const data = new FormData(e.currentTarget.form!);
-          show([data.get("text"), data.get("detail")].join("\n"));
-        }}
-      >
+      <button type="button" onClick={() => show(true)}>
         Preview evaluation brief
       </button>
       {preview !== undefined && (
         <div className="response">
-          <p>{preview}</p>
+          <p>
+            {prompt}
+            {"\n"}
+            {detail}
+          </p>
           {!items.some((f) => f.priority !== "Out of scope") && (
             <p>General rubric</p>
           )}

@@ -254,6 +254,10 @@ export function DesignPractice({
     }
     if (!check && result.length) {
       const values = result.flatMap((t) => t.evidence);
+      for (const task of result)
+        task.context = result
+          .filter((t) => t !== task)
+          .flatMap((t) => t.evidence);
       for (const signal of company.signals ?? []) {
         if (!signal.source.trim() && !signal.notes.trim()) continue;
         result.push({
@@ -261,10 +265,10 @@ export function DesignPractice({
           section: "Company signals",
           mode: "Company",
           expectation: [
-            signal.name,
-            signal.source || "Candidate",
-            signal.notes,
-            signal.example,
+            "Company signal: " + signal.name,
+            "Source: " + (signal.source || "Candidate"),
+            "Candidate notes: " + signal.notes,
+            "Example in action: " + (signal.example || "None recorded"),
           ]
             .filter(Boolean)
             .join("\n"),
@@ -305,7 +309,7 @@ export function DesignPractice({
       ...s,
       answer: written(next),
       revision: s.revision + 1,
-      design: { answer: next, reports },
+      design: { target, answer: next, reports },
     });
   }
   async function send() {
@@ -389,7 +393,10 @@ export function DesignPractice({
       if (!workspace.isCurrent())
         setMessage("Plan changed. Result discarded. Review again.");
       else if (report.cards.length)
-        save({ ...s, design: { answer, reports: [...reports, report] } });
+        save({
+          ...s,
+          design: { target, answer, reports: [...reports, report] },
+        });
       control.current = null;
       setRunning(undefined);
       setPartial("");
@@ -644,7 +651,7 @@ export function DesignPractice({
                   ...s,
                   finished: date,
                   evaluated: !!full,
-                  design: { answer, reports },
+                  design: { target, answer, reports },
                 })
               )
                 close();
