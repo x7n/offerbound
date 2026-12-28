@@ -14,7 +14,12 @@ import { readWorkspace, type Plan, type usePlan, type Workspace } from "./plan";
 
 type Pending =
   | { assessment: Assessment; attemptId: string }
-  | { test: Receipt; connect?: Profile; previousSuccess?: string };
+  | {
+      test: Receipt;
+      connect?: Profile;
+      previousSuccess?: string;
+      previousIds: string[];
+    };
 
 function lastSuccessfulTest(plan: Plan, provider: Provider) {
   return plan.tests.find(
@@ -29,10 +34,7 @@ export function profilesFor(plan: Plan): Profile[] {
     if (saved?.length) return saved;
     const { name, engines } = providers[provider];
     const last = plan.tests.find(
-      (t) =>
-        t.provider === provider &&
-        t.outcome === "Completed" &&
-        engines.includes(t.engine),
+      (t) => t.provider === provider && t.outcome === "Completed",
     );
     return [
       { id: provider, name, provider, engine: last?.engine ?? engines[0] },
@@ -73,13 +75,13 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
       );
     } else {
       next.tests = [entry.test, ...plan.tests];
-      const { connect, previousSuccess } = entry;
+      const { connect, previousSuccess, previousIds } = entry;
       const profiles = profilesFor(plan);
       if (
         connect &&
-        (connect.id === connect.provider
-          ? lastSuccessfulTest(plan, connect.provider) === previousSuccess
-          : plan.connections.includes(connect.provider)) &&
+        (previousIds.length
+          ? profiles.some((p) => previousIds.includes(p.id))
+          : lastSuccessfulTest(plan, connect.provider) === previousSuccess) &&
         !profiles.some(
           (p) =>
             p.id === connect.id ||
@@ -298,6 +300,9 @@ export function Connections({
       test: { ...run.receipt, profileId: id, profileName: name },
       connect: add && run.feedback ? profile : undefined,
       previousSuccess: lastSuccessfulTest(plan, provider),
+      previousIds: profiles
+        .filter((p) => p.provider === provider)
+        .map((p) => p.id),
     });
   }
   return (
@@ -477,7 +482,7 @@ function AddConnection({
         onClick={() =>
           test(
             {
-              id: connected ? crypto.randomUUID() : provider,
+              id: crypto.randomUUID(),
               name: label.trim(),
               provider,
               engine,

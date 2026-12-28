@@ -265,3 +265,61 @@ test("a concurrent retest does not discard a distinct new shortcut", async ({
   await page.getByText("Retry saving").click();
   await expect(page.getByText("Test Quick")).toBeVisible();
 });
+
+test("reconnecting leaves legacy engines behind and removing a duplicate preserves the active scan", async ({
+  page,
+}) => {
+  await page.goto("/agents");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "offerbound.plan.v1",
+      JSON.stringify({
+        companies: [],
+        selected: null,
+        attempts: [],
+        connections: ["codex"],
+        tests: ["retired", "gpt-6.2-astra"].map((engine, i) => ({
+          id: crypto.randomUUID(),
+          date: `2026-01-0${2 - i}T00:00:00Z`,
+          provider: "codex",
+          engine,
+          outcome: "Completed",
+          usage: {},
+        })),
+      }),
+    ),
+  );
+  await page.reload();
+  await expect(page.getByText(/Engine unavailable/)).toBeVisible();
+  const text = (name: string) => page.getByText(name, { exact: true });
+  await text("Remove Codex").click();
+  let fail = false;
+  await page.route("**/local-assessment", (r) =>
+    fail
+      ? r.fulfill({ status: 502 })
+      : r.fulfill({
+          json: {
+            feedback: { finding: "Sample", exercise: "Retry" },
+            usage: {},
+          },
+        }),
+  );
+  await page.getByLabel("Codex test model").selectOption("gpt-6.2-sol");
+  await text("Connect Codex").click();
+  await text("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Duplicate");
+  await text("Connect Codex").click();
+  await text("Remove Duplicate").click();
+  await page.goto("/experience");
+  const scan = page.getByLabel("Scan agent and model");
+  await expect(scan.locator("option")).toHaveCount(2);
+  await expect(scan.locator("option:checked")).toHaveText(
+    "Codex · gpt-6.2-sol",
+  );
+  await page.goto("/agents");
+  fail = true;
+  await text("Test Codex").click();
+  await expect(text("Last test · gpt-6.2-sol · Failed")).toBeVisible();
+  await page.goto("/experience");
+  await expect(scan.locator("option")).toHaveCount(1);
+});
