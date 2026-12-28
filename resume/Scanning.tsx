@@ -577,8 +577,9 @@ export function useUploadScan(
             task: "Baseline review",
           });
         });
+        // The Studio save alert owns failure and clears after a successful retry.
         setStatus(previous => previous !== saving ? previous : completed +
-          (persisted ? "Evaluation complete." : "Evaluation could not be saved. Check the draft save status."));
+          (persisted ? "Evaluation complete." : ""));
       } catch {
         if (!mounted) return;
         if (signal.aborted) running.outcome = "Canceled";

@@ -1760,10 +1760,11 @@ test("a failed baseline write remains recoverable without a success message", as
     };
   });
   await complete({ finding: "Explain the impact.", excerpt: "Built a release dashboard" });
-  await expect(page.getByText(/Evaluation could not be saved/)).toBeVisible();
+  await expect(page.getByText(/Save failed/)).toBeVisible();
   await expect(page.getByText(/Evaluation complete/)).toHaveCount(0);
   await page.getByText("Retry save").click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await expect(page.getByText(/Save failed/)).toHaveCount(0);
   await page.reload();
   await page.getByText("Continue review").click();
   await expect(page.locator(".evaluation")).toContainText("Explain the impact.");
