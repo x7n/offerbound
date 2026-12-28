@@ -183,6 +183,16 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     await inspect(page, edited);
     await expect(panel.getByText("Applications (1)").locator("..")).toContainText("1 conflict");
   }
+  const numbered = JSON.parse(raw);
+  const saved = numbered.versions.find((v: { versionId: string }) => v.versionId === versionId);
+  saved.name = "Resume · Version 7";
+  saved.companies[0].employer = "Version 8";
+  saved.companies[0].roles[0].stories[0].title = "Version 9";
+  numbered.companies[0].sessions[0].origin.label =
+    "Resume · Version 7 · Version 2 · Version 8 · Engineer · Version 9";
+  numbered.companies[0].applications[0].submitted.label = "Saved resume";
+  await inspect(page, numbered);
+  await expect(panel.getByText("Practice sessions (1)").locator("..")).toContainText("1 conflict");
   const legacy = JSON.parse(raw);
   for (const row of [legacy.drafts[0], legacy.versions.find((v: { versionId: string }) => v.versionId === versionId)]) {
     delete row.archived;
@@ -210,6 +220,9 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     () => { data.companies[0].applications[0].submitted.resumeId = "1780000000001-" + crypto.randomUUID(); },
     () => { data.companies[0].applications[0].submitted.versionId = crypto.randomUUID(); },
     () => { data.companies[0].applications[0].submitted.number = 2; },
+    () => { data.companies[0].applications[0].submitted.label = "Resume · Version 2"; },
+    () => { data.companies[0].sessions[0].origin.label = "Resume · Version 1 · Cedar · Engineer"; },
+    () => { data.companies[0].sessions[0].origin.label = "Resume · Version 1"; },
     () => { data.drafts[0].versions.reverse(); },
     () => { data.companies[0].sessions[0].story = "Wrong version"; },
     () => { data.companies[0].sessions[0].question.text = "Changed"; },
@@ -233,6 +246,16 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   await expect(panel.getByText("Resume drafts (1)")).toBeVisible();
   const tailored = { ...data.drafts[0], resumeId: "1780000000001-" + crypto.randomUUID(),
     versions: [], tailoredFrom: { resumeId, versionId, openingId: opening, label: "Cedar" } };
+  const copyId = crypto.randomUUID();
+  const copy = JSON.parse(raw);
+  const from = { ...tailored.tailoredFrom, label: "Resume · Version 2 · " + versionId.slice(0, 8) };
+  copy.drafts.push({ ...tailored, tailoredFrom: from, versions: [copyId] });
+  copy.versions.push({ ...saved, resumeId: tailored.resumeId, versionId: copyId, tailoredFrom: from });
+  await inspect(page, copy);
+  await expect(panel.getByText("Resume versions (3)")).toBeVisible();
+  from.label = "Resume · Version 1 · " + versionId.slice(0, 8);
+  await inspect(page, copy);
+  await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
   for (const change of [
     { versions: data.versions.map((v: { versionId: string }) => v.versionId === earlier ? { ...v, ...blank } : v) },
     { drafts: [{ ...data.drafts[0], revision: 1 }] },

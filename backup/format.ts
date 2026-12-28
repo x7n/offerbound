@@ -84,7 +84,7 @@ function inventory(data: Snapshot) {
     groups.set(kind, rows);
   }
   const openings = new Set<string>();
-  const versions = new Map<string, Map<string, string>>();
+  const versions = new Map<string, { name: string; number: number; stories: Map<string, string> }>();
   const key = (r: { resumeId: string; versionId: string }) => r.resumeId + "/" + r.versionId;
   for (const r of [...data.drafts, ...data.versions]) {
     const ids = new Set<string>();
@@ -105,15 +105,16 @@ function inventory(data: Snapshot) {
       }
     }
     if ("versionId" in r) {
-      versions.set(key(r), stories);
+      versions.set(key(r), { name: r.name, number: 0, stories });
       add("Resume versions", key(r), r);
     } else add("Resume drafts", r.resumeId, r);
   }
   let linked = 0;
   for (const r of data.drafts) {
-    check(new Set(r.versions).size === r.versions.length);
-    for (const versionId of r.versions) {
-      check(versions.has(key({ ...r, versionId })));
+    for (const [index, versionId] of r.versions.entries()) {
+      const saved = versions.get(key({ resumeId: r.resumeId, versionId }));
+      check(saved && !saved.number);
+      saved.number = index + 1;
       linked++;
     }
   }
@@ -197,8 +198,10 @@ function inventory(data: Snapshot) {
     for (const a of c.applications ?? []) {
       check(roles.has(a.role) && (!a.opening || sources.get(a.opening) === a.role));
       if (a.submitted) {
-        const { resumeId, versionId, number } = a.submitted;
-        check(resumes.get(resumeId)?.versions[number - 1] === versionId);
+        const saved = versions.get(key(a.submitted));
+        check(saved && saved.number === a.submitted.number);
+        const suffix = / · Version (\d+)$/.exec(a.submitted.label);
+        if (suffix && a.submitted.label !== saved.name) check(suffix[1] === String(saved.number));
       }
       for (const s of a.schedule) {
         check(!s.expected || (expected.has(s.expected) && rounds.get(s.expected) === a.role));
@@ -230,7 +233,15 @@ function inventory(data: Snapshot) {
           p.name === s.label && p.notes === s.answer && p.date === s.finished &&
           p.kind === "New practice" && !p.paused);
       } else check(!log);
-      check(!s.origin || (s.story && versions.get(key(s.origin))?.get(s.origin.storyId) === s.story));
+      if (s.origin) {
+        const saved = versions.get(key(s.origin));
+        check(saved && s.story && saved.stories.get(s.origin.storyId) === s.story);
+        const prefix = saved.name + " · Version ";
+        if (s.origin.label.startsWith(prefix)) {
+          const ordinal = /^(\d+)(?: · |$)/.exec(s.origin.label.slice(prefix.length));
+          if (ordinal) check(ordinal[1] === String(saved.number));
+        }
+      }
       add("Practice sessions", s.id, [c.id, s]);
     }
     const paused = new Set<string>();
@@ -255,7 +266,13 @@ function inventory(data: Snapshot) {
   for (const r of [...data.drafts, ...data.versions]) {
     const from = r.tailoredFrom;
     check(JSON.stringify(from) === JSON.stringify(resumes.get(r.resumeId)?.tailoredFrom));
-    check(!from || (from.resumeId !== r.resumeId && openings.has(from.openingId) && versions.has(key(from))));
+    if (from) {
+      const saved = versions.get(key(from));
+      check(saved && from.resumeId !== r.resumeId && openings.has(from.openingId));
+      const suffix = / · Version (\d+) · ([a-f0-9]{8})$/.exec(from.label);
+      if (suffix && from.label !== saved.name)
+        check(suffix[1] === String(saved.number) && suffix[2] === from.versionId.slice(0, 8));
+    }
   }
   for (const a of data.attempts) {
     check(!logs.has(a.id));
