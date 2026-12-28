@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { adapters } from "../local/runtime";
 import {
-  completeRewriteFacts,
+  rewriteEvidence,
   linkFinding,
   matchesSelection,
   reviewStories,
@@ -133,35 +133,35 @@ test("manual import fragments cannot discard negation or qualifications in rewri
     appendSection(draft, output, text, source);
     return draft.companies[0].roles[0].stories[0];
   }
-  expect(completeRewriteFacts(imported({}), source)).toBe(true);
+  expect(rewriteEvidence(imported({}), source).complete).toBe(true);
   const first = block.split("\n- Supported")[0];
   const narrow = imported({ excerpt: first, context: "", contribution: facts.context, outcome: "" }, first);
-  expect(completeRewriteFacts(narrow, source)).toBe(true);
+  expect(rewriteEvidence(narrow, source)).toEqual({ complete: true, review: [block] });
   const markdown = "Experience\n### " + block;
-  expect(completeRewriteFacts(narrow, markdown)).toBe(true);
-  expect(completeRewriteFacts(imported({}), markdown)).toBe(true);
-  expect(completeRewriteFacts(narrow, source.replace(first, first.replace("migration.", "migration")))).toBe(false);
+  expect(rewriteEvidence(narrow, markdown).complete).toBe(true);
+  expect(rewriteEvidence(imported({}), markdown).complete).toBe(true);
+  expect(rewriteEvidence(narrow, source.replace(first, first.replace("migration.", "migration"))).complete).toBe(false);
   const firstTwo = block.split("\n- Expected")[0];
-  expect(completeRewriteFacts(imported({
+  expect(rewriteEvidence(imported({
     excerpt: firstTwo, outcome: "",
-  }, firstTwo), source)).toBe(true);
+  }, firstTwo), source).complete).toBe(true);
   const prefix = first.slice(0, -1);
   const cut = imported({
     contribution: facts.context.slice(0, -1), excerpt: prefix, context: "", outcome: "",
   }, prefix);
-  expect(completeRewriteFacts(cut, markdown)).toBe(false);
-  expect(completeRewriteFacts(cut, "Experience\n" + prefix + "\n  without supervision.")).toBe(false);
+  expect(rewriteEvidence(cut, markdown).complete).toBe(false);
+  expect(rewriteEvidence(cut, "Experience\n" + prefix + "\n  without supervision.").complete).toBe(false);
   for (const patch of [
     { context: "lead the migration." },
     { contribution: "Supported the pilot" },
     { outcome: "Expected savings" },
   ]) {
-    expect(completeRewriteFacts(imported(patch), source)).toBe(false);
+    expect(rewriteEvidence(imported(patch), source).complete).toBe(false);
   }
   const truncated = block.split(" remained")[0];
-  expect(completeRewriteFacts(imported({
+  expect(rewriteEvidence(imported({
     excerpt: truncated, outcome: "Expected savings",
-  }, truncated), source)).toBe(false);
+  }, truncated), source).complete).toBe(false);
 });
 
 test("both the provider adapter and client reject unsupported or unchecked rewrites", () => {
@@ -358,16 +358,23 @@ test("imported rewrite and copy facts follow consecutive passages in the cited s
       companies: [], template: emptyTemplate(), revision: 0, findings: [], receipts: [],
     };
     appendSection(draft, output, text, source);
-    return completeRewriteFacts(draft.companies[0].roles[0].stories[0], source);
+    return rewriteEvidence(draft.companies[0].roles[0].stories[0], source);
   }
-  expect(eligible(latency, costs, projection)).toBe(false);
-  expect(eligible(latency, costs, "")).toBe(false);
-  expect(eligible("", latency, costs)).toBe(false);
-  expect(eligible(latency, latency, projection)).toBe(false);
-  expect(eligible(latency, projection, costs)).toBe(true);
-  expect(eligible("", latency, projection)).toBe(true);
-  expect(eligible(projection, costs, "")).toBe(true);
+  const negative = "Cedar Labs | Engineer\n- Did not lead the migration.\n- Led hiring.";
+  const duplicate = negative + "\n- lead the migration.\n- Led hiring.";
+  expect(eligible("", "lead the migration.", "Led hiring.", duplicate, negative)).toMatchObject({ complete: false });
+  expect(eligible(latency, costs, projection)).toMatchObject({ complete: false });
+  expect(eligible(latency, costs, "")).toMatchObject({ complete: false });
+  expect(eligible("", latency, costs)).toMatchObject({ complete: false });
+  expect(eligible(latency, latency, projection)).toMatchObject({ complete: false });
+  expect(eligible(latency, projection, costs)).toEqual({ complete: true, review: [] });
+  expect(eligible("", latency, "", block, latency)).toEqual({ complete: true, review: [block] });
+  expect(eligible("", costs, "", block, costs)).toEqual({ complete: true, review: [block] });
+  expect(eligible("", latency, projection)).toMatchObject({ complete: true, review: [block] });
+  expect(eligible(projection, costs, "")).toMatchObject({ complete: true, review: [block] });
   const repeated = block + "\n- " + latency + "\n- " + costs;
-  expect(eligible(latency, costs, "", repeated, block)).toBe(false);
-  expect(eligible(latency, costs, "", repeated, latency + "\n- " + costs)).toBe(true);
+  expect(eligible(latency, costs, "", repeated, block)).toMatchObject({ complete: false });
+  expect(eligible(latency, costs, "", repeated, latency + "\n- " + costs)).toEqual({
+    complete: true, review: [repeated],
+  });
 });

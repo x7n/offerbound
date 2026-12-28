@@ -731,6 +731,11 @@ and check **Review exact request**. Confirm the facts before sending the
 story fields, quote, answer and versioned criteria. Profile fields and
 other stories stay local. Check any personal details inside the text.
 
+If the original role includes other passages, review them locally before
+rewriting or sharing. Confirm that the selected facts stand on their own.
+If a qualification is missing, correct the story before sharing or include
+the qualification in your rewrite answer.
+
 Later rewrites show earlier confirmed answers before sending them with
 your new answer. The proposal keeps context, contribution and outcome
 together, followed by earlier answers and then your new answer. The agent

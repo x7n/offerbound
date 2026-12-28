@@ -10,7 +10,7 @@ import {
 } from "../resume/scan";
 import { prepare } from "../resume/Sharing";
 import { applyScan } from "../resume/Scanning";
-import { completeRewriteFacts } from "../resume/evaluation";
+import { rewriteEvidence } from "../resume/evaluation";
 import { localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
@@ -1243,8 +1243,8 @@ test("a lone truncated contribution never qualifies as automatic experience", ()
     const detected = localCompanies(text)[0].roles[0];
     const story = detected.stories[0];
     expect(story.contribution).toBe("Built a dashboard for");
-    expect(completeRewriteFacts(story, text, detected.sourceBlock)).toBe(false);
-    expect(completeRewriteFacts({ ...story, detected: false }, text, detected.sourceBlock)).toBe(false);
+    expect(rewriteEvidence(story, text, detected.sourceBlock).complete).toBe(false);
+    expect(rewriteEvidence({ ...story, detected: false }, text, detected.sourceBlock).complete).toBe(false);
   }
 });
 
@@ -1257,7 +1257,7 @@ for (const [claim, qualification] of [
     const role = localCompanies(text)[0].roles[0];
     expect(role.stories.map(s => s.contribution)).toEqual([claim, qualification]);
     for (const story of role.stories)
-      expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(false);
+      expect(rewriteEvidence(story, text, role.sourceBlock).complete).toBe(false);
     await upload(page, text, false, "local");
     await page.locator(".company-head").click();
     const consent = page.waitForEvent("dialog");
@@ -1276,7 +1276,9 @@ test("independent sentences and list items remain eligible for rewrite", () => {
   const role = localCompanies(text)[0].roles[0];
   expect(role.stories).toHaveLength(3);
   for (const story of role.stories)
-    expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(true);
+    expect(rewriteEvidence(story, text, role.sourceBlock)).toEqual({
+      complete: true, review: [role.sourceBlock],
+    });
 });
 
 test("local fragments need verification after edits while authored stories remain eligible", async ({ page }) => {
@@ -2578,4 +2580,74 @@ test("unchanged guided wording needs only the ordinary rewrite consent", async (
   await card.getByLabel("I confirm these facts").check();
   await expect(card.getByLabel(/I reviewed the current wording/)).toHaveCount(0);
   await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
+});
+
+test("automatic rewrites require local review of omitted role passages", async ({ page }) => {
+  const before = "Built a prototype.";
+  const claim = "Reduced latency by 40%.";
+  const after = "This figure was a projection only.";
+  const bullets = [before, claim, after];
+  const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], bullets.join("\n- ")));
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({
+    ...result, profile: { ...result.profile, name: "" },
+    experience: bullets.map(contribution => ({ ...result.experience[0], contribution })),
+  });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ finding: "How was this measured?", excerpt: claim });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.locator(".company-head").click();
+  const card = page.locator(".story-feedback");
+  await card.getByText("Help me rewrite").click();
+  await card.getByRole("textbox").fill("I ran a simulation.");
+  await card.getByLabel("I confirm these facts").check();
+  const send = card.getByText("Approve and draft rewrite");
+  await expect(send).toBeDisabled();
+  await expect(card).toContainText(before);
+  await expect(card).toContainText(after);
+  const standalone = card.getByLabel(/accurate on their own/);
+  await standalone.check();
+  await card.getByRole("textbox").fill("I projected the change in a simulation.");
+  await expect(standalone).not.toBeChecked();
+  await standalone.check();
+  await card.getByLabel("I confirm these facts").check();
+  await send.click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  const request = await stream.evaluate(s => s.calls[2]);
+  expect(request).toContain(claim);
+  expect(request).not.toContain(before);
+  expect(request).not.toContain(after);
+  await card.getByText("Cancel rewrite").click();
+});
+
+test("sharing a single remaining story requires reviewing the original role locally", async ({ page }) => {
+  const claim = "Reduced latency by 40%.";
+  const qualification = "This figure was a projection only.";
+  const text = ["Experience", "Cedar Labs | Engineer", "- " + claim, "- " + qualification].join("\n");
+  await upload(page, text, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByText("Edit story", { exact: true }).last().click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByText("Remove story", { exact: true }).click();
+  const share = page.getByText("Save role to Work Experience");
+  const consent = page.waitForEvent("dialog");
+  const sharing = share.click();
+  const dialog = await consent;
+  const prompt = dialog.message();
+  await dialog.dismiss();
+  await sharing;
+  expect(prompt).toContain("accurate on its own");
+  expect(prompt).toContain(qualification);
+  await page.getByText("Copy from Work Experience").click();
+  await expect(page.getByText("No shared roles yet.")).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await share.click();
+  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  await page.getByRole("button", { name: /^Copy Cedar Labs/ }).click();
+  const stories = page.locator(".story-summary");
+  await expect(stories).toHaveCount(2);
+  await expect(stories.last()).toContainText(claim);
+  await expect(stories.last()).not.toContainText(qualification);
+  await expect(stories.last().getByText("View source excerpt")).toHaveCount(0);
 });

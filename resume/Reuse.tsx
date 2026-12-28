@@ -1,4 +1,4 @@
-import { completeRewriteFacts } from "./evaluation";
+import { rewriteEvidence } from "./evaluation";
 import { sharedWrites } from "./sharedWrites";
 import {
   createContext,
@@ -277,17 +277,22 @@ export function ShareRole({
       <button
         disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
         onClick={() => {
-          const facts = role.stories
-            .filter((story) => !completeRewriteFacts(story, source, role.sourceBlock))
-            .map(({ context, contribution, outcome }) =>
-              [context, contribution, outcome].filter(Boolean).join("\n"),
-            );
+          const originals = new Set<string>();
+          const facts = role.stories.flatMap(story => {
+            const { complete, review } = rewriteEvidence(story, source, role.sourceBlock);
+            for (const text of review) originals.add(text);
+            if (complete && !review.length) return [];
+            return [[story.context, story.contribution, story.outcome].filter(Boolean).join("\n")];
+          });
           const verify = facts.length
-            ? "\n\nThese imported facts may omit qualifications. Confirm that each is complete and accurate before sharing, or cancel to correct them.\n\n" +
+            ? "\n\nThese imported facts may omit qualifications. Confirm that each is complete and accurate on its own before sharing, or cancel to correct them.\n\n" +
               facts.join("\n\n")
             : "";
+          const context = originals.size
+            ? "\n\nReview the original role context locally before confirming.\n\n" + [...originals].join("\n\n")
+            : "";
           picker.share(
-            "Add this role and its stories to shared Work Experience? Source excerpts, confirmations and approvals stay with this resume." + verify,
+            "Add this role and its stories to shared Work Experience? Source excerpts, confirmations and approvals stay with this resume." + verify + context,
             (draft) => addRole(draft, employer, role),
             "Role added to Work Experience.",
             "Could not add role. Check storage and retry.",

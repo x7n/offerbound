@@ -16,7 +16,7 @@ import {
 } from "../plan";
 import { currentRevision, type Resume, type Story, type Change } from "./store";
 import {
-  completeRewriteFacts,
+  rewriteEvidence,
   matchesSelection,
   type ReviewLink,
   type ReviewStory,
@@ -155,7 +155,8 @@ function Interview({
     setApproved(false);
     setProposal(undefined);
   }
-  if (open && !completeRewriteFacts(story, record.source.text, row.sourceBlock))
+  const evidence = open ? rewriteEvidence(story, record.source.text, row.sourceBlock) : undefined;
+  if (evidence && !evidence.complete)
     return (
       <div className="section">
         <p role="alert">
@@ -171,7 +172,9 @@ function Interview({
   const wording = story.wording.trim();
   const reviewWording = !previousAnswers.length && !!wording &&
     !facts.includes(wording) && wording !== facts.join(" ");
-  const confirmed = approved && (!reviewWording || reviewed);
+  const originals = evidence?.review ?? [];
+  const needsReview = reviewWording || originals.length > 0;
+  const confirmed = approved && (!needsReview || reviewed);
   const input =
     open &&
     model &&
@@ -326,6 +329,13 @@ function Interview({
         </>
       ) : (
         <>
+          {originals.length > 0 && (
+            <div>
+              <strong>Original role context · local only</strong>
+              {originals.map(text => <pre className="source" tabIndex={0} key={text}>{text}</pre>)}
+              <p>Check the surrounding passages. Include any missing qualifications in your answer or correct the story before continuing.</p>
+            </div>
+          )}
           {reviewWording && (
             <div>
               <strong>Current wording</strong>
@@ -398,14 +408,15 @@ function Interview({
                 One call sends these story fields, quote, answer and runbook.
                 Profile stays local. Usage may incur charges.
               </small>
-              {reviewWording && (
+              {needsReview && (
                 <label className="choice">
                   <input
                     type="checkbox"
                     checked={reviewed}
                     onChange={(e) => setReviewed(e.target.checked)}
                   />
-                  I reviewed the current wording and included all applicable qualifications in my answer.
+                  {originals.length > 0 && "I reviewed the original role and confirm these facts are accurate on their own. "}
+                  {reviewWording && "I reviewed the current wording and included all applicable qualifications in my answer."}
                 </label>
               )}
               <label className="choice">

@@ -10,34 +10,43 @@ function passageBoundary(previous: string, next: string) {
     (/[.!?]\s*$/.test(previous) && !continuesBullet(previous, next));
 }
 
-export function completeRewriteFacts(
+export function rewriteEvidence(
   story: Story,
   source: string,
   sourceBlock?: string,
 ) {
+  const review: string[] = [];
   const { origin } = story;
   const facts = storyFacts(story);
   if (origin) {
-    if (!savedRoleMatches(origin.block, story, origin)) return false;
+    if (!savedRoleMatches(origin.block, story, origin)) return { complete: false, review };
   } else {
-    if (story.proposal) return false;
-    if (story.detected === undefined) return true;
+    if (story.proposal) return { complete: false, review };
+    if (story.detected === undefined) return { complete: true, review };
     if (!story.detected && !story.excerpt && !facts.some((fact) => sourceBlock?.includes(fact)))
-      return true;
+      return { complete: true, review };
   }
   const block = origin?.block ?? sourceBlock;
-  if (!block) return false;
-  const [heading, ...body] = roleLines(block);
+  if (!block || !facts.length) return { complete: false, review };
+  const normalized = block.trim().replace(/\r\n/g, "\n");
+  const [heading, ...body] = roleLines(normalized);
   const matches = segmentExperience(source).blocks.filter(({ text }) => {
     if (!origin) return text === block;
-    const [original] = roleLines(text);
+    const role = text.replace(/\r\n/g, "\n");
+    const [original] = roleLines(role);
     return original.endsWith(heading) &&
-      text.startsWith(block, original.length - heading.length);
+      role.startsWith(normalized, original.length - heading.length);
   });
-  const selected = storyRows(body);
+  let position = heading.length + 1;
+  const selected = storyRows(body).map(row => {
+    const content = row.replace(bullet, "").trimStart();
+    const text = content.trimEnd();
+    const start = position + row.length - content.length;
+    position += row.length + 1;
+    return { text, start, end: start + text.length };
+  });
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
-  if (!matches.length) return false;
-  return matches.every(({ scanText }) => {
+  const complete = matches.length > 0 && matches.every(({ scanText }) => {
     if (!scanText) return false;
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (
@@ -46,15 +55,19 @@ export function completeRewriteFacts(
       ) return;
       return row.replace(bullet, "").trim();
     });
-    return selected.some((_, start) => {
+    const matched = selected.some(({ start }, index) => {
       if (!facts.every((fact, offset) =>
-        passages[start + offset] === fact &&
-        selected[start + offset]?.replace(bullet, "").trim() === fact
+        passages[index + offset] === fact && selected[index + offset]?.text === fact
       )) return false;
-      const span = selected.slice(start, start + facts.length).join("\n");
-      return !origin || excerpt.includes(span.replace(bullet, "").trim());
+      if (!excerpt) return !origin;
+      const citation = normalized.lastIndexOf(excerpt, start);
+      return citation >= 0 && citation + excerpt.length >= selected[index + facts.length - 1].end;
     });
+    if ((passages.length > facts.length || (!matched && origin)) && !review.includes(scanText))
+      review.push(scanText);
+    return matched;
   });
+  return { complete, review };
 }
 
 export function reviewStories(companies: Company[]) {
