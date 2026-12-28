@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { Application } from "./interviews";
+import { filterHash, type Application } from "./interviews";
 import type { Company } from "./plan";
 import { deletionChannel } from "./resume/channels";
 import { library, type Resume } from "./resume/store";
@@ -73,11 +73,15 @@ export function SubmittedResume({
   company,
   app,
   filter,
+  list,
+  listRole,
   interview,
 }: {
   company: Company;
   app: Application;
-  filter?: string;
+  filter: string;
+  list?: "global" | "company";
+  listRole?: string;
   interview?: string;
 }) {
   const sent = app.submitted;
@@ -89,11 +93,13 @@ export function SubmittedResume({
     resume: sent.resumeId,
     version: sent.versionId,
   });
+  if (list) params.set("list", list);
+  if (listRole) params.set("listRole", listRole);
   if (interview) params.set("interview", interview);
   return (
     <small>
       Submitted resume ·{" "}
-      <Link href={"/experience?" + params + (filter ? "#" + filter : "")}>
+      <Link href={"/experience?" + params + filterHash(filter)}>
         {sent.label} · {sent.versionId.slice(0, 8)}
       </Link>
     </small>

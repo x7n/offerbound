@@ -168,6 +168,25 @@ export function matchesDraft(
   );
 }
 
+export const applicationFilters = [
+  "All statuses",
+  "Not scheduled",
+  "Scheduled",
+  "Rescheduled",
+  "Completed",
+  "Cancelled",
+  "Closed",
+];
+
+export function filterHash(filter: string) {
+  return filter === applicationFilters[0] ? "" : "#" + encodeURIComponent(filter);
+}
+
+export function applicationFilter(path: string) {
+  const hash = path.split("#")[1];
+  return applicationFilters.find((value) => encodeURIComponent(value) === hash) ?? applicationFilters[0];
+}
+
 export function interviewStatus(item: Scheduled) {
   if (item.cancelled) return "Cancelled";
   if (item.completed) return "Completed";

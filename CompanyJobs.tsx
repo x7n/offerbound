@@ -9,6 +9,8 @@ import { useLocalDate } from "./LocalDate";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   applicationLabel,
+  applicationFilter,
+  filterHash,
   hasRoundHistory,
   interviewStatus,
   slot,
@@ -392,7 +394,7 @@ function Schedule({
 export function Applications(ctx: Context) {
   const { company } = ctx;
   const { query, asPath } = useRouter();
-  const filter = asPath.split("#")[1];
+  const filter = applicationFilter(asPath);
   const focused = query.application !== undefined;
   const records = company.applications?.filter(
     (a) => !focused || (a.id === query.application && a.role === query.role),
@@ -402,7 +404,7 @@ export function Applications(ctx: Context) {
     <section className="panel">
       {focused ? (
         <>
-          <Link href={"/applications" + (filter ? "#" + filter : "")}>
+          <Link href={"/applications" + filterHash(filter)}>
             Back to applications
           </Link>
           {!records?.length ? (
@@ -440,6 +442,8 @@ export function Applications(ctx: Context) {
               company={company}
               app={a}
               filter={filter}
+              list={focused ? undefined : "company"}
+              listRole={!focused && typeof query.role === "string" ? query.role : undefined}
               interview={focused ? selected?.id : undefined}
             />
             <p>Next step · {a.next || "Undecided"}</p>

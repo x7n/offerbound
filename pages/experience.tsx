@@ -1,5 +1,6 @@
 import { useRouter } from "next/router";
 import Link from "next/link";
+import { applicationFilter, filterHash } from "../interviews";
 import { targetUrl } from "../readiness";
 import { ResumeScan, type Entry } from "../resume/Sharing";
 import { ScanFlow } from "../resume/ScanFlow";
@@ -58,8 +59,15 @@ export default function Experience(workspace: Workspace) {
     if (!company || !app || !sent || sent.resumeId !== query.resume || sent.versionId !== query.version)
       return <p role="alert">Submitted version unavailable. <Link href="/applications">Back to applications</Link></p>;
     const interview = app.schedule.find((s) => s.id === query.interview);
-    const filter = router.asPath.split("#")[1];
-    const back = targetUrl(company, role) + "&view=Applications&application=" + app.id + (interview ? "&interview=" + interview.id : "") + (filter ? "#" + filter : "");
+    const listRole = company.roles.find((r) => r.id === query.listRole);
+    const destination =
+      query.list === "global"
+        ? "/applications"
+        : query.list === "company"
+          ? targetUrl(company, listRole) + "&view=Applications"
+          : targetUrl(company, role) + "&view=Applications&application=" + app.id +
+            (interview ? "&interview=" + interview.id : "");
+    const back = destination + filterHash(applicationFilter(router.asPath));
     return (
       <div className="studio">
         <Link href={back}>Back to application</Link>
