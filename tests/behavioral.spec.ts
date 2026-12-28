@@ -706,7 +706,7 @@ test("PH: a changed interview cannot accept a stale draft's first edit", async (
   expect((await state()).practice).toBeUndefined();
 });
 
-test("BP: failed reassessment keeps completed feedback and both receipts", async ({
+test("BP: failed reassessment and rewrite retain usage and completed feedback", async ({
   page,
 }) => {
   const { click, state, url } = await seed(page);
@@ -720,9 +720,18 @@ test("BP: failed reassessment keeps completed feedback and both receipts", async
   expect((await state()).sessions).toHaveLength(0);
   await page.getByLabel("Your response").fill(answer);
   let requests = 0;
+  const assessmentUsage = { input: 38, output: 12, cacheRead: 8, cost: 0.003 };
+  const rewriteUsage = { input: 52, output: 19, cacheWrite: 6, cost: 0.005 };
   await page.route("**/local-assessment", (route) => {
     if (++requests > 1)
-      return route.fulfill({ status: 502, json: { usage: {} } });
+      return route.fulfill({
+        status: 502,
+        json: {
+          usage: route.request().postDataJSON().coach.kind === "rewrite"
+            ? rewriteUsage
+            : assessmentUsage,
+        },
+      });
     return route.fulfill({
       json: {
         usage: {},
@@ -744,7 +753,11 @@ test("BP: failed reassessment keeps completed feedback and both receipts", async
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await expect(page.getByText(/Draft saved locally · Evaluated/)).toBeVisible();
   await click("Improve with agent");
-  await expect(page.getByLabel(/Additional evidence/)).toBeVisible();
+  await page.getByLabel(/Additional evidence/).fill(context);
+  await click("Propose rewrite");
+  await click("Approve and send");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText("Apply rewrite")).toHaveCount(0);
   await click("Keep my response");
   await click("Finish practice");
   const saved = await state();
@@ -754,7 +767,14 @@ test("BP: failed reassessment keeps completed feedback and both receipts", async
   const [record] = saved.sessions;
   const [completed, failed] = record.evaluations;
   expect(completed.findings[0].receipt.outcome).toBe("Completed");
-  expect(failed.findings[0].receipt.outcome).toBe("Failed");
+  expect(failed.findings[0].receipt).toMatchObject({
+    outcome: "Failed",
+    usage: assessmentUsage,
+  });
+  expect(record.changes[0].receipt).toMatchObject({
+    outcome: "Failed",
+    usage: rewriteUsage,
+  });
   expect(session.safeParse(record).success).toBe(true);
   delete completed.findings[0].feedback.relationship;
   expect(session.safeParse(record).success).toBe(false);

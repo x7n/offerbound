@@ -2,7 +2,7 @@ import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
-import { providers, usage, type Receipt } from "./agents";
+import { failedResult, providers, usage, type Receipt } from "./agents";
 import {
   coaching,
   evidenceLimit,
@@ -389,12 +389,16 @@ export function PracticeWorkspace({
             redirect: "error",
             body: JSON.stringify(coaching.parse({ coach, provider, engine })),
           });
-          const data = z
-            .object({ feedback: z.unknown(), usage })
-            .parse(await response.json());
-          receipt.usage = data.usage;
-          if (response.ok) feedback = validateCoach(coach, data.feedback);
-          if (feedback) receipt.outcome = "Completed";
+          if (response.status === 502) {
+            receipt.usage = failedResult.parse(await response.json()).usage;
+          } else if (response.ok) {
+            const data = z
+              .object({ feedback: z.unknown(), usage })
+              .parse(await response.json());
+            receipt.usage = data.usage;
+            feedback = validateCoach(coach, data.feedback);
+            if (feedback) receipt.outcome = "Completed";
+          }
         } catch {
           if (control.signal.aborted) receipt.outcome = "Canceled";
         }
