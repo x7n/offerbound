@@ -382,6 +382,17 @@ test("a closed application protects its exact earlier version through archive an
   expect(await keys(page)).toEqual(before);
 });
 
+test("restoring the same local version retains scan access", async ({page}) => {
+  await create(page);
+  await page.getByLabel("Resume name").fill("My local draft");
+  await page.getByText("Save as a resume").click();
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button",{name:/^Version 1 ·/}).click();
+  await page.getByText("Restore as draft").click();
+  await page.getByText("Replace working draft").click();
+  await expect(page.getByText("Scan saved original")).toBeVisible();
+});
+
 async function submittedApplication(page: Page) {
   await create(page);
   await page.getByText("Save as a resume").click();

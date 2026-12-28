@@ -334,27 +334,30 @@ function Studio({
       writing.current = false;
     }
   }
-  async function change(edit: Parameters<Change>[0]) {
+  async function change(edit: Parameters<Change>[0], restoring = false) {
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     const previous = latest.current;
-    if (
-      (draft.name !== previous.draft.name ||
-        draft.targetCompany !== previous.draft.targetCompany ||
-        draft.targetRole !== previous.draft.targetRole) &&
-      JSON.stringify(draft.companies) ===
-        JSON.stringify(previous.draft.companies) &&
-      JSON.stringify(draft.template) === JSON.stringify(previous.draft.template)
-    )
-      draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
-    draft.revision++;
-    if (
-      draft.baseline &&
+    const companiesChanged =
       JSON.stringify(draft.companies) !==
-        JSON.stringify(previous.draft.companies)
-    )
-      draft.baseline.changed = true;
+      JSON.stringify(previous.draft.companies);
+    const metadataChanged =
+      draft.name !== previous.draft.name ||
+      draft.targetCompany !== previous.draft.targetCompany ||
+      draft.targetRole !== previous.draft.targetRole;
+    if (restoring || metadataChanged) {
+      const contentChanged =
+        companiesChanged ||
+        JSON.stringify(draft.template) !==
+          JSON.stringify(previous.draft.template);
+      if (restoring && !contentChanged && !metadataChanged) return true;
+      if (!contentChanged)
+        draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
+      else if (restoring) upload.invalidate(false);
+    }
+    draft.revision++;
+    if (draft.baseline && companiesChanged) draft.baseline.changed = true;
     latest.current = { ...latest.current, draft };
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
@@ -537,7 +540,7 @@ function Studio({
               record={record}
               duplicate={duplicate}
               restore={(edit) => {
-                upload.edit(edit);
+                void change(edit, true);
                 setEditorKey((key) => key + 1);
               }}
               linked={submissions(workspace.plan, record.id)}
