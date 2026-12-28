@@ -292,7 +292,12 @@ export function PracticeWorkspace({
     setMessage("");
   }
   function edit(answer: string, patch: Partial<Session> = {}) {
-    reset();
+    if (context && !proposal) {
+      setReview(undefined);
+      setMessage("");
+    } else {
+      reset();
+    }
     save({
       ...s,
       ...patch,
