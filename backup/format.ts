@@ -28,7 +28,10 @@ const company = z.object({
   sessions: z.array(session.pick({
     id: true, role: true, round: true, question: true, label: true, answer: true,
     revision: true, finished: true, story: true, origin: true,
-  }).extend({ revision: z.int().nonnegative() }).refine(s => !s.finished || !!s.answer.trim())).optional(),
+  }).extend({ revision: z.int().nonnegative() })
+    .refine(s => !s.finished || !!s.answer.trim())
+    .refine(s => s.question.type === "Behavioral" ||
+      (s.question.type === "System design" && s.story === undefined && s.origin === undefined))).optional(),
   practice: z.array(practice.pick({
     id: true, role: true, round: true, name: true, question: true, paused: true, prompt: true,
     kind: true, date: true, assistance: true, notes: true,

@@ -44,7 +44,9 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   stay within the same role.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
-  across sessions. Role selections must be unique. Only Behavioral questions
+  across sessions. Behavioral sessions can include pasted or linked stories.
+  System design sessions support written notes only. Coding questions can
+  have independent practice logs but no sessions. Role selections must be unique. Only Behavioral questions
   can select criteria, each once from the evaluation rubric. Round sessions must match the expected role and format
   (Other accepts any format). A finished round session requires a matching
   practice entry with the same ID. Independent logs remain separate.

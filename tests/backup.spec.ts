@@ -166,6 +166,11 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     await expect(panel.getByText("Duplicate ID or broken reference")).toBeVisible();
     await expect(panel.getByText("Resume versions (2)")).toHaveCount(0);
   }
+  const linked = JSON.parse(raw);
+  linked.companies[0].questions[0].type = "System design";
+  linked.companies[0].sessions[0].question.type = "System design";
+  await inspect(page, linked);
+  await expect(panel.getByText("Invalid or unknown")).toBeVisible();
   const blank = { companies: [], template: { ...data.drafts[0].template, name: " ", links: [] } };
   await inspect(page, { ...JSON.parse(raw), drafts: [{ ...data.drafts[0], ...blank }] });
   await expect(panel.getByText("Resume drafts (1)")).toBeVisible();
@@ -232,6 +237,24 @@ test("inspection checks historical question scope and completed round logs", asy
       await inspect(page, { ...data, companies: [{ ...current, ...change }] });
       await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
     }
+  }
+  const problem = { ...question, type: "Coding" };
+  const design = { ...question, type: "System design" };
+  const notes = { ...session, question: design };
+  await inspect(page, { ...data, companies: [{
+    ...company, questions: [design], sessions: [notes], practice: [log],
+  }] });
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  const codingLog = { ...current, questions: [problem], practice: [{ ...independent, round: coding }] };
+  await inspect(page, { ...data, companies: [codingLog] });
+  await expect(page.getByText("Interview practice (1)")).toBeVisible();
+  for (const invalid of [
+    { ...codingLog, sessions: [{ ...standalone, question: problem }] },
+    { ...company, questions: [design], sessions: [{ ...notes, story: "Pasted story" }], practice: [log] },
+    { ...company, sessions: [{ ...standalone, question: design, story: "" }], practice: [] },
+  ]) {
+    await inspect(page, { ...data, companies: [invalid] });
+    await expect(page.getByText("Invalid or unknown")).toBeVisible();
   }
   const draft = { ...session, finished: undefined };
   const paused = { ...log, id: id(), paused: true };
