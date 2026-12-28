@@ -1,0 +1,607 @@
+import { test, expect, type Page } from "@playwright/test";
+import { type DesignTask, evidence, validateDesign } from "../design";
+import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
+const key = "offerbound.plan.v2";
+async function seed(page: Page, withSignal = false) {
+  const id = () => crypto.randomUUID();
+  const round = { id: id(), type: "System design", name: "Reliability" };
+  const role = {
+    id: id(),
+    level: "Senior",
+    title: "Platform Engineer",
+    location: "",
+    stages: [
+      { id: id(), order: "Single", name: "Onsite", interviews: [round] },
+    ],
+  };
+  const question = {
+    id: id(),
+    type: round.type,
+    text: "Design stable retries",
+    detail: "Bound outage traffic",
+    roles: [],
+    version: 3,
+    focus: [
+      {
+        topic: "Availability",
+        check: "Bound retry load",
+        priority: "Required",
+        Junior: "",
+        Senior: "Use backoff",
+        Staff: "",
+      },
+      {
+        topic: "Caching",
+        check: "excluded secret",
+        priority: "Out of scope",
+        Junior: "",
+        Senior: "",
+        Staff: "",
+      },
+    ],
+  };
+  const company = {
+    id: id(),
+    name: "Harbor",
+    roles: [role],
+    questions: [question],
+    runbookVersion: 2,
+    signals: withSignal
+      ? [
+          {
+            id: id(),
+            name: "Reliability",
+            source: "Handbook",
+            notes: "Own recovery",
+            example: "Replay",
+          },
+        ]
+      : [],
+  };
+  const plan = {
+    companies: [company, { id: id(), name: "unrelated secret", roles: [] }],
+    selected: company.id,
+    selectedRole: role.id,
+    attempts: [],
+    connections: ["codex"],
+    tests: [
+      {
+        id: id(),
+        date: new Date().toISOString(),
+        provider: "codex",
+        engine: "gpt-6.2-sol",
+        outcome: "Completed",
+        usage: {},
+      },
+    ],
+  };
+  await page.goto("/targets");
+  await page.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [key, JSON.stringify(plan)],
+  );
+  await namedProfiles(page);
+  const url = "/targets?company=" + company.id + "&role=" + role.id;
+  await page.goto(url + "&view=Questions");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const state = () =>
+    page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
+      key,
+    );
+  return { click, state, url, round, role };
+}
+test("SD: diagram evidence distinguishes arrow direction and frame membership", () => {
+  const project = (reverse: boolean) =>
+    evidence(
+      {
+        fields: {},
+        diagramRevision: 1,
+        level: "General",
+        scene: JSON.stringify({
+          elements: [
+            {
+              type: "frame",
+              id: "region",
+              name: "West",
+              backgroundColor: "#ffffff",
+              fillStyle: "solid",
+            },
+            {
+              type: "arrow",
+              strokeStyle: "dashed",
+              strokeColor: "#000000",
+              frameId: "region",
+              startBinding: { elementId: "API" },
+              endBinding: { elementId: "Queue" },
+              startArrowhead: reverse ? "arrow" : null,
+              endArrowhead: reverse ? null : "arrow",
+            },
+          ],
+        }),
+      },
+      "Architecture",
+    ).map((row) => JSON.parse(row.value));
+  const [frame, forward] = project(false);
+  expect(frame).toMatchObject({
+    id: "region",
+    name: "West",
+    backgroundColor: "#ffffff",
+    fillStyle: "solid",
+  });
+  expect(forward).toMatchObject({
+    frameId: "region",
+    strokeStyle: "dashed",
+    strokeColor: "#000000",
+    startArrowhead: null,
+    endArrowhead: "arrow",
+  });
+  expect(project(true)[1]).toMatchObject({
+    startArrowhead: "arrow",
+    endArrowhead: null,
+  });
+});
+test("SD: only rendered strokes and fills count as diagram evidence", () => {
+  const path = [[0, 0], [60, 0], [60, 60]];
+  const elements = [
+    { type: "text", strokeColor: "#abc0" },
+    { type: "arrow", strokeColor: "#11223300" },
+    { type: "ellipse", backgroundColor: "#fff0" },
+    { type: "diamond", backgroundColor: "#11223300" },
+    { type: "line", points: path },
+    { type: "freedraw", points: path },
+    { type: "line", points: [...path, [0, 0]] },
+    { type: "freedraw", points: [...path, [0, 0]] },
+    { type: "rectangle" },
+    { type: "ellipse", strokeColor: "#123", backgroundColor: "transparent" },
+    { type: "frame", id: "west", name: "West", backgroundColor: "transparent" },
+    { type: "image", backgroundColor: "transparent" },
+    { type: "text", strokeColor: "#123", text: "Visible", frameId: "west" },
+    { type: "text", strokeColor: "#123", text: "Hidden", frameId: "inner" },
+    { type: "magicframe", id: "inner", frameId: "outer" },
+    { type: "frame", id: "outer", opacity: 0 },
+    { type: "frame", id: "a", frameId: "b" },
+    { type: "frame", id: "b", frameId: "a" },
+  ].map((element, id) => ({
+    id, strokeColor: "transparent", backgroundColor: "#fff", ...element,
+  }));
+  const rows = evidence({
+    fields: {}, level: "General", diagramRevision: 1,
+    scene: JSON.stringify({ elements }),
+  }, "Architecture");
+  expect(rows.map((row) => JSON.parse(row.value).id)).toEqual([
+    6, 7, 8, 9, "west", 11, 12,
+  ]);
+});
+test("SD: invisible shapes survive reopening without qualifying for finish", async ({
+  page,
+}) => {
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  const notes = page.getByLabel("Design notes");
+  await notes.fill("Temporary notes");
+  await page.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const answer = plan.companies[0].sessions[0].design.answer;
+    answer.scene = JSON.stringify({
+      elements: [
+        {
+          type: "rectangle",
+          id: "hidden",
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          opacity: 0,
+          version: 1,
+          versionNonce: 122,
+        },
+        {
+          type: "rectangle",
+          id: "transparent",
+          x: 120,
+          y: 0,
+          width: 100,
+          height: 100,
+          opacity: 100,
+          strokeColor: "transparent",
+          backgroundColor: "transparent",
+          version: 1,
+          versionNonce: 123,
+        },
+        {
+          type: "rectangle",
+          id: "child",
+          frameId: "boundary",
+          x: 260,
+          y: 20,
+          width: 60,
+          height: 60,
+          strokeColor: "#123456",
+          opacity: 100,
+          version: 1,
+          versionNonce: 124,
+        },
+        {
+          type: "frame",
+          id: "boundary",
+          x: 240,
+          y: 0,
+          width: 100,
+          height: 100,
+          opacity: 0,
+          version: 1,
+          versionNonce: 125,
+        },
+      ],
+    });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click("Resume practice");
+  await notes.fill("");
+  const draft = (await state()).sessions[0];
+  expect(draft.answer).toBe("");
+  expect(JSON.parse(draft.design.answer.scene).elements).toMatchObject([
+    { opacity: 0 },
+    { opacity: 100, strokeColor: "transparent", backgroundColor: "transparent" },
+    { id: "child", frameId: "boundary", opacity: 100 },
+    { id: "boundary", opacity: 0 },
+  ]);
+  await page.reload();
+  await click("Resume practice");
+  for (const name of ["Check architecture", "Evaluate full design", "Finish practice"])
+    await expect(page.getByRole("button", { name })).toBeDisabled();
+  await notes.fill("Queue");
+  await expect(page.getByRole("button", { name: "Finish practice" })).toBeEnabled();
+});
+test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", async ({
+  page,
+}, info) => {
+  const { click, state, url, round } = await seed(page);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Delayed queue");
+  const canvas = page.locator(".drawing canvas.excalidraw__canvas.interactive");
+  await expect(canvas).toBeVisible();
+  await canvas.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("architecture.png") });
+  await canvas.click();
+  await page.keyboard.press("r");
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.35, box.y + 180);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.68, box.y + 260, { steps: 5 });
+  await page.mouse.up();
+  const scene = async () =>
+    JSON.parse(
+      (await state()).sessions[0].design.answer.scene || '{"elements":[]}',
+    ).elements;
+  await expect.poll(async () => (await scene())[0]?.type).toBe("rectangle");
+  const rect = (await scene())[0];
+  let checkedEvidence: DesignTask["evidence"] = [];
+  await page.route("**/local-assessment", async (route) => {
+    const t: DesignTask = route.request().postDataJSON().coach;
+    if (t.mode === "Check") checkedEvidence = t.evidence;
+    const diagram = t.evidence.find((e) => e.field === "Diagram")!.value;
+    expect(JSON.parse(diagram)).toMatchObject({
+      id: rect.id,
+      type: "rectangle",
+    });
+    expect(diagram).not.toContain("seed");
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body:
+        JSON.stringify({
+          type: "complete",
+          data: {
+            feedback: {
+              evidence: diagram,
+              strength: "Queue shown",
+              judgment: "Supported",
+              next: "How is load limited?",
+              score: t.mode === "Check" ? 0 : 3,
+            },
+            usage: {},
+          },
+        }) + "\n",
+    });
+  });
+  const architecture = page.locator("#design-Architecture");
+  const check = architecture.getByText(/^Draft check ·/);
+  await click("Check architecture");
+  await click("Approve and send");
+  await expect(check).toBeVisible();
+  await click("Evaluate full design");
+  await click("Approve and send");
+  await expect(page.getByText("1 of 7 sections scored")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Capacity · Skipped" }),
+  ).toBeVisible();
+  const { revision, design } = (await state()).sessions[0];
+  expect(rect.width).toBeGreaterThan(30);
+  expect((await state()).practice).toBeFalsy();
+  await page.reload();
+  await click("Resume practice");
+  await expect(canvas).toBeVisible();
+  await expect(page.getByLabel("Design notes")).toHaveValue("Delayed queue");
+  await canvas.click();
+
+  expect((await state()).sessions[0].revision).toBe(revision);
+  await expect(check).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await scene())[0]?.x).toBeGreaterThan(rect.x);
+  await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await scene())[0]?.x).toBe(rect.x);
+  const restored = (await state()).sessions[0].design.answer;
+  expect(restored.diagramRevision).toBeGreaterThan(design.answer.diagramRevision);
+  expect(evidence(restored, "Architecture")).toEqual(checkedEvidence);
+  await expect(architecture.getByText(/Check out of date/)).toBeVisible();
+  await expect(check).toHaveCount(0);
+  await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
+  await click("Back to questions");
+  await page.goto(url);
+  await page.getByText("Browse questions").click();
+  await click("Practice question");
+  await expect(page.getByLabel("Design notes")).toHaveValue("");
+  await page.getByLabel("Core entities", { exact: true }).fill("Job");
+  await click("Finish practice");
+  expect((await state()).practice[0]).toMatchObject({
+    round: round.id,
+    assistance: "Unassessed",
+  });
+  await page.goto(url + "&view=Questions");
+  await click("Resume practice");
+  await click("Finish practice");
+  expect((await state()).practice).toHaveLength(1);
+  expect(
+    (await state()).sessions.filter((s: { finished?: string }) => s.finished),
+  ).toHaveLength(2);
+});
+test("SD: consent, retry, scoped checks, stale evidence and level-specific scores", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { click, state, role } = await seed(page, true);
+  const calls: DesignTask[] = [];
+  let fail = true;
+  await page.route("**/local-assessment", async (route) => {
+    const body = route.request().postDataJSON();
+    expect(JSON.stringify(body)).not.toMatch(
+      /secret|profileId|Preferred|Alternate/,
+    );
+    const t: DesignTask = body.coach;
+    calls.push(t);
+    if (t.mode === "Check") expect(t.context).toBeUndefined();
+    if (t.mode === "Company")
+      expect(t.expectation).toContain(
+        "Source: Handbook\nCandidate notes: Own recovery",
+      );
+    else expect(JSON.stringify(t)).not.toContain("Own recovery");
+    if (t.section === "Architecture") {
+      expect(t.context).toContainEqual({
+        field: "Functional requirements",
+        value: "Bounded retries",
+      });
+    }
+    if (fail) {
+      fail = false;
+      return route.fulfill({ status: 502 });
+    }
+    const staff = t.level === "Staff";
+    const feedback = {
+      evidence: t.evidence[0].value,
+      strength: "Bounded traffic",
+      judgment: staff ? "Insufficient evidence" : "Supported",
+      next: "How will recovery be verified?",
+      score: t.mode === "Score" ? (staff ? 2 : 3) : 0,
+    };
+    expect(
+      validateDesign(t, { ...feedback, evidence: "invented" }),
+    ).toBeUndefined();
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: JSON.stringify({
+        type: "complete",
+        data: { feedback, usage: {} },
+      }) + "\n",
+    });
+  });
+  async function streamProgress() {
+    await page.evaluate(() => {
+      const request = window.fetch;
+      window.fetch = async (url, init) => {
+        const response = await request(url, init);
+        if (url !== "/local-assessment" || !response.ok) return response;
+        const task = JSON.parse(String(init?.body)).coach;
+        if (
+          task.level !== "Senior" ||
+          (task.section !== "Requirements" && task.mode !== "Company")
+        )
+          return response;
+        const complete = await response.arrayBuffer();
+        const signal = init?.signal ?? undefined;
+        const body = new ReadableStream({
+          start(controller) {
+            const event = { type: "finding", fields: { finding: "Bounded" } };
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+            window.addEventListener(
+              "finish-finding",
+              () => {
+                controller.enqueue(new Uint8Array(complete));
+                controller.close();
+              },
+              { once: true, signal },
+            );
+            signal?.addEventListener("abort", () => controller.error(Error()));
+          },
+        });
+        return new Response(body, { headers: response.headers });
+      };
+    });
+  }
+  async function finish(status: string) {
+    const progress = page.getByRole("status").filter({ hasText: status });
+    await expect(progress).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-finding")));
+    await expect(progress).toHaveCount(0);
+  }
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await overrideDefault(page.getByLabel("Agent and model"));
+  const input = page.getByRole("textbox", {
+    name: "Functional requirements",
+    exact: true,
+  });
+  await input.fill("Retry with backoff");
+  await click("Check requirements");
+  await input.fill("Retry with bounded backoff");
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await click("Check requirements");
+  const settings = await page.context().newPage();
+  await settings.goto("/agents");
+  await recoverModel(settings);
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await settings.close();
+  expect(calls).toHaveLength(0);
+  async function send(name: string) {
+    await click(name);
+    await click("Approve and send");
+  }
+  await send("Check requirements");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await streamProgress();
+  await send("Check requirements");
+  await finish("Checking Requirements · Bounded");
+  await expect(
+    page.locator("#design-Requirements").getByText("Draft check · Senior"),
+  ).toBeVisible();
+  expect(calls[1].brief).toEqual([
+    expect.objectContaining({ anchor: "Use backoff" }),
+  ]);
+  expect(
+    (await state()).sessions[0].design.reports[1].cards[0].receipt.profileName,
+  ).toBe("Alternate");
+  await page.reload();
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Resume practice");
+  await expect(
+    page.locator("#design-Requirements").getByText("Draft check · Senior"),
+  ).toBeVisible();
+  await page.getByLabel("Average RPS").fill("25");
+  await page.getByLabel("Peak RPS").fill("100");
+  await page.getByLabel("Design notes").fill("Retry with bounded backoff.");
+  await expect(
+    page.locator("#design-Requirements").getByText("Draft check · Senior"),
+  ).toBeVisible();
+  await input.fill("Bounded retries");
+  await expect(page.getByText(/Check out of date/)).toBeVisible();
+  await streamProgress();
+  await send("Evaluate full design");
+  await finish("Evaluating Requirements · Bounded");
+  const companyProgress = "Checking company signals · Bounded";
+  await expect(page.getByText(companyProgress)).toBeVisible();
+  const score = page.getByText("Requirements · Senior · 3 Meets bar");
+  await expect(score).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto("/agents");
+  await other.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.tests.unshift({
+      ...plan.tests[0],
+      id: crypto.randomUUID(),
+      date: new Date().toISOString(),
+    });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await expect(page.getByText(/Result discarded/)).toBeVisible();
+  await expect(page.getByText(companyProgress)).toHaveCount(0);
+  await expect(score).toHaveCount(0);
+  expect((await state()).sessions[0].design.reports).toHaveLength(2);
+  await other.close();
+  await send("Evaluate full design");
+  await finish("Evaluating Requirements · Bounded");
+  await finish(companyProgress);
+  await expect(page.getByText("3 of 7 sections scored")).toBeVisible();
+  await send("Evaluate full design");
+  await finish("Evaluating Requirements · Bounded");
+  await expect(page.getByText(companyProgress)).toBeVisible();
+  await expect(page.getByText("No documented company signal.")).toHaveCount(0);
+  await finish(companyProgress);
+  await expect(page.getByText("Data flow · Skipped")).toBeVisible();
+  await expect(page.getByText("API · Unscored")).toBeVisible();
+  await page
+    .getByText("Architecture · 3 Meets bar", { exact: true })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/#design-Architecture/);
+  await page.getByLabel("Target level").selectOption("Staff");
+  await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
+  await send("Evaluate full design");
+  await expect(
+    page.getByRole("link", { name: "Architecture · 2 Needs detail" }),
+  ).toBeVisible();
+  await click("Finish practice");
+  const saved = (await state()).sessions[0];
+  expect(saved.evaluated).toBe(true);
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText("Target level · Staff")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Harbor · Platform Engineer · Role level: Senior · Standalone · System design · Question v3",
+    ),
+  ).toBeVisible();
+  expect(
+    saved.design.reports.map(
+      (r: { answer: { level: string } }) => r.answer.level,
+    ),
+  ).toEqual(["Senior", "Senior", "Senior", "Senior", "Staff"]);
+  expect((await state()).practice).toBeFalsy();
+});
+test("QB-2: focus presets preserve edits, preview exclusions and version the brief", async ({
+  page,
+}) => {
+  const { click, state } = await seed(page);
+  await click("Edit question");
+  await click("Distributed cache");
+  await page.getByLabel("Expiry check").fill("What bounds staleness?");
+  await click("Distributed cache");
+  await click("Analytics dashboard");
+  await page.getByLabel("Latency priority").selectOption("Deep dive");
+  await page.getByLabel("Expiry · Senior").fill("Bound clock skew");
+  const type = page.getByLabel("Question type");
+  await type.selectOption("Behavioral");
+  await type.selectOption("Coding");
+  await type.selectOption("System design");
+  await click("Preview evaluation brief");
+  await expect(
+    page.getByText("Required · Expiry · What bounds staleness?", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText(/Out of scope · Caching/)).toBeVisible();
+  await expect(page.getByText(/Deep dive · Latency/)).toBeVisible();
+  await expect(page.getByText(/Senior · Bound clock skew/)).toBeVisible();
+  await page.getByLabel("Design prompt").fill("New prompt " + "a".repeat(3050));
+  await expect(page.locator("dialog .response")).toContainText("New prompt");
+  await click("Save question");
+  const q = (await state()).questions[0];
+  expect(q.version).toBe(4);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Partition by key");
+  await expect(
+    page.getByRole("button", { name: "Check architecture" }),
+  ).toBeEnabled();
+  expect(q.focus).toContainEqual(
+    expect.objectContaining({
+      topic: "Expiry",
+      check: "What bounds staleness?",
+      Senior: "Bound clock skew",
+    }),
+  );
+  expect(q.focus).toContainEqual(
+    expect.objectContaining({ topic: "Retention/purge" }),
+  );
+});

@@ -1,4 +1,4 @@
-import type { Role } from "./plan";
+import type { Company, Role } from "./plan";
 import type { Prompt } from "./interviews";
 
 export const rubricVersion = 1;
@@ -53,5 +53,19 @@ export function anchors(question: Prompt, role?: Role) {
         "Below bar: " + below + ".",
         "Insufficient evidence: the answer does not establish this behavior.",
       ].join(" "),
+    }));
+}
+
+export function documentedSignals(company: Company) {
+  return (company.signals ?? [])
+    .filter((signal) => signal.source.trim() || signal.notes.trim())
+    .map((signal) => ({
+      signal,
+      expectation: [
+        "Company signal: " + signal.name,
+        "Source: " + (signal.source || "Candidate"),
+        "Candidate notes: " + signal.notes,
+        "Example in action: " + (signal.example || "None recorded"),
+      ].join("\n"),
     }));
 }

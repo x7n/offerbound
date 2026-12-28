@@ -1,3 +1,4 @@
+import { designInstructions, type DesignTask } from "../design.ts";
 import { spawn } from "node:child_process";
 import { mkdir, symlink } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
@@ -28,7 +29,7 @@ export const disabledTools = [
 export async function codexScan(
   root: string,
   model: string,
-  task: ScanTask | FitTask,
+  task: ScanTask | FitTask | DesignTask,
   format: string,
   signal: AbortSignal,
   send: Send,
@@ -134,7 +135,11 @@ export async function codexScan(
               sandbox: "read-only",
               cwd,
               baseInstructions:
-                task.kind === "fit" ? fitInstructions : scanInstructions,
+                task.kind === "design"
+                  ? designInstructions
+                  : task.kind === "fit"
+                    ? fitInstructions
+                    : scanInstructions,
             },
             2,
           );
@@ -222,7 +227,7 @@ export async function codexScan(
     }
     throw Error();
   } catch (error) {
-    if (task.kind !== "fit" || !counts || signal.aborted) throw error;
+    if (task.kind === "scan" || !counts || signal.aborted) throw error;
     return { value: undefined, counts };
   } finally {
     signal.removeEventListener("abort", stop);

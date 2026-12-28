@@ -1,8 +1,9 @@
 # Company question practice v1
 
 This slice of [#14](https://github.com/x7n/offerbound/issues/14) covers private
-questions and behavioral practice. System design uses written notes until its
-section editor ships. Coding stays authoring-only. Public changes belong in
+questions and behavioral practice. See also [system design
+practice](system-design-practice.md). Coding stays authoring-only.
+Public changes belong in
 [#17](https://github.com/x7n/offerbound/issues/17).
 
 ## Launch and persistence
@@ -17,7 +18,8 @@ section editor ships. Coding stays authoring-only. Public changes belong in
 - PH-1. The session identity includes question type, company and question IDs,
   and optional role and round IDs. Save the response locally while editing.
   Reopen the original question snapshot after edits. Clearing the response
-  removes the draft unless it has evaluation or rewrite history.
+  removes the draft unless it retains a diagram, feedback requests or
+  rewrite history.
   Finish practice seals a nonblank response with the current round label.
   A later attempt starts fresh.
 - PH-2. All completed sessions appear under the question. Only round launches

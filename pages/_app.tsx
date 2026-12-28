@@ -10,6 +10,7 @@ import { questions, usePlan } from "../plan";
 import { LocalDateProvider } from "../LocalDate";
 import "../styles.css";
 import "../resume/studio.css";
+import "@excalidraw/excalidraw/index.css";
 
 const sections = {
   "/": { label: "Today", icon: Orbit },

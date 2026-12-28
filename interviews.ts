@@ -1,3 +1,4 @@
+import { design, focus } from "./design";
 import { receipt } from "./agents";
 import { judgment } from "./coaching";
 import { z } from "zod";
@@ -35,6 +36,7 @@ export const prompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
   version: z.number().int().positive().optional(),
+  focus: z.array(focus).optional(),
   criteria: z.array(z.string()).optional(),
   text: nonblank,
   detail: z.string(),
@@ -67,6 +69,7 @@ export const evaluation = z.object({
 export const session = z.object({
   id: z.uuid(),
   question: prompt,
+  design: design.optional(),
   role: z.uuid().optional(),
   round: z.uuid().optional(),
   label: name,

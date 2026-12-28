@@ -1,3 +1,4 @@
+import { designFinding } from "../design.ts";
 import {
   fitInstructions,
   fitOutput,
@@ -71,7 +72,9 @@ function validated(
   };
   if (task) {
     const output =
-      task.kind === "criterion" || task.kind === "rewrite"
+      task.kind === "design" ||
+      task.kind === "criterion" ||
+      task.kind === "rewrite"
         ? validateCoach(task, value)
         : task.kind === "scan"
           ? validateScan(task, value)
@@ -255,17 +258,19 @@ export async function run(
   const format = task
     ? JSON.stringify(
         z.toJSONSchema(
-          task.kind === "criterion"
-            ? judgment
-            : task.kind === "rewrite"
-              ? proposal
-              : task.kind === "scan"
-                ? scanOutput
-                : task.kind === "fit"
-                  ? fitOutput
-                  : task.kind === "import"
-                    ? section
-                    : finding,
+          task.kind === "design"
+            ? designFinding
+            : task.kind === "criterion"
+              ? judgment
+              : task.kind === "rewrite"
+                ? proposal
+                : task.kind === "scan"
+                  ? scanOutput
+                  : task.kind === "fit"
+                    ? fitOutput
+                    : task.kind === "import"
+                      ? section
+                      : finding,
           {
             target: "draft-7",
           },
@@ -276,7 +281,9 @@ export async function run(
   const cwd = await mkdtemp(join(tmpdir(), "offerbound-"));
   try {
     if (
-      (task?.kind === "scan" || task?.kind === "fit") &&
+      (task?.kind === "design" ||
+        task?.kind === "scan" ||
+        task?.kind === "fit") &&
       provider === "codex"
     ) {
       const { value, counts } = await codexScan(
@@ -291,10 +298,17 @@ export async function run(
     }
     await writeFile(join(cwd, "schema.json"), format);
     signal.throwIfAborted();
-    const notify = send && "task" in input ? observe(input, send) : undefined;
+    const notify =
+      send && coach?.kind === "design"
+        ? observe({ provider, task: coach }, send)
+        : send && "task" in input
+          ? observe(input, send)
+          : undefined;
     const args = adapter.args(
       engine,
-      task?.kind === "criterion" || task?.kind === "rewrite"
+      task?.kind === "design" ||
+        task?.kind === "criterion" ||
+        task?.kind === "rewrite"
         ? coachPrompt(task).split("\n")[0]
         : task?.kind === "scan"
           ? scanInstructions

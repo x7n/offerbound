@@ -1,3 +1,4 @@
+import type { DesignTask } from "../design.ts";
 import {
   fieldProjection,
   type ScanRequest,
@@ -13,7 +14,28 @@ export const scanOutputLimit = 1024 * 1024;
 // Expose only public fields projected from structured output. Keep raw provider
 // messages, reasoning, tool activity and diagnostics out of the browser.
 export type Send = (event: StreamEvent) => void;
-export function project(task: ScanTask | FitTask, send: Send) {
+export function project(task: ScanTask | FitTask | DesignTask, send: Send) {
+  if (task.kind === "design") {
+    let previous = "";
+    return (fragment: string) => {
+      if (fragment.length > scanOutputLimit) throw Error();
+      try {
+        const value = parse(fragment, Allow.STR | Allow.OBJ);
+        const finding = value?.strength;
+        if (
+          typeof finding === "string" &&
+          finding &&
+          finding.length <= 3000 &&
+          finding !== previous
+        ) {
+          previous = finding;
+          send({ type: "finding", fields: { finding } });
+        }
+      } catch {
+        return;
+      }
+    };
+  }
   const fields =
     task.kind === "fit" ? fitProjection(task) : fieldProjection(task);
   return (fragment: string) => {
@@ -28,7 +50,10 @@ export function project(task: ScanTask | FitTask, send: Send) {
   };
 }
 export function observe(
-  input: ResumeRequest | ScanRequest | { provider: string; task: FitTask },
+  input:
+    | ResumeRequest
+    | ScanRequest
+    | { provider: string; task: FitTask | DesignTask },
   send: Send,
 ) {
   let projectScan: ReturnType<typeof project> | undefined;
@@ -51,7 +76,12 @@ export function observe(
       }
       return;
     }
-    if (input.task.kind === "scan" || input.task.kind === "fit") return;
+    if (
+      input.task.kind === "design" ||
+      input.task.kind === "scan" ||
+      input.task.kind === "fit"
+    )
+      return;
     const rows = (value as { stories?: unknown })?.stories;
     if (!Array.isArray(rows) || rows.length > 40) return;
     for (const [index, row] of rows.entries()) {
@@ -95,7 +125,11 @@ export function observe(
         Number.isInteger(event.index)
       ) {
         block = event.index;
-        if (input.task.kind === "scan" || input.task.kind === "fit") {
+        if (
+          input.task.kind === "design" ||
+          input.task.kind === "scan" ||
+          input.task.kind === "fit"
+        ) {
           send({ type: "started" });
           projectScan = project(input.task, send);
         }

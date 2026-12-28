@@ -1,3 +1,4 @@
+import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
 import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -13,11 +14,22 @@ import {
 } from "./coaching";
 import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
-import { matchesDraft, session, type Evaluation, type Session } from "./interviews";
+import {
+  matchesDraft,
+  session,
+  type Evaluation,
+  type Session,
+} from "./interviews";
 import { useLocalDate } from "./LocalDate";
-import { evaluationKey, modelConsentKey, readWorkspace, testedModels, type Company } from "./plan";
+import {
+  evaluationKey,
+  modelConsentKey,
+  readWorkspace,
+  testedModels,
+  type Company,
+} from "./plan";
 import { roleLabel } from "./readiness";
-import { anchors, rubricVersion } from "./runbook";
+import { anchors, documentedSignals, rubricVersion } from "./runbook";
 
 type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
@@ -116,18 +128,22 @@ export function SessionHistory({
   session: Session;
 }) {
   return (
-    <div className="record">
+    <div className={s.design ? "record design" : "record"}>
       <strong>
         {s.finished} · {s.label} · {status(s.evaluated)}
       </strong>
       <small>
-        {target(company, s)} ·{" "}
-        {s.origin?.label ?? (s.story ? "Private story" : "Written response")} ·
-        Question v{s.question.version ?? 1}
+        {s.design?.target ?? target(company, s)} ·{" "}
+        {s.design
+          ? "System design"
+          : (s.origin?.label ??
+            (s.story ? "Private story" : "Written response"))}{" "}
+        · Question v{s.question.version ?? 1}
       </small>
       <p className="response">{s.question.text}</p>
       <p className="response">{s.question.detail}</p>
       <p className="response">{s.answer}</p>
+      <DesignHistory s={s} />
       <Reports session={s} />
     </div>
   );
@@ -142,44 +158,6 @@ export function PracticeWorkspace({
   close,
 }: Props) {
   const [s, setSession] = useState(initial);
-  const response = useRef<HTMLTextAreaElement>(null);
-  const replacing = useRef(false);
-  const deletion = useRef<{
-    type: string;
-    start: string;
-    caret: number;
-  } | null>(null);
-  const removed = useRef<{
-    replacedAnswer: string;
-    beforeDeletion?: string;
-    original?: string;
-    source: Pick<Session, "story" | "origin" | "rewritten">;
-  } | null>(null);
-  useEffect(() => {
-    const field = response.current!;
-    function beforeInput({ inputType }: InputEvent) {
-      replacing.current =
-        field.selectionStart === 0 && field.selectionEnd === field.value.length;
-      if (
-        field.selectionStart !== field.selectionEnd ||
-        (inputType !== "deleteContentBackward" && inputType !== "deleteContentForward")
-      ) {
-        deletion.current = null;
-      } else if (
-        deletion.current?.type !== inputType ||
-        deletion.current.caret !== field.selectionStart
-      ) {
-        deletion.current = {
-          type: inputType,
-          start: field.value,
-          caret: field.selectionStart,
-        };
-      }
-    }
-    field.addEventListener("beforeinput", beforeInput);
-    return () => field.removeEventListener("beforeinput", beforeInput);
-  }, []);
-
   const [unsaved, setUnsaved] = useState(false);
   const [stored, setStored] = useState(
     company.sessions?.find((d) => d.id === initial.id),
@@ -194,19 +172,21 @@ export function PracticeWorkspace({
       (!round || (round.type !== "Other" && round.type !== s.question.type))) ||
     JSON.stringify(stored) !==
       JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
-    !!company.sessions?.some(
-      (d) => d.id !== s.id && matchesDraft(d, s),
-    );
-  const date = useLocalDate();
+    !!company.sessions?.some((d) => d.id !== s.id && matchesDraft(d, s));
   const q = s.question;
+  const question = [q.text, q.detail].filter(Boolean).join("\n");
   const source =
-    s.origin?.label ?? (s.story ? "Private story" : "Written response");
+    q.type === "System design"
+      ? "System design"
+      : (s.origin?.label ?? (s.story ? "Private story" : "Written response"));
   function save(draft: Session) {
     if (conflict) return false;
     const next = { ...draft, label };
     const discard =
       !next.finished &&
       !next.answer.trim() &&
+      !next.design?.answer.scene &&
+      !next.design?.reports.length &&
       !next.evaluations.length &&
       !next.changes.length;
     const record = {
@@ -241,9 +221,86 @@ export function PracticeWorkspace({
     const ok = update(record);
     if (ok) setStored(discard ? undefined : session.parse(next));
     setUnsaved(!ok);
-    setSession(ok ? next : { ...next, finished: undefined, evaluated: undefined });
+    setSession(
+      ok ? next : { ...next, finished: undefined, evaluated: undefined },
+    );
     return ok;
   }
+  const props = {
+    s,
+    company,
+    plan,
+    role,
+    label,
+    save,
+    close,
+    conflict,
+    unsaved,
+    stored: !!stored,
+  };
+  return q.type === "System design" ? (
+    <DesignPractice {...props} />
+  ) : (
+    <BehavioralPractice {...props} question={question} source={source} />
+  );
+}
+
+function BehavioralPractice({
+  s,
+  company,
+  plan,
+  role,
+  label,
+  save,
+  close,
+  conflict,
+  unsaved,
+  stored,
+  question,
+  source,
+}: PracticeProps & { question: string; source: string }) {
+  const q = s.question;
+  const date = useLocalDate();
+  const response = useRef<HTMLTextAreaElement>(null);
+  const replacing = useRef(false);
+  const deletion = useRef<{
+    type: string;
+    start: string;
+    caret: number;
+  } | null>(null);
+  const removed = useRef<{
+    replacedAnswer: string;
+    beforeDeletion?: string;
+    original?: string;
+    source: Pick<Session, "story" | "origin" | "rewritten">;
+  } | null>(null);
+  useEffect(() => {
+    if (!response.current) return;
+    const field = response.current;
+    function beforeInput({ inputType }: InputEvent) {
+      replacing.current =
+        field.selectionStart === 0 && field.selectionEnd === field.value.length;
+      if (
+        field.selectionStart !== field.selectionEnd ||
+        (inputType !== "deleteContentBackward" &&
+          inputType !== "deleteContentForward")
+      ) {
+        deletion.current = null;
+      } else if (
+        deletion.current?.type !== inputType ||
+        deletion.current.caret !== field.selectionStart
+      ) {
+        deletion.current = {
+          type: inputType,
+          start: field.value,
+          caret: field.selectionStart,
+        };
+      }
+    }
+    field.addEventListener("beforeinput", beforeInput);
+    return () => field.removeEventListener("beforeinput", beforeInput);
+  }, []);
+
   const verified = testedModels(plan);
   const [selection, select] = useState(evaluationKey(verified[0]));
   const agent = verified.find((t) => evaluationKey(t) === selection);
@@ -263,16 +320,12 @@ export function PracticeWorkspace({
   const busy = active !== undefined;
   const checks: Check[] = anchors(q, role);
   const coreCount = checks.length;
-  for (const signal of company.signals ?? []) {
-    if (!signal.notes.trim() && !signal.source.trim()) continue;
+  for (const { signal, expectation } of documentedSignals(company)) {
     checks.push({
       signal,
       name: signal.name,
       expectation: [
-        "Company signal: " + signal.name,
-        "Source: " + (signal.source || "Candidate"),
-        "Candidate notes: " + signal.notes,
-        "Example in action: " + (signal.example || "None recorded"),
+        expectation,
         "Connect only observed behavior to this signal. Missing evidence is insufficient.",
       ].join("\n"),
     });
@@ -284,9 +337,8 @@ export function PracticeWorkspace({
     ? []
     : busy && index === undefined
       ? stream
-      : current?.findings ?? [];
+      : (current?.findings ?? []);
   const chosen = index === undefined ? undefined : cards[index];
-  const question = [q.text, q.detail].filter(Boolean).join("\n");
   const tasks: Coach[] = chosen?.feedback
     ? [
         {
@@ -459,9 +511,9 @@ export function PracticeWorkspace({
     <section className="section">
       <h3>Review before sharing</h3>
       <p>
-        {tasks.length} request(s) to {profileLabel(agent.provider, agent.profileName)} ·{" "}
-        {agent.engine}. Your provider may charge for each. Only the following
-        text is shared.
+        {tasks.length} request(s) to{" "}
+        {profileLabel(agent.provider, agent.profileName)} · {agent.engine}. Your
+        provider may charge for each. Only the following text is shared.
       </p>
       <p className="response">{question}</p>
       <p className="response">{s.answer}</p>
@@ -517,9 +569,11 @@ export function PracticeWorkspace({
               const undo = inputType === "historyUndo";
               const redo = inputType === "historyRedo";
               const empty = !answer.trim();
-              const group = deletion.current?.type === inputType ? deletion.current : null;
+              const group =
+                deletion.current?.type === inputType ? deletion.current : null;
               if (empty || !group) deletion.current = null;
-              else deletion.current = { ...group, caret: e.target.selectionStart };
+              else
+                deletion.current = { ...group, caret: e.target.selectionStart };
               const replace = redo
                 ? previous?.replacedAnswer === s.answer
                 : replacing.current && !undo;
@@ -527,7 +581,8 @@ export function PracticeWorkspace({
               const restored =
                 previous?.replacedAnswer === answer ||
                 (!s.answer.trim() &&
-                  (previous?.beforeDeletion === answer || previous?.original === answer));
+                  (previous?.beforeDeletion === answer ||
+                    previous?.original === answer));
               if (undo && previous && restored) {
                 edit(answer, previous.source);
               } else if (empty || replace) {
@@ -576,7 +631,9 @@ export function PracticeWorkspace({
           <button
             disabled={disabled || !s.answer.trim()}
             onClick={() => {
-              if (save({ ...s, finished: date, evaluated: !!current?.complete }))
+              if (
+                save({ ...s, finished: date, evaluated: !!current?.complete })
+              )
                 close();
             }}
           >
@@ -619,7 +676,9 @@ export function PracticeWorkspace({
               </select>
             </label>
           )}
-          {stale && <p role="status">Runbook changed. Feedback is out of date.</p>}
+          {stale && (
+            <p role="status">Runbook changed. Feedback is out of date.</p>
+          )}
           {!stale && !!s.evaluations.length && !current && (
             <p>Feedback is out of date. Evaluate again.</p>
           )}

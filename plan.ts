@@ -281,7 +281,7 @@ export function notifyPlanChange() {
   window.dispatchEvent(new Event("planchange"));
 }
 
-function subscribe(refresh: () => void) {
+export function subscribePlan(refresh: () => void) {
   const unsubscribe = subscribeExternalPlan(refresh);
   window.addEventListener("planchange", refresh);
   return () => {
@@ -341,7 +341,7 @@ export function readWorkspace(
 }
 
 export function usePlan(): Workspace | "loading" | "unavailable" {
-  const raw = useSyncExternalStore(subscribe, read, () => undefined);
+  const raw = useSyncExternalStore(subscribePlan, read, () => undefined);
   const [loaded, setLoaded] = useState<{
     raw: string | null;
     workspace: Workspace;

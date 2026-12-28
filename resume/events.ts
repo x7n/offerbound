@@ -1,3 +1,4 @@
+import { designFinding } from "../design.ts";
 import { z } from "zod";
 import { fitEvent, fitOutput } from "./fit.ts";
 import { fieldEvent, scanOutput } from "./scan.ts";
@@ -23,7 +24,10 @@ export const update = z.union([
   z.strictObject({
     type: z.literal("complete"),
     data: response.or(
-      z.strictObject({ feedback: scanOutput.or(fitOutput), usage }),
+      z.strictObject({
+        feedback: scanOutput.or(fitOutput).or(designFinding),
+        usage,
+      }),
     ),
   }),
   z.strictObject({ type: z.literal("failed"), usage }),
