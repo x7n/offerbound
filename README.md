@@ -295,7 +295,7 @@ sets today for interview priority, new round practice entries and manual
 openings. URL imports use the workspace date when the posting arrives.
 Saved calendar dates stay fixed. Activity timestamps and the browser tab
 icon follow device settings.
-There is no automatic watch schedule, global cadence, backup or restore yet.
+Settings does not offer a global watch cadence, backup or restore.
 
 ## Optional local agents
 
