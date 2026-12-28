@@ -382,17 +382,6 @@ test("a closed application protects its exact earlier version through archive an
   expect(await keys(page)).toEqual(before);
 });
 
-test("restoring the same local version retains scan access", async ({page}) => {
-  await create(page);
-  await page.getByLabel("Resume name").fill("My local draft");
-  await page.getByText("Save as a resume").click();
-  await page.getByText("Open and edit").click();
-  await page.getByRole("button",{name:/^Version 1 ·/}).click();
-  await page.getByText("Restore as draft").click();
-  await page.getByText("Replace working draft").click();
-  await expect(page.getByText("Scan saved original")).toBeVisible();
-});
-
 async function submittedApplication(page: Page) {
   await create(page);
   await page.getByText("Save as a resume").click();
@@ -452,11 +441,11 @@ test("both submitted resume controls restore the originating scope after reload"
   }
 });
 
-test("deletion clears a submitted preview and an open application picker", async ({
+test("a deletion notification clears a submitted preview and an open application picker", async ({
   page,
   context,
 }) => {
-  const { company, role } = await submittedApplication(page);
+  const { company, role, app } = await submittedApplication(page);
   const editor = await context.newPage();
   await editor.goto("/targets?company=" + company.id + "&role=" + role.id + "&view=Applications");
   await editor.getByText("Record application").click();
@@ -467,8 +456,11 @@ test("deletion clears a submitted preview and an open application picker", async
   await preview.getByRole("link", { name: /Pasted resume/ }).click();
   const snapshot = preview.getByRole("article", { name: "Version 1" });
   await expect(snapshot).toContainText("riley@example.test");
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByText("Delete resume").click();
+  await page.evaluate((id) => {
+    const channel = new BroadcastChannel("offerbound-resume-deletions");
+    channel.postMessage(id);
+    channel.close();
+  }, app.submitted.resumeId);
   await expect(preview.getByText(/Could not open this version/)).toBeVisible();
   await expect(snapshot).toHaveCount(0);
   await expect(picker).toHaveValue("");

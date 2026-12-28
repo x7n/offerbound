@@ -1536,3 +1536,27 @@ test("saved-original scan stays local when another tab retests an agent", async 
   await expect(choose).toHaveValue("");
   await expect(page.getByRole("button", { name: "Start scan" })).toBeDisabled();
 });
+
+for (const target of ["", "Harbor Labs"]) {
+  test("local scan after restoring " + (target ? "only metadata" : "an identical version"), async ({page}) => {
+    const {stream} = await upload(page, source, false, "local");
+    await page.getByLabel("Resume name").fill("My local draft");
+    await page.getByText("Save as a resume").click();
+    await page.getByText("Open and edit").click();
+    if (target) {
+      await page.getByText("Target company and role (optional)").click();
+      await page.getByLabel("Target company", {exact:true}).fill(target);
+    }
+    await page.getByRole("button",{name:/^Version 1 ·/}).click();
+    await page.getByText("Restore as draft").click();
+    await page.getByText("Replace working draft").click();
+    await page.getByText("Scan saved original",{exact:true}).click();
+    await page.getByLabel("Scan agent and model").selectOption({label:"Codex · gpt-6.2-sol"});
+    expect(await stream.evaluate(s=>s.calls)).toEqual([]);
+    await page.getByRole("button",{name:"Start scan"}).click();
+    await expect.poll(()=>stream.evaluate(s=>s.calls.map(c=>JSON.parse(c)))).toEqual([
+      {provider:"codex",engine:"gpt-6.2-sol",task:{...task,profile:[]}},
+    ]);
+    await page.getByText("Stop scan").click();
+  });
+}

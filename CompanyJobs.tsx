@@ -70,7 +70,6 @@ function ApplicationEditor({
               : undefined,
             id: app?.id ?? crypto.randomUUID(),
             opening: app?.opening ?? opening?.id,
-            submitted: app?.submitted,
             role: role ?? get("role"),
             title: get("title"),
             status: get("status") as Application["status"],
