@@ -16,6 +16,8 @@ import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
 import {
   findingLabel,
+  practiceAssistance,
+  evaluationStatus,
   matchesDraft,
   session,
   type Evaluation,
@@ -30,7 +32,7 @@ import {
   type Company,
 } from "./plan";
 import { roleLabel } from "./readiness";
-import { anchors, documentedSignals, rubricVersion } from "./runbook";
+import { anchors, documentedSignals, rubricVersion, signalExpectation } from "./runbook";
 
 type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
@@ -44,9 +46,6 @@ function activeEvaluation(s: Session, company: Company) {
       e.rubric === rubricVersion,
   );
   return matching.findLast((e) => e.complete) ?? matching.at(-1);
-}
-function status(evaluated?: boolean) {
-  return evaluated ? "Evaluated" : "Unassessed";
 }
 function target(company: Company, s: Session) {
   return s.role ? roleLabel(company, s.role) : "No role · General baseline";
@@ -128,7 +127,7 @@ export function SessionHistory({
   return (
     <div className={s.design ? "record design" : "record"}>
       <strong>
-        {s.finished} · {s.label} · {status(s.evaluated)}
+        {s.finished} · {s.label} · {evaluationStatus(s.evaluated)}
       </strong>
       <small>
         {s.design?.target ?? target(company, s)} ·{" "}
@@ -206,12 +205,7 @@ export function PracticeWorkspace({
           date: next.finished,
           kind: "New practice",
           source,
-          assistance: [
-            status(next.evaluated),
-            next.rewritten ? "Agent rewrite applied" : "",
-          ]
-            .filter(Boolean)
-            .join(" · "),
+          assistance: practiceAssistance(next),
         },
         ...(company.practice ?? []),
       ];
@@ -322,10 +316,7 @@ function BehavioralPractice({
     checks.push({
       signal,
       name: signal.name,
-      expectation: [
-        expectation,
-        "Connect only observed behavior to this signal. Missing evidence is insufficient.",
-      ].join("\n"),
+      expectation: signalExpectation(expectation),
     });
   }
   const runbook = company.runbookVersion ?? 1;
@@ -614,7 +605,7 @@ function BehavioralPractice({
             : stored
               ? "Draft saved locally"
               : "Saved locally as you type"}{" "}
-          · {status(current?.complete)}
+          · {evaluationStatus(current?.complete)}
         </small>
         {conflict && (
           <p role="alert">

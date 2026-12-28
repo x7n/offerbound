@@ -6,6 +6,7 @@ import { profileLabel, type Receipt } from "./agents";
 import { coaching } from "./coaching";
 import {
   anchors,
+  designBrief,
   evidence,
   expectations,
   level,
@@ -215,20 +216,7 @@ export function DesignPractice({
   useEffect(() => () => control.current?.abort(), []);
   const locked = !!running || conflict;
   const disabled = locked || unsaved;
-  const brief = (q.focus ?? []).flatMap((f) =>
-    f.priority === "Out of scope"
-      ? []
-      : [
-          {
-            topic: f.topic,
-            priority: f.priority,
-            check: f.check,
-            anchor:
-              (answer.level !== "General" && f[answer.level].trim()) ||
-              anchors[answer.level],
-          },
-        ],
-  );
+  const brief = designBrief(q.focus, answer.level);
   const shared = {
     kind: "design" as const,
     question: q.text,

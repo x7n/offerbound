@@ -1,10 +1,10 @@
 import { defaults } from "../preferences";
 import { z } from "zod";
-import { reuse, signal, application, opening, practice, prompt, session, stage, type Round } from "../interviews";
+import { practiceAssistance, reuse, signal, application, opening, practice, prompt, session, stage, type Round } from "../interviews";
 import { newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
-import { assessments, consistentBehavior, consistentDesign, history } from "./history";
+import { assessments, consistentBehavior, consistentDesign, consistentStatus, history } from "./history";
 import { draft, readResumes, restoredOriginal, shared, version } from "./resumes";
 
 const id = z.uuid();
@@ -280,13 +280,14 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         check(log?.company === c.id, "completed practice logs");
         const p = log.practice;
         check(p.role === s.role && p.round === s.round && p.question === s.question.id &&
-          p.prompt === promptText(s.question) &&
+          p.prompt === promptText(s.question) && (s.evaluated === undefined || p.assistance === practiceAssistance(s)) &&
           p.name === s.label && p.notes === s.answer && p.date === s.finished &&
           p.kind === "New practice" && !p.paused, "completed practice logs");
       } else check(!log, "practice logs");
       const evaluations = s.evaluations ?? [];
       const changes = s.changes ?? [];
       const session = { ...s, evaluations, changes };
+      check(consistentStatus(session, c), "practice assessment status");
       check(consistentDesign(session, c), "design revisions");
       check(s.question.type === "Behavioral" ? consistentBehavior(session, c, promptText(s.question)) :
         !evaluations.length && !changes.length && !s.rewritten, "evaluation history");

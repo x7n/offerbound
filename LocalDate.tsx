@@ -1,4 +1,4 @@
-import { readPlanStorage, readWorkspace } from "./plan";
+import { pendingRestore, readPlanStorage, readWorkspace } from "./plan";
 import { preferencesFrom, storedPreferences, zones, type Defaults } from "./preferences";
 import { frequencies } from "./watches";
 import {
@@ -66,10 +66,11 @@ export function General() {
       if (!workspace) throw Error();
       const defaults = { ...currentDefaults(), ...change };
       const existing = storedPreferences(localStorage.getItem(key));
-      if (!workspace.isCurrent()) throw Error();
+      if (pendingRestore() !== null || !workspace.isCurrent()) throw Error();
       localStorage.setItem(key, JSON.stringify({
         ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
       }));
+      if (pendingRestore() !== null || !workspace.isCurrent()) throw Error();
       window.dispatchEvent(new Event("preferenceschange"));
       setError(false);
     } catch {

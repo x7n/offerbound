@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { anchors, expectations } from "../design";
 import { questions } from "../plan";
+import { anchors as behavioralAnchors } from "../runbook";
 
 async function inspect(page: Page, data: unknown, keyboard = false) {
   const file = {
@@ -401,7 +402,10 @@ test("System Design preserves answer revisions and consistent focus without exte
     complete: true, cards: [{
       task: { kind: "design", mode: "Check", question: question.text, constraints: "", version: 2,
         rubric: 1, runbook: 1, company: "Cedar", role: "", level: "Senior", anchor: anchors.Senior,
-        section: "API", expectation: expectations.API, brief: [], evidence: [{ field: "API", value: "POST /jobs" }] },
+        section: "API", expectation: expectations.API, brief: [
+          { topic: "Capacity", priority: "Required", check: "Estimate peak load", anchor: "Explain bursts" },
+          { topic: "API", priority: "Deep dive", check: "Handle retries", anchor: "Explain bursts" },
+        ], evidence: [{ field: "API", value: "POST /jobs" }] },
       receipt: { id: id(), date: "2026-01-01T00:00:00Z", provider: "codex", engine: "gpt-6.2-sol",
         outcome: "Completed", usage: {} },
       feedback: { evidence: "POST /jobs", strength: "Concrete endpoint", judgment: "Supported", next: "Specify retries", score: 0 },
@@ -425,8 +429,12 @@ test("System Design preserves answer revisions and consistent focus without exte
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  const checkOnly = JSON.parse(raw);
+  Object.assign(checkOnly.companies[0].sessions[0], { evaluated: true, finished: "2026-01-02" });
+  await inspect(page, checkOnly);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
   const card = report.cards[0];
-  for (const cards of [[], [card, { ...card, receipt: { ...card.receipt, id: id() } }],
+  for (const cards of [[], [{ ...card, task: { ...card.task, brief: [] } }], [card, { ...card, receipt: { ...card.receipt, id: id() } }],
     [{ ...card, feedback: undefined }], [{ ...card, task: { ...card.task, mode: "Score" } }],
     [{ ...card, receipt: { ...card.receipt, outcome: "Failed" } }]]) {
     const invalid = JSON.parse(raw);
@@ -471,6 +479,7 @@ test("System Design preserves answer revisions and consistent focus without exte
   const historical = structuredClone(saved.sessions[0]);
   historical.id = id();
   historical.finished = "2026-01-01";
+  historical.evaluated = false;
   saved.sessions.push(historical);
   await inspect(page, data);
   await expect(page.getByText("Practice sessions (2)")).toBeVisible();
@@ -537,6 +546,11 @@ test("inspection checks historical question scope and completed round logs", asy
     standaloneRoles: [], attempts: [], drafts: [], versions: [] };
   await inspect(page, data);
   await expect(page.getByText("Interview practice (2)")).toBeVisible();
+  for (const evaluated of [true, false]) {
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company,
+      sessions: [{ ...session, evaluated }], practice: [{ ...log, assistance: "Evaluated" }] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
   const starter = { id: id(), company: null, question: questions[0].id, catalogVersion: questions[0].version,
     date: "2026-01-01T00:00:00Z", response: "Check orders" };
   const independent = { ...log, id: id() };
@@ -779,6 +793,34 @@ test("approved citations survive restore while unsupported version evidence bloc
   await expect(approval).toBeChecked();
 });
 
+for (const proposal of [false, true]) {
+  test("unfinished " + (proposal ? "proposal" : "role") + " keeps its citation when wording is restored", async ({ page }) => {
+    const data = legacyBackup();
+    data.drafts[0].companies = structuredClone(data.drafts[0].companies);
+    const role = data.drafts[0].companies[0].roles[0];
+    const block = "Cedar | Engineer\n- Built a dashboard";
+    const story = role.stories[0];
+    Object.assign(story, { contribution: story.wording, excerpt: story.wording, approved: false, wording: "" });
+    if (proposal) Object.assign(story, { proposal: story.contribution,
+      origin: { block, employer: "Cedar", title: "Engineer", team: "", dates: "" } });
+    else Object.assign(role, { sourceBlock: block });
+    await page.goto("/agents");
+    await inspect(page, data);
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    await page.goto("/experience");
+    await page.getByText("Open and edit").click();
+    await page.getByRole("button", { name: "Cedar Engineer 1 story" }).click();
+    const approval = page.getByRole("checkbox", { name: /verified the facts/ });
+    await expect(approval).toBeDisabled();
+    await page.getByRole("button", { name: "Edit story" }).click();
+    await page.getByRole("textbox", { name: "Resume wording" }).fill("Built a dashboard");
+    await page.getByRole("button", { name: "Done editing" }).click();
+    await approval.check();
+    await expect(approval).toBeChecked();
+  });
+}
+
 test("v2 defaults require a separate opt-in and never import authorization", async ({ page }) => {
   await page.goto("/agents");
   await page.getByLabel("Appearance").selectOption("dark");
@@ -922,6 +964,75 @@ test("a synchronous version write failure aborts staged originals and drafts", a
   expect(JSON.parse(await download(page))).toMatchObject({ drafts: [], versions: [], companies: [] });
 });
 
+test("an ordinary target save cannot succeed inside restore publication", async ({ page }) => {
+  await page.goto("/agents");
+  await page.evaluate(() => {
+    const frame = document.createElement("iframe");
+    frame.src = "/targets";
+    frame.id = "writer";
+    document.body.append(frame);
+  });
+  const writer = page.frameLocator("#writer");
+  await writer.getByRole("button", { name: "Add target" }).click();
+  await writer.getByLabel("Company name").fill("Interleaved target");
+  const data = legacyBackup();
+  await inspect(page, data);
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2.generation") {
+        document.querySelector<HTMLIFrameElement>("#writer")!.contentDocument!
+          .querySelector<HTMLFormElement>("#add-company form")!.requestSubmit();
+      }
+      write.call(this, key, value);
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await expect(writer.getByText(/Could not save/)).toBeVisible();
+  await writer.getByText("Save target").click();
+  await expect(writer.getByRole("heading", { name: "Interleaved target", exact: true })).toBeVisible();
+  const exported = JSON.parse(await download(page));
+  expect(exported.companies.map((c: { name: string }) => c.name)).toEqual(["Cedar", "Interleaved target"]);
+});
+
+for (const published of [false, true]) {
+  test("recover " + (published ? "published defaults" : "staged plan") + " without inactive workspace copies", async ({ page }) => {
+    await page.goto("/agents");
+    const data = legacyBackup();
+    const empty = { ...data, schemaVersion: 2, companies: [], drafts: [], versions: [], attempts: [], standaloneRoles: [] };
+    await inspect(page, { ...empty, standaloneRoles: data.standaloneRoles });
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    const previous = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2.generation"));
+    await inspect(page, published ? { ...empty, defaults: { appearance: "dark", timeZone: "UTC", cadence: "Weekly" } }
+      : { ...empty, standaloneRoles: legacyBackup().standaloneRoles });
+    if (published) await page.getByLabel("Replace General defaults").check();
+    await page.evaluate(published => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === "offerbound.plan.v2.generation") {
+          IDBDatabase.prototype.transaction = () => { throw Error("Interrupted"); };
+          if (!published) throw Error("Interrupted");
+        }
+        write.call(this, key, value);
+      };
+    }, published);
+    await confirmRestore(page);
+    await expect(page.getByText(published ? /Restore complete/ : /Restore failed/)).toBeVisible();
+    await page.goto("/experience");
+    await expect(page.getByLabel("Paste resume")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("offerbound.plan.v2.pending"))).toBeNull();
+    const active = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2.generation"));
+    expect(active === previous).toBe(!published);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("offerbound.plan.v2")).sort()))
+      .toEqual(["offerbound.plan.v2.generation", "offerbound.plan.v2." + active].sort());
+    await page.goto("/agents");
+    expect(JSON.parse(await download(page)).standaloneRoles).toEqual(data.standaloneRoles);
+    if (published) await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  });
+}
+
 test("a committed journal survives interrupted cleanup", async ({ page }) => {
   const data = legacyBackup();
   await page.goto("/agents");
@@ -936,12 +1047,6 @@ test("a committed journal survives interrupted cleanup", async ({ page }) => {
   });
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
-  const stale = await page.context().newPage();
-  await stale.goto("/agents");
-  await stale.evaluate(() => localStorage.setItem("offerbound.plan.v2", JSON.stringify({
-    companies: [], selected: null, attempts: [],
-  })));
-  await stale.close();
   await page.goto("/experience");
   await expect(page.getByText("Open and edit")).toBeVisible();
   await page.goto("/agents");
@@ -957,17 +1062,19 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
     engine: "gpt-6.2-sol", outcome: "Completed", usage: {},
   };
   const signal = { id: crypto.randomUUID(), name: "Ownership", notes: "Check impact", source: "Interview" };
-  const question = { ...s.question, criteria: ["Judgment"] };
+  const question = { ...s.question, type: "Behavioral" as const, criteria: ["Judgment"] };
+  const sharedCompanies = structuredClone(data.drafts[0].companies);
+  sharedCompanies[0].roles[0].stories[0].approved = false;
   const evaluation = {
     id: crypto.randomUUID(), revision: 1, answer: s.answer, story: s.story, origin: s.origin,
     rubric: 1, runbook: 1, target: "Cedar", complete: true,
-    findings: [{ name: "Judgment", expectation: "Explain the impact", receipt, feedback: {
+    findings: [{ name: "Judgment", expectation: behavioralAnchors(question)[0].expectation, receipt, feedback: {
       evidence: s.answer, relationship: "demonstrates", verdict: "Meets bar", reason: "Good", followUp: "Impact?",
     } }],
   };
   const backup = {
     ...data, schemaVersion: 2,
-    shared: { template: data.drafts[0].template, companies: data.drafts[0].companies, revision: 3 },
+    shared: { template: data.drafts[0].template, companies: sharedCompanies, revision: 3 },
     companies: [{ ...company, questions: [question], signals: [signal], runbookVersion: 2,
       reuse: [{ round: company.practice[0].round, attempt: data.attempts[0].id }],
       sessions: [{ ...s, question, answer: "Newer answer", revision: 3, evaluations: [evaluation], changes: [{
@@ -982,6 +1089,31 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   await page.goto("/agents");
   await inspect(page, { ...backup, shared: { ...backup.shared, revision: 0 } });
   await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  for (const patch of [{ approved: true }, { excerpt: "Hidden source" }, { proposal: "Hidden wording" }]) {
+    const invalid = structuredClone(backup);
+    Object.assign(invalid.shared.companies[0].roles[0].stories[0], patch);
+    await inspect(page, invalid);
+    await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  }
+  await inspect(page, { ...backup, shared: { ...backup.shared,
+    template: { ...backup.shared.template, summary: "Private resume summary" } } });
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  const signalFinding = { ...evaluation.findings[0], name: signal.name, signal,
+    expectation: "Unrelated signal", receipt: { ...receipt, id: crypto.randomUUID() } };
+  const wrongSignal = structuredClone(backup);
+  wrongSignal.companies[0].sessions[0].evaluations[0].findings.push(signalFinding);
+  await inspect(page, wrongSignal);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const wrongCriterion = structuredClone(backup);
+  wrongCriterion.companies[0].sessions[0].evaluations[0].findings[0].expectation = "Explain the impact";
+  await inspect(page, wrongCriterion);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const finished = { ...s, question, finished: "2026-01-02", evaluated: false, evaluations: [evaluation] };
+  await inspect(page, { ...backup, companies: [{ ...company, questions: [question], sessions: [finished] }] });
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  await inspect(page, { ...backup, companies: [{ ...company, questions: [question], runbookVersion: 2,
+    sessions: [{ ...finished, evaluated: true }] }] });
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
   for (const patch of [{ criterion: "Unknown" }, { proposal: undefined }, { proposal: "Unrelated" },
     { context: "Changed" }, { receipt: { ...receipt, id: crypto.randomUUID(), outcome: "Failed" } }]) {
     const invalid = structuredClone(backup);

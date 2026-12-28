@@ -262,17 +262,39 @@ export function ownsWatch(token: string) {
 const legacyKey = "offerbound.plan.v1";
 const key = "offerbound.plan.v2";
 const generationKey = key + ".generation";
-export function generationPlan(id: string) {
-  return key + "." + id;
+const pendingKey = key + ".pending";
+
+function generationPlan(id: string | null) {
+  return id === null ? key : key + "." + id;
 }
 
-function activeKey() {
+export function activeGeneration() {
   const id = localStorage.getItem(generationKey);
-  return id === null ? key : generationPlan(z.uuid().parse(id));
+  return id === null ? null : z.uuid().parse(id);
 }
+
+export function beginPlanRestore(id: string) {
+  localStorage.setItem(pendingKey, id);
+}
+
+export function pendingRestore() {
+  return localStorage.getItem(pendingKey);
+}
+
+export function settlePlan(id: string, previous?: string | null) {
+  const committed = activeGeneration() === id;
+  if (!committed) localStorage.removeItem(generationPlan(id));
+  else if (previous !== undefined) {
+    localStorage.removeItem(generationPlan(previous));
+    if (previous === null) localStorage.removeItem(legacyKey);
+  }
+  if (pendingRestore() === id) localStorage.removeItem(pendingKey);
+  return committed;
+}
+
 export function readPlanStorage() {
   try {
-    const active = activeKey();
+    const active = generationPlan(activeGeneration());
     const raw = localStorage.getItem(active);
     return raw ?? (active === key ? localStorage.getItem(legacyKey) : false);
   } catch {
@@ -341,30 +363,22 @@ export function readWorkspace(
             };
           }
           const serialized = JSON.stringify(parsed.data);
-          const previous = activeKey();
-          if (!isCurrent()) return false;
+          const previous = activeGeneration();
           const id = parsed.data.restoreId;
           if (id !== plan.restoreId) {
-            if (!id) return false;
-            const nextKey = generationPlan(id);
-            localStorage.setItem(nextKey, serialized);
-            try {
-              if (!isCurrent()) {
-                localStorage.removeItem(nextKey);
-                return false;
-              }
-              localStorage.setItem(generationKey, id);
-            } catch (error) {
-              localStorage.removeItem(nextKey);
-              throw error;
-            }
-            try { localStorage.removeItem(previous); } catch {}
+            if (!id || pendingRestore() !== id || !isCurrent()) return false;
+            localStorage.setItem(generationPlan(id), serialized);
+            if (!isCurrent()) return false;
+            localStorage.setItem(generationKey, id);
           } else {
-            localStorage.setItem(previous, serialized);
-            if (activeKey() !== previous) {
-              localStorage.removeItem(previous);
+            if (pendingRestore() !== null || !isCurrent()) return false;
+            localStorage.setItem(generationPlan(previous), serialized);
+            const pending = pendingRestore();
+            if (activeGeneration() !== previous) {
+              localStorage.removeItem(generationPlan(previous));
               return false;
             }
+            if (pending !== null) return false;
           }
           notifyPlanChange();
           return true;

@@ -1,4 +1,4 @@
-import { generationPlan, readPlanStorage, readWorkspace, type Plan } from "../plan";
+import { settlePlan, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
@@ -301,7 +301,7 @@ export function matchesVersion(record: Resume) {
 }
 
 interface Library extends DBSchema {
-  restore: { key: string; value: { id: string; shared: boolean; drafts: string[]; versions: [string, string][] } };
+  restore: { key: string; value: { id: string; previous?: string | null; shared: boolean; drafts: string[]; versions: [string, string][] } };
   versions: { key: [string, string]; value: ResumeVersion };
   originals: { key: string; value: Original };
   drafts: { key: string; value: Draft };
@@ -337,10 +337,7 @@ type Database = IDBPDatabase<Library>;
 export async function settleRestore(db: Database) {
   const pending = await db.get("restore", "pending");
   if (!pending) return;
-  const raw = readPlanStorage();
-  if (raw === false) throw Error();
-  const committed = JSON.parse(raw ?? "null")?.restoreId === pending.id;
-  if (!committed) localStorage.removeItem(generationPlan(pending.id));
+  const committed = settlePlan(pending.id, pending.previous);
   if (pending.shared) {
     const experience = await openExperience();
     try {

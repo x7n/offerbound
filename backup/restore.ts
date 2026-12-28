@@ -1,5 +1,5 @@
 import { currentDefaults } from "../LocalDate";
-import { questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
+import { activeGeneration, beginPlanRestore, questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
 import { openExperience, settleRestore, withLibrary } from "../resume/store";
 import { projection } from "../watches";
 import { BackupError, compare, inspect, project, unchanged, type Snapshot } from "./format";
@@ -106,15 +106,10 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
   if (!review.rows.some(r => r.added) &&
       (!settings || JSON.stringify(settings) === JSON.stringify(review.defaults))) return;
   const id = crypto.randomUUID();
-  const commit = () => {
-    check();
-    if (!workspace.save({ ...next, restoreId: id, defaults: settings ? { ...settings, generation: id } : next.defaults }))
-      throw new BackupError("Could not save the restore. Check browser storage and inspect again.");
-  };
   await withLibrary(async db => {
     const latest = project(workspace.plan, await readUnlocked());
     if (JSON.stringify(latest.data) !== JSON.stringify(review.local)) throw changed;
-    if (!drafts.length && !shared) return commit();
+    const previous = activeGeneration();
     const { saved, rows } = materialize({ drafts, versions });
     const keys: [string, string][] = saved.map(v => [v.resumeId, v.versionId]);
     const tx = db.transaction(["restore", "originals", "drafts", "versions"], "readwrite", { durability: "strict" });
@@ -122,7 +117,7 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
     const writes: Promise<IDBValidKey>[] = [];
     try {
       writes.push(tx.objectStore("restore").add({
-        id, shared: !!shared, drafts: rows.map(r => r.resumeId), versions: keys,
+        id, previous, shared: !!shared, drafts: rows.map(r => r.resumeId), versions: keys,
       }, "pending"));
       for (const { resumeId, draft, original } of rows) {
         writes.push(tx.objectStore("originals").add(original, resumeId));
@@ -147,7 +142,10 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
           ]);
         } finally { experience.close(); }
       }
-      commit();
+      beginPlanRestore(id);
+      check();
+      if (!workspace.save({ ...next, restoreId: id, defaults: settings ? { ...settings, generation: id } : next.defaults }))
+        throw new BackupError("Could not save the restore. Check browser storage and inspect again.");
     } catch (error) {
       await settleRestore(db);
       throw error;

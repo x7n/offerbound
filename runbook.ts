@@ -32,6 +32,8 @@ const levels = {
   staff:
     "Resolve ambiguity across teams, align decisions and verify lasting impact.",
 };
+const general = "General baseline · Describe a concrete decision, your contribution and its effect.";
+
 export function anchors(question: Prompt, role?: Role) {
   const level = role?.level.trim().toLowerCase();
   const engineering = /\b(engineer|developer|sre)$/i.test(role?.title.trim() ?? "");
@@ -39,7 +41,16 @@ export function anchors(question: Prompt, role?: Role) {
     engineering &&
     (level === "junior" || level === "senior" || level === "staff")
       ? "Engineering · " + levels[level]
-      : "General baseline · Describe a concrete decision, your contribution and its effect.";
+      : general;
+  return checks(question, anchor);
+}
+
+export function historicalChecks(question: Prompt, scoped: boolean) {
+  const baselines = scoped ? [general, ...Object.values(levels).map(value => "Engineering · " + value)] : [general];
+  return baselines.map(anchor => checks(question, anchor));
+}
+
+function checks(question: Prompt, anchor: string) {
   return Object.entries(criteria)
     .filter(
       ([name]) =>
@@ -68,4 +79,8 @@ export function documentedSignals(company: Pick<Company, "signals">) {
         "Example in action: " + (signal.example || "None recorded"),
       ].join("\n"),
     }));
+}
+
+export function signalExpectation(expectation: string) {
+  return expectation + "\nConnect only observed behavior to this signal. Missing evidence is insufficient.";
 }

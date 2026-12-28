@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { assessment, receipt } from "../agents";
-import { anchors, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
+import { anchors, designBrief, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
 import { evaluation, findingLabel, session } from "../interviews";
 import { evidenceLimit, rewrite, validateCoach } from "../coaching";
-import { anchors as coreChecks, documentedSignals, rubricVersion } from "../runbook";
+import { historicalChecks, documentedSignals, rubricVersion, signalExpectation } from "../runbook";
 import type { Company } from "../plan";
 
 // Persisted scenes are JSON strings. Never pass through arbitrary Excalidraw
@@ -114,7 +114,8 @@ function outcomes(cards: { receipt: { outcome: string }; feedback?: unknown }[],
 export function consistentBehavior(s: Session, company: Runbook, question: string) {
   const revisions = new Map<number, string>();
   const evaluations = new Map(s.evaluations.map(e => [e.id, e]));
-  const core = coreChecks(s.question);
+  const rubrics = historicalChecks(s.question, !!s.role);
+  const core = rubrics[0];
   const signals = documentedSignals(company);
   for (const { revision, answer, story, origin } of [s, ...s.evaluations]) {
     const value = JSON.stringify([answer, story, origin]);
@@ -127,13 +128,15 @@ export function consistentBehavior(s: Session, company: Runbook, question: strin
     if (e.runbook > current || !outcomes(e.findings, e.complete) ||
         (e.complete && e.findings.length < core.length) ||
         (e.runbook === current && (e.findings.length > count || (e.complete && e.findings.length !== count)))) return false;
+    if (!rubrics.some(checks => checks.every(({ expectation }, i) =>
+      !e.findings[i] || e.findings[i].expectation === expectation))) return false;
     const seen = new Set<string>();
     for (const [i, f] of e.findings.entries()) {
       if (i < core.length) {
         if (f.signal || f.name !== core[i].name) return false;
       } else {
         if (!f.signal || f.name !== f.signal.name || seen.has(f.signal.id) ||
-            (!f.signal.source.trim() && !f.signal.notes.trim()) ||
+            !documentedSignals({ signals: [f.signal] }).some(row => signalExpectation(row.expectation) === f.expectation) ||
             (e.runbook === current && JSON.stringify(f.signal) !== JSON.stringify(signals[i - core.length].signal))) return false;
         seen.add(f.signal.id);
       }
@@ -159,7 +162,7 @@ export function consistentBehavior(s: Session, company: Runbook, question: strin
       if (next && next !== JSON.stringify([change.proposal, e.story, e.origin])) return false;
     }
   }
-  return !s.rewritten || applied.size > 0;
+  return s.rewritten ? applied.size > 0 : !applied.has(s.revision - 1);
 }
 
 export function consistentDesign(s: Session, company: Runbook) {
@@ -183,7 +186,10 @@ export function consistentDesign(s: Session, company: Runbook) {
     if (!scored.length || r.runbook > current || !outcomes(r.cards, r.complete) ||
         (r.complete && r.cards.length < scored.length) ||
         ((r.check || r.runbook === current) && (r.cards.length > count || (r.complete && r.cards.length !== count)))) return false;
+    const brief = JSON.stringify(designBrief(s.question.focus, r.answer.level));
+    const first = r.cards[0].task;
     for (const [i, { task, feedback }] of r.cards.entries()) {
+      if (task.company !== first.company || task.role !== first.role || JSON.stringify(task.brief) !== brief) return false;
       const section = scored[i]?.section ?? "Company signals";
       const mode = r.check ? "Check" : section === "Company signals" ? "Company" : "Score";
       if (task.section !== section || task.mode !== mode || task.anchor !== anchors[r.answer.level] ||
@@ -200,4 +206,14 @@ export function consistentDesign(s: Session, company: Runbook) {
     }
   }
   return true;
+}
+
+export function consistentStatus(s: Session, company: Runbook) {
+  if (!s.finished) return s.evaluated === undefined;
+  const reports = s.design?.reports.filter(r => !r.check && r.target === s.design?.target) ?? s.evaluations;
+  const completed = reports.filter(r => r.complete && r.revision === s.revision);
+  if (s.evaluated === undefined)
+    return !s.design && !s.evaluations.length && !s.changes.length && s.rewritten === undefined;
+  return s.evaluated ? completed.length > 0 :
+    !completed.some(r => r.runbook === (company.runbookVersion ?? 1));
 }

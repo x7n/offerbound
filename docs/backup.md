@@ -111,7 +111,10 @@ Downloads use version 2. It extends the five required version 1 arrays.
 
 - The optional `shared` object holds one revision of the shared Profile
   and Work Experience library. A different revision or content under that
-  single identity blocks restore. Drafts, archived or active, remain separate.
+  single identity blocks restore. Shared records retain profile fields, roles
+  and story wording. The editor's empty template and story defaults are valid.
+  Resume summaries, skills, education, source citations, proposals and approvals
+  cannot be added through shared records.
 - Companies can include runbook signals and revision, and links to reused
   practice. Sessions include behavioral evaluations, original answers and
   story references, rewrite history, structured design answers, vector
@@ -127,7 +130,12 @@ Downloads use version 2. It extends the five required version 1 arrays.
   Completed reports require all applicable sections. Interrupted reports keep
   a partial history ending in a failed or canceled request. Behavioral rewrites
   must reference a finding and preserve both input passages. Feedback must
-  match the receipt outcome. Replay ignores empty optional histories and
+  match the receipt outcome. Checks use the saved criteria, signals, focus
+  and level anchors. Finished status and linked assistance must agree with
+  the recorded history. Version 1 omitted assessment status and history,
+  so its original log labels are preserved. Later runbook changes do not
+  invalidate a previously completed assessment.
+  Replay ignores empty optional histories and
   compares starter assessments newest first. Only completed practice from
   another round and starter answers can be reused.
   Embedded files, custom data, links and editor state are excluded. Unsupported
@@ -161,7 +169,8 @@ additions before confirmation. The browser plan and resume snapshot are
 checked again under the resume library's Web Lock. A changed preview must
 be inspected again. An existing application, answer or resume never gets
 replaced. The restored resume keeps only validated role and proposal blocks
-from the draft and its versions for citation checks. Each block and excerpt
+from the draft and its versions for citation checks. Clearing draft wording
+does not discard its source block or grant approval. Each block and excerpt
 is limited to 8,000 characters. An approved citation without a matching block,
 including an inherited employer that needs the missing original, blocks restore.
 The file cannot establish the authenticity of the original document. Source labels for
@@ -169,12 +178,15 @@ openings and practice are marked as restored.
 
 The [library](../resume/store.ts) upgrades to IndexedDB version 3 on use.
 One transaction adds new drafts, originals, immutable versions and a journal
-of their keys. A second transaction adds shared Experience and its restore
-ID to the separate Experience database when needed. Only absent keys can
-be added. Restore stages the plan and selected defaults under a fresh
-localStorage key, then publishes its generation ID in one write. Ordinary
-saves stay synchronous and write only to their generation, so a late save
-from another tab cannot overwrite the commit or its recovery decision.
+of their keys. Every restore journals both plan generations, including
+changes limited to plan records or General defaults. A second transaction
+adds shared Experience and its restore ID to the separate Experience
+database when needed. Only absent keys can
+be added. Restore marks publication pending before the final comparison,
+stages the plan and selected defaults under a fresh localStorage key, then
+publishes its generation ID in one write. Ordinary saves check for pending
+publication before and after writing. Recovery removes the inactive plan
+and clears the pending marker under the library lock.
 Storage must temporarily accommodate both plans. Later edits in
 General use the separate preferences key and the selected defaults' ID.
 They never rewrite the plan. A failed restore write

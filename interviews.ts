@@ -93,6 +93,12 @@ export const session = z.object({
 });
 export type Session = z.infer<typeof session>;
 export type Evaluation = z.infer<typeof evaluation>;
+export function evaluationStatus(evaluated?: boolean) {
+  return evaluated ? "Evaluated" : "Unassessed";
+}
+export function practiceAssistance(s: Pick<Session, "evaluated" | "rewritten">) {
+  return evaluationStatus(s.evaluated) + (s.rewritten ? " · Agent rewrite applied" : "");
+}
 export function findingLabel(card: Evaluation["findings"][number], index: number) {
   return `${card.signal ? "Company signal" : "Core"} · ${index + 1} · ${card.name}`;
 }

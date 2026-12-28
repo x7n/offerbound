@@ -44,6 +44,22 @@ export const focus = z.object({
   Staff: z.string(),
 });
 export type Focus = z.infer<typeof focus>;
+export function designBrief(topics: Focus[] | undefined, level: keyof typeof anchors) {
+  return (topics ?? []).flatMap((f) =>
+    f.priority === "Out of scope"
+      ? []
+      : [
+          {
+            topic: f.topic,
+            priority: f.priority,
+            check: f.check,
+            anchor:
+              (level !== "General" && f[level].trim()) ||
+              anchors[level],
+          },
+        ],
+  );
+}
 const text = z.string().trim().min(1).max(3000);
 const excerpt = z.strictObject({ field: text, value: z.string().regex(/\S/) });
 export const designTask = z.strictObject({

@@ -1,7 +1,7 @@
 import { openDB } from "idb";
 import { z } from "zod";
 import { libraryLock, hasResumeContent, supported, type Original, type Draft, type ResumeVersion } from "../resume/store";
-import { clearRole } from "../resume/protocol";
+import { clearRole, containsFact } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
@@ -29,7 +29,18 @@ const content = z.object({
   companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
 });
-export const shared = content.pick({ template: true, companies: true }).extend({
+const sharedStory = story.omit({ origin: true }).extend({
+  excerpt: z.literal(""), proposal: z.literal(""), approved: z.literal(false), detected: z.literal(false).optional(),
+});
+const sharedRole = job.omit({ sourceBlock: true, sourceEmployer: true }).extend({
+  stories: z.array(sharedStory),
+});
+export const shared = z.object({
+  template: template.extend({
+    summary: z.literal(""), education: z.literal(""), skills: z.tuple([]), sections: z.tuple([]),
+    schools: z.tuple([]).optional(),
+  }),
+  companies: z.array(content.shape.companies.element.extend({ roles: z.array(sharedRole) })),
   revision: z.int().positive(),
 });
 export const draft = content.extend({
@@ -41,19 +52,24 @@ export const version = content.extend({
 
 export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], original?: Original): Original {
   const blocks = new Set<string>();
+  function retain(block?: string) {
+    if (!block || !clearRole(block)) return;
+    if (original && !(original.blocks ? original.blocks.includes(block) : containsFact(original.text, block)))
+      throw new Error("Missing source block");
+    blocks.add(block);
+  }
   for (const { companies } of records) {
     for (const { employer, roles } of companies) {
       for (const role of roles) {
+        retain(role.sourceBlock);
         for (const item of role.stories) {
-          if (!item.excerpt && !item.proposal && !item.origin && !item.detected) continue;
+          retain(item.origin?.block);
+          if (!item.approved || (!item.excerpt && !item.proposal && !item.origin && !item.detected)) continue;
           const block = item.proposal ? item.origin?.block : role.sourceBlock;
-          if (block && clearRole(block) && item.excerpt && !!item.proposal === !!item.origin &&
-              supported({ name: "", text: "", blocks: [block] }, item, { employer, ...role }) &&
-              (!original || supported(original, item, { employer, ...role }))) {
-            blocks.add(block);
-          } else if (item.approved) {
+          if (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin ||
+              !supported({ name: "", text: "", blocks: [block] }, item, { employer, ...role }) ||
+              (original && !supported(original, item, { employer, ...role })))
             throw new Error("Unverified resume citation");
-          }
         }
       }
     }
