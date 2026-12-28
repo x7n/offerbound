@@ -42,7 +42,7 @@ type Session = {
   setBusy: (busy: boolean) => void;
   activeRef: RefObject<AbortController | null>;
   workspace: Workspace;
-  change: Change;
+  change: (edit: Parameters<Change>[0]) => Promise<boolean>;
   applyRewrite: (id: string, confirmation: Confirmation, signal: AbortSignal) => Promise<boolean>;
   answers: Record<string, string>;
   setAnswer: (id: string, answer: string) => void;
@@ -223,9 +223,12 @@ function Interview({
       usage: {},
       outcome: "Failed",
     };
-    async function check() {
+    function saveReceipt() {
+      return change((d) => d.receipts.push({ ...receipt, task: "Resume rewrite" }));
+    }
+    async function check(revision = record.draft.revision) {
       if (
-        !(await currentRevision(record.id, record.draft.revision)) ||
+        !(await currentRevision(record.id, revision)) ||
         !workspace.isCurrent()
       )
         throw Error();
@@ -256,9 +259,14 @@ function Interview({
       if (!result) throw Error();
       await check();
       receipt.outcome = "Completed";
+      if (!(await saveReceipt())) throw Error();
+      await check(record.draft.revision + 1);
       setProposal(result);
     } catch {
-      if (signal.aborted) receipt.outcome = "Canceled";
+      if (receipt.outcome !== "Completed") {
+        if (signal.aborted) receipt.outcome = "Canceled";
+        await saveReceipt();
+      }
       setMessage(
         signal.aborted
           ? "Canceled. Sent text cannot be recalled."
@@ -269,7 +277,6 @@ function Interview({
       setRunning(undefined);
       setBusy(false);
       request.current = activeRef.current = null;
-      change((d) => d.receipts.push({ ...receipt, task: "Resume rewrite" }));
     }
   }
   async function apply() {

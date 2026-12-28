@@ -2129,8 +2129,8 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 });
 
-async function competingMetadataSave(page: Page) {
-  await page.evaluate(() => {
+async function competingMetadataSave(page: Page, updateRunbook = false) {
+  await page.evaluate((updateRunbook) => {
     const transaction = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (...args) {
       if (args[0] === "drafts" && args[1] === "readwrite") {
@@ -2139,7 +2139,11 @@ async function competingMetadataSave(page: Page) {
         const cursor = competing.objectStore("drafts").openCursor();
         cursor.onsuccess = () => {
           const draft = cursor.result!.value;
-          draft.name = "Updated elsewhere";
+          if (updateRunbook) draft.runbooks = [{
+            version: "Resume review v2",
+            criteria: { Scope: "Check ownership.", Impact: "Check metrics.", Overall: "Check clarity." },
+          }];
+          else draft.name = "Updated elsewhere";
           draft.revision++;
           draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
           cursor.result!.update(draft);
@@ -2147,7 +2151,7 @@ async function competingMetadataSave(page: Page) {
       }
       return transaction.apply(this, args);
     };
-  });
+  }, updateRunbook);
 }
 
 async function failDraftWrite(page: Page) {
@@ -2192,6 +2196,27 @@ async function proposedRewrite(page: Page) {
 }
 
 for (const failure of ["conflict", "storage failure"]) {
+  test("rewrite receipt preserves the answer without publishing a proposal on " + failure, async ({ page }) => {
+    const { complete } = await pendingRewrite(page);
+    if (failure === "conflict") await competingMetadataSave(page, true);
+    else await failDraftWrite(page);
+    await complete({
+      safe: true, order: ["contribution", "answer"],
+      checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+    });
+    await expect(page.getByText(failure === "conflict" ? /Reopen before continuing/ : /Save failed/)).toBeVisible();
+    await expect(page.getByText("Cancel rewrite")).toHaveCount(0);
+    await expect(page.getByText("Proposed wording")).toHaveCount(0);
+    await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+    await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
+    if (failure === "storage failure") {
+      await page.getByText("Retry save").click();
+      await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+      await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+      await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
+    }
+  });
+
   test("Apply preserves the answer and original wording on " + failure, async ({ page }) => {
     await proposedRewrite(page);
     if (failure === "conflict") await competingMetadataSave(page);
