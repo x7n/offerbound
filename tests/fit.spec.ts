@@ -5,6 +5,8 @@ const posting =
   "Build dashboards. Support 12 teams. Operate Kubernetes clusters.";
 const contribution = "Built release dashboards for 12 teams.";
 const wording = "Built release dashboards.";
+const secondWording = "Created release dashboards.";
+const draftWording = "Designed dashboards for releases.";
 const edited = "Developed release dashboards for 12 teams.";
 const checks = [
   "Build dashboards.",
@@ -82,28 +84,31 @@ async function setup(page: Page, upload = false) {
     await page.getByLabel("Paste resume").fill(text);
     await page.getByText("Review input").click();
   }
-  const head = page.locator(".company-head");
-  await expect(head).toBeVisible();
-  if ((await head.getAttribute("aria-expanded")) === "false")
-    await head.click();
-  await page.getByText("Edit story", { exact: true }).first().click();
-  await page.getByLabel("Resume wording").fill(wording);
-  if (upload) {
-    await page.getByLabel("Source excerpt (optional)").fill("");
-    await page.getByLabel("Outcome", { exact: true }).fill("Improved. ".repeat(799));
+  async function approveStory(title: string, text: string, longOutcome = false) {
+    const head = page.locator(".company-head");
+    await expect(head).toBeVisible();
+    if ((await head.getAttribute("aria-expanded")) === "false")
+      await head.click();
+    await page.getByText("Edit story", { exact: true }).first().click();
+    await page.getByLabel("Story title").fill(title);
+    await page.getByLabel("Resume wording").fill(text);
+    if (longOutcome) {
+      await page.getByLabel("Source excerpt (optional)").fill("");
+      await page.getByLabel("Outcome", { exact: true }).fill("Improved. ".repeat(799));
+    }
+    await page.getByText("Done editing", { exact: true }).click();
+    await page.getByLabel(/verified the facts/).first().check();
   }
-  await page.getByText("Done editing", { exact: true }).click();
-  await page
-    .getByLabel(/verified the facts/)
-    .first()
-    .check();
+  await approveStory("Release dashboards", wording, upload);
   if (upload) await page.getByLabel(/verified the facts/).nth(1).check();
   await page.getByText("Save as a resume", { exact: true }).click();
   await page.getByText("Open and edit").click();
   await page.getByLabel("Resume name").fill("Second snapshot");
+  await approveStory("Team dashboards", secondWording);
   await page.getByText("Save version", { exact: true }).click();
   await page.getByText("Open and edit").click();
   await page.getByLabel("Resume name").fill("Private draft");
+  await approveStory("Draft dashboards", draftWording);
   await expect(
     page.getByText("Saved in this browser", { exact: true }),
   ).toBeVisible();
@@ -208,15 +213,29 @@ test("review a saved version, confirm an edit and recheck only the separate copy
   const before = await snapshots(page);
   const versionId = await page.getByLabel("Saved resume version").inputValue();
   const original = before.versions.find((v) => v.versionId === versionId);
+  const second = before.versions.find((v) => v.name === "Second snapshot");
+  expect(second.companies[0].roles[0].stories[0]).toMatchObject({
+    approved: true,
+    wording: secondWording,
+    title: "Team dashboards",
+  });
+  expect(before.drafts[0].companies[0].roles[0].stories[0]).toMatchObject({
+    approved: true,
+    wording: draftWording,
+    title: "Draft dashboards",
+  });
+  const expectedTask = {
+    kind: "fit",
+    posting,
+    evidence: [{ wording, contribution, context: "", outcome: "" }],
+  };
+  const preview = page.locator(".fit pre.response");
+  expect(JSON.parse((await preview.textContent())!)).toEqual(expectedTask);
   expect(calls).toHaveLength(0);
   await page.getByText("Approve and send").click();
   const score = page.getByText(/% evidence coverage/);
   await expect(score).toBeVisible({ timeout: 100000 });
-  expect(calls[0]).toEqual({
-    kind: "fit",
-    posting,
-    evidence: [{ wording, contribution, context: "", outcome: "" }],
-  });
+  expect(calls[0]).toEqual(expectedTask);
   if (!live) {
     await expect(score).toHaveText("50% evidence coverage");
     await expect(page.locator(".fit .section[role=status]")).toContainText(
@@ -255,11 +274,20 @@ test("review a saved version, confirm an edit and recheck only the separate copy
     versionId,
   });
   expect(copy.resumeId).not.toBe(original.resumeId);
-  expect(copy.companies[0].roles[0].stories[0].wording).toBe(edited);
+  expect(copy.companies[0].roles[0].stories[0]).toMatchObject({
+    title: "Release dashboards",
+    wording: edited,
+    approved: true,
+  });
+  const recheck = {
+    ...expectedTask,
+    evidence: [{ ...expectedTask.evidence[0], wording: edited }],
+  };
+  expect(JSON.parse((await preview.textContent())!)).toEqual(recheck);
   expect(calls).toHaveLength(1);
   await page.getByText("Approve and send").click();
   await expect(score).toBeVisible({ timeout: 100000 });
-  expect(calls[1].evidence[0].wording).toBe(edited);
+  expect(calls[1]).toEqual(recheck);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
