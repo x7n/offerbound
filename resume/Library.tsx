@@ -73,16 +73,19 @@ export function DeleteResume({
 
 export function Library({
   records,
+  busy,
+  setBusy,
   open,
   plan,
   removed,
 }: {
   records: Resume[];
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
   open: (id: string, message?: string) => void;
   plan: Plan;
   removed: (id: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function run(action: () => Promise<void>) {
     setBusy(true);

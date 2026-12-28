@@ -1,3 +1,4 @@
+import { recordSubmission } from "./resume/store";
 import { SubmittedResume, VersionPicker } from "./SubmittedResume";
 import { Controls, useWatchResults } from "./Monitoring";
 import Intake, { PostingDetails } from "./Intake";
@@ -58,13 +59,13 @@ function ApplicationEditor({
       action="Save application"
       submit={(get) => {
         if (!get("title")) return "Enter an application title.";
-        return update({
+        const selection = !app?.submitted && get("submitted");
+        const selected: Application["submitted"] = selection ? JSON.parse(selection) : undefined;
+        const next: Company = {
           ...company,
           applications: put(company.applications, {
             applied: get("applied") || undefined,
-            submitted:
-              app?.submitted ??
-              (get("submitted") ? JSON.parse(get("submitted")) : undefined),
+            submitted: app?.submitted ?? selected,
             followUp: get("due")
               ? { date: get("due"), done: !!get("done") }
               : undefined,
@@ -77,7 +78,10 @@ function ApplicationEditor({
             notes: get("notes"),
             schedule: app?.schedule ?? [],
           }),
-        });
+        };
+        return selected
+          ? recordSubmission(selected, () => update(next))
+          : update(next);
       }}
     >
       <label>

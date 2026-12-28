@@ -595,6 +595,24 @@ export function appendSection(
 
 export type Change = (edit: (draft: Draft) => void) => void;
 
+export async function recordSubmission(
+  { resumeId, versionId }: { resumeId: string; versionId: string },
+  persist: () => boolean,
+) {
+  const db = await connect();
+  try {
+    const tx = db.transaction("versions", "readwrite");
+    const exists = await tx.store.getKey([resumeId, versionId]);
+    const result = exists
+      ? persist()
+      : "This resume version is no longer available. Review your selection.";
+    await tx.done;
+    return result;
+  } finally {
+    db.close();
+  }
+}
+
 export function submissions(plan: Plan, id: string) {
   const versions = new Set<string>();
   for (const company of plan.companies)

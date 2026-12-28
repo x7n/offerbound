@@ -467,3 +467,98 @@ test("a deletion notification clears a submitted preview and an open application
   await expect(picker).toBeDisabled();
   await expect(picker.locator("option")).toHaveCount(1);
 });
+
+for (const first of ["deletion", "submission"]) {
+  test(`older version selection when ${first} finishes first`, async ({ page, context }) => {
+    await create(page);
+    await page.getByText("Save as a resume").click();
+    await page.getByText("Open and edit").click();
+    const [earlier] = await keys(page);
+    await page.getByLabel("Resume name").fill("Second version");
+    await page.getByText("Save version", { exact: true }).click();
+    await expect(page.getByText("Open and edit")).toBeVisible();
+    const url = await page.evaluate(() => {
+      const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+      const company = { id: crypto.randomUUID(), name: "Cedar", roles: [role] };
+      localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+        companies: [company], selected: company.id, attempts: [],
+      }));
+      const post = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function (message) {
+        if (this.name !== "offerbound-resume-deletions") post.call(this, message);
+      };
+      return "/targets?company=" + company.id + "&role=" + role.id + "&view=Applications";
+    });
+    const editor = await context.newPage();
+    await editor.goto(url);
+    await editor.getByText("Record application").click();
+    const dialog = editor.getByRole("dialog");
+    await dialog.getByLabel("Target role").selectOption({ index: 1 });
+    await dialog.getByLabel("Application title").fill("Core");
+    await dialog.getByLabel("I applied externally").check();
+    const picker = dialog.getByLabel("Resume submitted");
+    await picker.selectOption({ index: 1 });
+    const applications = () => editor.evaluate(() =>
+      JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0].applications ?? [],
+    );
+    await page.getByText("Delete resume").click();
+    if (first === "deletion") {
+      await page.getByText("Delete permanently").click();
+      await expect(page.getByLabel("Paste resume")).toBeVisible();
+      await dialog.getByText("Save application").click();
+      await expect(dialog.getByRole("alert")).toContainText("no longer available");
+      expect(await applications()).toEqual([]);
+      await expect(dialog.getByLabel("Application title")).toHaveValue("Core");
+      await picker.selectOption("");
+      await dialog.getByText("Save application").click();
+      await expect(dialog).toBeHidden();
+      expect(await applications()).toEqual([expect.objectContaining({ title: "Core" })]);
+      expect((await applications())[0].submitted).toBeUndefined();
+    } else {
+      const pending = await page.evaluateHandle(() => {
+        const open = IDBFactory.prototype.open;
+        const state = { release: undefined as (() => void) | undefined };
+        IDBFactory.prototype.open = function (...args) {
+          const request = open.apply(this, args);
+          if (args[0] === "offerbound-resumes") {
+            IDBFactory.prototype.open = open;
+            request.addEventListener("success", (event) => {
+              event.stopImmediatePropagation();
+              state.release = () => request.dispatchEvent(new Event("success"));
+            }, { once: true });
+          }
+          return request;
+        };
+        return state;
+      });
+      await page.getByText("Delete permanently").click();
+      await expect.poll(() => pending.evaluate((state) => !!state.release)).toBe(true);
+      await dialog.getByText("Save application").click();
+      await expect(dialog).toBeHidden();
+      expect((await applications())[0].submitted).toEqual({
+        resumeId: earlier[0], versionId: earlier[1], number: 1, label: "Pasted resume · Version 1",
+      });
+      await pending.evaluate((state) => state.release!());
+      await expect(page.getByText(/Could not update the library/)).toBeVisible();
+      expect(await keys(page)).toContainEqual(earlier);
+    }
+  });
+}
+
+test("editing an application retains an unavailable historical submission", async ({ page }) => {
+  const { company, role, app } = await submittedApplication(page);
+  const submitted = { ...app.submitted, versionId: "historical-unavailable" };
+  await page.evaluate((sent) => {
+    const plan = JSON.parse(localStorage.getItem("offerbound.plan.v2")!);
+    plan.companies[0].applications[0].submitted = sent;
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan));
+  }, submitted);
+  await page.goto("/targets?company=" + company.id + "&role=" + role.id + "&view=Applications");
+  await page.getByText("Edit application").click();
+  await page.getByLabel("Application title").fill("Updated");
+  await page.getByText("Save application").click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect(await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0].applications[0],
+  )).toMatchObject({ title: "Updated", submitted });
+});

@@ -90,6 +90,8 @@ function ExperienceLibrary(workspace: Workspace) {
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string>();
   const current = records?.find((item) => item.id === selected);
+  const [libraryBusy, setLibraryBusy] = useState(false);
+  const [importStatus, setImportStatus] = useState("");
   const [notice, setNotice] = useState("");
   const deletions = useRef<BroadcastChannel | null>(null);
   function remove(id: string, message: string) {
@@ -175,10 +177,12 @@ function ExperienceLibrary(workspace: Workspace) {
   }
   if (!current)
     return (
-      <ExperienceTabs>
+      <ExperienceTabs busy={libraryBusy || !!importStatus}>
         {notice && <p role="status">{notice}</p>}
         {records.length && selected !== "" ? (
           <Library
+            busy={libraryBusy}
+            setBusy={setLibraryBusy}
             records={records}
             open={open}
             plan={workspace.plan}
@@ -186,11 +190,14 @@ function ExperienceLibrary(workspace: Workspace) {
           />
         ) : (
           <Import
+            status={importStatus}
+            setStatus={setImportStatus}
             onCancel={
               records.length ? () => open(initialSelection(records)) : undefined
             }
             workspace={workspace}
             onCreate={(r, approval) => {
+              setImportStatus("");
               setApprovedScan(approval ? { id: r.id, approval } : undefined);
               setRecords((rows) => [r, ...(rows ?? [])]);
               setSelected(r.id);

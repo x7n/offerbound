@@ -6,7 +6,7 @@ import { Work } from "./Editor";
 
 type Tab = "Saved resumes" | "Work Experience" | "Profile";
 
-export function ExperienceTabs({ children }: { children: React.ReactNode }) {
+export function ExperienceTabs({ children, busy }: { children: React.ReactNode; busy: boolean }) {
   const [tab, setTab] = useState<Tab>("Saved resumes");
   return (
     <>
@@ -19,6 +19,7 @@ export function ExperienceTabs({ children }: { children: React.ReactNode }) {
           (name) => (
             <button
               key={name}
+              disabled={busy}
               aria-pressed={tab === name}
               className={tab === name ? "main" : "quiet"}
               onClick={() => setTab(name)}

@@ -885,3 +885,28 @@ test("delayed role contributions recheck the employer, role and stories before c
   await click("Copy from Work Experience");
   await expect(page.getByText("Copy Lake Labs · Designer (0 stories)")).toBeVisible();
 });
+
+test("pending file import protects shared editors until cancellation", async ({ page }) => {
+  const { button, click, fill } = controls(page);
+  await page.goto("/experience");
+  await expect(button("Work Experience")).toBeEnabled();
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function () {
+      Worker.prototype.postMessage = post;
+    };
+  });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "local.txt", mimeType: "text/plain", buffer: Buffer.from("Riley Chen"),
+  });
+  await expect(button("Cancel import")).toBeVisible();
+  await expect(button("Work Experience")).toBeDisabled();
+  await expect(button("Profile")).toBeDisabled();
+  await click("Cancel import");
+  await click("Work Experience");
+  await click("Add company");
+  await click("Add story");
+  await click("Guide me");
+  await fill("Situation", "The queue stalled.");
+  await expect(page.getByLabel("Situation")).toHaveValue("The queue stalled.");
+});

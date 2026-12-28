@@ -6,17 +6,20 @@ import { create, createBlank, type Recognition, type Resume } from "./store";
 
 export default function Import({
   workspace,
+  status,
+  setStatus,
   onCreate,
   onCancel,
 }: {
   workspace: Workspace;
+  status: string;
+  setStatus: (status: string) => void;
   onCreate: (r: Resume, entry?: Entry) => void;
   onCancel?: () => void;
 }) {
   const { destination, controls } = useScope(workspace);
   const [paste, setPaste] = useState("");
   const [file, setFile] = useState<File>();
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
