@@ -530,3 +530,14 @@ test("Add target suggests saved roles only for the matching company", async ({
   expect(after.companies[0].roles).toHaveLength(1);
   expect(after.selectedRole).toBe(after.companies[0].roles[0].id);
 });
+
+test("URL intake uses the workspace day when the posting arrives", async ({ page }) => {
+  await page.clock.install({ time: new Date("2035-10-11T06:55:00Z") });
+  await page.route(api, (route) => route.fulfill({ headers, json: job }));
+  await page.goto("/agents");
+  await page.getByLabel("Workspace time zone").selectOption("America/Los_Angeles");
+  await page.goto("/");
+  await paste(page, url);
+  await expect(page.getByText("Opening saved.")).toBeVisible();
+  expect((await plan(page)).companies[0].openings?.[0].date).toBe("2035-10-10");
+});

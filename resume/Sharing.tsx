@@ -38,7 +38,7 @@ export type Entry = { approval?: Approval; message: string };
 
 export function useScope(workspace: Workspace) {
   const { plan } = workspace;
-  const verified = testedModels(plan);
+  const verified = testedModels(plan, "scan");
   const [selection, setSelection] = useState(verified[0]?.id ?? "");
   const [profile, setProfile] = useState(false);
   const selected = verified.find((t) => t.id === selection);

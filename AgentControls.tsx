@@ -77,9 +77,9 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
       const profiles = profilesFor(plan);
       if (
         connect &&
-        (connect.id === connect.provider ||
-          plan.connections.includes(connect.provider)) &&
-        lastSuccessfulTest(plan, connect.provider) === previousSuccess &&
+        (connect.id === connect.provider
+          ? lastSuccessfulTest(plan, connect.provider) === previousSuccess
+          : plan.connections.includes(connect.provider)) &&
         !profiles.some(
           (p) =>
             p.id === connect.id ||
@@ -310,6 +310,7 @@ export function Connections({
       {profiles.map((profile) => {
         const { id, name, provider, engine } = profile;
         const last = plan.tests.find((t) => (t.profileId ?? t.provider) === id);
+        const supported = providers[provider].engines.includes(engine);
         const remaining = profiles.filter((p) => p.id !== id);
         const isDefault = plan.defaultProfile === id;
         return (
@@ -320,6 +321,11 @@ export function Connections({
               <small>
                 {providers[provider].name} · {engine}
               </small>
+              {!supported && (
+                <small>
+                  Engine unavailable. Choose another for assessment.
+                </small>
+              )}
               <small>
                 {last
                   ? `Last test · ${last.engine} · ${last.outcome}`
@@ -329,7 +335,7 @@ export function Connections({
             <div className="actions">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !supported}
                 onClick={() => test(profile, false)}
               >
                 Test {name}
@@ -337,7 +343,7 @@ export function Connections({
               <button
                 type="button"
                 className="quiet"
-                disabled={busy}
+                disabled={busy || (!isDefault && !supported)}
                 onClick={() =>
                   update(
                     {
