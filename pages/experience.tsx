@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { Evaluation } from "../resume/Feedback";
+import { EarlierFinding, Evaluation } from "../resume/Feedback";
 import { reviewStories } from "../resume/evaluation";
 import { runbook } from "../resume/rubric";
 import { useRouter } from "next/router";
@@ -407,6 +407,7 @@ function Studio({
   const approved = approvedText(record);
   const book = draft.runbooks?.at(-1) ?? runbook;
   const version = book.version;
+  const rows = reviewStories(draft.companies);
   const findings = [draft.baseline, ...draft.findings.slice().reverse()].flatMap(item =>
     item?.link && item.requestId ? [{ ...item, link: item.link, requestId: item.requestId }] : []);
   const progress = scan?.storyIds ? {
@@ -720,7 +721,7 @@ function Studio({
             )}
           <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
             <Evaluation.Provider value={{
-              record, rows: reviewStories(draft.companies), findings, version,
+              record, rows, findings, version,
               busy, setBusy, workspace, activeRef: request, ready,
               change, applyRewrite, answers,
               setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),
@@ -752,6 +753,11 @@ function Studio({
               }}
             />
           </div>
+          {findings.map(item => {
+            const answer = answers[item.requestId];
+            if (!answer || rows.some(row => row.id === item.link.storyId)) return null;
+            return <EarlierFinding key={item.requestId} item={item} answer={answer} />;
+          })}
           {draft.previousBaselines?.map((item, i) => (
             <details key={item.requestId ?? i}>
               <summary>Earlier scan · {item.version}</summary>

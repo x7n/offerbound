@@ -2221,8 +2221,58 @@ test("rescanning archives a canceled answer only for the current session", async
   await expect(answer).toHaveCount(0);
 });
 
-for (const action of ["dismiss", "edit story", "edit profile"]) {
-  test("pending Apply retains the answer after " + action, async ({ page }) => {
+test("clearing a contribution keeps the pending answer readable until the story returns", async ({ page }) => {
+  const { stream } = await pendingRewrite(page);
+  await page.getByText("Edit story", { exact: true }).click();
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  const original = await contribution.inputValue();
+  await contribution.fill("");
+  await expect.poll(() => stream.evaluate(s => s.aborted)).toBe(true);
+  const retained = page.getByRole("textbox", { name: "Your answer", exact: true });
+  await expect(retained).toHaveValue("Reduced delays.");
+  await expect(retained).toHaveJSProperty("readOnly", true);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await contribution.fill(original);
+  await expect(retained).toHaveCount(0);
+  await page.getByText("Help me rewrite").click();
+  await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
+  await expect(page.getByLabel("I confirm these facts")).not.toBeChecked();
+});
+
+test("removing a story keeps baseline and manual answers separate and read-only", async ({ page }) => {
+  const { stream, complete } = await pendingRewrite(page);
+  await page.getByText("Cancel rewrite").click();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [4, 5, 6]) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+    await complete({ finding: "Who used it?", excerpt: "Built a release dashboard" });
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  const manual = page.locator(".story-feedback").filter({ hasText: "Who used it?" }).first();
+  await manual.getByText("Help me rewrite").click();
+  await manual.getByRole("textbox").fill("The operations team.");
+  await page.getByText("Edit story", { exact: true }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByText("Remove story", { exact: true }).click();
+  const answers = page.getByRole("textbox", { name: "Your answer", exact: true });
+  await expect(answers).toHaveCount(2);
+  await expect(answers.nth(0)).toHaveValue("Reduced delays.");
+  await expect(answers.nth(1)).toHaveValue("The operations team.");
+  for (const answer of await answers.all()) await expect(answer).toHaveJSProperty("readOnly", true);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(page.getByText("Approve and draft rewrite")).toHaveCount(0);
+  await page.reload();
+  await page.getByText("Continue review").click();
+  await expect(answers).toHaveCount(0);
+});
+
+for (const action of ["unchanged", "dismiss", "edit story", "edit profile"]) {
+  test("pending Apply with " + action, async ({ page }) => {
     await proposedRewrite(page);
     const apply = page.getByText("Apply to working draft");
     const snapshot = () => page.evaluate(async () => {
@@ -2241,18 +2291,18 @@ for (const action of ["dismiss", "edit story", "edit profile"]) {
     });
     const before = await snapshot();
     const paused = await page.evaluateHandle(() => {
-      const get = IDBObjectStore.prototype.get;
+      const open = IDBFactory.prototype.open;
       const gate = { release: null as null | (() => void) };
-      IDBObjectStore.prototype.get = function (...args) {
-        const read = get.apply(this, args);
-        if (this.name === "drafts") {
-          IDBObjectStore.prototype.get = get;
-          read.addEventListener("success", event => {
+      IDBFactory.prototype.open = function (...args) {
+        const request = open.apply(this, args);
+        if (args[0] === "offerbound-resumes") {
+          IDBFactory.prototype.open = open;
+          request.addEventListener("success", event => {
             event.stopImmediatePropagation();
-            gate.release = () => read.dispatchEvent(new Event("success"));
+            gate.release = () => request.dispatchEvent(new Event("success"));
           }, { once: true });
         }
-        return read;
+        return request;
       };
       return gate;
     });
@@ -2264,12 +2314,20 @@ for (const action of ["dismiss", "edit story", "edit profile"]) {
     } else if (action === "edit story") {
       await page.getByText("Edit story", { exact: true }).click();
       await page.getByRole("textbox", { name: "Resume wording" }).fill("Edited wording.");
-    } else {
+    } else if (action === "edit profile") {
       await page.getByText("Edit profile").click();
       await page.getByLabel("Full name").fill("Morgan Lee");
     }
     await expect(page.getByText("Saved in this browser")).toBeVisible();
     await paused.evaluate(g => g.release!());
+    if (action === "unchanged") {
+      await expect(page.locator(".story-summary")).toContainText("Reduced delays.");
+      expect(await snapshot()).toEqual({
+        revision: before.revision + 1,
+        wording: result.experience[0].contribution + ". Reduced delays.",
+      });
+      return;
+    }
     if (action === "edit profile") {
       await page.getByText("Dismiss proposal").click();
       await page.getByText("Help me rewrite").click();

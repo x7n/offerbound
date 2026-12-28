@@ -50,6 +50,36 @@ type Session = {
 };
 export const Evaluation = createContext<Session | undefined>(undefined);
 
+function Evidence({ link, finding, excerpt }: Finding) {
+  return (
+    <>
+      <small>
+        {link.criterion} · {link.rubric.version} · Draft revision{" "}
+        {link.revision}
+      </small>
+      <p>Feedback · {finding}</p>
+      <q>{excerpt}</q>
+    </>
+  );
+}
+
+export function EarlierFinding({ item, answer }: { item: Finding; answer?: string }) {
+  return (
+    <details open={!!answer}>
+      <summary>
+        Earlier {item.link.criterion} finding · {item.link.rubric.version}
+      </summary>
+      <Evidence {...item} />
+      {answer && (
+        <label>
+          Your answer
+          <textarea readOnly rows={3} value={answer} />
+        </label>
+      )}
+    </details>
+  );
+}
+
 export function Feedback({ story }: { story: Story }) {
   const session = useContext(Evaluation);
   const row = session?.rows.find((r) => r.story === story);
@@ -65,45 +95,25 @@ export function Feedback({ story }: { story: Story }) {
           {pending.text && <p>Unverified preview · {pending.text}</p>}
         </div>
       )}
-      {matches.map(({ link, excerpt, finding, requestId }) => {
+      {matches.map((item) => {
+        const { link, requestId } = item;
         const current =
           !session.stale &&
           link.rubric.version === version &&
           matchesSelection(link, session.rows);
-        const body = (
-          <>
-            <small>
-              {link.criterion} · {link.rubric.version} · Draft revision{" "}
-              {link.revision}
-            </small>
-            <p>Feedback · {finding}</p>
-            <q>{excerpt}</q>
-          </>
-        );
         return current ? (
           <div className="story-feedback" key={requestId}>
-            {body}
+            <Evidence {...item} />
             <Interview
               session={session}
               answer={answers[requestId] ?? ""}
               setAnswer={(value) => session.setAnswer(requestId, value)}
               row={row}
-              item={{ link, excerpt, finding, requestId }}
+              item={item}
             />
           </div>
         ) : (
-          <details key={requestId} open={!!answers[requestId]}>
-            <summary>
-              Earlier {link.criterion} finding · {link.rubric.version}
-            </summary>
-            {body}
-            {answers[requestId] && (
-              <label>
-                Your answer
-                <textarea readOnly rows={3} value={answers[requestId]} />
-              </label>
-            )}
-          </details>
+          <EarlierFinding key={requestId} item={item} answer={answers[requestId]} />
         );
       })}
     </>
