@@ -33,7 +33,10 @@ function subscribe(refresh: () => void) {
 }
 
 function usePreferences() {
-  const raw = useSyncExternalStore(subscribe, read, () => null);
+  return preferencesFrom(useSyncExternalStore(subscribe, read, () => null));
+}
+
+function preferencesFrom(raw: string | null) {
   try {
     const value = JSON.parse(raw ?? "null");
     return {
@@ -53,7 +56,8 @@ export function General() {
   const [error, setError] = useState(false);
   function save(change: Partial<typeof preferences>) {
     try {
-      localStorage.setItem(key, JSON.stringify({ ...preferences, ...change }));
+      const latest = preferencesFrom(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify({ ...latest, ...change }));
       window.dispatchEvent(new Event("preferenceschange"));
       setError(false);
     } catch {
@@ -100,6 +104,14 @@ export function General() {
       )}
     </section>
   );
+}
+
+// URL intake can finish after midnight or a change in another tab.
+export function currentWorkspaceDate() {
+  const { timeZone } = preferencesFrom(read());
+  return new Date().toLocaleDateString("sv-SE", {
+    timeZone: timeZone || undefined,
+  });
 }
 
 export function LocalDateProvider({ children }: { children: ReactNode }) {

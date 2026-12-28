@@ -25,11 +25,18 @@ export default function Assess({
   const answer = draft ?? attempt?.response ?? "";
   const [assistance, setAssistance] = useState("Unspecified");
   const profiles = profilesFor(plan);
+  function engineFor(id?: string) {
+    const profile = profiles.find((p) => p.id === id);
+    return profile &&
+      providers[profile.provider].engines.includes(profile.engine)
+      ? profile.engine
+      : "";
+  }
   const initial = profiles.find((p) => p.id === plan.defaultProfile);
   const [destination, setDestination] = useState(initial?.id ?? "");
   const selected = profiles.find((p) => p.id === destination);
   const provider = selected?.provider;
-  const [engine, setEngine] = useState(initial?.engine ?? "");
+  const [engine, setEngine] = useState(engineFor(initial?.id));
   const [review, setReview] = useState<Pick<Workspace, "isCurrent">>();
   const [stale, setStale] = useState(false);
   function clearDestination() {
@@ -136,9 +143,7 @@ export default function Assess({
                 onChange={(e) => {
                   clearDestination();
                   setDestination(e.target.value);
-                  setEngine(
-                    profiles.find((p) => p.id === e.target.value)?.engine ?? "",
-                  );
+                  setEngine(engineFor(e.target.value));
                 }}
               >
                 <option value="">Choose a connection</option>

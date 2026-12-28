@@ -38,11 +38,15 @@ export type Entry = { approval?: Approval; message: string };
 
 export function useScope(workspace: Workspace) {
   const { plan } = workspace;
-  // Connections are provider-wide. A successful test for one engine does
-  // not authorize sending to another engine on that connection.
+  // A historical receipt from a removed shortcut must not opt an import
+  // into sharing. Older plans only tracked the provider and tested engine.
   const verified = plan.tests.filter(
     (r, i) =>
       plan.connections.includes(r.provider) &&
+      (!plan.profiles || plan.profiles.some((p) =>
+        p.provider === r.provider && p.id === (r.profileId ?? r.provider) &&
+        (!r.profileId || (p.engine === r.engine && p.name === r.profileName))
+      )) &&
       providers[r.provider].engines.includes(r.engine) &&
       r.outcome === "Completed" &&
       plan.tests.findIndex(

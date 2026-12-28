@@ -110,6 +110,12 @@ test("legacy connections, named defaults and private overrides survive reload an
   expect(
     await page.evaluate(() => localStorage.getItem("offerbound.plan.v1")),
   ).toBe(legacy);
+  await page.goto("/experience");
+  const scan = page.getByLabel("Scan agent and model");
+  await expect(scan.locator("option:checked")).toHaveText(
+    "Codex · gpt-6.2-astra",
+  );
+  await expect(scan.locator("option")).toHaveCount(2);
 });
 
 test("appearance and the scheduling day follow browser preferences across tabs", async ({
@@ -167,10 +173,95 @@ test("appearance and the scheduling day follow browser preferences across tabs",
   await expect(seen).toHaveAttribute("max", "2035-10-11");
   await expect(seen).toHaveValue("2035-10-10");
   await expect(page.getByText(/Today is 2035-10-11/)).toBeVisible();
+  // Simulate another writer whose storage event has not been delivered.
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "offerbound.preferences.v1",
+      JSON.stringify({ appearance: "dark", timeZone: "UTC" }),
+    ),
+  );
   await page.emulateMedia({ colorScheme: "dark" });
   await page.getByLabel("Appearance").selectOption("light");
+  await expect(page.getByLabel("Workspace time zone")).toHaveValue("UTC");
   await expect(page.locator("body")).toHaveCSS(
     "background-color",
     "rgb(244, 245, 255)",
   );
+});
+
+test("a retired default requires a supported engine before review", async ({
+  page,
+}) => {
+  await page.goto("/agents");
+  const id = crypto.randomUUID();
+  await page.evaluate(
+    (id) =>
+      localStorage.setItem(
+        "offerbound.plan.v2",
+        JSON.stringify({
+          companies: [],
+          selected: null,
+          attempts: [
+            {
+              id,
+              company: null,
+              date: "2026-01-01T00:00:00Z",
+              prompt: "Rollback?",
+              response: "Pause.",
+              question: "incident",
+            },
+          ],
+          connections: ["codex"],
+          defaultProfile: "codex",
+          profiles: [
+            {
+              id: "codex",
+              name: "Original",
+              provider: "codex",
+              engine: "retired",
+            },
+          ],
+        }),
+      ),
+    id,
+  );
+  await page.goto("/assess?id=" + id);
+  const review = page.getByText("Select answer and review sharing");
+  await expect(review).toBeDisabled();
+  await page
+    .getByRole("combobox", { name: "Engine", exact: true })
+    .selectOption("gpt-6.2-sol");
+  await expect(review).toBeEnabled();
+});
+
+test("a concurrent retest does not discard a distinct new shortcut", async ({
+  page,
+  context,
+}) => {
+  const result = {
+    feedback: { finding: "Sample", exercise: "Retry" },
+    usage: {},
+  };
+  await context.route("**/local-assessment", (route) =>
+    route.fulfill({ json: result }),
+  );
+  await page.goto("/agents");
+  await page.getByText("Connect Codex", { exact: true }).click();
+  await expect(page.getByText("Test Codex", { exact: true })).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/agents");
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/local-assessment", async (route) => {
+    await pending.promise;
+    await route.fulfill({ json: result });
+  });
+  await page.getByText("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Quick");
+  await page.getByText("Connect Codex", { exact: true }).click();
+  await expect(page.getByText(/Cancel test/)).toBeVisible();
+  await other.getByText("Test Codex", { exact: true }).click();
+  await expect(other.getByText("Codex test passed.")).toBeVisible();
+  pending.resolve();
+  await page.getByText("Retry saving").click();
+  await expect(page.getByText("Test Quick")).toBeVisible();
 });
