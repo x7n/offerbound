@@ -26,7 +26,8 @@ section editor ships. Coding stays authoring-only. Public changes belong in
 
 ## Evaluation and editing
 
-- BP-1. Paste only a chosen private Work Experience story or write directly.
+- BP-1. Write directly, paste a story or browse latest saved versions. Confirm
+  one story to copy its wording and source IDs into local practice history.
   No resume is read automatically. Review the exact text and tested destination
   before sending. Each criterion uses a separate local agent request. Completed
   findings appear in order. Active cards use the shared orb and border beam,

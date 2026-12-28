@@ -67,6 +67,9 @@ export const session = z.object({
   revision: z.number(),
   finished: z.iso.date().optional(),
   story: z.string().optional(),
+  origin: z
+    .object({ resumeId: name, versionId: name, storyId: name, label: name })
+    .optional(),
   evaluations: z.array(evaluation),
   changes: z.array(
     z.object({

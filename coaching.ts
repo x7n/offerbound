@@ -79,7 +79,7 @@ export function coachPrompt(task: Coach) {
   if (task.kind === "criterion")
     return (
       safety +
-      "Assess only the specified expectation. Cite a short exact contiguous answer excerpt, or an empty string if absent. Meets bar requires demonstrated behavior. Below bar requires explicit contrary behavior. Use Insufficient evidence for omissions. Explain the judgment against the anchor and ask one targeted follow-up question. Never infer facts.\n" +
+      "Assess only the specified expectation. Cite a short exact contiguous answer excerpt, or an empty string if absent. Meets bar requires demonstrated behavior. Below bar requires explicit contrary behavior. Use Insufficient evidence for omissions. Apply the level anchor to the criterion. A bare action without scope or autonomy cannot meet Senior or Staff expectations. Explain the judgment against the anchor and ask one targeted follow-up question. Never infer facts.\n" +
       JSON.stringify(task)
     );
   return (

@@ -721,3 +721,5 @@ main > .watch-report { margin: 14px 0; }
 .practice-session select { max-width: 100%; }
 .practice-session button:disabled { opacity: .55; cursor: default; }
 .practice-session .section > .actions { margin-top: 14px; }
+.practice-session > h2 { margin-top: 1.25rem; }
+.practice-session article button + button { margin-top: 8px; }

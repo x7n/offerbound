@@ -1,38 +1,113 @@
 import { test, expect, type Page } from "@playwright/test";
 import { anchors } from "../runbook";
-import { rewrite,validateCoach } from "../coaching";
+import { rewrite, validateCoach } from "../coaching";
 
-const live = process.env.OFFERBOUND_LIVE==="1";
-const key="offerbound.plan.v2";
-const answer="I paused the rollout.";
-const context="I checked the error rate with the on-call engineer.";
-const question={id:crypto.randomUUID(),type:"Behavioral" as const,text:"Describe a difficult decision.",detail:"An incident",roles:[],criteria:["Personal ownership"]};
-const round=()=>({id:crypto.randomUUID(),name:"Leadership",type:"Behavioral"});
-async function seed(page:Page){
-  const stages=[{id:crypto.randomUUID(),name:"Onsite",order:"Parallel",interviews:[round(),round()]}];
-  const roles=["Senior","Junior"].map(level=>({id:crypto.randomUUID(),title:"Platform Engineer",level,location:"",stages:level==="Senior"?stages:[]}));
-  const company={id:crypto.randomUUID(),name:"Harbor Labs",roles,questions:[question,
-    {...question,id:crypto.randomUUID(),text:"Other team",roles:[roles[1].id]},
-    {...question,id:crypto.randomUUID(),text:"Design a queue",type:"System design"},
-    {...question,id:crypto.randomUUID(),text:"Merge lists",type:"Coding"}]};
+const live = process.env.OFFERBOUND_LIVE === "1";
+const key = "offerbound.plan.v2";
+const answer = "I paused the rollout.";
+const context = "I checked the error rate with the on-call engineer.";
+const question = {
+  id: crypto.randomUUID(),
+  type: "Behavioral" as const,
+  text: "Describe a difficult decision.",
+  detail: "An incident",
+  roles: [],
+  criteria: ["Personal ownership"],
+};
+const round = () => ({
+  id: crypto.randomUUID(),
+  name: "Leadership",
+  type: "Behavioral",
+});
+async function seed(page: Page) {
+  const stages = [
+    {
+      id: crypto.randomUUID(),
+      name: "Onsite",
+      order: "Parallel",
+      interviews: [round(), round()],
+    },
+  ];
+  const roles = ["Senior", "Junior"].map((level) => ({
+    id: crypto.randomUUID(),
+    title: "Platform Engineer",
+    level,
+    location: "",
+    stages: level === "Senior" ? stages : [],
+  }));
+  const company = {
+    id: crypto.randomUUID(),
+    name: "Harbor Labs",
+    roles,
+    questions: [
+      question,
+      {
+        ...question,
+        id: crypto.randomUUID(),
+        text: "Other team",
+        roles: [roles[1].id],
+      },
+      {
+        ...question,
+        id: crypto.randomUUID(),
+        text: "Design a queue",
+        type: "System design",
+      },
+      {
+        ...question,
+        id: crypto.randomUUID(),
+        text: "Merge lists",
+        type: "Coding",
+      },
+    ],
+  };
   await page.goto("/targets");
-  const data={companies:[company],selected:company.id,selectedRole:roles[0].id,attempts:[],connections:["codex"],tests:[{
-    id:crypto.randomUUID(),date:new Date().toISOString(),provider:"codex",engine:"gpt-6.2-sol",outcome:"Completed",usage:{}
-  }]};
-  await page.evaluate(([key,value])=>localStorage.setItem(key,value),[key,JSON.stringify(data)]);
-  const url="/targets?company="+company.id+"&role="+roles[0].id;
-  await page.goto(url+"&view=Questions");
-  const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
-  const state=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)!).companies[0],key);
-  return {click,state,roles,url,stages};
+  const data = {
+    companies: [company],
+    selected: company.id,
+    selectedRole: roles[0].id,
+    attempts: [],
+    connections: ["codex"],
+    tests: [
+      {
+        id: crypto.randomUUID(),
+        date: new Date().toISOString(),
+        provider: "codex",
+        engine: "gpt-6.2-sol",
+        outcome: "Completed",
+        usage: {},
+      },
+    ],
+  };
+  await page.evaluate(
+    ([key, value]) => localStorage.setItem(key, value),
+    [key, JSON.stringify(data)],
+  );
+  const url = "/targets?company=" + company.id + "&role=" + roles[0].id;
+  await page.goto(url + "&view=Questions");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const state = () =>
+    page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
+      key,
+    );
+  return { click, state, roles, url, stages };
 }
-test("QB and PH: aligned filters, exact draft scope, standalone and round history",async({page})=>{
-  const {click,state,roles,url,stages}=await seed(page);
-  const type=page.getByLabel("Filter by type"),role=page.getByLabel("Filter by role");
+test("QB and PH: aligned filters, exact draft scope, standalone and round history", async ({
+  page,
+}) => {
+  const { click, state, roles, url, stages } = await seed(page);
+  const type = page.getByLabel("Filter by type"),
+    role = page.getByLabel("Filter by role");
   await expect(type).toHaveValue("");
   await expect(role).toHaveValue("");
   expect((await type.boundingBox())?.y).toBe((await role.boundingBox())?.y);
-  await page.getByText("Design a queue").locator("..").getByText("Practice question").click();
+  await page
+    .getByText("Design a queue")
+    .locator("..")
+    .getByText("Practice question")
+    .click();
   await page.getByLabel("Design notes").fill("A bounded queue");
   await click("Back to questions");
   await type.selectOption("Behavioral");
@@ -51,7 +126,7 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
   await expect(page.getByText(/Standalone · Unassessed/)).toBeVisible();
   await page.goto(url);
   await expect(page.getByText(/0 of 2 expected/)).toBeVisible();
-  const browse=page.getByText("Browse questions");
+  const browse = page.getByText("Browse questions");
   await browse.first().click();
   await expect(type).toHaveValue("Behavioral");
   await expect(role).toHaveValue(roles[0].id);
@@ -70,16 +145,34 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
   await click("Resume practice");
   await expect(page.getByLabel("Your response")).toHaveValue("First round");
 });
-test("BP: private story, consent, retry and evidence-only rewrite approval",async({page},info)=>{
-  test.setTimeout(live?300000:45000);
-  await page.emulateMedia({reducedMotion:"reduce"});
-  const {click,state,roles}=await seed(page);
-  const requests:unknown[]=[];
-  page.on("request",r=>{if(r.url().endsWith("/local-assessment")) requests.push(r.postDataJSON())});
-  await page.route("**/local-assessment",async route=>{
-    if(requests.length===1)return route.fulfill({status:502,json:{usage:{}}});
-    if(live)return route.continue();
-    await route.fulfill({json:{usage:{input:2},feedback:requests.length===2?{evidence:answer,verdict:"Insufficient evidence",reason:"Decision scope unclear.",followUp:"How did you verify the result?"}:{order:[0,1]}}});
+test("BP: private story, consent, retry and evidence-only rewrite approval", async ({
+  page,
+}, info) => {
+  test.setTimeout(live ? 300000 : 45000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { click, state, roles } = await seed(page);
+  const requests: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/local-assessment")) requests.push(r.postDataJSON());
+  });
+  await page.route("**/local-assessment", async (route) => {
+    if (requests.length === 1)
+      return route.fulfill({ status: 502, json: { usage: {} } });
+    if (live) return route.continue();
+    await route.fulfill({
+      json: {
+        usage: { input: 2 },
+        feedback:
+          requests.length === 2
+            ? {
+                evidence: answer,
+                verdict: "Insufficient evidence",
+                reason: "Decision scope unclear.",
+                followUp: "How did you verify the result?",
+              }
+            : { order: [0, 1] },
+      },
+    });
   });
   await page.getByLabel("Filter by type").selectOption("Behavioral");
   await page.getByLabel("Filter by role").selectOption(roles[0].id);
@@ -94,34 +187,165 @@ test("BP: private story, consent, retry and evidence-only rewrite approval",asyn
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await click("Evaluate response");
   await click("Approve and send");
-  await expect(page.getByText("Improve with agent")).toBeVisible({timeout:100000});
+  await expect(page.getByText("Improve with agent")).toBeVisible({
+    timeout: 100000,
+  });
   await click("Improve with agent");
   await page.getByLabel(/Additional evidence/).fill(context);
   await click("Propose rewrite");
   expect(requests).toHaveLength(2);
   await click("Approve and send");
-  await expect(page.getByText("Apply rewrite")).toBeVisible({timeout:100000});
+  await expect(page.getByText("Apply rewrite")).toBeVisible({
+    timeout: 100000,
+  });
   await expect(page.getByLabel("Your response")).toHaveValue(answer);
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
-  if(live)await page.screenshot({path:info.outputPath("proposal.png"),fullPage:true});
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+  if (live)
+    await page.screenshot({
+      path: info.outputPath("proposal.png"),
+      fullPage: true,
+    });
   await click("Apply rewrite");
-  await expect(page.getByLabel("Your response")).toHaveValue(new RegExp("error rate"));
+  await expect(page.getByLabel("Your response")).toHaveValue(
+    new RegExp("error rate"),
+  );
   await click("Finish practice");
-  const [s]=(await state()).sessions;
+  const [s] = (await state()).sessions;
   expect(s.story).toBe(answer);
   expect(s.changes[0].applied).toBe(true);
-  expect(s.evaluations[1]).toMatchObject({revision:1,answer,rubric:1,runbook:1,complete:true});
+  expect(s.evaluations[1]).toMatchObject({
+    revision: 1,
+    answer,
+    rubric: 1,
+    runbook: 1,
+    complete: true,
+  });
   expect(s.evaluations[1].target).toContain("Senior");
   expect(s.revision).toBe(2);
 });
-test("RB: level anchors, missing evidence and unsupported claims",()=>{
-  const role={id:crypto.randomUUID(),title:"Software Engineer",location:""};
-  const anchor=(level:string)=>anchors(question,{...role,level})[0].expectation;
+test("RB: level anchors, missing evidence and unsupported claims", () => {
+  const role = {
+    id: crypto.randomUUID(),
+    title: "Software Engineer",
+    location: "",
+  };
+  const anchor = (level: string) =>
+    anchors(question, { ...role, level })[0].expectation;
   expect(anchor("Junior")).toContain("guidance");
   expect(anchor("Senior")).toContain("Independently");
   expect(anchor("Staff")).toContain("across teams");
   expect(anchor("")).toContain("General baseline");
-  const task={question:question.text,answer,expectation:anchor("Junior")};
-  expect(validateCoach({...task,kind:"criterion"},{evidence:"invented",verdict:"Meets bar",reason:"OK",followUp:"Why?"})).toBeUndefined();
-  expect(rewrite({...task,kind:"rewrite",context,followUp:"Why?"},{order:[0,2]})).toBeUndefined();
+  const task = {
+    question: question.text,
+    answer,
+    expectation: anchor("Junior"),
+  };
+  expect(
+    validateCoach(
+      { ...task, kind: "criterion" },
+      {
+        evidence: "invented",
+        verdict: "Meets bar",
+        reason: "OK",
+        followUp: "Why?",
+      },
+    ),
+  ).toBeUndefined();
+  expect(
+    rewrite(
+      { ...task, kind: "rewrite", context, followUp: "Why?" },
+      { order: [0, 2] },
+    ),
+  ).toBeUndefined();
+});
+test("RB: separate company checks retain their own runbook and core evidence", async ({
+  page,
+}) => {
+  const { click, state, roles } = await seed(page);
+  const requests: string[] = [];
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/local-assessment", async (route) => {
+    const input = route.request().postDataJSON();
+    requests.push(input.coach.expectation);
+    if (requests.length === 2) await wait;
+    await route.fulfill({
+      json: {
+        usage: {},
+        feedback: {
+          verdict: "Insufficient evidence",
+          reason: "No scope.",
+          evidence: answer,
+          followUp: "Who was affected?",
+        },
+      },
+    });
+  });
+  for (const [i, signal] of ["Escalate early", "Follow through"].entries()) {
+    await page.getByRole("link", { name: "Runbook" }).click();
+    await click(i ? "Edit signal" : "Add signal");
+    await page.getByLabel("Culture or evaluation signal").fill(signal);
+    await page.getByLabel("Private notes").fill("Candidate observation");
+    await page.getByLabel("Example in action").fill("Call on-call");
+    await click("Save signal");
+    await page.getByRole("link", { name: "Questions", exact: true }).click();
+    await page.getByLabel("Filter by type").selectOption("Behavioral");
+    await page.getByLabel("Filter by role").selectOption(roles[0].id);
+    await click(i ? "Resume practice" : "Practice question");
+    if (!i) await page.getByLabel("Your response").fill(answer);
+    else await expect(page.getByText(/Feedback is out of date/)).toBeVisible();
+    await click("Evaluate response");
+    await click("Approve and send");
+    if (!i) {
+      await expect(page.getByText("Evaluating 2 of 2")).toBeVisible();
+      await expect(page.locator(".running .orb3")).toHaveCSS(
+        "animation-name",
+        "none",
+      );
+      await expect(page.getByText("Who was affected?")).toBeVisible();
+      release();
+    }
+    await expect(page.getByText("Improve with agent")).toHaveCount(2);
+    await click("Back to questions");
+  }
+  expect(requests[0]).toBe(requests[2]);
+  expect(requests[0]).not.toContain("Candidate observation");
+  expect(requests[1]).toContain("Escalate early");
+  expect(requests[3]).toContain("Follow through");
+  const [old, latest] = (await state()).sessions[0].evaluations;
+  expect(old.runbook).toBe(2);
+  expect(latest.runbook).toBe(3);
+  expect(old.findings[1].signal.name).toBe("Escalate early");
+});
+test("BP: only a confirmed saved story enters practice", async ({ page }) => {
+  await page.goto("/experience");
+  await page
+    .getByLabel("Paste resume")
+    .fill(
+      "Riley Chen\nriley@example.test\nExperience\nCedar Labs\nSoftware Engineer\n2020 - Present\n- Built a dashboard for 12 teams.\nEducation\nPacific College",
+    );
+  await page.getByText("Review input").click();
+  await page.getByRole("button", { name: "Save as a resume" }).click();
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  const { click, state, roles } = await seed(page);
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  await page.getByLabel("Filter by role").selectOption(roles[0].id);
+  await click("Practice question");
+  await page.getByText("Start from a private story").click();
+  await click("Browse saved stories");
+  await expect(page.getByLabel("Your response")).toHaveValue("");
+  await click("Confirm and use story");
+  await expect(page.getByLabel("Your response")).toHaveValue(
+    /Built a dashboard/,
+  );
+  const [s] = (await state()).sessions;
+  expect(s.origin.versionId).toBeTruthy();
+  expect(JSON.stringify(s)).not.toContain("riley@example.test");
 });

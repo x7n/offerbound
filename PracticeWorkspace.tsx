@@ -1,3 +1,4 @@
+import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
@@ -110,8 +111,9 @@ export function SessionHistory({
         {s.finished} · {s.label} · {status(s)}
       </strong>
       <small>
-        {target(company, s)} · {s.story ? "Private story" : "Written response"}{" "}
-        · Question v{s.question.version ?? 1}
+        {target(company, s)} ·{" "}
+        {s.origin?.label ?? (s.story ? "Private story" : "Written response")} ·
+        Question v{s.question.version ?? 1}
       </small>
       <p className="response">{s.question.text}</p>
       <p className="response">{s.question.detail}</p>
@@ -129,19 +131,27 @@ export function PracticeWorkspace({
   close,
 }: Props) {
   const [s, setSession] = useState(initial);
-  const [story, setStory] = useState("");
+
   const [unsaved, setUnsaved] = useState(false);
   const [stored, setStored] = useState(
     company.sessions?.find((d) => d.id === initial.id),
   );
   const conflict =
     JSON.stringify(stored) !==
-    JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
-    !!company.sessions?.some(d=>!d.finished && d.id!==s.id && d.question.id===s.question.id && d.round===s.round && d.role===s.role);
+      JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
+    !!company.sessions?.some(
+      (d) =>
+        !d.finished &&
+        d.id !== s.id &&
+        d.question.id === s.question.id &&
+        d.round === s.round &&
+        d.role === s.role,
+    );
   const date = useLocalDate();
   const role = company.roles.find((r) => r.id === s.role);
   const q = s.question;
-  const source = s.story ? "Private story" : "Written response";
+  const source =
+    s.origin?.label ?? (s.story ? "Private story" : "Written response");
   function save(next: Session) {
     if (conflict) return false;
     const record = { ...company, sessions: put(company.sessions, next) };
@@ -410,24 +420,10 @@ export function PracticeWorkspace({
         {s.label} · {target(company, s)}
       </small>
       <div className="section">
-        {q.type === "Behavioral" && !s.answer && (
-          <details>
-            <summary>Start from a private story</summary>
-            <label>
-              Paste a Work Experience story
-              <textarea
-                disabled={disabled}
-                value={story}
-                onChange={(e) => setStory(e.target.value)}
-              />
-            </label>
-            <button
-              disabled={disabled || !story.trim()}
-              onClick={() => edit(story, { story })}
-            >
-              Use this story
-            </button>
-          </details>
+        {q.type === "Behavioral" && !s.answer && !disabled && (
+          <StoryPicker
+            useStory={(story, origin) => edit(story, { story, origin })}
+          />
         )}
         <label>
           {q.type === "Behavioral" ? "Your response" : "Design notes"}
@@ -501,6 +497,9 @@ export function PracticeWorkspace({
           )}
           {current && !matches && (
             <p>Feedback is out of date. Evaluate again.</p>
+          )}
+          {index !== undefined && !chosen && (
+            <button onClick={reset}>Return to evaluation</button>
           )}
           {index === undefined && !busy && (
             <button
