@@ -3,8 +3,9 @@
 [#36](https://github.com/x7n/offerbound/issues/36) implements the system
 design slice of [#14](https://github.com/x7n/offerbound/issues/14). The
 [company question lifecycle](behavioral-practice.md#launch-and-persistence)
-also applies here. Coding practice and catalog publication are outside this
-workflow.
+covers how to launch and resume drafts and earn interview coverage
+(QB-3, QB-4, PH-1 and PH-2). Coding practice and catalog publication are
+outside this workflow.
 
 ## Author and resume
 
@@ -13,9 +14,6 @@ workflow.
   checks, priorities and optional Junior, Senior and Staff expectations.
   Preview the prompt, constraints and exclusions before saving. Saving
   versions the brief. Existing drafts retain the previous version.
-- QB-3, QB-4 and PH-1. Open the question directly or browse from an expected
-  interview. The draft belongs to that company, question, type, optional role
-  and optional interview. Resume from the same scope.
 - SD-1. Write functional and non-functional requirements, core entities,
   API, architecture notes and deep dives in any order. Data flow and
   capacity are optional. Record average and peak requests per second, raw
@@ -50,12 +48,13 @@ workflow.
   insufficient evidence 2 Needs detail, and supported work 3 Meets bar or
   4 Exceeds bar. Empty optional sections show Skipped. Other empty sections
   stay unscored. Follow the summary links to the evidence and next step.
-- PH-2. Finish practice records the current answer and diagram, with or
-  without evaluation. Editing after evaluation requires a fresh evaluation
-  for an assessed finish. Previous reports keep their question, answer,
-  diagram revision, level, rubric, runbook and receipts. Only an expected
-  interview launch contributes round coverage. No starter proficiency
-  changes.
+- Checks and full evaluations also go out of date when the company name,
+  role title or level, interview label, rubric version or runbook version
+  changes. Previous reports retain the question, answer, diagram and its
+  revision, target, version numbers and request receipts.
+- Finish practice records the current answer and diagram. Only a current
+  full evaluation marks the attempt as evaluated. After any edit, evaluate
+  again or finish unassessed.
 
 ## Verification
 
