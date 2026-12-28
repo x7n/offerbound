@@ -777,3 +777,64 @@ test("recreating the last school restores the saved match without reloading", as
   await field("Degree", "BS");
   await expect(button("Save version")).toBeEnabled();
 });
+
+test("delayed role contributions recheck the employer, role and stories before consent", async ({ page }) => {
+  const { click, field, fill, delaySelection } = controls(page);
+  await page.goto("/experience");
+  await click("Start a blank resume");
+  await click("Add company");
+  await field("Company", "Cedar Labs");
+  await field("Role title", "Engineer");
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => {
+    if (dialog.message().startsWith("Add this role")) prompts.push(dialog.message());
+    await dialog.accept();
+  });
+  const save = "Save role to Work Experience";
+  const canceled = page.getByText(/Role changed or removed/);
+  async function changeWhileReading(edit: () => Promise<void>) {
+    const release = await delaySelection(save);
+    await expect(canceled).toHaveCount(0);
+    await edit();
+    await release();
+    await expect(canceled).toBeVisible();
+    expect(prompts).toEqual([]);
+  }
+  await changeWhileReading(() => field("Company", "Harbor Labs"));
+  await changeWhileReading(() => field("Role title", "Manager"));
+  await changeWhileReading(async () => {
+    await click("Add story");
+    await click("Write it yourself");
+    await fill("Story", "Led hiring.");
+    await click("Save story");
+  });
+  const approval = page.getByLabel(/verified the facts/);
+  await approval.check();
+  await changeWhileReading(() => approval.uncheck());
+  await changeWhileReading(async () => {
+    await click("Edit story");
+    await page.getByRole("textbox", { name: "Resume wording" }).fill("Led interviews.");
+    await click("Done editing");
+  });
+  await changeWhileReading(async () => {
+    await click("Edit story");
+    await click("Remove story");
+  });
+  await changeWhileReading(async () => {
+    await click("Edit role");
+    await click("Remove company");
+  });
+  await click("Copy from Work Experience");
+  await expect(page.getByText("No shared roles yet.")).toBeVisible();
+  await click("Cancel");
+  await click("Add company");
+  await field("Company", "Lake Labs");
+  await field("Role title", "Designer");
+  const release = await delaySelection(save);
+  await field("Full name", "Riley Chen");
+  await release();
+  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  expect(prompts).toHaveLength(1);
+  await click("Copy from Work Experience");
+  await expect(page.getByText("Copy Lake Labs · Designer (0 stories)")).toBeVisible();
+});

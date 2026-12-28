@@ -210,7 +210,7 @@ export function Work({
   preview?: Preview;
   shared?: boolean;
 }) {
-  const picker = useSharedPicker();
+  const picker = useSharedPicker(draft.companies);
   const empty = !draft.companies.length;
   const suggestions = useMemo(
     () => (empty && source.text ? localCompanies(source.text) : []),

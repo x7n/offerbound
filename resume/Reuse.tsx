@@ -21,7 +21,12 @@ export const PendingDraftCopies =
 
 type Operation = "load" | "copy" | "share";
 
-export function useSharedPicker() {
+export function useSharedPicker(companies?: Draft["companies"]) {
+  const currentCompanies = useRef(companies);
+  useLayoutEffect(() => {
+    currentCompanies.current = companies;
+  }, [companies]);
+
   const [shared, setShared] = useState<Draft>();
   const [status, setStatus] = useState("");
 
@@ -81,9 +86,27 @@ export function useSharedPicker() {
       edit: (draft: Draft) => void,
       success: string,
       failure: string,
-      report = setStatus,
+      source?: { employer: string; role: Role; report: typeof setStatus },
     ) {
+      const report = source?.report ?? setStatus;
+      if (source) setStatus("");
       return run("share", async (draft) => {
+        if (source) {
+          const { employer, role } = source;
+          const unchanged = role.id && currentCompanies.current?.some(
+            (company) =>
+              company.employer === employer &&
+              company.roles.some(
+                (item) =>
+                  item.id === role.id &&
+                  JSON.stringify(item) === JSON.stringify(role),
+              ),
+          );
+          if (!unchanged) {
+            setStatus("Role changed or removed. Nothing was added to Work Experience.");
+            return;
+          }
+        }
         if (!confirm(confirmation)) return;
         edit(draft);
         draft.revision++;
@@ -256,7 +279,7 @@ export function ShareRole({
             (draft) => addRole(draft, employer, role),
             "Role added to Work Experience.",
             "Could not add role. Check storage and retry.",
-            setStatus,
+            { employer, role, report: setStatus },
           )
         }
       >
