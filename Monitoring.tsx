@@ -9,7 +9,8 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  acknowledgedWatch,
+  prepareWatch,
+  watchConfirmed,
   readWorkspace,
   ownsWatch,
   startWatch,
@@ -80,11 +81,7 @@ export function Monitoring({
       try {
         if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
           throw Error();
-        if (token && !empty && !oversized) {
-          const acknowledged = localStorage.getItem(acknowledgedWatch);
-          if (acknowledged && acknowledged !== body)
-            localStorage.removeItem(acknowledgedWatch);
-        }
+        prepareWatch(body, !!token && !empty && !oversized);
         const response = await fetch("/local-watches", {
           method: "POST",
           body,
@@ -109,21 +106,11 @@ export function Monitoring({
         let storageFailed = false;
         let confirmed = !!reports;
         try {
-          if (reports && token) {
-            if (localStorage.getItem(acknowledgedWatch) !== body)
-              localStorage.setItem(acknowledgedWatch, body);
-          } else if (token) {
-            confirmed = localStorage.getItem(acknowledgedWatch) === body;
-          }
+          if (token) confirmed = watchConfirmed(body, !!reports);
         } catch {
           storageFailed = true;
         }
-        setSnapshot((previous) => ({
-          body,
-          reports,
-          storageFailed,
-          confirmed: confirmed || (previous?.body === body && previous.confirmed),
-        }));
+        setSnapshot({ body, reports, storageFailed, confirmed });
         timer = window.setTimeout(refresh, reports?.length ? 5000 : 30000);
       }
     }
@@ -232,8 +219,7 @@ function Offline({ pending }: { pending: boolean }) {
 }
 const outcomes = {
   checking: "Checking the board…",
-  failed:
-    "Check failed. Previous matches kept. See the next due time for retries.",
+  failed: "Check failed. Previous matches kept.",
   found: "New matches found at the last check.",
   empty: "No new matches at the last check.",
 };
@@ -538,11 +524,12 @@ export function WatchResults({
           </Link>{" "}
           · {paused ? "Paused" : "Watching"}
         </h2>
-        <p>
-          {report.outcome
-            ? outcomes[report.outcome]
-            : "Waiting for the next check."}
-        </p>
+        {report.outcome ? (
+          <p>
+            {outcomes[report.outcome]}
+            {!paused && report.outcome === "failed" && " See the next due time for retries."}
+          </p>
+        ) : !paused && <p>Waiting for the next check.</p>}
         <small>
           Last attempt · {time(report.attempt)}
           <br />

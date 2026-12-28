@@ -597,6 +597,32 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(quota.getByText(/Local service unavailable/)).toBeVisible();
     await expect(quota.getByText(/Changes are pending/)).toHaveCount(0);
     await expect(quota.getByText(/Title matches all words in/)).toHaveCount(0);
+    await quota.unroute(endpoint);
+    await quota.goto(url);
+    await expect(quota.getByText(/could not save the confirmation/)).toBeVisible();
+    const pausedReport = { id: company.id, next: null, matches: [] };
+    await quota.route(endpoint, (route) => route.fulfill({ json: [pausedReport] }));
+    const pauseRequest = quota.waitForRequest(endpoint);
+    await quota.getByRole("button", { name: "Pause watch" }).click();
+    expect((await pauseRequest).postDataJSON()).toMatchObject({
+      token: initial.token,
+      previous: initial.revision,
+      watches: [{ paused: true }],
+    });
+    await expect(quota.getByText(/Next due · Paused/)).toBeVisible();
+    await expect(quota.getByText(/Waiting for the next check/)).toHaveCount(0);
+    await quota.route(endpoint, (route) => route.fulfill({
+      json: [{ ...pausedReport, outcome: "failed", attempt: initialTime }],
+    }));
+    await quota.clock.fastForward(5000);
+    await expect(quota.getByText(/Check failed. Previous matches kept/)).toBeVisible();
+    await expect(quota.getByText(/next due time for retries/)).toHaveCount(0);
+    const deleteRequest = quota.waitForRequest(endpoint);
+    await quota.getByRole("button", { name: "Delete watch" }).click();
+    expect((await deleteRequest).postDataJSON()).toMatchObject({
+      previous: initial.revision + 1,
+      watches: [],
+    });
     await limited.close();
     const context = await browser.newContext({ storageState });
     const next = await context.newPage();

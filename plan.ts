@@ -146,7 +146,26 @@ export type Workspace = {
 };
 
 const tenantKey = "offerbound.watch.tenant";
-export const acknowledgedWatch = "offerbound.watch.acknowledged";
+const acknowledgedWatch = "offerbound.watch.acknowledged";
+let confirmedBody: string | undefined;
+
+export function prepareWatch(body: string, activating: boolean) {
+  if (confirmedBody !== body) confirmedBody = undefined;
+  if (activating) {
+    const acknowledged = localStorage.getItem(acknowledgedWatch);
+    if (acknowledged && acknowledged !== body)
+      localStorage.removeItem(acknowledgedWatch);
+  }
+}
+
+export function watchConfirmed(body: string, received = false) {
+  if (received) {
+    confirmedBody = body;
+    if (localStorage.getItem(acknowledgedWatch) !== body)
+      localStorage.setItem(acknowledgedWatch, body);
+  }
+  return confirmedBody === body || localStorage.getItem(acknowledgedWatch) === body;
+}
 
 export function startWatch(start: () => boolean) {
   return navigator.locks.request("offerbound.first-watch", () => {
@@ -218,8 +237,7 @@ export function readWorkspace(
           if (!parsed.success || !isCurrent()) return false;
           const watches = projection(parsed.data);
           if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
-            const acknowledged =
-              localStorage.getItem(acknowledgedWatch) === syncBody(plan).body;
+            const acknowledged = watchConfirmed(syncBody(plan).body);
             parsed.data.monitor = {
               token: plan.monitor?.token ??
                 identity.shape.token.parse(localStorage.getItem(tenantKey)),
