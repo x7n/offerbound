@@ -1,5 +1,13 @@
 import { sharedWrites } from "./sharedWrites";
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   sharedRecords,
   newStory,
@@ -8,12 +16,23 @@ import {
   type Role,
 } from "./store";
 
+export const PendingDraftCopies =
+  createContext<Dispatch<SetStateAction<number>> | null>(null);
+
+type Operation = "load" | "copy" | "share";
+
 export function useSharedPicker() {
   const [shared, setShared] = useState<Draft>();
   const [status, setStatus] = useState("");
 
   const request = useRef<symbol | null>(null);
-  const [operation, setOperation] = useState<"copy" | "share">();
+  const [operation, setOperation] = useState<Operation>();
+  const setPendingCopies = useContext(PendingDraftCopies);
+  useLayoutEffect(() => {
+    if (operation !== "copy" || !setPendingCopies) return;
+    setPendingCopies((count) => count + 1);
+    return () => setPendingCopies((count) => count - 1);
+  }, [operation, setPendingCopies]);
   useLayoutEffect(() => {
     return () => {
       request.current = null;
@@ -26,7 +45,7 @@ export function useSharedPicker() {
   }
 
   async function run(
-    direction: "copy" | "share",
+    direction: Operation,
     action: (current: Draft) => void | Promise<void>,
     report = setStatus,
   ) {
@@ -71,7 +90,7 @@ export function useSharedPicker() {
       }, report);
     },
     load(apply?: () => void) {
-      return run("copy", (current) => {
+      return run(apply ? "copy" : "load", (current) => {
         if (apply && shared?.revision === current.revision) {
           apply();
           setShared(undefined);

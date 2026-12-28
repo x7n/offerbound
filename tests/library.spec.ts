@@ -16,7 +16,31 @@ function controls(page: Page) {
     await fill(name, value);
     await click("Done");
   }
-  return { button, click, fill, field };
+  async function delaySelection(name: string) {
+    await expect(button(name)).toBeEnabled();
+    const read = await page.evaluateHandle(() => {
+      const get = IDBObjectStore.prototype.get;
+      const state = { release: undefined as (() => void) | undefined };
+      IDBObjectStore.prototype.get = function (key) {
+        const request = get.call(this, key);
+        if (this.name === "records") {
+          IDBObjectStore.prototype.get = get;
+          request.addEventListener("success", (event) => {
+            event.stopImmediatePropagation();
+            state.release = () => request.dispatchEvent(new Event("success"));
+          }, { once: true });
+        }
+        return request;
+      };
+      return state;
+    });
+    await button(name).dblclick();
+    await expect.poll(() => read.evaluate((r) => !!r.release)).toBe(true);
+    await expect(button(name)).toBeDisabled();
+    return () => read.evaluate((r) => r.release!());
+  }
+
+  return { button, click, fill, field, delaySelection };
 }
 
 test("blank template, role groups, guided stories and approved copies stay independent", async ({
@@ -532,32 +556,44 @@ test("Present disables both end date editors for shared and draft roles", async 
   }
 });
 
-test("delayed shared selections apply once and respect cancel and restore", async ({ page }) => {
-  const { click, field, button } = controls(page);
-  async function delaySelection(name: string) {
-    await expect(button(name)).toBeEnabled();
-    const read = await page.evaluateHandle(() => {
-      const get = IDBObjectStore.prototype.get;
-      const state = { release: undefined as (() => void) | undefined };
-      IDBObjectStore.prototype.get = function (key) {
-        const request = get.call(this, key);
-        if (this.name === "records") {
-          IDBObjectStore.prototype.get = get;
-          request.addEventListener("success", (event) => {
-            event.stopImmediatePropagation();
-            state.release = () => request.dispatchEvent(new Event("success"));
-          }, { once: true });
-        }
-        return request;
-      };
-      return state;
-    });
-    await button(name).dblclick();
-    await expect.poll(() => read.evaluate((r) => !!r.release)).toBe(true);
-    await expect(button(name)).toBeDisabled();
-    return () => read.evaluate((r) => r.release!());
-  }
+test("snapshots wait for both incoming copies and their draft writes", async ({ page }) => {
+  const { click, field, fill, button, delaySelection } = controls(page);
+  await page.goto("/experience");
+  await click("Profile");
+  await field("Full name", "Taylor Reed");
+  await click("Work Experience");
+  await click("Add company");
+  await field("Company", "Cedar Labs");
+  await field("Role title", "Engineer");
+  const saved = page.getByText("Saved in this browser", { exact: true });
+  await expect(saved).toBeVisible();
+  await click("Saved resumes");
+  await fill("Paste resume", "Riley Chen");
+  await click("Review input");
+  await click("Use current shared profile");
+  await click("Copy from Work Experience");
+  const save = button("Save as a resume");
+  await expect(save).toBeEnabled();
+  const role = await delaySelection("Copy Cedar Labs · Engineer (0 stories)");
+  await expect(save).toBeDisabled();
+  const profile = await delaySelection("Replace draft profile");
+  await role();
+  await expect(page.locator(".company-head")).toContainText("Cedar Labs");
+  await expect(saved).toBeVisible();
+  await expect(save).toBeDisabled();
+  await profile();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await click("Open and edit");
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  const preview = page.locator(".snapshot");
+  await expect(preview).toContainText("Taylor Reed");
+  await expect(preview).toContainText("Cedar Labs");
+  await expect(preview).not.toContainText("Riley Chen");
+});
 
+test("delayed shared selections apply once and respect cancel and restore", async ({ page }) => {
+  const { click, field, button, delaySelection } = controls(page);
   await page.goto("/experience");
   await click("Work Experience");
   await click("Add company");
@@ -595,6 +631,7 @@ test("delayed shared selections apply once and respect cancel and restore", asyn
   await expect(button("Update shared profile")).toBeEnabled();
   expect(prompts).toEqual([]);
 
+  await expect(button("Save version")).toBeEnabled();
   const role = "Copy Cedar Labs · Engineer (0 stories)";
   await click("Copy from Work Experience");
   const copy = await delaySelection(role);
@@ -623,6 +660,7 @@ test("delayed shared selections apply once and respect cancel and restore", asyn
   await click("Restore as draft");
   await click("Copy from Work Experience");
   const lateCopy = await delaySelection(role);
+  await expect(button("Save version")).toBeDisabled();
   const lateUpdate = await delaySelection("Update shared profile");
   await click("Replace working draft");
   await expect(page.locator(".company-head")).toHaveCount(0);
@@ -633,6 +671,8 @@ test("delayed shared selections apply once and respect cancel and restore", asyn
   expect(prompts).toEqual([]);
   await expect(page.getByText("Draft matches version 1")).toBeVisible();
   await expect(page.locator(".company-head")).toHaveCount(0);
+  await field("Email", "restored@example.test");
+  await expect(button("Save version")).toBeEnabled();
 });
 
 test("source review tracks exact lines moved to structured education", async ({ page }) => {

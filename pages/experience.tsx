@@ -25,6 +25,7 @@ import {
   type Change,
   type Resume,
 } from "../resume/store";
+import { PendingDraftCopies } from "../resume/Reuse";
 import { ExperienceTabs } from "../resume/Shared";
 import { targetText } from "../resume/VersionText";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
@@ -290,6 +291,7 @@ function Studio({
     return () => channel.close();
   }, [revisionChannel]);
   const [editorKey, setEditorKey] = useState(0);
+  const [pendingCopies, setPendingCopies] = useState(0);
   const [snapshotting, setSnapshotting] = useState(false);
   const [versionError, setVersionError] = useState("");
   const busy = legacyBusy || upload.running || snapshotting;
@@ -363,16 +365,15 @@ function Studio({
   const versions = draft.versions ?? [];
   const empty = !hasResumeContent(draft);
   const unchanged = matchesVersion(record);
+  const canSnapshot =
+    !busy &&
+    !deleting &&
+    state === "Saved" &&
+    pendingCopies === 0 &&
+    !empty &&
+    !unchanged;
   async function snapshot() {
-    if (
-      busy ||
-      deleting ||
-      state !== "Saved" ||
-      writing.current ||
-      empty ||
-      unchanged
-    )
-      return;
+    if (!canSnapshot || writing.current) return;
     setSnapshotting(true);
     setVersionError("");
     try {
@@ -473,9 +474,7 @@ function Studio({
             <div className="actions">
               <button
                 className="main"
-                disabled={
-                  deleting || busy || state !== "Saved" || empty || unchanged
-                }
+                disabled={!canSnapshot}
                 onClick={snapshot}
               >
                 {versions.length || source.blank
@@ -622,13 +621,15 @@ function Studio({
               </details>
             )}
           <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
-            <Editor
-              key={editorKey}
-              record={record}
-              change={upload.edit}
-              scan={scan}
-              preview={upload.view}
-            />
+            <PendingDraftCopies value={setPendingCopies}>
+              <Editor
+                key={editorKey}
+                record={record}
+                change={upload.edit}
+                scan={scan}
+                preview={upload.view}
+              />
+            </PendingDraftCopies>
           </ScanFlow>
           {!upload.running && (
             <Requests
