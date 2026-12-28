@@ -118,7 +118,7 @@ linked round gains coverage. Prompt edits preserve logged work and
 starter assessments stay with their original goal.
 
 The company’s **Openings** tab also saves manual postings and watch
-preferences. Automatic monitoring and notifications are unavailable. After applying
+preferences. See [Local opening watches](#local-opening-watches). After applying
 externally, confirm submission in **Record application**. Nothing is
 submitted by Offerbound. In **Applications**, update the status and next
 step or schedule a linked or different interview. If you later link a
@@ -131,6 +131,53 @@ interview scheduled for today or later. Cancelled interviews and
 applications marked **Closed** or **Accepted** keep their history but
 no longer affect scheduling priority. For tied dates or unscheduled
 expected rounds, saved drafts come first, then rounds with fewer attempts.
+
+## Local opening watches
+
+Run `npm run build` and `npm run local` on Node 24. Use the same
+[local origin](http://127.0.0.1:3921) and private browser profile each time.
+No agent or credentials are needed. In **Targets**, open a company's
+**Openings** tab. Select roles, paste its official hosted Greenhouse board
+URL (for example `https://job-boards.greenhouse.io/harbor`), choose a
+frequency and select **Start watch**. Existing checkboxes alone never opt in.
+Keep using manual capture for other sources.
+
+Wait for **Watching** before closing the browser. The first check is due
+at activation. Each successful check schedules the next one from completion
+after six hours, one day (default) or one week. A failed or interrupted read
+keeps prior matches and schedules a retry after 15 minutes. The service owns
+one timer and processes one board at a time. Opening Today does not run a
+check. Sleep and service downtime suspend work. On wake or restart each
+overdue watch runs once. **Pause watch** or deselect all roles to suspend
+checks. Resume or change frequency to start a fresh interval.
+
+Each check reads one public list from the fixed Greenhouse API without
+credentials or redirects (10 seconds, 8 MiB). Only hosted links for that board
+are supported. All words of a followed title must occur in the posting title,
+ignoring case and word order. Level and location fields do not filter results.
+**Today** and **Openings** show matches and last check status. Choose the
+role for an overlapping match. **Save match** reads the public job details
+using the capture limits above and saves the title and link even if details
+are unavailable. **Dismiss** hides that posting across future scans.
+Neither action applies or sends alerts.
+
+A successful scan refreshes titles and removes postings no longer listed.
+If watch settings and exclusions exceed the local 64 KiB request limit,
+Offerbound clears this profile's service schedules and results on sync.
+Reduce the selection to restart. Saved openings and dismissals stay intact.
+
+Browser storage holds a random workspace key, settings and dismissed links.
+Only the key, revision, company ID, board, schedule, followed role IDs and
+titles, and excluded posting IDs for those boards go to the loopback service.
+It stores these, check times, outcomes and matching public titles, URLs and
+role IDs under `~/.offerbound/<port>/watches.sqlite`. Anyone with access to
+these local files can read them. No resume, answers or credentials are needed.
+If offline, changes sync when you reopen the same profile with the service
+running. The last synced schedule can continue until then. **Delete watch**
+and wait for **Start watch** to be enabled before clearing site data.
+Clearing the browser alone loses access and does not stop local checks.
+To remove all profiles' watches on a port, stop the service and remove that
+port's watch database. Existing browser preferences can sync again on return.
 
 ## Optional local agents
 

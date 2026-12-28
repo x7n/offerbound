@@ -704,3 +704,7 @@ dialog select, dialog input { min-width: 0; max-width: 100%; }
   header nav svg { display: block; }
   header nav a { flex-direction: column; font-size: clamp(.72rem, 3.5vw, .9rem); gap: 3px; }
 }
+main > .watch-report { margin: 14px 0; }
+.watch-report, .watch-controls { overflow-wrap: anywhere; }
+.watch-report .actions, .watch-controls .actions { margin-top: 12px; }
+.watch-report label, .watch-controls label { display: block; margin-top: 12px; }

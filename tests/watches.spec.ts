@@ -1,0 +1,442 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { expect, test } from "@playwright/test";
+import type { Plan } from "../plan";
+import { monitoring, readBoard } from "../local/watches";
+import { source, syncBody, type Sync } from "../watches";
+
+const roles = [
+  "Platform Engineer",
+  "Staff Platform Engineer",
+  "Senior Backend Engineer",
+].map((title) => ({ id: crypto.randomUUID(), title }));
+const config: Sync = {
+  revision: 1,
+  token: crypto.randomUUID(),
+  watches: [
+    {
+      board: "harbor",
+      id: crypto.randomUUID(),
+      cadence: "Daily",
+      paused: false,
+      roles,
+      excluded: [],
+    },
+  ],
+};
+const jobs = [roles[1].title, roles[2].title, "Frontend Engineer"].map(
+  (title, index) => ({
+    title,
+    source: source("harbor", index + 1),
+  }),
+);
+const day = 86400000;
+
+test("one due read, edits, failures, recovery, stale revisions and restart", async ({}, info) => {
+  let now = day;
+  let calls = 0;
+  let fail = false;
+  const open = () =>
+    monitoring(
+      info.outputPath("db"),
+      () => now,
+      async () => {
+        calls++;
+        if (fail) throw Error();
+        return [...jobs, ...jobs];
+      },
+    );
+  let db = open();
+  const request = structuredClone(config);
+  const status = () => db.sync(request)![0];
+  expect(status().next).toBe(day);
+  await Promise.all([db.tick(), db.tick()]);
+  expect(calls).toBe(1);
+  expect(status().matches).toHaveLength(2);
+  expect(status().matches[0].roles).toEqual(roles.slice(0, 2).map((r) => r.id));
+  expect(
+    db.sync({ ...request, token: crypto.randomUUID(), watches: [] }),
+  ).toEqual([]);
+  db.close();
+  now += day * 7;
+  db = open();
+  await db.tick();
+  await db.tick();
+  expect(calls).toBe(2);
+  expect(status()).toMatchObject({
+    outcome: "empty",
+    next: now + day,
+    success: now,
+  });
+  request.revision++;
+  request.watches[0].roles.push({ id: crypto.randomUUID(), title: "Frontend" });
+  request.watches[0].excluded.push(1);
+  expect(status().next).toBe(now + day);
+  expect(db.sync(config)).toBeUndefined();
+  fail = true;
+  now += day;
+  await db.tick();
+  expect(status()).toMatchObject({
+    outcome: "failed",
+    attempt: now,
+    success: now - day,
+    next: now + 900000,
+  });
+  expect(status().matches).toHaveLength(1);
+  fail = false;
+  now += 900000;
+  await db.tick();
+  expect(status().matches.map((m) => m.source)).toEqual(
+    jobs.slice(1).map((j) => j.source),
+  );
+  request.revision++;
+  request.watches[0].paused = true;
+  expect(status().next).toBeNull();
+  now += day * 10;
+  await db.tick();
+  expect(calls).toBe(4);
+  request.revision++;
+  request.watches[0].paused = false;
+  expect(status().next).toBe(now + day);
+  now += day;
+  const late = db.tick();
+  request.revision++;
+  request.watches[0].roles = [];
+  expect(status().matches).toEqual([]);
+  await late;
+  expect(status().next).toBeNull();
+  expect(status().matches).toEqual([]);
+  db.close();
+});
+
+test("a fresh board replaces stale titles and closed listings using the latest follows", async ({}, info) => {
+  let now = day;
+  let board = jobs;
+  const db = monitoring(
+    info.outputPath("db"),
+    () => now,
+    async () => board,
+  );
+  const request = structuredClone(config);
+  db.sync(request);
+  await db.tick();
+  now += day;
+  board = [{ ...jobs[0], title: "Staff Platform Engineer, Data" }, jobs[2]];
+  const reading = db.tick();
+  request.revision++;
+  request.watches[0].roles.push({
+    id: crypto.randomUUID(),
+    title: "Frontend Engineer",
+  });
+  db.sync(request);
+  await reading;
+  expect(db.sync(request)?.[0].matches.map((m) => m.title)).toEqual(
+    board.map((j) => j.title),
+  );
+  now += day;
+  const paused = db.tick();
+  request.revision++;
+  request.watches[0].paused = true;
+  db.sync(request);
+  await paused;
+  expect(db.sync(request)?.[0]).toMatchObject({
+    next: null,
+    success: now - day,
+  });
+  db.close();
+});
+
+test("oversized updates revoke old schedules with a bounded revision", async ({}, info) => {
+  const db = monitoring(
+    info.outputPath("db"),
+    () => day,
+    async () => jobs,
+  );
+  db.sync(config);
+  const plan: Plan = {
+    companies: [
+      {
+        id: config.watches[0].id,
+        name: "Harbor",
+        monitor: { board: "harbor", cadence: "Daily", paused: true },
+        roles: Array.from({ length: 500 }, () => ({
+          title: "界".repeat(100),
+          watch: true,
+          id: crypto.randomUUID(),
+          location: "",
+          level: "",
+        })),
+      },
+    ],
+    monitor: { token: config.token, revision: 2, dismissed: [] },
+    selected: null,
+    tests: [],
+    attempts: [],
+    connections: [],
+  };
+  const { body, oversized } = syncBody(plan);
+  expect(oversized).toBe(true);
+  expect(body.length).toBeLessThan(150);
+  expect(db.sync(JSON.parse(body))).toEqual([]);
+  await db.tick();
+  expect(db.sync(config)).toBeUndefined();
+  db.close();
+});
+
+test("interrupted claim retries once and deleted watches cannot be resurrected", async ({}, info) => {
+  let now = day;
+  const open = () =>
+    monitoring(
+      info.outputPath("db"),
+      () => now,
+      async () => jobs,
+    );
+  let db = open();
+  db.sync(config);
+  const first = db.tick();
+  db.close();
+  await first;
+  db = open();
+  expect(db.sync(config)?.[0]).toMatchObject({
+    outcome: "failed",
+    next: day + 900000,
+  });
+  now += day;
+  const retry = db.tick();
+  db.sync({ ...config, revision: 2, watches: [] });
+  await retry;
+  expect(db.sync(config)).toBeUndefined();
+  expect(db.sync({ ...config, revision: 2, watches: [] })).toEqual([]);
+  db.close();
+});
+
+test("board responses require canonical identity and complete JSON", async () => {
+  const original = global.fetch;
+  try {
+    for (const absolute_url of [
+      "https://example.org",
+      source("other", 1),
+      source("harbor", 2),
+    ]) {
+      global.fetch = async () =>
+        Response.json({ jobs: [{ title: "Role", id: 1, absolute_url }] });
+      await expect(readBoard("harbor")).rejects.toThrow();
+    }
+    global.fetch = async () => Response.json({ jobs: [], meta: { total: 1 } });
+    await expect(readBoard("harbor")).rejects.toThrow();
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test("loopback watch runs with browser closed, survives restart and saves into the existing plan", async ({
+  browser,
+  request,
+}, info) => {
+  const home = info.outputPath("private");
+  const port = String(18940 + info.workerIndex);
+  const origin = "http://127.0.0.1:" + port;
+  const fixture = info.outputPath("board.mjs");
+  const log = info.outputPath("reads");
+  const postings = jobs.map((j, i) => ({
+    id: i + 1,
+    title: j.title,
+    absolute_url: j.source,
+  }));
+  await writeFile(
+    fixture,
+    `
+    import { appendFileSync } from "node:fs";
+    const original = global.fetch;
+    global.fetch = async (url, init) => {
+      if (!String(url).includes("greenhouse.io")) return original(url, init);
+      appendFileSync(${JSON.stringify(log)}, JSON.stringify([url, init.credentials, init.redirect]) + "\\n");
+      return Response.json({ jobs: ${JSON.stringify(postings)} });
+    };
+  `,
+  );
+  async function start() {
+    const server = spawn(
+      process.execPath,
+      ["--experimental-strip-types", "--import", fixture, "local/server.ts"],
+      {
+        env: {
+          HOME: home,
+          PORT: port,
+          NODE_ENV: "production",
+          NEXT_TELEMETRY_DISABLED: "1",
+        },
+        stdio: ["ignore", "pipe", "inherit"],
+      },
+    );
+    const closed = once(server, "close");
+    for await (const line of createInterface({ input: server.stdout })) {
+      if (line.endsWith(origin))
+        return async () => {
+          server.kill();
+          await closed;
+        };
+    }
+    throw Error("Server did not start");
+  }
+  let stop = await start();
+  try {
+    const endpoint = origin + "/local-watches";
+    const headers = { origin, "sec-fetch-site": "same-origin" };
+    for (const extra of [
+      { origin: "https://example.org" },
+      { "x-forwarded-host": "localhost" },
+      { "sec-fetch-site": "cross-site" },
+    ] as Record<string, string>[]) {
+      expect(
+        (
+          await request.post(endpoint, {
+            headers: { ...headers, ...extra },
+            data: config,
+          })
+        ).status(),
+      ).toBe(403);
+    }
+    expect(
+      (
+        await request.post(endpoint, {
+          headers,
+          data: { ...config, resume: "private" },
+        })
+      ).status(),
+    ).toBe(400);
+    const page = await browser.newPage();
+    const company = {
+      id: crypto.randomUUID(),
+      name: "Harbor Labs",
+      roles: roles.map((r) => ({
+        ...r,
+        level: "private-level",
+        location: "",
+        watch: true,
+      })),
+    };
+    await page.goto(origin);
+    await page.evaluate(
+      (c) =>
+        localStorage.setItem(
+          "offerbound.plan.v2",
+          JSON.stringify({ companies: [c], attempts: [], selected: c.id }),
+        ),
+      company,
+    );
+    const url = origin + "/targets?company=" + company.id + "&view=Openings";
+    await page.goto(url);
+    await page
+      .getByLabel("Official Greenhouse board URL")
+      .fill("https://job-boards.greenhouse.io/harbor");
+    const synced = page.waitForResponse(
+      (r) => r.url() === endpoint && r.status() === 200,
+    );
+    await page.getByRole("button", { name: "Start watch" }).click();
+    const payload = (await synced).request().postData()!;
+    expect(payload).not.toContain("private-level");
+    expect(payload).not.toContain(company.name);
+    const storageState = await page.context().storageState();
+    await page.context().close();
+    await expect
+      .poll(() => readFile(log, "utf8").catch(() => ""))
+      .toContain("/harbor/jobs");
+    await stop();
+    stop = await start();
+    const next = await browser.newPage({ storageState });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await next.route("https://boards-api.greenhouse.io/**", async (route) => {
+      await pending;
+      await route.fulfill({
+        headers: { "access-control-allow-origin": "*" },
+        json: {
+          ...postings[0],
+          company_name: company.name,
+          content: "Build platforms.",
+        },
+      });
+    });
+    await next.goto(origin);
+    await expect(
+      next.getByText("New matches found at the last check."),
+    ).toBeVisible();
+    await expect(next.getByText(/Title matches all words in/)).toHaveCount(2);
+    expect(
+      await next.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await next.screenshot({
+      path: info.outputPath("today.png"),
+      fullPage: true,
+    });
+    await next.getByLabel("Save under").selectOption(roles[1].id);
+    await next.getByRole("button", { name: "Save match" }).first().click();
+    await next.evaluate(() => {
+      const key = "offerbound.plan.v2";
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.selected = null;
+      localStorage.setItem(key, JSON.stringify(plan));
+    });
+    release();
+    await expect(next.getByText("Saving…")).toHaveCount(0);
+    await expect(next.getByRole("button", { name: "Save match" })).toHaveCount(
+      1,
+    );
+    await next.goto(origin + "/openings");
+    await next.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(
+      next.getByText("New matches found at the last check."),
+    ).toBeVisible();
+    await next.goto(url);
+    await next.getByRole("button", { name: "Pause watch" }).click();
+    await expect(next.getByText(/Next due · Paused/)).toBeVisible();
+    await next.reload();
+    await expect(
+      next.getByRole("button", { name: "Resume watch" }),
+    ).toBeVisible();
+    await expect(next.getByRole("button", { name: "Save match" })).toHaveCount(
+      0,
+    );
+    await next.screenshot({
+      path: info.outputPath("company.png"),
+      fullPage: true,
+    });
+    const saved = await next.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0],
+    );
+    expect(saved.openings).toMatchObject([
+      {
+        source: jobs[0].source,
+        role: roles[1].id,
+        description: "Build platforms.",
+      },
+    ]);
+    expect(saved.applications).toBeUndefined();
+    await next.getByRole("button", { name: "Delete watch" }).click();
+    await expect(
+      next.getByRole("button", { name: "Start watch" }),
+    ).toBeEnabled();
+    await next.context().close();
+    expect((await readFile(log, "utf8")).trim().split("\n")).toEqual([
+      JSON.stringify([
+        "https://boards-api.greenhouse.io/v1/boards/harbor/jobs",
+        "omit",
+        "error",
+      ]),
+    ]);
+    expect(
+      await readFile(join(home, ".offerbound", port, "watches.sqlite"), "utf8"),
+    ).not.toContain("private-level");
+  } finally {
+    await stop();
+  }
+});

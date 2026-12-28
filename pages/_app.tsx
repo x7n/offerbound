@@ -1,3 +1,4 @@
+import { Monitoring } from "../Monitoring";
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
@@ -136,27 +137,29 @@ export default function App({ Component, router }: AppProps) {
             Nothing was overwritten.
           </p>
         ) : ready ? (
-          <Component
-            key={router.asPath}
-            {...(router.pathname === "/targets" && { search, setSearch })}
-            {...((router.pathname === "/" || router.pathname === "/openings") && {
-              hasDraft,
-              setHasDraft,
-            })}
-            {...workspace}
-            agent={agentPage ? agent : undefined}
-            clearStatus={() => {
-              setStatus(null);
-              setSaveError("");
-            }}
-            onSaveError={(message: string) => {
-              setStatus(null);
-              setSaveError(message);
-            }}
-            onSaved={(message: string, pendingNavigation: boolean) =>
-              setStatus({ message, pendingNavigation })
-            }
-          />
+          <Monitoring plan={workspace.plan} probe={router.query.view === "Openings"}>
+            <Component
+              key={router.asPath}
+              {...(router.pathname === "/targets" && { search, setSearch })}
+              {...((router.pathname === "/" || router.pathname === "/openings") && {
+                hasDraft,
+                setHasDraft,
+              })}
+              {...workspace}
+              agent={agentPage ? agent : undefined}
+              clearStatus={() => {
+                setStatus(null);
+                setSaveError("");
+              }}
+              onSaveError={(message: string) => {
+                setStatus(null);
+                setSaveError(message);
+              }}
+              onSaved={(message: string, pendingNavigation: boolean) =>
+                setStatus({ message, pendingNavigation })
+              }
+            />
+          </Monitoring>
         ) : (
           <p role="status">Loading plan…</p>
         )}

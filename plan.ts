@@ -1,3 +1,4 @@
+import { identity, preferences, projection } from "./watches";
 import { useState, useSyncExternalStore } from "react";
 import { assessment, provider, receipt } from "./agents";
 import {
@@ -75,6 +76,7 @@ const role = z.object({
   goal: goal.optional(),
 });
 const company = z.object({
+  monitor: preferences.optional(),
   id: z.uuid(),
   name: z.string(),
   logo: z
@@ -109,6 +111,7 @@ const attempt = z.object({
 });
 const schema = z
   .object({
+    monitor: identity.optional(),
     companies: z.array(company),
     pendingLinks: z.array(z.string()).optional(),
     standaloneRoles: z.array(role).optional(),
@@ -192,6 +195,14 @@ export function readWorkspace(
         try {
           const parsed = schema.safeParse(next);
           if (!parsed.success || !isCurrent()) return false;
+          const watches = projection(parsed.data);
+          if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
+            parsed.data.monitor = {
+              token: plan.monitor?.token ?? crypto.randomUUID(),
+              revision: (plan.monitor?.revision ?? 0) + 1,
+              dismissed: parsed.data.monitor?.dismissed ?? [],
+            };
+          }
           localStorage.setItem(key, JSON.stringify(parsed.data));
           window.dispatchEvent(new Event("planchange"));
           return true;
