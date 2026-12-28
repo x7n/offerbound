@@ -371,7 +371,9 @@ records. First follow the [watch removal steps](#local-opening-watches)
 if you enabled monitoring.
 Changing host, port, device or profile opens separate storage.
 There is no login, cloud sync or backup. Use one editing tab at a time.
-Close older versions before upgrading. If you have a v1 plan and no v2
+Close older versions before upgrading. Writing from an older tab can erase
+named connections and defaults and make removed engines available for
+resume scans again. If you have a v1 plan and no v2
 plan, Offerbound reads the v1 plan and writes v2 on the first successful
 save, preserving IDs and agent preferences. The v1 copy stays untouched.
 Later changes in an older version do not sync into v2.

@@ -929,3 +929,32 @@ test.describe("local day changes", () => {
     await expect(field("Date seen")).toHaveValue("2035-10-13");
   });
 });
+
+test("a saved practice draft keeps its date when the workspace moves back a day", async ({ page }) => {
+  await page.clock.install({ time: new Date("2035-10-11T06:55:00Z") });
+  await page.goto("/agents");
+  await page.getByLabel("Workspace time zone").selectOption("UTC");
+  await seed(page);
+  const target = page.url();
+  const { click, field, state } = controls(page);
+  await click("Edit process");
+  await click("Add round");
+  await field("Interview name").fill("Intro");
+  await click("Save process");
+  await click("Start practice");
+  await field("Response").fill("My answer");
+  await click("Save draft");
+  await page.goto("/agents");
+  await page.getByLabel("Workspace time zone").selectOption("America/Los_Angeles");
+  await page.goto(target);
+  await page.locator(".process .next-up").getByText("Resume practice").click();
+  const date = field("Practice date");
+  await expect(date).toHaveValue("2035-10-11");
+  expect(await date.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true);
+  await date.fill("2035-10-12");
+  expect(await date.evaluate((input: HTMLInputElement) => input.validity.rangeOverflow)).toBe(true);
+  await date.fill("2035-10-11");
+  await click("Log practice");
+  expect((await state()).practice[0].date).toBe("2035-10-11");
+  expect((await state()).practice[0].paused).toBeFalsy();
+});
