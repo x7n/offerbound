@@ -61,8 +61,13 @@ export default function App({ Component, router }: AppProps) {
   const pageKey = router.pathname === "/applications" ? router.pathname : router.asPath;
   const previousPath = useRef(pageKey);
   useEffect(() => {
-    if (ready && previousPath.current !== pageKey)
-      document.querySelector("h1")?.focus({ preventScroll: true });
+    if (ready && previousPath.current !== pageKey) {
+      const fragment = window.location.hash.slice(1);
+      const round = fragment.startsWith("round-")
+        ? document.getElementById(fragment)
+        : null;
+      (round ?? document.querySelector("h1"))?.focus({ preventScroll: true });
+    }
     if (ready) previousPath.current = pageKey;
   }, [pageKey, ready]);
 

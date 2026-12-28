@@ -806,8 +806,17 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   await expect(page.locator(".hero")).toContainText("Core · Interview 1");
   await page.locator("header").getByText("Applications").click();
   await page.getByRole("link", { name: /2035-10-10/ }).click();
-  for (const link of ["Practice and history", "Original interview history"]) {
-    await page.getByText(link, { exact: false }).click();
+  const expected = page.getByRole("article").filter({
+    has: page.getByRole("link", { name: "Browse questions" }),
+  });
+  for (const [link, round, firstControl] of [
+    ["Practice and history", expected, "Browse questions"],
+    ["Original interview history", historical, "Practice round"],
+  ] as const) {
+    await page.getByText(link, { exact: false }).press("Enter");
+    await expect(round).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(round.getByText(firstControl, { exact: true })).toBeFocused();
     await expect(historical).toContainText("Historical round · Linked to Coding");
     await expect(historical).toContainText(
       "2035-10-10 · Core · Interview 1 · Coding · Scheduled · Applied",
