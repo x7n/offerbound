@@ -1,5 +1,4 @@
 import { Runbook } from "./Runbook";
-import type { Rubric } from "./rubric";
 import { linkFinding, reviewStories } from "./evaluation";
 import { readResult, type StreamEvent } from "./events";
 import { Live, type Scan } from "./Live";
@@ -44,16 +43,12 @@ export function Requests({
   activeRef,
   scan,
   setScan,
-  history = [],
-  saveRevision,
 }: {
-  history?: Rubric[];
-  saveRevision?: (book: Rubric) => void;
   scan?: Scan;
   setScan: (scan?: Scan) => void;
   activeRef: RefObject<AbortController | null>;
   record: Resume;
-  change: Change;
+  change: (edit: Parameters<Change>[0]) => Promise<boolean>;
   workspace: Workspace;
   busy: boolean;
   setBusy: (value: boolean) => void;
@@ -79,6 +74,7 @@ export function Requests({
   const { source, draft } = record;
   const importing = mode === "import";
   const excerpts = useMemo(() => experienceBlocks(source.text), [source.text]);
+  const history = draft.runbooks ?? [];
   const book = history.at(-1) ?? runbook;
   const rows = reviewStories(draft.companies);
   const choices = importing ? excerpts : rows.map((row) => row.text);
@@ -242,31 +238,36 @@ export function Requests({
           const output = validateOutput(task, data.feedback);
           if (!output) throw Error();
           receipt.outcome = "Completed";
-          await change((d) => {
+          const saved = await change((d) => {
             if ("stories" in output)
               appendSection(d, output, task.text, source.text);
-            else if (task.kind === "review")
+            else if (task.kind === "review") {
+              if (d.revision !== preview.revision + completed)
+                throw Error("Stale review");
               d.findings.push({
                 ...output,
-                ...(saveRevision && {
-                  link: linkFinding(
-                    task,
-                    selected,
-                    output.excerpt,
-                    preview.revision,
-                  ),
-                }),
+                link: linkFinding(
+                  task,
+                  selected,
+                  output.excerpt,
+                  preview.revision,
+                ),
                 criterion: task.criterion,
                 target: [task.level, task.role, task.version].join(" · "),
                 selection: task.text,
                 requestId: receipt.id,
               });
+            }
             d.receipts.push({ ...receipt, task: label });
           });
+          if (!saved) {
+            setStatus("Stopped before continuing. Check the draft save status and retry any unsaved changes.");
+            return;
+          }
           if ("stories" in output) stories += output.stories.length;
           completed++;
         } catch {
-          if (controller.signal.aborted) receipt.outcome = "Canceled";
+          receipt.outcome = controller.signal.aborted ? "Canceled" : "Failed";
           change((d) => d.receipts.push({ ...receipt, task: label }));
           setStatus(
             receipt.outcome === "Canceled"
@@ -294,21 +295,22 @@ export function Requests({
   if (busy && !scan) return null;
   return (
     <>
-      {saveRevision && (
-        <Runbook
-          history={history}
-          save={saveRevision}
-          disabled={busy}
-          rerun={() => {
-            reset();
-            setMode("review");
-            setRole(role.trim() || "General resume");
-            setLevel(level.trim() || "Unspecified");
-            setSelection(rows.map((row) => row.snapshot));
-            panel.current?.scrollIntoView({ block: "start" });
-          }}
-        />
-      )}
+      <Runbook
+        history={history}
+        save={(book) => {
+          setPreview(undefined);
+          change((d) => (d.runbooks ??= []).push(book));
+        }}
+        disabled={busy}
+        rerun={() => {
+          reset();
+          setMode("review");
+          setRole(role.trim() || "General resume");
+          setLevel(level.trim() || "Unspecified");
+          setSelection(rows.map((row) => row.snapshot));
+          panel.current?.scrollIntoView({ block: "start" });
+        }}
+      />
       <section
         ref={panel}
         className={busy ? "section requests running" : "section requests"}
@@ -410,7 +412,8 @@ export function Requests({
                   <select
                     value={connected ? destination : ""}
                     onChange={(e) => {
-                      reset();
+                      if (importing) reset();
+                      else setPreview(undefined);
                       setDestination(e.target.value);
                     }}
                   >
@@ -431,8 +434,8 @@ export function Requests({
                       : "Choose stories"}
                   </summary>
                   <p>
-                    Nothing is selected initially. Check for contact details and
-                    private material. Filtering can miss them.
+                    Check your selection for contact details and private
+                    material. Filtering can miss them.
                   </p>
                   {importing && (
                     <p>

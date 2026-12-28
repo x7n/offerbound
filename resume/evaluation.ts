@@ -37,7 +37,7 @@ export function reviewStories(companies: Company[]) {
               team,
               dates,
               location,
-              role.sourceBlock,
+              story.id,
               story.title,
               story.context,
               story.contribution,
@@ -53,7 +53,7 @@ export function reviewStories(companies: Company[]) {
 export type ReviewStory = ReturnType<typeof reviewStories>[number];
 export const reviewLink = z.strictObject({
   storyId: z.string(),
-  snapshot: z.string(),
+  selection: z.array(z.strictObject({ id: z.string(), snapshot: z.string() })),
   revision: z.int().nonnegative(),
   rubric,
   criterion: criteria,
@@ -76,14 +76,23 @@ export function linkFinding(
     ).some((value) => containsFact(value, excerpt)),
   );
   if (!excerpt.trim() || matches.length !== 1) return;
-  const [{ id, snapshot }] = matches;
+  const [{ id }] = matches;
   return {
     storyId: id,
-    snapshot,
+    selection: rows.map(({ id, snapshot }) => ({ id, snapshot })),
     revision,
     rubric: task.rubric ?? runbook,
     criterion: task.criterion,
     role: task.role,
     level: task.level,
   };
+}
+
+export function matchesSelection(link: ReviewLink, rows: ReviewStory[]) {
+  const ids = new Set(link.selection.map((row) => row.id));
+  const selected = rows.filter((row) => ids.has(row.id));
+  return (
+    selected.length === link.selection.length &&
+    selected.every((row, i) => row.snapshot === link.selection[i].snapshot)
+  );
 }

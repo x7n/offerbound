@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { adapters } from "../local/runtime";
-import { linkFinding, reviewStories } from "../resume/evaluation";
+import {
+  linkFinding,
+  matchesSelection,
+  reviewStories,
+} from "../resume/evaluation";
 import { runbook, nextRevision, revisions } from "../resume/rubric";
 import { task, supportedNumbers } from "../resume/protocol";
 import { compose, rewriteTask } from "../resume/rewrite";
@@ -78,7 +82,32 @@ test("only unambiguous evidence belongs to a story and the link pins its origina
     linkFinding(review, [...rows, ...rows], contribution, 7),
   ).toBeUndefined();
   story.wording = "Changed";
-  expect(link.snapshot).not.toContain("Changed");
+  expect(link.selection[0].snapshot).not.toContain("Changed");
+  const sibling = {
+    ...story,
+    id: crypto.randomUUID(),
+    contribution: "Created alerts.",
+  };
+  const group = [
+    {
+      employer: "Example",
+      roles: [
+        {
+          title: "Engineer",
+          dates: "",
+          team: "",
+          stories: [story, sibling],
+        },
+      ],
+    },
+  ];
+  const selection = reviewStories(group);
+  const comparative = linkFinding(review, selection, contribution, 8)!;
+  expect(matchesSelection(comparative, selection)).toBe(true);
+  sibling.contribution = contribution;
+  const duplicates = reviewStories(group);
+  expect(matchesSelection(comparative, duplicates)).toBe(false);
+  expect(duplicates[0].snapshot).not.toEqual(duplicates[1].snapshot);
 });
 
 test("both the provider adapter and client reject unsupported or unchecked rewrites", () => {
@@ -88,7 +117,6 @@ test("both the provider adapter and client reject unsupported or unchecked rewri
     criterion: review.criterion,
     role: review.role,
     level: review.level,
-    finding: "What changed after migration?",
     excerpt: contribution,
     answer,
     contribution,

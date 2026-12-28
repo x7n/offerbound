@@ -15,7 +15,7 @@ import {
   type Workspace,
 } from "../plan";
 import { currentRevision, type Resume, type Story, type Change } from "./store";
-import type { ReviewLink, ReviewStory } from "./evaluation";
+import { matchesSelection, type ReviewLink, type ReviewStory } from "./evaluation";
 import { readResult } from "./events";
 import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
 import { criteria } from "./rubric";
@@ -58,14 +58,14 @@ export function Feedback({ story }: { story: Story }) {
       )}
       {matches.map(({ link, excerpt, finding, requestId }) => {
         const current =
-          link.snapshot === row.snapshot && link.rubric.version === version;
+          link.rubric.version === version && matchesSelection(link, session.rows);
         const body = (
           <>
             <small>
               {link.criterion} · {link.rubric.version} · Draft revision{" "}
               {link.revision}
             </small>
-            <p>{finding}</p>
+            <p>Feedback · {finding}</p>
             <q>{excerpt}</q>
           </>
         );
@@ -132,7 +132,6 @@ function Interview({
         criterion: link.criterion,
         role: link.role,
         level: link.level,
-        finding,
         excerpt,
         answer: answer.trim(),
         contribution: story.contribution,
@@ -236,6 +235,7 @@ function Interview({
       if (!target) return;
       const wording = proposal.wording;
       Object.assign(target, {
+        detected: false,
         wording,
         approved: false,
         confirmation: { wording, answer: input.task.answer },
@@ -288,10 +288,14 @@ function Interview({
       ) : (
         <>
           <label>
-            For “{excerpt}”,{" "}
-            {link.criterion === "Scope"
-              ? "what did you personally decide or own?"
-              : "what changed and how did you verify it?"}
+            {finding.endsWith("?")
+              ? "Your answer about “" + excerpt + "”"
+              : "For “" +
+                excerpt +
+                "”, " +
+                (link.criterion === "Scope"
+                  ? "what did you personally decide or own?"
+                  : "what changed and how did you verify it?")}
             <textarea
               rows={3}
               maxLength={1500}
@@ -338,7 +342,7 @@ function Interview({
                 </pre>
               </details>
               <small>
-                One call sends these story fields, finding, answer and runbook.
+                One call sends these story fields, quote, answer and runbook.
                 Profile stays local. Usage may incur charges.
               </small>
               <label className="choice">

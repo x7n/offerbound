@@ -1561,3 +1561,180 @@ for (const target of ["", "Harbor Labs"]) {
     await page.getByText("Stop scan").click();
   });
 }
+
+test("inline resume review asks for facts, checks a proposal and keeps the saved version intact", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { stream, emit } = await upload(page);
+  const calls = () =>
+    stream.evaluate((s) => s.calls.map((body) => JSON.parse(body).task));
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  const excerpt = "Built a release dashboard";
+  const finding = "What changed for the teams using the dashboard?";
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(async () => (await calls()).length).toBe(2);
+  await complete({ finding, excerpt });
+  await expect(
+    page.getByText("Evaluation complete.", { exact: false }),
+  ).toBeVisible();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  const card = page.locator(".story-feedback").first();
+  await expect(card).toContainText("Resume review v1");
+  await expect(card).toContainText(finding);
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page
+    .getByRole("textbox", { name: "Impact", exact: true })
+    .fill("Ask about verified time saved.");
+  await page.getByText("Save new version", { exact: true }).click();
+  await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
+  await expect(page.getByText(/Earlier Overall finding/)).toBeVisible();
+  await expect(page.getByText("Save version", { exact: true })).toBeDisabled();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  expect(await calls()).toHaveLength(2);
+  await page.getByText("Approve and send").click();
+  for (const i of [3, 4, 5]) {
+    await expect.poll(async () => (await calls()).length).toBe(i);
+    const input = (await calls()).at(-1);
+    expect(input).toMatchObject({
+      version: "Resume review v2",
+      rubric: { criteria: { Impact: "Ask about verified time saved." } },
+    });
+    await complete({ finding, excerpt });
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  await expect(card).toContainText("Resume review v2");
+  const answer = "Cut release preparation time by 20%.";
+  const help = async () => {
+    await card.getByText("Help me rewrite").click();
+    await card.getByRole("textbox").fill(answer);
+    await expect(card.getByText("Approve and draft rewrite")).toBeDisabled();
+    await card.getByLabel("I confirm these facts").check();
+  };
+  await help();
+  expect(await calls()).toHaveLength(5);
+  const draft = card.getByText("Approve and draft rewrite");
+  await draft.click();
+  await expect.poll(async () => (await calls()).length).toBe(6);
+  await card.getByText("Cancel rewrite").click();
+  await expect(card.getByRole("textbox")).toHaveValue(answer);
+  await draft.click();
+  await expect.poll(async () => (await calls()).length).toBe(7);
+  await complete({ wording: "Invented 90% savings." });
+  await expect(card.getByText(/No verified proposal/)).toBeVisible();
+  await expect(card.getByRole("textbox")).toHaveValue(answer);
+  const proposal = {
+    safe: true,
+    order: ["contribution", "answer"],
+    checks: {
+      Scope: "Teams specified.",
+      Impact: "Time saved.",
+      Overall: "Action first.",
+    },
+  };
+  for (const i of [8, 9]) {
+    await draft.click();
+    await expect.poll(async () => (await calls()).length).toBe(i);
+    const tasks = await calls();
+    expect(tasks.at(-1)).not.toHaveProperty("finding");
+    expect(tasks.at(-1)).toMatchObject({
+      kind: "resumeRewrite",
+      answer,
+      rubric: tasks[4].rubric,
+      contribution: result.experience[0].contribution,
+    });
+    expect(JSON.stringify(tasks)).not.toMatch(
+      /Ada Moreno|ada@example|415|https/,
+    );
+    await complete(proposal);
+    await expect(
+      card.getByText("Checked against Resume review v2"),
+    ).toBeVisible();
+    await expect(page.locator(".story-summary")).not.toContainText(answer);
+    await expect(
+      page.getByText("Save version", { exact: true }),
+    ).toBeDisabled();
+    if (i === 8) {
+      await card.getByText("Dismiss proposal").click();
+      await help();
+    }
+  }
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  await card.screenshot({ path: info.outputPath("rewrite.png") });
+  await card.getByText("Apply to working draft").click();
+  await expect(page.locator(".story-summary")).toContainText(answer);
+  await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
+  await expect(page.getByLabel(/verified the facts/)).not.toBeChecked();
+  await expect(page.getByText("Save version", { exact: true })).toBeEnabled();
+  await page.reload();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  await expect(page.locator(".story-summary")).toContainText(answer);
+  await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
+  const saved = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("offerbound-resumes");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const values = await Promise.all(
+      ["versions", "originals"].map(
+        (store) =>
+          new Promise<unknown[]>((resolve) => {
+            const request = db.transaction(store).objectStore(store).getAll();
+            request.onsuccess = () => resolve(request.result);
+          }),
+      ),
+    );
+    db.close();
+    return values;
+  });
+  expect(saved[0]).toHaveLength(1);
+  expect(saved[1][0]).toMatchObject({ text: source });
+  expect(JSON.stringify(saved)).not.toContain(answer);
+  await page.getByText("Edit story", { exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Outcome", exact: true })
+    .fill("Changed evidence.");
+  await expect(page.getByText("Confirmed evidence")).toHaveCount(0);
+  await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+});
+
+test("editing source facts aborts a pending rewrite and retains the edit", async ({
+  page,
+}) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(2);
+  await complete({
+    finding: "How did the dashboard change releases?",
+    excerpt: "Built a release dashboard",
+  });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByText("Help me rewrite").click();
+  await page
+    .locator(".story-feedback textarea")
+    .fill("Reduced release delays.");
+  await page.getByLabel("I confirm these facts").check();
+  await page.getByText("Approve and draft rewrite").click();
+  await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(3);
+  await page.getByText("Edit story", { exact: true }).click();
+  const wording = page.getByRole("textbox", { name: "Resume wording" });
+  await wording.fill("My latest edit.");
+  await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(wording).toHaveValue("My latest edit.");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+});

@@ -642,8 +642,9 @@ grouping and every claim. **Stop scan**, connection changes and invalid
 output discard provisional fields. Saved results and edits remain.
 Retry through **Scan saved original** or **Connect or resume scan**.
 Retry sends original excerpts, never editor changes. A completed new
-evaluation replaces the draft's baseline. After editing resume content,
-use the manual tools below or import the original as a new draft to scan again.
+evaluation keeps the previous baseline under **Earlier scan**.
+After editing resume content, use the manual tools below or import the
+original as a new draft to scan again.
 
 Use clear role blocks with complete contributions, up to 40 stories.
 Oversized fields stay local. If the layout is unclear, check unassigned
@@ -705,8 +706,29 @@ preview, choose **Preview requests** again before sending.
 4. Choose **Evaluate with runbook**, set role and level, and select stories.
    Check the preview for role details (including location) and draft wording.
    Stories with a contribution can be evaluated before export approval.
-   Review v1 makes three calls over the same selection for scope, impact and
+   Each review makes three calls over the same selection for scope, impact and
    overall structure. Findings retain the reviewed snapshot. Each request
    has its own receipt. Summary generation, skills generation and
    rewriting the original document are outside this workflow. For a specific
    opening, [check resume fit](#check-resume-fit-and-tailor-a-copy).
+
+### Review a story and revise its wording
+
+Open **Resume evaluation runbook** to edit Scope, Impact and Overall for
+this draft. **Save new version** keeps the earlier rules and findings.
+**Rerun evaluation** prepares a general review when there is no target.
+Check the selected stories, model and exact prompts before sending.
+Edits during review stop outdated results. Earlier completed checks remain.
+
+Open a company to see feedback beside its story. If a quote cannot identify
+one story, it stays in the review summary. **Help me rewrite** asks about
+the missing evidence. Write one complete sentence, choose a tested model
+and check **Review exact request**. Confirm the facts before sending the
+story fields, quote, answer and versioned criteria. Profile fields and
+other stories stay local. Check any personal details inside the text.
+
+The agent orders intact facts and checks the wording against all three
+criteria. **Dismiss proposal** leaves the draft alone. **Apply to working
+draft** saves the wording and confirmed evidence locally and reopens
+approval. Verify the claims yourself before approving. Saved versions,
+application submissions and shared records remain unchanged.

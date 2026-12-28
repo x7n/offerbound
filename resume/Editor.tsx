@@ -1,5 +1,6 @@
+import { Feedback, Evaluation } from "./Feedback";
 import { readPeriod } from "./roles";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { type Scan } from "./Live";
 import { active, PartialCard, type Preview } from "./Scanning";
 import { AddStory } from "./AddStory";
@@ -18,6 +19,11 @@ import {
   type Story,
   type StoryRole,
 } from "./store";
+
+function reopenEvidence(story: Story) {
+  story.approved = false;
+  delete story.confirmation;
+}
 
 function StoryCard({
   shared,
@@ -123,6 +129,13 @@ function StoryCard({
           ))}
         <button onClick={remove}>Remove story</button>
       </Edit>
+      {!shared && <Feedback story={story} />}
+      {story.confirmation && (
+        <details>
+          <summary>Confirmed evidence</summary>
+          <p className="response">{story.confirmation.answer}</p>
+        </details>
+      )}
       {!shared && !eligible && story.wording && (
         <p role="alert">
           Include a contribution and support every number with a fact. A source
@@ -210,6 +223,7 @@ export function Work({
   preview?: Preview;
   shared?: boolean;
 }) {
+  const evaluation = useContext(Evaluation);
   const picker = useSharedPicker(draft.companies);
   const empty = !draft.companies.length;
   const suggestions = useMemo(
@@ -267,6 +281,12 @@ export function Work({
         {draft.companies.map(({ id, employer, roles }, i) => (
           <Folder
             key={id}
+            activity={roles.some(role => role.stories.some(story =>
+              story.id && evaluation?.pending?.ids.includes(story.id)))
+              ? evaluation?.pending?.label
+              : roles.some(role => role.stories.some(story =>
+                  evaluation?.findings.some(item => item.link.storyId === story.id)))
+                ? "Review feedback" : undefined}
             name={employer}
             description={[roles[0]?.title, roles[0]?.dates]
               .filter(Boolean)
@@ -304,7 +324,7 @@ export function Work({
                       const group = d.companies[i];
                       group.employer = name;
                       group.roles.forEach((r) =>
-                        r.stories.forEach((s) => (s.approved = false)),
+                        r.stories.forEach(reopenEvidence),
                       );
                     })
                   }
@@ -356,7 +376,7 @@ function RoleSheets({
   function editDetails(edit: (r: Role) => void) {
     updateRole((r) => {
       edit(r);
-      r.stories.forEach((s) => (s.approved = false));
+      r.stories.forEach(reopenEvidence);
     });
   }
   function setPeriod(patch: Partial<typeof period>) {
@@ -484,9 +504,11 @@ function RoleSheets({
           story={story}
           source={source}
           update={(patch) =>
-            updateRole((r) =>
-              Object.assign(r.stories[k], patch, { detected: false }),
-            )
+            updateRole((r) => {
+              if (Object.keys(patch).some(key => key !== "approved"))
+                reopenEvidence(r.stories[k]);
+              Object.assign(r.stories[k], patch, { detected: false });
+            })
           }
         />
       ))}

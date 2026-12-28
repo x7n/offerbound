@@ -1,3 +1,5 @@
+import { revisions } from "./rubric";
+import { reviewLink } from "./evaluation";
 import { readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
@@ -25,6 +27,7 @@ import {
 } from "./protocol";
 
 const story = z.object({
+  confirmation: z.object({ wording: z.string(), answer: z.string() }).optional(),
   id: z.string().optional(),
   title: z.string().optional(),
   context: z.string(),
@@ -74,6 +77,18 @@ const lineage = z.object({
   versionId: z.string(),
   label: z.string(),
 });
+const baseline = z.object({
+    link: reviewLink.optional(),
+    selection: z.string().optional(),
+    requestId: z.string().optional(),
+    version: z.string(),
+    finding: z.string(),
+    excerpt: z.string(),
+    count: z.number(),
+    partial: z.boolean(),
+    preliminary: z.string().optional(),
+    changed: z.boolean().optional(),
+});
 const draft = z.object({
   archived: z.boolean().optional(),
   targetCompany: z.string().optional(),
@@ -82,15 +97,9 @@ const draft = z.object({
   name: z.string().optional(),
   versions: z.array(versionHeader).optional(),
   metadataWrites: z.number().int().nonnegative().optional(),
-  baseline: z.object({
-    version: z.string(),
-    finding: z.string(),
-    excerpt: z.string(),
-    count: z.number(),
-    partial: z.boolean(),
-    preliminary: z.string().optional(),
-    changed: z.boolean().optional(),
-  }).optional(),
+  runbooks: revisions.optional(),
+  previousBaselines: z.array(baseline).optional(),
+  baseline: baseline.optional(),
   revision: z.number().int().nonnegative(),
   companies: z.array(company),
   contact: z.string().optional(),
@@ -98,6 +107,7 @@ const draft = z.object({
   receipts: z.array(receipt.extend({ task: z.string() })),
   findings: z.array(
     finding.extend({
+      link: reviewLink.optional(),
       criterion: z.string(),
       target: z.string(),
       selection: z.string(),
@@ -276,6 +286,7 @@ function versionCompanies(companies: Company[]) {
           outcome: story.outcome,
           excerpt: story.excerpt,
           wording: story.wording,
+          confirmation: story.confirmation,
           approved: story.approved,
           proposal: story.proposal,
           origin: story.origin,

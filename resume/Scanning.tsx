@@ -568,6 +568,7 @@ export function useUploadScan(
         setReview(baseline);
         setStatus(completed + "Evaluation complete.");
         void commit((d) => {
+          if (d.baseline) (d.previousBaselines ??= []).push(d.baseline);
           d.baseline = baseline;
           d.receipts.push({
             ...running,

@@ -3,12 +3,14 @@ import { useId, useRef, useState, type ReactNode } from "react";
 export function Folder({
   name,
   description,
+  activity,
   count,
   children,
   initial = false,
 }: {
   name: string;
   description: string;
+  activity?: string;
   count: number;
   children: ReactNode;
   initial?: boolean;
@@ -94,6 +96,7 @@ export function Folder({
         <span className="process">
           <strong>{name || "Company unknown"}</strong>
           <small>{description || "Role unknown"}</small>
+          {activity && <small>{activity}</small>}
         </span>
         <span className="pill">
           {count} {count === 1 ? "story" : "stories"}

@@ -103,7 +103,7 @@ export function ScanFlow({
       )}
       <div
         ref={area}
-        className={activity ? "scan-viewport" : undefined}
+        className={running || review?.note ? "scan-viewport" : undefined}
         role={activity ? "region" : undefined}
         aria-label={activity ? "Resume sections" : undefined}
         tabIndex={activity ? 0 : undefined}

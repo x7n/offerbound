@@ -738,3 +738,18 @@ html:has(.studio) {
     padding-inline: 4px;
   }
 }
+
+.studio .story-feedback {
+  margin-block: 12px;
+  padding: 12px;
+  border-inline-start: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  border-radius: 4px 10px 10px 4px;
+  overflow-wrap: anywhere;
+
+  q {
+    display: block;
+    margin-block: 8px;
+    color: var(--muted);
+  }
+}

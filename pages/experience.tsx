@@ -1,3 +1,6 @@
+import { Evaluation } from "../resume/Feedback";
+import { reviewStories } from "../resume/evaluation";
+import { runbook } from "../resume/rubric";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { applicationFilter, filterHash } from "../interviews";
@@ -375,6 +378,16 @@ function Studio({
   }
   const { draft, source } = record;
   const approved = approvedText(record);
+  const version = (draft.runbooks?.at(-1) ?? runbook).version;
+  const findings = [draft.baseline, ...draft.findings.slice().reverse()].flatMap(item =>
+    item?.link && item.requestId ? [{ ...item, link: item.link, requestId: item.requestId }] : []);
+  const progress = scan?.storyIds ? {
+    ids: scan.storyIds, label: scan.label,
+    text: scan.storyIds.length === 1 && scan.cards[0]?.type === "finding" ? scan.cards[0].fields.finding : undefined,
+  } : upload.review?.pending && upload.review.storyIds ? {
+    ids: upload.review.storyIds, label: "Overall review",
+    text: upload.review.storyIds.length === 1 ? upload.review.preview : undefined,
+  } : undefined;
   const versions = draft.versions ?? [];
   const empty = !hasResumeContent(draft);
   const unchanged = matchesVersion(record);
@@ -640,6 +653,11 @@ function Studio({
               </details>
             )}
           <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
+            <Evaluation.Provider value={{
+              record, rows: reviewStories(draft.companies), findings, version,
+              busy, setBusy, workspace, activeRef: request, ready,
+              change: upload.edit, pending: progress,
+            }}>
             <PendingDraftCopies value={setPendingCopies}>
               <Editor
                 key={editorKey}
@@ -649,6 +667,7 @@ function Studio({
                 preview={upload.view}
               />
             </PendingDraftCopies>
+            </Evaluation.Provider>
           </ScanFlow>
           {!upload.running && (
             <Requests
@@ -664,6 +683,14 @@ function Studio({
               }}
             />
           )}
+          {draft.previousBaselines?.map((item, i) => (
+            <details key={item.requestId ?? i}>
+              <summary>Earlier scan · {item.version}</summary>
+              <p>{item.finding}</p>
+              <q>{item.excerpt}</q>
+              <p className="response">{item.selection}</p>
+            </details>
+          ))}
           {!!draft.findings.length && (
             <section className="section">
               <h2>Whole-resume findings</h2>
