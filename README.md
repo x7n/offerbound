@@ -525,8 +525,10 @@ local export history. Shared records stay intact. Other open tabs discard
 this resume and any unsaved edits to it. Delete
 [tailored copies](#check-resume-fit-and-tailor-a-copy) separately to remove
 their data. Story copies you already confirmed in question practice stay
-with that work. Downloads,
-clipboard contents and requests already sent are outside the browser library.
+with that work. Before deleting a source resume, check the
+[backup requirements for linked records](docs/backup.md#version-1-contract).
+Downloads, clipboard contents and requests already sent are outside the
+browser library.
 
 ### Save and reopen a resume
 

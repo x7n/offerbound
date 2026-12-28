@@ -7,12 +7,13 @@ source excerpts and anything pasted into free text, including sensitive links.
 Offerbound does not scan your writing for secrets. No agent, server, upload,
 watch enrollment or authorization is involved in either action.
 
-Choose **Inspect backup** and select the file. The preview reports counts by
-record type, including IDs absent here, identical records and conflicting
-content under the same ID. Only exported fields count. Ordered lists retain
-their order. Comparisons describe this browser at inspection time. Reinspect
-after editing or switching tabs. A matching ID does not verify ownership or
-authenticity. No restore, replacement or automatic migration is available.
+Choose **Inspect backup** and select the file. The preview counts records in
+the file by type, including IDs absent here, identical records and conflicting
+content under the same ID. Records found only in this browser are omitted.
+Only exported fields count, including list order within a record. Reinspect
+after editing or switching tabs to refresh the comparison. A matching ID
+does not verify ownership or authenticity. No restore, replacement or
+automatic migration is available.
 
 ## Version 1 contract
 
@@ -34,7 +35,14 @@ entries in total, including nested lists. An empty snapshot looks like this.
 The [record schema](../backup/format.ts) and [resume adapter](../backup/resumes.ts)
 define the allowed fields. All five arrays are required. Unknown fields,
 unsupported versions, duplicate record identities and broken references fail
-inspection. Choose an intact version 1 export. Do not edit its version number.
+inspection. If the error identifies the file, choose an intact version 1
+export. Do not edit its version number.
+
+Both actions also check the records in this browser. If the error names
+local records, review those records before retrying. For example, deleting
+a resume used by a linked practice story or tailored copy can block both
+download and comparison, even with a valid file. Keep the original resume
+and its saved versions while those links exist.
 
 - Companies and roles retain IDs, goals, stages and expected interviews.
   Goals require a date or weekly budget.
@@ -78,8 +86,8 @@ inspection. Choose an intact version 1 export. Do not edit its version number.
   versions use the pair of resume and version IDs. Backups include
   unapproved story wording and proposals. A linked practice story must
   match both the story ID and text in that exact version.
-  Tailored copies reference the source version and saved opening. A missing
-  or deleted source blocks the snapshot. No latest-version substitution occurs.
+  Tailored copies require the source version and saved opening. No
+  latest-version substitution occurs.
   Download and inspection check generated version labels for submissions,
   tailored copies and linked stories against the referenced version.
   Full story labels must also match the employer, role and optional story
