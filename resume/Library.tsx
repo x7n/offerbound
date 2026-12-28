@@ -1,22 +1,174 @@
-import { deletionChannel } from "./channels";
 import { useEffect, useState } from "react";
+import { deletionChannel } from "./channels";
 import {
+  create,
+  deleteResume,
   readVersion,
   matchesVersion,
   resumeName,
+  save,
+  submissions,
   type Resume,
   type ResumeVersion,
+  type Change,
 } from "./store";
+import type { Plan } from "../plan";
+import { versionSections, versionText } from "./VersionText";
+
+export function DeleteResume({
+  record,
+  linked,
+  disabled,
+  remove,
+}: {
+  record: Resume;
+  linked: boolean;
+  disabled?: boolean;
+  remove: () => void;
+}) {
+  const [confirm, setConfirm] = useState<number>();
+  if (confirm !== record.draft.revision)
+    return (
+      <button
+        disabled={disabled}
+        onClick={() => setConfirm(record.draft.revision)}
+      >
+        Delete resume
+      </button>
+    );
+  return (
+    <div className="card" role="group" aria-label="Confirm deletion">
+      <strong>Delete {resumeName(record)}?</strong>
+      <p>
+        {linked
+          ? "A submitted version is linked to an application. Archive this resume to keep the submission accessible."
+          : "Permanently remove this original, draft, all saved versions, findings, receipts and export history from this browser. Active requests will stop and other tabs will lose unsaved edits. Shared records, other resumes and downloads stay intact. Sent requests cannot be recalled."}
+      </p>
+      <div className="actions">
+        <button onClick={() => setConfirm(undefined)}>Cancel</button>
+        {!linked && (
+          <button disabled={disabled} onClick={remove}>
+            Delete permanently
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function Library({
   records,
   open,
+  plan,
+  removed,
 }: {
   records: Resume[];
-  open: (id: string) => void;
+  open: (id: string, message?: string) => void;
+  plan: Plan;
+  removed: (id: string) => void;
 }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch {
+      setError(
+        "Could not update the library. Check storage, submitted versions and changes in other tabs, then reload.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  function row(record: Resume) {
+    const { id, draft, source } = record;
+    const versions = draft.versions ?? [];
+    const latest = versions.at(-1);
+    const linked = submissions(plan, id);
+    return (
+      <article className="section resume-row" key={id}>
+        <div>
+          <span className="cap">
+            {latest
+              ? "Version " + versions.length
+              : source.blank
+                ? "Working draft"
+                : "Import draft"}
+          </span>
+          <h2>{resumeName(record)}</h2>
+          <small>
+            {[draft.targetCompany, draft.targetRole]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
+          {draft.tailoredFrom && (
+            <small>
+              Tailored from {draft.tailoredFrom.label} · Opening{" "}
+              {draft.tailoredFrom.openingId.slice(0, 8)}
+            </small>
+          )}
+          <small>
+            {latest
+              ? latest.savedAt.toLocaleString() +
+                (!matchesVersion(record) ? " · Draft edited" : "")
+              : draft.baseline
+                ? draft.baseline.version + " · Findings saved"
+                : "No saved versions"}
+          </small>
+          {versions.map(
+            ({ versionId }, index) =>
+              linked.has(versionId) && (
+                <small key={versionId}>Submitted · Version {index + 1}</small>
+              ),
+          )}
+        </div>
+        <div className="actions">
+          {!draft.archived && (
+            <button onClick={() => open(id)}>
+              {latest || source.blank ? "Open and edit" : "Continue review"}
+            </button>
+          )}
+          <button
+            onClick={() =>
+              run(async () => {
+                await save(
+                  id,
+                  {
+                    ...draft,
+                    archived: !draft.archived,
+                    revision: draft.revision + 1,
+                    metadataWrites: (draft.metadataWrites ?? 0) + 1,
+                  },
+                  draft.revision,
+                );
+                open(
+                  "library",
+                  draft.archived ? "Resume restored." : "Resume archived.",
+                );
+              })
+            }
+          >
+            {draft.archived ? "Restore resume" : "Archive"}
+          </button>
+          <DeleteResume
+            record={record}
+            linked={!!linked.size}
+            remove={() =>
+              run(async () => {
+                await deleteResume(id, draft.revision);
+                removed(id);
+              })
+            }
+          />
+        </div>
+      </article>
+    );
+  }
+  const archived = records.filter((r) => r.draft.archived);
   return (
-    <div className="studio">
+    <div className="studio" inert={busy}>
       <div className="intro">
         <span className="cap">Experience · Resume studio</span>
         <h1 tabIndex={-1}>
@@ -26,48 +178,48 @@ export function Library({
           Private to this browser. Draft edits stay separate from saved
           versions.
         </p>
-        <button className="main" onClick={() => open("")}>
-          Upload or paste resume
-        </button>
+        <div className="actions">
+          <button className="main" onClick={() => open("")}>
+            Upload or paste resume
+          </button>
+          <button
+            onClick={() =>
+              run(async () =>
+                open(
+                  (await create({ blank: true, name: "Blank draft", text: "" }))
+                    .id,
+                ),
+              )
+            }
+          >
+            Start blank
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
       </div>
-      {records.map((record) => {
-        const { draft, source } = record;
-        const versions = draft.versions ?? [];
-        const latest = versions.at(-1);
-        return (
-          <article className="section resume-row" key={record.id}>
-            <div>
-              <span className="cap">
-                {latest
-                  ? "Version " + versions.length
-                  : source.blank
-                    ? "Working draft"
-                    : "Import draft"}
-              </span>
-              <h2>{resumeName(record)}</h2>
-              {draft.tailoredFrom && (
-                <small>Tailored from {draft.tailoredFrom.label} · Opening {draft.tailoredFrom.openingId.slice(0, 8)}</small>
-              )}
-              <small>
-                {latest
-                  ? latest.savedAt.toLocaleString() +
-                    (!matchesVersion(record) ? " · Draft edited" : "")
-                  : draft.baseline
-                    ? draft.baseline.version + " · Findings saved"
-                    : "No saved versions"}
-              </small>
-            </div>
-            <button onClick={() => open(record.id)}>
-              {latest || source.blank ? "Open and edit" : "Continue review"}
-            </button>
-          </article>
-        );
-      })}
+      {records.filter((r) => !r.draft.archived).map(row)}
+      {!!archived.length && (
+        <details className="section">
+          <summary>Archived resumes ({archived.length})</summary>
+          {archived.map(row)}
+        </details>
+      )}
     </div>
   );
 }
 
-export function VersionHistory({ record }: { record: Resume }) {
+type Actions = {
+  record: Resume;
+  restore: Change;
+  duplicate: (id: string) => void;
+  disabled: boolean;
+};
+
+export function VersionHistory({
+  linked,
+  ...actions
+}: Actions & { linked: Set<string> }) {
+  const { record } = actions;
   const versions = record.draft.versions ?? [];
   const [selected, setSelected] = useState<string>();
   if (!versions.length) return null;
@@ -85,6 +237,7 @@ export function VersionHistory({ record }: { record: Resume }) {
               }
             >
               Version {i + 1} · {savedAt.toLocaleString()}
+              {linked.has(versionId) && " · Submitted"}
             </button>
           ))
           .reverse()}
@@ -95,6 +248,7 @@ export function VersionHistory({ record }: { record: Resume }) {
           resumeId={record.id}
           versionId={selected}
           number={versions.findIndex((v) => v.versionId === selected) + 1}
+          actions={actions}
           close={() => setSelected(undefined)}
         />
       )}
@@ -102,17 +256,7 @@ export function VersionHistory({ record }: { record: Resume }) {
   );
 }
 
-export function Preview({
-  resumeId,
-  versionId,
-  number,
-  close,
-}: {
-  resumeId: string;
-  versionId: string;
-  number: number;
-  close: () => void;
-}) {
+function useVersion(resumeId: string, versionId: string) {
   const [version, setVersion] = useState<ResumeVersion | null>();
   useEffect(() => {
     const channel = new BroadcastChannel(deletionChannel);
@@ -132,89 +276,231 @@ export function Preview({
       channel.close();
     };
   }, [resumeId, versionId]);
+  return version;
+}
+
+function Comparison({
+  version,
+  other,
+  number,
+  index,
+}: {
+  version: ResumeVersion;
+  other: string;
+  number: number;
+  index: number;
+}) {
+  const compare = useVersion(version.resumeId, other);
+  if (!compare)
+    return compare === null ? (
+      <p role="alert">Version unavailable.</p>
+    ) : (
+      <p>Loading…</p>
+    );
+  const text = (v: ResumeVersion) =>
+    [v.name, v.targetCompany, v.targetRole, versionText(v)]
+      .filter(Boolean)
+      .join("\n");
+  return text(version) === text(compare) ? (
+    <p>Same resume text and name.</p>
+  ) : (
+    <div className="fields">
+      {[version, compare].map((v, i) => (
+        <div key={v.versionId}>
+          <h3>Version {i ? index + 1 : number}</h3>
+          <p className="response">{text(v)}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function VersionActions({
+  version,
+  number,
+  close,
+  actions,
+}: {
+  version: ResumeVersion;
+  number: number;
+  close: () => void;
+  actions: Actions;
+}) {
+  const { record, restore, duplicate, disabled } = actions;
+  const versions = record.draft.versions ?? [];
+  const [mode, setMode] = useState("");
+  const [index, setIndex] = useState(
+    number === versions.length ? 0 : versions.length - 1,
+  );
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="card" inert={busy}>
+      <div className="actions">
+        {versions.length > 1 && (
+          <button onClick={() => setMode("compare")}>Compare versions</button>
+        )}
+        <button onClick={() => setMode("duplicate")}>
+          Duplicate for a role
+        </button>
+        <button onClick={() => setMode("restore")}>Restore as draft</button>
+      </div>
+      {mode === "compare" && (
+        <>
+          <label>
+            Compare with
+            <select
+              value={index}
+              onChange={(e) => setIndex(Number(e.target.value))}
+            >
+              {versions.map(
+                (v, i) =>
+                  i + 1 !== number && (
+                    <option value={i} key={v.versionId}>
+                      Version {i + 1}
+                    </option>
+                  ),
+              )}
+            </select>
+          </label>
+          <Comparison
+            key={index}
+            version={version}
+            other={versions[index].versionId}
+            number={number}
+            index={index}
+          />
+        </>
+      )}
+      {mode === "restore" && (
+        <>
+          <p>
+            Replace your working draft with version {number}? Unsaved draft
+            changes will be lost. Saved versions and submissions stay intact.
+          </p>
+          <button
+            disabled={disabled}
+            onClick={() => {
+              restore((d) => {
+                d.template = structuredClone(version.template);
+                d.companies = structuredClone(version.companies);
+                d.name = version.name;
+                d.targetCompany = version.targetCompany;
+                d.targetRole = version.targetRole;
+              });
+              close();
+            }}
+          >
+            Replace working draft
+          </button>
+        </>
+      )}
+      {mode === "duplicate" && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            const get = (key: string) => String(data.get(key) ?? "").trim();
+            if (disabled || !get("name")) return;
+            setBusy(true);
+            try {
+              const copy = await create(record.source, version, {
+                name: get("name"),
+                targetCompany: get("company") || undefined,
+                targetRole: get("role") || undefined,
+              });
+              duplicate(copy.id);
+            } catch {
+              setError(true);
+              setBusy(false);
+            }
+          }}
+        >
+          <p>Copy version {number} and its original into a separate draft.</p>
+          <label>
+            New resume name
+            <input
+              name="name"
+              required
+              pattern=".*\S.*"
+              defaultValue={version.name + " copy"}
+            />
+          </label>
+          <div className="fields">
+            <label>
+              Target company
+              <input name="company" />
+            </label>
+            <label>
+              Target role
+              <input name="role" />
+            </label>
+          </div>
+          <button disabled={disabled}>Create draft</button>
+          {error && (
+            <p role="alert">Could not create draft. Check browser storage.</p>
+          )}
+        </form>
+      )}
+      {mode && <button onClick={() => setMode("")}>Cancel</button>}
+    </div>
+  );
+}
+
+export function Preview({
+  resumeId,
+  versionId,
+  number,
+  close,
+  actions,
+}: {
+  resumeId: string;
+  versionId: string;
+  number: number;
+  close: () => void;
+  actions?: Actions;
+}) {
+  const version = useVersion(resumeId, versionId);
   if (version === null)
     return <p role="alert">Could not open this version. Close and retry.</p>;
   if (!version) return <p role="status">Opening version…</p>;
-  const { template: t, companies } = version;
   return (
-    <article aria-label={"Version " + number} className="card snapshot">
-      <span className="cap">Version {number} · Read only</span>
-      <h2>{version.name}</h2>
-      <p>Saved wording may include unverified suggestions.</p>
-      <h3>Profile</h3>
-      <p>
-        {[t.name, t.email, t.phone, t.location, t.authorization]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
-      {[...t.links, ...t.custom].map(({ label, value }, i) => (
-        <p key={i}>{[label, value].filter(Boolean).join(" · ")}</p>
-      ))}
-      {t.summary && (
-        <>
-          <h3>Summary</h3>
-          <p>{t.summary}</p>
-        </>
-      )}
-      {!!t.skills.length && (
-        <>
-          <h3>Skills</h3>
-          <div className="actions">
-            {t.skills.map(({ label, value }, i) => (
-              <span className="pill" key={i}>
-                {[label, value].filter(Boolean).join(" · ")}
-              </span>
-            ))}
+    <>
+      <article aria-label={"Version " + number} className="card snapshot">
+        <span className="cap">Version {number} · Read only</span>
+        <h2>{version.name}</h2>
+        <small>
+          {[version.targetCompany, version.targetRole]
+            .filter(Boolean)
+            .join(" · ")}
+        </small>
+        <p>Saved wording may include unverified suggestions.</p>
+        {versionSections(version).map(([title, body], i) => (
+          <div key={i}>
+            <h3>{title}</h3>
+            <p>{body}</p>
           </div>
-        </>
-      )}
-      {!!companies.length && <h3>Experience</h3>}
-      {companies.map(({ id, employer, roles }) => (
-        <div key={id}>
-          <strong>{employer}</strong>
-          {roles.map((role) => (
-            <div key={role.id}>
-              <p>
-                {[role.title, role.team, role.dates, role.location]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-              {role.stories.map((story) => (
-                <div key={story.id}>
-                  <strong>{story.title}</strong>
-                  <p>{story.wording || story.contribution}</p>
-                  {(story.context ||
-                    story.outcome ||
-                    (story.wording &&
-                      story.wording !== story.contribution)) && (
-                    <details>
-                      <summary>Story details</summary>
-                      <p>
-                        {[story.context, story.contribution, story.outcome]
-                          .filter(Boolean)
-                          .join("\n")}
-                      </p>
-                    </details>
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
+        ))}
+        <div className="actions">
+          <button
+            onClick={() => {
+              const link = document.createElement("a");
+              link.href = URL.createObjectURL(
+                new Blob([versionText(version)], {
+                  type: "text/plain;charset=utf-8",
+                }),
+              );
+              link.download = version.name + " - v" + number + ".txt";
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+            }}
+          >
+            Download full resume (.txt)
+          </button>
+          <button onClick={close}>Close preview</button>
         </div>
-      ))}
-      {t.education && (
-        <>
-          <h3>Education</h3>
-          <p>{t.education}</p>
-        </>
-      )}
-      {t.sections.map(({ label, value }, i) => (
-        <div key={i}>
-          <h3>{label}</h3>
-          <p>{value}</p>
-        </div>
-      ))}
-      <button onClick={close}>Close preview</button>
-    </article>
+      </article>
+      {actions && <VersionActions {...{ version, number, close, actions }} />}
+    </>
   );
 }

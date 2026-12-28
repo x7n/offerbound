@@ -768,6 +768,10 @@ test("manual approval, reapproval, keyboard folds, history and reduced motion", 
   await page.getByLabel("Company", { exact: true }).fill("NORTHWIND");
   await page.getByLabel("Role title").fill("Engineer");
   await text("Done editing").click();
+  await text("Add story").click();
+  await text("Write it yourself").click();
+  await page.getByLabel("Story",{exact:true}).fill("Built tests.");
+  await text("Save story").click();
   await text("Edit story").click();
   await page.getByLabel("Contribution").fill("Built tests.");
   const wording = page.getByLabel("Resume wording");
@@ -1350,7 +1354,12 @@ test("dropped Markdown fills the local template, blank uses the same fields", as
   await page.getByLabel("Present", { exact: true }).check();
   await expect(page.getByLabel("End date")).toBeDisabled();
   await text("Done editing").click();
-  await text("Add story").click();
+  for (const story of ["Built tests.", "Led reviews.", "Wrote docs."]) {
+    await text("Add story").click();
+    await text("Write it yourself").click();
+    await page.getByLabel("Story",{exact:true}).fill(story);
+    await text("Save story").click();
+  }
   await text("Add role or team").click();
   await expect(text("Edit story")).toHaveCount(3);
   await expect(text("Edit role")).toHaveCount(2);
@@ -1434,7 +1443,7 @@ test("old free-form contact and companies survive a template edit", async ({
     });
   });
   await page.reload();
-  await expect(page.locator("dd")).toHaveText("Line one\nLine two");
+  await expect(page.locator(".resume-field span").filter({hasText:"Line one"})).toHaveText("Line one\nLine two");
   await page.getByText("Edit profile").click();
   await page.getByLabel("Full name").fill("Updated Name");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
@@ -1491,11 +1500,11 @@ test("delete affects one resume across tabs and preserves settings after reload"
   await other.goto("/experience");
   await expect(other.getByText("Blank draft", {exact:true})).toBeVisible();
   const remove = page.getByText("Delete resume");
-  page.once("dialog", dialog => dialog.dismiss());
   await remove.click();
+  await page.getByRole("button", {name:"Cancel",exact:true}).click();
   await expect(page.getByText("Blank draft", {exact:true})).toBeVisible();
-  page.once("dialog", dialog => dialog.accept());
   await remove.click();
+  await page.getByText("Delete permanently").click();
   await expect(other.getByText("A resume was deleted in another tab.")).toBeVisible();
   await expect(page.getByText("Resume deleted from this browser.")).toBeVisible();
   for (const tab of [page, other]) {
@@ -1595,8 +1604,8 @@ for (const mode of ["locally", "in another tab", "after navigating away"]) {
         };
       }),
     );
-    deleting.once("dialog",dialog=>dialog.accept());
     await deleting.getByText("Delete resume").click();
+    await deleting.getByText("Delete permanently").click();
     if (lock) {
       await expect(deleting.getByText("Deleting resume…")).toBeVisible();
       await deleting.getByRole("link", { name: "Today" }).click();
@@ -1628,7 +1637,7 @@ test("source review retains unassigned lines without a story action", async ({ p
   await page.getByText("Review source matches and unassigned text").click();
   const row = page.locator("article").filter({ hasText: "Unassigned" });
   await expect(row.locator(".response")).toHaveText("Senior Engineer");
-  await expect(page.locator("dd")).toContainText(["Seattle, WA"]);
+  await expect(page.locator(".resume-field span")).toContainText(["Seattle, WA"]);
   await expect(row.getByRole("button")).toHaveCount(0);
   await expect(page.locator(".company-head")).toHaveCount(0);
   await expect(page.getByText("sam@example.test", { exact: true }).first()).toBeVisible();

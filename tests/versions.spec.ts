@@ -97,8 +97,8 @@ test("versions stay independent across edits, close, reopen and delete", async (
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBeTruthy();
-  tab.once("dialog", (dialog) => dialog.accept());
   await tab.getByText("Delete resume").click();
+  await tab.getByText("Delete permanently").click();
   await expect(
     tab.getByText("Resume deleted from this browser."),
   ).toBeVisible();
@@ -130,8 +130,8 @@ test("local and broadcast deletion open the latest surviving version", async ({
   await editor.getByText("Save version", { exact: true }).click();
   await expect(editor.getByRole("heading", { name: "Updated resume" })).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByText("Delete resume").click();
+  await page.getByText("Delete permanently").click();
   await expect(page.getByText("Resume deleted from this browser.")).toBeVisible();
   await expect(observer.getByText("A resume was deleted in another tab.")).toBeVisible();
   for (const tab of [page, observer]) {
@@ -336,6 +336,50 @@ test("saving and naming a local import preserves scan access and another tab ope
     page.getByText("Saved in this browser", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Scan saved original")).toHaveCount(0);
+});
+
+test("a closed application protects its exact earlier version through archive and restore", async ({ page }) => {
+  await create(page);
+  await page.getByText("Save as a resume").click();
+  await page.getByText("Open and edit").click();
+  const [[resumeId, versionId]] = await keys(page);
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("New Name");
+  await page.getByText("Save version", {exact:true}).click();
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  const before = await keys(page);
+  const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+  const company = {
+    id: crypto.randomUUID(), name: "Cedar", roles: [role], applications: [{
+      id: crypto.randomUUID(), role: role.id, title: "Core", status: "Closed",
+      schedule: [], next: "", notes: "",
+      submitted: { resumeId, versionId, number: 1, label: "Pasted resume" },
+    }],
+  };
+  await page.evaluate((company) => {
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      companies: [company], selected: company.id, attempts: [],
+    }));
+  }, company);
+  await page.goto("/targets?company="+company.id+"&role="+role.id+"&view=Applications");
+  await page.getByText("Edit application").click();
+  await page.getByLabel("Application title").fill("Updated application");
+  await page.getByText("Save application").click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.goto("/experience");
+  await expect(page.getByText("Submitted · Version 1")).toBeVisible();
+  await page.getByText("Archive",{exact:true}).click();
+  await page.getByText(/Archived resumes/).click();
+  await page.getByText("Delete resume").click();
+  await expect(page.getByText("Delete permanently")).toHaveCount(0);
+  await page.getByText("Restore resume").click();
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button",{name:/^Version 1 ·.*Submitted/}).click();
+  await expect(page.locator(".snapshot")).toContainText("Riley Chen");
+  await expect(page.locator(".snapshot")).not.toContainText("New Name");
+  await page.getByText("Delete resume").click();
+  await expect(page.getByText(/A submitted version/)).toBeVisible();
+  expect(await keys(page)).toEqual(before);
 });
 
 async function submittedApplication(page: Page) {

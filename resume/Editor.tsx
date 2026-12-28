@@ -2,13 +2,15 @@ import { readPeriod } from "./roles";
 import { useMemo } from "react";
 import { type Scan } from "./Live";
 import { active, PartialCard, type Preview } from "./Scanning";
-import { Edit } from "./Edit";
+import { AddStory } from "./AddStory";
+import { ShareRole, UseRole } from "./Reuse";
+import { Edit, Field } from "./Edit";
 import { Details } from "./Details";
 import { Folder, Sheet } from "./Folder";
 import {
   localCompanies,
   newRole,
-  newStory,
+  type Draft,
   supported,
   type Change,
   type Resume,
@@ -18,6 +20,7 @@ import {
 } from "./store";
 
 function StoryCard({
+  shared,
   association,
   story,
   source,
@@ -25,6 +28,7 @@ function StoryCard({
   index,
   remove,
 }: {
+  shared: boolean;
   association: StoryRole;
   story: Story;
   source: Resume["source"];
@@ -63,30 +67,36 @@ function StoryCard({
         label="story"
         view={
           <>
-            {story.title && <h3>{story.title}</h3>}
-            {fields.slice(0, 3).map((k) => (
-              <p key={k}>
-                <strong>{labels[k]}</strong> · {story[k].trim() || "Unknown"}
-              </p>
-            ))}
-            {story.excerpt && (
-              <details>
-                <summary>View source excerpt</summary>
-                <p className="response">{story.excerpt}</p>
-              </details>
-            )}
-            <h3>Resume wording</h3>
-            <p className="response">
-              {story.wording && story.wording === story.contribution
-                ? "Same as the contribution above."
-                : story.wording || "Add wording to review."}
-            </p>
-            {story.proposal && story.proposal !== story.wording && (
-              <details>
-                <summary>Original suggestion</summary>
-                <p>{story.proposal}</p>
-              </details>
-            )}
+            <details className="story-summary">
+              <summary>
+                <span>
+                  {story.title ||
+                    story.wording ||
+                    story.contribution ||
+                    "Story details"}
+                </span>
+              </summary>
+              {fields.slice(0, 3).map((k) => (
+                <p key={k}>
+                  <strong>{labels[k]}</strong> · {story[k].trim() || "Unknown"}
+                </p>
+              ))}
+              {story.excerpt && (
+                <details>
+                  <summary>View source excerpt</summary>
+                  <p className="response">{story.excerpt}</p>
+                </details>
+              )}
+              {story.title && story.wording && (
+                <p className="response">{story.wording}</p>
+              )}
+              {story.proposal && story.proposal !== story.wording && (
+                <details>
+                  <summary>Original suggestion</summary>
+                  <p>{story.proposal}</p>
+                </details>
+              )}
+            </details>
           </>
         }
       >
@@ -109,7 +119,7 @@ function StoryCard({
         ))}
         <button onClick={remove}>Remove story</button>
       </Edit>
-      {!eligible && story.wording && (
+      {!shared && !eligible && story.wording && (
         <p role="alert">
           Include a contribution and support every number with a fact. A source
           excerpt must match the original and include the facts with complete
@@ -117,15 +127,17 @@ function StoryCard({
           supporting source block. Add a story for a new claim.
         </p>
       )}
-      <label className="choice">
-        <input
-          type="checkbox"
-          disabled={!eligible}
-          checked={story.approved && eligible}
-          onChange={(e) => update({ approved: e.target.checked })}
-        />
-        I verified the facts and approve this wording
-      </label>
+      {!shared && (
+        <label className="choice">
+          <input
+            type="checkbox"
+            disabled={!eligible}
+            checked={story.approved && eligible}
+            onChange={(e) => update({ approved: e.target.checked })}
+          />
+          I verified the facts and approve this wording
+        </label>
+      )}
     </Sheet>
   );
 }
@@ -142,124 +154,176 @@ export function Editor({
   change: Change;
 }) {
   const { draft, source } = record;
+  return (
+    <div className="columns">
+      <div>
+        {!preview && (
+          <div className="actions" role="group" aria-label="Resume sections">
+            {["Profile", "Skills", "Experience", "Education"].map((name) => (
+              <button
+                key={name}
+                onClick={() => {
+                  const panel = document.querySelector<HTMLDetailsElement>(
+                    '[data-section="' + name.toLowerCase() + '"]',
+                  );
+                  if (panel) {
+                    panel.open = true;
+                    panel.querySelector("summary")?.focus();
+                    panel.scrollIntoView({ block: "start" });
+                  }
+                }}
+              >
+                Go to {name}
+              </button>
+            ))}
+          </div>
+        )}
+        <Details
+          preview={preview}
+          data={draft.template}
+          change={change}
+          blank={!!source.blank}
+        >
+          <Work {...{ draft, source, scan, change, preview }} />
+        </Details>
+      </div>
+    </div>
+  );
+}
+
+export function Work({
+  draft,
+  source,
+  scan,
+  change,
+  preview,
+  shared = false,
+}: {
+  draft: Draft;
+  source: Resume["source"];
+  scan?: Scan;
+  change: Change;
+  preview?: Preview;
+  shared?: boolean;
+}) {
   const empty = !draft.companies.length;
   const suggestions = useMemo(
     () => (empty && source.text ? localCompanies(source.text) : []),
     [empty, source.text],
   );
   return (
-    <div className="columns">
-      <Details preview={preview} data={draft.template} change={change}>
-        <details data-section="experience"
-          className={
-            "section component" +
-            (active(preview, "experience") ? " running" : "")
+    <details
+      data-section="experience"
+      className={
+        "section component" + (active(preview, "experience") ? " running" : "")
+      }
+      open
+    >
+      <summary>
+        <strong>Experience</strong>
+        <small>Companies, roles and stories</small>
+      </summary>
+      <PartialCard view={preview} part="experience" />
+      <div className="actions">
+        <button
+          onClick={() =>
+            change((d) =>
+              d.companies.push({
+                id: crypto.randomUUID(),
+                employer: "",
+                roles: [{ ...newRole(), stories: [] }],
+              }),
+            )
           }
-          open
         >
-          <summary>
-            <strong>Experience</strong>
-            <small>Companies, roles and stories</small>
-          </summary>
-          <PartialCard view={preview} part="experience" />
-          <div className="actions">
-            <button
-              onClick={() =>
-                change((d) =>
-                  d.companies.push({
-                    id: crypto.randomUUID(),
-                    employer: "",
-                    roles: [newRole()],
-                  }),
-                )
+          Add company
+        </button>
+        {!shared && <UseRole change={change} />}
+        {suggestions.length > 0 && (
+          <button
+            disabled={!!scan}
+            onClick={() =>
+              change((d) => {
+                if (!d.companies.length)
+                  d.companies = structuredClone(suggestions);
+              })
+            }
+          >
+            Find roles in saved text
+          </button>
+        )}
+      </div>
+      <p>
+        Group your roles and teams by company. Leave gaps blank. Verify each
+        contribution and the wording it supports before approving.
+      </p>
+      <div className="experience">
+        {draft.companies.map(({ id, employer, roles }, i) => (
+          <Folder
+            key={id}
+            name={employer}
+            description={[roles[0]?.title, roles[0]?.dates]
+              .filter(Boolean)
+              .join(" · ")}
+            count={roles.reduce((n, r) => n + r.stories.length, 0)}
+            initial={!employer && !roles[0]?.stories[0]?.proposal}
+          >
+            {roles.map((role, j) => {
+              function updateRole(edit: (role: Role) => void) {
+                change((d) => edit(d.companies[i].roles[j]));
               }
-            >
-              Add company
-            </button>
-            {suggestions.length > 0 && (
+              return (
+                <RoleSheets
+                  key={role.id}
+                  {...{ role, source, updateRole, shared }}
+                  number={j + 1}
+                  remove={() => {
+                    if (
+                      confirm(
+                        roles.length === 1
+                          ? "Remove this company and all its stories?"
+                          : "Remove this role and all its stories?",
+                      )
+                    )
+                      change((d) => {
+                        if (roles.length === 1) d.companies.splice(i, 1);
+                        else d.companies[i].roles.splice(j, 1);
+                      });
+                  }}
+                  only={roles.length === 1}
+                  employer={employer}
+                  rename={(name) =>
+                    change((d) => {
+                      const group = d.companies[i];
+                      group.employer = name;
+                      group.roles.forEach((r) =>
+                        r.stories.forEach((s) => (s.approved = false)),
+                      );
+                    })
+                  }
+                />
+              );
+            })}
+            <Sheet>
               <button
-                disabled={!!scan}
                 onClick={() =>
-                  change((d) => {
-                    if (!d.companies.length)
-                      d.companies = structuredClone(suggestions);
-                  })
+                  change((d) =>
+                    d.companies[i].roles.push({ ...newRole(), stories: [] }),
+                  )
                 }
               >
-                Find roles in saved text
+                Add role or team
               </button>
-            )}
-          </div>
-          <p>
-            Group your roles and teams by company. Leave gaps blank. Verify each
-            contribution and the wording it supports before approving.
-          </p>
-          <div className="experience">
-            {draft.companies.map(({ id, employer, roles }, i) => (
-              <Folder
-                key={id}
-                name={employer}
-                description={[roles[0]?.title, roles[0]?.dates]
-                  .filter(Boolean)
-                  .join(" · ")}
-                count={roles.reduce((n, r) => n + r.stories.length, 0)}
-                initial={!employer && !roles[0]?.stories[0]?.proposal}
-              >
-                {roles.map((role, j) => {
-                  function updateRole(edit: (role: Role) => void) {
-                    change((d) => edit(d.companies[i].roles[j]));
-                  }
-                  return (
-                    <RoleSheets
-                      key={role.id}
-                      {...{ role, source, updateRole }}
-                      number={j + 1}
-                      remove={() => {
-                        if (
-                          confirm(
-                            roles.length === 1
-                              ? "Remove this company and all its stories?"
-                              : "Remove this role and all its stories?",
-                          )
-                        )
-                          change((d) => {
-                            if (roles.length === 1) d.companies.splice(i, 1);
-                            else d.companies[i].roles.splice(j, 1);
-                          });
-                      }}
-                      only={roles.length === 1}
-                      employer={employer}
-                      rename={(name) =>
-                        change((d) => {
-                          const group = d.companies[i];
-                          group.employer = name;
-                          group.roles.forEach((r) =>
-                            r.stories.forEach((s) => (s.approved = false)),
-                          );
-                        })
-                      }
-                    />
-                  );
-                })}
-                <Sheet>
-                  <button
-                    onClick={() =>
-                      change((d) => d.companies[i].roles.push(newRole()))
-                    }
-                  >
-                    Add role or team
-                  </button>
-                </Sheet>
-              </Folder>
-            ))}
-          </div>
-        </details>
-      </Details>
-    </div>
+            </Sheet>
+          </Folder>
+        ))}
+      </div>
+    </details>
   );
 }
 
 function RoleSheets({
+  shared,
   role,
   number,
   source,
@@ -269,6 +333,7 @@ function RoleSheets({
   remove,
   only,
 }: {
+  shared: boolean;
   role: Role;
   number: number;
   source: Resume["source"];
@@ -300,7 +365,8 @@ function RoleSheets({
     <>
       <Sheet>
         <span className="cap">
-          Role {number} · {role.team || "Team unknown"}
+          Role {number}
+          {role.team && " · " + role.team}
         </span>
         {role.sourceBlock && (
           <details>
@@ -311,10 +377,47 @@ function RoleSheets({
         <Edit
           label="role"
           view={
-            <h3>
-              {role.title || "Role unknown"} · {role.dates || "Dates unknown"}
-              {role.location && " · " + role.location}
-            </h3>
+            <>
+              <h3>
+                {[role.title, role.dates, role.location]
+                  .filter(Boolean)
+                  .join(" · ") || "New role"}
+              </h3>
+              <div className="fields">
+                {number === 1 && (
+                  <Field label="Company" value={employer} update={rename} />
+                )}
+                {(["title", "team", "location"] as const).map((key) => (
+                  <Field
+                    key={key}
+                    label={
+                      {
+                        title: "Role title",
+                        team: "Team",
+                        location: "Role location",
+                      }[key]
+                    }
+                    value={role[key] ?? ""}
+                    update={(value) =>
+                      updateRole((r) => {
+                        r[key] = value;
+                        r.stories.forEach((s) => (s.approved = false));
+                      })
+                    }
+                  />
+                ))}
+                <Field
+                  label="Start date"
+                  value={period.start}
+                  update={(start) => setPeriod({ start })}
+                />
+                <Field
+                  label="End date"
+                  value={period.present ? "Present" : period.end}
+                  update={(end) => setPeriod({ end, present: false })}
+                />
+              </div>
+            </>
           }
         >
           {number === 1 && (
@@ -380,6 +483,7 @@ function RoleSheets({
       </Sheet>
       {role.stories.map((story, k) => (
         <StoryCard
+          shared={shared}
           key={story.id}
           index={k}
           remove={() => {
@@ -404,9 +508,21 @@ function RoleSheets({
         />
       ))}
       <Sheet>
-        <button onClick={() => updateRole((r) => r.stories.push(newStory()))}>
-          Add story
-        </button>
+        <AddStory save={(story) => updateRole((r) => r.stories.push(story))} />
+        {!shared &&
+          (role.stories.some(
+            (story) =>
+              (story.proposal && !story.approved) ||
+              ((story.excerpt || story.proposal) &&
+                !supported(source, story, { employer, ...role })),
+          ) ? (
+            <small>
+              Verify imported stories and approve agent wording before sharing
+              this role.
+            </small>
+          ) : (
+            <ShareRole {...{ role, employer }} />
+          ))}
       </Sheet>
     </>
   );

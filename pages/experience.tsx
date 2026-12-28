@@ -12,6 +12,7 @@ import type { Workspace } from "../plan";
 import { ReceiptView } from "../AgentControls";
 import {
   library,
+  submissions,
   deleteResume,
   save,
   saveVersion,
@@ -24,7 +25,8 @@ import {
   type Change,
   type Resume,
 } from "../resume/store";
-import { Library, VersionHistory, Preview } from "../resume/Library";
+import { ExperienceTabs } from "../resume/Shared";
+import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
 import { Editor } from "../resume/Editor";
@@ -43,7 +45,11 @@ function download(blob: Blob, name: string) {
 }
 
 function initialSelection(rows: Resume[]) {
-  if (rows.some(({ draft }) => draft.versions?.length || draft.baseline))
+  if (
+    rows.some(
+      ({ draft }) => draft.archived || draft.versions?.length || draft.baseline,
+    )
+  )
     return "library";
   return rows[0]?.id;
 }
@@ -136,7 +142,7 @@ function ExperienceLibrary(workspace: Workspace) {
       try {
         const rows = await library();
         setRecords(rows);
-        if (id === undefined) id = rows[0]?.id;
+        if (id === undefined) id = rows.find((r) => !r.draft.archived)?.id;
         else if (id !== "library" && !rows.some((row) => row.id === id)) {
           setSelected("library");
           setNotice("This resume is no longer available.");
@@ -165,30 +171,38 @@ function ExperienceLibrary(workspace: Workspace) {
       </p>
     );
   if (!records) return <p role="status">Opening resume library…</p>;
-  if (!current && records.length && selected !== "")
-    return (
-      <>
-        {notice && <p role="status">{notice}</p>}
-        <Library records={records} open={open} />
-      </>
-    );
+  function deleted(id: string) {
+    remove(id, "Resume deleted from this browser.");
+    const channel = deletions.current ?? new BroadcastChannel(deletionChannel);
+    channel.postMessage(id);
+    if (!deletions.current) channel.close();
+  }
   if (!current)
     return (
-      <>
+      <ExperienceTabs>
         {notice && <p role="status">{notice}</p>}
-        <Import
-          onCancel={
-            records.length ? () => open(initialSelection(records)) : undefined
-          }
-          workspace={workspace}
-          onCreate={(r, approval) => {
-            setApprovedScan(approval ? { id: r.id, approval } : undefined);
-            setRecords((rows) => [r, ...(rows ?? [])]);
-            setSelected(r.id);
-            setNotice("");
-          }}
-        />
-      </>
+        {records.length && selected !== "" ? (
+          <Library
+            records={records}
+            open={open}
+            plan={workspace.plan}
+            removed={deleted}
+          />
+        ) : (
+          <Import
+            onCancel={
+              records.length ? () => open(initialSelection(records)) : undefined
+            }
+            workspace={workspace}
+            onCreate={(r, approval) => {
+              setApprovedScan(approval ? { id: r.id, approval } : undefined);
+              setRecords((rows) => [r, ...(rows ?? [])]);
+              setSelected(r.id);
+              setNotice("");
+            }}
+          />
+        )}
+      </ExperienceTabs>
     );
   return (
     <Studio
@@ -198,23 +212,18 @@ function ExperienceLibrary(workspace: Workspace) {
         approvedScan?.id === current.id ? approvedScan.approval : undefined
       }
       workspace={workspace}
-      records={records}
+      duplicate={(id) => void open(id)}
+      records={records.filter((r) => !r.draft.archived)}
       back={(message) => {
         setApprovedScan(undefined);
         void open("library", message);
       }}
       select={(i) => {
         setApprovedScan(undefined);
-        void open(records[i]?.id ?? "");
+        void open(records.filter((r) => !r.draft.archived)[i]?.id ?? "");
       }}
       notice={notice}
-      onDeleted={() => {
-        remove(current.id, "Resume deleted from this browser.");
-        const channel =
-          deletions.current ?? new BroadcastChannel(deletionChannel);
-        channel.postMessage(current.id);
-        if (!deletions.current) channel.close();
-      }}
+      onDeleted={() => deleted(current.id)}
       onSaved={(r) => {
         setApprovedScan((a) => (a?.id === r.id ? undefined : a));
         setRecords((list) =>
@@ -226,6 +235,7 @@ function ExperienceLibrary(workspace: Workspace) {
 }
 
 function Studio({
+  duplicate,
   initial,
   approval,
   workspace,
@@ -236,6 +246,7 @@ function Studio({
   onDeleted,
   notice,
 }: {
+  duplicate: (id: string) => void;
   onDeleted: () => void;
   notice: string;
   initial: Resume;
@@ -327,7 +338,12 @@ function Studio({
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     const previous = latest.current;
-    if (draft.name !== previous.draft.name)
+    if (
+      draft.name !== previous.draft.name &&
+      JSON.stringify(draft.companies) ===
+        JSON.stringify(previous.draft.companies) &&
+      JSON.stringify(draft.template) === JSON.stringify(previous.draft.template)
+    )
       draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
     draft.revision++;
     if (
@@ -376,18 +392,7 @@ function Studio({
     }
   }
   async function discard() {
-    if (
-      state !== "Saved" ||
-      deleting ||
-      !confirm(
-        "Delete “" +
-          source.name +
-          "” (resume " +
-          (records.findIndex((r) => r.id === record.id) + 1) +
-          ")? This cancels active requests and permanently removes its original, edits, saved versions, findings, receipts and export history from this browser, including other tabs. Unsaved edits in those tabs will be lost. Downloads and sent requests cannot be recalled.",
-      )
-    )
-      return;
+    if (state !== "Saved" || deleting) return;
     retired.current = true;
     request.current?.abort();
     setDeleting(true);
@@ -501,7 +506,37 @@ function Studio({
                 }
               />
             </label>
-            <VersionHistory record={record} />
+            <details>
+              <summary>
+                {[draft.targetCompany, draft.targetRole]
+                  .filter(Boolean)
+                  .join(" · ") || "Target company and role (optional)"}
+              </summary>
+              <div className="fields">
+                {(["targetCompany", "targetRole"] as const).map((key) => (
+                  <label key={key}>
+                    {key === "targetCompany"
+                      ? "Target company"
+                      : "Role for this resume"}
+                    <input
+                      value={draft[key] ?? ""}
+                      onChange={(e) =>
+                        change((d) => {
+                          d[key] = e.target.value || undefined;
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
+            <VersionHistory
+              record={record}
+              duplicate={duplicate}
+              restore={upload.edit}
+              linked={submissions(workspace.plan, record.id)}
+              disabled={busy || state !== "Saved" || deleting}
+            />
           </>
         )}
         <div className="actions">
@@ -511,9 +546,12 @@ function Studio({
           >
             Import another resume
           </button>
-          <button disabled={deleting || state !== "Saved"} onClick={discard}>
-            Delete resume
-          </button>
+          <DeleteResume
+            record={record}
+            linked={!!submissions(workspace.plan, record.id).size}
+            disabled={deleting || state !== "Saved"}
+            remove={discard}
+          />
           <small role="status">{state} in this browser</small>
         </div>
         {state === "Unsaved" && (

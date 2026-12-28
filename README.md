@@ -213,8 +213,8 @@ resume version you sent, including a [tailored copy](#check-resume-fit-and-tailo
 Once saved, the link cannot be changed. Open it from the list or details
 to review the exact read-only version in Experience. Closing the preview
 restores the list and its filters or the application and selected interview.
-Deleting the resume leaves the application intact. Its link becomes
-unavailable and never opens a newer version.
+Archive a submitted resume to keep its versions accessible. A linked resume
+cannot be deleted, even after the application closes.
 
 Add a follow-up date and describe the action in **Next step**. Use
 **Mark follow-up done** after completing it.
@@ -494,7 +494,9 @@ on this origin. Site data includes unencrypted originals, drafts, versions,
 review snapshots, receipts and exported text history. Use a private profile,
 one editing tab and synthetic material. Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
-**Delete resume** asks for confirmation and cancels the active request.
+Use **Archive** to move a resume to **Archived resumes**. Choose
+**Restore resume** to return it to the active list. **Delete resume**
+asks for confirmation in place and cancels the active request.
 It removes only this resume, its original, draft, versions, receipts, findings and
 local export history. Other open tabs discard this resume too. Delete
 [tailored copies](#check-resume-fit-and-tailor-a-copy) separately to remove
@@ -533,6 +535,32 @@ Treat all fields as private, including source excerpts and proposals.
 Reading a version grants no permission to share it or evaluate Profile.
 For submitted versions, see [Applications and Today](#applications-and-today).
 Backup restore remains future work.
+
+Deleting an unlinked resume removes its copies. A submission linked
+to any version, even in a closed application, protects the resume from
+deletion. Archive it to keep the submission available.
+
+Select a version to **Download full resume (.txt)**, including private
+Profile and any unverified wording. **Compare versions** shows the selected
+resume text beside another version. **Restore as draft** replaces the
+working draft after confirmation and leaves every saved version intact.
+**Duplicate for a role** copies the selected version and original to a
+new draft with its own name, optional company and role. Delete duplicates
+separately.
+
+### Shared Profile and Work Experience
+
+From the library, choose **Profile** or **Work Experience** to edit reusable
+records stored in this browser. Select a field to edit it. **Edit profile**
+also lets you add custom fields and links. Within a company, choose
+**Add role or team** for each position. Changes leave existing resumes
+intact. From a draft, explicitly copy a profile or role, or choose
+**Update shared profile** or **Save role to Work Experience**. Role copies
+start without approvals. Source excerpts stay with the original resume.
+
+For a new story choose **Write it yourself** or **Guide me**. Guided wording
+combines your situation and action with any result you supply. Edit it
+before choosing **Save story**. Leaving the form discards unsaved wording.
 
 ### Scan a resume with a connected agent
 
@@ -609,7 +637,7 @@ explicit work authorization wording is copied. Profile fields stay outside
 evaluation. Existing free-form contact notes appear under custom fields.
 Add role locations and dates or mark a role **Present**. Use **Add role
 or team** within a company and **Add story** for more contributions.
-Export includes only approved story wording.
+**Export TXT** under Approved wording includes only approved stories.
 
 For **Extract stories** and **Evaluate with runbook**, choose any listed
 model from a connected provider. If you test that model in another

@@ -754,8 +754,8 @@ for (const stop of ["cancel", "failure", "delete", "disconnect"]) {
         const other = await context.newPage();
         await other.goto("/experience");
         if (stop === "delete") {
-          other.once("dialog", (d) => d.accept());
           await other.getByText("Delete resume").click();
+          await other.getByText("Delete permanently").click();
           await expect(page.getByText(/deleted in another tab/)).toBeVisible();
         } else
           await other.evaluate(() =>
