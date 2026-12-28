@@ -27,7 +27,7 @@ function lastSuccessfulTest(plan: Plan, provider: Provider) {
   );
 }
 
-// Older plans only recorded provider IDs. Keep resume authorization provider-wide.
+// Reuse the provider ID so legacy receipts still identify the original shortcut.
 export function profilesFor(plan: Plan): Profile[] {
   return plan.connections.flatMap((provider) => {
     const saved = plan.profiles?.filter((p) => p.provider === provider);

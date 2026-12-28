@@ -137,9 +137,11 @@ expected rounds, saved drafts come first, then rounds with fewer attempts.
 Open **Agents** to reach Settings at `/agents`. General saves preferences
 in this browser at this origin. Appearance follows the system unless you
 choose Light or Dark. The Resume Studio and Today hero keep their dark
-canvases. The workspace time zone sets today for interview
-priority and new practice and opening dates. Existing calendar dates stay
-fixed. Activity timestamps and the browser tab icon follow device settings.
+canvases. The workspace time zone defaults to the device time zone. It
+sets today for interview priority, new round practice entries and manual
+openings. URL imports use the workspace date when the posting arrives.
+Saved calendar dates stay fixed. Activity timestamps and the browser tab
+icon follow device settings.
 There is no automatic watch schedule, global cadence, backup or restore yet.
 
 ## Optional local agents
@@ -165,16 +167,18 @@ and [Claude Code print mode](https://code.claude.com/docs/en/headless)
    A successful connection saves the requested engine. **Add another**
    creates a separate named shortcut to the same CLI login. Account switching
    happens outside Offerbound. **Set as default** preselects a connection
-   and engine for newly opened practice assessments. Resume destinations
-   still use the provider and model with their own sharing controls.
+   and engine for newly opened practice assessments. See
+   [resume scan selection](#scan-a-resume-with-a-connected-agent) for
+   separate sharing controls.
    Remove clears that connection and its default, keeping the CLI signed
    in and history intact. Removing the last shortcut disconnects the provider.
    **Agents** opens in a new tab from an editor or while you have an
    unsaved posting URL on **Today** or **Openings**.
 2. Save “Pause the rollout.” on A stalled rollout. Expand the saved
    attempt on Today and choose **Assess this attempt**. Edit the copy
-   if needed. Choose a connection and engine, then review the question,
-   answer and rubric. The assistance label stays local. Choose
+   if needed. You can override the connection and engine for this assessment
+   without changing the default. Review the question, answer and rubric.
+   The assistance label stays local. Choose
    **Cancel sharing** or **Approve and send**. Editing the answer or
    changing engines closes the review. If the plan changes in another tab,
    select the destination and review again.
@@ -248,8 +252,10 @@ Find empty and reloaded screenshots under `test-results/`.
 CI simulates provider replies, cancellation timing and failure. With the
 local server running and both CLIs signed in, run
 `OFFERBOUND_LIVE=1 npx playwright test tests/agents.spec.ts --workers=1`
-for real synthetic requests in fresh browser profiles. The final error
-response is simulated even in this mode.
+for real synthetic requests in fresh browser profiles. If you started
+the local server with a custom `PORT`, set `OFFERBOUND_TEST_PORT` to that
+same port for the live run. The final error response is simulated even
+in this mode.
 
 1. Start with an empty profile. Expect **Start practice** without coverage
    or a task list. Open a starter question and return without saving.
@@ -340,10 +346,17 @@ backup restore are separate future work.
 
 ### Scan a resume with a connected agent
 
-Only connected models with a successful latest test are offered.
-The most recently tested eligible model is selected initially. If none
-is available, your draft stays local. Open **Connect or resume scan**,
-test a connection in Agents, return, check the model and choose **Start scan**.
+Scans initially select the most recently tested eligible provider and
+model. A successful test counts only while its connection remains saved.
+A failed or canceled retest blocks that model across shortcuts for the
+same provider until it passes again, even if you remove the shortcut
+that failed. A failed addition does not count as a retest.
+
+If no model qualifies or another tab invalidates your selection, the
+scan stays local and **Include Profile** resets. To scan a saved original,
+open **Scan saved original** or **Connect or resume scan**. Test a
+connection in Agents if needed, then select the model and choose
+**Start scan**.
 
 Each scan can use up to two calls against your allowance, one for
 extraction and one for review. Scanning sends recognized skills,
