@@ -76,9 +76,16 @@ export function useSharedPicker() {
     status,
     busy: !!operation,
     sharing: operation === "share",
-    share(edit: (draft: Draft) => boolean, success: string, failure: string, report = setStatus) {
+    share(
+      confirmation: string,
+      edit: (draft: Draft) => void,
+      success: string,
+      failure: string,
+      report = setStatus,
+    ) {
       return run("share", async (draft) => {
-        if (!edit(draft)) return;
+        if (!confirm(confirmation)) return;
+        edit(draft);
         draft.revision++;
         try {
           const saved = await sharedRecords(draft);
@@ -215,13 +222,8 @@ function ProfileActions({
         disabled={busy}
         onClick={() =>
           share(
-            (draft) => {
-              if (!confirm(
-                "Replace shared Profile, including all links and custom fields, with this draft’s profile?",
-              )) return false;
-              Object.assign(draft.template, structuredClone(profile));
-              return true;
-            },
+            "Replace shared Profile, including all links and custom fields, with this draft’s profile?",
+            (draft) => Object.assign(draft.template, structuredClone(profile)),
             "Shared profile updated.",
             "Shared profile could not be updated. Reload and retry.",
           )
@@ -248,20 +250,15 @@ export function ShareRole({
     <>
       <button
         disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
-        onClick={() => {
-          if (!confirm(
+        onClick={() =>
+          picker.share(
             "Add this role and its stories to shared Work Experience? Source excerpts and approvals stay with this resume.",
-          )) return;
-          return picker.share(
-            (draft) => {
-              addRole(draft, employer, role);
-              return true;
-            },
+            (draft) => addRole(draft, employer, role),
             "Role added to Work Experience.",
             "Could not add role. Check storage and retry.",
             setStatus,
-          );
-        }}
+          )
+        }
       >
         Save role to Work Experience
       </button>

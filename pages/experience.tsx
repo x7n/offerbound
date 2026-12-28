@@ -19,6 +19,7 @@ import {
   resumeName,
   hasResumeContent,
   matchesVersion,
+  sameTemplate,
   historyFor,
   preserve,
   approvedText,
@@ -345,8 +346,7 @@ function Studio({
     if (restoring || metadataChanged) {
       const contentChanged =
         companiesChanged ||
-        JSON.stringify(draft.template) !==
-          JSON.stringify(previous.draft.template);
+        !sameTemplate(draft.template, previous.draft.template);
       if (restoring && !contentChanged && !metadataChanged) return true;
       if (!contentChanged)
         draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;

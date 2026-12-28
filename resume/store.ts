@@ -285,13 +285,17 @@ function versionCompanies(companies: Company[]) {
   })));
 }
 
+export function sameTemplate(a: Draft["template"], b: Draft["template"]) {
+  return JSON.stringify(template.parse(a)) === JSON.stringify(template.parse(b));
+}
+
 // Receipts, review findings and revision bookkeeping are not versioned content.
 export function matchesVersion(record: Resume) {
   const { latestVersion, draft } = record;
   return !!latestVersion && resumeName(record) === latestVersion.name &&
     draft.targetCompany === latestVersion.targetCompany &&
     draft.targetRole === latestVersion.targetRole &&
-    JSON.stringify(draft.template) === JSON.stringify(latestVersion.template) &&
+    sameTemplate(draft.template, latestVersion.template) &&
     versionCompanies(draft.companies) === versionCompanies(latestVersion.companies);
 }
 
@@ -464,7 +468,6 @@ export async function saveVersion(record: Resume): Promise<Resume> {
       revision,
       versions: [...(stored.versions ?? []), { versionId, savedAt, name: resumeName(record) }],
     };
-    // Use the same field order as restored drafts for content comparisons.
     const normalized = restoreDraft(draft);
     const latestVersion = {
       resumeId: id, versionId, savedAt, name: resumeName(record),

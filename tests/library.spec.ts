@@ -735,3 +735,45 @@ test("closing a preview keeps a delayed duplicate from taking over navigation", 
   await click("Saved resumes");
   await expect(page.getByRole("heading", { name: "Engineer copy" })).toBeVisible();
 });
+
+test("leaving during the shared read never prompts for a role contribution", async ({ page }) => {
+  const { click, field, delaySelection } = controls(page);
+  await page.goto("/experience");
+  await click("Start a blank resume");
+  await click("Add company");
+  await field("Company", "Cedar Labs");
+  await field("Role title", "Engineer");
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.message());
+    await dialog.accept();
+  });
+  const release = await delaySelection("Save role to Work Experience");
+  await click("Save version");
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  await release();
+  await click("Work Experience");
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  expect(prompts).toEqual([]);
+  await expect(page.locator(".company-head")).toHaveCount(0);
+});
+
+test("recreating the last school restores the saved match without reloading", async ({ page }) => {
+  const { click, field, button } = controls(page);
+  await page.goto("/experience");
+  await click("Start a blank resume");
+  await field("Full name", "Riley Chen");
+  await click("Add education");
+  await field("School", "Coast College");
+  await click("Save version");
+  await click("Open and edit");
+  await click("Remove education");
+  await expect(button("Save version")).toBeEnabled();
+  await click("Add education");
+  await field("School", "Coast College");
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await expect(page.getByText("Draft matches version 1")).toBeVisible();
+  await expect(button("Save version")).toBeDisabled();
+  await field("Degree", "BS");
+  await expect(button("Save version")).toBeEnabled();
+});
