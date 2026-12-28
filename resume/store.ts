@@ -300,14 +300,18 @@ export function sameTemplate(a: Draft["template"], b: Draft["template"]) {
   return JSON.stringify(template.parse(a)) === JSON.stringify(template.parse(b));
 }
 
+export function sameContent(a: Recognition, b: Recognition) {
+  return sameTemplate(a.template, b.template) &&
+    versionCompanies(a.companies) === versionCompanies(b.companies);
+}
+
 // Receipts, review findings and revision bookkeeping are not versioned content.
 export function matchesVersion(record: Resume) {
   const { latestVersion, draft } = record;
   return !!latestVersion && resumeName(record) === latestVersion.name &&
     draft.targetCompany === latestVersion.targetCompany &&
     draft.targetRole === latestVersion.targetRole &&
-    sameTemplate(draft.template, latestVersion.template) &&
-    versionCompanies(draft.companies) === versionCompanies(latestVersion.companies);
+    sameContent(draft, latestVersion);
 }
 
 interface Library extends DBSchema {
@@ -462,15 +466,26 @@ export async function currentRevision(id: string, revision: number) {
   }
 }
 
-export class DraftConflict extends Error {}
+export class DraftConflict extends Error {
+  stored?: Draft;
+
+  constructor(stored?: Draft) {
+    super("Draft changed");
+    this.stored = stored;
+  }
+}
 
 export async function save(id: string, next: Draft, expected: number) {
   const db = await connect();
   try {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
-    if (stored?.revision !== expected) throw new DraftConflict("Draft changed");
-    await Promise.all([tx.store.put(restoreDraft(next), id), tx.done]);
+    const previous = stored && restoreDraft(stored);
+    if (!previous || previous.revision !== expected) throw new DraftConflict(previous);
+    const normalized = restoreDraft(next);
+    const contentChanged = !sameContent(previous, normalized);
+    await Promise.all([tx.store.put(normalized, id), tx.done]);
+    return contentChanged;
   } finally {
     db.close();
   }

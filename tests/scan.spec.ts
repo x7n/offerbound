@@ -10,6 +10,7 @@ import {
 } from "../resume/scan";
 import { prepare } from "../resume/Sharing";
 import { applyScan } from "../resume/Scanning";
+import { completeRewriteFacts } from "../resume/evaluation";
 import { localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
@@ -1239,8 +1240,63 @@ test("a lone truncated contribution never qualifies as automatic experience", ()
       profile: false,
     });
     expect(entry.approval).toBeUndefined();
-    expect(localCompanies(text)[0].roles[0].stories[0].contribution).toBe("Built a dashboard for");
+    const detected = localCompanies(text)[0].roles[0];
+    const story = detected.stories[0];
+    expect(story.contribution).toBe("Built a dashboard for");
+    expect(completeRewriteFacts(story, text, detected.sourceBlock)).toBe(false);
+    expect(completeRewriteFacts({ ...story, detected: false }, text, detected.sourceBlock)).toBe(false);
   }
+});
+
+test("local fragments need verification after edits while authored stories remain eligible", async ({ page }) => {
+  const fragment = "Built a dashboard for";
+  const text = "Experience\nCedar Labs | Engineer\n- Led hiring.\n- " + fragment +
+    "\n  users at https://example.test";
+  const { stream, emit } = await upload(page, text, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByLabel(/verified the facts/).last().check();
+  await page.getByText("Add story", { exact: true }).click();
+  await page.getByText("Write it yourself").click();
+  await page.getByRole("textbox", { name: "Story", exact: true }).fill("Designed alerts.");
+  await page.getByText("Save story", { exact: true }).click();
+  await page.getByLabel(/verified the facts/).last().check();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const [index, excerpt] of ["Led hiring.", fragment, "Designed alerts."].entries()) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(index + 1);
+    await emit([{
+      type: "complete", data: { feedback: { finding: "What changed?", excerpt }, usage: {} },
+    }], true);
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  expect(await stream.evaluate(s => s.calls.join(""))).not.toContain("https://example.test");
+  await page.reload();
+  await page.locator(".company-head").click();
+  const cards = page.locator(".story-feedback");
+  await expect(cards).toHaveCount(3);
+  for (const index of [0, 1, 2]) {
+    const card = cards.nth(index);
+    await card.getByText("Help me rewrite").click();
+    if (index === 1) {
+      await expect(card.getByText(/Use complete source passages/)).toBeVisible();
+      await expect(card.getByText("Approve and draft rewrite")).toHaveCount(0);
+    } else {
+      await expect(card.getByRole("textbox")).toBeVisible();
+    }
+  }
+  const consent = page.waitForEvent("dialog");
+  const sharing = page.getByText("Save role to Work Experience").click();
+  const dialog = await consent;
+  const prompt = dialog.message();
+  await dialog.dismiss();
+  await sharing;
+  expect(prompt).toContain(fragment);
+  expect(prompt).not.toMatch(/Led hiring|Designed alerts|https:/);
+  await page.getByText("Copy from Work Experience").click();
+  await expect(page.getByText("No shared roles yet.")).toBeVisible();
 });
 
 for (const phase of ["preliminary", "pending", "final"]) {
@@ -1634,7 +1690,7 @@ test("an imported claim missing its negation cannot be sent for rewriting", asyn
   expect(await calls()).toBe(4);
 });
 
-test("review and rewrite receipts preserve an untouched original", async ({ page }) => {
+test("review and rewrite receipts preserve an untouched original", async ({ page, context }) => {
   const { stream, emit } = await upload(page);
   const complete = (feedback: unknown) =>
     emit([{ type: "complete", data: { feedback, usage: {} } }], true);
@@ -1644,6 +1700,11 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await expect.poll(calls).toBe(2);
   await complete(finding);
   await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await other.getByText("Continue review").click();
+  const baseline = other.locator(".evaluation");
+  await expect(baseline).toContainText(finding.finding);
   await page.getByText(/Resume evaluation runbook/).click();
   await page.getByText("Rerun evaluation").click();
   await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
@@ -1673,10 +1734,17 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
   await expect(page.getByText(/Evaluation complete/)).toBeVisible();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await expect(baseline).toContainText(finding.finding);
+  await expect(other.getByText(/Draft changed/)).toHaveCount(0);
   await page.reload();
   await page.getByText("Continue review").click();
+  await expect(baseline).toContainText(finding.finding);
   await expect(page.getByText("Scan saved original")).toBeVisible();
   await expect(page.getByText(/Draft changed/)).toHaveCount(0);
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("Morgan Lee");
+  await expect(other.getByText(/Draft changed/)).toBeVisible();
+  await expect(baseline).toHaveCount(0);
 });
 
 for (const mode of ["automatic", "manual"]) {

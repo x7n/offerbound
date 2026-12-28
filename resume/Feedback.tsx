@@ -134,12 +134,13 @@ function Interview({
     setApproved(false);
     setProposal(undefined);
   }
-  if (open && !completeRewriteFacts(story, record.source.text))
+  if (open && !completeRewriteFacts(story, record.source.text, row.sourceBlock))
     return (
       <div className="section">
         <p role="alert">
           Check the original. Use complete source passages for the contribution,
-          context and outcome, update the excerpt, then rerun evaluation.
+          context and outcome, then rerun evaluation. If the original is
+          incomplete, add a new story with facts you can verify.
         </p>
         <button onClick={close}>Cancel</button>
       </div>
@@ -257,8 +258,8 @@ function Interview({
         .find((s) => s.id === row.id);
       if (!target) return;
       const wording = proposal.wording;
+      if (target.detected) target.detected = false;
       Object.assign(target, {
-        detected: false,
         wording,
         approved: false,
         confirmation: { wording, answer: input.task.answer },

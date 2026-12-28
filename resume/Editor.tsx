@@ -507,7 +507,8 @@ function RoleSheets({
             updateRole((r) => {
               if (Object.keys(patch).some(key => key !== "approved"))
                 reopenEvidence(r.stories[k]);
-              Object.assign(r.stories[k], patch, { detected: false });
+              if (r.stories[k].detected) r.stories[k].detected = false;
+              Object.assign(r.stories[k], patch);
             })
           }
         />

@@ -24,6 +24,7 @@ import {
   hasResumeContent,
   matchesVersion,
   sameTemplate,
+  sameContent,
   historyFor,
   preserve,
   approvedText,
@@ -329,11 +330,13 @@ function Studio({
     try {
       while (saved.current !== latest.current.draft.revision) {
         const next = latest.current;
-        await save(next.id, next.draft, saved.current);
+        const contentChanged = await save(next.id, next.draft, saved.current);
         saved.current = next.draft.revision;
-        const channel = new BroadcastChannel(revisionChannel);
-        channel.postMessage(saved.current);
-        channel.close();
+        if (contentChanged) {
+          const channel = new BroadcastChannel(revisionChannel);
+          channel.postMessage(saved.current);
+          channel.close();
+        }
         const waiting = pending.get(next.id);
         if (waiting?.record === next) pending.delete(next.id);
         else if (waiting) waiting.expected = saved.current;
@@ -351,8 +354,9 @@ function Studio({
         latest.current = agentBase;
         pending.delete(agentBase.id);
         setRecord(agentBase);
-        upload.invalidate();
-        setMessage("Draft changed in another tab. Reopen before continuing.");
+        if (!error.stored || !sameContent(error.stored, agentBase.draft))
+          upload.invalidate();
+        setMessage("Another tab saved a newer revision. Reopen before continuing.");
         setState("Saved");
         return false;
       }
@@ -423,9 +427,6 @@ function Studio({
     setVersionError("");
     try {
       const next = await saveVersion(record);
-      const channel = new BroadcastChannel(revisionChannel);
-      channel.postMessage(next.draft.revision);
-      channel.close();
       onSaved(next);
       back(
         "Version " + next.draft.versions!.length + " saved in this browser.",

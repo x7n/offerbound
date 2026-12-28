@@ -278,7 +278,7 @@ export function ShareRole({
         disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
         onClick={() => {
           const facts = role.stories
-            .filter((story) => !completeRewriteFacts(story, source))
+            .filter((story) => !completeRewriteFacts(story, source, role.sourceBlock))
             .map(({ context, contribution, outcome }) =>
               [context, contribution, outcome].filter(Boolean).join("\n"),
             );

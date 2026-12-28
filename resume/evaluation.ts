@@ -5,18 +5,30 @@ import type { Company, Story } from "./store";
 import { contributionsFor } from "./scan";
 import { segmentExperience } from "./template";
 
-export function completeRewriteFacts(story: Story, source: string) {
+export function completeRewriteFacts(
+  story: Story,
+  source: string,
+  sourceBlock?: string,
+) {
   const { origin } = story;
-  if (!origin) return !story.proposal;
-  if (!savedRoleMatches(origin.block, story, origin)) return false;
-  const matches = segmentExperience(source).blocks.filter(
-    (entry) => entry.text.startsWith(origin.block),
-  );
-  const selected = contributionsFor(origin.block);
-  if (!matches.length) return false;
   const facts = [story.contribution, story.context, story.outcome]
     .map((fact) => fact.trim())
     .filter(Boolean);
+  if (origin) {
+    if (!savedRoleMatches(origin.block, story, origin)) return false;
+  } else {
+    if (story.proposal) return false;
+    if (story.detected === undefined) return true;
+    if (!story.detected && !story.excerpt && !facts.some((fact) => sourceBlock?.includes(fact)))
+      return true;
+  }
+  const block = origin?.block ?? sourceBlock;
+  if (!block) return false;
+  const matches = segmentExperience(source).blocks.filter(
+    (entry) => origin ? entry.text.startsWith(block) : entry.text === block,
+  );
+  const selected = contributionsFor(block);
+  if (!matches.length) return false;
   return matches.every(({ scanText }) => {
     if (!scanText) return false;
     const passages = contributionsFor(scanText);
@@ -51,6 +63,7 @@ export function reviewStories(companies: Company[]) {
           return {
             id: story.id!,
             story,
+            sourceBlock: role.sourceBlock,
             text,
             snapshot: JSON.stringify([
               company.id,
