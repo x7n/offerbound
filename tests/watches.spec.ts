@@ -624,7 +624,11 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       watches: [],
     });
     await limited.close();
-    const context = await browser.newContext({ storageState });
+    const context = await browser.newContext({
+      storageState,
+      viewport: info.project.use.viewport,
+      colorScheme: info.project.use.colorScheme,
+    });
     const next = await context.newPage();
     let release!: () => void;
     let pending = new Promise<void>((resolve) => {
@@ -771,12 +775,28 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByText(/Select a role and resume the watch/)).toBeVisible();
     await follows.first().check();
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
-    await next.getByRole("button", { name: "Resume watch" }).click();
+    const toggle = next.locator(".watch-toggle button");
+    const state = next.locator(".watch-toggle [role=status]");
+    async function checkWatch(label: string) {
+      await expect(state).toHaveText(label);
+      await expect(toggle).toBeFocused();
+      for (const control of [toggle, state]) {
+        await expect(control).toHaveCSS("font-size", "13px");
+        await expect(control).toHaveCSS("line-height", "18px");
+        await expect(control).toHaveCSS("height", "36px");
+        await expect(control).toHaveCSS("padding-block", "7px");
+      }
+      expect((await toggle.boundingBox())?.y).toBe((await state.boundingBox())?.y);
+    }
+    await expect(toggle).toHaveText("Resume watch");
+    await toggle.press("Enter");
+    await checkWatch("Watch active");
     await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
     const pauseSync = next.waitForRequest(
       (r) => r.url() === endpoint && r.postDataJSON()?.watches?.[0]?.paused,
     );
-    await next.getByRole("button", { name: "Pause watch" }).click();
+    await toggle.press("Space");
+    await checkWatch("Watch paused");
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
     await next.route(endpoint, (route) => route.abort());
     await next.reload();

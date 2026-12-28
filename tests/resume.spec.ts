@@ -646,12 +646,12 @@ test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await expect(contact).toBeFocused();
 });
 
-test("both Agents links keep Experience open", async ({ page }) => {
+test("both settings links keep Experience open", async ({ page }) => {
   await page.goto("/experience");
   const paste = page.getByLabel("Paste resume");
   await paste.fill(source);
   const header = page.waitForEvent("popup");
-  await page.getByRole("link", { name: /^Agents/ }).click();
+  await page.getByRole("link", { name: /^Settings/ }).click();
   const agents = await header;
   await expect(agents).toHaveURL(/\/agents$/);
   await agents.close();

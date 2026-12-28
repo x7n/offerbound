@@ -3,7 +3,7 @@ import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { ClipboardList, BriefcaseBusiness, ExternalLink, FileText, Settings, Orbit, Target, BookOpen, CircleCheck } from "lucide-react";
+import { ExternalLink, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { questions, usePlan } from "../plan";
@@ -13,12 +13,13 @@ import "../resume/studio.css";
 import "@excalidraw/excalidraw/index.css";
 
 const sections = {
-  "/": { label: "Today", icon: Orbit },
-  "/targets": { label: "Targets", icon: Target },
-  "/openings": { label: "Openings", icon: BriefcaseBusiness },
-  "/applications": { label: "Applications", icon: ClipboardList },
-  "/experience": { label: "Experience", icon: FileText },
-  "/practice": { label: "Practice", icon: BookOpen },
+  "/": "Today",
+  "/targets": "Targets",
+  "/openings": "Openings",
+  "/applications": "Applications",
+  "/experience": "Experience",
+  "/practice": "Practice",
+  "/agents": "Settings",
 };
 
 export default function App({ Component }: AppProps) {
@@ -51,7 +52,7 @@ export default function App({ Component }: AppProps) {
       router.events.off("routeChangeComplete", navigated);
     };
   }, [router.events, setMessage]);
-  const section = sections[router.pathname as keyof typeof sections]?.label;
+  const section = sections[router.pathname as keyof typeof sections];
   const ready = typeof workspace !== "string" && router.isReady;
   const agentPage = ready && (router.pathname === "/agents" || router.pathname === "/assess");
   const editing =
@@ -79,12 +80,7 @@ export default function App({ Component }: AppProps) {
     <LocalDateProvider>
       <Head>
         <title>
-          {section ??
-            (router.pathname === "/agents"
-              ? "Agents"
-              : router.pathname === "/assess"
-                ? "Assessment"
-                : "Page unavailable")}{" "}
+          {section ?? (router.pathname === "/assess" ? "Assessment" : "Page unavailable")}{" "}
           | Offerbound
         </title>
         <link rel="icon" type="image/png" sizes="32x32" href="/prism-light-small.png" />
@@ -114,29 +110,31 @@ export default function App({ Component }: AppProps) {
             <span aria-hidden="true" />
             Offerbound
           </Link>
-          <Link
-            href="/agents"
-            target={editing ? "_blank" : undefined}
-            rel={editing ? "noopener" : undefined}
-            aria-label={editing ? "Agents (opens in a new tab)" : undefined}
-          >
-            {editing ? <ExternalLink size={18} /> : <Settings size={18} />}
-            Agents
-          </Link>
+          <nav aria-label="Sections">
+            {Object.entries(sections).map(([path, label]) => {
+              const separate = path === "/agents" && editing;
+              return (
+                <Link
+                  key={path}
+                  href={path}
+                  target={separate ? "_blank" : undefined}
+                  rel={separate ? "noopener" : undefined}
+                  aria-label={
+                    separate
+                      ? "Settings (opens in a new tab)"
+                      : path === "/openings" && router.query.company
+                        ? "All openings"
+                        : undefined
+                  }
+                  aria-current={section === label ? "page" : undefined}
+                >
+                  {label}
+                  {separate && <ExternalLink aria-hidden="true" size={14} />}
+                </Link>
+              );
+            })}
+          </nav>
         </div>
-        <nav aria-label="Sections">
-          {Object.entries(sections).map(([path, { label, icon: Icon }]) => (
-            <Link
-              key={path}
-              href={path}
-              aria-label={path === "/openings" && router.query.company ? "All openings" : undefined}
-              aria-current={section === label ? "page" : undefined}
-            >
-              <Icon aria-hidden="true" />
-              {label}
-            </Link>
-          ))}
-        </nav>
       </header>
       <main id="main" tabIndex={-1}>
         <div role="status" aria-live="polite">

@@ -35,3 +35,35 @@ test("the static Prism mark and favicon follow the theme without moving the head
   await brand.click();
   await expect(page).toHaveURL("/");
 });
+
+test("all seven sections follow Settings at narrow and desktop widths", async ({
+  page,
+}) => {
+  const sections = [
+    ["/", "Today"],
+    ["/targets", "Targets"],
+    ["/openings", "Openings"],
+    ["/applications", "Applications"],
+    ["/experience", "Experience"],
+    ["/practice", "Practice"],
+    ["/agents", "Settings"],
+  ];
+  const nav = page.getByRole("navigation", { name: "Sections" });
+  for (const theme of ["light", "dark"]) {
+    await page.goto("/agents");
+    await page.getByLabel("Appearance").selectOption(theme);
+    for (const [path, label] of sections) {
+      await page.goto(path);
+      await expect(page.locator("main h1").first()).toBeVisible();
+      await expect(nav.getByRole("link")).toHaveText(sections.map(([, name]) => name));
+      await expect(nav.locator("[aria-current=page]")).toHaveText(label);
+      await expect(page.locator("main")).toHaveCSS("color-scheme", theme);
+      if (path === "/experience") {
+        await expect(page.locator(".studio").first()).toHaveCSS("color-scheme", theme);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        page.viewportSize()!.width,
+      );
+    }
+  }
+});

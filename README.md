@@ -309,10 +309,11 @@ port's watch database. Existing browser preferences can sync again on return.
 
 ## Settings
 
-Open **Agents** to reach Settings at `/agents`. General saves preferences
+Open **Settings** at `/agents`. General saves preferences
 in this browser at this origin. Appearance follows the system unless you
-choose Light or Dark. The Resume Studio and Today hero keep their dark
-canvases. The workspace time zone defaults to the device time zone. It
+choose Light or Dark. Resume Studio follows this choice. The Today hero
+keeps its dark background in both themes. See the [Prism theme contract](docs/prism.md).
+The workspace time zone defaults to the device time zone. It
 sets today for goal dates, interview priority, new round practice entries
 and manual openings. **Next** in Applications also uses the workspace clock
 to compare interview times. URL imports use the workspace date when the
@@ -345,7 +346,7 @@ A failed or canceled retest blocks that model across shortcuts for the
 same provider until it passes again, even if you remove the shortcut
 that failed. A failed addition does not count as a retest.
 
-1. In **Agents**, name a connection and choose a model. Connect and Test
+1. In **Settings**, name a connection and choose a model. Connect and Test
    send a fixed synthetic rollout example and may use your allowance.
    A successful connection saves the requested engine. **Add another**
    creates a separate named shortcut to the same CLI login. Account switching
@@ -358,7 +359,7 @@ that failed. A failed addition does not count as a retest.
    separate sharing controls.
    Remove clears that connection and its default, keeping the CLI signed
    in and history intact. Removing the last shortcut disconnects the provider.
-   **Agents** opens in a new tab from an editor or while you have an
+   **Settings** opens in a new tab from an editor or while you have an
    unsaved posting URL on **Today** or **Openings**.
 2. Save “Pause the rollout.” on A stalled rollout. Expand the saved
    attempt on Today and choose **Assess this attempt**. Edit the copy
@@ -595,7 +596,7 @@ your evaluation default.
 If no model qualifies or another tab invalidates your selection, the
 scan stays local and **Include Profile** resets. To scan a saved original,
 open **Scan saved original** or **Connect or resume scan**. Test a
-connection in Agents if needed, then select the model and choose
+connection in Settings if needed, then select the model and choose
 **Start scan**.
 
 Each scan can use up to two calls against your allowance, one for

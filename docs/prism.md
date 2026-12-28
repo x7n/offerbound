@@ -1,0 +1,32 @@
+# Prism theme contract
+
+Use the shared properties in [styles.css](../styles.css) for all seven
+destinations and their detail views. Settings at `/agents` controls
+`color-scheme` on the root. The default follows the device. Use
+`light-dark()` at the token definition so a saved preference wins over the
+device setting, including inside forms and Resume Studio.
+
+## Surfaces and actions
+
+- Use `--canvas` for the workspace and inset records, `--panel` for raised
+  content, and `--line` for dividers. Use `--ink` for content and `--muted`
+  for secondary text and input boundaries.
+- Use `--accent` for links, keyboard focus and primary fills. Pair it with
+  `--on-accent` on solid buttons or `--accent-bg` for the current section.
+  Keep section order and route matching in [the app header](../pages/_app.tsx).
+- Pair `--success` or `--caution` with the corresponding `-bg` surface.
+  Always name the state in text. A saved watch without confirmation must
+  not read as active.
+- Use `--compact` for secondary rows and labels, `--control-padding` and
+  `--control-radius` for actions, and `--panel-radius` for sections.
+  In Applications keep headers and cells on the same column grid. When
+  rows stack, keep both status labels visible.
+
+## Motion and emphasis
+
+Keep the original Prism mark and Today mesh. Only the Today recommendation
+uses a dark hero in both themes and a Georgia accent. In
+[Resume Studio](../resume/studio.css) give the moving border to the active
+work section. Keep progress text available with reduced motion and avoid
+duplicating the beam on a surrounding summary. Keep work sections as wide
+as the workspace allows.

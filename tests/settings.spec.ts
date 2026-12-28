@@ -244,14 +244,14 @@ test.describe("UTC device", () => {
     await page.goto("/agents");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(244, 245, 255)",
+      "rgb(247, 245, 242)",
     );
     const other = await context.newPage();
     await other.goto("/");
     await page.getByLabel("Appearance").selectOption("dark");
     await expect(other.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(10, 11, 23)",
+      "rgb(23, 21, 26)",
     );
     await page
       .getByLabel("Workspace time zone")
@@ -302,7 +302,7 @@ test.describe("UTC device", () => {
     await expect(page.getByLabel("Workspace time zone")).toHaveValue("UTC");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(244, 245, 255)",
+      "rgb(247, 245, 242)",
     );
   });
 });
