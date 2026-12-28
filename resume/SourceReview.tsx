@@ -40,7 +40,10 @@ function sourceRows(lines: ReturnType<typeof parseSource>, draft: Resume["draft"
         ]),
       ),
     ],
-    ["Education", [t.education]],
+    [
+      "Education",
+      [t.education, ...(t.schools ?? []).flatMap((school) => Object.values(school))],
+    ],
     ["Summary", [t.summary]],
     ["Custom", t.sections.map((r) => r.value)],
   ] as const;

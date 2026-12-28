@@ -466,8 +466,8 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   await page.getByText("Start from a private story").click();
   await click("Browse saved stories");
   await expect(page.getByText("Confirm and use story")).toBeVisible();
-  library.once("dialog", (dialog) => dialog.accept());
   await library.getByText("Delete resume").click();
+  await library.getByText("Delete permanently").click();
   await expect(page.getByText("No stories in saved versions.")).toBeVisible();
   await expect(page.getByText("Confirm and use story")).toHaveCount(0);
   await expect(page.getByText(/Built a dashboard/)).toHaveCount(0);

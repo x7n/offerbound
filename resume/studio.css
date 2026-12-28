@@ -789,3 +789,76 @@ html:has(.studio) {
     margin-block: 12px;
   }
 }
+
+.studio {
+  .component .resume-field {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    text-align: left;
+    background: transparent;
+    border-color: transparent;
+    padding: 6px 8px;
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .resume-field:hover, .resume-field:focus-visible {
+    border-color: var(--line);
+  }
+  .story-summary summary span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .component .pill:has(button) {
+    display: inline-flex;
+    white-space: normal;
+    max-width: 100%;
+    padding: 0;
+  }
+  .component .pill button {
+    margin: 0;
+    padding: 6px 10px;
+    background: transparent;
+    border-color: transparent;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .fields > *, .resume-row > *, .actions > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+.studio .story-summary {
+  margin: 6px 0;
+  summary {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-weight: 500;
+  }
+  summary::before { content: "▸"; }
+  &[open] summary::before { content: "▾"; }
+  &[open] summary span { display: block; }
+}
+.experience-views {
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.experience-views button {
+  font-size: .9rem;
+  padding-inline: 10px;
+}
+@media (max-width: 440px) {
+  .experience-views {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr .8fr;
+    align-items: stretch;
+  }
+  .experience-views button {
+    padding-inline: 4px;
+  }
+}

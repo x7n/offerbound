@@ -97,8 +97,8 @@ test("versions stay independent across edits, close, reopen and delete", async (
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBeTruthy();
-  tab.once("dialog", (dialog) => dialog.accept());
   await tab.getByText("Delete resume").click();
+  await tab.getByText("Delete permanently").click();
   await expect(
     tab.getByText("Resume deleted from this browser."),
   ).toBeVisible();
@@ -130,8 +130,8 @@ test("local and broadcast deletion open the latest surviving version", async ({
   await editor.getByText("Save version", { exact: true }).click();
   await expect(editor.getByRole("heading", { name: "Updated resume" })).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByText("Delete resume").click();
+  await page.getByText("Delete permanently").click();
   await expect(page.getByText("Resume deleted from this browser.")).toBeVisible();
   await expect(observer.getByText("A resume was deleted in another tab.")).toBeVisible();
   for (const tab of [page, observer]) {
@@ -338,6 +338,50 @@ test("saving and naming a local import preserves scan access and another tab ope
   await expect(page.getByText("Scan saved original")).toHaveCount(0);
 });
 
+test("a closed application protects its exact earlier version through archive and restore", async ({ page }) => {
+  await create(page);
+  await page.getByText("Save as a resume").click();
+  await page.getByText("Open and edit").click();
+  const [[resumeId, versionId]] = await keys(page);
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("New Name");
+  await page.getByText("Save version", {exact:true}).click();
+  await expect(page.getByText("Open and edit")).toBeVisible();
+  const before = await keys(page);
+  const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+  const company = {
+    id: crypto.randomUUID(), name: "Cedar", roles: [role], applications: [{
+      id: crypto.randomUUID(), role: role.id, title: "Core", status: "Closed",
+      schedule: [], next: "", notes: "",
+      submitted: { resumeId, versionId, number: 1, label: "Pasted resume" },
+    }],
+  };
+  await page.evaluate((company) => {
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      companies: [company], selected: company.id, attempts: [],
+    }));
+  }, company);
+  await page.goto("/targets?company="+company.id+"&role="+role.id+"&view=Applications");
+  await page.getByText("Edit application").click();
+  await page.getByLabel("Application title").fill("Updated application");
+  await page.getByText("Save application").click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.goto("/experience");
+  await expect(page.getByText("Submitted · Version 1")).toBeVisible();
+  await page.getByText("Archive",{exact:true}).click();
+  await page.getByText(/Archived resumes/).click();
+  await page.getByText("Delete resume").click();
+  await expect(page.getByText("Delete permanently")).toHaveCount(0);
+  await page.getByText("Restore resume").click();
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button",{name:/^Version 1 ·.*Submitted/}).click();
+  await expect(page.locator(".snapshot")).toContainText("Riley Chen");
+  await expect(page.locator(".snapshot")).not.toContainText("New Name");
+  await page.getByText("Delete resume").click();
+  await expect(page.getByText(/A submitted version/)).toBeVisible();
+  expect(await keys(page)).toEqual(before);
+});
+
 async function submittedApplication(page: Page) {
   await create(page);
   await page.getByText("Save as a resume").click();
@@ -397,11 +441,11 @@ test("both submitted resume controls restore the originating scope after reload"
   }
 });
 
-test("deletion clears a submitted preview and an open application picker", async ({
+test("a deletion notification clears a submitted preview and an open application picker", async ({
   page,
   context,
 }) => {
-  const { company, role } = await submittedApplication(page);
+  const { company, role, app } = await submittedApplication(page);
   const editor = await context.newPage();
   await editor.goto("/targets?company=" + company.id + "&role=" + role.id + "&view=Applications");
   await editor.getByText("Record application").click();
@@ -412,11 +456,109 @@ test("deletion clears a submitted preview and an open application picker", async
   await preview.getByRole("link", { name: /Pasted resume/ }).click();
   const snapshot = preview.getByRole("article", { name: "Version 1" });
   await expect(snapshot).toContainText("riley@example.test");
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByText("Delete resume").click();
+  await page.evaluate((id) => {
+    const channel = new BroadcastChannel("offerbound-resume-deletions");
+    channel.postMessage(id);
+    channel.close();
+  }, app.submitted.resumeId);
   await expect(preview.getByText(/Could not open this version/)).toBeVisible();
   await expect(snapshot).toHaveCount(0);
   await expect(picker).toHaveValue("");
   await expect(picker).toBeDisabled();
   await expect(picker.locator("option")).toHaveCount(1);
+});
+
+for (const first of ["deletion", "submission"]) {
+  test(`older version selection when ${first} finishes first`, async ({ page, context }) => {
+    await create(page);
+    await page.getByText("Save as a resume").click();
+    await page.getByText("Open and edit").click();
+    const [earlier] = await keys(page);
+    await page.getByLabel("Resume name").fill("Second version");
+    await page.getByText("Save version", { exact: true }).click();
+    await expect(page.getByText("Open and edit")).toBeVisible();
+    const url = await page.evaluate(() => {
+      const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+      const company = { id: crypto.randomUUID(), name: "Cedar", roles: [role] };
+      localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+        companies: [company], selected: company.id, attempts: [],
+      }));
+      const post = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function (message) {
+        if (this.name !== "offerbound-resume-deletions") post.call(this, message);
+      };
+      return "/targets?company=" + company.id + "&role=" + role.id + "&view=Applications";
+    });
+    const editor = await context.newPage();
+    await editor.goto(url);
+    await editor.getByText("Record application").click();
+    const dialog = editor.getByRole("dialog");
+    await dialog.getByLabel("Target role").selectOption({ index: 1 });
+    await dialog.getByLabel("Application title").fill("Core");
+    await dialog.getByLabel("I applied externally").check();
+    const picker = dialog.getByLabel("Resume submitted");
+    await picker.selectOption({ index: 1 });
+    const applications = () => editor.evaluate(() =>
+      JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0].applications ?? [],
+    );
+    await page.getByText("Delete resume").click();
+    if (first === "deletion") {
+      await page.getByText("Delete permanently").click();
+      await expect(page.getByLabel("Paste resume")).toBeVisible();
+      await dialog.getByText("Save application").click();
+      await expect(dialog.getByRole("alert")).toContainText("no longer available");
+      expect(await applications()).toEqual([]);
+      await expect(dialog.getByLabel("Application title")).toHaveValue("Core");
+      await picker.selectOption("");
+      await dialog.getByText("Save application").click();
+      await expect(dialog).toBeHidden();
+      expect(await applications()).toEqual([expect.objectContaining({ title: "Core" })]);
+      expect((await applications())[0].submitted).toBeUndefined();
+    } else {
+      const pending = await page.evaluateHandle(() => {
+        const open = IDBFactory.prototype.open;
+        const state = { release: undefined as (() => void) | undefined };
+        IDBFactory.prototype.open = function (...args) {
+          const request = open.apply(this, args);
+          if (args[0] === "offerbound-resumes") {
+            IDBFactory.prototype.open = open;
+            request.addEventListener("success", (event) => {
+              event.stopImmediatePropagation();
+              state.release = () => request.dispatchEvent(new Event("success"));
+            }, { once: true });
+          }
+          return request;
+        };
+        return state;
+      });
+      await page.getByText("Delete permanently").click();
+      await expect.poll(() => pending.evaluate((state) => !!state.release)).toBe(true);
+      await dialog.getByText("Save application").click();
+      await expect(dialog).toBeHidden();
+      expect((await applications())[0].submitted).toEqual({
+        resumeId: earlier[0], versionId: earlier[1], number: 1, label: "Pasted resume · Version 1",
+      });
+      await pending.evaluate((state) => state.release!());
+      await expect(page.getByText(/Could not update the library/)).toBeVisible();
+      expect(await keys(page)).toContainEqual(earlier);
+    }
+  });
+}
+
+test("editing an application retains an unavailable historical submission", async ({ page }) => {
+  const { company, role, app } = await submittedApplication(page);
+  const submitted = { ...app.submitted, versionId: "historical-unavailable" };
+  await page.evaluate((sent) => {
+    const plan = JSON.parse(localStorage.getItem("offerbound.plan.v2")!);
+    plan.companies[0].applications[0].submitted = sent;
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan));
+  }, submitted);
+  await page.goto("/targets?company=" + company.id + "&role=" + role.id + "&view=Applications");
+  await page.getByText("Edit application").click();
+  await page.getByLabel("Application title").fill("Updated");
+  await page.getByText("Save application").click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect(await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0].applications[0],
+  )).toMatchObject({ title: "Updated", submitted });
 });

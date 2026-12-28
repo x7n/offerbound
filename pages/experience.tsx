@@ -7,43 +7,45 @@ import { ScanFlow } from "../resume/ScanFlow";
 import { canScanOriginal, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
-import { useEffect, useEffectEvent, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState, useRef } from "react";
 import type { Workspace } from "../plan";
 import { ReceiptView } from "../AgentControls";
 import {
   library,
+  submissions,
   deleteResume,
   save,
   saveVersion,
   resumeName,
   hasResumeContent,
   matchesVersion,
+  sameTemplate,
   historyFor,
   preserve,
   approvedText,
   type Change,
   type Resume,
 } from "../resume/store";
-import { Library, VersionHistory, Preview } from "../resume/Library";
+import { PendingDraftCopies } from "../resume/Reuse";
+import { ExperienceTabs } from "../resume/Shared";
+import { targetText } from "../resume/VersionText";
+import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
 import { Editor } from "../resume/Editor";
+import { download } from "../resume/download";
 import { Requests } from "../resume/Requests";
 
 // Keep failed writes in this tab across client-side navigation. A stale
 // revision stays stale so recovery cannot overwrite newer edits.
 const pending = new Map<string, { record: Resume; expected: number }>();
 
-function download(blob: Blob, name: string) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-}
-
 function initialSelection(rows: Resume[]) {
-  if (rows.some(({ draft }) => draft.versions?.length || draft.baseline))
+  if (
+    rows.some(
+      ({ draft }) => draft.archived || draft.versions?.length || draft.baseline,
+    )
+  )
     return "library";
   return rows[0]?.id;
 }
@@ -88,6 +90,8 @@ function ExperienceLibrary(workspace: Workspace) {
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string>();
   const current = records?.find((item) => item.id === selected);
+  const [libraryBusy, setLibraryBusy] = useState(false);
+  const [importStatus, setImportStatus] = useState("");
   const [notice, setNotice] = useState("");
   const deletions = useRef<BroadcastChannel | null>(null);
   function remove(id: string, message: string) {
@@ -136,7 +140,7 @@ function ExperienceLibrary(workspace: Workspace) {
       try {
         const rows = await library();
         setRecords(rows);
-        if (id === undefined) id = rows[0]?.id;
+        if (id === undefined) id = rows.find((r) => !r.draft.archived)?.id;
         else if (id !== "library" && !rows.some((row) => row.id === id)) {
           setSelected("library");
           setNotice("This resume is no longer available.");
@@ -165,30 +169,43 @@ function ExperienceLibrary(workspace: Workspace) {
       </p>
     );
   if (!records) return <p role="status">Opening resume library…</p>;
-  if (!current && records.length && selected !== "")
-    return (
-      <>
-        {notice && <p role="status">{notice}</p>}
-        <Library records={records} open={open} />
-      </>
-    );
+  function deleted(id: string) {
+    remove(id, "Resume deleted from this browser.");
+    const channel = deletions.current ?? new BroadcastChannel(deletionChannel);
+    channel.postMessage(id);
+    if (!deletions.current) channel.close();
+  }
   if (!current)
     return (
-      <>
+      <ExperienceTabs busy={libraryBusy || !!importStatus}>
         {notice && <p role="status">{notice}</p>}
-        <Import
-          onCancel={
-            records.length ? () => open(initialSelection(records)) : undefined
-          }
-          workspace={workspace}
-          onCreate={(r, approval) => {
-            setApprovedScan(approval ? { id: r.id, approval } : undefined);
-            setRecords((rows) => [r, ...(rows ?? [])]);
-            setSelected(r.id);
-            setNotice("");
-          }}
-        />
-      </>
+        {records.length && selected !== "" ? (
+          <Library
+            busy={libraryBusy}
+            setBusy={setLibraryBusy}
+            records={records}
+            open={open}
+            plan={workspace.plan}
+            removed={deleted}
+          />
+        ) : (
+          <Import
+            status={importStatus}
+            setStatus={setImportStatus}
+            onCancel={
+              records.length ? () => open(initialSelection(records)) : undefined
+            }
+            workspace={workspace}
+            onCreate={(r, approval) => {
+              setImportStatus("");
+              setApprovedScan(approval ? { id: r.id, approval } : undefined);
+              setRecords((rows) => [r, ...(rows ?? [])]);
+              setSelected(r.id);
+              setNotice("");
+            }}
+          />
+        )}
+      </ExperienceTabs>
     );
   return (
     <Studio
@@ -198,23 +215,24 @@ function ExperienceLibrary(workspace: Workspace) {
         approvedScan?.id === current.id ? approvedScan.approval : undefined
       }
       workspace={workspace}
-      records={records}
+      duplicate={(copy, navigate) => {
+        if (navigate) return void open(copy.id);
+        setNotice("Copy available in Saved resumes.");
+        setRecords((rows) =>
+          rows && !rows.some((row) => row.id === copy.id) ? [copy, ...rows] : rows,
+        );
+      }}
+      records={records.filter((r) => !r.draft.archived)}
       back={(message) => {
         setApprovedScan(undefined);
         void open("library", message);
       }}
       select={(i) => {
         setApprovedScan(undefined);
-        void open(records[i]?.id ?? "");
+        void open(records.filter((r) => !r.draft.archived)[i]?.id ?? "");
       }}
       notice={notice}
-      onDeleted={() => {
-        remove(current.id, "Resume deleted from this browser.");
-        const channel =
-          deletions.current ?? new BroadcastChannel(deletionChannel);
-        channel.postMessage(current.id);
-        if (!deletions.current) channel.close();
-      }}
+      onDeleted={() => deleted(current.id)}
       onSaved={(r) => {
         setApprovedScan((a) => (a?.id === r.id ? undefined : a));
         setRecords((list) =>
@@ -226,6 +244,7 @@ function ExperienceLibrary(workspace: Workspace) {
 }
 
 function Studio({
+  duplicate,
   initial,
   approval,
   workspace,
@@ -236,6 +255,7 @@ function Studio({
   onDeleted,
   notice,
 }: {
+  duplicate: (copy: Resume, navigate: boolean) => void;
   onDeleted: () => void;
   notice: string;
   initial: Resume;
@@ -284,6 +304,8 @@ function Studio({
     channel.onmessage = ({ data }) => externalSave(data);
     return () => channel.close();
   }, [revisionChannel]);
+  const [editorKey, setEditorKey] = useState(0);
+  const [pendingCopies, setPendingCopies] = useState(0);
   const [snapshotting, setSnapshotting] = useState(false);
   const [versionError, setVersionError] = useState("");
   const busy = legacyBusy || upload.running || snapshotting;
@@ -322,20 +344,29 @@ function Studio({
       writing.current = false;
     }
   }
-  async function change(edit: Parameters<Change>[0]) {
+  async function change(edit: Parameters<Change>[0], restoring = false) {
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     const previous = latest.current;
-    if (draft.name !== previous.draft.name)
-      draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
-    draft.revision++;
-    if (
-      draft.baseline &&
+    const companiesChanged =
       JSON.stringify(draft.companies) !==
-        JSON.stringify(previous.draft.companies)
-    )
-      draft.baseline.changed = true;
+      JSON.stringify(previous.draft.companies);
+    const metadataChanged =
+      draft.name !== previous.draft.name ||
+      draft.targetCompany !== previous.draft.targetCompany ||
+      draft.targetRole !== previous.draft.targetRole;
+    if (restoring || metadataChanged) {
+      const contentChanged =
+        companiesChanged ||
+        !sameTemplate(draft.template, previous.draft.template);
+      if (restoring && !contentChanged && !metadataChanged) return true;
+      if (!contentChanged)
+        draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
+      else if (restoring) upload.invalidate(false);
+    }
+    draft.revision++;
+    if (draft.baseline && companiesChanged) draft.baseline.changed = true;
     latest.current = { ...latest.current, draft };
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
@@ -347,16 +378,15 @@ function Studio({
   const versions = draft.versions ?? [];
   const empty = !hasResumeContent(draft);
   const unchanged = matchesVersion(record);
+  const canNavigate = !busy && !deleting && state === "Saved";
+  const ready = canNavigate && pendingCopies === 0;
+  const canOpenCopy = useRef(false);
+  useLayoutEffect(() => {
+    canOpenCopy.current = ready;
+  }, [ready]);
+  const canSnapshot = ready && !empty && !unchanged;
   async function snapshot() {
-    if (
-      busy ||
-      deleting ||
-      state !== "Saved" ||
-      writing.current ||
-      empty ||
-      unchanged
-    )
-      return;
+    if (!canSnapshot || writing.current) return;
     setSnapshotting(true);
     setVersionError("");
     try {
@@ -376,18 +406,7 @@ function Studio({
     }
   }
   async function discard() {
-    if (
-      state !== "Saved" ||
-      deleting ||
-      !confirm(
-        "Delete “" +
-          source.name +
-          "” (resume " +
-          (records.findIndex((r) => r.id === record.id) + 1) +
-          ")? This cancels active requests and permanently removes its original, edits, saved versions, findings, receipts and export history from this browser, including other tabs. Unsaved edits in those tabs will be lost. Downloads and sent requests cannot be recalled.",
-      )
-    )
-      return;
+    if (state !== "Saved" || deleting) return;
     retired.current = true;
     request.current?.abort();
     setDeleting(true);
@@ -468,9 +487,7 @@ function Studio({
             <div className="actions">
               <button
                 className="main"
-                disabled={
-                  deleting || busy || state !== "Saved" || empty || unchanged
-                }
+                disabled={!canSnapshot}
                 onClick={snapshot}
               >
                 {versions.length || source.blank
@@ -478,7 +495,7 @@ function Studio({
                   : "Save as a resume"}
               </button>
               <button
-                disabled={deleting || busy || state !== "Saved"}
+                disabled={!canNavigate}
                 onClick={() => back("")}
               >
                 Saved resumes
@@ -501,19 +518,59 @@ function Studio({
                 }
               />
             </label>
-            <VersionHistory record={record} />
+            <details>
+              <summary>
+                {targetText(draft) || "Target company and role (optional)"}
+              </summary>
+              <div className="fields">
+                {(["targetCompany", "targetRole"] as const).map((key) => (
+                  <label key={key}>
+                    {key === "targetCompany"
+                      ? "Target company"
+                      : "Role for this resume"}
+                    <input
+                      value={draft[key] ?? ""}
+                      onChange={(e) =>
+                        change((d) => {
+                          d[key] = e.target.value || undefined;
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
+            <VersionHistory
+              record={record}
+              duplicate={(copy, active) =>
+                duplicate(
+                  copy,
+                  active && canOpenCopy.current && !writing.current &&
+                    !retired.current && latest.current.draft.revision === draft.revision,
+                )
+              }
+              restore={(edit) => {
+                void change(edit, true);
+                setEditorKey((key) => key + 1);
+              }}
+              linked={submissions(workspace.plan, record.id)}
+              disabled={!canNavigate}
+            />
           </>
         )}
         <div className="actions">
           <button
-            disabled={deleting || busy || state !== "Saved"}
+            disabled={!canNavigate}
             onClick={() => select(-1)}
           >
             Import another resume
           </button>
-          <button disabled={deleting || state !== "Saved"} onClick={discard}>
-            Delete resume
-          </button>
+          <DeleteResume
+            record={record}
+            linked={!!submissions(workspace.plan, record.id).size}
+            disabled={deleting || state !== "Saved"}
+            remove={discard}
+          />
           <small role="status">{state} in this browser</small>
         </div>
         {state === "Unsaved" && (
@@ -526,7 +583,7 @@ function Studio({
           <label>
             Resume library
             <select
-              disabled={deleting || busy || state !== "Saved"}
+              disabled={!canNavigate}
               value={records.findIndex((r) => r.id === record.id)}
               onChange={(e) => select(Number(e.target.value))}
             >
@@ -583,12 +640,15 @@ function Studio({
               </details>
             )}
           <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
-            <Editor
-              record={record}
-              change={upload.edit}
-              scan={scan}
-              preview={upload.view}
-            />
+            <PendingDraftCopies value={setPendingCopies}>
+              <Editor
+                key={editorKey}
+                record={record}
+                change={upload.edit}
+                scan={scan}
+                preview={upload.view}
+              />
+            </PendingDraftCopies>
           </ScanFlow>
           {!upload.running && (
             <Requests

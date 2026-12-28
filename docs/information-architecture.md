@@ -25,7 +25,7 @@ people edit there. A summary elsewhere links to the same record.
 | Targets | Companies, Roles, Goals | Choose a direction early. |
 | Openings | Pipeline, Job detail | Review a posting and prepare to apply. |
 | Applications | Status list, Interviews, Offers | Track interview rounds. |
-| Experience | Profile, Projects, Facts, Stories, Resumes | Reuse evidence. |
+| Experience | Saved resumes, [other areas](#experience) | Reuse evidence. |
 | Practice | Plan, Questions, Mock, History, Readiness | Rehearse and assess. |
 
 ### Today
@@ -105,12 +105,14 @@ people edit there. A summary elsewhere links to the same record.
 
 ### Experience
 
-- **Profile** holds the professional summary and work history. Personal
-  agent configuration lives in account settings.
+- **Profile** owns contact details, work authorization, links and custom
+  fields. **Work Experience** owns employers, roles and their stories.
+  See [how to reuse shared records](../README.md#shared-profile-and-work-experience).
+  Personal agent configuration lives in account settings.
 - **Projects** groups contributions. **Facts** stores individual claims
   with provenance and verification state. Link a fact to its project and
   reuse it in multiple **Stories** with situation, action and result.
-- **Resumes** owns base documents and tailored versions. Show the source
+- **Saved resumes** owns base documents and tailored versions. Show the source
   facts and a change comparison before approval. Editing an approved
   version creates a draft. Preserve the exact version recorded in Applications
   even if the source story changes.

@@ -48,8 +48,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   Links for a specific focus and drafts already open keep their original
   focus even if you switch targets in another tab. If a switch fails while
   Practice is opening, check the focus above the questions before answering.
-- **Experience** opens the [resume studio](#resume-studio) to organize
-  work stories and export approved wording.
+- **Experience** opens the [resume studio](#resume-studio) to manage resume
+  versions, reuse profile details and work stories, and export approved wording.
 
 For the starter set, whole-company, role and independent practice have separate
 histories. Coverage counts each attempted area once for the current focus
@@ -213,8 +213,8 @@ resume version you sent, including a [tailored copy](#check-resume-fit-and-tailo
 Once saved, the link cannot be changed. Open it from the list or details
 to review the exact read-only version in Experience. Closing the preview
 restores the list and its filters or the application and selected interview.
-Deleting the resume leaves the application intact. Its link becomes
-unavailable and never opens a newer version.
+Archive a submitted resume to keep its versions accessible. A linked resume
+cannot be deleted, even after the application closes.
 
 Add a follow-up date and describe the action in **Next step**. Use
 **Mark follow-up done** after completing it.
@@ -469,8 +469,10 @@ See the [product foundation](docs/product-foundation.md),
 
 ## Resume studio
 
-Open **Experience**. If you see the saved list, choose **Upload or paste
-resume**. From an open draft, choose **Import another resume**.
+Open **Experience**. If your library is empty, the import screen opens
+directly. From the **Saved resumes** list (#29), choose **Start blank**
+to build a resume from scratch or **Upload or paste resume** to import one.
+From an open draft, choose **Import another resume**.
 Drop or choose a text PDF (up to 50 pages), Word DOCX,
 UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
 Check the agent, model and sharing notice **before** choosing a file,
@@ -491,12 +493,17 @@ out of order. Paste text for scans, protected or unsupported files.
 Saved files stay available byte for byte. Pasted text is saved with
 line endings normalized to LF. IndexedDB stores each import or blank draft
 on this origin. Site data includes unencrypted originals, drafts, versions,
-review snapshots, receipts and exported text history. Use a private profile,
-one editing tab and synthetic material. Wait for **Saved in this browser**.
+shared records, review snapshots, receipts and approved text history.
+Use a private profile, one editing tab and synthetic material.
+Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
-**Delete resume** asks for confirmation and cancels the active request.
+Use **Archive** to move a resume to **Archived resumes**. Choose
+**Restore resume** to return it to the active list. For a resume without
+an [application link](#applications-and-today), **Delete resume** asks
+for confirmation in place and cancels the active request.
 It removes only this resume, its original, draft, versions, receipts, findings and
-local export history. Other open tabs discard this resume too. Delete
+local export history. Shared records stay intact. Other open tabs discard
+this resume and any unsaved edits to it. Delete
 [tailored copies](#check-resume-fit-and-tailor-a-copy) separately to remove
 their data. Story copies you already confirmed in question practice stay
 with that work. Downloads,
@@ -505,9 +512,10 @@ clipboard contents and requests already sent are outside the browser library.
 ### Save and reopen a resume
 
 Choose **Saved resumes** in Experience to see drafts and saved resumes.
-Once a version or completed automatic review is saved, Experience opens
-this list unless a draft has pending edits. Choose **Continue review**
-to reopen an import and any saved findings without another agent call.
+Experience opens this list if you have a saved version, a completed
+automatic review or an archived resume, unless a draft has pending edits.
+Choose **Continue review** to reopen an import and any saved findings
+without another agent call.
 From the scan screen, **Save as a resume** creates version 1 and returns
 you to the list with one entry for that resume. For a blank draft, add
 content and choose **Save version** to create the first version. Saving
@@ -515,7 +523,8 @@ does not approve wording or change shared Profile or Work Experience.
 
 Choose **Open and edit** and update the working draft. Edits save locally
 as you go. **Save version** captures a dated, read-only copy when the
-resume name or content differs from the latest version.
+resume name, target company, target role or content differs from the
+latest version.
 Expand a version under **Version history** to read it without changing
 the working draft. Approved text history is separate. If a version save
 fails, check storage and retry. After a conflicting write, copy any local
@@ -525,14 +534,42 @@ To read an exact saved version, use
 `readVersion(resumeId, versionId)` in [resume/store.ts](resume/store.ts).
 Both IDs are stable within the browser library. Use the resume's `id` and
 the chosen entry's `versionId` from `draft.versions`. The lookup returns
-a detached copy with name, save time, template (including private Profile)
-and companies with roles and stories, plus the base version and opening
-references for tailored copies. A missing pair returns `undefined`.
+a detached copy with name, save time, optional target company and role,
+template (including private Profile) and companies with roles and stories,
+plus the base version and opening references for tailored copies.
+A missing pair returns `undefined`.
 Never fall back to the latest draft. Storage errors reject the read.
 Treat all fields as private, including source excerpts and proposals.
 Reading a version grants no permission to share it or evaluate Profile.
 For submitted versions, see [Applications and Today](#applications-and-today).
 Backup restore remains future work.
+
+Select a version to **Download full resume (.txt)**. Review the warning
+before sharing the file. It includes the selected version’s private Profile
+and any unverified wording. **Story details** are separate from the
+downloaded resume text. Downloading does not approve stories.
+**Compare versions** shows resume text and story facts side by side
+when versions differ. **Restore as draft** replaces the
+working draft after confirmation and leaves every saved version intact.
+**Duplicate for a role** copies the selected version and original to a
+new draft with its own name, optional company and role. Delete duplicates
+separately.
+
+### Shared Profile and Work Experience
+
+From the library, choose **Profile** or **Work Experience** to edit reusable
+records stored in this browser. Select a field to edit it. **Edit profile**
+also lets you add custom fields and links. Within a company, choose
+**Add role or team** for each position. Changes leave existing resumes
+intact. In a draft, **Use current shared profile** lets you review and
+replace the draft profile, including links and custom fields. **Copy from
+Work Experience** adds a role and its stories. To copy in the other direction,
+choose **Update shared profile** or **Save role to Work Experience**. Role copies
+start without approvals. Source excerpts stay with the original resume.
+
+For a new story choose **Write it yourself** or **Guide me**. Guided wording
+combines your situation and action with any result you supply. Edit it
+before choosing **Save story**. Leaving the form discards unsaved wording.
 
 ### Scan a resume with a connected agent
 
@@ -598,7 +635,9 @@ text and correct it locally.
 ### Edit and evaluate
 
 Edit links and custom fields under Profile, or update Summary, Skills,
-Education and custom sections locally.
+Education and custom sections locally. In **Skills**, select a tag to edit
+it or choose **Add skill**, enter an optional category and choose **Save skill**.
+Use **Add education** for each school. Existing education text stays editable.
 Open **Review source matches and unassigned text** to compare suggestions
 with the imported text, including lines left unassigned. Headings, roles,
 promotions, dates and columns are best-effort matches. If a saved draft
@@ -609,7 +648,7 @@ explicit work authorization wording is copied. Profile fields stay outside
 evaluation. Existing free-form contact notes appear under custom fields.
 Add role locations and dates or mark a role **Present**. Use **Add role
 or team** within a company and **Add story** for more contributions.
-Export includes only approved story wording.
+**Export TXT** under Approved wording includes only approved stories.
 
 For **Extract stories** and **Evaluate with runbook**, choose any listed
 model from a connected provider. If you test that model in another

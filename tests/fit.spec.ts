@@ -721,8 +721,8 @@ test("deleting a resume discards its existing and late fit receipts only", async
   const aborted = page.waitForEvent("requestfailed", {
     predicate: (request) => request.url().endsWith("/local-resume"),
   });
-  other.once("dialog", (dialog) => dialog.accept());
   await other.getByText("Delete resume").click();
+  await other.getByText("Delete permanently").click();
   await expect(page.locator(".fit h3")).toHaveCount(0);
   pending.resolve();
   await aborted;

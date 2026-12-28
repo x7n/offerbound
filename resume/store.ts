@@ -1,3 +1,4 @@
+import { readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema } from "idb";
 import { z } from "zod";
 
@@ -74,6 +75,9 @@ const lineage = z.object({
   label: z.string(),
 });
 const draft = z.object({
+  archived: z.boolean().optional(),
+  targetCompany: z.string().optional(),
+  targetRole: z.string().optional(),
   tailoredFrom: lineage.optional(),
   name: z.string().optional(),
   versions: z.array(versionHeader).optional(),
@@ -231,7 +235,7 @@ export function approvedText({ source, draft }: Resume) {
     .join("\n\n");
 }
 
-export type ResumeVersion = Recognition & {
+export type ResumeVersion = Recognition & Pick<Draft, "targetCompany" | "targetRole"> & {
   tailoredFrom?: z.infer<typeof lineage>;
   resumeId: string;
   versionId: string;
@@ -241,7 +245,7 @@ export type ResumeVersion = Recognition & {
 
 export function hasResumeContent({ template, companies }: Recognition) {
   return Object.values(template).some((field) =>
-    typeof field === "string" ? field.trim() : field.some(({ label, value }) => label.trim() || value.trim()),
+    typeof field === "string" ? field.trim() : field?.some((row) => Object.values(row).some((value) => value.trim())),
   ) || companies.some(({ employer, roles }) => employer.trim() || roles.some((role) =>
     role.title.trim() || role.team.trim() || role.location?.trim() || role.dates.trim() ||
     role.stories.some((story) => story.title?.trim() || story.context.trim() ||
@@ -281,11 +285,17 @@ function versionCompanies(companies: Company[]) {
   })));
 }
 
+export function sameTemplate(a: Draft["template"], b: Draft["template"]) {
+  return JSON.stringify(template.parse(a)) === JSON.stringify(template.parse(b));
+}
+
 // Receipts, review findings and revision bookkeeping are not versioned content.
 export function matchesVersion(record: Resume) {
   const { latestVersion, draft } = record;
   return !!latestVersion && resumeName(record) === latestVersion.name &&
-    JSON.stringify(draft.template) === JSON.stringify(latestVersion.template) &&
+    draft.targetCompany === latestVersion.targetCompany &&
+    draft.targetRole === latestVersion.targetRole &&
+    sameTemplate(draft.template, latestVersion.template) &&
     versionCompanies(draft.companies) === versionCompanies(latestVersion.companies);
 }
 
@@ -386,10 +396,17 @@ export function localCompanies(text: string) {
 
 export type Recognition = Pick<Draft, "companies" | "template">;
 
-export async function create(source: Original, detected?: Recognition) {
+export function createBlank() {
+  return create({ blank: true, name: "Blank draft", text: "" });
+}
+
+export async function create(source: Original, detected?: Recognition,
+  duplicate?: Pick<Draft, "name" | "targetRole" | "targetCompany">) {
   const id = Date.now() + "-" + crypto.randomUUID();
   const initial: Draft = {
-    revision: 0,
+    ...duplicate,
+    // A duplicate may already differ from its preserved original.
+    revision: duplicate ? 1 : 0,
     companies: detected?.companies ?? localCompanies(source.text),
     template: detected?.template ?? readTemplate(source.text),
     receipts: [],
@@ -424,7 +441,7 @@ export async function save(id: string, next: Draft, expected: number) {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
     if (stored?.revision !== expected) throw new Error("Draft changed");
-    await Promise.all([tx.store.put(next, id), tx.done]);
+    await Promise.all([tx.store.put(restoreDraft(next), id), tx.done]);
   } finally {
     db.close();
   }
@@ -451,12 +468,12 @@ export async function saveVersion(record: Resume): Promise<Resume> {
       revision,
       versions: [...(stored.versions ?? []), { versionId, savedAt, name: resumeName(record) }],
     };
-    // Use the same field order as restored drafts for content comparisons.
     const normalized = restoreDraft(draft);
     const latestVersion = {
       resumeId: id, versionId, savedAt, name: resumeName(record),
       template: normalized.template, companies: normalized.companies,
       tailoredFrom: normalized.tailoredFrom,
+      targetCompany: normalized.targetCompany, targetRole: normalized.targetRole,
     };
     await Promise.all([
       tx.objectStore("versions").add(latestVersion, [id, versionId]),
@@ -578,6 +595,32 @@ export function appendSection(
 
 export type Change = (edit: (draft: Draft) => void) => void;
 
+export async function recordSubmission(
+  { resumeId, versionId }: { resumeId: string; versionId: string },
+  persist: () => boolean,
+) {
+  const db = await connect();
+  try {
+    const tx = db.transaction("versions", "readwrite");
+    const exists = await tx.store.getKey([resumeId, versionId]);
+    const result = exists
+      ? persist()
+      : "This resume version is no longer available. Review your selection.";
+    await tx.done;
+    return result;
+  } finally {
+    db.close();
+  }
+}
+
+export function submissions(plan: Plan, id: string) {
+  const versions = new Set<string>();
+  for (const company of plan.companies)
+    for (const { submitted } of company.applications ?? [])
+      if (submitted?.resumeId === id) versions.add(submitted.versionId);
+  return versions;
+}
+
 // Delete only this revision. Concurrent writes either win before this transaction
 // (and force a fresh confirmation) or fail because the draft no longer exists.
 export async function deleteResume(id: string, expected: number) {
@@ -589,6 +632,9 @@ export async function deleteResume(id: string, expected: number) {
     const saved = await drafts.get(id);
     if (saved && saved.revision !== expected) throw Error("Draft changed");
     const keys = await copies.index("resume").getAllKeys(id);
+    const current = readWorkspace();
+    if (!current || submissions(current.plan, id).size)
+      throw Error("Check submitted versions before deleting");
     await Promise.all([
       ...keys.map((key) => copies.delete(key)),
       ...(saved?.versions ?? []).map(({ versionId }) =>
@@ -643,6 +689,26 @@ export async function saveTailored(
       tx.done,
     ]);
     return { id: resumeId, draft, source, latestVersion: version };
+  } finally {
+    db.close();
+  }
+}
+
+// Shared records are independent of the resume library. A stale tab must never
+// overwrite another tab's changes, including a newly contributed role.
+export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0): Promise<Draft> {
+  const db = await openDB("offerbound-experience", 1, {
+    upgrade(db) { db.createObjectStore("records"); },
+  });
+  try {
+    const tx = db.transaction("records", "readwrite");
+    const current = restoreDraft((await tx.store.get("shared")) ?? {
+      revision: 0, companies: [], receipts: [], findings: [],
+    });
+    if (!next) return current;
+    if (expected !== current.revision || next.revision <= expected) throw Error("Shared records changed");
+    await Promise.all([tx.store.put(next, "shared"), tx.done]);
+    return next;
   } finally {
     db.close();
   }

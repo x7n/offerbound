@@ -13,6 +13,10 @@ export const template = z.object({
   summary: z.string(),
   skills: z.array(pair),
   education: z.string(),
+  schools: z.array(z.object({
+    school: z.string(), degree: z.string(), subject: z.string(),
+    dates: z.string(), location: z.string(), details: z.string(),
+  })).optional(),
   sections: z.array(pair),
 });
 export type Template = z.infer<typeof template>;

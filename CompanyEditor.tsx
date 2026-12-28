@@ -18,10 +18,11 @@ export function put<T extends { id: string }>(items: T[] = [], item: T) {
     ? items.map((i) => (i.id === item.id ? item : i))
     : [...items, item];
 }
+type SaveResult = boolean | string;
 type Draft = {
   title: string;
   action: string;
-  submit: (field: (key: string) => string, data: FormData) => boolean | string;
+  submit: (field: (key: string) => string, data: FormData) => SaveResult | Promise<SaveResult>;
   children: ReactNode;
 };
 
@@ -43,6 +44,7 @@ export function Editor({
 
 export function CompanyEditors({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Draft>();
   useEffect(() => {
@@ -54,6 +56,7 @@ export function CompanyEditors({ children }: { children: ReactNode }) {
       <dialog
         ref={dialog}
         aria-label={draft?.title}
+        onCancel={(event) => { if (saving) event.preventDefault(); }}
         onClose={() => {
           setDraft(undefined);
           setError("");
@@ -61,17 +64,30 @@ export function CompanyEditors({ children }: { children: ReactNode }) {
       >
         {draft && (
           <form
-            onSubmit={(e) => {
+            inert={saving}
+            onSubmit={async (e) => {
               e.preventDefault();
+              if (saving) return;
+              const form = e.currentTarget;
               const data = new FormData(
-                e.currentTarget,
+                form,
                 (e.nativeEvent as SubmitEvent).submitter,
               );
-              const result = draft.submit((key) => {
+              let result = draft.submit((key) => {
                 const value = String(data.get(key) ?? "");
-                const field = e.currentTarget.elements.namedItem(key);
+                const field = form.elements.namedItem(key);
                 return field instanceof HTMLTextAreaElement ? value : value.trim();
               }, data);
+              if (result instanceof Promise) {
+                setSaving(true);
+                try {
+                  result = await result;
+                } catch {
+                  result = false;
+                } finally {
+                  setSaving(false);
+                }
+              }
               if (result === true) dialog.current?.close();
               else
                 setError(

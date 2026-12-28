@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { CopyProfile } from "./Reuse";
+import { useState, useLayoutEffect, useRef, type ReactNode } from "react";
 import { PartialCard, active, included, type Preview } from "./Scanning";
 import type { Part } from "./scan";
-import { Edit } from "./Edit";
+import { Edit, Field } from "./Edit";
 import type { Change } from "./store";
 import type { Template } from "./template";
 
@@ -132,14 +133,263 @@ function Panel({
   );
 }
 
+type Props = {
+  preview?: Preview;
+  data: Template;
+  change: Change;
+  shared?: boolean;
+};
+export function Profile({ data, change, preview, shared }: Props) {
+  return (
+    <Panel
+      title="Profile"
+      hint="Contact, links and additional details"
+      part="profile"
+      preview={preview}
+      edit="profile"
+      open
+      view={
+        <>
+          <div className="fields">
+            {fields.map((k) => (
+              <Field
+                key={k}
+                label={profile[k]}
+                value={data[k]}
+                update={(value) =>
+                  change((d) => {
+                    d.template[k] = value;
+                  })
+                }
+              />
+            ))}
+            {(["links", "custom"] as const).map((group) =>
+              data[group].map((row, i) => (
+                <Field
+                  multiline
+                  key={group + i}
+                  label={row.label || groups[group][2]}
+                  value={row.value}
+                  update={(value) =>
+                    change((d) => {
+                      d.template[group][i].value = value;
+                    })
+                  }
+                />
+              )),
+            )}
+          </div>
+          {!shared && <CopyProfile change={change} data={data} />}
+          <small>
+            Profile is excluded from evaluation. Review any detected details.
+          </small>
+        </>
+      }
+    >
+      <div className="fields">
+        {fields.map((k) => (
+          <label key={k}>
+            {profile[k]}
+            <input
+              type={k === "phone" ? "tel" : k === "email" ? "email" : "text"}
+              value={data[k]}
+              placeholder={
+                k === "authorization" ? "Use your own wording" : undefined
+              }
+              onChange={(e) =>
+                change((d) => {
+                  d.template[k] = e.target.value;
+                })
+              }
+            />
+          </label>
+        ))}
+      </div>
+      <Pairs group="links" data={data} change={change} />
+      <Pairs group="custom" data={data} change={change} />
+    </Panel>
+  );
+}
+
+function Skills({ data, change }: Props) {
+  const [active, setActive] = useState<number>();
+  const tags = data.skills.flatMap(({ label, value }, row) => {
+    const tokens = Array.from(value.matchAll(/[^,;\n]+/g))
+      .filter(([part]) => part.trim())
+      .map(({ 0: part, index }) => ({
+        start: index + part.length - part.trimStart().length,
+        end: index + part.trimEnd().length,
+        value: part.trim(),
+      }));
+    if (!tokens.length && label.trim())
+      tokens.push({ start: 0, end: value.length, value: "" });
+    return tokens.map((token, i) => ({
+      ...token,
+      label,
+      row,
+      before: tokens[i - 1]?.end,
+      after: tokens[i + 1]?.start,
+    }));
+  });
+
+  function updateTag(index: number, next?: Template["skills"][number]) {
+    const tag = tags[index];
+    change(({ template: { skills } }) => {
+      if (!tag) {
+        if (next) skills.push(next);
+        return;
+      }
+      const { row, label, start, end, before, after } = tag;
+      const source = skills[row];
+      const { value } = source;
+      if (next && next.label === label) {
+        source.value = value.slice(0, start) + next.value + value.slice(end);
+        return;
+      }
+      const left = before === undefined ? [] : [{ label, value: value.slice(0, before) }];
+      const right = after === undefined ? [] : [{ label, value: value.slice(after) }];
+      if (!next && left.length && right.length) {
+        source.value = value.slice(0, start) + value.slice(after);
+      } else {
+        skills.splice(row, 1, ...left, ...(next ? [next] : []), ...right);
+      }
+    });
+    setActive(undefined);
+  }
+  return (
+    <>
+      <div className="actions">
+        {tags.map(({ label, value }, i) => (
+          <span className="pill" key={i}>
+            <button onClick={() => setActive(i)}>
+              {label && <small>{label}</small>}
+              <span>{value}</span>
+            </button>
+            <button
+              aria-label={"Remove " + (value || label)}
+              onClick={() => updateTag(i)}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+      </div>
+      <button onClick={() => setActive(tags.length)}>Add skill</button>
+      {active !== undefined && (
+        <form
+          key={active}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = new FormData(e.currentTarget);
+            const value = String(form.get("value")).trim();
+            if (!value || !value.replace(/[,;\s]/g, "")) return;
+            updateTag(active, {
+              value,
+              label: String(form.get("label")).trim(),
+            });
+          }}
+        >
+          <label>
+            Skill
+            <input required name="value" defaultValue={tags[active]?.value} />
+          </label>
+          <label>
+            Category (optional)
+            <input name="label" defaultValue={tags[active]?.label} />
+          </label>
+          <button>Save skill</button>
+          <button type="button" onClick={() => setActive(undefined)}>
+            Cancel
+          </button>
+        </form>
+      )}
+    </>
+  );
+}
+
+const schoolFields = {
+  school: "School",
+  degree: "Degree",
+  subject: "Field of study",
+  dates: "Dates",
+  location: "School location",
+  details: "Details",
+};
+function Education({ data, change }: Props) {
+  return (
+    <>
+      <Field
+        label="Education"
+        multiline
+        hideEmpty
+        value={data.education}
+        update={(value) =>
+          change((d) => {
+            d.template.education = value;
+          })
+        }
+      />
+      {data.schools?.map((school, i) => (
+        <div className="card" key={i}>
+          <div className="fields">
+            {(Object.keys(schoolFields) as (keyof typeof schoolFields)[]).map(
+              (key) => (
+                <Field
+                  key={key}
+                  label={schoolFields[key]}
+                  value={school[key]}
+                  multiline={key === "details"}
+                  update={(value) =>
+                    change((d) => {
+                      d.template.schools![i][key] = value;
+                    })
+                  }
+                />
+              ),
+            )}
+          </div>
+          <button
+            onClick={() =>
+              change((d) => {
+                d.template.schools!.splice(i, 1);
+                if (!d.template.schools!.length) delete d.template.schools;
+              })
+            }
+          >
+            Remove education
+          </button>
+        </div>
+      ))}
+      <button
+        onClick={() =>
+          change((d) => {
+            (d.template.schools ??= []).push({
+              school: "",
+              degree: "",
+              subject: "",
+              dates: "",
+              location: "",
+              details: "",
+            });
+          })
+        }
+      >
+        Add education
+      </button>
+    </>
+  );
+}
+
 export function Details({
   preview,
   data,
   change,
   children,
+  blank,
 }: {
   preview?: Preview;
   children: ReactNode;
+  blank: boolean;
   data: Template;
   change: Change;
 }) {
@@ -155,63 +405,15 @@ export function Details({
     ));
   return (
     <div>
-      <Panel
-        title="Profile"
-        hint="Contact, links and additional details"
-        part="profile"
-        preview={preview}
-        edit="profile"
-        open
-        view={
-          <>
-            <dl>
-              {fields.map(
-                (k) =>
-                  data[k] && (
-                    <div key={k}>
-                      <dt>{profile[k]}</dt>
-                      <dd>{data[k]}</dd>
-                    </div>
-                  ),
-              )}
-              {rows("links")}
-              {rows("custom")}
-            </dl>
-            <small>
-              Profile is excluded from evaluation. Review any detected details.
-            </small>
-          </>
-        }
-      >
-        <div className="fields">
-          {fields.map((k) => (
-            <label key={k}>
-              {profile[k]}
-              <input
-                type={k === "phone" ? "tel" : k === "email" ? "email" : "text"}
-                value={data[k]}
-                placeholder={
-                  k === "authorization" ? "Use your own wording" : undefined
-                }
-                onChange={(e) =>
-                  change((d) => {
-                    d.template[k] = e.target.value;
-                  })
-                }
-              />
-            </label>
-          ))}
-        </div>
-        {pairs("links")}
-        {pairs("custom")}
-      </Panel>
+      <Profile {...{ data, change, preview }} />
       <Panel
         title="Skills"
         hint="Optional skills and categories"
         part="skills"
         preview={preview}
         edit="skills"
-        view={<dl>{rows("skills")}</dl>}
+        open={blank}
+        view={<Skills data={data} change={change} />}
       >
         {pairs("skills")}
       </Panel>
@@ -222,11 +424,8 @@ export function Details({
         part="education"
         preview={preview}
         edit="education"
-        view={
-          <>
-            <p className="response">{data.education}</p>
-          </>
-        }
+        open={blank}
+        view={<Education data={data} change={change} />}
       >
         <label>
           Education
