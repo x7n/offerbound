@@ -331,6 +331,25 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
     "Codex · gpt-6.2-sol",
   );
   await page.goto("/agents");
+  await text("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Duplicate");
+  await text("Connect Codex").click();
+  await expect(text("Test Duplicate")).toBeVisible();
+  fail = true;
+  await text("Test Duplicate").click();
+  await expect(text("Last test · gpt-6.2-sol · Failed")).toBeVisible();
+  await text("Remove Duplicate").click();
+  await expect(text("Remove Duplicate")).toHaveCount(0);
+  await page.goto("/experience");
+  await expect(scan.locator("option")).toHaveCount(1);
+  await expect(scan).toHaveValue("");
+  await page.goto("/agents");
+  fail = false;
+  await text("Test Codex").click();
+  await expect(text("Codex test passed.")).toBeVisible();
+  await page.goto("/experience");
+  await expect(scan.locator("option")).toHaveCount(2);
+  await page.goto("/agents");
   fail = true;
   await text("Test Codex").click();
   await expect(text("Last test · gpt-6.2-sol · Failed")).toBeVisible();
