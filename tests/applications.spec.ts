@@ -126,9 +126,18 @@ test("applications keep exact parallel interviews, other companies and practice 
     await expect(rows).toContainText(status);
     await expect(filter).toBeFocused();
   }
+  async function skipAndReload() {
+    const url = page.url();
+    await page.getByRole("link", { name: "Skip to content" }).press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(page).toHaveURL(url);
+    await page.reload();
+  }
+  await skipAndReload();
+  await expect(filter).toHaveValue("Scheduled");
   await page.getByRole("link", { name: /10:00/ }).click();
   await expect(page.getByText("Back to applications")).toBeVisible();
-  await page.reload();
+  await skipAndReload();
   const selected = page.locator("article [aria-current]");
   await expect(selected).toContainText("10:00 · Behavioral");
   await expect(rows).toHaveCount(1);
@@ -139,6 +148,8 @@ test("applications keep exact parallel interviews, other companies and practice 
   await page.getByText("Back to applications").click();
   await expect(filter).toHaveValue("Scheduled");
   await rows.getByText("Details").click();
+  await expect(page.getByText("Back to applications")).toBeVisible();
+  await skipAndReload();
   await page.getByText("Back to applications").click();
   await expect(filter).toHaveValue("Scheduled");
   await page.getByRole("link", { name: /10:00/ }).click();

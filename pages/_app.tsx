@@ -87,7 +87,16 @@ export default function App({ Component, router }: AppProps) {
           href="/prism-dark-small.png"
         />
       </Head>
-      <a href="#main" className="skip">
+      <a
+        href="#main"
+        className="skip"
+        onClick={(event) => {
+          event.preventDefault();
+          const main = document.getElementById("main");
+          main?.focus({ preventScroll: true });
+          main?.scrollIntoView();
+        }}
+      >
         Skip to content
       </a>
       <header>
@@ -120,7 +129,7 @@ export default function App({ Component, router }: AppProps) {
           ))}
         </nav>
       </header>
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         <div role="status" aria-live="polite">
           {status && (
             <>
