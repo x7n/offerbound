@@ -149,10 +149,11 @@ Use **Runbook** for company-wide signals, sources, examples and private notes.
 In **Questions**, link a prompt to specific roles or leave it company-wide.
 Filter by **Type** and **Role** together. Company-wide prompts appear for
 every role. Choose **Practice question** to write a behavioral response or
-system design notes. You can add and edit coding questions here.
+a [system design](docs/system-design-practice.md). You can also add and edit
+coding questions here.
 
 For round credit, start from **Browse questions** on an expected interview
-in **Overview**. Your response or design notes save locally as you type.
+in **Overview**. Your response and diagram save locally as you work.
 Return through the same round or standalone role selection and choose
 **Resume practice** to continue with the original prompt. If the question's
 type or role links changed, look above the question list for **Resume**

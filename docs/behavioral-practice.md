@@ -1,8 +1,8 @@
 # Company question practice v1
 
 This slice of [#14](https://github.com/x7n/offerbound/issues/14) covers private
-questions and behavioral practice. System design uses written notes until its
-section editor ships. Coding stays authoring-only. Public changes belong in
+questions and behavioral practice. See also [system design
+practice](system-design-practice.md). Coding stays authoring-only. Public changes belong in
 [#17](https://github.com/x7n/offerbound/issues/17).
 
 ## Launch and persistence

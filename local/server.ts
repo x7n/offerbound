@@ -67,7 +67,9 @@ const server = createServer(async (req, res) => {
         const reports = monitor.sync(config);
         if (!reports)
           return res
-            .writeHead(409, { "Watch-Revision": monitor.revision(config.token) })
+            .writeHead(409, {
+              "Watch-Revision": monitor.revision(config.token),
+            })
             .end();
         return res
           .writeHead(200, { "Content-Type": "application/json" })
@@ -90,7 +92,9 @@ const server = createServer(async (req, res) => {
   if (res.destroyed) return;
   const controller = new AbortController();
   res.once("close", () => controller.abort());
-  const streaming = resume && headers.accept === "application/x-ndjson";
+  const streaming =
+    (resume || ("coach" in input && input.coach.kind === "design")) &&
+    headers.accept === "application/x-ndjson";
   if (streaming) res.writeHead(200, { "Content-Type": "application/x-ndjson" });
   function emit(event: unknown) {
     if (

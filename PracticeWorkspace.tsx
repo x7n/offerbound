@@ -1,3 +1,4 @@
+import { DesignPractice, DesignHistory } from "./DesignPractice";
 import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -128,6 +129,7 @@ export function SessionHistory({
       <p className="response">{s.question.text}</p>
       <p className="response">{s.question.detail}</p>
       <p className="response">{s.answer}</p>
+      <DesignHistory s={s} />
       <Reports session={s} />
     </div>
   );
@@ -156,7 +158,8 @@ export function PracticeWorkspace({
     source: Pick<Session, "story" | "origin" | "rewritten">;
   } | null>(null);
   useEffect(() => {
-    const field = response.current!;
+    if (!response.current) return;
+    const field = response.current;
     function beforeInput({ inputType }: InputEvent) {
       replacing.current =
         field.selectionStart === 0 && field.selectionEnd === field.value.length;
@@ -199,7 +202,7 @@ export function PracticeWorkspace({
     );
   const date = useLocalDate();
   const q = s.question;
-  const source =
+  const source = q.type === "System design" ? "System design" :
     s.origin?.label ?? (s.story ? "Private story" : "Written response");
   function save(draft: Session) {
     if (conflict) return false;
@@ -207,6 +210,7 @@ export function PracticeWorkspace({
     const discard =
       !next.finished &&
       !next.answer.trim() &&
+      !next.design?.reports.length &&
       !next.evaluations.length &&
       !next.changes.length;
     const record = {
@@ -443,6 +447,7 @@ export function PracticeWorkspace({
       setActive(undefined);
     }
   }
+  if(q.type==="System design")return <DesignPractice {...{s,company,plan,label,save,close,conflict,unsaved,stored:!!stored}}/>;
   const limit = evidenceLimit(s.answer);
   const disabled = busy || unsaved || conflict;
   const canSend =
