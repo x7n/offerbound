@@ -31,6 +31,7 @@ import {
   type Company,
   type Plan,
 } from "./plan";
+import { documentedSignals } from "./runbook";
 import { readResult } from "./resume/events";
 
 const Drawing = dynamic(() => import("./Drawing"), {
@@ -245,6 +246,7 @@ export function DesignPractice({
     section,
     values: evidence(answer, section),
   }));
+  const documented = documentedSignals(company);
   function tasks(check?: Section): DesignTask[] {
     const result: DesignTask[] = [];
     for (const { section, values } of inputs) {
@@ -265,20 +267,12 @@ export function DesignPractice({
     }
     if (!check && result.length) {
       const values = result.flatMap((t) => t.evidence);
-      for (const signal of company.signals ?? []) {
-        if (!signal.source.trim() && !signal.notes.trim()) continue;
+      for (const { expectation } of documented) {
         result.push({
           ...shared,
           section: "Company signals",
           mode: "Company",
-          expectation: [
-            "Company signal: " + signal.name,
-            "Source: " + (signal.source || "Candidate"),
-            "Candidate notes: " + signal.notes,
-            "Example in action: " + (signal.example || "None recorded"),
-          ]
-            .filter(Boolean)
-            .join("\n"),
+          expectation,
           evidence: values,
         });
       }
@@ -304,8 +298,10 @@ export function DesignPractice({
     r.target === target &&
     r.answer.level === answer.level &&
     (r.check
-      ? JSON.stringify(evidence(r.answer, r.check)) ===
-        JSON.stringify(evidence(answer, r.check))
+      ? (r.check !== "Architecture" ||
+          r.answer.diagramRevision === answer.diagramRevision) &&
+        JSON.stringify(evidence(r.answer, r.check)) ===
+          JSON.stringify(evidence(answer, r.check))
       : r.revision === s.revision);
   const full = reports.findLast((r) => !r.check && current(r));
   function edit(next: Answer) {
@@ -660,10 +656,10 @@ export function DesignPractice({
         {signals.map((c) => (
           <Finding key={c.receipt.id} card={c} />
         ))}
-        {full && !signals.length && <p>No documented company signal.</p>}
+        {full && !documented.length && <p>No documented company signal.</p>}
         <div className="actions">
           <button
-            disabled={disabled || !s.answer.trim()}
+            disabled={disabled || !inputs.some((row) => row.values.length)}
             onClick={() => {
               if (
                 save({

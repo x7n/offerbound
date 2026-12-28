@@ -29,7 +29,7 @@ import {
   type Company,
 } from "./plan";
 import { roleLabel } from "./readiness";
-import { anchors, rubricVersion } from "./runbook";
+import { anchors, documentedSignals, rubricVersion } from "./runbook";
 
 type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
@@ -185,6 +185,7 @@ export function PracticeWorkspace({
     const discard =
       !next.finished &&
       !next.answer.trim() &&
+      !next.design?.answer.scene &&
       !next.design?.reports.length &&
       !next.evaluations.length &&
       !next.changes.length;
@@ -319,16 +320,12 @@ function BehavioralPractice({
   const busy = active !== undefined;
   const checks: Check[] = anchors(q, role);
   const coreCount = checks.length;
-  for (const signal of company.signals ?? []) {
-    if (!signal.notes.trim() && !signal.source.trim()) continue;
+  for (const { signal, expectation } of documentedSignals(company)) {
     checks.push({
       signal,
       name: signal.name,
       expectation: [
-        "Company signal: " + signal.name,
-        "Source: " + (signal.source || "Candidate"),
-        "Candidate notes: " + signal.notes,
-        "Example in action: " + (signal.example || "None recorded"),
+        expectation,
         "Connect only observed behavior to this signal. Missing evidence is insufficient.",
       ].join("\n"),
     });

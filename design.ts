@@ -155,6 +155,12 @@ export function evidence(answer: Answer, section: Section) {
         width: e.width,
         height: e.height,
         angle: e.angle,
+        strokeStyle: e.strokeStyle,
+        strokeColor: e.strokeColor,
+        strokeWidth: e.strokeWidth,
+        backgroundColor: e.backgroundColor,
+        fillStyle: e.fillStyle,
+        opacity: e.opacity,
         text: e.type === "text" ? e.text : undefined,
         name: e.type === "frame" || e.type === "magicframe" ? e.name : undefined,
         frameId: e.frameId,
@@ -181,6 +187,7 @@ export function written(answer: Answer) {
             : [];
         }),
       )
-      .join("\n\n") || (answer.scene ? "Architecture diagram" : "")
+      .join("\n\n") ||
+    (evidence(answer, "Architecture").length ? "Architecture diagram" : "")
   );
 }

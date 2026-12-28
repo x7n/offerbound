@@ -101,9 +101,17 @@ test("SD: diagram evidence distinguishes arrow direction and frame membership", 
         level: "General",
         scene: JSON.stringify({
           elements: [
-            { type: "frame", id: "region", name: "West" },
+            {
+              type: "frame",
+              id: "region",
+              name: "West",
+              backgroundColor: "#ffffff",
+              fillStyle: "solid",
+            },
             {
               type: "arrow",
+              strokeStyle: "dashed",
+              strokeColor: "#000000",
               frameId: "region",
               startBinding: { elementId: "API" },
               endBinding: { elementId: "Queue" },
@@ -116,9 +124,16 @@ test("SD: diagram evidence distinguishes arrow direction and frame membership", 
       "Architecture",
     ).map((row) => JSON.parse(row.value));
   const [frame, forward] = project(false);
-  expect(frame).toMatchObject({ id: "region", name: "West" });
+  expect(frame).toMatchObject({
+    id: "region",
+    name: "West",
+    backgroundColor: "#ffffff",
+    fillStyle: "solid",
+  });
   expect(forward).toMatchObject({
     frameId: "region",
+    strokeStyle: "dashed",
+    strokeColor: "#000000",
     startArrowhead: null,
     endArrowhead: "arrow",
   });
@@ -126,6 +141,46 @@ test("SD: diagram evidence distinguishes arrow direction and frame membership", 
     startArrowhead: "arrow",
     endArrowhead: null,
   });
+});
+test("SD: invisible shapes survive reopening without qualifying for finish", async ({
+  page,
+}) => {
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  const notes = page.getByLabel("Design notes");
+  await notes.fill("Temporary notes");
+  await page.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const answer = plan.companies[0].sessions[0].design.answer;
+    answer.scene = JSON.stringify({
+      elements: [
+        {
+          type: "rectangle",
+          id: "hidden",
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          opacity: 0,
+          version: 1,
+          versionNonce: 123,
+        },
+      ],
+    });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click("Resume practice");
+  await notes.fill("");
+  const draft = (await state()).sessions[0];
+  expect(draft.answer).toBe("");
+  expect(JSON.parse(draft.design.answer.scene).elements[0].opacity).toBe(0);
+  await page.reload();
+  await click("Resume practice");
+  for (const name of ["Check architecture", "Evaluate full design", "Finish practice"])
+    await expect(page.getByRole("button", { name })).toBeDisabled();
+  await notes.fill("Queue");
+  await expect(page.getByRole("button", { name: "Finish practice" })).toBeEnabled();
 });
 test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", async ({
   page,
@@ -380,6 +435,11 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   await finish("Evaluating Requirements · Bounded");
   await finish(companyProgress);
   await expect(page.getByText("3 of 7 sections scored")).toBeVisible();
+  await send("Evaluate full design");
+  await finish("Evaluating Requirements · Bounded");
+  await expect(page.getByText(companyProgress)).toBeVisible();
+  await expect(page.getByText("No documented company signal.")).toHaveCount(0);
+  await finish(companyProgress);
   await expect(page.getByText("Data flow · Skipped")).toBeVisible();
   await expect(page.getByText("API · Unscored")).toBeVisible();
   await page
@@ -407,7 +467,7 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
     saved.design.reports.map(
       (r: { answer: { level: string } }) => r.answer.level,
     ),
-  ).toEqual(["Senior", "Senior", "Senior", "Staff"]);
+  ).toEqual(["Senior", "Senior", "Senior", "Senior", "Staff"]);
   expect((await state()).practice).toBeFalsy();
 });
 test("QB-2: focus presets preserve edits, preview exclusions and version the brief", async ({
