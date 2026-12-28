@@ -1,3 +1,5 @@
+import { receipt } from "./agents";
+import { judgment } from "./coaching";
 import { z } from "zod";
 import type { Company, Plan, Role } from "./plan";
 
@@ -25,16 +27,60 @@ export const stage = z
 export const signal = z.object({
   id: z.uuid(),
   name,
+  example: z.string().optional(),
   source: z.string(),
   notes: z.string(),
 });
 export const prompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
+  version: z.number().int().positive().optional(),
+  criteria: z.array(z.string()).optional(),
   text: nonblank,
   detail: z.string(),
   roles: z.array(z.uuid()),
 });
+const finding = z.object({
+  name,
+  expectation: name,
+  signal: signal.optional(),
+  feedback: judgment.optional(),
+  receipt,
+});
+export const evaluation = z.object({
+  id: z.uuid(),
+  revision: z.number(),
+  answer: nonblank,
+  rubric: z.number(),
+  runbook: z.number(),
+  target: name,
+  complete: z.boolean(),
+  findings: z.array(finding),
+});
+export const session = z.object({
+  id: z.uuid(),
+  question: prompt,
+  role: z.uuid().optional(),
+  round: z.uuid().optional(),
+  label: name,
+  answer: z.string(),
+  revision: z.number(),
+  finished: z.iso.date().optional(),
+  story: z.string().optional(),
+  evaluations: z.array(evaluation),
+  changes: z.array(
+    z.object({
+      evaluation: z.uuid(),
+      criterion: name,
+      context: name,
+      receipt,
+      proposal: z.string().optional(),
+      applied: z.boolean(),
+    }),
+  ),
+});
+export type Session = z.infer<typeof session>;
+export type Evaluation = z.infer<typeof evaluation>;
 export const opening = z.object({
   id: z.uuid(),
   title: name,
@@ -113,6 +159,7 @@ export function applicationLabel(company: Company, app: Application) {
 export function hasRoundHistory(company: Company, id: string) {
   return (
     company.practice?.some((p) => p.round === id) ||
+    company.sessions?.some((s) => s.round === id) ||
     company.reuse?.some((l) => l.round === id)
   );
 }
@@ -137,7 +184,9 @@ export function scheduleLabels(
     company.applications?.some(
       (a) =>
         a.role === app.role &&
-        a.schedule.some((s) => s.id !== item.id && (s.name ?? link(s)) === name),
+        a.schedule.some(
+          (s) => s.id !== item.id && (s.name ?? link(s)) === name,
+        ),
     );
   const application = applicationLabel(company, app);
   const index = app.schedule.findIndex((s) => s.id === item.id);
@@ -187,7 +236,12 @@ function history(plan: Plan) {
   return [...saved, ...starter];
 }
 
-export function preparation(company: Company, role: Role, plan: Plan, date: string) {
+export function preparation(
+  company: Company,
+  role: Role,
+  plan: Plan,
+  date: string,
+) {
   const records = history(plan);
   const dates = (company.applications ?? [])
     .filter((a) => a.role === role.id)

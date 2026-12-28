@@ -5,6 +5,7 @@ import { syncRequest } from "../watches.ts";
 // Only this explicitly started loopback server imports the CLI adapters.
 import { createServer } from "node:http";
 import next from "next";
+import { coaching } from "../coaching.ts";
 import { request } from "../agents.ts";
 import { resumeRequest } from "../resume/protocol.ts";
 import { scanRequest } from "../resume/scan.ts";
@@ -74,7 +75,9 @@ const server = createServer(async (req, res) => {
         return res.writeHead(503).end();
       }
     }
-    input = (resume ? resumeRequest.or(scanRequest) : request).parse(data);
+    input = (
+      resume ? resumeRequest.or(scanRequest) : request.or(coaching)
+    ).parse(data);
   } catch {
     res.writeHead(400).end();
     return;

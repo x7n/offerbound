@@ -479,7 +479,10 @@ export default function InterviewProcess(
               {r.type} · {r.attempts.length ? "Practiced" : "No attempts"}
             </small>
           </div>
-          {practice(r)}
+          <div className="actions">
+            {!r.original && <Link href={targetUrl(company,role)+"&view=Questions&round="+r.id}>Browse questions</Link>}
+            {practice(r)}
+          </div>
         </div>
         {schedule && (
           <p>

@@ -2,6 +2,7 @@ import { followedRole, identity, preferences, projection, syncBody } from "./wat
 import { useState, useSyncExternalStore } from "react";
 import { assessment, provider, receipt } from "./agents";
 import {
+  session,
   stage,
   signal,
   prompt,
@@ -82,6 +83,8 @@ const company = z.object({
     .string()
     .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/)
     .optional(),
+  sessions: z.array(session).optional(),
+  runbookVersion: z.number().optional(),
   signals: z.array(signal).optional(),
   questions: z.array(prompt).optional(),
   openings: z.array(opening).optional(),

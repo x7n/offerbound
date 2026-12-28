@@ -1,0 +1,625 @@
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { z } from "zod";
+import { providers, usage, type Receipt } from "./agents";
+import {
+  coaching,
+  judgment,
+  rewrite,
+  validateCoach,
+  type Coach,
+} from "./coaching";
+import { ReceiptView } from "./AgentControls";
+import { put, type Context } from "./CompanyEditor";
+import { session, type Evaluation, type Session } from "./interviews";
+import { useLocalDate } from "./LocalDate";
+import { readWorkspace, type Company } from "./plan";
+import { roleLabel } from "./readiness";
+import { anchors, rubricVersion } from "./runbook";
+
+type Card = Evaluation["findings"][number];
+type Check = Pick<Card, "name" | "expectation" | "signal">;
+type Props = Context & { initial: Session; close: () => void };
+
+function status(s: Session) {
+  return s.evaluations.some((e) => e.complete && e.revision === s.revision)
+    ? "Evaluated"
+    : "Unassessed";
+}
+function target(company: Company, s: Session) {
+  return s.role ? roleLabel(company, s.role) : "No role · General baseline";
+}
+function Evidence({ card }: { card: Card }) {
+  const { feedback, receipt } = card;
+  return (
+    <>
+      {feedback && (
+        <>
+          <strong>{feedback.verdict}</strong>
+          <p className="response">
+            {feedback.evidence
+              ? "“" + feedback.evidence + "”"
+              : "No evidence supplied."}
+          </p>
+          <p>{feedback.reason}</p>
+          <p>{feedback.followUp}</p>
+        </>
+      )}
+      <details>
+        <summary>Request receipt</summary>
+        <ReceiptView entry={receipt} task={card.name} />
+      </details>
+    </>
+  );
+}
+function Reports({ session: s }: { session: Session }) {
+  return (
+    <>
+      {s.evaluations.map((e) => (
+        <details key={e.id}>
+          <summary>
+            {e.complete ? "Evaluation" : "Incomplete evaluation"} · Response{" "}
+            {e.revision} · Runbook v{e.runbook}
+          </summary>
+          <p>
+            {e.target} · Question v{s.question.version ?? 1} · Rubric v
+            {e.rubric}
+          </p>
+          <p className="response">{e.answer}</p>
+          {e.findings.map((c, i) => (
+            <div className="record" key={i}>
+              <strong>
+                {c.signal ? "Company signal" : "Core"} · {c.name}
+              </strong>
+              <p>{c.expectation}</p>
+              <Evidence card={c} />
+            </div>
+          ))}
+          {e.complete && !e.findings.some((c) => c.signal) && (
+            <p>No documented company signal.</p>
+          )}
+          {s.changes
+            .filter((c) => c.evaluation === e.id)
+            .map((c) => (
+              <div key={c.receipt.id}>
+                <ReceiptView
+                  entry={c.receipt}
+                  task={"Rewrite · " + c.criterion}
+                />
+                <p className="response">Additional evidence · {c.context}</p>
+                <p className="response">
+                  {c.applied ? "Applied" : "Not applied"} · {c.proposal}
+                </p>
+              </div>
+            ))}
+        </details>
+      ))}
+    </>
+  );
+}
+export function SessionHistory({
+  company,
+  session: s,
+}: {
+  company: Company;
+  session: Session;
+}) {
+  return (
+    <div className="record">
+      <strong>
+        {s.finished} · {s.label} · {status(s)}
+      </strong>
+      <small>
+        {target(company, s)} · {s.story ? "Private story" : "Written response"}{" "}
+        · Question v{s.question.version ?? 1}
+      </small>
+      <p className="response">{s.question.text}</p>
+      <p className="response">{s.question.detail}</p>
+      <p className="response">{s.answer}</p>
+      <Reports session={s} />
+    </div>
+  );
+}
+
+export function PracticeWorkspace({
+  company,
+  plan,
+  update,
+  initial,
+  close,
+}: Props) {
+  const [s, setSession] = useState(initial);
+  const [story, setStory] = useState("");
+  const [unsaved, setUnsaved] = useState(false);
+  const [stored, setStored] = useState(
+    company.sessions?.find((d) => d.id === initial.id),
+  );
+  const conflict =
+    JSON.stringify(stored) !==
+    JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
+    !!company.sessions?.some(d=>!d.finished && d.id!==s.id && d.question.id===s.question.id && d.round===s.round && d.role===s.role);
+  const date = useLocalDate();
+  const role = company.roles.find((r) => r.id === s.role);
+  const q = s.question;
+  const source = s.story ? "Private story" : "Written response";
+  function save(next: Session) {
+    if (conflict) return false;
+    const record = { ...company, sessions: put(company.sessions, next) };
+    if (next.finished && next.round && next.role) {
+      record.practice = put(company.practice, {
+        id: next.id,
+        role: next.role,
+        round: next.round,
+        name: next.label,
+        question: q.id,
+        prompt: q.text,
+        notes: next.answer,
+        date: next.finished,
+        kind: "New practice",
+        source,
+        assistance: [
+          status(next),
+          next.changes.some((c) => c.applied) ? "Agent rewrite applied" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      });
+    }
+    const ok = update(record);
+    if (ok) setStored(session.parse(next));
+    setUnsaved(!ok);
+    setSession(ok ? next : { ...next, finished: undefined });
+    return ok;
+  }
+  const verified = plan.tests.filter(
+    (t, i) =>
+      plan.connections.includes(t.provider) &&
+      providers[t.provider].engines.includes(t.engine) &&
+      t.outcome === "Completed" &&
+      plan.tests.findIndex(
+        (r) => r.provider === t.provider && r.engine === t.engine,
+      ) === i,
+  );
+  const [selection, select] = useState(verified[0]?.id ?? "");
+  const agent = verified.find((t) => t.id === selection);
+  const [review, setReview] = useState<string>();
+  const [active, setActive] = useState<number>();
+  const [stream, setStream] = useState<Card[]>([]);
+  const [message, setMessage] = useState("");
+  const [index, setIndex] = useState<number>();
+  const [context, setContext] = useState("");
+  const [proposal, setProposal] = useState<Session["changes"][number]>();
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  const busy = active !== undefined;
+  const checks: Check[] = anchors(q, role);
+  const coreCount = checks.length;
+  for (const signal of company.signals ?? []) {
+    if (!signal.notes.trim() && !signal.source.trim()) continue;
+    checks.push({
+      signal,
+      name: signal.name,
+      expectation: [
+        "Company signal: " + signal.name,
+        "Source: " + (signal.source || "Candidate"),
+        "Candidate notes: " + signal.notes,
+        "Example in action: " + (signal.example || "None recorded"),
+        "Connect only observed behavior to this signal. Missing evidence is insufficient.",
+      ].join("\n"),
+    });
+  }
+  const runbook = company.runbookVersion ?? 1;
+  const current = s.evaluations.at(-1);
+  const matches =
+    current &&
+    current.revision === s.revision &&
+    current.runbook === runbook &&
+    current.rubric === rubricVersion;
+  const cards =
+    busy && index === undefined ? stream : matches ? current.findings : [];
+  const chosen = index === undefined ? undefined : cards[index];
+  const question = [q.text, q.detail].filter(Boolean).join("\n");
+  const tasks: Coach[] = chosen?.feedback
+    ? [
+        {
+          kind: "rewrite",
+          question,
+          answer: s.answer,
+          expectation: chosen.expectation,
+          followUp: chosen.feedback.followUp,
+          context,
+        },
+      ]
+    : checks.map((c) => ({
+        kind: "criterion",
+        question,
+        answer: s.answer,
+        expectation: c.expectation,
+      }));
+  const consent = JSON.stringify({
+    selection,
+    tasks,
+    runbook,
+    revision: s.revision,
+  });
+  function reset() {
+    setReview(undefined);
+    setIndex(undefined);
+    setContext("");
+    setProposal(undefined);
+    setMessage("");
+  }
+  function edit(answer: string, patch: Partial<Session> = {}) {
+    reset();
+    save({ ...s, ...patch, answer, revision: s.revision + 1 });
+  }
+  async function send() {
+    if (
+      !agent ||
+      controller.current ||
+      consent !== review ||
+      conflict ||
+      unsaved
+    )
+      return;
+    const workspace = readWorkspace();
+    if (!workspace || JSON.stringify(workspace.plan) !== JSON.stringify(plan)) {
+      setMessage("Plan changed. Review again.");
+      setReview(undefined);
+      return;
+    }
+    const { provider, engine } = agent;
+    const control = new AbortController();
+    controller.current = control;
+    setReview(undefined);
+    setStream([]);
+    setMessage("");
+    const findings: Card[] = [];
+    const evaluation: Evaluation = {
+      id: crypto.randomUUID(),
+      answer: s.answer,
+      revision: s.revision,
+      runbook,
+      target: target(company, s),
+      rubric: rubricVersion,
+      complete: false,
+      findings,
+    };
+    try {
+      for (const [i, coach] of tasks.entries()) {
+        if (!workspace.isCurrent() || control.signal.aborted) throw Error();
+        setActive(index ?? i);
+        const receipt: Receipt = {
+          id: crypto.randomUUID(),
+          provider,
+          engine,
+          date: new Date().toISOString(),
+          usage: {},
+          outcome: "Failed",
+        };
+        let feedback;
+        try {
+          if (
+            location.hostname !== "127.0.0.1" ||
+            location.protocol !== "http:"
+          )
+            throw Error();
+          const response = await fetch("/local-assessment", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: control.signal,
+            credentials: "omit",
+            redirect: "error",
+            body: JSON.stringify(coaching.parse({ coach, provider, engine })),
+          });
+          const data = z
+            .object({ feedback: z.unknown(), usage })
+            .parse(await response.json());
+          receipt.usage = data.usage;
+          if (response.ok) feedback = validateCoach(coach, data.feedback);
+          if (feedback) receipt.outcome = "Completed";
+        } catch {
+          if (control.signal.aborted) receipt.outcome = "Canceled";
+        }
+        if (coach.kind === "rewrite" && current && chosen) {
+          const change = {
+            evaluation: current.id,
+            criterion: chosen.name,
+            context,
+            proposal: rewrite(coach, feedback),
+            receipt,
+            applied: false,
+          };
+          if (
+            save({ ...s, changes: [...s.changes, change] }) &&
+            change.proposal
+          )
+            setProposal(change);
+        } else {
+          findings.push({
+            ...checks[i],
+            receipt,
+            feedback: judgment.safeParse(feedback).data,
+          });
+          setStream([...findings]);
+        }
+        if (!feedback) throw Error();
+      }
+      evaluation.complete = true;
+    } catch {
+      setMessage(
+        control.signal.aborted
+          ? "Canceled. Sent text cannot be recalled."
+          : "Request failed. Check the connection and input lengths, then retry. Your response is unchanged.",
+      );
+    } finally {
+      if (findings.length)
+        save({ ...s, evaluations: [...s.evaluations, evaluation] });
+      controller.current = null;
+      setActive(undefined);
+    }
+  }
+  const disabled = busy || unsaved || conflict;
+  const canSend =
+    agent &&
+    tasks.every(
+      (coach) =>
+        coaching.safeParse({
+          provider: agent.provider,
+          engine: agent.engine,
+          coach,
+        }).success,
+    );
+  const approve = review === consent && agent && (
+    <section className="section">
+      <h3>Review before sharing</h3>
+      <p>
+        {tasks.length} request(s) to {providers[agent.provider].name} ·{" "}
+        {agent.engine}. Your provider may charge for each. Only the following
+        text is shared.
+      </p>
+      <p className="response">{question}</p>
+      <p className="response">{s.answer}</p>
+      {tasks.map((t, i) => (
+        <p className="response" key={i}>
+          {t.expectation}
+          {t.kind === "rewrite" && "\n" + t.followUp + "\n" + t.context}
+        </p>
+      ))}
+      <div className="actions">
+        <button className="main" disabled={disabled} onClick={send}>
+          Approve and send
+        </button>
+        <button onClick={() => setReview(undefined)}>Cancel sharing</button>
+      </div>
+    </section>
+  );
+  return (
+    <section className="studio practice-session">
+      <div className="actions spread">
+        <span className="cap">
+          {q.type} · Question v{q.version ?? 1}
+        </span>
+        <button onClick={close} disabled={busy || unsaved}>
+          Back to questions
+        </button>
+      </div>
+      <h2 className="response">{q.text}</h2>
+      <p className="response">{q.detail}</p>
+      <small>
+        {s.label} · {target(company, s)}
+      </small>
+      <div className="section">
+        {q.type === "Behavioral" && !s.answer && (
+          <details>
+            <summary>Start from a private story</summary>
+            <label>
+              Paste a Work Experience story
+              <textarea
+                disabled={disabled}
+                value={story}
+                onChange={(e) => setStory(e.target.value)}
+              />
+            </label>
+            <button
+              disabled={disabled || !story.trim()}
+              onClick={() => edit(story, { story })}
+            >
+              Use this story
+            </button>
+          </details>
+        )}
+        <label>
+          {q.type === "Behavioral" ? "Your response" : "Design notes"}
+          <textarea
+            rows={8}
+            disabled={busy || conflict}
+            value={s.answer}
+            onChange={(e) => edit(e.target.value)}
+          />
+        </label>
+        <small>
+          {source} ·{" "}
+          {unsaved
+            ? "Unsaved"
+            : stored
+              ? "Draft saved locally"
+              : "Saved locally as you type"}{" "}
+          · {status(s)}
+        </small>
+        {conflict && (
+          <p role="alert">
+            This draft changed elsewhere. Copy your text before reopening.
+          </p>
+        )}
+        {unsaved && <button onClick={() => save(s)}>Retry saving</button>}
+        <div className="actions">
+          <button
+            disabled={disabled || !s.answer.trim()}
+            onClick={() => {
+              if (save({ ...s, finished: date })) close();
+            }}
+          >
+            Finish practice
+          </button>
+          <small>
+            {s.round ? "Counts toward this round only." : "No round coverage."}{" "}
+            No proficiency assigned.
+          </small>
+        </div>
+      </div>
+      {q.type === "Behavioral" && (
+        <>
+          <h2>Behavioral evaluation</h2>
+          <small>
+            Core rubric v{rubricVersion} · Runbook v{runbook} · Response{" "}
+            {s.revision}
+          </small>
+          {!verified.length ? (
+            <Link href="/agents" target="_blank" rel="noopener">
+              Connect and test a personal agent
+            </Link>
+          ) : (
+            <label>
+              Agent and model
+              <select
+                value={selection}
+                disabled={busy}
+                onChange={(e) => {
+                  select(e.target.value);
+                  setReview(undefined);
+                }}
+              >
+                <option value="">Choose a tested model</option>
+                {verified.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {providers[t.provider].name} · {t.engine}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {current && !matches && (
+            <p>Feedback is out of date. Evaluate again.</p>
+          )}
+          {index === undefined && !busy && (
+            <button
+              className="main"
+              disabled={disabled || !canSend}
+              onClick={() => setReview(consent)}
+            >
+              Evaluate response
+            </button>
+          )}
+          {agent && !canSend && s.answer.trim() && !chosen && (
+            <p>
+              Use up to 8,000 response characters, 6,000 prompt and detail
+              characters and 3,000 per expectation.
+            </p>
+          )}
+          {index === undefined && approve}
+          {busy && (
+            <button onClick={() => controller.current?.abort()}>
+              Cancel request
+            </button>
+          )}
+          <p aria-live="polite">{message}</p>
+          {checks.map((check, i) => {
+            const card = cards[i];
+            const running = i === active;
+            return (
+              <div key={i}>
+                {i === coreCount && <h2>Company signals</h2>}
+                <article className={"section" + (running ? " running" : "")}>
+                  <h3 className="actions">
+                    {running && <span className="orb3" aria-hidden="true" />}
+                    {check.name}
+                  </h3>
+                  {running && (
+                    <p role="status">
+                      {chosen
+                        ? "Preparing rewrite"
+                        : "Evaluating " + (i + 1) + " of " + checks.length}
+                    </p>
+                  )}
+                  <p className="response">{check.expectation}</p>
+                  {card && <Evidence card={card} />}
+                  {card?.feedback && !busy && index === undefined && (
+                    <button
+                      onClick={() => {
+                        reset();
+                        setIndex(i);
+                      }}
+                    >
+                      Improve with agent
+                    </button>
+                  )}
+                  {index === i && chosen?.feedback && (
+                    <>
+                      {proposal ? (
+                        <>
+                          <h3>Proposed rewrite</h3>
+                          <p className="response">{proposal.proposal}</p>
+                          <button
+                            className="main"
+                            disabled={disabled}
+                            onClick={() =>
+                              edit(proposal.proposal!, {
+                                changes: s.changes.map((c) =>
+                                  c.receipt.id === proposal.receipt.id
+                                    ? { ...c, applied: true }
+                                    : c,
+                                ),
+                              })
+                            }
+                          >
+                            Apply rewrite
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <label>
+                            Additional evidence · {chosen.feedback.followUp}
+                            <textarea
+                              value={context}
+                              maxLength={3000}
+                              disabled={disabled}
+                              onChange={(e) => {
+                                setContext(e.target.value);
+                                setReview(undefined);
+                              }}
+                            />
+                          </label>
+                          <button
+                            disabled={disabled || !canSend}
+                            onClick={() => setReview(consent)}
+                          >
+                            Propose rewrite
+                          </button>
+                          {approve}
+                        </>
+                      )}
+                      <button disabled={busy} onClick={reset}>
+                        Keep my response
+                      </button>
+                    </>
+                  )}
+                </article>
+              </div>
+            );
+          })}
+          {coreCount === checks.length && (
+            <>
+              <h2>Company signals</h2>
+              <p>
+                No documented company signal. Add a source or candidate note in
+                Runbook.
+              </p>
+            </>
+          )}
+          <Reports session={s} />
+        </>
+      )}
+    </section>
+  );
+}

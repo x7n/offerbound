@@ -1,3 +1,9 @@
+import { useRouter } from "next/router";
+import Link from "next/link";
+import { roundLabel, type Session } from "./interviews";
+import { targetUrl } from "./readiness";
+import { criteria } from "./runbook";
+import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import { formats, provenance, type Prompt } from "./interviews";
@@ -16,10 +22,12 @@ export function Runbook({ company, update }: Context) {
           get("name")
             ? update({
                 ...company,
+                runbookVersion: (company.runbookVersion ?? 1) + 1,
                 signals: put(company.signals, {
                   id: signal?.id ?? crypto.randomUUID(),
                   name: get("name"),
                   notes: get("notes"),
+                  example: get("example"),
                   source: get("source"),
                 }),
               })
@@ -35,6 +43,10 @@ export function Runbook({ company, update }: Context) {
           <input name="source" defaultValue={signal?.source} />
         </label>
         <label>
+          Example in action
+          <input name="example" defaultValue={signal?.example} />
+        </label>
+        <label>
           Private notes
           <textarea name="notes" defaultValue={signal?.notes} />
         </label>
@@ -44,7 +56,7 @@ export function Runbook({ company, update }: Context) {
   return (
     <section className="panel">
       <div className="actions spread">
-        <h2>Runbook</h2>
+        <h2>Runbook · v{company.runbookVersion ?? 1}</h2>
         {editor()}
       </div>
       <p>
@@ -58,7 +70,8 @@ export function Runbook({ company, update }: Context) {
             {editor(s)}
           </div>
           <small>Source · {s.source || "Unknown"}</small>
-          <p className="response">{s.notes}</p>
+          <p className="response">Candidate notes · {s.notes || "None"}</p>
+          <small>Example · {s.example || "None recorded"}</small>
         </article>
       ))}
     </section>
@@ -93,6 +106,22 @@ function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
         {labels[type][1]}
         <textarea name="detail" defaultValue={q?.detail} />
       </label>
+      {type === "Behavioral" && (
+        <fieldset>
+          <legend>Evaluate these criteria (leave blank for all)</legend>
+          {Object.keys(criteria).map((name) => (
+            <label className="check" key={name}>
+              <input
+                type="checkbox"
+                name="criteria"
+                value={name}
+                defaultChecked={q?.criteria?.includes(name)}
+              />
+              {name}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <p>Leave roles unchecked for company-wide use.</p>
       {company.roles.map((r) => (
         <label key={r.id} className="check">
@@ -108,9 +137,51 @@ function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
     </>
   );
 }
-export function Questions({ company, update }: Context) {
-  const [role, setRole] = useState("");
-  const [type, setType] = useState("");
+export function Questions(props: Context) {
+  const { company, update } = props;
+  const { query } = useRouter();
+  const target = company.roles.find((r) => r.id === query.role);
+  const round = target?.stages
+    ?.flatMap((s) => s.interviews)
+    .find((r) => r.id === query.round);
+  const [role, setRole] = useState(round ? target!.id : "");
+  const [type, setType] = useState<string>(
+    round && round.type !== "Other" ? round.type : "",
+  );
+  const [open, setOpen] = useState<Session>();
+  if (query.round && !round)
+    return <p>Round unavailable. Return to Overview.</p>;
+  if (open)
+    return (
+      <PracticeWorkspace
+        {...props}
+        initial={open}
+        close={() => setOpen(undefined)}
+      />
+    );
+  const label = round && target ? roundLabel(target, round) : "Standalone";
+  const drafts = company.sessions?.filter(
+    (s) => !s.finished && s.round === round?.id,
+  );
+  function launch(q: Prompt, selected: string) {
+    const saved = drafts?.find(
+      (s) => s.question.id === q.id && s.role === (selected || undefined),
+    );
+    setOpen(
+      saved ?? {
+        id: crypto.randomUUID(),
+        label,
+        round: round?.id,
+        role: selected || undefined,
+        question: q,
+        answer: "",
+        revision: 0,
+        evaluations: [],
+        changes: [],
+      },
+    );
+  }
+
   function editor(q?: Prompt) {
     return (
       <Editor
@@ -123,13 +194,15 @@ export function Questions({ company, update }: Context) {
             ...company,
             questions: put(company.questions, {
               id: q?.id ?? crypto.randomUUID(),
+              version: (q ? (q.version ?? 1) : 0) + 1,
+              criteria: data.getAll("criteria").map(String),
               type: get("type") as Prompt["type"],
               text: get("text"),
               detail: get("detail"),
               roles: data.getAll("roles").map(String),
             }),
           });
-          if (saved) {
+          if (saved && !round) {
             setType("");
             setRole("");
           }
@@ -151,39 +224,87 @@ export function Questions({ company, update }: Context) {
         <h2>Company questions</h2>
         {editor()}
       </div>
-      <p>
-        Link a prompt to any number of roles. Practice it from a matching
-        interview on Overview.
-      </p>
-      <div className="grid">
-        <select
-          aria-label="Filter by type"
-          value={type}
-          onChange={(e) => setType(e.target.value)}
-        >
-          <option value="">All types</option>
-          {formats.map((f) => (
-            <option key={f}>{f}</option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter by role"
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-        >
-          <option value="">All roles</option>
-          {company.roles.map((r) => (
-            <option key={r.id} value={r.id}>
-              {roleName(r)}
-            </option>
-          ))}
-        </select>
+      {round ? (
+        <>
+          <p>
+            Preparing for {label} · {roleLabel(company, role)}
+          </p>
+          <Link href={targetUrl(company, target) + "&view=Questions"}>
+            Leave round and browse all questions
+          </Link>
+        </>
+      ) : (
+        <p>
+          Standalone practice stays in question history. Select a role to use
+          its level.
+        </p>
+      )}
+      <div className="bank-filters">
+        <label>
+          Type
+          <select
+            disabled={!!round && round.type !== "Other"}
+            aria-label="Filter by type"
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+          >
+            <option value="">All types</option>
+            {formats.map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Role
+          <select
+            disabled={!!round}
+            aria-label="Filter by role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+          >
+            <option value="">All roles</option>
+            {company.roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {roleName(r)}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
+      {drafts
+        ?.filter(
+          (s) =>
+            (!role || s.role === role) &&
+            (!type || type === s.question.type) &&
+            !visible?.some(
+              (q) =>
+                q.id === s.question.id &&
+                (role || undefined) === s.role &&
+                q.type === s.question.type,
+            ),
+        )
+        .map((s) => (
+          <button key={s.id} className="quiet" onClick={() => setOpen(s)}>
+            Resume {s.question.text} ·{" "}
+            {s.role ? roleLabel(company, s.role) : label}
+          </button>
+        ))}
       {!visible?.length && <p>No questions in this view.</p>}
       {visible?.map((q) => {
         const past = company.practice?.filter(
-          (p) => !p.paused && p.question === q.id,
+          (p) =>
+            !p.paused &&
+            p.question === q.id &&
+            !company.sessions?.some((s) => s.id === p.id),
         );
+        const history =
+          company.sessions?.filter(
+            (s) => s.finished && s.question.id === q.id,
+          ) ?? [];
+        const saved = drafts?.find(
+          (s) => s.question.id === q.id && s.role === (role || undefined),
+        );
+        const count = history.length + (past?.length ?? 0);
         return (
           <article className="record" key={q.id}>
             <div className="actions spread">
@@ -200,10 +321,23 @@ export function Questions({ company, update }: Context) {
                     .join(" / ")
                 : "Company-wide"}
             </small>
-            {!!past?.length && (
+            {q.type !== "Coding" && (
+              <div className="actions">
+                <button onClick={() => launch(q, role)}>
+                  {saved ? "Resume practice" : "Practice question"}
+                </button>
+                {saved && saved.question.version !== q.version && (
+                  <small>Saved question v{saved.question.version ?? 1}</small>
+                )}
+              </div>
+            )}
+            {!!count && (
               <details>
-                <summary>Practice history ({past.length})</summary>
-                {past.map((p) => (
+                <summary>Practice history ({count})</summary>
+                {history.map((s) => (
+                  <SessionHistory key={s.id} session={s} company={company} />
+                ))}
+                {past?.map((p) => (
                   <div key={p.id}>
                     <strong>
                       {p.date} · {p.name} · {roleLabel(company, p.role)}
