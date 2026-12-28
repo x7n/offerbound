@@ -1,4 +1,4 @@
-import { Fit } from "./resume/FitReview";
+import { useFit } from "./resume/FitReview";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { readWorkspace } from "./plan";
@@ -13,7 +13,7 @@ import {
 
 type Record = ReturnType<typeof openings>[number];
 
-export function PostingDetails({ opening }: Pick<Record, "opening">) {
+function Details({ opening }: Pick<Record, "opening">) {
   const link = postingLink(opening.source);
   return (
     <>
@@ -31,26 +31,40 @@ export function PostingDetails({ opening }: Pick<Record, "opening">) {
       ) : (
         <small>{opening.source}</small>
       )}
-      {opening.description && <Fit key={opening.id} opening={opening} />}
     </>
   );
 }
 
-export function OpeningCard({
+export function PostingDetails({ opening }: Pick<Record, "opening">) {
+  const { controls } = useFit(opening);
+  return (
+    <>
+      <Details opening={opening} />
+      {controls}
+    </>
+  );
+}
+
+function OpeningCard({
   record,
   navigation,
+  visible,
 }: {
+  visible: boolean;
   record: Record;
   navigation: TargetNavigation;
 }) {
   const { company, role, opening } = record;
+  const { open, controls } = useFit(opening);
+  if (!visible && !open) return null;
   return (
     <article className="record">
       <small>
         {company.name} · {opening.date}
       </small>
       <h2>{opening.title}</h2>
-      <PostingDetails opening={opening} />
+      <Details opening={opening} />
+      {controls}
       {role && (
         <Link {...targetLink(navigation, company, role)}>
           Continue company setup
@@ -177,14 +191,11 @@ export default function Intake({
         </small>
       </form>
       <div aria-live="polite">{message && <p>{message}</p>}</div>
-      {record &&
-        (companyId === record.company.id ? (
-          <Link {...targetLink(navigation, record.company, record.role)}>
-            {record.opening.title} · Continue company setup
-          </Link>
-        ) : (
-          <OpeningCard record={record} navigation={navigation} />
-        ))}
+      {record && companyId === record.company.id && (
+        <Link {...targetLink(navigation, record.company, record.role)}>
+          {record.opening.title} · Continue company setup
+        </Link>
+      )}
       {pending
         .filter((source) => source !== reading)
         .map((source) => (
@@ -219,16 +230,16 @@ export default function Intake({
             </div>
           </article>
         ))}
-      {inbox &&
-        openings(plan)
-          .filter((item) => item.opening.id !== (record && record.opening.id))
-          .map((item) => (
-            <OpeningCard
-              key={item.opening.id}
-              record={item}
-              navigation={navigation}
-            />
-          ))}
+      {openings(plan)
+        .filter((item) => item.company.id !== companyId)
+        .map((item) => (
+          <OpeningCard
+            key={item.opening.id}
+            record={item}
+            navigation={navigation}
+            visible={inbox || (!!record && item.opening.id === record.opening.id)}
+          />
+        ))}
     </section>
   );
 }

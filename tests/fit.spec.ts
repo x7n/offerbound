@@ -653,3 +653,84 @@ test("deleting a resume discards its existing and late fit receipts only", async
   await expect(receipts).toContainText(copy.slice(0, 8) + " · Completed");
   await expect(page.locator(".fit")).not.toContainText("Pasted resume");
 });
+
+test("capturing another posting preserves an active fit check and private edits", async ({ page }) => {
+  test.setTimeout(60000);
+  await setup(page);
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/local-resume", async (route) => {
+    await pending.promise;
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body: [
+        { type: "fit", checks },
+        { type: "complete", data: { feedback: { checks }, usage: {} } },
+      ].map((event) => JSON.stringify(event) + "\n").join(""),
+    });
+  });
+  const url = "https://job-boards.greenhouse.io/harbor/jobs/123";
+  await page.route("https://boards-api.greenhouse.io/v1/boards/harbor/jobs/123", (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        id: 123, absolute_url: url, company_name: "Harbor Labs",
+        title: "Platform Engineer", content: posting,
+      },
+    }),
+  );
+  const original = page.locator(".fit");
+  const sent = page.waitForRequest("**/local-resume");
+  await original.getByText("Approve and send").click();
+  await sent;
+  const input = page.getByLabel("Paste a job URL");
+  await input.fill(url);
+  await input.press("Enter");
+  await expect(page.getByText("Opening saved.")).toBeVisible();
+  pending.resolve();
+  await expect(original.getByText("50% evidence coverage")).toBeVisible();
+  await page.getByText("Close fit review").click();
+
+  const captured = page.locator("article.record").filter({ hasText: "Platform Engineer" });
+  await captured.getByText("Check resume fit").click();
+  const picker = captured.getByLabel("Saved resume version");
+  await picker.selectOption({ index: 1 });
+  const version = await picker.inputValue();
+  await captured.getByText("Approve and send").click();
+  const proposal = captured.getByLabel("Proposed wording");
+  await proposal.fill(edited);
+  await input.fill("https://example.org/another");
+  await input.press("Enter");
+  await expect(page.getByText("Needs retry")).toBeVisible();
+  await expect(picker).toHaveValue(version);
+  await expect(proposal).toHaveValue(edited);
+  await expect(captured.getByText("50% evidence coverage")).toBeVisible();
+  await expect(captured.locator(".receipt")).toHaveCount(1);
+});
+
+for (const change of ["opening", "model test", "connection"]) {
+  test(`fit rejects a result after a changed ${change}`, async ({ page }) => {
+    await setup(page);
+    await page.route("**/local-resume", async (route) => {
+      await page.evaluate((change) => {
+        const key = "offerbound.plan.v2";
+        const plan = JSON.parse(localStorage.getItem(key)!);
+        if (change === "opening")
+          plan.companies[0].openings[0].description += " Additional requirement.";
+        else if (change === "model test") plan.tests[0].id = crypto.randomUUID();
+        else plan.connections = [];
+        localStorage.setItem(key, JSON.stringify(plan));
+      }, change);
+      await route.fulfill({
+        contentType: "application/x-ndjson",
+        body: JSON.stringify({
+          type: "complete",
+          data: { feedback: { checks }, usage: {} },
+        }) + "\n",
+      });
+    });
+    await page.getByText("Approve and send").click();
+    await expect(page.locator(".fit .receipt")).toContainText("Failed");
+    await expect(page.getByText(/% evidence coverage/)).toHaveCount(0);
+    await expect(page.getByLabel("Proposed wording")).toHaveCount(0);
+  });
+}

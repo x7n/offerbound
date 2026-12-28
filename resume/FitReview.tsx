@@ -2,8 +2,9 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReceiptView } from "../AgentControls";
 import { providers, type Receipt } from "../agents";
-import { testedModels, usePlan, type Workspace } from "../plan";
-import type { openings } from "../postings";
+import { readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
+import { openings } from "../postings";
+import { deletionChannel } from "./channels";
 import { readResult } from "./events";
 import {
   fitFieldLimit,
@@ -28,9 +29,9 @@ type Opening = ReturnType<typeof openings>[number]["opening"];
 type FitReceipt = Receipt & { resumeId: string; label: string };
 type Choice = { version: ResumeVersion; number: number; record: Resume };
 
-export function Fit({ opening }: { opening: Opening }) {
+export function useFit(opening: Opening) {
   const [open, setOpen] = useState(false);
-  return (
+  const controls = opening.description && (
     <div>
       <button aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? "Close fit review" : "Check resume fit"}
@@ -38,6 +39,7 @@ export function Fit({ opening }: { opening: Opening }) {
       {open && <Picker opening={opening} />}
     </div>
   );
+  return { open, controls };
 }
 
 function Picker({ opening }: { opening: Opening }) {
@@ -51,7 +53,7 @@ function Picker({ opening }: { opening: Opening }) {
   const [model, setModel] = useState("");
   const [message, setMessage] = useState("");
   useEffect(() => {
-    const channel = new BroadcastChannel("offerbound-resume-deletions");
+    const channel = new BroadcastChannel(deletionChannel);
     channel.onmessage = ({ data }) => {
       setLibrary(({ records, receipts }) => ({
         records: records?.filter((r) => r.id !== data),
@@ -150,7 +152,7 @@ function Picker({ opening }: { opening: Opening }) {
             agent.id,
             agent.provider,
             agent.engine,
-            opening.description,
+            opening,
           ])}
           choice={choice}
           workspace={workspace}
@@ -253,9 +255,23 @@ function Review({
     setResult(undefined);
     setRunning(true);
     setError("");
+    let latest = workspace;
     function current() {
       signal.throwIfAborted();
-      if (!workspace.isCurrent()) throw Error();
+      if (latest.isCurrent()) return;
+      const next = readWorkspace();
+      if (!next) throw Error();
+      const posting = openings(next.plan).find(
+        (item) => item.opening.id === opening.id,
+      );
+      if (
+        JSON.stringify(posting?.opening) !== JSON.stringify(opening) ||
+        !testedModels(next.plan).some(
+          (test) => test.id === agent.id && test.provider === provider && test.engine === engine,
+        )
+      )
+        throw Error();
+      latest = next;
     }
     try {
       if (

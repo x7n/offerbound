@@ -72,7 +72,6 @@ export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
     if (
       !key ||
       seen.has(key) ||
-      !task.posting.includes(row.requirement) ||
       !containsFact(task.posting, row.requirement, termBoundary) ||
       (i < rows.length - 1 && !check.safeParse(row).success) ||
       (row.status !== undefined &&
