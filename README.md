@@ -567,6 +567,9 @@ For backup coverage and limits, see [local backup and inspection](docs/backup.md
 
 Open a saved version or follow a submitted resume link. Choose
 **Download full resume (.txt)**, **Download PDF** or **Download Word (.docx)**.
+If the version contains only private story facts, the only download
+available is an empty TXT file.
+
 The formatted files use one single-column Offerbound template and a generic
 versioned filename. They use the selected snapshot, including private Profile
 fields and any unverified wording. Check the file before sharing it.

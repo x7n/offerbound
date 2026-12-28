@@ -98,8 +98,9 @@ affected wording when a fact changes and require review again.
 
 A fit check maps each job requirement to evidence, gaps or uncertainty. Missing
 documentation is a reason to ask a question. It cannot establish that the
-candidate lacks the skill. Export approved versions to PDF or Word. The
-candidate submits applications externally and records submission manually.
+candidate lacks the skill. See [Resume studio](../README.md#resume-studio)
+for private version downloads and approved story exports.
+The candidate submits applications externally and records submission manually.
 Exporting a resume never advances the application stage.
 
 ### Agent and usage
@@ -179,10 +180,8 @@ explicit handoff and return of selected context for an external agent. Defer
 direct provider integrations, automated scheduling and feed ingestion.
 
 Validate the release by walking the three journeys above on desktop and mobile.
-Open decisions include the initial rubric scales, recall intervals, supported
-agent exchange formats and the layout for formatted resume exports. See
-[Resume studio](../README.md#resume-studio) for private version downloads
-and approved story exports.
+Open decisions include the initial rubric scales, recall intervals and
+supported agent exchange formats.
 
 ## Non-goals
 
