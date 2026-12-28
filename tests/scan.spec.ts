@@ -458,6 +458,47 @@ test("education and summary share the stream and request limit", () => {
   }
 });
 
+async function mockAgent(page: Page) {
+  const stream = await page.evaluateHandle(() => {
+    const original = window.fetch;
+    const state = {
+      calls: [] as string[],
+      aborted: false,
+      controller: undefined as
+        ReadableStreamDefaultController<Uint8Array> | undefined,
+    };
+    window.fetch = async (input, init) => {
+      if (input !== "/local-resume") return original(input, init);
+      state.calls.push(String(init?.body));
+      init?.signal?.addEventListener("abort", () => {
+        state.aborted = true;
+        state.controller?.error(Error());
+      });
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            state.controller = c;
+          },
+        }),
+        { headers: { "Content-Type": "application/x-ndjson" } },
+      );
+    };
+    return state;
+  });
+  const emit = (events: unknown[], end = false) =>
+    stream.evaluate(
+      (s, { events, end }) => {
+        for (const event of events)
+          s.controller!.enqueue(
+            new TextEncoder().encode(JSON.stringify(event) + "\n"),
+          );
+        if (end) s.controller!.close();
+      },
+      { events, end },
+    );
+  return { stream, emit };
+}
+
 async function upload(
   page: Page,
   text = source,
@@ -487,32 +528,7 @@ async function upload(
   await page.reload();
   const preview = page.locator(".scope");
   await expect(preview).toContainText("Profile stays local");
-  const stream = await page.evaluateHandle(() => {
-    const original = window.fetch;
-    const state = {
-      calls: [] as string[],
-      aborted: false,
-      controller: undefined as
-        ReadableStreamDefaultController<Uint8Array> | undefined,
-    };
-    window.fetch = async (input, init) => {
-      if (input !== "/local-resume") return original(input, init);
-      state.calls.push(String(init?.body));
-      init?.signal?.addEventListener("abort", () => {
-        state.aborted = true;
-        state.controller?.error(Error());
-      });
-      return new Response(
-        new ReadableStream({
-          start(c) {
-            state.controller = c;
-          },
-        }),
-        { headers: { "Content-Type": "application/x-ndjson" } },
-      );
-    };
-    return state;
-  });
+  const { stream, emit } = await mockAgent(page);
   const choose = page.getByLabel("Scan agent and model");
   await choose.selectOption({ label: "Claude Code · claude-sonnet-5-6" });
   const consent = page.getByLabel(/Include Profile/);
@@ -555,17 +571,6 @@ async function upload(
   await expect(page.locator(".intro")).toBeVisible();
   if (method !== "local" && method !== "oversize")
     await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(1);
-  const emit = (events: unknown[], end = false) =>
-    stream.evaluate(
-      (s, { events, end }) => {
-        for (const event of events)
-          s.controller!.enqueue(
-            new TextEncoder().encode(JSON.stringify(event) + "\n"),
-          );
-        if (end) s.controller!.close();
-      },
-      { events, end },
-    );
   return { stream, preview, emit };
 }
 
@@ -793,7 +798,9 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
   test(
     "automatic baseline overlaps extraction, protects Profile and handles " +
       finish,
-    async ({ page }) => {
+    async ({ page }, info) => {
+      if (info.project.name === "mobile")
+        await page.emulateMedia({ reducedMotion: "reduce" });
       const { stream, emit } = await upload(page, source, true);
       const viewport = page.getByRole("region", { name: "Resume sections" });
       await expect(viewport).toBeVisible();
@@ -885,11 +892,16 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
           true,
         );
       await expect(page.getByText("Stop scan")).toHaveCount(0);
-      if (finish === "complete")
+      if (finish === "complete") {
+        await expect.poll(() => viewport.evaluate((el) => {
+          const area = el.getBoundingClientRect();
+          const finding = el.querySelector(".evaluation article:last-child p")!.getBoundingClientRect();
+          return el.scrollTop > 0 && finding.top >= area.top && finding.bottom <= area.bottom;
+        })).toBe(true);
         await expect(page.locator(".evaluation")).toContainText(
           "Lead with this dashboard.",
         );
-      else {
+      } else {
         if (finish !== "fail")
           expect(await stream.evaluate((s) => s.aborted)).toBe(true);
         await expect(page.locator(".evaluation")).not.toContainText(
@@ -944,7 +956,8 @@ test("connected drop cannot review a stale draft after a concurrent edit", async
     true,
   );
   await expect(page.getByText(/Automatic review skipped/)).toBeVisible();
-  await expect(page.getByText("Unsaved in this browser")).toBeVisible();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Saved resumes" })).toBeEnabled();
   expect(await stream.evaluate((s) => s.calls.length)).toBe(1);
   await other.reload();
   await expect(other.getByText("New Name", { exact: true })).toBeVisible();
@@ -1260,6 +1273,8 @@ for (const phase of ["preliminary", "pending", "final"]) {
     }
     if (phase === "pending")
       await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
+    await expect(page.getByRole("button", { name: "Saved resumes" })).toBeEnabled();
+    await expect(page.getByText("Retry save")).toHaveCount(0);
     expect(await stream.evaluate((s) => s.calls.length)).toBe(phase === "preliminary" ? 1 : 2);
   });
 }
@@ -1562,11 +1577,37 @@ for (const target of ["", "Harbor Labs"]) {
   });
 }
 
+test("saved scan retry discloses and uses the current runbook", async ({ page }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({});
+  await expect(page.getByText(/Scan failed/)).toBeVisible();
+  await page.getByText(/Resume evaluation runbook/).click();
+  const rule = "Check the release cadence.";
+  await page.getByRole("textbox", { name: "Overall", exact: true }).fill(rule);
+  await page.getByText("Save new version").click();
+  const retry = page.locator(".resume-scan");
+  await expect(retry).toContainText("Resume review v2");
+  await expect(retry).toContainText(rule);
+  expect(await stream.evaluate(s => s.calls.length)).toBe(1);
+  await retry.getByText("Start scan").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  expect(await stream.evaluate(s => JSON.parse(s.calls[2]).task)).toMatchObject({
+    version: "Resume review v2", rubric: { criteria: { Overall: rule } },
+  });
+  await complete({ finding: "Check cadence.", excerpt: "Built a release dashboard" });
+  await expect(page.locator(".evaluation")).toContainText("Resume review v2");
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+});
+
 test("inline resume review asks for facts, checks a proposal and keeps the saved version intact", async ({
   page,
 }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const { stream, emit } = await upload(page);
+  let { stream, emit } = await upload(page);
   const calls = () =>
     stream.evaluate((s) => s.calls.map((body) => JSON.parse(body).task));
   const complete = (feedback: unknown) =>
@@ -1579,6 +1620,11 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   await expect(
     page.getByText("Evaluation complete.", { exact: false }),
   ).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByLabel(/verified the facts/).check();
+  page.on("dialog", dialog => dialog.accept());
+  await page.getByText("Save role to Work Experience").click();
+  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
   await page.getByText("Save as a resume", { exact: true }).click();
   await page.getByText("Open and edit", { exact: true }).click();
   await page.locator(".company-head").click();
@@ -1593,12 +1639,77 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
   await expect(page.getByText(/Earlier Overall finding/)).toBeVisible();
   await expect(page.getByText("Save version", { exact: true })).toBeDisabled();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  const submitted = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("offerbound-resumes");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction("drafts", "readwrite");
+    const cursor = tx.objectStore("drafts").openCursor();
+    const sent = await new Promise((resolve, reject) => {
+      tx.onabort = reject;
+      cursor.onsuccess = () => {
+        const row = cursor.result!;
+        const draft = row.value;
+        delete draft.companies[0].roles[0].stories[0].id;
+        row.update(draft);
+        tx.oncomplete = () => resolve({
+          resumeId: row.key, versionId: draft.versions[0].versionId, number: 1, label: "ada.md",
+        });
+      };
+    });
+    db.close();
+    const plan = JSON.parse(localStorage.getItem("offerbound.plan.v1")!);
+    const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+    const company = {
+      id: crypto.randomUUID(), name: "Harbor", roles: [role], applications: [{
+        id: crypto.randomUUID(), role: role.id, title: "Core", status: "Applied",
+        schedule: [], next: "", notes: "", submitted: sent,
+      }],
+    };
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      ...plan, companies: [company], selected: company.id,
+    }));
+    return sent;
+  });
+  const preserved = () => page.evaluate(async () => {
+    async function read(name: string, store: string) {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const request = indexedDB.open(name);
+        request.onsuccess = () => resolve(request.result);
+      });
+      const values = await new Promise<unknown[]>((resolve) => {
+        const request = db.transaction(store).objectStore(store).getAll();
+        request.onsuccess = () => resolve(request.result);
+      });
+      db.close();
+      return values;
+    }
+    return {
+      versions: await read("offerbound-resumes", "versions"),
+      originals: await read("offerbound-resumes", "originals"),
+      shared: await read("offerbound-experience", "records"),
+      submitted: JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0].applications[0].submitted,
+    };
+  });
+  const before = await preserved();
+  expect(before.shared).toMatchObject([{ companies: [{ employer: "Cedar Labs" }] }]);
+  expect(before.originals).toMatchObject([{ text: source }]);
+  expect(before.versions).toHaveLength(1);
+  expect(before.submitted).toEqual(submitted);
+  await page.reload();
+  ({ stream, emit } = await mockAgent(page));
+  await expect(page.getByText("Submitted · Version 1")).toBeVisible();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  await page.getByText(/Resume evaluation runbook/).click();
   await page.getByText("Rerun evaluation").click();
   await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Preview requests").click();
-  expect(await calls()).toHaveLength(2);
+  expect(await calls()).toHaveLength(0);
   await page.getByText("Approve and send").click();
-  for (const i of [3, 4, 5]) {
+  for (const i of [1, 2, 3]) {
     await expect.poll(async () => (await calls()).length).toBe(i);
     const input = (await calls()).at(-1);
     expect(input).toMatchObject({
@@ -1619,15 +1730,15 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   const unsavedRule = page.getByRole("textbox", { name: "Impact", exact: true });
   await unsavedRule.fill("Unfinished criterion");
   await help();
-  expect(await calls()).toHaveLength(5);
+  expect(await calls()).toHaveLength(3);
   const draft = card.getByText("Approve and draft rewrite");
   await draft.click();
-  await expect.poll(async () => (await calls()).length).toBe(6);
+  await expect.poll(async () => (await calls()).length).toBe(4);
   await card.getByText("Cancel rewrite").click();
   await expect(unsavedRule).toHaveValue("Unfinished criterion");
   await expect(card.getByRole("textbox")).toHaveValue(answer);
   await draft.click();
-  await expect.poll(async () => (await calls()).length).toBe(7);
+  await expect.poll(async () => (await calls()).length).toBe(5);
   await complete({ wording: "Invented 90% savings." });
   await expect(card.getByText(/No verified proposal/)).toBeVisible();
   await expect(card.getByRole("textbox")).toHaveValue(answer);
@@ -1640,7 +1751,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
       Overall: "Action first.",
     },
   };
-  for (const i of [8, 9]) {
+  for (const i of [6, 7]) {
     await draft.click();
     await expect.poll(async () => (await calls()).length).toBe(i);
     const tasks = await calls();
@@ -1648,7 +1759,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
     expect(tasks.at(-1)).toMatchObject({
       kind: "resumeRewrite",
       answer,
-      rubric: tasks[4].rubric,
+      rubric: tasks[2].rubric,
       contribution: result.experience[0].contribution,
     });
     expect(JSON.stringify(tasks)).not.toMatch(
@@ -1662,7 +1773,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
     await expect(
       page.getByText("Save version", { exact: true }),
     ).toBeDisabled();
-    if (i === 8) {
+    if (i === 6) {
       await card.getByText("Dismiss proposal").click();
       await help();
     }
@@ -1683,32 +1794,28 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   await page.locator(".company-head").click();
   await expect(page.locator(".story-summary")).toContainText(answer);
   await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
-  const saved = await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve) => {
-      const request = indexedDB.open("offerbound-resumes");
-      request.onsuccess = () => resolve(request.result);
-    });
-    const values = await Promise.all(
-      ["versions", "originals"].map(
-        (store) =>
-          new Promise<unknown[]>((resolve) => {
-            const request = db.transaction(store).objectStore(store).getAll();
-            request.onsuccess = () => resolve(request.result);
-          }),
-      ),
-    );
-    db.close();
-    return values;
-  });
-  expect(saved[0]).toHaveLength(1);
-  expect(saved[1][0]).toMatchObject({ text: source });
-  expect(JSON.stringify(saved)).not.toContain(answer);
-  await page.getByText("Edit story", { exact: true }).click();
+  expect(await preserved()).toEqual(before);
+  await page.getByRole("button", { name: /^Version 1 ·.*Submitted/ }).click();
+  await expect(page.locator(".snapshot")).toContainText(excerpt);
+  await expect(page.locator(".snapshot")).not.toContainText(answer);
+  await page.getByLabel(/verified the facts/).check();
+  await page.getByText("Save role to Work Experience").click();
+  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  const copied = (await preserved()).shared;
+  expect(copied).toMatchObject([{ companies: [{ roles: [
+    expect.anything(), { stories: [{ wording: expect.stringContaining(answer) }] },
+  ] }] }]);
+  expect(copied[0]).not.toHaveProperty("companies.0.roles.1.stories.0.confirmation");
+  await page.getByText("Copy from Work Experience").click();
+  await page.getByRole("button", { name: /^Copy Cedar Labs/ }).last().click();
+  await expect(page.locator(".story-summary").last()).toContainText(answer);
+  await expect(page.getByLabel(/verified the facts/).last()).toBeDisabled();
+  await page.getByText("Edit story", { exact: true }).first().click();
   await page
     .getByRole("textbox", { name: "Outcome", exact: true })
     .fill("Changed evidence.");
   await expect(page.getByText("Confirmed evidence")).toHaveCount(0);
-  await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+  await expect(page.getByLabel(/verified the facts/).first()).toBeDisabled();
 });
 
 test("editing source facts aborts a pending rewrite and retains the edit", async ({
@@ -1734,12 +1841,52 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(3);
   await page.getByText("Edit story", { exact: true }).click();
   const wording = page.getByRole("textbox", { name: "Resume wording" });
+  const original = await wording.inputValue();
   await wording.fill("My latest edit.");
   await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
   await expect(page.getByText("Apply to working draft")).toHaveCount(0);
   await expect(page.getByText("Help me rewrite")).toHaveCount(0);
   await expect(wording).toHaveValue("My latest edit.");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await wording.fill(original);
+  await page.getByText("Help me rewrite").click();
+  await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced release delays.");
+  await expect(page.getByLabel("I confirm these facts")).not.toBeChecked();
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+});
+
+test("a stale rewrite retains the answer without blocking navigation", async ({ page, context }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ finding: "What changed?", excerpt: "Built a release dashboard" });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByText("Help me rewrite").click();
+  const answer = page.locator(".story-feedback textarea");
+  await answer.fill("Reduced delays.");
+  await page.getByLabel("I confirm these facts").check();
+  await page.getByText("Approve and draft rewrite").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await other.getByText("Continue review").click();
+  await other.getByText("Edit profile").click();
+  await other.getByLabel("Full name").fill("New name");
+  await expect(other.getByText("Saved in this browser")).toBeVisible();
+  await complete({
+    safe: true, order: ["contribution", "answer"],
+    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+  });
+  await expect(answer).toHaveValue("Reduced delays.");
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
+  await page.getByRole("button", { name: "Saved resumes" }).click();
+  await page.getByText("Continue review").click();
+  await expect(page.getByText("New name", { exact: true })).toBeVisible();
 });
 
 test("a failed baseline write remains recoverable without a success message", async ({ page }) => {

@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { currentPart, type useUploadScan } from "./Scanning";
-import { runbook } from "./protocol";
 
 const titles = {
   profile: "Profile",
@@ -21,7 +20,9 @@ export function ScanFlow({
 }) {
   const { running, status, view, review } = upload;
   const [paused, setPaused] = useState<typeof upload.run>();
-  const following = paused !== upload.run;
+  const [expanded, setExpanded] = useState(0);
+  const activity = running || (!!review && expanded !== upload.run);
+  const following = activity && paused !== upload.run;
   const area = useRef<HTMLDivElement>(null);
   const part = currentPart(view);
   const target = part ?? (review ? "evaluation" : undefined);
@@ -69,7 +70,6 @@ export function ScanFlow({
         : "smooth",
     });
   }, [target, following, last, review?.finding, review?.note]);
-  const activity = running || !!review;
   return (
     <>
       {running ? (
@@ -103,7 +103,11 @@ export function ScanFlow({
       )}
       <div
         ref={area}
-        className={running || review?.note ? "scan-viewport" : undefined}
+        className={activity ? "scan-viewport" : undefined}
+        onClick={(event) => {
+          if (!running && activity && (event.target as Element).closest("button, input, textarea, select"))
+            setExpanded(upload.run);
+        }}
         role={activity ? "region" : undefined}
         aria-label={activity ? "Resume sections" : undefined}
         tabIndex={activity ? 0 : undefined}
@@ -135,7 +139,7 @@ export function ScanFlow({
             }
           >
             <span className="cap">
-              Baseline · {review.version ?? runbook.version} · Experience only
+              Baseline · {review.version ?? upload.version} · Experience only
             </span>
             <h2>
               {review.pending && (

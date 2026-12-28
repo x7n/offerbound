@@ -407,6 +407,20 @@ export function localCompanies(text: string) {
 
 export type Recognition = Pick<Draft, "companies" | "template">;
 
+function copyCompanies(companies: Company[]) {
+  const copy = structuredClone(companies);
+  for (const company of copy) {
+    for (const role of company.roles) {
+      for (const story of role.stories) {
+        if (!story.confirmation) continue;
+        delete story.confirmation;
+        if (!supportedNumbers(story)) story.approved = false;
+      }
+    }
+  }
+  return copy;
+}
+
 export function createBlank() {
   return create({ blank: true, name: "Blank draft", text: "" });
 }
@@ -418,7 +432,9 @@ export async function create(source: Original, detected?: Recognition,
     ...duplicate,
     // A duplicate may already differ from its preserved original.
     revision: duplicate ? 1 : 0,
-    companies: detected?.companies ?? localCompanies(source.text),
+    companies: duplicate && detected
+      ? copyCompanies(detected.companies)
+      : detected?.companies ?? localCompanies(source.text),
     template: detected?.template ?? readTemplate(source.text),
     receipts: [],
     findings: [],
@@ -446,12 +462,14 @@ export async function currentRevision(id: string, revision: number) {
   }
 }
 
+export class DraftConflict extends Error {}
+
 export async function save(id: string, next: Draft, expected: number) {
   const db = await connect();
   try {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
-    if (stored?.revision !== expected) throw new Error("Draft changed");
+    if (stored?.revision !== expected) throw new DraftConflict("Draft changed");
     await Promise.all([tx.store.put(restoreDraft(next), id), tx.done]);
   } finally {
     db.close();
@@ -679,7 +697,6 @@ export async function saveTailored(
       const story = stories[index];
       if (!story || !wording.trim() || wording.trim() === story.wording.trim() ||
           !supportedNumbers({ ...story, wording })) throw Error();
-      delete story.confirmation;
       story.wording = wording.trim();
     }
     const resumeId = Date.now() + "-" + crypto.randomUUID();
@@ -687,7 +704,7 @@ export async function saveTailored(
     const savedAt = new Date();
     const draft = restoreDraft({
       name, tailoredFrom: from, revision: 1,
-      companies: base.companies, template: base.template,
+      companies: copyCompanies(base.companies), template: base.template,
       versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
     });
     const version: ResumeVersion = {

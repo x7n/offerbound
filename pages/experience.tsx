@@ -17,6 +17,7 @@ import {
   library,
   submissions,
   deleteResume,
+  DraftConflict,
   save,
   saveVersion,
   resumeName,
@@ -321,7 +322,7 @@ function Studio({
       window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [state, busy]);
-  async function flush() {
+  async function flush(agentBase?: Resume) {
     if (writing.current) return false;
     writing.current = true;
     setState("Saving");
@@ -340,7 +341,21 @@ function Studio({
       }
       setState("Saved");
       return true;
-    } catch {
+    } catch (error) {
+      if (
+        error instanceof DraftConflict &&
+        agentBase &&
+        saved.current === agentBase.draft.revision &&
+        latest.current.draft.revision === saved.current + 1
+      ) {
+        latest.current = agentBase;
+        pending.delete(agentBase.id);
+        setRecord(agentBase);
+        upload.invalidate();
+        setMessage("Draft changed in another tab. Reopen before continuing.");
+        setState("Saved");
+        return false;
+      }
       setState("Unsaved");
       return false;
     } finally {
@@ -352,13 +367,17 @@ function Studio({
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     const previous = latest.current;
+    const agentWrite = draft.receipts.length > previous.draft.receipts.length;
+    if (agentWrite && !writing.current && saved.current !== previous.draft.revision)
+      return false;
     const companiesChanged =
       JSON.stringify(draft.companies) !==
       JSON.stringify(previous.draft.companies);
     const metadataChanged =
       draft.name !== previous.draft.name ||
       draft.targetCompany !== previous.draft.targetCompany ||
-      draft.targetRole !== previous.draft.targetRole;
+      draft.targetRole !== previous.draft.targetRole ||
+      draft.runbooks?.length !== previous.draft.runbooks?.length;
     if (restoring || metadataChanged) {
       const contentChanged =
         companiesChanged ||
@@ -374,11 +393,12 @@ function Studio({
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
     setMessage("");
-    return flush();
+    return flush(agentWrite ? previous : undefined);
   }
   const { draft, source } = record;
   const approved = approvedText(record);
-  const version = (draft.runbooks?.at(-1) ?? runbook).version;
+  const book = draft.runbooks?.at(-1) ?? runbook;
+  const version = book.version;
   const findings = [draft.baseline, ...draft.findings.slice().reverse()].flatMap(item =>
     item?.link && item.requestId ? [{ ...item, link: item.link, requestId: item.requestId }] : []);
   const progress = scan?.storyIds ? {
@@ -586,10 +606,11 @@ function Studio({
           />
           <small role="status">{state} in this browser</small>
         </div>
+        {message && <p role="status">{message}</p>}
         {state === "Unsaved" && (
           <div role="alert">
             Save failed. Check storage or another tab for changes. Copy your
-            work before leaving.<button onClick={flush}>Retry save</button>
+            work before leaving.<button onClick={() => flush()}>Retry save</button>
           </div>
         )}
         {records.length > 1 && (
@@ -648,6 +669,7 @@ function Studio({
                 <ResumeScan
                   workspace={workspace}
                   source={source.text}
+                  book={book}
                   start={upload.start}
                 />
               </details>
@@ -730,7 +752,6 @@ function Studio({
                 Export TXT
               </button>
             </div>
-            <p role="status">{message}</p>
             {!!copies.length && (
               <details>
                 <summary>Approved text history ({copies.length})</summary>

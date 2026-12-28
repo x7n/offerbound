@@ -283,8 +283,6 @@ function preliminary(
   };
 }
 
-// Never send the original as if it reflected draft edits. Only scan receipts,
-// renames and version saves can account for revisions without user edits to content.
 export function canScanOriginal(draft: Draft) {
   return (
     draft.revision - (draft.metadataWrites ?? 0) ===
@@ -306,7 +304,7 @@ export function useUploadScan(
   const [status, setStatus] = useState(entry?.message ?? "");
   const [retry, setRetry] = useState(!!entry && !entry.approval);
   const [review, setReview] = useState<Review | undefined>(record.draft.baseline);
-  const [run, setRun] = useState(0);
+  const [run, setRun] = useState(entry?.approval ? 1 : 0);
   const edited = useRef(false);
   const evaluating = useRef(false);
   const commit = useEffectEvent((edit: Parameters<Change>[0]) => change(edit));
@@ -377,6 +375,8 @@ export function useUploadScan(
         let checked: ReturnType<typeof preliminary>;
         let checkedOnce = false;
         const initial = snapshot();
+        const rubric = initial.draft.runbooks?.at(-1);
+        const version = (rubric ?? runbook).version;
         const before = initial.draft.revision;
         const savedRevision = await currentRevision(initial.id, before).catch(() => false);
         if (!mounted) return;
@@ -508,7 +508,8 @@ export function useUploadScan(
             role: "General resume",
             level: "Unspecified",
             criterion: "Overall",
-            version: runbook.version,
+            version,
+            rubric,
             text: evidence,
           },
         }).data;
@@ -527,6 +528,7 @@ export function useUploadScan(
         running = receipt();
         setStatus(label + " · Finishing evaluation");
         const pending = {
+          version,
           preliminary: checked?.note,
           storyIds: reviewed.map(row => row.id),
           pending: true,
@@ -554,7 +556,7 @@ export function useUploadScan(
           requestId: running.id,
           selection: evidence,
           link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, true),
-          version: runbook.version,
+          version,
           finding: final.finding,
           excerpt: final.excerpt,
           count: result.stories.length,
@@ -643,6 +645,7 @@ export function useUploadScan(
     status,
     retry,
     review,
+    version: (record.draft.runbooks?.at(-1) ?? runbook).version,
     changed: record.draft.baseline?.changed,
     running: !!job,
     run,
@@ -652,6 +655,7 @@ export function useUploadScan(
       return change(edit);
     },
     start: (entry: Entry) => {
+      edited.current = false;
       setRun((r) => r + 1);
       setStatus(entry.message);
       setRetry(!entry.approval);

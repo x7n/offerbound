@@ -1,3 +1,4 @@
+import type { Rubric } from "./rubric";
 import Link from "next/link";
 import { useState } from "react";
 import { providers, type Provider } from "../agents";
@@ -239,10 +240,12 @@ export function prepare(
 export function ResumeScan({
   workspace,
   source,
+  book,
   start,
 }: {
   workspace: Workspace;
   source: string;
+  book: Rubric;
   start: (entry: Entry) => void;
 }) {
   const { destination, controls } = useScope(workspace);
@@ -253,6 +256,14 @@ export function ResumeScan({
         Scanning uses the original text. Existing approved stories stay intact.
       </small>
       {controls}
+      {destination && (
+        <div>
+          <strong>Overall review · {book.version}</strong>
+          {Object.entries(book.criteria).map(([name, rule]) => (
+            <p key={name}>{name} · {rule}</p>
+          ))}
+        </div>
+      )}
       <button
         className="main"
         disabled={!destination}

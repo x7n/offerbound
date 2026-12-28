@@ -174,14 +174,13 @@ function addRole(draft: Draft, employer: string, role: Role) {
     dates,
     period,
     stories: stories.map(
-      ({ title, context, contribution, outcome, wording, confirmation }) => ({
+      ({ title, context, contribution, outcome, wording }) => ({
         ...newStory(),
         title,
         context,
         contribution,
         outcome,
         wording,
-        confirmation: confirmation && { ...confirmation },
       }),
     ),
   });
@@ -276,7 +275,7 @@ export function ShareRole({
         disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
         onClick={() =>
           picker.share(
-            "Add this role, its stories and confirmed rewrite evidence to shared Work Experience? Source excerpts and approvals stay with this resume.",
+            "Add this role and its stories to shared Work Experience? Source excerpts, confirmations and approvals stay with this resume.",
             (draft) => addRole(draft, employer, role),
             "Role added to Work Experience.",
             "Could not add role. Check storage and retry.",

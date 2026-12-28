@@ -130,7 +130,7 @@ function StoryCard({
         <button onClick={remove}>Remove story</button>
       </Edit>
       {!shared && <Feedback story={story} />}
-      {story.confirmation && (
+      {!shared && story.confirmation && (
         <details>
           <summary>Confirmed evidence</summary>
           <p className="response">{story.confirmation.answer}</p>

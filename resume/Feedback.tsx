@@ -43,6 +43,7 @@ export const Evaluation = createContext<Session | undefined>(undefined);
 
 export function Feedback({ story }: { story: Story }) {
   const session = useContext(Evaluation);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const row = session?.rows.find((r) => r.story === story);
   if (!session || !row) return null;
   const { findings, pending, version } = session;
@@ -74,6 +75,10 @@ export function Feedback({ story }: { story: Story }) {
             {body}
             <Interview
               session={session}
+              answer={answers[requestId] ?? ""}
+              setAnswer={(value) =>
+                setAnswers((previous) => ({ ...previous, [requestId]: value }))
+              }
               row={row}
               item={{ link, excerpt, finding, requestId }}
             />
@@ -94,10 +99,14 @@ export function Feedback({ story }: { story: Story }) {
 function Interview({
   session,
   item,
+  answer,
+  setAnswer,
   row,
 }: {
   session: Session;
   item: Finding;
+  answer: string;
+  setAnswer: (value: string) => void;
   row: ReviewStory;
 }) {
   const { workspace, busy, setBusy, activeRef, record, change, ready } =
@@ -108,7 +117,6 @@ function Interview({
   const models = testedModels(plan, "scan");
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<string>();
-  const [answer, setAnswer] = useState("");
   const [approved, setApproved] = useState(false);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
@@ -143,7 +151,6 @@ function Interview({
   function close() {
     setOpen(false);
     setProposal(undefined);
-    setAnswer("");
     setApproved(false);
     setMessage("");
   }
@@ -241,6 +248,7 @@ function Interview({
         confirmation: { wording, answer: input.task.answer },
       });
     });
+    setAnswer("");
     close();
   }
   if (!open)
