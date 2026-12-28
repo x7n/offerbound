@@ -10,8 +10,8 @@ import { section, type ResumeRequest } from "../resume/protocol.ts";
 
 export const scanOutputLimit = 1024 * 1024;
 
-// Only the schema tool's input deltas are presentation data. Neither assistant
-// text, reasoning, tools, raw JSON nor diagnostics cross this boundary.
+// Expose only public fields projected from structured output. Keep raw provider
+// messages, reasoning, tool activity and diagnostics out of the browser.
 export type Send = (event: StreamEvent) => void;
 export function project(task: ScanTask | FitTask, send: Send) {
   const fields =
