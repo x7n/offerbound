@@ -142,6 +142,30 @@ test("SD: diagram evidence distinguishes arrow direction and frame membership", 
     endArrowhead: null,
   });
 });
+test("SD: only rendered strokes and fills count as diagram evidence", () => {
+  const path = [[0, 0], [60, 0], [60, 60]];
+  const elements = [
+    { type: "text", strokeColor: "#abc0" },
+    { type: "arrow", strokeColor: "#11223300" },
+    { type: "ellipse", backgroundColor: "#fff0" },
+    { type: "diamond", backgroundColor: "#11223300" },
+    { type: "line", points: path },
+    { type: "freedraw", points: path },
+    { type: "line", points: [...path, [0, 0]] },
+    { type: "freedraw", points: [...path, [0, 0]] },
+    { type: "rectangle" },
+    { type: "ellipse", strokeColor: "#123", backgroundColor: "transparent" },
+    { type: "frame", name: "West", backgroundColor: "transparent" },
+    { type: "image", backgroundColor: "transparent" },
+  ].map((element, id) => ({
+    id, strokeColor: "transparent", backgroundColor: "#fff", ...element,
+  }));
+  const rows = evidence({
+    fields: {}, level: "General", diagramRevision: 1,
+    scene: JSON.stringify({ elements }),
+  }, "Architecture");
+  expect(rows.map((row) => JSON.parse(row.value).id)).toEqual([6, 7, 8, 9, 10, 11]);
+});
 test("SD: invisible shapes survive reopening without qualifying for finish", async ({
   page,
 }) => {
@@ -163,6 +187,19 @@ test("SD: invisible shapes survive reopening without qualifying for finish", asy
           height: 100,
           opacity: 0,
           version: 1,
+          versionNonce: 122,
+        },
+        {
+          type: "rectangle",
+          id: "transparent",
+          x: 120,
+          y: 0,
+          width: 100,
+          height: 100,
+          opacity: 100,
+          strokeColor: "transparent",
+          backgroundColor: "transparent",
+          version: 1,
           versionNonce: 123,
         },
       ],
@@ -174,7 +211,10 @@ test("SD: invisible shapes survive reopening without qualifying for finish", asy
   await notes.fill("");
   const draft = (await state()).sessions[0];
   expect(draft.answer).toBe("");
-  expect(JSON.parse(draft.design.answer.scene).elements[0].opacity).toBe(0);
+  expect(JSON.parse(draft.design.answer.scene).elements).toMatchObject([
+    { opacity: 0 },
+    { opacity: 100, strokeColor: "transparent", backgroundColor: "transparent" },
+  ]);
   await page.reload();
   await click("Resume practice");
   for (const name of ["Check architecture", "Evaluate full design", "Finish practice"])

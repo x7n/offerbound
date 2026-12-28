@@ -1,3 +1,4 @@
+import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { z } from "zod";
 import { receipt } from "./agents.ts";
 
@@ -135,6 +136,34 @@ export const design = z.object({
   reports: z.array(report),
 });
 
+function transparent(color: string) {
+  return /^(?:transparent|#[a-f0-9]{3}0|#[a-f0-9]{6}00)$/i.test(color);
+}
+
+function visible(e: ExcalidrawElement) {
+  if (e.isDeleted || e.opacity === 0) return false;
+  if (!transparent(e.strokeColor)) return true;
+  const filled = !!e.backgroundColor && !transparent(e.backgroundColor);
+  switch (e.type) {
+    case "text":
+    case "arrow":
+      return false;
+    case "rectangle":
+    case "diamond":
+    case "ellipse":
+      return filled;
+    case "line":
+    case "freedraw": {
+      if (!filled || !e.points || e.points.length < 3) return false;
+      const [x, y] = e.points[0];
+      const [lastX, lastY] = e.points[e.points.length - 1];
+      return Math.hypot(lastX - x, lastY - y) <= 8;
+    }
+    default:
+      return true;
+  }
+}
+
 // Only visible geometry and labels leave the draft. Exclude deleted shapes,
 // files, links, custom data, collaborators and Excalidraw editor state.
 export function evidence(answer: Answer, section: Section) {
@@ -146,7 +175,7 @@ export function evidence(answer: Answer, section: Section) {
   if (section === "Architecture" && answer.scene) {
     const { elements } = JSON.parse(answer.scene);
     for (const e of elements) {
-      if (e.isDeleted || e.opacity === 0) continue;
+      if (!visible(e)) continue;
       const value = JSON.stringify({
         id: e.id,
         type: e.type,

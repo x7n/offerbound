@@ -227,7 +227,7 @@ export async function codexScan(
     }
     throw Error();
   } catch (error) {
-    if (task.kind !== "fit" || !counts || signal.aborted) throw error;
+    if (task.kind === "scan" || !counts || signal.aborted) throw error;
     return { value: undefined, counts };
   } finally {
     signal.removeEventListener("abort", stop);
