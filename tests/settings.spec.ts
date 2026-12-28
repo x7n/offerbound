@@ -1,0 +1,176 @@
+import { expect, test } from "@playwright/test";
+
+test("legacy connections, named defaults and private overrides survive reload and removal", async ({
+  page,
+}, info) => {
+  const id = crypto.randomUUID();
+  const date = "2026-01-01T02:00:00Z";
+  const legacy = JSON.stringify({
+    companies: [],
+    selected: null,
+    connections: ["codex"],
+    tests: [
+      {
+        id: crypto.randomUUID(),
+        date,
+        provider: "codex",
+        engine: "gpt-6.2-astra",
+        outcome: "Completed",
+        usage: {},
+      },
+    ],
+    attempts: [
+      {
+        id,
+        date,
+        company: null,
+        question: "incident",
+        prompt: "Rollback?",
+        response: "Check orders.",
+      },
+    ],
+  });
+  const requests: Record<string, unknown>[] = [];
+  await page.route("**/local-assessment", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        feedback: { finding: "Sample finding", exercise: "Try again" },
+        usage: {},
+      },
+    });
+  });
+  await page.goto("/agents");
+  await page.evaluate(
+    (raw) => localStorage.setItem("offerbound.plan.v1", raw),
+    legacy,
+  );
+  await page.reload();
+  const text = (name: string) => page.getByText(name, { exact: true });
+  await expect(text("Codex · gpt-6.2-astra")).toBeVisible();
+  await text("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("Brief review");
+  await page.getByLabel("Codex test model").selectOption("gpt-6.2-sol");
+  await text("Connect Codex").click();
+  await text("Test Brief review").click();
+  await page
+    .getByRole("region", { name: "Brief review" })
+    .getByText("Set as default")
+    .click();
+  await text("Connect Claude Code").click();
+  await expect(text("Test Claude Code")).toBeVisible();
+  await page.reload();
+  await expect(text("Remove Brief review")).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath("settings.png"),
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(requests).toEqual([
+    { provider: "codex", engine: "gpt-6.2-sol" },
+    { provider: "codex", engine: "gpt-6.2-sol" },
+    { provider: "claude", engine: "claude-sonnet-5-6" },
+  ]);
+  await page.goto("/assess?id=" + id);
+  const connection = page.getByRole("combobox", {
+    name: "Connection",
+    exact: true,
+  });
+  const engine = page.getByRole("combobox", { name: "Engine", exact: true });
+  await expect(connection.locator("option:checked")).toContainText(
+    "Brief review",
+  );
+  await expect(engine).toHaveValue("gpt-6.2-sol");
+  await connection.selectOption("claude");
+  await engine.selectOption("claude-haiku-5-5");
+  await text("Select answer and review sharing").click();
+  expect(requests).toHaveLength(3);
+  await text("Approve and send").click();
+  await expect(text("Sample finding")).toBeVisible();
+  expect(requests[3]).toEqual({
+    provider: "claude",
+    engine: "claude-haiku-5-5",
+    evidence: expect.any(Object),
+  });
+  await page.reload();
+  await expect(connection.locator("option:checked")).toContainText(
+    "Brief review",
+  );
+  await text("Manage connections").click();
+  await text("Remove Brief review").click();
+  await text("Remove Claude Code").click();
+  await page.reload();
+  await expect(connection).toHaveValue("");
+  await expect(connection.locator("option")).toHaveCount(2);
+  await expect(text("Sample finding")).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem("offerbound.plan.v1")),
+  ).toBe(legacy);
+});
+
+test("appearance and the scheduling day follow browser preferences across tabs", async ({
+  page,
+  context,
+}) => {
+  await page.clock.install({ time: new Date("2035-10-11T06:55:00Z") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/agents");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(244, 245, 255)",
+  );
+  const other = await context.newPage();
+  await other.goto("/");
+  await page.getByLabel("Appearance").selectOption("dark");
+  await expect(other.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(10, 11, 23)",
+  );
+  await page
+    .getByLabel("Workspace time zone")
+    .selectOption("America/Los_Angeles");
+  await page.reload();
+  await expect(page.getByText(/Today is 2035-10-10/)).toBeVisible();
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  const company = {
+    id: crypto.randomUUID(),
+    name: "Harbor Labs",
+    roles: [
+      { id: crypto.randomUUID(), title: "Platform", level: "", location: "" },
+    ],
+  };
+  await other.evaluate(
+    (company) =>
+      localStorage.setItem(
+        "offerbound.plan.v2",
+        JSON.stringify({
+          companies: [company],
+          selected: company.id,
+          attempts: [],
+        }),
+      ),
+    company,
+  );
+  await other.goto("/targets?company=" + company.id);
+  await other
+    .getByRole("navigation", { name: "Company views" })
+    .getByRole("link", { name: "Openings", exact: true })
+    .click();
+  await other.getByRole("button", { name: "Add opening" }).click();
+  const seen = other.getByLabel("Date seen");
+  await expect(seen).toHaveValue("2035-10-10");
+  await page.clock.fastForward("10:00");
+  await expect(seen).toHaveAttribute("max", "2035-10-11");
+  await expect(seen).toHaveValue("2035-10-10");
+  await expect(page.getByText(/Today is 2035-10-11/)).toBeVisible();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.getByLabel("Appearance").selectOption("light");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(244, 245, 255)",
+  );
+});

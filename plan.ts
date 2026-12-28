@@ -1,6 +1,6 @@
 import { followedRole, identity, preferences, projection, syncBody } from "./watches";
 import { useState, useSyncExternalStore } from "react";
-import { assessment, provider, providers, receipt } from "./agents";
+import { assessment, profile, provider, providers, receipt } from "./agents";
 import {
   session,
   stage,
@@ -121,6 +121,8 @@ const schema = z
     selected: z.uuid().nullable(),
     attempts: z.array(attempt),
     connections: z.array(provider).default([]),
+    profiles: z.array(profile).optional(),
+    defaultProfile: profile.shape.id.optional(),
     tests: z
       .array(receipt)
       .default([])
@@ -142,18 +144,42 @@ const schema = z
     );
   });
 export type Plan = z.infer<typeof schema>;
-export function testedModels(plan: Pick<Plan, "connections" | "tests">) {
-  // Connections are provider-wide. A successful test for one engine does
-  // not authorize sending to another engine on that connection.
-  return plan.tests.filter(
-    (r, i) =>
-      plan.connections.includes(r.provider) &&
-      providers[r.provider].engines.includes(r.engine) &&
-      r.outcome === "Completed" &&
-      plan.tests.findIndex(
-        (t) => t.provider === r.provider && t.engine === r.engine,
-      ) === i,
+export function testedModels(
+  plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">,
+  purpose: "evaluation" | "scan" = "evaluation",
+) {
+  const identity = (test: Plan["tests"][number]) => test.profileId ?? test.provider;
+  const tested = new Set(
+    plan.tests.filter((test) => test.outcome === "Completed").map(identity),
   );
+  const blocked = new Set<string>();
+  const seen = new Set<string>();
+  // Receipts are newest first. Failed retests block older successes across
+  // shortcuts, even after removal. A failed first connection grants nothing.
+  const eligible = plan.tests.filter((test) => {
+    const { provider, engine, outcome } = test;
+    const id = identity(test);
+    const model = provider + "/" + engine;
+    if (blocked.has(model) || !plan.connections.includes(provider) ||
+        !providers[provider].engines.includes(engine)) return false;
+    if (outcome !== "Completed") {
+      if (tested.has(id)) blocked.add(model);
+      return false;
+    }
+    if (plan.profiles
+      ? !plan.profiles.some((p) => p.provider === provider && p.id === id &&
+          (!test.profileId || p.engine === engine))
+      : id !== provider) return false;
+    const key = purpose === "scan" ? model : model + "/" + id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (purpose === "evaluation" && plan.defaultProfile) {
+    const preferred = eligible.findIndex((test) => identity(test) === plan.defaultProfile);
+    if (preferred > 0) eligible.unshift(...eligible.splice(preferred, 1));
+  }
+  return eligible;
 }
 export type Workspace = {
   plan: Plan;
