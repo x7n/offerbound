@@ -879,6 +879,14 @@ test("piped contributions and dated titles keep their original role boundaries",
   expect(roleBlocks(first + "\n" + separate)).toEqual([first, separate]);
 });
 
+async function expectLiveBeam(page: Page) {
+  await expect(page.locator(".live .running")).toHaveCSS("animation-name", "beam");
+  const beams = await page.locator(".studio .running").evaluateAll((nodes) =>
+    nodes.filter((node) => getComputedStyle(node).animationName === "beam").length,
+  );
+  expect(beams).toBe(1);
+}
+
 for (const provider of ["claude", "codex"]) {
   test(provider + " shows temporary resume progress until NDJSON completion", async ({ page }) => {
     const contribution = "Built tests | Saved 20%";
@@ -912,6 +920,7 @@ for (const provider of ["claude", "codex"]) {
       }
     }, provider);
     await expect(live).toContainText(provider === "claude" ? "Temporary suggestion" : "Codex is working");
+    await expectLiveBeam(page);
     await expect(page.getByText(/Story 1 · Proposal/i)).toHaveCount(0);
     const item = { ...story, employer: "Acme", dates: "", contribution, excerpt: contribution, wording: "Final suggestion" };
     await stream.evaluate((controller, item) => {
@@ -1140,6 +1149,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await preview(model, reviews("Principal"));
   await text("Approve and send").click();
   await expect(text("Scope finding")).toBeVisible();
+  await expectLiveBeam(page);
   await expect(text("Overall finding")).toHaveCount(0);
   await wording.fill("Built automated tests.");
   finish();

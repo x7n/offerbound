@@ -159,8 +159,8 @@
     padding: 17px;
     min-width: 0;
   }
-  /* The progress banner and a request containing live cards are summaries. */
-  .section.running:not(.activity, :has(.section.running)) {
+  /* Keep the beam off both scan summaries and any parent of a live card. */
+  .section.running:not(.activity, .intro > .actions, :has(.section.running)) {
     border: 1px solid transparent;
     background:
       linear-gradient(var(--panel), var(--panel)) padding-box,
