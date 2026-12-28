@@ -99,7 +99,7 @@ export function monitoring(
   );
   const get = db.prepare("SELECT data FROM tenants WHERE token=?");
   const due = db.prepare(
-    "SELECT token FROM tenants WHERE due<=? ORDER BY due LIMIT 1",
+    "SELECT token, due FROM tenants WHERE due<=? ORDER BY due LIMIT 1",
   );
   const put = db.prepare("INSERT OR REPLACE INTO tenants VALUES (?, ?, ?)");
   let active: string | undefined;
@@ -177,9 +177,7 @@ export function monitoring(
       if (!row) return;
       const token = String(row.token);
       const state = load(token);
-      const watch = state.watches.find(
-        (w) => w.next !== null && w.next <= now(),
-      );
+      const watch = state.watches.find((w) => w.next === row.due);
       if (!watch) return;
       watch.attempt = now();
       watch.next = watch.attempt + retry;

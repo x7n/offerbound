@@ -43,11 +43,11 @@ type Snapshot = {
   conflict?: number;
   retryFailed?: boolean;
   storageFailed?: boolean;
-  confirmedEmpty?: boolean;
+  confirmed?: boolean;
   keyMismatch?: boolean;
 };
 const Reports = createContext<
-  Report[] | "pending" | "offline" | "unavailable" | "blocked"
+  Report[] | "pending" | "offline" | "unsynced" | "unavailable" | "blocked"
 >("pending");
 export function Monitoring({
   plan,
@@ -107,18 +107,18 @@ export function Monitoring({
       }
       if (!stale) {
         let storageFailed = false;
-        let confirmedEmpty = false;
+        let confirmed = false;
         try {
           if (reports && token) {
             if (localStorage.getItem(acknowledgedWatch) !== body)
               localStorage.setItem(acknowledgedWatch, body);
-          } else if (empty) {
-            confirmedEmpty = localStorage.getItem(acknowledgedWatch) === body;
+          } else if (token) {
+            confirmed = localStorage.getItem(acknowledgedWatch) === body;
           }
         } catch {
           storageFailed = true;
         }
-        setSnapshot({ body, reports, storageFailed, confirmedEmpty });
+        setSnapshot({ body, reports, storageFailed, confirmed });
         timer = window.setTimeout(refresh, reports?.length ? 5000 : 30000);
       }
     }
@@ -128,7 +128,11 @@ export function Monitoring({
       clearTimeout(timer);
     };
   }, [body, probe, oversized, empty, conflict, token]);
-  const unavailable = current?.confirmedEmpty || !token ? "unavailable" : "offline";
+  const unavailable = !token || (empty && current?.confirmed)
+    ? "unavailable"
+    : current?.confirmed || current?.storageFailed
+      ? "offline"
+      : "unsynced";
   function retry() {
     if (token && !ownsWatch(token)) {
       setSnapshot({ body, keyMismatch: true });
@@ -201,7 +205,7 @@ export function Monitoring({
         <p role="alert">
           Watch settings exceed the 64 KiB limit. Other changes are pending.{" "}
           {conflict === undefined && "The last synced schedules may still run. "}
-          {current?.reports
+          {current?.reports || current?.confirmed
             ? "Pauses and deletions synced."
             : "Pauses and deletions are pending."}{" "}
           Remove watches or deselect roles to sync all changes.
@@ -212,8 +216,15 @@ export function Monitoring({
   );
 }
 
-const offline =
-  "Local service unavailable. Changes are pending. The last synced schedule may still run. Reconnect with npm run local on this port.";
+function Offline({ pending }: { pending: boolean }) {
+  return (
+    <p>
+      Local service unavailable.{" "}
+      {pending && "Changes are pending. The last synced schedule may still run. "}
+      Reconnect with npm run local on this port.
+    </p>
+  );
+}
 const outcomes = {
   checking: "Checking the board…",
   failed:
@@ -264,7 +275,9 @@ export function Controls({ company, update, plan }: Context) {
         <p>No watches scheduled.</p>
       )}
       {reports === "pending" && <p>Syncing watch…</p>}
-      {reports === "offline" && <p>{offline}</p>}
+      {(reports === "offline" || reports === "unsynced") && (
+        <Offline pending={reports === "unsynced"} />
+      )}
       {reports === "unavailable" && (
         <p>
           Live monitoring and alerts are unavailable here. Run npm run local to
@@ -503,7 +516,9 @@ export function WatchResults({
   const { plan } = navigation;
   if (!plan.monitor) return null;
   if (!Array.isArray(reports))
-    return reports === "offline" && !companyId ? <p>{offline}</p> : null;
+    return !companyId && (reports === "offline" || reports === "unsynced") ? (
+      <Offline pending={reports === "unsynced"} />
+    ) : null;
   const seen = new Set<string>();
   return reports.map((report) => {
     const company = plan.companies.find((c) => c.id === report.id);

@@ -95,6 +95,33 @@ test("watch settings accept only the advertised check intervals", async ({}, inf
   db.close();
 });
 
+test("overdue boards run before a newer retry across tenants", async ({}, info) => {
+  let now = day;
+  const reads: string[] = [];
+  const db = monitoring(info.outputPath("db"), () => now, async (board) => {
+    reads.push(board);
+    throw Error("Board timeout");
+  });
+  const watch = (board: string) => ({
+    ...config.watches[0],
+    id: crypto.randomUUID(),
+    board,
+  });
+  db.sync({
+    ...config,
+    watches: [{ ...watch("paused"), paused: true }, watch("first"), watch("last")],
+  });
+  await db.tick();
+  now += 1000;
+  db.sync({ ...config, token: crypto.randomUUID(), watches: [watch("other")] });
+  now += 15 * 60000;
+  await db.tick();
+  await db.tick();
+  await db.tick();
+  expect(reads).toEqual(["first", "last", "other", "first"]);
+  db.close();
+});
+
 test("one due read, edits, failures, recovery, stale revisions and restart", async ({}, info) => {
   let now = day;
   let calls = 0;
@@ -690,12 +717,21 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
     const follows = next.getByRole("checkbox", { name: /^Role:/ });
     await next.route(endpoint, (route) => route.abort());
+    for (const view of [origin, origin + "/openings", url]) {
+      await next.goto(view);
+      await expect(next.getByText(/Local service unavailable/)).toBeVisible();
+      await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
+    }
     for (const follow of await follows.all()) await follow.uncheck();
     await expect(next.getByText(/Changes are pending/)).toBeVisible();
     await expect(next.getByText("No roles selected.")).toBeVisible();
     await expect(next.getByText(/Paused/)).toHaveCount(0);
+    for (const view of [origin, origin + "/openings"]) {
+      await next.goto(view);
+      await expect(next.getByText(/Changes are pending/)).toBeVisible();
+    }
     await next.unroute(endpoint);
-    await next.reload();
+    await next.goto(url);
     await expect(next.getByText(/Select a role to restart checks/)).toBeVisible();
     await next.getByRole("button", { name: "Pause watch" }).click();
     await expect(next.getByText(/Select a role and resume the watch/)).toBeVisible();
@@ -708,6 +744,11 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     );
     await next.getByRole("button", { name: "Pause watch" }).click();
     await expect(next.getByText(/Next due · Paused/)).toBeVisible();
+    await next.route(endpoint, (route) => route.abort());
+    await next.reload();
+    await expect(next.getByText(/Local service unavailable/)).toBeVisible();
+    await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
+    await next.unroute(endpoint);
     await next.reload();
     await expect(
       next.getByRole("button", { name: "Resume watch" }),
