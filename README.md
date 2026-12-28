@@ -132,6 +132,15 @@ applications marked **Closed** or **Accepted** keep their history but
 no longer affect scheduling priority. For tied dates or unscheduled
 expected rounds, saved drafts come first, then rounds with fewer attempts.
 
+## Settings
+
+Open **Agents** to reach Settings at `/agents`. General saves preferences
+in this browser at this origin. Appearance follows the system unless you
+choose Light or Dark. The workspace time zone sets today for interview
+priority and new practice and opening dates. Existing calendar dates stay
+fixed. Activity timestamps and the browser tab icon follow device settings.
+There is no automatic watch schedule, global cadence, backup or restore yet.
+
 ## Optional local agents
 
 Use Node 24 on macOS. Run `npm run build`, then `npm run local` and open
@@ -150,10 +159,15 @@ before sending. No credentials go into Offerbound. Verified interfaces are
 and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
-1. In **Agents**, connect either or both tools. Connect and Test send a
-   fixed synthetic rollout example to the selected test model and may use
-   your allowance. Remove disconnects the provider from Offerbound while
-   keeping the CLI signed in and history intact.
+1. In **Agents**, name a connection and choose a model. Connect and Test
+   send a fixed synthetic rollout example and may use your allowance.
+   A successful connection saves the requested engine. **Add another**
+   creates a separate named shortcut to the same CLI login. Account switching
+   happens outside Offerbound. **Set as default** preselects a connection
+   and engine for newly opened practice assessments. Resume destinations
+   still use the provider and model with their own sharing controls.
+   Remove clears that connection and its default, keeping the CLI signed
+   in and history intact. Removing the last shortcut disconnects the provider.
    **Agents** opens in a new tab from an editor or while you have an
    unsaved posting URL on **Today** or **Openings**.
 2. Save “Pause the rollout.” on A stalled rollout. Expand the saved

@@ -1,11 +1,12 @@
 import { test, expect } from "@playwright/test";
 
+const liveOrigin = `http://127.0.0.1:${Number(process.env.OFFERBOUND_TEST_PORT ?? 3921)}`;
 const live = process.env.OFFERBOUND_LIVE === "1";
 test("review, cancel, retry, reassess and disconnect", async ({
   page,
 }, info) => {
   test.setTimeout(live ? 480000 : 30000);
-  const origin = live ? "http://127.0.0.1:3921" : "";
+  const origin = live ? liveOrigin : "";
   const text = (name: string) => page.getByText(name, { exact: true });
   const requests: unknown[] = [];
   page.on("request", (req) => {
@@ -153,7 +154,7 @@ test("review, cancel, retry, reassess and disconnect", async ({
 test("the local boundary rejects other origins and unexpected request fields", async ({
   request, baseURL,
 }) => {
-  const host = live ? "http://127.0.0.1:3921" : baseURL!;
+  const host = live ? liveOrigin : baseURL!;
   const endpoint = host + "/local-assessment";
   const headers = { origin: host, "sec-fetch-site": "same-origin" };
   const data = { provider: "codex", engine: "gpt-6.2-sol" };

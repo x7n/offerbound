@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
-import { assessment, provider, receipt } from "./agents";
+import { assessment, profile, provider, receipt } from "./agents";
 import {
   stage,
   signal,
@@ -116,6 +116,8 @@ const schema = z
     selected: z.uuid().nullable(),
     attempts: z.array(attempt),
     connections: z.array(provider).default([]),
+    profiles: z.array(profile).optional(),
+    defaultProfile: profile.shape.id.optional(),
     tests: z
       .array(receipt)
       .default([])

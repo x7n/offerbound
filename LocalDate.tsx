@@ -3,26 +3,119 @@ import {
   useContext,
   useEffect,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
+const key = "offerbound.preferences.v1";
+const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 const LocalDate = createContext("");
 
 export function useLocalDate() {
   return useContext(LocalDate);
 }
 
+function read() {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function subscribe(refresh: () => void) {
+  window.addEventListener("storage", refresh);
+  window.addEventListener("preferenceschange", refresh);
+  return () => {
+    window.removeEventListener("storage", refresh);
+    window.removeEventListener("preferenceschange", refresh);
+  };
+}
+
+function usePreferences() {
+  const raw = useSyncExternalStore(subscribe, read, () => null);
+  try {
+    const value = JSON.parse(raw ?? "null");
+    return {
+      appearance:
+        value?.appearance === "light" || value?.appearance === "dark"
+          ? String(value.appearance)
+          : "system",
+      timeZone: zones.includes(value?.timeZone) ? String(value.timeZone) : "",
+    };
+  } catch {
+    return { appearance: "system", timeZone: "" };
+  }
+}
+
+export function General() {
+  const preferences = usePreferences();
+  const [error, setError] = useState(false);
+  function save(change: Partial<typeof preferences>) {
+    try {
+      localStorage.setItem(key, JSON.stringify({ ...preferences, ...change }));
+      window.dispatchEvent(new Event("preferenceschange"));
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }
+  return (
+    <section className="panel">
+      <h2>General</h2>
+      <p>Changes save automatically in this browser.</p>
+      <div className="grid">
+        <label>
+          Appearance
+          <select
+            value={preferences.appearance}
+            onChange={(e) => save({ appearance: e.target.value })}
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <label>
+          Workspace time zone
+          <select
+            value={preferences.timeZone}
+            onChange={(e) => save({ timeZone: e.target.value })}
+          >
+            <option value="">Device time zone</option>
+            {zones.map((zone) => (
+              <option key={zone}>{zone}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <small>
+        Today is {useLocalDate()} for scheduling and new entries. Saved calendar
+        dates stay fixed. Activity timestamps use device time.
+      </small>
+      {error && (
+        <p role="alert">
+          Could not save defaults. Check browser storage and try again.
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function LocalDateProvider({ children }: { children: ReactNode }) {
-  const [date, setDate] = useState(() => new Date().toLocaleDateString("sv-SE"));
+  const { appearance, timeZone } = usePreferences();
+  useEffect(() => {
+    document.documentElement.dataset.appearance = appearance;
+  }, [appearance]);
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer: number;
     function refresh() {
       window.clearTimeout(timer);
-      const now = new Date();
-      setDate(now.toLocaleDateString("sv-SE"));
-      const midnight = new Date(now);
-      midnight.setHours(24, 0, 0, 0);
-      timer = window.setTimeout(refresh, midnight.getTime() - now.getTime());
+      const instant = new Date();
+      setNow(instant);
+      // Check on minute boundaries so zoned midnight also follows DST changes.
+      timer = window.setTimeout(refresh, 60000 - (instant.getTime() % 60000));
     }
     refresh();
     document.addEventListener("visibilitychange", refresh);
@@ -33,5 +126,8 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("pageshow", refresh);
     };
   }, []);
+  const date = now.toLocaleDateString("sv-SE", {
+    timeZone: timeZone || undefined,
+  });
   return <LocalDate.Provider value={date}>{children}</LocalDate.Provider>;
 }
