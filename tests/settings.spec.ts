@@ -132,75 +132,79 @@ test("legacy connections, named defaults and private overrides survive reload an
   await expect(scan.locator("option")).toHaveCount(2);
 });
 
-test("appearance and the scheduling day follow browser preferences across tabs", async ({
-  page,
-  context,
-}) => {
-  await page.clock.install({ time: new Date("2035-10-11T06:55:00Z") });
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("/agents");
-  await expect(page.locator("body")).toHaveCSS(
-    "background-color",
-    "rgb(244, 245, 255)",
-  );
-  const other = await context.newPage();
-  await other.goto("/");
-  await page.getByLabel("Appearance").selectOption("dark");
-  await expect(other.locator("body")).toHaveCSS(
-    "background-color",
-    "rgb(10, 11, 23)",
-  );
-  await page
-    .getByLabel("Workspace time zone")
-    .selectOption("America/Los_Angeles");
-  await page.reload();
-  await expect(page.getByText(/Today is 2035-10-10/)).toBeVisible();
-  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
-  const company = {
-    id: crypto.randomUUID(),
-    name: "Harbor Labs",
-    roles: [
-      { id: crypto.randomUUID(), title: "Platform", level: "", location: "" },
-    ],
-  };
-  await other.evaluate(
-    (company) =>
+test.describe("UTC device", () => {
+  test.use({ timezoneId: "UTC" });
+
+  test("appearance and the scheduling day follow browser preferences across tabs", async ({
+    page,
+    context,
+  }) => {
+    await page.clock.install({ time: new Date("2035-10-11T06:55:00Z") });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/agents");
+    await expect(page.locator("body")).toHaveCSS(
+      "background-color",
+      "rgb(244, 245, 255)",
+    );
+    const other = await context.newPage();
+    await other.goto("/");
+    await page.getByLabel("Appearance").selectOption("dark");
+    await expect(other.locator("body")).toHaveCSS(
+      "background-color",
+      "rgb(10, 11, 23)",
+    );
+    await page
+      .getByLabel("Workspace time zone")
+      .selectOption("America/Los_Angeles");
+    await page.reload();
+    await expect(page.getByText(/Today is 2035-10-10/)).toBeVisible();
+    await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+    const company = {
+      id: crypto.randomUUID(),
+      name: "Harbor Labs",
+      roles: [
+        { id: crypto.randomUUID(), title: "Platform", level: "", location: "" },
+      ],
+    };
+    await other.evaluate(
+      (company) =>
+        localStorage.setItem(
+          "offerbound.plan.v2",
+          JSON.stringify({
+            companies: [company],
+            selected: company.id,
+            attempts: [],
+          }),
+        ),
+      company,
+    );
+    await other.goto("/targets?company=" + company.id);
+    await other
+      .getByRole("navigation", { name: "Company views" })
+      .getByRole("link", { name: "Openings", exact: true })
+      .click();
+    await other.getByRole("button", { name: "Add opening" }).click();
+    const seen = other.getByLabel("Date seen");
+    await expect(seen).toHaveValue("2035-10-10");
+    await page.clock.fastForward("10:00");
+    await expect(seen).toHaveAttribute("max", "2035-10-11");
+    await expect(seen).toHaveValue("2035-10-10");
+    await expect(page.getByText(/Today is 2035-10-11/)).toBeVisible();
+    // Simulate another writer whose storage event has not been delivered.
+    await page.evaluate(() =>
       localStorage.setItem(
-        "offerbound.plan.v2",
-        JSON.stringify({
-          companies: [company],
-          selected: company.id,
-          attempts: [],
-        }),
+        "offerbound.preferences.v1",
+        JSON.stringify({ appearance: "dark", timeZone: "UTC" }),
       ),
-    company,
-  );
-  await other.goto("/targets?company=" + company.id);
-  await other
-    .getByRole("navigation", { name: "Company views" })
-    .getByRole("link", { name: "Openings", exact: true })
-    .click();
-  await other.getByRole("button", { name: "Add opening" }).click();
-  const seen = other.getByLabel("Date seen");
-  await expect(seen).toHaveValue("2035-10-10");
-  await page.clock.fastForward("10:00");
-  await expect(seen).toHaveAttribute("max", "2035-10-11");
-  await expect(seen).toHaveValue("2035-10-10");
-  await expect(page.getByText(/Today is 2035-10-11/)).toBeVisible();
-  // Simulate another writer whose storage event has not been delivered.
-  await page.evaluate(() =>
-    localStorage.setItem(
-      "offerbound.preferences.v1",
-      JSON.stringify({ appearance: "dark", timeZone: "UTC" }),
-    ),
-  );
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.getByLabel("Appearance").selectOption("light");
-  await expect(page.getByLabel("Workspace time zone")).toHaveValue("UTC");
-  await expect(page.locator("body")).toHaveCSS(
-    "background-color",
-    "rgb(244, 245, 255)",
-  );
+    );
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.getByLabel("Appearance").selectOption("light");
+    await expect(page.getByLabel("Workspace time zone")).toHaveValue("UTC");
+    await expect(page.locator("body")).toHaveCSS(
+      "background-color",
+      "rgb(244, 245, 255)",
+    );
+  });
 });
 
 test("a retired default requires a supported engine before review", async ({
