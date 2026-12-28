@@ -1,5 +1,7 @@
 import { useState } from "react";
-import type { Focus } from "./design";
+import { focus, level, type Focus } from "./design";
+
+const anchorLevels = level.exclude(["General"]).options;
 
 const groups = {
   "Reliability and guarantees": [
@@ -122,11 +124,11 @@ export function DesignFocus({
               value={f.priority}
               onChange={(e) =>
                 patch(f.topic, {
-                  priority: e.target.value as Focus["priority"],
+                  priority: focus.shape.priority.parse(e.target.value),
                 })
               }
             >
-              {["Required", "Deep dive", "Out of scope"].map((p) => (
+              {focus.shape.priority.options.map((p) => (
                 <option key={p}>{p}</option>
               ))}
             </select>
@@ -140,7 +142,7 @@ export function DesignFocus({
               onChange={(e) => patch(f.topic, { check: e.target.value })}
             />
           </label>
-          {(["Junior", "Senior", "Staff"] as const).map((l) => (
+          {anchorLevels.map((l) => (
             <label key={l}>
               {f.topic} · {l}
               <input
@@ -169,7 +171,7 @@ export function DesignFocus({
           {items.map((f) => (
             <p key={f.topic}>
               {f.priority} · {f.topic} · {f.check}
-              {(["Junior", "Senior", "Staff"] as const).map(
+              {anchorLevels.map(
                 (l) => f[l] && "\n" + l + " · " + f[l],
               )}
             </p>

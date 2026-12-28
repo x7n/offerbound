@@ -155,8 +155,14 @@ test("SD: only rendered strokes and fills count as diagram evidence", () => {
     { type: "freedraw", points: [...path, [0, 0]] },
     { type: "rectangle" },
     { type: "ellipse", strokeColor: "#123", backgroundColor: "transparent" },
-    { type: "frame", name: "West", backgroundColor: "transparent" },
+    { type: "frame", id: "west", name: "West", backgroundColor: "transparent" },
     { type: "image", backgroundColor: "transparent" },
+    { type: "text", strokeColor: "#123", text: "Visible", frameId: "west" },
+    { type: "text", strokeColor: "#123", text: "Hidden", frameId: "inner" },
+    { type: "magicframe", id: "inner", frameId: "outer" },
+    { type: "frame", id: "outer", opacity: 0 },
+    { type: "frame", id: "a", frameId: "b" },
+    { type: "frame", id: "b", frameId: "a" },
   ].map((element, id) => ({
     id, strokeColor: "transparent", backgroundColor: "#fff", ...element,
   }));
@@ -164,7 +170,9 @@ test("SD: only rendered strokes and fills count as diagram evidence", () => {
     fields: {}, level: "General", diagramRevision: 1,
     scene: JSON.stringify({ elements }),
   }, "Architecture");
-  expect(rows.map((row) => JSON.parse(row.value).id)).toEqual([6, 7, 8, 9, 10, 11]);
+  expect(rows.map((row) => JSON.parse(row.value).id)).toEqual([
+    6, 7, 8, 9, "west", 11, 12,
+  ]);
 });
 test("SD: invisible shapes survive reopening without qualifying for finish", async ({
   page,
@@ -202,6 +210,30 @@ test("SD: invisible shapes survive reopening without qualifying for finish", asy
           version: 1,
           versionNonce: 123,
         },
+        {
+          type: "rectangle",
+          id: "child",
+          frameId: "boundary",
+          x: 260,
+          y: 20,
+          width: 60,
+          height: 60,
+          strokeColor: "#123456",
+          opacity: 100,
+          version: 1,
+          versionNonce: 124,
+        },
+        {
+          type: "frame",
+          id: "boundary",
+          x: 240,
+          y: 0,
+          width: 100,
+          height: 100,
+          opacity: 0,
+          version: 1,
+          versionNonce: 125,
+        },
       ],
     });
     localStorage.setItem(key, JSON.stringify(plan));
@@ -214,6 +246,8 @@ test("SD: invisible shapes survive reopening without qualifying for finish", asy
   expect(JSON.parse(draft.design.answer.scene).elements).toMatchObject([
     { opacity: 0 },
     { opacity: 100, strokeColor: "transparent", backgroundColor: "transparent" },
+    { id: "child", frameId: "boundary", opacity: 100 },
+    { id: "boundary", opacity: 0 },
   ]);
   await page.reload();
   await click("Resume practice");
@@ -519,6 +553,7 @@ test("QB-2: focus presets preserve edits, preview exclusions and version the bri
   await page.getByLabel("Expiry check").fill("What bounds staleness?");
   await click("Distributed cache");
   await click("Analytics dashboard");
+  await page.getByLabel("Latency priority").selectOption("Deep dive");
   await page.getByLabel("Expiry · Senior").fill("Bound clock skew");
   const type = page.getByLabel("Question type");
   await type.selectOption("Behavioral");
@@ -531,6 +566,8 @@ test("QB-2: focus presets preserve edits, preview exclusions and version the bri
     }),
   ).toBeVisible();
   await expect(page.getByText(/Out of scope · Caching/)).toBeVisible();
+  await expect(page.getByText(/Deep dive · Latency/)).toBeVisible();
+  await expect(page.getByText(/Senior · Bound clock skew/)).toBeVisible();
   await page.getByLabel("Design prompt").fill("New prompt " + "a".repeat(3050));
   await expect(page.locator("dialog .response")).toContainText("New prompt");
   await click("Save question");

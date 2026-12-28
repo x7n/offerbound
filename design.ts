@@ -63,7 +63,7 @@ export const designTask = z.strictObject({
   brief: z.array(
     z.strictObject({
       topic: text,
-      priority: z.enum(["Required", "Deep dive"]),
+      priority: focus.shape.priority.exclude(["Out of scope"]),
       check: text,
       anchor: text,
     }),
@@ -140,8 +140,17 @@ function transparent(color: string) {
   return /^(?:transparent|#[a-f0-9]{3}0|#[a-f0-9]{6}00)$/i.test(color);
 }
 
-function visible(e: ExcalidrawElement) {
+function visible(e: ExcalidrawElement, frames: Map<string, ExcalidrawElement>) {
   if (e.isDeleted || e.opacity === 0) return false;
+  if (e.frameId) {
+    const seen = new Set<string>();
+    let frame = frames.get(e.frameId);
+    while (frame) {
+      if (frame.opacity === 0 || seen.has(frame.id)) return false;
+      seen.add(frame.id);
+      frame = frame.frameId ? frames.get(frame.frameId) : undefined;
+    }
+  }
   if (!transparent(e.strokeColor)) return true;
   const filled = !!e.backgroundColor && !transparent(e.backgroundColor);
   switch (e.type) {
@@ -174,8 +183,12 @@ export function evidence(answer: Answer, section: Section) {
   );
   if (section === "Architecture" && answer.scene) {
     const { elements } = JSON.parse(answer.scene);
+    const frames = new Map<string, ExcalidrawElement>();
     for (const e of elements) {
-      if (!visible(e)) continue;
+      if (e.type === "frame" || e.type === "magicframe") frames.set(e.id, e);
+    }
+    for (const e of elements) {
+      if (!visible(e, frames)) continue;
       const value = JSON.stringify({
         id: e.id,
         type: e.type,
