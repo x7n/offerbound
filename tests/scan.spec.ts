@@ -1519,3 +1519,20 @@ test("clipboard scan keeps the outer page still through the final review", async
   await expect(page.getByText("Extract stories", { exact: true })).toBeVisible();
   expect(await outer()).toBe(y);
 });
+
+test("saved-original scan stays local when another tab retests an agent", async ({ page, context }) => {
+  await upload(page, source, false, "local");
+  const choose = page.getByLabel("Scan agent and model");
+  await choose.selectOption("");
+  const other = await context.newPage();
+  await other.route("**/local-assessment", (route) => route.fulfill({
+    json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+  }));
+  await other.goto("/agents");
+  await other.getByText("Test Codex", { exact: true }).click();
+  await expect(other.getByText("Codex test passed.")).toBeVisible();
+  const latest = await other.evaluate(() => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).tests[0].id);
+  await expect(choose.locator("option").first()).toHaveAttribute("value", latest);
+  await expect(choose).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Start scan" })).toBeDisabled();
+});
