@@ -2880,25 +2880,30 @@ test("manual feedback matching a title and a contribution stays in the summary",
   await expect(page.getByText("Help me rewrite")).toHaveCount(0);
 });
 
-test("automatic feedback matching a title and a contribution stays in the summary", async ({ page }) => {
-  const { stream, emit } = await upload(page, "Experience\nAcme | Engineer\n- Built tools.\n\nBeta | Manager\n- Hired an Engineer.");
-  const complete = (feedback: unknown) =>
-    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
-  await complete({
-    profile: { ...result.profile, name: "" },
-    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
-    experience: [
-      { employer: "Acme", title: "Engineer", team: "", dates: "", contribution: "Built tools." },
-      { employer: "Beta", title: "Manager", team: "", dates: "", contribution: "Hired an Engineer." },
-    ],
+for (const [excerpt, contribution] of [
+  ["Engineer", "Hired an Engineer."],
+  ["Acme · Engineer", "Filled Acme · Engineer openings."],
+]) {
+  test("automatic feedback stays in the summary for ambiguous " + excerpt, async ({ page }) => {
+    const { stream, emit } = await upload(page, "Experience\nAcme | Engineer\n- Built tools.\n\nBeta | Manager\n- " + contribution);
+    const complete = (feedback: unknown) =>
+      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await complete({
+      profile: { ...result.profile, name: "" },
+      links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+      experience: [
+        { employer: "Acme", title: "Engineer", team: "", dates: "", contribution: "Built tools." },
+        { employer: "Beta", title: "Manager", team: "", dates: "", contribution },
+      ],
+    });
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+    await complete({ finding: "Clarify responsibilities.", excerpt });
+    await expect(page.locator(".evaluation q")).toHaveText(excerpt);
+    await page.locator(".company-head").filter({ hasText: "Beta" }).click();
+    await expect(page.locator(".story-feedback")).toHaveCount(0);
+    await expect(page.getByText("Help me rewrite")).toHaveCount(0);
   });
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
-  await complete({ finding: "Clarify responsibilities.", excerpt: "Engineer" });
-  await expect(page.locator(".evaluation q")).toHaveText("Engineer");
-  await page.locator(".company-head").filter({ hasText: "Beta" }).click();
-  await expect(page.locator(".story-feedback")).toHaveCount(0);
-  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
-});
+}
 
 for (const excerpt of ["Led hiring.", "Built dashboards."]) {
   const extra = excerpt === "Built dashboards.";

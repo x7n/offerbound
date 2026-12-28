@@ -129,13 +129,16 @@ export function linkFinding(
   rows: ReviewStory[],
   excerpt: string,
   revision: number,
-  automaticRoleFields?: string[],
 ): ReviewLink | undefined {
-  const metadata = automaticRoleFields ??
-    rows.flatMap(({ fields }) => [fields.role, fields.title]);
-  if (metadata.some(value => value && containsTerm(value, excerpt))) return;
+  const { text } = task;
+  const automatic = typeof text === "string";
+  if (automatic) {
+    if (!containsTerm(text, excerpt, true)) return;
+  } else if (text.some(({ role, title }) =>
+    containsTerm(role, excerpt) || (title && containsTerm(title, excerpt))
+  )) return;
   const matches = rows.filter(({ story }) =>
-    automaticRoleFields ? containsTerm(story.contribution, excerpt) : containsStoryTerm(story, excerpt),
+    automatic ? containsTerm(story.contribution, excerpt) : containsStoryTerm(story, excerpt),
   );
   if (matches.length !== 1) return;
   const [{ id }] = matches;

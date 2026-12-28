@@ -137,7 +137,7 @@ export function supportedNumbers(item: Evidence & Wording) {
 
 type Boundary = (source: string, index: number) => boolean;
 
-function factIndex(source: string, quote: string, metrics = source, boundary?: Boundary) {
+function factIndex(source: string, quote: string, metrics = source, boundary?: Boundary, from = 0) {
   if (!quote) return 0;
   // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
   const endsInUnit =
@@ -155,7 +155,7 @@ function factIndex(source: string, quote: string, metrics = source, boundary?: B
       at = source.indexOf(quote, at + 1);
     return at;
   }
-  let start = nextMatch(0);
+  let start = nextMatch(from);
   if (start < 0) return -1;
   for (const { index, 0: token } of metrics.matchAll(metric)) {
     const end = index + token.length;
@@ -186,8 +186,10 @@ function termBoundary(source: string, index: number) {
   return !wordAfter || !/[\p{L}\p{M}\p{N}\p{Pc}+#][&’'\p{Pd}]$/u.test(left);
 }
 
-export function containsTerm(source: string, quote: string) {
-  return /[\p{L}\p{N}]/u.test(quote) && factIndex(source, quote, source, termBoundary) >= 0;
+export function containsTerm(source: string, quote: string, unique = false) {
+  if (!/[\p{L}\p{N}]/u.test(quote)) return false;
+  const first = factIndex(source, quote, source, termBoundary);
+  return first >= 0 && (!unique || factIndex(source, quote, source, termBoundary, first + 1) < 0);
 }
 
 export function containsStoryTerm(story: Evidence & Wording, quote: string) {
