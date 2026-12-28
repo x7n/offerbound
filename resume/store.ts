@@ -624,8 +624,9 @@ export async function saveTailored(
     const originals = tx.objectStore("originals");
     const versions = tx.objectStore("versions");
     const base = await versions.get([from.resumeId, from.versionId]);
-    const source = await originals.get(from.resumeId);
-    if (!base || !source || !edits.size) throw Error();
+    const original = await originals.get(from.resumeId);
+    if (!base || !original || !edits.size) throw Error();
+    const source = { name, text: original.text, blank: original.blank };
     const stories = confirmedStories(base, source);
     for (const [index, wording] of edits) {
       const story = stories[index];
@@ -637,7 +638,7 @@ export async function saveTailored(
     const versionId = crypto.randomUUID();
     const savedAt = new Date();
     const draft = restoreDraft({
-      name, tailoredFrom: from, revision: 1, metadataWrites: 1,
+      name, tailoredFrom: from, revision: 1,
       companies: base.companies, template: base.template,
       versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
     });

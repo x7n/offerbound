@@ -4,7 +4,15 @@ import { providers, type Receipt } from "../agents";
 import { testedModels, usePlan, type Workspace } from "../plan";
 import type { openings } from "../postings";
 import { readResult } from "./events";
-import { fitRequest, validateFit, type Check, type FitTask } from "./fit";
+import {
+  fitFieldLimit,
+  fitRequest,
+  validateFit,
+  validFitRows,
+  type Check,
+  type FitRequest,
+  type FitTask,
+} from "./fit";
 import { supportedNumbers } from "./protocol";
 import {
   confirmedStories,
@@ -182,7 +190,6 @@ function Review({
   };
   const { provider, engine } = agent;
   const input = fitRequest.safeParse({ provider, engine, task }).data;
-  const body = JSON.stringify(input ?? null);
   const [rows, setRows] = useState<Partial<Check>[]>([]);
   const [result, setResult] = useState<Check[]>();
   const [running, setRunning] = useState(false);
@@ -212,7 +219,7 @@ function Review({
       current();
       const response = await fetch("/local-resume", {
         method: "POST",
-        body,
+        body: JSON.stringify(input),
         signal,
         credentials: "omit",
         redirect: "error",
@@ -225,7 +232,8 @@ function Review({
       const data = await readResult(response, (event) => {
         current();
         if (event.type === "started") setRows([]);
-        else if (event.type === "fit") setRows(event.checks);
+        else if (event.type === "fit" && validFitRows(task, event.checks))
+          setRows(event.checks);
         else throw Error();
       });
       current();
@@ -251,7 +259,7 @@ function Review({
         <Link href="/experience">Experience</Link> and save a new version.
       </p>
     );
-  if (!input || new TextEncoder().encode(body).length > 65536)
+  if (!input)
     return (
       <p>
         The description or verified evidence exceeds the request limit. Nothing
@@ -260,6 +268,9 @@ function Review({
     );
   const cards =
     result ?? (running && !rows.length ? [{} as Partial<Check>] : rows);
+  const priority =
+    result?.find((c) => c.status === "Evidence missing") ??
+    result?.find((c) => c.status === "Partial evidence");
   const points = result?.reduce(
     (sum, c) =>
       sum +
@@ -310,13 +321,17 @@ function Review({
             Supported earns 1, partial ½, missing 0. Only verified resume
             wording counts. This is not a hiring prediction.
           </p>
-          <strong>What to improve first</strong>
-          <p>
-            {
-              (result.find((c) => c.status !== "Supported") ?? result[0])
-                .recommendation
-            }
-          </p>
+          {priority && (
+            <>
+              <strong>What to improve first</strong>
+              <p>
+                {priority.status === "Evidence missing"
+                  ? "First requirement with missing evidence"
+                  : "First requirement with partial evidence"} · {priority.requirement}
+              </p>
+              <p>{priority.recommendation}</p>
+            </>
+          )}
         </div>
       )}
       {cards.map((row, i) => {
@@ -348,7 +363,7 @@ function Review({
       {result && (
         <Tailor
           checks={result}
-          evidence={evidence}
+          input={input}
           save={async (edits) => {
             const copy = await saveTailored(
               {
@@ -370,44 +385,63 @@ function Review({
 
 function Tailor({
   checks,
-  evidence,
+  input,
   save,
 }: {
   checks: Check[];
-  evidence: FitTask["evidence"];
+  input: FitRequest;
   save: (edits: Map<number, string>) => Promise<void>;
 }) {
-  const [edits, setEdits] = useState(() =>
-    [
-      ...new Set(
-        checks.map((c) => (c.experience >= 0 ? c.experience : c.resume)),
-      ),
-    ]
-      .filter((i) => i >= 0)
-      .map((i) => {
-        const { contribution, outcome } = evidence[i];
-        return {
+  const { evidence } = input.task;
+  const [edits, setEdits] = useState(() => {
+    const seen = new Set<number>();
+    return checks.flatMap(({ experience, resume, requirement }) => {
+      const i = experience >= 0 ? experience : resume;
+      if (i < 0 || seen.has(i)) return [];
+      seen.add(i);
+      const { contribution, outcome } = evidence[i];
+      return [
+        {
           i,
+          requirement,
           selected: false,
           wording: [contribution, outcome].filter(Boolean).join(" "),
-        };
-      }),
-  );
+        },
+      ];
+    });
+  });
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const selected = edits.filter((e) => e.selected);
+  const selected = new Map(
+    edits.filter((e) => e.selected).map((e) => [e.i, e.wording.trim()]),
+  );
+  const tooLarge =
+    selected.size > 0 &&
+    !fitRequest.safeParse({
+      ...input,
+      task: {
+        ...input.task,
+        evidence: evidence.map((story, i) => ({
+          ...story,
+          wording: selected.get(i) ?? story.wording,
+        })),
+      },
+    }).success;
   if (!edits.length) return <p>No related verified stories to tailor.</p>;
   return (
     <section className="section">
       <h2>Suggested wording</h2>
       <p>
         Start with confirmed facts. Edit and confirm each change for a separate
-        copy. Your original and draft stay unchanged.
+        copy. Your original and draft stay unchanged. The copy keeps the
+        original text in this browser for evidence checks, even if you delete
+        the original. It does not copy the uploaded file.
       </p>
       {edits.map((edit) => {
         const { i, wording } = edit;
         const story = evidence[i];
         const valid =
+          wording.length <= fitFieldLimit &&
           !!wording.trim() &&
           wording.trim() !== story.wording.trim() &&
           supportedNumbers({ ...story, wording });
@@ -416,12 +450,7 @@ function Tailor({
         }
         return (
           <div key={i}>
-            <strong>
-              {
-                checks.find((c) => c.experience === i || c.resume === i)
-                  ?.requirement
-              }
-            </strong>
+            <strong>{edit.requirement}</strong>
             <p>Current wording · {story.wording}</p>
             <p>
               Confirmed facts ·{" "}
@@ -435,7 +464,7 @@ function Tailor({
                 rows={3}
                 disabled={saving}
                 value={wording}
-                maxLength={8000}
+                maxLength={fitFieldLimit}
                 onChange={(e) =>
                   change({ wording: e.target.value, selected: false })
                 }
@@ -443,7 +472,9 @@ function Tailor({
             </label>
             {!valid && (
               <small>
-                Enter different wording using only verified numbers.
+                {wording.length > fitFieldLimit
+                  ? `Shorten this wording to ${fitFieldLimit} characters or fewer.`
+                  : "Enter different wording using only verified numbers."}
               </small>
             )}
             <label className="choice">
@@ -458,6 +489,12 @@ function Tailor({
           </div>
         );
       })}
+      {tooLarge && (
+        <p role="alert">
+          These changes exceed the recheck limit. Shorten the wording or
+          include fewer changes.
+        </p>
+      )}
       {failed && (
         <p role="alert">
           Could not save. Check storage and the original version, then retry.
@@ -465,11 +502,11 @@ function Tailor({
       )}
       <button
         className="main"
-        disabled={!selected.length || saving}
+        disabled={!selected.size || tooLarge || saving}
         onClick={async () => {
           setSaving(true);
           try {
-            await save(new Map(selected.map((e) => [e.i, e.wording])));
+            await save(selected);
           } catch {
             setFailed(true);
             setSaving(false);

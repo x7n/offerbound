@@ -41,6 +41,17 @@ test("rejects uncited coverage, invented requirements and private stream fields"
     ).toBeUndefined();
   }
   const show = fitProjection(task);
+  for (const [status, resume] of [
+    ["Evidence missing", 0],
+    ["Supported", -1],
+    ["Partial evidence", -1],
+  ]) {
+    const row = { requirement: checks[0].requirement, status, resume };
+    expect(show({ checks: [row] })).toEqual([]);
+    expect(show({ checks: [{ ...checks[0], ...row }, checks[1]] })).toEqual([]);
+  }
+  expect(show({ checks: [{ ...checks[0], recommendation: " " }] })).toEqual([]);
+  expect(show({ checks: [{ requirement: posting }, checks[1]] })).toEqual([]);
   expect(show({ checks: [{ ...checks[0], reasoning: "private" }] })).toEqual(
     [],
   );
@@ -49,34 +60,44 @@ test("rejects uncited coverage, invented requirements and private stream fields"
   ).toHaveLength(1);
 });
 
-async function setup(page: Page) {
+async function setup(page: Page, upload = false) {
   await page.goto("/experience");
-  await page
-    .getByLabel("Paste resume")
-    .fill(
-      [
-        "Casey Chen",
-        "private@example.test",
-        "Experience",
-        "Cedar Labs",
-        "Software Engineer",
-        "2020 - Present",
-        "- " + contribution,
-        "- Unverified private story.",
-      ].join("\n"),
-    );
-  await page.getByText("Review input").click();
+  const text = [
+    "Casey Chen",
+    "private@example.test",
+    "Experience",
+    "Cedar Labs",
+    "Software Engineer",
+    "2020 - Present",
+    "- " + contribution,
+    upload ? "- Supported product teams." : "- Unverified private story.",
+  ].join("\n");
+  if (upload) {
+    await page.locator("input[type=file]").setInputFiles({
+      name: "casey.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(text),
+    });
+  } else {
+    await page.getByLabel("Paste resume").fill(text);
+    await page.getByText("Review input").click();
+  }
   const head = page.locator(".company-head");
   await expect(head).toBeVisible();
   if ((await head.getAttribute("aria-expanded")) === "false")
     await head.click();
   await page.getByText("Edit story", { exact: true }).first().click();
   await page.getByLabel("Resume wording").fill(wording);
+  if (upload) {
+    await page.getByLabel("Source excerpt (optional)").fill("");
+    await page.getByLabel("Outcome", { exact: true }).fill("Improved. ".repeat(799));
+  }
   await page.getByText("Done editing", { exact: true }).click();
   await page
     .getByLabel(/verified the facts/)
     .first()
     .check();
+  if (upload) await page.getByLabel(/verified the facts/).nth(1).check();
   await page.getByText("Save as a resume", { exact: true }).click();
   await page.getByText("Open and edit").click();
   await page.getByLabel("Resume name").fill("Second snapshot");
@@ -125,15 +146,15 @@ async function setup(page: Page) {
       }),
     );
     return id;
-  }, posting);
+  }, upload ? posting + "界".repeat(18000) : posting);
   await page.goto("/openings");
   await page.getByText("Check resume fit").click();
   await page.getByLabel("Saved resume version").selectOption({ index: 1 });
   await expect(page.locator(".fit h3").first()).toContainText(
-    "Pasted resume · Version 1",
+    upload ? "casey.txt · Version 1" : "Pasted resume · Version 1",
   );
   await expect(page.locator(".fit option:checked").first()).toContainText(
-    "Pasted resume",
+    upload ? "casey.txt" : "Pasted resume",
   );
   return openingId;
 }
@@ -144,14 +165,22 @@ async function snapshots(page: Page) {
       const req = indexedDB.open("offerbound-resumes");
       req.onsuccess = () => resolve(req.result);
     });
-    const tx = db.transaction(["versions", "drafts"]);
+    const tx = db.transaction(["versions", "drafts", "originals"]);
+    const originals = tx.objectStore("originals").getAll();
     const versions = tx.objectStore("versions").getAll();
     const drafts = tx.objectStore("drafts").getAll();
     await new Promise<void>((resolve) => {
       tx.oncomplete = () => resolve();
     });
     db.close();
-    return { versions: versions.result, drafts: drafts.result };
+    return {
+      versions: versions.result,
+      drafts: drafts.result,
+      sources: originals.result.map(({ text, file }) => ({
+        text,
+        file: file?.name,
+      })),
+    };
   });
 }
 
@@ -190,6 +219,9 @@ test("review a saved version, confirm an edit and recheck only the separate copy
   });
   if (!live) {
     await expect(score).toHaveText("50% evidence coverage");
+    await expect(page.locator(".fit .section[role=status]")).toContainText(
+      "First requirement with missing evidence · Operate Kubernetes clusters.",
+    );
     await expect(
       page.getByText("Partial evidence", { exact: true }),
     ).toBeVisible();
@@ -306,3 +338,57 @@ if (!live)
     );
     await expect(page.getByText(/% evidence coverage/)).toHaveCount(0);
   });
+
+test("shorten crossed proposals before saving a text-only, edited copy", async ({
+  page,
+}) => {
+  test.setTimeout(45000);
+  const crossed = [
+    { ...checks[0], experience: 1 },
+    { ...checks[1], resume: 1 },
+  ];
+  await page.route("**/local-resume", (route) =>
+    route.fulfill({
+      contentType: "application/x-ndjson",
+      body: JSON.stringify({
+        type: "complete",
+        data: { feedback: { checks: crossed }, usage: {} },
+      }) + "\n",
+    }),
+  );
+  await setup(page, true);
+  await page.getByText("Approve and send").click();
+  await expect(page.getByText(/First requirement with partial evidence/)).toBeVisible();
+  const proposals = page.locator(".fit section").filter({ hasText: "Suggested wording" });
+  await expect(proposals.locator("strong")).toHaveText([
+    "Build dashboards.",
+    "Support 12 teams.",
+  ]);
+  await expect(proposals).toContainText("keeps the original text in this browser");
+  await expect(proposals).toContainText("Shorten this wording to 8000");
+  const include = page.getByLabel(/I verified this change/).nth(1);
+  await expect(include).toBeDisabled();
+  const field = page.getByLabel("Proposed wording").nth(1);
+  await field.fill("界".repeat(2000));
+  await include.check();
+  const save = page.getByText("Save tailored version");
+  await expect(save).toBeDisabled();
+  await expect(proposals.getByRole("alert")).toContainText("exceed the recheck limit");
+  await field.fill(edited);
+  await include.check();
+  await save.click();
+  await expect(page.locator(".fit h3").first()).toContainText("(tailored)");
+  const { sources } = await snapshots(page);
+  expect(sources).toHaveLength(2);
+  expect(sources.find((s) => s.file === "casey.txt")?.text).toContain(contribution);
+  expect(sources.find((s) => !s.file)?.text).toContain(contribution);
+  crossed[1].status = "Supported";
+  await page.getByText("Approve and send").click();
+  await expect(page.getByText("100% evidence coverage")).toBeVisible();
+  await expect(page.getByText("What to improve first")).toHaveCount(0);
+  await page.goto("/experience");
+  await page.locator(".resume-row").filter({ hasText: "Tailored from" })
+    .getByText("Open and edit").click();
+  await expect(page.getByLabel("Resume name")).toHaveValue("Engineer (tailored)");
+  await expect(page.getByText("Scan saved original")).toHaveCount(0);
+});
