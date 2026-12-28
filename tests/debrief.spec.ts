@@ -54,6 +54,12 @@ test("private debrief follows one actual interview through completion and resche
       notes: "Keep draft",
     },
   ];
+  practice.push({
+    ...practice[0],
+    id: id(),
+    paused: false,
+    notes: "Saved evidence",
+  });
   const company = {
     id: id(),
     name: "Harbor",
@@ -110,6 +116,10 @@ test("private debrief follows one actual interview through completion and resche
   await expect(field).toHaveValue("");
   await field.fill("Practice conflict examples");
   await save();
+  await selected.getByText("Reschedule", { exact: true }).click();
+  await dialog.getByLabel("Expected interview").selectOption(rounds[0].id);
+  await dialog.getByText("Save interview").click();
+  await expect(dialog).toBeHidden();
   const first = page
     .locator("div.actions.spread")
     .filter({ hasText: "10:00" })
@@ -135,7 +145,7 @@ test("private debrief follows one actual interview through completion and resche
   await expect(history).toContainText(note);
   await expect(history).not.toContainText("Practice conflict examples");
   await history.getByText(/Practice history/).click();
-  await expect(history).toContainText("Keep draft");
+  await expect(history).toContainText("Saved evidence");
   const stored = await page.evaluate(
     () => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0],
   );
@@ -146,7 +156,11 @@ test("private debrief follows one actual interview through completion and resche
         ...app,
         schedule: [
           { ...schedule[0], time: "09:00", completed: false, debrief: note },
-          { ...schedule[1], debrief: "Practice conflict examples" },
+          {
+            ...schedule[1],
+            expected: rounds[0].id,
+            debrief: "Practice conflict examples",
+          },
         ],
       },
     ],

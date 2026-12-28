@@ -217,8 +217,10 @@ Choose **Add debrief** on the interview to note what came up and what to
 practice next. **Save debrief** keeps the note locally with that interview,
 even when you reschedule. Each parallel interview has its own note. Expand
 **Private debrief** to read it or choose **Edit debrief** to revise it.
-Check **Mark interview complete** before saving to move Today to the next
-eligible action. Debriefs stay separate from practice and agent reviews.
+Check **Mark interview complete** before saving to remove an upcoming
+interview from Today’s priorities. Debriefs stay separate from practice
+and agent reviews.
+
 **Back to applications** restores the filter.
 
 When recording or editing an application, optionally choose the saved
