@@ -215,11 +215,16 @@ record. If you linked a different round after practicing it, use
 
 Choose **Add debrief** on the interview to note what came up and what to
 practice next. **Save debrief** keeps the note locally with that interview,
-even when you reschedule. Each parallel interview has its own note. Expand
-**Private debrief** to read it or choose **Edit debrief** to revise it.
+even when you reschedule. Each parallel interview has its own note.
+Expand **Private debrief** in the application or in **Practice and history**
+to read it. Choose **Edit debrief** in the application to revise it.
+While an interview is cancelled, its saved note is read-only.
+Debriefs stay separate from practice and are never sent to agents.
+
 Check **Mark interview complete** before saving to remove an upcoming
-interview from Today’s priorities. Debriefs stay separate from practice
-and agent reviews.
+interview from Today’s priorities. Choose **See what’s next on Today**
+to find your next action. To reopen the interview, clear **Mark interview
+complete** and save the debrief again.
 
 **Back to applications** restores the filter.
 
