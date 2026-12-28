@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { containsTerm, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
-import { bullet, continuesBullet, describe, startsRole } from "./roles";
+import { bullet, continuesBullet, startsRole } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
 import { heading as sectionHeading, segmentExperience } from "./template";
@@ -52,15 +52,9 @@ export function rewriteEvidence(
     let contextEnd = end;
     let ambiguous = false;
     while (contextEnd < lines.length && !sectionHeading(lines[contextEnd])) {
-      if (startsRole(lines, start, contextEnd)) {
-        const line = lines[contextEnd];
-        const next = blocks.find(block => block.start === contextEnd);
-        const header = describe(next ? next.text.split("\n") : [line]);
-        if (header.title && (header.employer || header.dates)) break;
-        if (next) {
-          ambiguous = true;
-          break;
-        }
+      if (startsRole(lines, start, contextEnd) && blocks.some(block => block.start === contextEnd)) {
+        ambiguous = !/^\S[^|]*\|\s*\S/.test(lines[contextEnd]);
+        break;
       }
       contextEnd++;
     }

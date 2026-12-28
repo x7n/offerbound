@@ -2605,17 +2605,26 @@ test("local review crosses mixed separators only within the original role", () =
 
 test("ambiguous title boundaries require review without exposing the next role", () => {
   const block = "Cedar Labs | Engineer\n- Led the migration";
-  const text = "Experience\n" + block + "\nSenior Manager\n- Managed a private project.";
-  const role = localCompanies(text)[0].roles[0];
-  expect(rewriteEvidence(role.stories[0], text, role.sourceBlock)).toEqual({
-    complete: true, review: [block],
-  });
+  for (const heading of [
+    "Senior Manager", "Manager at Maple Labs", "Manager 2021 - 2022", "  Maple Labs | Manager",
+  ]) {
+    const text = ["Experience", block, heading, "- Managed a private project."].join("\n");
+    const role = localCompanies(text)[0].roles[0];
+    expect(rewriteEvidence(role.stories[0], text, role.sourceBlock)).toEqual({
+      complete: true, review: [block],
+    });
+  }
 });
 
-for (const scenario of ["omitted role passages", "excluded bullets", "blank separators", "title-like continuation"]) {
-  const continuation = scenario === "title-like continuation";
+for (const scenario of [
+  "omitted role passages", "excluded bullets", "blank separators",
+  "title-like continuation", "continuation with employer", "continuation with dates",
+]) {
+  const continuation = scenario.includes("continuation");
   const claim = continuation ? "Led the migration" : "Reduced latency by 40%.";
-  const after = continuation ? "only as acting manager" : "This figure was a projection only.";
+  const after = scenario === "continuation with employer" ? "only as acting manager at Cedar Labs"
+    : scenario === "continuation with dates" ? "only as acting manager 2021 - 2022"
+    : continuation ? "only as acting manager" : "This figure was a projection only.";
   const excluded = scenario !== "omitted role passages";
   const separator = continuation ? "\n " : scenario === "blank separators" ? "\n\n- " : "\n- ";
   const suffix = scenario === "excluded bullets" ? " See https://example.test" : "";

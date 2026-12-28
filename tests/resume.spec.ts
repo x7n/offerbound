@@ -1159,9 +1159,11 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(text("Scope finding")).toBeVisible();
   await expectLiveBeam(page);
   await expect(text("Overall finding")).toHaveCount(0);
+  await expect.poll(() => calls[4]?.task).toEqual(reviews("Principal")[1]);
   await wording.fill("Built automated tests.");
   finish();
-  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText(/Canceled. Sent text/)).toBeVisible();
+  await expect(text("Scope finding")).toBeVisible();
   await expect(text("Impact finding")).toHaveCount(0);
   await expect(text("Overall finding")).toHaveCount(0);
   expect(calls.slice(3)).toEqual(
@@ -1174,6 +1176,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(text("Saved in this browser")).toBeVisible();
   await page.reload();
   await expect(text("Scope finding")).toBeVisible();
+  await expect(text("Impact finding")).toHaveCount(0);
   await expect(text("Overall finding")).toHaveCount(0);
   const snapshots = page.locator("article details q + p.response");
   expect(await snapshots.allTextContents()).toEqual(
