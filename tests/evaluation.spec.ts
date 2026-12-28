@@ -1,14 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { adapters } from "../local/runtime";
 import {
+  completeRewriteFacts,
   linkFinding,
   matchesSelection,
   reviewStories,
 } from "../resume/evaluation";
 import { runbook, nextRevision, revisions } from "../resume/rubric";
-import { task, supportedNumbers } from "../resume/protocol";
+import { task, supportedNumbers, validateOutput } from "../resume/protocol";
 import { compose, rewriteTask } from "../resume/rewrite";
-import { newStory } from "../resume/store";
+import { appendSection, newStory, type Draft } from "../resume/store";
+import { emptyTemplate } from "../resume/template";
 
 const contribution = "Helped migrate 25 reports.";
 const answer = "Reduced review time by 20%.";
@@ -108,6 +110,41 @@ test("only unambiguous evidence belongs to a story and the link pins its origina
   const duplicates = reviewStories(group);
   expect(matchesSelection(comparative, duplicates)).toBe(false);
   expect(duplicates[0].snapshot).not.toEqual(duplicates[1].snapshot);
+});
+
+test("manual import fragments cannot discard negation or qualifications in rewrites", () => {
+  const facts = {
+    contribution: "Did not lead the migration.",
+    context: "Supported the pilot only.",
+    outcome: "Expected savings remained unverified.",
+  };
+  const block = "Cedar Labs | Engineer\n- " + Object.values(facts).join("\n- ");
+  const source = "Experience\n" + block;
+  const item = {
+    ...facts, employer: "Cedar Labs", title: "Engineer", team: "", dates: "",
+    excerpt: block, wording: facts.contribution,
+  };
+  function imported(patch: Partial<typeof item>, text = block) {
+    const output = validateOutput({ kind: "import", text }, { stories: [{ ...item, ...patch }] });
+    if (!output || !("stories" in output)) throw Error("Expected an accepted manual import");
+    const draft: Draft = {
+      companies: [], template: emptyTemplate(), revision: 0, findings: [], receipts: [],
+    };
+    appendSection(draft, output, text, source);
+    return draft.companies[0].roles[0].stories[0];
+  }
+  expect(completeRewriteFacts(imported({}), source)).toBe(true);
+  for (const patch of [
+    { contribution: "lead the migration." },
+    { context: "Supported the pilot" },
+    { outcome: "Expected savings" },
+  ]) {
+    expect(completeRewriteFacts(imported(patch), source)).toBe(false);
+  }
+  const truncated = block.split(" remained")[0];
+  expect(completeRewriteFacts(imported({
+    excerpt: truncated, outcome: "Expected savings",
+  }, truncated), source)).toBe(false);
 });
 
 test("both the provider adapter and client reject unsupported or unchecked rewrites", () => {

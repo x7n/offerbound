@@ -625,8 +625,9 @@ The editor follows the active card and then the evaluation. Scroll or
 focus a field to pause, then choose **Follow scan** to resume. A local baseline
 checks the first complete, source-validated story that cannot be a
 prefix of another submitted contribution during streaming.
-After extraction, the same agent can receive one **Resume review v1**
-Overall request with validated experience only, excluding Profile.
+After extraction, the same agent can receive one Overall review request
+using the resume’s current saved runbook, initially **Resume review v1**.
+Only validated experience goes into the review. Profile stays out.
 The review requires at least one story, a complete match for the sent
 stories and at most 14,000 characters of evidence. **Partial review**
 means some experience may have stayed local. Check the validated story
@@ -641,8 +642,11 @@ Only a validated final extraction updates the draft. Check names, dates,
 grouping and every claim. **Stop scan**, connection changes and invalid
 output discard provisional fields. Saved results and edits remain.
 Retry through **Scan saved original** or **Connect or resume scan**.
-Retry sends original excerpts, never editor changes. A completed new
-evaluation keeps the previous baseline under **Earlier scan**.
+Extraction uses the original resume excerpts. Before **Start scan**, check
+the runbook version and criteria shown for review. If you saved new rules,
+the review sends those rules with the validated experience. Unsaved rule
+edits stay local. A completed new evaluation keeps the previous baseline
+under **Earlier scan**.
 After editing resume content, use the manual tools below or import the
 original as a new draft to scan again.
 

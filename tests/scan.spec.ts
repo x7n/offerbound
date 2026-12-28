@@ -1577,6 +1577,121 @@ for (const target of ["", "Harbor Labs"]) {
   });
 }
 
+test("an imported claim missing its negation cannot be sent for rewriting", async ({ page }) => {
+  const text = "Experience\nCedar Labs | Engineer\n- Did not lead the migration.";
+  const { stream, emit } = await upload(page, text, false, "local");
+  const calls = () => stream.evaluate(s => s.calls.length);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Choose experience excerpts").click();
+  await page.locator(".requests").getByRole("checkbox").check();
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect.poll(calls).toBe(1);
+  const excerpt = "lead the migration.";
+  await complete({ stories: [{
+    employer: "Cedar Labs", title: "Engineer", team: "", dates: "",
+    context: "", contribution: excerpt, outcome: "", excerpt, wording: excerpt,
+  }] });
+  await expect(page.getByText(/Import complete/)).toBeVisible();
+  await expect(page.locator(".restart")).toHaveCount(0);
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.locator(".requests").getByRole("checkbox").first().uncheck();
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [2, 3, 4]) {
+    await expect.poll(calls).toBe(count);
+    await complete({ finding: "What did you own?", excerpt });
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByText("Help me rewrite").first().click();
+  await expect(page.getByText(/Use complete source passages/)).toBeVisible();
+  await expect(page.getByText("Approve and draft rewrite")).toHaveCount(0);
+  expect(await calls()).toBe(4);
+});
+
+test("review and rewrite receipts preserve an untouched original", async ({ page }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  const calls = () => stream.evaluate(s => s.calls.length);
+  const finding = { finding: "What changed?", excerpt: "Built a release dashboard" };
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(calls).toBe(2);
+  await complete(finding);
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect.poll(calls).toBe(3);
+  await complete(finding);
+  await expect.poll(calls).toBe(4);
+  await emit([{ type: "failed", usage: {} }], true);
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText("Scan saved original")).toBeVisible();
+  await page.locator(".company-head").click();
+  const card = page.locator(".story-feedback").first();
+  await card.getByText("Help me rewrite").click();
+  await card.getByRole("textbox").fill("Reduced delays.");
+  await card.getByLabel("I confirm these facts").check();
+  await card.getByText("Approve and draft rewrite").click();
+  await expect.poll(calls).toBe(5);
+  await card.getByText("Cancel rewrite").click();
+  await expect(page.getByText("Agent receipts (5)")).toBeVisible();
+  await expect(page.getByText("Scan saved original")).toBeVisible();
+  await page.reload();
+  await page.getByText("Continue review").click();
+  await expect(page.getByText("Scan saved original")).toBeVisible();
+});
+
+for (const mode of ["automatic", "manual"]) {
+  test(mode + " extraction and a pending profile edit recover together", async ({ page }) => {
+    const { stream, emit } = await upload(page, source, false, mode === "manual" ? "local" : "file");
+    const item = result.experience[0];
+    if (mode === "manual") {
+      await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+      await page.getByText("Choose experience excerpts").click();
+      await page.locator(".requests").getByRole("checkbox").check();
+      await page.getByText("Preview requests").click();
+      await page.getByText("Approve and send").click();
+      await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+    }
+    await page.getByText("Edit profile").click();
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      let failures = 2;
+      IDBObjectStore.prototype.put = function (...args) {
+        const request = put.apply(this, args);
+        if (this.name === "drafts") {
+          if (--failures === 0) IDBObjectStore.prototype.put = put;
+          request.addEventListener("success", () => this.transaction.abort());
+        }
+        return request;
+      };
+    });
+    await page.getByLabel("Full name").fill("Morgan Lee");
+    await expect(page.getByText(/Save failed/)).toBeVisible();
+    const feedback = mode === "manual"
+      ? { stories: [{ ...item, context: "", outcome: "", excerpt: item.contribution, wording: item.contribution }] }
+      : { ...result, profile: { ...result.profile, name: "" } };
+    await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await expect(page.getByText("Agent receipts (1)")).toBeVisible();
+    await page.getByText("Retry save").click();
+    await expect(page.getByText("Saved in this browser")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Morgan Lee", { exact: true })).toBeVisible();
+    await page.locator(".company-head").click();
+    await expect(page.getByText(/Story 1 · Proposal/)).toBeVisible();
+    await expect(page.getByText("Agent receipts (1)")).toBeVisible();
+    await expect(page.locator(".restart")).toHaveCount(0);
+  });
+}
+
 test("saved scan retry discloses and uses the current runbook", async ({ page }) => {
   const { stream, emit } = await upload(page);
   const complete = (feedback: unknown) =>

@@ -1,7 +1,22 @@
 import { z } from "zod";
-import { containsFact, type Task } from "./protocol";
+import { containsFact, savedRoleMatches, type Task } from "./protocol";
 import { criteria, rubric, runbook } from "./rubric";
-import type { Company } from "./store";
+import type { Company, Story } from "./store";
+import { contributionsFor } from "./scan";
+import { segmentExperience } from "./template";
+
+export function completeRewriteFacts(story: Story, source: string) {
+  const { origin } = story;
+  if (!origin) return !story.proposal;
+  const block = segmentExperience(source).blocks.find(
+    (entry) => entry.text === origin.block,
+  );
+  if (!block?.scanText || !savedRoleMatches(block.text, story, origin)) return false;
+  const passages = contributionsFor(block.scanText);
+  return [story.contribution, story.context, story.outcome].every(
+    (fact) => !fact.trim() || passages.includes(fact.trim()),
+  );
+}
 
 export function reviewStories(companies: Company[]) {
   return companies.flatMap((company) =>

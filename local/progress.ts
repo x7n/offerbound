@@ -1,14 +1,9 @@
 import type { DesignTask } from "../design.ts";
-import type { RewriteRequest } from "../resume/rewrite.ts";
-import {
-  fieldProjection,
-  type ScanRequest,
-  type ScanTask,
-} from "../resume/scan.ts";
+import { fieldProjection, type ScanTask } from "../resume/scan.ts";
 import { fitProjection, type FitTask } from "../resume/fit.ts";
 import { parse, Allow } from "partial-json";
 import { progress, type StreamEvent } from "../resume/events.ts";
-import { section, type ResumeRequest } from "../resume/protocol.ts";
+import { section, type Task } from "../resume/protocol.ts";
 
 export const scanOutputLimit = 1024 * 1024;
 
@@ -51,11 +46,11 @@ export function project(task: ScanTask | FitTask | DesignTask, send: Send) {
   };
 }
 export function observe(
-  input:
-    | ResumeRequest
-    | RewriteRequest
-    | ScanRequest
-    | { provider: string; task: FitTask | DesignTask },
+  input: {
+    provider: string;
+    engine: string;
+    task: Task | ScanTask | FitTask | DesignTask;
+  },
   send: Send,
 ) {
   let projectScan: ReturnType<typeof project> | undefined;
@@ -78,7 +73,7 @@ export function observe(
       }
       return;
     }
-    if (input.task.kind !== "import") return;
+    if (input.task.kind === "scan" || input.task.kind === "fit") return;
     const rows = (value as { stories?: unknown })?.stories;
     if (!Array.isArray(rows) || rows.length > 40) return;
     for (const [index, row] of rows.entries()) {

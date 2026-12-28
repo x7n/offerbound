@@ -15,7 +15,12 @@ import {
   type Workspace,
 } from "../plan";
 import { currentRevision, type Resume, type Story, type Change } from "./store";
-import { matchesSelection, type ReviewLink, type ReviewStory } from "./evaluation";
+import {
+  completeRewriteFacts,
+  matchesSelection,
+  type ReviewLink,
+  type ReviewStory,
+} from "./evaluation";
 import { readResult } from "./events";
 import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
 import { criteria } from "./rubric";
@@ -129,7 +134,18 @@ function Interview({
     setApproved(false);
     setProposal(undefined);
   }
+  if (open && !completeRewriteFacts(story, record.source.text))
+    return (
+      <div className="section">
+        <p role="alert">
+          Check the original. Use complete source passages for the contribution,
+          context and outcome, update the excerpt, then rerun evaluation.
+        </p>
+        <button onClick={close}>Cancel</button>
+      </div>
+    );
   const input =
+    open &&
     model &&
     rewriteRequest.safeParse({
       provider: model.provider,

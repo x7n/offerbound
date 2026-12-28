@@ -283,12 +283,14 @@ function preliminary(
   };
 }
 
+export function isScanReceipt(receipt: Draft["receipts"][number]) {
+  return receipt.task === "Resume scan" || receipt.task === "Baseline review";
+}
+
 export function canScanOriginal(draft: Draft) {
   return (
     draft.revision - (draft.metadataWrites ?? 0) ===
-    draft.receipts.filter(
-      (r) => r.task === "Resume scan" || r.task === "Baseline review",
-    ).length
+    draft.receipts.filter(isScanReceipt).length
   );
 }
 

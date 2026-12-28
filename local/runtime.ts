@@ -308,9 +308,9 @@ export async function run(
     signal.throwIfAborted();
     const notify =
       send && coach?.kind === "design"
-        ? observe({ provider, task: coach }, send)
+        ? observe({ provider, engine, task: coach }, send)
         : send && "task" in input && input.task.kind !== "resumeRewrite"
-          ? observe(input, send)
+          ? observe({ provider, engine, task: input.task }, send)
           : undefined;
     const args = adapter.args(
       engine,

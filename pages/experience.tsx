@@ -7,7 +7,7 @@ import { applicationFilter, filterHash } from "../interviews";
 import { targetUrl } from "../readiness";
 import { ResumeScan, type Entry } from "../resume/Sharing";
 import { ScanFlow } from "../resume/ScanFlow";
-import { canScanOriginal, useUploadScan } from "../resume/Scanning";
+import { canScanOriginal, isScanReceipt, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
 import { useEffect, useEffectEvent, useLayoutEffect, useState, useRef } from "react";
@@ -367,13 +367,12 @@ function Studio({
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     const previous = latest.current;
-    const agentWrite = draft.receipts.length > previous.draft.receipts.length;
-    if (agentWrite && !writing.current && saved.current !== previous.draft.revision)
-      return false;
+    const receipt = draft.receipts[previous.draft.receipts.length];
     const companiesChanged =
       JSON.stringify(draft.companies) !==
       JSON.stringify(previous.draft.companies);
     const metadataChanged =
+      (receipt && !isScanReceipt(receipt)) ||
       draft.name !== previous.draft.name ||
       draft.targetCompany !== previous.draft.targetCompany ||
       draft.targetRole !== previous.draft.targetRole ||
@@ -393,7 +392,7 @@ function Studio({
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
     setMessage("");
-    return flush(agentWrite ? previous : undefined);
+    return flush(receipt ? previous : undefined);
   }
   const { draft, source } = record;
   const approved = approvedText(record);
