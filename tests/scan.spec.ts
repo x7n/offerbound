@@ -2104,6 +2104,14 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await page.getByLabel("I confirm these facts").check();
   await page.getByText("Approve and draft rewrite").click();
   await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(3);
+  const follow = page.getByRole("button", { name: /Follow(ing)? rewrite$/ });
+  await expect(follow).toBeInViewport();
+  await page.keyboard.press("PageUp");
+  await emit([{ type: "started" }]);
+  await expect(page.getByText(/Drafting and checking against/)).toBeVisible();
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  await follow.click();
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
   await page.getByText("Edit story", { exact: true }).click();
   const wording = page.getByRole("textbox", { name: "Resume wording" });
   const original = await wording.inputValue();
@@ -2770,6 +2778,7 @@ for (const scenario of [
 }
 
 test("editing a story clears manual previews and keeps completed findings", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const excerpt = "Built a dashboard.";
   const { stream, emit } = await upload(page, "Experience\nCedar Labs | Engineer\n- " + excerpt, false, "local");
   await page.locator(".company-head").click();
@@ -2779,12 +2788,22 @@ test("editing a story clears manual previews and keeps completed findings", asyn
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  const follow = page.getByRole("button", { name: /Follow(ing)? review$/ });
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".live").dispatchEvent("wheel", { deltaY: -80 });
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  await page.evaluate(() => window.scrollTo(0, 0));
   const finding = "Who used the dashboard?";
   await emit([{ type: "complete", data: { feedback: { finding, excerpt }, usage: {} } }], true);
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
   const preview = "What changed after release?";
   await emit([{ type: "started" }, { type: "finding", fields: { finding: preview } }]);
   await expect(page.getByText(preview, { exact: false })).toHaveCount(2);
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await follow.dispatchEvent("click");
+  await expect(follow).toBeInViewport();
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
   await page.getByText("Edit story", { exact: true }).click();
   const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
   await contribution.fill("Built tests.");
@@ -2796,30 +2815,43 @@ test("editing a story clears manual previews and keeps completed findings", asyn
   await expect(page.getByText("Feedback · " + finding)).toBeVisible();
 });
 
-test("ambiguous promotion feedback stays in the summary during and after review", async ({ page }) => {
-  const block = "Senior Engineer\n- Led hiring.";
-  const { stream, emit } = await upload(page, "Experience\n" + block + "\n\nBeta | " + block, false, "local");
-  await page.getByLabel("Scan agent and model").selectOption({ label: "Claude Code · claude-sonnet-5-6" });
-  await page.getByRole("button", { name: "Start scan" }).click();
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
-  const feedback = {
-    profile: { ...result.profile, name: "" },
-    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
-    experience: ["", "Beta"].map(employer => ({
-      employer, title: "Senior Engineer", team: "", dates: "", contribution: "Led hiring.",
-    })),
-  };
-  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
-  await page.locator(".company-head").filter({ hasText: "Beta" }).click();
-  const finding = "How many hires were made?";
-  await emit([{ type: "finding", fields: { finding } }]);
-  await expect(page.locator(".evaluation")).toContainText(finding);
-  await expect(page.getByText(finding, { exact: false })).toHaveCount(1);
-  await emit([{ type: "complete", data: { feedback: { finding, excerpt: "Led hiring." }, usage: {} } }], true);
-  await expect(page.locator(".evaluation q")).toHaveText("Led hiring.");
-  await expect(page.locator(".story-feedback")).toHaveCount(0);
-});
+for (const excerpt of ["Led hiring.", "Built dashboards."]) {
+  const extra = excerpt === "Built dashboards.";
+  test("ambiguous promotion feedback stays in the summary for " + excerpt, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const block = "Senior Engineer\n- Led hiring.";
+    const { stream, emit } = await upload(page, "Experience\n" + block + "\n\nBeta | " + block + (extra ? "\n- " + excerpt : ""), false, "local");
+    await page.getByLabel("Scan agent and model").selectOption({ label: "Claude Code · claude-sonnet-5-6" });
+    await page.getByRole("button", { name: "Start scan" }).click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+    const feedback = {
+      profile: { ...result.profile, name: "" },
+      links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+      experience: ["", "Beta"].map(employer => ({
+        employer, title: "Senior Engineer", team: "", dates: "", contribution: "Led hiring.",
+      })),
+    };
+    if (extra) feedback.experience.push({ ...feedback.experience[1], contribution: excerpt });
+    await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+    const viewport = page.getByRole("region", { name: "Resume sections" });
+    const preview = "Which team was involved? ".repeat(100);
+    await emit([{ type: "finding", fields: { finding: preview } }]);
+    await expect(page.locator(".evaluation")).toContainText(preview);
+    await expect.poll(() => viewport.evaluate(el =>
+      el.querySelector(".evaluation > p:first-of-type")!.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom
+    )).toBe(true);
+    await page.locator(".company-head").filter({ hasText: "Beta" }).click();
+    const finding = extra ? "Who used the dashboards?" : "How many hires were made?";
+    await emit([{ type: "finding", fields: { finding } }]);
+    await expect(page.locator(".evaluation")).toContainText(finding);
+    await expect(page.getByText(finding, { exact: false })).toHaveCount(1);
+    await expect(page.getByText(/Overall review ·/)).toHaveCount(0);
+    await emit([{ type: "complete", data: { feedback: { finding, excerpt }, usage: {} } }], true);
+    await expect(page.locator(".evaluation q")).toHaveText(excerpt);
+    await expect(page.locator(".story-feedback")).toHaveCount(0);
+  });
+}
 
 for (const blank of [true, false]) {
   test(`legacy authored stories on ${blank ? "blank drafts" : "imported roles"} support sharing and rewriting`, async ({ page }) => {

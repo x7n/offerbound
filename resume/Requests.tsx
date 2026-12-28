@@ -1,3 +1,4 @@
+import { FollowProgress } from "./ScanFlow";
 import { Runbook } from "./Runbook";
 import { linkFinding, reviewStories } from "./evaluation";
 import { readResult, type StreamEvent } from "./events";
@@ -146,7 +147,7 @@ export function Requests({
     const controller = new AbortController();
     activeRef.current = controller;
     setBusy(true);
-    panel.current?.scrollIntoView({ block: "start" });
+    if (importing) panel.current?.scrollIntoView({ block: "start" });
     reset();
     let completed = 0;
     let stories = 0;
@@ -334,6 +335,7 @@ export function Requests({
               : status}
         </p>
         {scan && <Live scan={scan} />}
+        {scan && !importing && <FollowProgress label="review" progress={scan} />}
         {busy && (
           <small>
             Each completed request adds its verified{" "}

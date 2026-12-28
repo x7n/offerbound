@@ -9,7 +9,6 @@ import {
 import { providers, type Receipt } from "../agents";
 import { subscribeExternalPlan } from "../plan";
 import {
-  containsTerm,
   resumeRequest,
   runbook,
   validateOutput,
@@ -460,9 +459,14 @@ export function useUploadScan(
               { ...result, stories },
               initial.source.text,
             );
-            reviewed = reviewStories(d.companies).filter(({ story }) =>
-              stories.some(({ block, item }) =>
-                story.origin?.block === block && story.contribution === item.contribution));
+            const rows = reviewStories(d.companies);
+            const mapped = new Set(stories.map(({ block, item }) => {
+              const matches = rows.filter(({ story }) =>
+                story.origin?.block === block && story.contribution === item.contribution);
+              return matches.length === 1 ? matches[0] : undefined;
+            }));
+            if (!mapped.has(undefined) && mapped.size === stories.length)
+              reviewed = rows.filter(row => mapped.has(row));
           }
           d.receipts.push({
             ...running,
@@ -560,9 +564,7 @@ export function useUploadScan(
         const baseline = {
           requestId: running.id,
           selection: evidence,
-          link: result.stories.filter(({ item }) => containsTerm(item.contribution, final.excerpt)).length === 1
-            ? linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, true)
-            : undefined,
+          link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, true),
           version,
           finding: final.finding,
           excerpt: final.excerpt,

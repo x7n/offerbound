@@ -1,3 +1,4 @@
+import { FollowProgress } from "./ScanFlow";
 import {
   createContext,
   useContext,
@@ -145,7 +146,7 @@ function Interview({
   const [choice, setChoice] = useState<string>();
   const [approved, setApproved] = useState(false);
   const [reviewed, setReviewed] = useState(false);
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState<"starting" | "drafting">();
   const [message, setMessage] = useState("");
   const [proposal, setProposal] = useState<ReturnType<typeof compose>>();
   const request = useRef<AbortController | null>(null);
@@ -211,7 +212,7 @@ function Interview({
     const unsubscribe = subscribeExternalPlan(() => {
       if (!workspace.isCurrent()) controller.abort();
     });
-    setRunning(true);
+    setRunning("starting");
     setBusy(true);
     setMessage("");
     const receipt: Receipt = {
@@ -248,6 +249,7 @@ function Interview({
       if (!response.ok) throw Error();
       const data = await readResult(response, (event) => {
         if (event.type !== "started") throw Error();
+        setRunning("drafting");
       });
       receipt.usage = data.usage;
       const result = compose(input.task, data.feedback);
@@ -264,7 +266,7 @@ function Interview({
       );
     } finally {
       unsubscribe();
-      setRunning(false);
+      setRunning(undefined);
       setBusy(false);
       request.current = activeRef.current = null;
       change((d) => d.receipts.push({ ...receipt, task: "Resume rewrite" }));
@@ -303,9 +305,10 @@ function Interview({
       {running ? (
         <>
           <p role="status">
-            <span className="orb3 mini" aria-hidden="true" /> Drafting and
-            checking against {link.rubric.version}
+            <span className="orb3 mini" aria-hidden="true" />{" "}
+            {running === "starting" ? "Starting rewrite" : "Drafting and checking"} against {link.rubric.version}
           </p>
+          <FollowProgress label="rewrite" progress={running} />
           <button onClick={() => request.current?.abort()}>
             Cancel rewrite
           </button>

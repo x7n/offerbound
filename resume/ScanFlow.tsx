@@ -9,6 +9,53 @@ const titles = {
   summary: "Summary",
   sections: "Other sections",
 };
+const scrollKeys = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
+
+function motion() {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+}
+
+export function FollowProgress({ label, progress }: {
+  label: string;
+  progress: unknown;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [following, setFollowing] = useState(true);
+
+  function pause() {
+    setFollowing(false);
+    window.scrollTo({ top: window.scrollY, behavior: "instant" });
+  }
+
+  useLayoutEffect(() => {
+    if (!following) return;
+    button.current?.scrollIntoView({ block: "center", behavior: motion() });
+  }, [following, progress]);
+
+  useLayoutEffect(() => {
+    if (!following) return;
+    function interrupt(event: Event) {
+      if (event instanceof KeyboardEvent && !scrollKeys.includes(event.key)) return;
+      if (event.target === button.current &&
+          (event.type === "pointerdown" || event.type === "focusin" ||
+            (event instanceof KeyboardEvent && event.key === " "))) return;
+      pause();
+    }
+    const events = ["wheel", "touchmove", "pointerdown", "focusin", "keydown"];
+    for (const name of events) window.addEventListener(name, interrupt, true);
+    return () => {
+      for (const name of events) window.removeEventListener(name, interrupt, true);
+    };
+  }, [following]);
+
+  return (
+    <button ref={button} aria-pressed={following}
+      onClick={() => following ? pause() : setFollowing(true)}>
+      {following ? "Following " : "Follow "}{label}
+    </button>
+  );
+}
+
 export function ScanFlow({
   upload,
   stop,
@@ -52,7 +99,7 @@ export function ScanFlow({
         );
     }
     const field = Array.from(
-      panel.querySelectorAll<HTMLElement>("[data-preview] dd"),
+      panel.querySelectorAll<HTMLElement>("[data-preview] dd, [data-evaluation-preview]"),
     ).at(-1);
     if (field)
       top = Math.max(
@@ -65,11 +112,9 @@ export function ScanFlow({
       );
     node.scrollTo({
       top,
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
+      behavior: motion(),
     });
-  }, [target, following, last, review?.finding, review?.note]);
+  }, [target, following, last, review?.preview, review?.finding, review?.note]);
   return (
     <>
       {running ? (
@@ -116,18 +161,7 @@ export function ScanFlow({
         onPointerDown={pause}
         onFocusCapture={pause}
         onKeyDown={(e) => {
-          if (
-            [
-              "ArrowUp",
-              "ArrowDown",
-              "PageUp",
-              "PageDown",
-              "Home",
-              "End",
-              " ",
-            ].includes(e.key)
-          )
-            pause();
+          if (scrollKeys.includes(e.key)) pause();
         }}
       >
         {children}
@@ -160,7 +194,7 @@ export function ScanFlow({
               </article>
             )}
             {review.pending && review.preview && (
-              <p>Unverified preview · {review.preview}</p>
+              <p data-evaluation-preview>Unverified preview · {review.preview}</p>
             )}
             {review.finding ? (
               <article className="card">

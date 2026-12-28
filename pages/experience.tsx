@@ -416,14 +416,15 @@ function Studio({
   const book = draft.runbooks?.at(-1) ?? runbook;
   const version = book.version;
   const rows = reviewStories(draft.companies);
-  const findings = [draft.baseline, ...draft.findings.slice().reverse()].flatMap(item =>
+  const baseline = draft.baseline;
+  const findings = [baseline?.link?.selection.length === baseline?.count ? baseline : undefined, ...draft.findings.slice().reverse()].flatMap(item =>
     item?.link && item.requestId ? [{ ...item, link: item.link, requestId: item.requestId }] : []);
   const progress = scan?.storyIds ? {
     ids: scan.storyIds, label: scan.label,
     text: scan.storyIds.length === 1 && scan.cards[0]?.type === "finding" ? scan.cards[0].fields.finding : undefined,
   } : upload.review?.pending && upload.review.storyIds ? {
     ids: upload.review.storyIds, label: "Overall review",
-    text: upload.review.count === 1 && upload.review.storyIds.length === 1 ? upload.review.preview : undefined,
+    text: upload.review.storyIds.length === 1 ? upload.review.preview : undefined,
   } : undefined;
   const versions = draft.versions ?? [];
   const empty = !hasResumeContent(draft);
