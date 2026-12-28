@@ -1,3 +1,4 @@
+import { Backup } from "../backup/Backup";
 import Link from "next/link";
 import { Connections, AgentStatus, type Agent } from "../AgentControls";
 import { General } from "../LocalDate";
@@ -5,6 +6,7 @@ import type { Workspace } from "../plan";
 
 export default function Settings({
   plan,
+  isCurrent,
   save,
   agent,
 }: Workspace & { agent: Agent }) {
@@ -27,6 +29,7 @@ export default function Settings({
           <Connections plan={plan} save={save} agent={agent} />
           <AgentStatus agent={agent} />
         </section>
+        <Backup plan={plan} isCurrent={isCurrent} />
         <General />
       </div>
       <Link href="/practice">Explore practice without sharing</Link>

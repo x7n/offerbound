@@ -1,0 +1,82 @@
+import { openDB } from "idb";
+import { z } from "zod";
+import { hasResumeContent, type Draft, type ResumeVersion } from "../resume/store";
+import { emptyTemplate, template } from "../resume/template";
+
+const text = z.string();
+const story = z.object({
+  id: z.uuid(), title: text.optional(), context: text, contribution: text,
+  outcome: text, excerpt: text, wording: text, approved: z.boolean(),
+  detected: z.boolean().optional(), proposal: text,
+  origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
+});
+const job = z.object({
+  id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
+  sourceBlock: text.optional(), sourceEmployer: text.optional(),
+  period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
+  stories: z.array(story),
+});
+const resumeId = text.min(1).refine(id => id === id.trim());
+const content = z.object({
+  resumeId,
+  name: text.optional(), targetCompany: text.optional(), targetRole: text.optional(),
+  template: template.pick({
+    name: true, email: true, phone: true, location: true, authorization: true,
+    links: true, custom: true, summary: true, skills: true, education: true, schools: true, sections: true,
+  }),
+  companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
+  tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
+});
+export const draft = content.extend({
+  archived: z.boolean().optional(), revision: z.int().nonnegative(), versions: z.array(z.uuid()),
+}).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
+export const version = content.extend({
+  name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime(),
+}).refine(hasResumeContent);
+
+function legacyTemplate(value: unknown) {
+  const contact = text.optional().parse(value);
+  const fields = emptyTemplate();
+  if (contact) {
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) fields.email = contact;
+    else fields.custom.push({ label: "Contact details", value: contact });
+  }
+  return fields;
+}
+
+// library() can initialize or upgrade storage and normalizes missing IDs.
+// A snapshot must do neither, including when the DB disappears during open.
+export async function readResumes() {
+  const info = (await indexedDB.databases()).find(db => db.name === "offerbound-resumes");
+  if (!info) return { drafts: [], versions: [] };
+  if (info.version !== 2) throw Error();
+  const db = await openDB("offerbound-resumes", undefined, {
+    upgrade(_db, _old, _next, tx) { tx.abort(); },
+  });
+  try {
+    if (db.version !== 2) throw Error();
+    const tx = db.transaction(["drafts", "versions", "originals"], "readonly");
+    const drafts = tx.objectStore("drafts");
+    const versions = tx.objectStore("versions");
+    const [ids, originals, rows, keys, saved] = await Promise.all([
+      drafts.getAllKeys(), tx.objectStore("originals").getAllKeys(), drafts.getAll(),
+      versions.getAllKeys(), versions.getAll(), tx.done,
+    ]);
+    if (JSON.stringify(ids) !== JSON.stringify(originals)) throw Error();
+    return {
+      drafts: rows.map((row: Partial<Draft>, index) => ({
+        resumeId: ids[index], name: row.name, companies: row.companies,
+        template: row.template === undefined ? legacyTemplate(row.contact) : row.template,
+        archived: row.archived, targetCompany: row.targetCompany, targetRole: row.targetRole,
+        tailoredFrom: row.tailoredFrom, revision: row.revision,
+        versions: (row.versions ?? []).map(header => header.versionId),
+      })),
+      versions: saved.map((row: ResumeVersion, index) => {
+        if (indexedDB.cmp(keys[index], [row.resumeId, row.versionId])) throw Error();
+        return { ...row, savedAt: row.savedAt.toISOString() };
+      }),
+    };
+  } finally {
+    db.close();
+  }
+}

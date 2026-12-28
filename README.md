@@ -321,7 +321,9 @@ to compare interview times. URL imports use the workspace date when the
 posting arrives. Saved calendar dates stay fixed. You can edit weekly hours
 without changing a saved goal date even if it is now in the past.
 Activity timestamps and the browser tab icon follow device settings.
-Settings does not offer a global watch cadence, backup or restore.
+Settings does not offer a global watch cadence. Use **Backup & Restore**
+for a [partial local export and read-only inspection](docs/backup.md).
+There is no restore action yet.
 
 ## Optional local agents
 
@@ -421,7 +423,7 @@ access to the profile can read this data. Clearing site data erases browser
 records. First follow the [watch removal steps](#local-opening-watches)
 if you enabled monitoring.
 Changing host, port, device or profile opens separate storage.
-There is no login, cloud sync or backup. Use one editing tab at a time.
+There is no login or cloud sync. Use one editing tab at a time.
 Close older versions before upgrading. Writing from an older tab can erase
 named connections and defaults and make removed engines available for
 resume scans again. If you have a v1 plan and no v2
@@ -523,8 +525,10 @@ local export history. Shared records stay intact. Other open tabs discard
 this resume and any unsaved edits to it. Delete
 [tailored copies](#check-resume-fit-and-tailor-a-copy) separately to remove
 their data. Story copies you already confirmed in question practice stay
-with that work. Downloads,
-clipboard contents and requests already sent are outside the browser library.
+with that work. Before deleting a source resume, check the
+[backup requirements for linked records](docs/backup.md#version-1-contract).
+Downloads, clipboard contents and requests already sent are outside the
+browser library.
 
 ### Save and reopen a resume
 
@@ -559,7 +563,7 @@ Never fall back to the latest draft. Storage errors reject the read.
 Treat all fields as private, including source excerpts and proposals.
 Reading a version grants no permission to share it or evaluate Profile.
 For submitted versions, see [Applications and Today](#applications-and-today).
-Backup restore remains future work.
+For backup coverage and limits, see [local backup and inspection](docs/backup.md).
 
 Select a version to **Download full resume (.txt)**. Review the warning
 before sharing the file. It includes the selected version’s private Profile
