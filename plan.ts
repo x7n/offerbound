@@ -128,6 +128,7 @@ const schema = z
     profiles: z.array(profile).optional(),
     // A damaged preference must not lock people out of Settings or their drafts.
     defaultProfile: profile.shape.id.optional().catch(undefined),
+    destinationRevision: z.uuid().optional().catch(undefined),
     tests: z
       .array(receipt)
       .default([])
@@ -173,11 +174,12 @@ export function modelConsentKey(plan: Plan, test?: Plan["tests"][number]) {
       receipt.outcome === "Completed"
     ) ids.push(receipt.id);
   }
+  if (plan.destinationRevision) ids.push(plan.destinationRevision);
   return ids.join("/");
 }
 
 export function testedModels(
-  plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">,
+  plan: Pick<Plan, "connections" | "tests" | "profiles">,
 ) {
   const tested = new Set(
     plan.tests.filter((test) => test.outcome === "Completed").map(receiptIdentity),
@@ -186,7 +188,7 @@ export function testedModels(
   const seen = new Set<string>();
   // Receipts are newest first. Failed retests block older successes across
   // shortcuts, even after removal. A failed first connection grants nothing.
-  const eligible = plan.tests.filter((test) => {
+  return plan.tests.filter((test) => {
     const { provider, engine, outcome } = test;
     const id = receiptIdentity(test);
     const model = provider + "/" + engine;
@@ -207,13 +209,6 @@ export function testedModels(
     seen.add(key);
     return true;
   });
-  if (plan.defaultProfile) {
-    const profile = plan.profiles?.find((p) => p.id === plan.defaultProfile);
-    if (!profile) return eligible;
-    const preferred = eligible.findIndex((test) => matchesProfile(test, profile));
-    if (preferred > 0) eligible.unshift(...eligible.splice(preferred, 1));
-  }
-  return eligible;
 }
 // A connection or a successful test alone is never a sharing destination.
 export function defaultModel(plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">) {
@@ -360,6 +355,10 @@ export function readWorkspace(
         try {
           const parsed = schema.safeParse(next);
           if (!parsed.success || !isCurrent()) return false;
+          parsed.data.destinationRevision =
+            evaluationKey(defaultModel(plan)) === evaluationKey(defaultModel(parsed.data))
+              ? plan.destinationRevision
+              : crypto.randomUUID();
           const watches = projection(parsed.data);
           if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
             const acknowledged = watchConfirmed(syncBody(plan).body);

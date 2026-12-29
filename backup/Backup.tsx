@@ -110,7 +110,8 @@ export function Backup(workspace: Workspace) {
         </p>
         <p>
           Excludes original files, source documents, copy history, resume scans and reviews,
-          diagram files and links, logos, opening descriptions and source links,
+          resume evaluation runbooks, diagram files and links, logos,
+          opening descriptions and source links,
           watch results and dismissals, public questions, connections, credentials and agent authorization.
           Authorize agents separately on a new device. Check your notes and resume text for
           sensitive information before downloading.

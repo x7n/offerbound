@@ -18,6 +18,7 @@ import {
 import {
   defaultModel,
   matchesProfile,
+  newestFirst,
   readWorkspace,
   receiptIdentity,
   testedModels,
@@ -93,7 +94,7 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
           : a,
       );
     } else {
-      next.tests = [entry.test, ...plan.tests];
+      next.tests = [entry.test, ...plan.tests].sort(newestFirst);
       const { connect, previousSuccess, previousIds } = entry;
       const profiles = profilesFor(plan);
       if (

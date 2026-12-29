@@ -1,5 +1,6 @@
-import { manageConnections, setDefault } from "./profiles";
-import { expect, test } from "@playwright/test";
+import { defaultModel, modelConsentKey, type Plan } from "../plan";
+import { connectSyntheticAgents, manageConnections, setDefault } from "./profiles";
+import { expect, test, type Page } from "@playwright/test";
 
 test("legacy connections, named defaults and assessment history survive reload and removal", async ({
   page,
@@ -640,6 +641,80 @@ test("removing a duplicate cannot reactivate a scan or its Profile consent in an
   await expect(consent).not.toBeChecked();
 });
 
+function batchNextPair(other: Page) {
+  return other.evaluate(() => {
+    const queued: StorageEvent[] = [];
+    function hold(event: StorageEvent) {
+      if (event.key !== "offerbound.plan.v2") return;
+      event.stopImmediatePropagation();
+      queued.push(new StorageEvent("storage", event));
+      if (queued.length === 2) {
+        window.removeEventListener("storage", hold, true);
+        for (const change of queued) window.dispatchEvent(change);
+      }
+    }
+    window.addEventListener("storage", hold, true);
+  });
+}
+
+test("switching defaults back before storage events arrive revokes Profile consent", async ({
+  page, context,
+}) => {
+  await page.goto("/agents");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  await setDefault(page, "Codex");
+  const other = await context.newPage();
+  await other.goto("/experience");
+  const consent = other.getByLabel(/Include Profile/);
+  await consent.check();
+  const saved = () => page.evaluate((): Plan =>
+    JSON.parse(localStorage.getItem("offerbound.plan.v2")!),
+  );
+  const original = await saved();
+  await batchNextPair(other);
+  await setDefault(page, "Claude Code");
+  await setDefault(page, "Codex");
+  const current = await saved();
+  expect(current.tests).toEqual(original.tests);
+  expect(defaultModel(current)).toEqual(defaultModel(original));
+  expect(modelConsentKey(current, defaultModel(current))).not.toBe(
+    modelConsentKey(original, defaultModel(original)),
+  );
+  const local = other.getByLabel("Keep everything local");
+  await expect(local).toBeChecked();
+  await local.uncheck();
+  await expect(consent).not.toBeChecked();
+});
+
+test("retrying an older failure keeps the newer tested default", async ({ page, context }) => {
+  await page.goto("/agents");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  await manageConnections(page);
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/local-assessment", async (route) => {
+    await pending.promise;
+    await route.fulfill({ status: 502 });
+  });
+  const other = await context.newPage();
+  await other.route("**/local-assessment", (route) => route.fulfill({
+    json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+  }));
+  await other.goto("/agents");
+  await manageConnections(other);
+  await page.getByText("Test Codex", { exact: true }).click();
+  await expect(page.getByText(/Cancel test/)).toBeVisible();
+  await other.getByText("Test Codex", { exact: true }).click();
+  await expect(other.getByText("Codex test passed.")).toBeVisible();
+  await setDefault(other, "Codex");
+  pending.resolve();
+  await page.getByText("Retry saving").click();
+  await expect(page.getByText("Receipt saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Default agent and model")).toHaveValue("codex");
+});
+
 test("batched shortcut addition and removal revoke scan consent for the superseded model", async ({
   page,
   context,
@@ -684,20 +759,7 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await retry.getByText("Connect Codex", { exact: true }).click();
   await expect(retry.getByText(/Cancel test/)).toBeVisible();
 
-  const batchNextPair = () => other.evaluate(() => {
-    const queued: StorageEvent[] = [];
-    function hold(event: StorageEvent) {
-      if (event.key !== "offerbound.plan.v2") return;
-      event.stopImmediatePropagation();
-      queued.push(new StorageEvent("storage", event));
-      if (queued.length === 2) {
-        window.removeEventListener("storage", hold, true);
-        for (const change of queued) window.dispatchEvent(change);
-      }
-    }
-    window.addEventListener("storage", hold, true);
-  });
-  await batchNextPair();
+  await batchNextPair(other);
   await name.fill("Temporary");
   await text("Connect Codex").click();
   await text("Remove Temporary").click();
@@ -711,7 +773,7 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   pending.resolve();
   const save = retry.getByText("Retry saving");
   await expect(save).toBeVisible();
-  await batchNextPair();
+  await batchNextPair(other);
   await save.click();
   await retry.getByText("Remove Delayed").click();
   await expect(scan).toBeChecked();

@@ -1,7 +1,7 @@
 import { setDefault, manageConnections, namedProfiles, changeDefault, recoverModel } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 import { session } from "../interviews";
-import { testedModels } from "../plan";
+import { defaultModel, testedModels, type Plan } from "../plan";
 import { anchors } from "../runbook";
 import { coaching, rewrite, validateCoach } from "../coaching";
 
@@ -785,13 +785,19 @@ test("BP: only the latest successful test for a connected model qualifies", () =
     provider: "claude" as const,
     engine: "claude-sonnet-5-6",
   };
-  expect(testedModels({
+  const connected: Pick<Plan, "connections" | "profiles" | "tests" | "defaultProfile"> = {
     connections: ["codex", "claude"],
     profiles: [
       { id: "codex", name: "Codex", provider: "codex", engine: receipt.engine },
       { id: "claude", name: "Claude", provider: "claude", engine: claude.engine },
     ],
     defaultProfile: "codex",
+    tests: [claude, receipt],
+  };
+  expect(testedModels(connected)).toEqual([claude, receipt]);
+  expect(defaultModel(connected)?.id).toBe(receipt.id);
+  expect(testedModels({
+    ...connected,
     tests: [
       { ...receipt, id: crypto.randomUUID(), outcome: "Failed" },
       claude,

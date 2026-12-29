@@ -34,6 +34,7 @@ test("empty workspace stays empty through inspection and invalid files", async (
   await page.goto("/agents");
   await page.getByText("What’s in a backup?").click();
   await expect(page.getByText("10,000 array entries across all lists")).toBeVisible();
+  await expect(page.getByText(/^Excludes original files/)).toContainText("resume evaluation runbooks");
   const empty = {
     format: "offerbound.local-backup", schemaVersion: 1, companies: [],
     standaloneRoles: [], attempts: [], drafts: [], versions: [],
