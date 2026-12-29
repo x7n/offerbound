@@ -675,3 +675,18 @@ test("QB-2: focus presets preserve edits, preview exclusions and version the bri
     expect.objectContaining({ topic: "Retention/purge" }),
   );
 });
+
+test("SD: Back from Settings keeps practice open after a section link", async ({ page }) => {
+  const { click } = await seed(page);
+  await click("Practice question");
+  const notes = page.getByLabel("Design notes");
+  await notes.fill("Bound retries during failover.");
+  await page.getByRole("link", { name: "Architecture", exact: true }).click();
+  await expect(page).toHaveURL(/#design-Architecture$/);
+  const section = page.url();
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await page.goBack();
+  await expect(page).toHaveURL(section);
+  await expect(notes).toHaveValue("Bound retries during failover.");
+});

@@ -155,7 +155,7 @@ export default function App({ Component }: AppProps) {
               <div hidden={settings} inert={settings} style={{ display: settings ? "none" : "contents" }}>
                 <RouterContext.Provider value={editor.router}>
                   <Editor
-                    key={editor.router.pathname === "/applications" ? "/applications" : editor.router.asPath}
+                    key={editor.router.pathname === "/applications" ? "/applications" : editor.router.asPath.split("#", 1)[0]}
                     {...(editor.router.pathname === "/targets" && { search, setSearch })}
                     {...workspace}
                     {...(editor.router.pathname === "/assess" && { agent, showStatus: !settings })}
