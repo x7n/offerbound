@@ -3371,6 +3371,27 @@ test("a monetary descriptor preserves the count qualifier during approval", asyn
   await expect(approval).toBeEnabled();
 });
 
+test("an arithmetic operator cannot become an approved signed fact", async ({ page }) => {
+  const original = "Managed $20K + $5K.";
+  await upload(page, "Experience\nAcme | Engineer\n- " + original, false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  const excerpt = page.getByLabel("Source excerpt (optional)");
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  const wording = page.getByLabel("Resume wording");
+  await excerpt.fill("+ $5K");
+  await contribution.fill("+ $5K");
+  await wording.fill("+$5K");
+  await expect(approval).toBeDisabled();
+  await excerpt.fill(original);
+  await expect(approval).toBeDisabled();
+  await contribution.fill("$5K");
+  await wording.fill("$5K");
+  await expect(approval).toBeEnabled();
+});
+
 test("trailing whitespace cannot turn a monetary sum into approved evidence", async ({ page }) => {
   const claim = "Managed $20K+";
   const original = claim + " 5K€.";

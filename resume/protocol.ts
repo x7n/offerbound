@@ -171,72 +171,57 @@ export function backupConfirmation(item: Evidence & Wording) {
   if (values.length) return { wording: item.wording, metrics: values };
 }
 
-function endsInMetric(quote: string, following = "") {
-  // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
-  return Array.from((quote + following).matchAll(metric)).some(
-    (match) => match.index + match[0].length === quote.length,
-  );
-}
+const metricStart = 1;
+const metricInterior = 2;
 
-function clippedMetric(excerpt: string, metrics: string, start: number) {
-  const quote = excerpt.trimEnd();
-  const end = start + quote.length;
-  if (/[+＋]$/u.test(quote)) {
-    const sum = addition.exec(metrics.slice(end - 1));
-    return !!sum && endsInMetric(quote) && !endsInMetric(quote, sum[0].slice(1));
+function metricPositions(text: string) {
+  const positions = new Uint8Array(text.length);
+  for (const { index, 0: token } of text.matchAll(metric)) {
+    positions[index] = metricStart;
+    positions.fill(metricInterior, index + 1, index + token.length);
   }
-  return /[a-z]$/iu.test(quote) && /\w/iu.test(metrics.charAt(end)) && endsInMetric(quote);
+  return positions;
 }
 
-function factIndex(source: string, quote: string, metrics = source, accept?: (at: number) => boolean, from = 0) {
+function indexMetrics(text: string) {
+  const positions = metricPositions(text);
+  function agrees(offset: number, quote: Uint8Array) {
+    return positions[offset + quote.length] !== metricInterior &&
+      quote.every((position, i) => position === positions[offset + i]);
+  }
+  function complete(offset: number, end: number) {
+    return agrees(offset, metricPositions(text.slice(offset, end)));
+  }
+  return { text, positions, agrees, complete };
+}
+
+function factIndex(source: string, quote: string, accept: (at: number) => boolean, from = 0) {
   if (!quote) return 0;
-  function nextMatch(from: number) {
-    let at = source.indexOf(quote, from);
-    while (
-      at >= 0 &&
-      (clippedMetric(quote, metrics, at) ||
-        (accept && !accept(at)))
-    )
-      at = source.indexOf(quote, at + 1);
-    return at;
-  }
-  let start = nextMatch(from);
-  if (start < 0) return -1;
-  for (const { index, 0: token } of metrics.matchAll(metric)) {
-    const end = index + token.length;
-    while (
-      (index < start && start < end) ||
-      (index < start + quote.length && start + quote.length < end)
-    ) {
-      start = nextMatch(start + 1);
-      if (start < 0) return -1;
-    }
-    if (index >= start + quote.length) break;
-  }
-  return start;
+  for (let at = source.indexOf(quote, from); at >= 0; at = source.indexOf(quote, at + 1))
+    if (accept(at)) return at;
+  return -1;
 }
 
-export function containsFact(source: string, quote: string, metrics = source) {
-  return factIndex(source, quote, metrics) >= 0;
+export function containsFact(source: string, quote: string, metrics = indexMetrics(source)) {
+  const expected = metricPositions(quote);
+  return factIndex(source, quote, at => metrics.agrees(at, expected)) >= 0;
 }
 
-export function sourceMetrics(text: string, roleBoundaries?: ReadonlySet<number>) {
+function maskSource(text: string, roleBoundaries?: ReadonlySet<number>) {
   return text.split("\n").map((line, i) => {
     const separator = i === 0 ? "" : roleBoundaries?.has(i) ? "|" : "\n";
     return separator + line.replace(bullet, marker => marker.replace(/\S/g, "|"));
   }).join("");
 }
 
-function factOffsets(source: string, metrics: string) {
-  const inside = new Uint8Array(source.length);
-  for (const { index, 0: token } of metrics.matchAll(metric))
-    inside.fill(1, index + 1, index + token.length);
+export function sourceMetrics(text: string, roleBoundaries?: ReadonlySet<number>) {
+  return indexMetrics(maskSource(text, roleBoundaries));
+}
 
-  return (quote: string, offset: number) => {
-    const end = offset + quote.length;
-    return offset >= 0 && source.startsWith(quote, offset) &&
-      !inside[offset] && !inside[end] && !clippedMetric(quote, metrics, offset);
-  };
+function factOffsets(source: string, metrics: ReturnType<typeof indexMetrics>) {
+  return (quote: string, offset: number) =>
+    offset >= 0 && source.startsWith(quote, offset) &&
+    metrics.complete(offset, offset + quote.length);
 }
 
 export function sourceFacts(source: string) {
@@ -270,15 +255,16 @@ function termBoundary(source: string, index: number) {
   return !wordAfter || !/[\p{L}\p{M}\p{N}\p{Pc}+#][&’'\p{Pd}]$/u.test(left);
 }
 
-export function containsTerm(source: string, quote: string, unique = false, metrics = source) {
+export function containsTerm(source: string, quote: string, unique = false, metrics = indexMetrics(source)) {
   if (!/[\p{L}\p{N}]/u.test(quote)) return false;
   const complete = (at: number) => {
     const end = at + quote.length;
     return termBoundary(source, at) && (termBoundary(source, end) ||
-      (addition.test(metrics.slice(end)) && endsInMetric(quote)));
+      (metrics.positions[end - 1] !== 0 && addition.test(metrics.text.slice(end)))) &&
+      metrics.complete(at, end);
   };
-  const first = factIndex(source, quote, metrics, complete);
-  return first >= 0 && (!unique || factIndex(source, quote, metrics, complete, first + 1) < 0);
+  const first = factIndex(source, quote, complete);
+  return first >= 0 && (!unique || factIndex(source, quote, complete, first + 1) < 0);
 }
 
 export function containsStoryTerm(story: Evidence & Wording, quote: string) {
@@ -287,28 +273,22 @@ export function containsStoryTerm(story: Evidence & Wording, quote: string) {
 }
 
 export function roleMetrics(block: string, header: string) {
-  return header + "|" + sourceMetrics(block.slice(header.length + 1));
-}
-
-function citedFact(source: string, fact: string, metrics: string) {
-  const quantities = Array.from(fact.matchAll(metric));
-  return factIndex(source, fact, metrics, at =>
-    quantities.every(match => metrics.startsWith(match[0], at + match.index)),
-  ) >= 0;
+  return indexMetrics(header + "|" + maskSource(block.slice(header.length + 1)));
 }
 
 export function citedEvidence(
   source: string,
   item: Evidence & { excerpt: string },
-  metrics: string,
+  metrics: ReturnType<typeof indexMetrics>,
 ) {
   const { excerpt } = item;
   if (!excerpt.trim()) return false;
-  const facts = storyFacts(item);
-  return factIndex(source, excerpt, metrics, start => {
-    const excerptMetrics = metrics.slice(start, start + excerpt.length);
-    return facts.every(fact => citedFact(excerpt, fact, excerptMetrics));
-  }) >= 0;
+  const facts = storyFacts(item).map(text => ({ text, expected: metricPositions(text) }));
+  return factIndex(source, excerpt, start =>
+    metrics.complete(start, start + excerpt.length) &&
+    facts.every(({ text, expected }) =>
+      factIndex(excerpt, text, at => metrics.agrees(start + at, expected)) >= 0),
+  ) >= 0;
 }
 
 function matchesRole(
@@ -319,12 +299,13 @@ function matchesRole(
 ) {
   const body = lines.join("\n");
   const metrics = sourceMetrics(body);
+  const heading = indexMetrics(header);
   return (
     citedEvidence(block.trim(), item, roleMetrics(block.trim(), header)) &&
-    [employer, title, team, dates].every((value) => containsFact(header, value)) &&
-    citedFact(body, item.contribution.trim(), metrics) &&
+    [employer, title, team, dates].every((value) => containsFact(header, value, heading)) &&
+    containsFact(body, item.contribution.trim(), metrics) &&
     [item.context, item.outcome].every(
-      (fact) => !/\p{Nd}/u.test(fact) || citedFact(body, fact.trim(), metrics),
+      (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim(), metrics),
     )
   );
 }

@@ -428,6 +428,29 @@ test("numbered list markers cannot support imported quantities", () => {
   }
 });
 
+test("arithmetic signs must match the cited occurrence in imported facts", () => {
+  for (const signed of ["+ $5K", "＋ 5K€", "+\n$5K", "+ 4%"]) {
+    const sum = "Managed $20K " + signed + ".";
+    const text = first + "\n- " + sum;
+    const checks = sourceChecks({ text });
+    expect(containsFact(text, signed)).toBe(false);
+    expect(checks.contains(signed)).toBe(false);
+    expect(containsFact(text, sum)).toBe(true);
+    for (const field of ["context", "contribution", "outcome"]) {
+      const claim = { ...story, [field]: signed, excerpt: text, wording: signed };
+      expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+      const role = { ...story, sourceBlock: text };
+      const manual = { ...claim, approved: true, proposal: "" };
+      expect(checks.supports(manual, role)).toBe(false);
+      expect(checks.supports({ ...manual, proposal: signed, origin: { ...story, block: text } }, role)).toBe(false);
+    }
+    const repeated = text + "\n- Net change was " + signed + ".";
+    expect(containsFact(repeated, signed)).toBe(true);
+    const claim = { ...story, contribution: signed, excerpt: signed, wording: signed };
+    expect(validateOutput({ ...selected, text: repeated }, { stories: [claim] })).toEqual({ stories: [claim] });
+  }
+});
+
 test("manual citations accept only a genuine signed occurrence within the excerpt", () => {
   const contribution = "- $2 million net.";
   const text = first.replace(story.excerpt, contribution + "\n- " + contribution);

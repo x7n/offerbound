@@ -189,7 +189,7 @@ type Source = Pick<Original, "text" | "blocks">;
 export function sourceChecks({ text, blocks }: Source) {
   const complete = new Map<string, boolean>();
   const distinct = new Map<string, boolean>();
-  const roleMasks = new Map<string, string>();
+  const roleMasks = new Map<string, ReturnType<typeof roleMetrics> | undefined>();
   const employers = new Map<string, boolean>();
   let parsed: ReturnType<typeof sourceFacts> | undefined;
   const segment = () => parsed ??= sourceFacts(text);
@@ -224,7 +224,7 @@ export function sourceChecks({ text, blocks }: Source) {
         if (!contains(block)) return false;
         if (!roleMasks.has(block)) {
           const valid = describe(block.split("\n")).title && clearRole(block);
-          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block)[0]) : "");
+          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block)[0]) : undefined);
         }
         const mask = roleMasks.get(block);
         return !!mask && citedEvidence(block, item, mask);

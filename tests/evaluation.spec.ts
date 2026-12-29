@@ -597,6 +597,8 @@ test("review links and rewrite requests require complete evidence terms", () => 
     ["Cafe\u0301", "Cafe", false],
     ["Used C++.", "C", false],
     ["Built Node.js services", "Node", false],
+    ["Managed $20K + $5K.", "+ $5K", false],
+    ["Managed $20K + $5K. Net change was + $5K.", "+ $5K", true],
     ["Reduced by 25%", "25", false],
     ["JavaScript, Java.", "Java", true],
     ["Used (C++), Node.js.", "C++", true],
