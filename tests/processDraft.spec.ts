@@ -530,6 +530,24 @@ test("omitted list siblings preserve grounded interviews and flag the missing ro
   }
 });
 
+test("shared durations after skipped list items respect the original list boundary", () => {
+  const draft = {
+    stages: [{ name: "Onsite", rounds: ["Coding", "Design"].map(source => ({ source, type: "Other" })) }],
+  };
+  const list = "Onsite:\n - Coding\n - Design\n";
+  const last = "two leadership rounds, each sixty minutes";
+  for (const marker of ["- ", "  - ", " * ", " 1. ", " - Then "]) {
+    for (const partial of [true, false]) {
+      const result = resolveProcess(list + marker + last, draft, partial);
+      expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
+      expect(result?.notes.join(" ")).not.toContain("missing from the initial draft for Onsite");
+    }
+  }
+  const sibling = resolveProcess(list + " - " + last, draft);
+  expect(sibling?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
+  expect(sibling?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
+});
+
 test("a heading cannot supply the first round of its own group", () => {
   const group = {
     name: "Coding interviews",
@@ -881,6 +899,15 @@ test("round totals preserve individual times and missing onsite rounds keep thei
         { name: "Onsite", rounds: items.map(source => ({ source, type: "Other" })) },
       ],
     });
+    for (const heading of ["five rounds total", "5 interviews in total"]) {
+      const description = recruiter + ", then Onsite with " + heading + ", including " + onsite + ", each sixty minutes";
+      for (const partial of [true, false]) {
+        const result = resolveProcess(description, draft(groups), partial);
+        expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes)))
+          .toEqual([30, 60, 60, 60, 60, 60, 60]);
+        if (!partial) expect(result?.notes.join(" ")).toContain("Check the count");
+      }
+    }
     for (const total of [
       "Five rounds in total.",
       "Five rounds total.",

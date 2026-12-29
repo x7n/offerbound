@@ -83,8 +83,9 @@ const timeBefore = new RegExp(
   String.raw`(?:^|[,;]|\band)\s*((?:${duration}|${perRoundTime})\s+)$`,
   "i",
 );
+const totalSuffix = String.raw`\s+(?:in\s+)?total\b`;
 const roundTotal = new RegExp(
-  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${countToken}\s+(?:rounds?|interviews?)\s+(?:in\s+)?total\b)(?:\s+conflicts?\s+with\s+(?:the\s+)?${countToken}\s+listed\b)?\.?`,
+  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${countToken}\s+(?:rounds?|interviews?)${totalSuffix})(?:\s+conflicts?\s+with\s+(?:the\s+)?${countToken}\s+listed\b)?\.?`,
   "gi",
 );
 const sharedBudget =
@@ -236,8 +237,10 @@ export type ProcessOutput = z.infer<typeof processOutput>;
 function numberOf(word: string) {
   return /^\d+$/.test(word) ? Number(word) : counts.indexOf(word.toLowerCase());
 }
-const groupIntro =
-  /^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+(\w+)\s+(?:different\s+)?(?:interviews|rounds)(?: of interviews?)?)?\s*,?\s*(?:including\b)?\s*:?)\s*/i;
+const groupIntro = new RegExp(
+  String.raw`^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+(\w+)\s+(?:different\s+)?(?:interviews|rounds)(?: of interviews?)?(?:${totalSuffix})?)?\s*,?\s*(?:including\b)?\s*:?)\s*`,
+  "i",
+);
 const estimate = new RegExp(
   String.raw`\b(?:for\s+)?(?:about|around|roughly|approximately)\s+(\d+|fifteen|twenty|thirty|forty-five|sixty|ninety)\s*(?:minutes?|mins?)[ \t]*(?=$|(?:,\s*)?(?:${durationBoundary.source}))`,
   "i",
@@ -637,35 +640,33 @@ export function resolveProcess(
       if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
     }
     const shared = remainder.match(sharedTime);
-    const skipped = remainder
-      .slice(0, shared?.index)
+    const beforeShared = remainder.slice(0, shared?.index);
+    const siblings = firstItem && listBreak.test(beforeShared)
+      ? skippedItems(beforeShared, firstItem)
+      : null;
+    const skipped = beforeShared
       .replace(roundTotal, "")
       .replace(/[.,;]\s*$/, "")
       .trim();
     const omitted = omissions(skipped);
-    if (
-      shared &&
-      (grouped || index === draft.stages.length - 1) &&
-      (!skipped ||
+    const inScope = siblings
+      ? siblings.length === beforeShared.length
+      : !skipped ||
         (grouped &&
           omitted.missed &&
           !omitted.unverified &&
           !sentenceEnd.test(skipped) &&
           !sequence.test(skipped) &&
-          !omitted.otherHeading))
-    ) {
-      offset += (shared.index ?? 0) + shared[0].length;
-      if (omitted.timed) clearAmbiguousTime();
+          !omitted.otherHeading);
+    if (shared && (grouped || index === draft.stages.length - 1) && inScope) {
+      offset += beforeShared.length + shared[0].length;
+      if (siblings?.timed ?? omitted.timed) clearAmbiguousTime();
       else if (!partial || !skipped || next) applyTime(shared, uncertainTime);
-      missed ||= omitted.missed;
-    }
-    if (firstItem) {
-      const siblings = skippedItems(description.slice(offset, end), firstItem);
-      if (siblings.length) {
-        missed = true;
-        offset += siblings.length;
-        if (siblings.timed) clearAmbiguousTime();
-      }
+      missed ||= !!siblings || omitted.missed;
+    } else if (siblings?.length) {
+      missed = true;
+      offset += siblings.length;
+      if (siblings.timed) clearAmbiguousTime();
     }
     const rest = firstClause(description.slice(offset, end));
     const trailing = omissions(rest.replace(roundTotal, ""));
