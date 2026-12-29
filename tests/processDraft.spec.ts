@@ -705,7 +705,12 @@ test("round totals preserve individual times and missing onsite rounds keep thei
         { name: "Onsite", rounds: items.map(source => ({ source, type: "Other" })) },
       ],
     });
-    for (const total of ["Five rounds in total.", "The stated total of five.", "5 interviews in total."]) {
+    for (const total of [
+      "Five rounds in total.",
+      "The stated total of five.",
+      "The stated total of five conflicts with the six listed.",
+      "5 interviews in total.",
+    ]) {
       for (const time of [", each sixty minutes.", ", 60 minutes each.", ". Each round is 60 minutes."]) {
         const description = recruiter + ", then Onsite: " + onsite + time + " " + total;
         const full = resolveProcess(description, draft(groups));
@@ -748,11 +753,52 @@ test("count expansion cannot turn ordered interviews into a parallel stage", () 
     const draft = { stages: [{ name: "Onsite", rounds: [{ source, type: "Coding" }] }] };
     const text = "Onsite: two coding rounds";
     expect(resolveProcess(text, draft)?.stages[0].interviews).toHaveLength(2);
-    for (const suffix of [" in sequence", " one at a time", " consecutively"])
+    for (const suffix of [
+      " in sequence",
+      " one at a time",
+      " consecutively",
+      ", first technical, second behavioral",
+      ", 1st technical, 2nd behavioral",
+    ])
       expect(resolveProcess(text + suffix, draft)).toBeUndefined();
     const ordered = source + ", first technical";
     expect(resolveProcess(text + ", first technical", {
       stages: [{ name: "Onsite", rounds: [{ source: ordered, type: "Coding" }] }],
     })).toBeUndefined();
+  }
+});
+
+test("a shared onsite duration ends before the next stage", () => {
+  const onsite = {
+    name: "Onsite",
+    rounds: ["Coding", "Design"].map(source => ({ source, type: "Other" })),
+  };
+  const manager = { name: "Manager", rounds: [{ source: "Manager 30 min", type: "Other" }] };
+  for (const time of ["each 60 minutes", "sixty minutes each", "each round lasts sixty minutes"]) {
+    for (const transition of [", then ", ", followed by ", ". "]) {
+      const description = "Onsite: Coding and Design, " + time + transition + "Manager 30 min";
+      for (const partial of [true, false]) {
+        const result = resolveProcess(description, { stages: [onsite, manager] }, partial);
+        expect(result?.stages.map(stage => stage.interviews.map(row => row.minutes)))
+          .toEqual([[60, 60], [30]]);
+      }
+    }
+  }
+  const unrelated = resolveProcess("Onsite: Coding and Design, then Manager 30 min", {
+    stages: [onsite, manager],
+  });
+  expect(unrelated?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
+});
+
+test("sentence-wide uncertainty applies across stage transitions", () => {
+  const coding = { name: "Coding", rounds: [{ source: "Coding 45 min", type: "Coding" }] };
+  const design = { name: "Design", rounds: [{ source: "Design", type: "Other" }] };
+  for (const transition of [", then ", ", followed by "]) {
+    for (const partial of [true, false]) {
+      expect(resolveProcess("Coding 45 min" + transition + "Design, all times approximate",
+        { stages: [coding, design] }, partial)).toBeUndefined();
+      expect(resolveProcess("Both durations are estimates: Design" + transition + "Coding 45 min",
+        { stages: [design, coding] }, partial)).toBeUndefined();
+    }
   }
 });

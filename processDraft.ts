@@ -68,7 +68,7 @@ const counts = [
 ];
 const countToken = `(\\d+|${counts.join("|")})`;
 const roundTotal = new RegExp(
-  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)))|${countToken}\s+(?:rounds?|interviews?)\s+in\s+total\b)\.?`,
+  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${countToken}\s+(?:rounds?|interviews?)\s+in\s+total\b)\.?`,
   "gi",
 );
 const sharedBudget =
@@ -217,10 +217,11 @@ const words: Record<string, number> = {
   sixty: 60,
   ninety: 90,
 };
-const eachSuffix =
-  /(?:^|[,;])\s*(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?) each\.?\s*$/i;
-const each =
-  /(?:^|[.,;])\s*each\s+(?:(?:round|interview) (?:is |lasts )?)?(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?)\.?\s*$/i;
+const perRoundTime = String.raw`(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?)`;
+const sharedTime = new RegExp(
+  String.raw`(?:^|[.,;])\s*(?:each\s+(?:(?:round|interview) (?:is |lasts )?)?${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.!\r\n]|[,;]?\s*(?:${sequence.source})))`,
+  "i",
+);
 
 // A leading number may describe panelists, days or a topic. Expand only
 // when it counts round names, never participants or a duration.
@@ -273,7 +274,6 @@ export function resolveProcess(
   const stages = [];
   let offset = 0;
   const unquoted: string[] = [];
-  let tail = description;
   for (const [index, stage] of draft.stages.entries()) {
     const first = stage.rounds[0].source;
     const explicit = stage.name !== parseRound(first).name;
@@ -402,35 +402,37 @@ export function resolveProcess(
     }
     const context = sentence(description, groupStart, offset);
     const headings = listHeadings(before);
+    const remainder = description.slice(offset);
+    const clause = remainder.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
+    const allTimesUncertain = context.split(/[,;]/).some(
+      (part) =>
+        /\b(?:all|both)\s+(?:times|durations)\b/i.test(part) && uncertain.test(part),
+    );
     if (
       exclusion.test(context) ||
       exclusion.test(headings) ||
       reverseOrder.test(context) ||
       (interviews.length > 1 &&
         (sequentialGroup.test(context) ||
-          ordinal.test(description.slice(start, offset)))) ||
+          ordinal.test(description.slice(start, offset) + clause))) ||
       (hasDuration &&
-        (uncertain.test(
-          sentence(description, groupStart, offset, durationBoundary),
-        ) ||
+        (allTimesUncertain ||
+          uncertain.test(
+            sentence(description, groupStart, offset, durationBoundary),
+          ) ||
           uncertain.test(headings) ||
           lowerBound.test(context)))
     )
       return;
-    const remainder = description.slice(offset);
-    const total = remainder.matchAll(roundTotal).next().value;
-    if (
-      explicit &&
-      index === draft.stages.length - 1 &&
-      total &&
-      stated === undefined
-    )
-      stated = numberOf(total[1] ?? total[2] ?? total[3]);
-    tail = remainder.replace(roundTotal, "").trim();
-    const shared = tail.match(each) ?? tail.match(eachSuffix);
-    const skipped = tail.slice(0, shared?.index).trim();
+    if (explicit && stated === undefined) {
+      const total = remainder.split(sequence, 1)[0].matchAll(roundTotal).next().value;
+      if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
+    }
+    const shared = remainder.match(sharedTime);
+    const skipped = remainder.slice(0, shared?.index).trim();
     if (
       shared &&
+      (explicit || index === draft.stages.length - 1) &&
       (!skipped ||
         (explicit &&
           missedRounds(skipped) &&
@@ -439,10 +441,10 @@ export function resolveProcess(
           !skipped.includes(":") &&
           !hasTime.test(skipped)))
     ) {
-      tail = skipped;
-      const amount = shared[1].toLowerCase();
+      offset += (shared.index ?? 0) + shared[0].length;
+      const amount = (shared[1] ?? shared[2]).toLowerCase();
       const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
-      if (value && !budget) {
+      if (value && !budget && !allTimesUncertain) {
         for (const row of interviews) {
           if (row.minutes !== undefined && row.minutes !== value)
             notes.push(
@@ -455,8 +457,7 @@ export function resolveProcess(
     if (
       !partial &&
       explicit &&
-      (missed ||
-        missedRounds(tail.split(sentenceEnd, 1)[0].split(sequence, 1)[0]))
+      (missed || missedRounds(clause.replace(roundTotal, "")))
     )
       notes.push(
         `Check ${stage.name}. Some listed rounds may be missing from the draft.`,
@@ -472,6 +473,7 @@ export function resolveProcess(
       );
     stages.push({ name: stage.name, interviews });
   }
+  const tail = description.slice(offset).replace(roundTotal, "");
   if (!partial && hasQuotedTime && hasTime.test(tail)) return;
   unquoted.push(tail);
   if (
