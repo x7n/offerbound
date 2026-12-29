@@ -1580,6 +1580,40 @@ for (const interrupted of [false, true]) {
   });
 }
 
+test("behavioral history respects the editor's request limits without limiting drafts or historical engines", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const receipt = { date: "2026-01-01T00:00:00Z", provider: "codex", engine: "historical-engine",
+    outcome: "Completed", usage: {} };
+  const feedback = { evidence: "", relationship: "inconclusive", verdict: "Insufficient evidence",
+    reason: "Missing decision", followUp: "Why?" };
+  await page.goto("/agents");
+  for (const excess of ["none", "answer", "prompt", "expectation", "draft"]) {
+    const answer = "A".repeat(excess === "answer" || excess === "draft" ? 8001 : 8000);
+    const question = { id: id(), type: "Behavioral" as const, text: "Why?", roles: [], criteria: ["Judgment"],
+      detail: "Q".repeat(excess === "prompt" || excess === "draft" ? 5996 : 5995) };
+    const start = "Company signal: Ownership\nSource: Interview\nCandidate notes: ";
+    const end = "\nExample in action: None recorded\nConnect only observed behavior to this signal. Missing evidence is insufficient.";
+    const signal = { id: id(), name: "Ownership", source: "Interview",
+      notes: "N".repeat((excess === "expectation" ? 3001 : 3000) - start.length - end.length) };
+    const interrupted = excess === "expectation" || excess === "prompt";
+    const evaluation = { id: id(), answer, revision: 1, rubric: 1, runbook: 2,
+      target: "No role · General baseline", complete: !interrupted, findings: [
+        { ...behavioralAnchors(question)[0], receipt: { ...receipt, id: id() }, feedback },
+        { name: signal.name, signal, expectation: start + signal.notes + end,
+          receipt: { ...receipt, id: id(), outcome: interrupted ? "Canceled" : "Completed" },
+          feedback: interrupted ? undefined : feedback },
+      ] };
+    const session = { id: id(), question, answer, revision: 1, label: "Standalone",
+      ...(excess === "none" || excess === "answer" ? { finished: "2026-01-02", evaluated: true } : {}),
+      evaluations: excess === "draft" ? [] : [evaluation] };
+    await inspect(page, { format: "offerbound.local-backup", schemaVersion: 2, companies: [
+      { id: id(), name: "Cedar", roles: [], questions: [question], signals: [signal], runbookVersion: 2, sessions: [session] },
+    ], standaloneRoles: [], attempts: [], drafts: [], versions: [] });
+    if (excess === "none" || excess === "draft") await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+    else await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+});
+
 test("historical runbooks agree across evaluations, interrupted prefixes and design scores", async ({ page }) => {
   const id = () => crypto.randomUUID();
   const data = legacyBackup();

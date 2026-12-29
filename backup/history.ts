@@ -2,7 +2,7 @@ import { z } from "zod";
 import { assessment, receipt } from "../agents";
 import { anchors, designBrief, designTarget, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
 import { evaluation, findingLabel, session } from "../interviews";
-import { evidenceLimit, rewrite, validateCoach } from "../coaching";
+import { criterion, evidenceLimit, rewrite, validateCoach } from "../coaching";
 import { anchors as behavioralChecks, noRoleTarget, documentedSignals, rubricVersion, signalExpectation } from "../runbook";
 import type { Company } from "../plan";
 import { roleName } from "../readiness";
@@ -213,9 +213,10 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
         signals.push(row);
         seen.add(f.signal.id);
       }
-      if (f.feedback && !validateCoach({
+      const task = criterion.safeParse({
         kind: "criterion", question, answer: e.answer, expectation: f.expectation,
-      }, f.feedback)) return false;
+      }).data;
+      if (!task || (f.feedback && !validateCoach(task, f.feedback))) return false;
     }
     if (!checkSignals(e.runbook, signals, e.complete, betweenRequests && e.findings.length >= core.length)) return false;
   }
