@@ -582,13 +582,17 @@ test("both requires adjacent source rounds while each spans omissions", () => {
         expect(result?.stages[0].interviews.map(row => row.minutes))
           .toEqual(tail ? [undefined, undefined, undefined] : [undefined, undefined]);
         expect(result?.notes.join(" ")).toContain("Check the duration");
-        if (!partial && group.includes("Design")) expect(result?.notes.join(" ")).toContain("missing");
+        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
       }
       const intact = resolveProcess(group + next + ", both last sixty minutes",
         draft("Coding", "Leadership", last), partial);
       expect(intact?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, 60, 60]);
       const each = resolveProcess(group + ", each sixty minutes", draft("Coding", "Leadership"), partial);
       expect(each?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
+      if (!partial) {
+        expect(each?.notes.join(" ")).toContain("missing");
+        expect(each?.notes.join(" ")).toContain("original description");
+      }
     }
   }
 });
@@ -1223,6 +1227,17 @@ test("duration verbs preserve grouped rounds and estimated headings qualify thei
       }
       expect(resolveProcess(group + ", first technical, last behavioral", draft, partial)).toBeUndefined();
     }
+  }
+});
+
+test("a later group cannot supply minutes to rows before a timed pair", () => {
+  const sources = ["Coding", "two design rounds", "two leadership rounds"];
+  const text = "Onsite: Coding, two design rounds, both last sixty minutes, and two leadership rounds, each 45 minutes";
+  for (const [count, partial] of [[2, true], [3, true], [3, false]] as const) {
+    const rounds = sources.slice(0, count).map(source => ({ source, type: "Other" }));
+    const result = resolveProcess(text, { stages: [{ name: "Onsite", rounds }] }, partial);
+    expect(result?.stages[0].interviews.map(row => row.minutes))
+      .toEqual(count === 2 ? [undefined, 60, 60] : [undefined, 60, 60, 45, 45]);
   }
 });
 

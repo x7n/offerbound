@@ -488,7 +488,7 @@ export function resolveProcess(
           if (grouped) row.minutes ??= value;
         }
       }
-      timeCandidates.length -= rows.length;
+      timeCandidates.length = 0;
     }
     for (const [i, { source, type }] of stage.rounds.entries()) {
       const at = i === 0 ? start : description.indexOf(source, offset);
@@ -559,8 +559,10 @@ export function resolveProcess(
       offset = at + source.length;
       hasDuration ||= timed;
       if (omitted?.missed) missed = true;
-      if (i > 0 && !/^(?:[\s,;&+/|]|\b(?:and|plus)\b)*$/i.test(gap))
+      if (i > 0 && !/^(?:[\s,;&+/|]|\b(?:and|plus)\b)*$/i.test(gap)) {
+        missed = true;
         pairStart = interviews.length;
+      }
       if (omittedPrefix) timeCandidates.length = 0;
       else if (omitted?.timed) clearAmbiguousTime();
       const copies = counted?.count ?? 1;
@@ -694,7 +696,7 @@ export function resolveProcess(
     }
     if (!partial && grouped && (missed || trailing.missed))
       notes.push(
-        `Some listed rounds may be missing from the initial draft for ${stage.name}.`,
+        `Some listed rounds may be missing from the initial draft for ${stage.name}. Compare it with the original description.`,
       );
     if (
       !partial &&
