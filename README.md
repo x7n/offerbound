@@ -153,11 +153,14 @@ Drafting requires a tested default model in
 [local agent settings](#optional-local-agents). Check the displayed agent and model
 before clicking. **Draft with AI** sends only the description immediately.
 The editor shows verified rounds as they arrive. Some agents return everything
-at once. Scroll to pause following, choose **Follow draft** to resume or
-**Stop** to return to the description. Stopping cannot recall sent text.
-Check estimated minutes and conflicting counts before saving. Use **Back to
-description** to revise the text. **Build manually** reopens manual edits,
-and **Resume AI draft** reopens the previous generated draft.
+at once. Choose **Following draft** to pause automatic scrolling and
+**Follow draft** to resume. **Stop** returns to the description but cannot
+recall sent text.
+
+When drafting finishes, check for missing rounds, conflicting counts and
+estimated minutes. Use **Back to description** to revise the text or retry.
+**Build manually** reopens manual edits. **Resume AI draft** keeps your
+edited AI draft if you go back without editing a new result.
 
 Name each stage and add rounds individually or choose **Paste rounds**
 to enter one name per line. Pasted times stay in the name. To add an

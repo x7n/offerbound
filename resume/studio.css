@@ -13,6 +13,7 @@
     opacity: .55;
   }
 }
+/* Scan summaries and the request container can be busy without doing scan work. */
 .studio .section.running:not(.activity, .intro > .actions, .requests),
 .process .scan-active {
   border: 1px solid transparent;
@@ -181,7 +182,6 @@
     padding: 17px;
     min-width: 0;
   }
-  /* Scan summaries and the request container can be busy without doing scan work. */
   .orb3 {
     width: 32px;
     aspect-ratio: 1;
