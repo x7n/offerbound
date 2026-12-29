@@ -2117,3 +2117,27 @@ test("same-tab restore refreshes Experience without replacing pasted text", asyn
   await page.getByText("Back to library").click();
   await expect(page.locator(".resume-row")).toContainText("Platform resume");
 });
+
+test("restoring shared records after deleting the last resume preserves the new intake", async ({ page }) => {
+  const data = legacyBackup();
+  await page.goto("/experience");
+  const paste = page.getByLabel("Paste resume");
+  await paste.fill("First local draft");
+  await page.getByText("Review input").click();
+  await page.getByText("Delete resume").click();
+  await page.getByText("Delete permanently").click();
+  await paste.fill("Replacement draft");
+  await page.getByRole("button", { name: "Profile", exact: true }).click();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await inspect(page, { ...data, schemaVersion: 2,
+    shared: { template: data.drafts[0].template, companies: [], revision: 1 } });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText("Riley", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Saved resumes", exact: true }).click();
+  await expect(paste).toHaveValue("Replacement draft");
+  await page.getByText("Back to library").click();
+  await expect(page.locator(".resume-row")).toContainText("Platform resume");
+});

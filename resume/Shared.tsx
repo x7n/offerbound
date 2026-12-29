@@ -6,7 +6,11 @@ import { Work } from "./Editor";
 
 type Tab = "Saved resumes" | "Work Experience" | "Profile";
 
-export function ExperienceTabs({ children, busy }: { children: React.ReactNode; busy: boolean }) {
+export function ExperienceTabs({ children, busy, restoreId }: {
+  children: React.ReactNode;
+  busy: boolean;
+  restoreId?: string;
+}) {
   const [tab, setTab] = useState<Tab>("Saved resumes");
   return (
     <>
@@ -30,7 +34,7 @@ export function ExperienceTabs({ children, busy }: { children: React.ReactNode; 
         )}
       </div>
       <div hidden={tab !== "Saved resumes"}>{children}</div>
-      {tab !== "Saved resumes" && <Shared profile={tab === "Profile"} />}
+      {tab !== "Saved resumes" && <Shared key={restoreId} profile={tab === "Profile"} />}
     </>
   );
 }

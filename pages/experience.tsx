@@ -170,7 +170,7 @@ function ExperienceLibrary(workspace: Workspace) {
       try {
         const rows = await library();
         setRecords(rows);
-        if (id === undefined) id = rows.find((r) => !r.draft.archived)?.id;
+        if (id === undefined) id = rows.find((r) => !r.draft.archived)?.id ?? (rows.length ? null : "");
         else if (id !== null && !rows.some((row) => row.id === id)) {
           setSelected(null);
           setNotice("This resume is no longer available.");
@@ -251,7 +251,7 @@ function ExperienceLibrary(workspace: Workspace) {
         )}
         {/* Keep the intake mounted so Back preserves the chosen transfer scope. */}
         <div hidden={blank}>
-          <ExperienceTabs busy={libraryBusy || !!importStatus}>
+          <ExperienceTabs busy={libraryBusy || !!importStatus} restoreId={workspace.plan.restoreId}>
             {notice && <p role="status">{notice}</p>}
             {records.length && selected !== "" ? (
               <Library
