@@ -545,6 +545,8 @@ test("a clipped word cannot create a new magnitude in a citation", () => {
 
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["≥99.9%", "99.9%"], ["<= 5K", "5K"], ["≈ 5-10%", "5-10%"],
+    ["＞＝－１５％", "－１５％"], ["~20+", "20+"],
     ["20+", "20"], ["２０＋", "２０"], ["5K＋", "5K"], ["20%+", "20%"],
     ["5 million+", "5 million"], ["5+ million", "5+"], ["10-20+", "10-20"],
     ["5-10%", "-10%"], ["5-10%", "5"], ["5-10%", "510%"],
@@ -1926,6 +1928,10 @@ test("a titleless pipe cannot separate a wrapped quantity for approval or manual
 
 test("only recognized role headings interrupt quantities regardless of body eligibility", () => {
   for (const newline of ["\n", "\r\n"]) {
+    const nextRole = "3M | Engineer" + newline + "- Built tools.";
+    const prefix = ["Experience", "Acme | Engineer", "- Maintained ≥"].join(newline);
+    expect(containsSourceFact({ text: prefix + newline + nextRole }, nextRole)).toBe(true);
+    expect(containsSourceFact({ text: prefix + newline + "  99.9% uptime." }, "99.9% uptime.")).toBe(false);
     const first = "Acme | Engineer" + newline + "- Led a team of 3";
     for (const body of ["", newline + "- Built tools: dashboards."]) {
       const second = "X | Manager" + body;

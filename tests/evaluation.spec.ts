@@ -385,6 +385,25 @@ test("a trailing quantity cannot hide the next employer or role in automatic evi
   }
 });
 
+test("comparison and approximation qualifiers stay with the visible metric", () => {
+  const facts = { context: "", contribution: "Maintained uptime.", outcome: "" };
+  for (const operator of ["<", ">", "<=", ">=", "≤", "≥", "~", "≈", "＜", "＞", "＜＝", "＞＝", "～", "≦", "≧"]) {
+    for (const gap of ["", " ", "\u00a0", "\n  "]) {
+      const exact = "99.9%";
+      const token = operator + gap + exact;
+      const wording = "Maintained " + token + " uptime.";
+      expect(containsFact(wording, exact)).toBe(false);
+      expect(containsFact(wording, token)).toBe(true);
+      expect(supportedNumbers({ ...facts, contribution: wording, wording: exact })).toBe(false);
+      expect(supportedNumbers({ ...facts, wording, confirmation: { wording, answer: exact } })).toBe(false);
+      expect(supportedNumbers({ ...facts, wording, confirmation: { wording, metrics: [exact] } })).toBe(false);
+      const answer = "Private detail for 12 services: " + operator + exact;
+      expect(backupConfirmation({ ...facts, wording, confirmation: { wording, answer } }))
+        .toEqual({ wording, metrics: [token] });
+    }
+  }
+});
+
 test("metric evidence distinguishes lower bounds from exact counts and addition", () => {
   const facts = { context: "", contribution: "Supported teams.", outcome: "" };
   for (const count of ["20+", "20＋"]) {
