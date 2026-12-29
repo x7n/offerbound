@@ -4518,3 +4518,18 @@ test("contact conjunctions need action prose to qualify for sharing", () => {
     expect(prepare("Experience\n" + prose, scanDestination).approval?.input.task.experience).toEqual([prose]);
   }
 });
+
+test("qualified private headings need more than an -ed suffix to count as prose", () => {
+  for (const label of ["Preferred contact method", "Preferred github for work",
+    "Preferred LinkedIn for work.", "**Preferred work authorization status**", "Registered email account"]) {
+    const block = "Pine | Engineer\n- Built tools.";
+    const text = ["Experience", block, "- " + label, "Summary", label, "Education", label,
+      "Skills", "CAD", label, "mira-dev", "**Tools:** GitHub Actions", "Projects", label].join("\n");
+    const selected = prepare(text, scanDestination).approval!.input.task;
+    expect(selected.experience).toEqual([block]);
+    expect(selected.skills).toEqual([{ label: "", value: "CAD" }, { label: "Tools", value: "GitHub Actions" }]);
+    expect(selected.summary).toBe("");
+    expect(selected.education).toBe("");
+    expect(selected.sections).toEqual([]);
+  }
+});

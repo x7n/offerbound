@@ -146,10 +146,11 @@ export function parts(line: string) {
 }
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
 const percentage = /^[+＋−－-]?\s*(?:\p{Nd}*[.,٫．，])?\p{Nd}+\s*[%％٪]/u;
+const actionVerb = /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i;
 export function isAction(text: string) {
   return (
     percentage.test(text) ||
-    /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i.test(text) ||
+    actionVerb.test(text) || /^(?:responsible|i|we)\b/i.test(text) ||
     /^[a-zA-Z]+ed\s+[\p{Ll}\p{Nd}]/u.test(text)
   );
 }
@@ -428,10 +429,10 @@ export function safeLine(line: string) {
   for (const match of plain.matchAll(privateToken)) {
     const before = plain.slice(0, match.index);
     const after = plain.slice(match.index + match[0].length);
-    if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
-    if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&
-        (isAction(plain) || (/[.!?]$/.test(plain) && isAction(plain.toLowerCase())))) continue;
-    if (!isAction(plain)) return false;
+    const predicate = before.replace(/^(?:i|we) /i, "");
+    if (!(actionVerb.test(predicate) || /^(?:used|updated)\b/i.test(predicate)) ||
+        !/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
+    if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after)) continue;
     if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
     if (!/^\p{Ll}+$/u.test(match[0]) || !/^ \p{Ll}/u.test(after)) return false;
   }
