@@ -452,9 +452,9 @@ export function localCompanies(text: string) {
   let previous: { company: Company; end: number } | undefined;
   for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
     const lines = block.split("\n");
-    const { employer, canInherit, title, dates, team, location, count } = describe(lines);
+    const { employer, canInherit, title, dates, team, location } = describe(lines);
     if (!title || !clearRole(block)) continue;
-    const bodies = storyRows(lines.slice(count));
+    const bodies = storyRows(roleLines(block).slice(1));
     if (bodies.length > 80) continue;
     // A second title immediately below the first role can be a promotion.
     // Only carry the company inside the same uninterrupted source group.

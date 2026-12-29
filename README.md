@@ -729,7 +729,10 @@ under **Earlier scan**.
 After editing resume content, use the manual tools below or import the
 original as a new draft to scan again.
 
-Use clear role blocks with complete contributions, up to 40 stories.
+Use clear role blocks with complete contributions, up to 80 stories.
+Use **Paste text** to open the text field when a default is ready.
+Dated project headings and tool lists within a role stay in the source.
+Check the original for context before using a nested bullet on its own.
 Oversized fields stay local. If the layout is unclear, check unassigned
 text and correct it locally.
 

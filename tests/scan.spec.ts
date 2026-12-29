@@ -246,10 +246,10 @@ function storyBlock(company: string, count: number) {
 test("scan requests count wrapped contributions across all selected roles", () => {
   const allowed = (experience: string[]) =>
     scanTask.safeParse({ ...task, experience }).success;
-  expect(allowed([storyBlock("Acme", 40)])).toBe(true);
-  expect(allowed([storyBlock("Acme", 41)])).toBe(false);
-  expect(allowed([work, storyBlock("Acme", 39)])).toBe(true);
-  expect(allowed([work, storyBlock("Acme", 40)])).toBe(false);
+  expect(allowed([storyBlock("Acme", 80)])).toBe(true);
+  expect(allowed([storyBlock("Acme", 81)])).toBe(false);
+  expect(allowed([work, storyBlock("Acme", 79)])).toBe(true);
+  expect(allowed([work, storyBlock("Acme", 80)])).toBe(false);
 });
 
 test("file scans reject ambiguous roles before streaming or saving attribution", () => {
@@ -557,6 +557,7 @@ async function upload(
     await expect(preview).toContainText("Nothing is sent.");
   }
   expect(await stream.evaluate((s) => s.calls)).toEqual([]);
+  if (method === "paste" || method === "rawPaste") await page.getByText("Paste text", { exact: true }).click();
   if (method === "drop") {
     const dataTransfer = await page.evaluateHandle((text) => {
       const dt = new DataTransfer();
@@ -615,11 +616,11 @@ test("connected local intake sends only after an explicit saved scan", async ({ 
 test("sharing explains the story limit before dispatch", async ({ page }) => {
   const { stream } = await upload(
     page,
-    source.replace(work, storyBlock("Acme", 41)),
+    source.replace(work, storyBlock("Acme", 81)),
     false,
     "oversize",
   );
-  await expect(page.getByText(/41 stories. Scan at most 40/)).toBeVisible();
+  await expect(page.getByText(/81 stories. Scan at most 80/)).toBeVisible();
   expect(await stream.evaluate((s) => s.calls)).toEqual([]);
 });
 
@@ -3070,12 +3071,12 @@ for (const scenario of [
   const after = scenario === "continuation with employer" ? "only as acting manager at Cedar Labs"
     : scenario === "continuation with dates" ? "only as acting manager 2021 - 2022"
     : continuation ? "only as acting manager" : "This figure was a projection only.";
-  const excluded = scenario !== "omitted role passages";
+  const excluded = scenario !== "omitted role passages" && scenario !== "blank separators";
   const separator = continuation ? "\n " : scenario === "blank separators" ? "\n\n- " : "\n- ";
   const suffix = scenario === "excluded bullets" ? " See https://example.test" : "";
   test("automatic rewrites require local review of " + scenario, async ({ page }) => {
     const before = "Built a prototype.";
-    const bullets = excluded ? [claim] : [before, claim, after];
+    const bullets = excluded ? [claim] : scenario === "blank separators" ? [claim, after] : [before, claim, after];
     const original = excluded ? [claim, after + suffix] : bullets;
     const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], original.join(separator)));
     const complete = (feedback: unknown) =>
@@ -3612,6 +3613,7 @@ test("returning from Settings never repeats an authorized scan", async ({ page }
 test("repairing an unavailable default retains the next resume and requires fresh consent", async ({ page }) => {
   const { stream } = await upload(page, source, false, "local");
   await page.getByText("Import another resume").click();
+  await page.getByText("Paste text", { exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await paste.fill(source);
   await page.getByLabel(/Include Profile/).check();
@@ -3628,9 +3630,160 @@ test("repairing an unavailable default retains the next resume and requires fres
   await page.getByLabel("Keep everything local").uncheck();
   await expect(page.getByLabel(/Include Profile/)).not.toBeChecked();
   expect(await stream.evaluate((s) => s.calls)).toHaveLength(0);
-  await page.getByText("Scan resume", { exact: true }).click();
+  await page.getByText("Scan pasted text", { exact: true }).click();
   await expect.poll(() => stream.evaluate(s => s.calls.map(c => JSON.parse(c)))).toEqual([
     { provider: "claude", engine: "claude-sonnet-5-6", task: { ...task, profile: [] } },
   ]);
   await page.getByText("Stop scan").click();
+});
+
+const portfolio = [
+  "# Mira Vale",
+  "mira@example.test",
+  "## Professional Summary",
+  "Builds displays.",
+  "**Technical skills:** Glass, Timber",
+  "## Work Experience",
+  "### Birch Studio | Designer\n**May 2021 - Present | Remote**",
+  "#### Gallery\n**May 2023 - Present**",
+  "**Product/Domain:** Retail, Furniture",
+  "**Tech stack:** CAD, Ink",
+  "- Designed fixtures:\n  * Built stools.\n  * Built tables.",
+  "#### Workshop\n**May 2021 - May 2023**",
+  "- Designed a bench.",
+  "### Elm House | Designer/Lead\n**May 2018 - May 2021 | Glen, CA**",
+  "**Tools:** CAD",
+  "+ Made lamps.",
+  "### Elm House | Designer (Contract)\n**2016 - 2018 | Remote**",
+  "1. Painted signs.",
+  "## Education",
+  "Bay College",
+].join("\n\n");
+
+const portfolioStories = [
+  ...["Designed fixtures:", "Built stools.", "Built tables.", "Designed a bench."].map(contribution => ({
+    employer: "Birch Studio", title: "Designer", dates: "May 2021 - Present", team: "", contribution,
+  })),
+  { employer: "Elm House", title: "Designer/Lead", dates: "May 2018 - May 2021", team: "", contribution: "Made lamps." },
+  { employer: "Elm House", title: "Designer (Contract)", dates: "2016 - 2018", team: "", contribution: "Painted signs." },
+];
+
+for (const method of ["file", "drop"] as const) {
+  test(method + " scans dated groups and nested lists under repeated employers", async ({ page }) => {
+    const { stream, emit } = await upload(page, portfolio, false, method);
+    const input: ScanTask = await stream.evaluate(s => JSON.parse(s.calls[0]).task);
+    expect(input.experience).toHaveLength(3);
+    expect(input.skills).toEqual([{ label: "Technical skills", value: "Glass, Timber" }]);
+    expect(input.education).toBe("Bay College");
+    expect(input.summary).toBe("Builds displays.");
+    expect(input.sections).toEqual([]);
+    expect(JSON.stringify(input)).not.toContain("mira@example.test");
+    await expect(page.getByText("Start scan")).toHaveCount(0);
+    const feedback = {
+      ...result, profile: { ...result.profile, name: "" }, skills: input.skills,
+      summary: input.summary, education: input.education, sections: [], experience: portfolioStories,
+    };
+    expect(validateScan(input, feedback)).toEqual(feedback);
+    for (const patch of [
+      { employer: "Elm House" }, { dates: "May 2023 - Present" },
+      { contribution: "CAD, Ink" }, { contribution: "Made lamps." },
+    ]) {
+      expect(validateScan(input, {
+        ...feedback, experience: [{ ...portfolioStories[0], ...patch }],
+      })).toBeUndefined();
+    }
+    await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+    const review = await stream.evaluate(s => JSON.parse(s.calls[1]).task);
+    expect(review.kind).toBe("review");
+    expect(review.text).not.toContain("Mira");
+    for (const { contribution } of portfolioStories) expect(review.text).toContain(contribution);
+    await emit([{ type: "complete", data: {
+      feedback: { finding: "Describe the finish.", excerpt: "Painted signs." }, usage: {},
+    } }], true);
+    await expect(page.locator(".evaluation")).toContainText("Validated experience review");
+    await expect(page.locator(".company-head")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Save as a resume", exact: true })).toHaveCount(1);
+    await page.getByText(/Show original resume/).click();
+    expect(await page.locator(".intro .source").textContent()).toBe(portfolio);
+  });
+}
+
+test("list context cannot absorb another section or assign its dates to the role", () => {
+  const groups = localCompanies(portfolio);
+  expect(groups.map(group => group.roles.length)).toEqual([1, 2]);
+  for (const { roles } of groups)
+    for (const role of roles)
+      for (const story of role.stories)
+        expect(completeRewriteFacts(story, portfolio, role.sourceBlock)).toBe(true);
+  for (const heading of ["References", "Profile", "Education", "Skills"]) {
+    const text = "## Experience\n### Pine | Engineer\n\n- Built tools.\n\n#### " +
+      heading + "\n**2020 - 2021**\n- Unrelated details.";
+    expect(prepare(text, scanDestination).approval?.input.task.experience)
+      .toEqual(["### Pine | Engineer\n\n- Built tools."]);
+  }
+});
+
+test("a long structured resume keeps every role in a single bounded scan", () => {
+  const blocks = Array.from({ length: 8 }, (_, i) =>
+    "### Studio " + i + " | Engineer\n**2020 - 2022 | Dublin**\n\n" +
+    Array.from({ length: 7 }, (_, j) => "- Built tool " + j + ".").join("\n\n"));
+  const text = "## Employment\n" + blocks.join("\n\n");
+  expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual(blocks);
+  expect(localCompanies(text).map(group => group.roles[0].location)).toEqual(Array(8).fill("Dublin"));
+});
+
+test("formatted private labels and list-item roles never become prior employer evidence", () => {
+  const sensitive = "### Pine | Engineer\n\n**2020 - 2022 | Visa sponsorship required**\n\n- Built tools.";
+  expect(prepare("## Experience\n" + sensitive, scanDestination).approval).toBeUndefined();
+  const block = "### Pine | Engineer\n**Oct 2020 - Dec 2022**\n\n- Built tools.";
+  for (const tail of [
+    "- Oak Labs · Remote\n  - Managed teams.", "- Oak Labs (Remote)\n  - Managed teams.", "- **Oak** (Senior Engineer)\n  - Managed teams.",
+    "#### Oak, Senior Engineer, Platform\n**2021 - 2022**\n- Managed teams.",
+    "- Oak GmbH\n  - Managed teams.", "- Oak, Senior Engineer, Platform\n  - Managed teams.",
+    "**Tools:** Ruby · **Work authorization:** US citizen",
+    "#### Oak GmbH\n**2021 - 2022**\n- Managed teams.",
+    "#### Project A\n**Feb 2020 - May 2020**\n- Managed teams.",
+    "- **Work authorization** US citizen", "* __Visa__ unrestricted",
+    "- **Work   authorization** US citizen", "- Oak | Senior Engineer, Platform\n  - Managed teams.",
+    "#### Oak GmbH\n**2018 - 2020**\n- Managed teams.",
+    "- Oak | Manager\n  - Managed teams.", "#### Oak Ltd\n**2018 - 2020**\n- Managed teams.",
+  ]) {
+    const combined = block + "\n\n" + tail;
+    const source = "## Experience\n" + combined;
+    expect(prepare(source, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(localCompanies(source).flatMap(c => c.roles.map(r => r.sourceBlock))).toEqual([block]);
+    expect(scanTask.safeParse({ ...task, experience: [combined] }).success).toBe(false);
+  }
+});
+
+test("spaced dates and trailing tools stay with the heading and outside the story", () => {
+  const block = [
+    "### Pine | Engineer", "**2020 - 2022 | Dublin**", "#### Project A",
+    "**2020 - 2021**", "- Built tools.\n**Tools:** Ruby", "- **Tools**: Ink",
+  ].join("\n\n");
+  const source = "## Experience\n" + block;
+  expect(prepare(source, scanDestination).approval?.input.task.experience).toEqual([block]);
+  expect(localCompanies(source)[0].roles[0]).toMatchObject({
+    dates: "2020 - 2022", location: "Dublin", stories: [{ contribution: "Built tools." }],
+  });
+});
+
+test("an ambiguous subsection stays local without hiding a later sibling role", () => {
+  const first = "### Pine | Engineer\n- Built tools.";
+  const second = "### Cedar | Engineer\n- Made desks.";
+  const unknown = "#### Other notes\n- Unassigned detail.";
+  const source = ["## Employment", first, unknown, second].join("\n\n");
+  const approval = prepare(source, scanDestination).approval;
+  expect(approval?.input.task.experience).toEqual([first, second]);
+  expect(approval?.partial).toBe(true);
+  expect(JSON.stringify(approval?.input)).not.toContain("Unassigned detail");
+  expect(localCompanies(source).map(c => c.employer)).toEqual(["Pine", "Cedar"]);
+});
+
+test("lowercase nouns in a list do not turn a contribution into an employer", () => {
+  const block = "Pine | Engineer\n- Maintenance of distributed systems\n- Reduced latency by 30%.";
+  const source = "Experience\n" + block;
+  expect(prepare(source, scanDestination).approval?.input.task.experience).toEqual([block]);
+  expect(localCompanies(source)[0].roles[0].stories).toHaveLength(2);
 });

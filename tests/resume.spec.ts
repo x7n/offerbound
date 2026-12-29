@@ -714,7 +714,7 @@ test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await page.goto("/");
   const today = page.getByRole("heading", { name: "Today" });
   const enter = page.getByRole("link", { name: "Experience" });
-  const importer = page.getByRole("heading", { name: /Bring your/ });
+  const importer = page.getByRole("heading", { name: "Upload a resume" });
   const studio = page.getByRole("heading", { name: "Your resume" });
   await expect(today).toBeVisible();
   await enter.press("Enter");

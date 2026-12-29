@@ -339,7 +339,8 @@
 }
 .studio {
   .intake-wrap {
-    margin: 12px 0;
+    max-width: 824px;
+    margin: 12px auto;
   }
   .intake-wrap small {
     margin-top: 12px;
@@ -379,21 +380,28 @@
   .drop .source {
     max-height: 14rem;
   }
-  .drop .symbol {
-    margin: auto;
-    width: 41px;
-    height: 45px;
-    border: 1px solid var(--accent);
-    border-radius: 10px;
-    background: var(--accent-bg);
-    display: grid;
-    place-items: center;
-    color: var(--accent);
-    transform: rotate(-8deg);
-    transition: transform 0.28s;
+  .drop h2 {
+    font-size: 1.1rem;
+    justify-content: center;
+    margin: 0;
   }
-  .drop:is(:hover, .drag) .symbol {
-    transform: translateY(-3px);
+  .drop .actions {
+    gap: 6px;
+    justify-content: center;
+  }
+  .drop .actions button {
+    margin: 4px 0;
+  }
+  .drop .scope {
+    max-width: 62ch;
+    margin: 12px auto;
+    text-align: center;
+  }
+  .drop .choice {
+    display: inline-flex;
+    text-wrap: balance;
+    margin: 4px 8px;
+    text-align: left;
   }
   .drop textarea.intake {
     min-height: 70px;

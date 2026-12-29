@@ -38,7 +38,7 @@ export type Approval = {
 };
 export type Entry = { approval?: Approval; message: string };
 
-export function useScope(workspace: Workspace) {
+export function useScope(workspace: Workspace, intake = false) {
   const { plan } = workspace;
   const model = defaultModel(plan);
   const key = modelConsentKey(plan, model);
@@ -76,21 +76,18 @@ export function useScope(workspace: Workspace) {
               checked={profile}
               onChange={(e) => setProfile(e.target.checked)}
             />
-            Include Profile for extraction only (name, email, phone, location,
-            work authorization and links)
+            Include Profile for extraction only
+            {profile && " (name, email, phone, location, work authorization and links)"}
           </label>
           <p>
-            Choosing, dropping, pasting or starting a scan sends recognized
-            skills, experience, education, summary,
-            projects, awards, certifications and languages
-            {profile ? " plus Profile" : ""} to{" "}
-            {providers[selected.provider].name}.{" "}
-            {profile ? "" : "Profile stays local. "}These sections may contain personal details.
+            {intake ? "Choosing, dropping or pasting sends" : "Scanning sends"} recognized
+            skills, experience, education, summary, projects, awards, certifications
+            and languages{profile ? " plus Profile" : ""} to {providers[selected.provider].name} to scan.
+            {!profile && " Profile stays local."}
           </p>
           <small>
-            Local scope and impact checks precede one overall review of validated
-            experience only. Unrecognized experience may be omitted. Up to two
-            calls may use your allowance. The file stays here.
+            Text may contain personal details. Only validated experience goes to
+            review. Up to two calls. The file stays here.
           </small>
         </>
       ) : model && <p>Nothing is sent. Clear “Keep everything local” to scan.</p>}

@@ -1,5 +1,5 @@
-import { segmentExperience } from "./template.ts";
-import { bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
+import { listedRole, segmentExperience } from "./template.ts";
+import { roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -356,6 +356,8 @@ export function checkedRoleBlocks(source: string) {
 }
 
 export function roleBlocks(text: string) {
+  const rows = text.split(/\r?\n/);
+  if (listedRole(rows)?.end === rows.length) return [text];
   return text.split(/\r?\n[ \t]*\r?\n+/).flatMap((group) => {
     const blocks: string[] = [];
     const lines = group.split("\n");
@@ -374,7 +376,9 @@ export function roleLines(block: string) {
   const rows = block.trim().split("\n");
   const { count } = describe(rows);
   const header = rows.slice(0, count).join("\n").replace(/\r$/, "");
-  return [header, ...rows.slice(count).map((row) => row.replace(/\r$/, ""))];
+  const list = listedRole(rows);
+  const body = list?.end === rows.length ? list.body : rows.slice(count);
+  return [header, ...body.map((row) => row.replace(/\r$/, ""))];
 }
 
 // Keep physical line breaks for exact evidence checks, including the
@@ -396,18 +400,20 @@ export function clearRole(block: string) {
   const headings = header.split("\n");
   const structured = headings.some(hasRole);
   return (
-    headings.every(safeLine) &&
+    block.split("\n").every(safeLine) &&
     !bullet.test(header) &&
     !hasInlineClaim(header) &&
     storyRows(body).every(
       (line) =>
         safeLine(line) &&
         !metadataOnly(line.split("\n")[0]) &&
-        !hasRole(line) &&
+        !hasRole(line) && !roleInList(line) &&
         (body.length === 1 ||
           bullet.test(line) ||
           (structured && narrative(line))) &&
-        !/[:：]|\s[-–]\s/.test(line.replace(bullet, "")),
+        (!/[:：]|\s[-–]\s/.test(line.replace(bullet, "")) ||
+          (bullet.test(line) && structured && isAction(line.replace(bullet, "")) &&
+            !/[:：].+/.test(line) && !line.split(/\s[-–]\s/).some(hasRole))),
     )
   );
 }

@@ -47,8 +47,10 @@ export function completeRewriteFacts(
   const selected = storyRows(body).map(row => {
     const content = row.replace(bullet, "").trimStart();
     const text = content.trimEnd();
-    const start = position + row.length - content.length;
-    position += row.length + 1;
+    // A list may have intervening project headings or blank lines.
+    const offset = normalized.indexOf(row, position);
+    const start = offset + row.length - content.length;
+    position = offset + row.length + 1;
     return { text, start, end: start + text.length };
   });
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");

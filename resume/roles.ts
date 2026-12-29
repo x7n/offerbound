@@ -1,7 +1,7 @@
 // Keep offsets implicit by returning exact contiguous source blocks. Do not
 // synthesize a heading for a promotion or borrow facts from another role.
 const title =
-  /\b(?:engineer|developer|manager|product owner|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)(?:\s+(?:i{1,3}|iv|[1-5]))?$/i;
+  /\b(?:engineer|developer|manager|product owner|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)(?:\s+(?:i{1,3}|iv|[1-5]))?(?:\s*\([^()\n]{1,40}\))?$/i;
 const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?`;
 const ongoing = ["present", "now", "current"];
 const period = new RegExp(
@@ -202,8 +202,16 @@ export function continuesBullet(previous: string, line: string) {
   );
 }
 
+// A date range can be followed by a city or country without a region.
+function datedLocation(line: string) {
+  const [range, location, extra] = clean(line).split(/\s*\|\s*/);
+  return extra === undefined && dateRange(range) &&
+    location && /^[\p{Lu}][\p{L} .'’-]{0,60}$/u.test(location) &&
+    safeLine(location) && !isAction(location) && !hasRole(location) ? location : "";
+}
+
 function metadataRow(line: string) {
-  return !!line.trim() && !bullet.test(line) && metadataOnly(line);
+  return !!line.trim() && !bullet.test(line) && (metadataOnly(line) || !!datedLocation(line));
 }
 
 export function startsRole(lines: string[], start: number, index: number) {
@@ -248,14 +256,13 @@ export function describe(lines: string[]) {
     metadataRow(lines[2] ?? "")
   )
     count++;
-  while (
-    count < lines.length &&
-    count < 5 &&
-    metadataRow(lines[count]) &&
-    !hasRole(lines[count]) &&
-    safeLine(lines[count])
-  )
-    count++;
+  while (count < lines.length && count < 5) {
+    let index = count;
+    while (index < 5 && lines[index]?.trim() === "") index++;
+    const row = lines[index];
+    if (!row || index >= 5 || !metadataRow(row) || hasRole(row) || !safeLine(row)) break;
+    count = index + 1;
+  }
   let canInherit = true;
   let employer = "",
     job = "",
@@ -265,7 +272,12 @@ export function describe(lines: string[]) {
   for (const row of lines.slice(0, count)) {
     const date = row.match(period)?.[0];
     if (date) dates = date;
-    for (const part of parts(date ? row.replace(date, "") : row)) {
+    const city = datedLocation(row);
+    if (city) {
+      location = city;
+      continue;
+    }
+    for (const part of parts(date ? clean(row).replace(date, "") : row)) {
       const label = part.match(metadataLabel);
       const key = label?.[1].toLowerCase();
       const value = label ? part.slice(label[0].length) : part;
@@ -283,7 +295,9 @@ export function describe(lines: string[]) {
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  return !privateLine.test(text) && !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
+  const plain = text.replace(/[*_~`]/g, "").replace(/\s+/g, " ");
+  return plain.split(/[|·•▪●◦;]|\s+[-–]\s+/).every(part => !privateLine.test(part.trim())) &&
+    !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }
 export function narrative(value: string) {
   const text = clean(value);
@@ -291,4 +305,52 @@ export function narrative(value: string) {
     isAction(text) ||
     (/[.!?]$/.test(text) && !corporateSuffix.test(text) && !isPlace(text))
   );
+}
+
+function dateRange(line: string) {
+  const value = clean(line);
+  return value.match(period)?.[0] === value;
+}
+
+// Compare only explicitly supplied precision. A year-only endpoint spans
+// its whole year. An open end is valid only inside another open stretch.
+function monthIndex(value: string, end: boolean) {
+  if (ongoing.includes(value.toLowerCase())) return Infinity;
+  const year = value.match(/(?:19|20)\d{2}/)?.[0];
+  if (!year) return NaN;
+  const name = value.match(/^[a-z]{3}/i)?.[0].toLowerCase();
+  const numeric = value.match(/^([0-9]{1,2})\//)?.[1] ?? value.match(/[-/]([0-9]{1,2})$/)?.[1];
+  const month = name ? "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(name) + 1
+    : numeric ? Number(numeric) : end ? 12 : 1;
+  return month >= 1 && month <= 12 ? Number(year) * 12 + month : NaN;
+}
+
+export function withinPeriod(parent: string, child: string) {
+  const dates = clean(child);
+  if (!dateRange(parent) || !dateRange(dates)) return false;
+  const [, from, to] = parent.match(period)!;
+  const [, began, ended] = dates.match(period)!;
+  const start = monthIndex(began, false);
+  const end = monthIndex(ended, true);
+  return monthIndex(from, false) <= start && start <= end && end <= monthIndex(to, true);
+}
+
+export const companySuffix =
+  /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies|GmbH|PLC|LLP|AG)\.?$/i;
+
+// A nested label can start a different job. Check each heading fragment
+// without interpreting the title or company as a new structured field.
+export function possibleJob(label: string) {
+  const value = clean(label);
+  return value.includes("|") || value.split(/[,()·•▪●◦]|\s+[-–]\s+/).some(part => {
+    const fragment = clean(part);
+    return hasRole(fragment) ||
+      (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment));
+  });
+}
+
+export function roleInList(line: string) {
+  if (!bullet.test(line)) return false;
+  const value = clean(line.split("\n")[0].replace(bullet, ""));
+  return !isAction(value) && possibleJob(value);
 }
