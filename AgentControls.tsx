@@ -1,4 +1,4 @@
-import { Check, Plus } from "lucide-react";
+import { Check } from "lucide-react";
 import { AgentMark, UnsupportedAgents } from "./AgentCatalog";
 import { useEffect, useRef, useState } from "react";
 import { normalizeName } from "./NameLookup";
@@ -415,16 +415,15 @@ export function Connections({
               aria-describedby="connect-disclosure"
               title={"Connect " + name + " with " + engines[0]}
               onClick={() => connect(provider, engines[0], name)}>
-              {mark}<span className="screen-reader">Connect </span>{name}<Plus aria-hidden="true" />
+              {mark}Connect {name}
             </button>
           );
         })}
       </div>
       <p id="connect-disclosure">
-        Connecting or testing sends a rollout sample via your CLI login and may use your allowance.
+        Connecting or testing sends a sample question, answer and rubric through your CLI login. This may use your allowance.
       </p>
       <AgentStatus agent={agent} />
-      <UnsupportedAgents />
       <details className="manage-agents">
         <summary>Setup and connection settings</summary>
         <p>Run <code>npm run local</code> after building Offerbound. Sign in with
@@ -458,6 +457,7 @@ export function Connections({
               <div className="actions">
                 <button
                   type="button"
+                  aria-describedby="connect-disclosure"
                   disabled={busy || !supported}
                   onClick={() => test(profile, false)}
                 >
@@ -505,6 +505,7 @@ export function Connections({
           and CLI logins stay intact.
         </small>
       </details>
+      <UnsupportedAgents />
       {!!plan.tests.length && (
         <details>
           <summary>Connection test receipts</summary>
@@ -576,6 +577,7 @@ function AddConnection({
       </label>
       <button
         type="button"
+        aria-describedby="connect-disclosure"
         disabled={busy || !profileName}
         onClick={() => {
           const id = crypto.randomUUID();

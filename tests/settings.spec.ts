@@ -1,3 +1,4 @@
+import { expectControlEdge } from "./controlEdge";
 import { defaultModel, modelConsentKey, type Plan } from "../plan";
 import { connectSyntheticAgents, manageConnections, setDefault } from "./profiles";
 import { expect, test, type Page } from "@playwright/test";
@@ -833,6 +834,20 @@ test("the grouped default includes only connected agents and never sends on sele
   const picker = page.getByRole("combobox", { name: "Default agent and model" });
   await expect(picker).toBeDisabled();
   await expect(picker.locator("optgroup")).toHaveCount(0);
+  for (const name of ["Connect Codex", "Connect Claude Code"]) {
+    const action = page.getByRole("button", { name, exact: true });
+    await expect(action).toHaveText(name);
+    await expect(action.locator(".screen-reader")).toHaveCount(0);
+    await expect(action).toHaveAccessibleDescription(/sample question, answer and rubric/);
+  }
+  const setup = page.getByText("Setup and connection settings", { exact: true });
+  const catalog = page.getByRole("heading", { name: "Not supported yet" });
+  await expect(setup).toBeVisible();
+  await expect(catalog).toBeVisible();
+  expect((await setup.boundingBox())!.y).toBeLessThan((await catalog.boundingBox())!.y);
+  await setup.click();
+  await expect(page.getByRole("button", { name: "Test and connect Codex" })).toHaveAccessibleDescription(/sample question/);
+  await setup.click();
   for (const name of [
     "Claude Agent Teams", "OpenClaude", "Antigravity", "Grok", "GitHub Copilot",
     "OpenCode", "OpenCode Go", "Pi", "Kimi Code", "OpenRouter", "Amazon Bedrock", "Custom API",
@@ -843,8 +858,15 @@ test("the grouped default includes only connected agents and never sends on sele
   }
   for (const name of ["Download backup", "Upload backup"])
     await expect(page.getByRole("button", { name })).toBeVisible();
+  await expectControlEdge(page.getByLabel("Appearance"));
   const logos = page.locator(".agent-mark");
   await expect(logos).toHaveCount(12);
+  const monochrome = page.getByRole("button", {
+    name: /^(Grok|GitHub Copilot|OpenCode|OpenCode Go|Pi|Kimi Code|OpenRouter) · Not supported$/,
+  }).locator(".agent-mark");
+  await expect(monochrome).toHaveCount(7);
+  const light = await monochrome.first().evaluate((mark) => Number(getComputedStyle(mark).opacity));
+  for (const mark of await logos.all()) await expect(mark).toHaveCSS("opacity", "1");
   await logos.evaluateAll((elements) => Promise.all(elements.map((element) => {
     const image = new Image();
     image.src = getComputedStyle(element).backgroundImage.slice(5, -2);
@@ -891,9 +913,20 @@ test("the grouped default includes only connected agents and never sends on sele
   });
   expect(selected).toMatchObject({ provider: "claude", engine: "claude-haiku-5-5" });
   await page.getByLabel("Appearance").selectOption("dark");
+  await expectControlEdge(picker);
+  await expect(monochrome).toHaveCount(7);
+  for (const mark of await monochrome.all()) {
+    const opacity = await mark.evaluate((element) => Number(getComputedStyle(element).opacity));
+    expect(opacity).toBeGreaterThan(0);
+    expect(opacity).toBeLessThan(light);
+  }
+  const preserved = page.locator(".agent-chip .agent-mark, .unsupported .agent-mark:not(.mono)");
+  await expect(preserved).toHaveCount(5);
+  for (const mark of await preserved.all()) await expect(mark).toHaveCSS("opacity", "1");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("connected.png"), fullPage: true });
   await manageConnections(page);
+  await expect(page.getByRole("button", { name: "Test Codex", exact: true })).toHaveAccessibleDescription(/sample question/);
   await page.getByRole("button", { name: "Remove claude-haiku-5-5" }).click();
   await expect(picker).toHaveValue("");
   await page.getByRole("button", { name: "Remove Claude Code" }).click();

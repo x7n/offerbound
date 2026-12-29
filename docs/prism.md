@@ -13,7 +13,9 @@ In System Design, apply Prism to the surrounding workspace. Keep the
 
 - Use `--canvas` for the workspace and inset records, `--panel` for raised
   content, and `--line` for dividers. Use `--ink` for content and `--muted`
-  for secondary text and input boundaries.
+  for secondary text and default input boundaries. Use `--control-edge`
+  for the resume paste field, editable interview process fields and
+  enabled Settings selects.
 - Use `--accent` for links, keyboard focus and primary fills. Pair it with
   `--on-accent` on solid buttons or `--accent-bg` for the current section.
   Keep section order and route matching in [the app header](../pages/_app.tsx).

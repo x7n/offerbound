@@ -15,7 +15,7 @@
   font-weight: 400;
   margin: 4px 0 8px;
   padding: 7px 8px;
-  border-color: var(--line);
+  border-color: var(--control-edge);
   min-height: 74px;
 }
 .editor textarea::placeholder {
@@ -92,16 +92,27 @@
 }
 .stage input:not([type]) {
   flex: 1 1 110px;
-  border-color: transparent;
   font-size: 0.875rem;
 }
 .head input:not([type]) {
   font-size: 1rem;
   font-weight: 700;
 }
-.stage input:not([type]):is(:hover, :focus, :placeholder-shown) {
+.stage input:read-write,
+.stage select:enabled {
   background: var(--panel);
-  border-color: var(--line);
+  border-color: var(--control-edge);
+}
+.duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--compact);
+}
+.duration select,
+.duration input {
+  font-variant-numeric: tabular-nums;
 }
 .stage input[type="number"] {
   width: 64px;
@@ -117,6 +128,9 @@
 .editor .remove {
   margin-left: auto;
   background: transparent;
+  color: light-dark(#a12738, #d99baa);
+}
+.editor .remove:enabled:is(:hover, :focus-visible) {
   color: light-dark(#a12738, #ffadbb);
 }
 .editor [data-over="true"] {
@@ -132,7 +146,8 @@
     flex-basis: calc(100% - 42px);
     font-size: 1rem;
   }
-  .stage select {
+  .head select,
+  .row > select {
     max-width: calc(60% - 6px);
   }
   .head,
@@ -148,11 +163,8 @@
   .row input:not([type]) {
     flex-basis: calc(100% - 116px);
   }
-  .row select,
-  .row input[type="number"] {
+  .row > select,
+  .duration {
     order: 1;
-  }
-  .row select + select {
-    max-width: 40%;
   }
 }

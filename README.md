@@ -393,8 +393,9 @@ A failed or canceled retest blocks that model across shortcuts for the
 same provider until it passes again, even if you remove the shortcut
 that failed. A failed addition does not count as a retest.
 
-1. In **Settings**, connect Codex or Claude Code. Connecting and testing
-   send a fixed synthetic rollout example and may use your allowance.
+1. In **Settings**, choose **Connect Codex** or **Connect Claude Code**.
+   Connecting or testing sends a fixed synthetic rollout question, answer
+   and rubric through your CLI login and may use your allowance.
    In **Default**, choose a model under a connected provider.
    An untested choice requires **Test and set default**. Use **Setup and
    connection settings** to name, test or remove shortcuts. **Add another**

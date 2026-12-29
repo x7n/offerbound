@@ -1,3 +1,4 @@
+import { expectControlEdge, luminance } from "./controlEdge";
 import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 const key = "offerbound.plan.v2";
@@ -1125,6 +1126,9 @@ test("pasting into a cleared saved round preserves its ID after reload", async (
 test("manual paste, scoped undo, drag and accessible movement preserve the role", async ({
   page,
 }, info) => {
+  const dark = info.project.name === "mobile";
+  await page.goto("/agents");
+  await page.getByLabel("Appearance").selectOption(dark ? "dark" : "light");
   await seed(page);
   const { click, state } = controls(page);
   const before = await state();
@@ -1143,7 +1147,41 @@ test("manual paste, scoped undo, drag and accessible movement preserve the role"
   await expect(names.last()).toHaveValue("Coding probably 45 min");
   await expect(page.getByLabel("Round duration").last()).toHaveValue("");
   await page.getByLabel("Round duration").first().selectOption("custom");
-  await page.getByLabel("Custom round duration in minutes").fill("37");
+  const minutes = page.getByLabel("Custom round duration in minutes");
+  await minutes.fill("480");
+  await expectControlEdge(minutes);
+  await expectControlEdge(names.first());
+  const interactive = dark ? "rgb(255, 173, 187)" : "rgb(161, 39, 56)";
+  for (const [label, previous] of [
+    ["Remove stage Onsite", page.getByLabel("Group order")],
+    ["Remove round Design", minutes],
+  ] as const) {
+    const remove = page.getByRole("button", { name: label, exact: true });
+    await page.mouse.move(0, 0);
+    await previous.focus();
+    const resting = await remove.evaluate((button) => getComputedStyle(button).color);
+    if (dark) {
+      const brightness = (color: string) => luminance(color.match(/\d+/g)!.map(Number));
+      expect(brightness(resting)).toBeLessThan(brightness(interactive));
+    } else {
+      expect(resting).toBe(interactive);
+    }
+    await previous.press("Tab");
+    await expect(remove).toBeFocused();
+    await expect(remove).toHaveCSS("color", interactive);
+    await remove.press("Shift+Tab");
+    await expect(remove).toHaveCSS("color", resting);
+    await remove.hover();
+    await expect(remove).toHaveCSS("color", interactive);
+  }
+  await expect(minutes).toHaveCSS("font-variant-numeric", "tabular-nums");
+  const unit = panel.getByText("min", { exact: true });
+  await expect(unit).toBeVisible();
+  const durationFields = [page.getByLabel("Round duration", { exact: true }).first(), minutes, unit];
+  const boxes = await Promise.all(durationFields.map((control) => control.boundingBox()));
+  const centers = boxes.map((box) => box!.y + box!.height / 2);
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+  await minutes.fill("37");
   await click("Remove round Coding");
   await names.last().fill("Leadership");
   await click("Undo");
