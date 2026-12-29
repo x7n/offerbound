@@ -44,18 +44,20 @@ const duration = String.raw`(\d+(?:\.\d+)?)\s*[- ]?\s*(minutes?|mins?|m|hours?|h
 const prefix = new RegExp("^" + duration + "\\s+", "i");
 const suffix = new RegExp("(?:\\s+|:\\s*|\\s*\\()" + duration + "\\)?$", "i");
 const hasTime = new RegExp(duration, "i");
-const timedName = new RegExp(
-  "^(" +
-    kinds.join("|") +
-    "|design|phone|panel|onsite)(?: (?:call|screen|interview|round))?$",
-  "i",
-);
+const uncertain =
+  /[~≈<>]|\b(?:estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|maximum|minimum|under|over|between|or|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
   const match = source.match(prefix) ?? source.match(suffix);
   if (match) {
     const value = Number(match[1]) * (/^h/i.test(match[2]) ? 60 : 1);
     const name = source.replace(match[0], "").trim();
-    if (timedName.test(name) && minutes.safeParse(value).success)
+    if (
+      name &&
+      !hasTime.test(name) &&
+      !uncertain.test(name) &&
+      !/\d\s*(?:[-–/+]|\bto)\s*$/i.test(name) &&
+      minutes.safeParse(value).success
+    )
       return { name, minutes: value };
   }
   return { name: source };
@@ -65,16 +67,21 @@ const exclusion =
   /\b(?:no|not|without|skip(?:ped)?|exclud(?:e|ed)|omit(?:ted)?|cancel(?:led|ed)?|removed|\w+n['’]t)\b/i;
 const sequence =
   /\b(?:then|next|followed by|before|after|afterwards|finally|sequentially|in sequence)\b|->|→/i;
-const betweenStages =
-  /^\s*[,;.!]?\s*(?:(?:and\s+)?(?:then|next|finally)|and|followed by|->|→)?\s*$/i;
-const withinStage = /^\s*(?:,|&|\+|and|,\s*and)\s*$/i;
-function includedPhrase(text: string, start: number, end: number) {
-  const phrase = text.slice(start, end);
+const reverseOrder =
+  /\b(?:after|preceded by|follows|in reverse order)\b|^\s*before\b|←|<-/i;
+const sequentialGroup =
+  /\b(?:in sequence|in order|one at a time|sequential(?:ly)?|consecutively|one by one)\b/i;
+const sentenceEnd = /[!?\n]|\.(?!\d)/;
+function sentence(text: string, start: number, end: number) {
   return (
-    !exclusion.test(text.slice(0, start).split(/[,;.!?\n]/).pop() ?? "") &&
-    !exclusion.test(phrase) &&
-    !exclusion.test(text.slice(end).split(/[,;.!?\n]/, 1)[0]) &&
-    !sequence.test(phrase) &&
+    (text.slice(0, start).split(sentenceEnd).pop() ?? "") +
+    text.slice(start, end) +
+    text.slice(end).split(sentenceEnd, 1)[0]
+  );
+}
+function wholePhrase(text: string, start: number, end: number) {
+  return (
+    !sequence.test(text.slice(start, end)) &&
     !/[\p{L}\p{N}_]/u.test(text[start - 1] ?? "") &&
     !/[\p{L}\p{N}_]/u.test(text[end] ?? "")
   );
@@ -95,28 +102,52 @@ export function validateProcess(description: string, value: unknown) {
       if (
         groupStart < offset ||
         end > start ||
-        !/^\s*(?::|with|including|includes|comprising)\s*$/i.test(
+        !/^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+\w+\s+(?:interviews|rounds))?\s*:?)\s*$/i.test(
           description.slice(end, start),
         ) ||
-        !includedPhrase(description, groupStart, end)
+        !wholePhrase(description, groupStart, end)
       )
         return;
     }
+    let hasDuration = false;
     for (const [i, { source }] of stage.rounds.entries()) {
       const at = description.indexOf(source, offset);
-      if (at < 0 || !includedPhrase(description, at, at + source.length)) return;
+      if (at < 0 || !wholePhrase(description, at, at + source.length)) return;
       const timed = parseRound(source).minutes !== undefined;
       if (!timed && hasTime.test(source)) return;
-      if (i > 0) {
-        if (!withinStage.test(description.slice(offset, at))) return;
-      } else if (timed || previousTimed) {
-        const gap = description.slice(offset, groupStart);
-        if (offset === 0 ? gap.trim() !== "" : !betweenStages.test(gap)) return;
-      }
+      const gap = description.slice(offset, i === 0 ? groupStart : at);
+      if (
+        i > 0 &&
+        (sequence.test(gap) || sentenceEnd.test(gap) || gap.includes(":"))
+      )
+        return;
+      if (
+        ((timed || previousTimed) && hasTime.test(gap)) ||
+        (timed && prefix.test(source) && /\d\s*(?:[.,:–/+-]|to)\s*$/i.test(gap)) ||
+        (timed &&
+          suffix.test(source) &&
+          /^\s+(?!(?:and|then|next|before|followed by|in sequence)\b)\p{L}/iu.test(
+            description.slice(at + source.length),
+          ))
+      )
+        return;
       offset = at + source.length;
       previousTimed = timed;
+      hasDuration ||= timed;
     }
+    const context = sentence(description, groupStart, offset);
+    if (
+      exclusion.test(context) ||
+      reverseOrder.test(context) ||
+      (stage.rounds.length > 1 && sequentialGroup.test(context)) ||
+      (hasDuration && uncertain.test(context))
+    )
+      return;
   }
-  if (previousTimed && !/^\s*[.!]?\s*$/.test(description.slice(offset))) return;
+  if (
+    previousTimed &&
+    hasTime.test(description.slice(offset).split(sentenceEnd, 1)[0])
+  )
+    return;
   return draft;
 }
