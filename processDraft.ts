@@ -236,7 +236,8 @@ function numberOf(word: string) {
 const groupIntro =
   /^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+(\w+)\s+(?:different\s+)?(?:interviews|rounds)(?: of interviews?)?)?\s*,?\s*(?:including\b)?\s*:?)\s*/i;
 const estimate =
-  /^\s*,?\s*(?:for\s+)?(?:about|around|roughly|approximately)\s+(\d+|fifteen|twenty|thirty|forty-five|sixty|ninety)\s*(?:minutes?|mins?)\s*(?=$|[.]|,?\s*(?:then|followed by)\b)/i;
+  /\b(?:for\s+)?(?:about|around|roughly|approximately)\s+(\d+|fifteen|twenty|thirty|forty-five|sixty|ninety)\s*(?:minutes?|mins?)\s*(?=$|[.]|,?\s*(?:then|followed by)\b)/i;
+const attachedEstimate = new RegExp(String.raw`^\s*,?\s*${estimate.source}`, "i");
 const words: Record<string, number> = {
   fifteen: 15,
   twenty: 20,
@@ -503,8 +504,13 @@ export function resolveProcess(
       if (copies + interviews.length > 50) return;
       const name = counted?.name ?? parsed.name;
       const approx =
-        !timed && !budget && description.slice(offset).match(estimate);
-      const groupEstimate = approx && (grouped || interviewParts(name).length > 1);
+        !timed && !budget && description.slice(offset).match(attachedEstimate);
+      const groupEstimate =
+        approx &&
+        (copies > 1 ||
+          interviewParts(
+            description.slice(0, offset).split(durationBoundary).at(-1) ?? "",
+          ).length > 1);
       let duration = unresolved ? undefined : parsed.minutes;
       if (approx) {
         const amount = approx[1].toLowerCase();
@@ -552,14 +558,17 @@ export function resolveProcess(
     }
     const context = sentence(description, groupStart, offset);
     const clause = firstClause(remainder);
+    const timing = sentence(description, groupStart, offset, durationBoundary);
+    const local = timing.match(estimate);
+    const beforeEstimate = timing.slice(0, local?.index).trimEnd().replace(/,$/, "").trimEnd();
+    const scoped =
+      local &&
+      draft.stages.some(({ rounds }) =>
+        rounds.some(({ source }) => beforeEstimate.endsWith(source) && !hasTime.test(source)),
+      );
     const uncertainTime =
       uncertain.test(headings) ||
-      uncertain.test(
-        sentence(description, groupStart, offset, durationBoundary).replace(
-          sharedTimes,
-          "",
-        ),
-      ) ||
+      uncertain.test((scoped ? beforeEstimate : timing).replace(sharedTimes, "")) ||
       context.split(/[,;]/).some(
         (part) =>
           /\b(?:all|both)\s+(?:times|durations)\b/i.test(part) &&

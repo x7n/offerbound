@@ -836,6 +836,39 @@ test("group estimates never supply individual interview durations", () => {
   }
 });
 
+test("source coordination and multiplicity determine estimate scope across stage layouts", () => {
+  const stage = (name: string, ...sources: string[]) => ({
+    name, rounds: sources.map(source => ({ source, type: "Other" })),
+  });
+  for (const partial of [true, false]) {
+    for (const [text, screen] of [
+      ["Phone: Recruiter screen", stage("Phone", "Recruiter screen")],
+      ["one recruiter screen", stage("one recruiter screen", "one recruiter screen")],
+      ["one recruiter screen", stage("recruiter screen", "recruiter screen")],
+    ] as const) {
+      const result = resolveProcess(text + " about thirty minutes", { stages: [screen] }, partial);
+      expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([30]);
+      expect(result?.notes.join(" ")).toContain("Confirm the estimate");
+    }
+    for (const [coding, design, expected] of [
+      ["Coding", "Design", [undefined, undefined]],
+      ["Coding 45 min", "two design rounds", [45, undefined, undefined]],
+    ] as const) {
+      for (const amount of ["sixty", "60"]) {
+        const text = coding + " and " + design + ", about " + amount + " minutes";
+        for (const [description, stages] of [
+          ["Onsite: " + text, [stage("Onsite", coding, design)]],
+          [text, [stage("Coding", coding), stage(design, design)]],
+        ] as const) {
+          const result = resolveProcess(description, { stages }, partial);
+          expect(result?.stages.flatMap(item => item.interviews.map(row => row.minutes))).toEqual(expected);
+          expect(result?.notes.join(" ")).toContain("Check the duration");
+        }
+      }
+    }
+  }
+});
+
 test("an attached estimate and a separate literal time can share a sentence", () => {
   const screen = { name: "Recruiter screen", rounds: [{ source: "Recruiter screen", type: "Recruiter" }] };
   const coding = { source: "Coding 45 min", type: "Coding" };
