@@ -361,8 +361,30 @@ test("a combined time cannot become an individual round duration", () => {
   }
 });
 
+test("a clock-like prefix cannot hide a multi-round allocation", () => {
+  const names = ["Coding", "Design", "Behavioral"];
+  for (const time of ["10:20:70", "10:20 / 70", "10:20:30:40"]) {
+    const description = "Coding, Design and Behavioral (60 min). Time: " + time + ".";
+    for (const timed of [true, false]) {
+      const rounds = names.map((name) => ({
+        source: timed && name === "Behavioral" ? "Behavioral (60 min)" : name,
+        type: "Other",
+      }));
+      for (const stages of [
+        [{ name: "Coding", rounds }],
+        names.map((name, i) => ({ name, rounds: [rounds[i]] })),
+      ]) {
+        const result = validateCoach({ kind: "process", description }, { stages });
+        expect(result).toEqual(timed ? undefined : { stages });
+      }
+    }
+  }
+});
+
 test("a quoted allocation cannot supply individual minutes", () => {
   for (const source of [
+    "60 min Coding Time: 10:20:70",
+    "Coding Time: 10:20:70 (60 min)",
     "60 min Coding Time: 60%:40%",
     "Coding Time: 10:30 % (60 min)",
     "Coding Time distributed .6/.4 (60 min)",
@@ -394,8 +416,26 @@ test("a prefix needs distinct times for coordinated interviews", () => {
   }
 });
 
+test("a clock annotation between interviews leaves each duration independent", () => {
+  const coding = { source: "45 min Coding", type: "Coding" };
+  for (const source of ["Design", "30 min Design"]) {
+    const description = "45 min Coding, start time: 10:30, " + source;
+    const design = { source, type: "System design" };
+    for (const stages of [
+      [{ name: "Coding", rounds: [coding, design] }],
+      [{ name: "Coding", rounds: [coding] }, { name: "Design", rounds: [design] }],
+    ]) {
+      const result = validateCoach({ kind: "process", description }, { stages });
+      expect(result).toEqual(source === "Design" ? undefined : { stages });
+    }
+  }
+});
+
 test("clock times and interview names preserve explicit round durations", () => {
   for (const [description, name, source] of [
+    ["45 min Coding, start time: 10:30", "Coding", "45 min Coding"],
+    ["45 min Coding, Time: 9:05.", "Coding", "45 min Coding"],
+    ["Coding (45 min), start time: 10:30", "Coding", "Coding (45 min)"],
     ["Start time: 0:00. Coding (45 min)", "Coding", "Coding (45 min)"],
     ["Start time: 23:59. Coding (45 min)", "Coding", "Coding (45 min)"],
     ["Start time: 10:30. Coding (45 min)", "Coding", "Coding (45 min)"],

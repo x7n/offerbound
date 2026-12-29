@@ -57,11 +57,15 @@ const sharedBudget =
   /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all)\b/i;
 const operand = String.raw`(?:\d+(?:\.\d+)?|\.\d+)(?:\s*%)?`;
 const allocation = new RegExp(
-  String.raw`\b(time|distributed|allocation|ratio)\s*:?\s*(${operand}\s*[/:]\s*${operand})`,
+  String.raw`\b(time|distributed|allocation|ratio)\s*:?\s*(${operand}(?:\s*[/:]\s*${operand})+)`,
   "gi",
 );
 const clockTime = /(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d/;
 const clock = new RegExp("^" + clockTime.source + "$");
+const clockAnnotation = new RegExp(
+  String.raw`^(?:(?:start|end)\s+)?time\s*:?\s*${clockTime.source}$`,
+  "i",
+);
 const precedingClock = new RegExp(
   "(?:^|\\s|:)" + clockTime.source + "[ \\t]*[.,][ \\t]+$",
 );
@@ -69,8 +73,8 @@ const precedingClock = new RegExp(
 // is an ordinary clock time and should not invalidate the interview.
 function hasSharedBudget(text: string) {
   if (sharedBudget.test(text)) return true;
-  for (const [, label, pair] of text.matchAll(allocation)) {
-    if (label.toLowerCase() !== "time" || !clock.test(pair)) return true;
+  for (const [, label, value] of text.matchAll(allocation)) {
+    if (label.toLowerCase() !== "time" || !clock.test(value)) return true;
   }
   return false;
 }
@@ -113,11 +117,15 @@ const reverseOrder =
 const sequentialGroup =
   /\b(?:in sequence|in (?:that |this )?order|one at a time|sequential(?:ly)?|consecutively|one by one)\b/i;
 const sentenceEnd = /[!\r\n]|(?<=\?)|(?<!\bapprox)(?<!\best)\.(?!\d)/i;
+function interviewParts(text: string) {
+  return text
+    .split(/[,&+/|]|\b(?:and|plus)\b/i)
+    .map((part) => part.trim())
+    .filter((part) => part && !clockAnnotation.test(part) && !clock.test(part));
+}
 function ambiguousPrefix(text: string) {
   const group = text.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
-  return group
-    .split(/[,&+/|]|\b(?:and|plus)\b/i)
-    .some((part) => part.trim() && !hasTime.test(part));
+  return interviewParts(group).some((part) => !hasTime.test(part));
 }
 function continuesTime(text: string) {
   const following = text.split(sentenceEnd, 1)[0].trimStart();
@@ -203,7 +211,9 @@ export function validateProcess(description: string, value: unknown) {
       if (
         i > 0 &&
         !groupedItem &&
-        (sequence.test(gap) || sentenceEnd.test(gap) || gap.includes(":"))
+        (sequence.test(gap) ||
+          sentenceEnd.test(gap) ||
+          interviewParts(gap).some((part) => part.includes(":")))
       )
         return;
       if (
