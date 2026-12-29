@@ -512,11 +512,21 @@ test("omitted list siblings preserve grounded interviews and flag the missing ro
     const text = intro + groups.map((name, i) => "\n" + markers[i] + name).join("");
     for (const missing of [0, 1, 2]) {
       const sources = groups.filter((_, i) => i !== missing);
+      const kept = ["Coding", "Leadership"];
+      const listed = [...kept];
+      listed.splice(missing, 0, "Debugging");
+      const description = intro + listed.map((name, i) => "\n" + markers[i] + name).join("") + ", each sixty minutes";
       for (const partial of [true, false]) {
         const result = resolveProcess(text, draft(sources), partial);
         expect(result?.stages[0].interviews[0].minutes).toBe(30);
         expect(result?.stages[1].interviews).toHaveLength(missing === 2 ? 4 : 3);
         if (!partial) expect(result?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
+        const unknown = resolveProcess(description, draft(kept), partial);
+        expect(unknown?.stages[1].interviews.map(row => row.name)).toEqual(kept);
+        if (!partial) {
+          expect(unknown?.stages[1].interviews.map(row => row.minutes)).toEqual([60, 60]);
+          expect(unknown?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
+        }
       }
     }
   }

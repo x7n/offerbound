@@ -350,7 +350,7 @@ function sameItem(item: RegExpMatchArray, first: RegExpMatchArray) {
     item.groups?.bullet === first.groups?.bullet;
 }
 
-function skippedItems(text: string, first: RegExpMatchArray, betweenRounds = false) {
+function skippedItems(text: string, first: RegExpMatchArray) {
   let length = 0;
   let timed = false;
   while (length < text.length) {
@@ -358,7 +358,7 @@ function skippedItems(text: string, first: RegExpMatchArray, betweenRounds = fal
     if (!item || item.index !== 0 || !sameItem(item, first)) break;
     const line = text.slice(length + item[0].length).split(/[\r\n]/, 1)[0];
     const omitted = omissions(line);
-    const marked = betweenRounds && (item.groups?.bullet || item.groups?.number);
+    const marked = item.groups?.bullet || item.groups?.number;
     if ((!omitted.first && !(marked && !omitted.timed && /\p{L}/u.test(line))) ||
         omitted.unverified || omitted.otherHeading ||
         sequence.test(line) || sentenceEnd.test(line)) break;
@@ -521,7 +521,7 @@ export function resolveProcess(
       const item = i > 0 && firstItem && gap.match(listEnd);
       if (firstItem && item) {
         if (!sameItem(item, firstItem)) return;
-        const siblings = skippedItems(gap.slice(0, item.index), firstItem, true);
+        const siblings = skippedItems(gap.slice(0, item.index), firstItem);
         if (siblings.length !== item.index) return;
         if (siblings.length) {
           missed = true;
