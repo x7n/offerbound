@@ -3359,6 +3359,18 @@ for (const conflict of [true, false]) {
   });
 }
 
+test("monetary addition cannot justify a lower bound during approval", async ({ page }) => {
+  await upload(page, "Experience\nAcme | Engineer\n- Managed $20K+$5K.", false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByLabel("Resume wording").fill("Managed $20K+.");
+  await expect(approval).toBeDisabled();
+  await page.getByLabel("Resume wording").fill("Managed $20K.");
+  await expect(approval).toBeEnabled();
+});
+
 test("a numbered bullet cannot supply a dashboard count", async ({ page }) => {
   await upload(page, "Experience\nAcme | Engineer\n2. Built dashboards.", false, "local");
   await page.locator(".company-head").click();

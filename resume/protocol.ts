@@ -91,16 +91,19 @@ const metricGap = String.raw`(?:${spacing}+|${wrap})`;
 const dash = "[-‐‑–−－]";
 const rangeSeparator = String.raw`(?:${wrap}(?!-${spacing})${dash}${spacing}*|${spacing}*${dash}${metricGap}?)`;
 const unit = String.raw`(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)`;
-const trailingPlus = String.raw`(?:[+＋](?![.,٫．，]?\p{Nd})|${wrap}(?!\+${spacing})[+＋](?!${spacing}*[.,٫．，]?\p{Nd}))`;
 const comparison = String.raw`(?:[<>＜＞~～][=＝]?|[!！][=＝]|[=＝≤≥≦≧≠≈≃≅∼≲≳±])`;
 const sign = "[+＋−－-]";
 const currency = String.raw`\p{Sc}`;
 const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spacing}*)${sign}(?<![\r\n]${spacing}*[-+])${metricGap}`;
 const signed = String.raw`(?:${spacedSign}|${sign})`;
 const moneyPrefix = String.raw`(?:${signed}${currency}|${currency}(?:(?:${spacing}*|${wrap}(?![-+]${spacing}))${sign})?)${metricGap}?`;
+const numberStart = String.raw`[.,٫．，]?\p{Nd}`;
+const monetaryOperand = String.raw`${metricGap}?${moneyPrefix}${numberStart}`;
+const trailingPlus = String.raw`(?:(?:[+＋](?!${numberStart})|${wrap}(?!\+${spacing})[+＋](?!${spacing}*${numberStart}))(?!${monetaryOperand}))`;
+const addition = new RegExp(String.raw`^[+＋]${monetaryOperand}`, "u");
 const amount = String.raw`[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*`;
 const magnitude = String.raw`(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)`;
-const moneySuffix = String.raw`(?:${metricGap}?${currency}(?!${metricGap}?[.,٫．，]?\p{Nd})${trailingPlus}?)`;
+const moneySuffix = String.raw`(?:${metricGap}?${currency}(?!${metricGap}?${numberStart})${trailingPlus}?)`;
 const value = String.raw`${amount}${magnitude}?`;
 const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${moneyPrefix}|${signed})?${value}${moneySuffix}?`;
 const metric = new RegExp(
@@ -164,24 +167,25 @@ export function backupConfirmation(item: Evidence & Wording) {
   if (values.length) return { wording: item.wording, metrics: values };
 }
 
-function endsInUnit(quote: string) {
+function endsInMetric(quote: string) {
   // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
-  return (
-    /[a-z]$/iu.test(quote) &&
-    Array.from(quote.matchAll(metric)).some(
-      (match) => match.index + match[0].length === quote.length,
-    )
+  return Array.from(quote.matchAll(metric)).some(
+    (match) => match.index + match[0].length === quote.length,
   );
+}
+
+function clippedMetric(quote: string, metrics: string, end: number) {
+  return ((/[a-z]$/iu.test(quote) && /\w/iu.test(metrics.charAt(end))) ||
+    (/[+＋]$/u.test(quote) && addition.test(metrics.slice(end - 1)))) && endsInMetric(quote);
 }
 
 function factIndex(source: string, quote: string, metrics = source, accept?: (at: number) => boolean, from = 0) {
   if (!quote) return 0;
-  const unitEnding = endsInUnit(quote);
   function nextMatch(from: number) {
     let at = source.indexOf(quote, from);
     while (
       at >= 0 &&
-      ((unitEnding && /\w/iu.test(source.charAt(at + quote.length))) ||
+      (clippedMetric(quote, metrics, at + quote.length) ||
         (accept && !accept(at)))
     )
       at = source.indexOf(quote, at + 1);
@@ -222,8 +226,7 @@ function factOffsets(source: string, metrics: string) {
   return (quote: string, offset: number) => {
     const end = offset + quote.length;
     return offset >= 0 && source.startsWith(quote, offset) &&
-      !inside[offset] && !inside[end] &&
-      !(/\w/iu.test(source.charAt(end)) && endsInUnit(quote));
+      !inside[offset] && !inside[end] && !clippedMetric(quote, metrics, end);
   };
 }
 
@@ -260,7 +263,11 @@ function termBoundary(source: string, index: number) {
 
 export function containsTerm(source: string, quote: string, unique = false, metrics = source) {
   if (!/[\p{L}\p{N}]/u.test(quote)) return false;
-  const complete = (at: number) => termBoundary(source, at) && termBoundary(source, at + quote.length);
+  const complete = (at: number) => {
+    const end = at + quote.length;
+    return termBoundary(source, at) && (termBoundary(source, end) ||
+      (addition.test(metrics.slice(end)) && endsInMetric(quote)));
+  };
   const first = factIndex(source, quote, metrics, complete);
   return first >= 0 && (!unique || factIndex(source, quote, metrics, complete, first + 1) < 0);
 }

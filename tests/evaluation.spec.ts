@@ -483,11 +483,29 @@ test("metric evidence distinguishes lower bounds from exact counts and addition"
     ["20% + 5%", ["20%", "5%"]], ["20K€ + 5K€", ["20K€", "5K€"]],
     ["20 + 5 €", ["20", "5 €"]], ["20 € + 5 €", ["20 €", "5 €"]],
     ["20 million + $5", ["20 million", "$5"]],
+    ["$20K+$5K", ["$20K", "+$5K"]], ["$20K\n+$5K", ["$20K", "+$5K"]],
+    ["20K€＋￥５", ["20K€", "＋￥５"]], ["20K€\r\n  ＋£ .5M", ["20K€", "＋£ .5M"]],
     ["20 + 5", ["20", "5"]], ["20+5", ["20", "+5"]], ["20＋.5", ["20", "＋.5"]],
     ["20 ＋ 5", ["20", "5"]], ["20＋5", ["20", "＋5"]],
   ] as const) {
     expect(backupConfirmation({ ...facts, wording, confirmation: { wording, answer: wording } }))
       .toEqual({ wording, metrics });
+  }
+});
+
+test("monetary addition supplies no lower bound in facts or confirmations", () => {
+  for (const first of ["$20K", "20K€", "20"]) {
+    for (const operator of ["+", "＋", "\n+", "\r\n  ＋", "+ ", "+\n"]) {
+      const contribution = first + operator + "$5K";
+      const wording = first + "+";
+      const item = { context: "", contribution, outcome: "", wording };
+      expect(containsFact(contribution, first), contribution).toBe(true);
+      expect(containsFact(contribution, first + operator.trimEnd())).toBe(false);
+      expect(supportedNumbers(item)).toBe(false);
+      const confirmed = { ...item, contribution: "Managed budgets.", confirmation: { wording, answer: contribution } };
+      expect(supportedNumbers(confirmed)).toBe(false);
+      expect(backupConfirmation(confirmed)).toBeUndefined();
+    }
   }
 });
 
