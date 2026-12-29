@@ -3924,7 +3924,7 @@ test("nested job titles stay out of the preceding role regardless of case", () =
   for (const title of [
     "Managed Services Engineer:", "**Managed Services Engineer**:", "**Managed Services Engineer:**",
     "Managed Services Engineer", "**Managed Services Engineer**", "Managed Services Director of Operations",
-    "Head of Product for Europe", "Director of Engineering for Europe",
+    "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "**Head of Operations**", "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
@@ -4238,6 +4238,7 @@ test("action statements with role separators keep surrounding contributions toge
   for (const gap of ["\n", "\n\n"]) {
     for (const contribution of ["Worked with the Managed Services Engineer", "Managed a team of engineers.",
       "Mentored junior engineer", "Hired senior designer", "Mentored a new engineer", "Worked as Product Manager", "Reported to Senior Engineer",
+      "Did not lead the migration", "Worked with the Chief of Staff",
       "Worked with the Head of Product for Europe", "Reported to Director of Engineering for Europe",
       "Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
       "Worked with the product manager at Pine", "Hired an analyst at Oak.", "Hired an analyst at Oak"]) {
@@ -4357,7 +4358,7 @@ test("bare private fields stay out of every selected section across list separat
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
   for (const title of ["Managed Services Engineer:", "managed services engineer：", "Managed Services Engineer", "Managed Services Director of Operations",
-    "Head of Product for Europe", "Director of Engineering for Europe",
+    "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
     "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
@@ -4400,7 +4401,7 @@ test("private label word separators cannot disclose authorization through skill 
 });
 
 test("contact words in action prose keep the complete role and its metrics", () => {
-  for (const action of ["Developed email campaigns.", "Managed social media campaigns.",
+  for (const action of ["Optimized email campaigns.", "Developed email campaigns.", "Managed social media campaigns.",
     "Improved phone support.", "Led contact center operations."]) {
     const claims = [action, "Increased conversions by 20%."];
     for (const gap of ["\n", "\n\n"]) {
@@ -4520,7 +4521,8 @@ test("contact conjunctions need action prose to qualify for sharing", () => {
 });
 
 test("qualified private headings need more than an -ed suffix to count as prose", () => {
-  for (const label of ["Preferred contact method", "Preferred github for work",
+  for (const label of ["Updated contact information", "**Updated contact information**",
+    "Preferred contact method", "Preferred github for work",
     "Preferred LinkedIn for work.", "**Preferred work authorization status**", "Registered email account"]) {
     const block = "Pine | Engineer\n- Built tools.";
     const text = ["Experience", block, "- " + label, "Summary", label, "Education", label,

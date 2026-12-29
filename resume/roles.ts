@@ -430,9 +430,14 @@ export function safeLine(line: string) {
     const before = plain.slice(0, match.index);
     const after = plain.slice(match.index + match[0].length);
     const predicate = before.replace(/^(?:i|we) /i, "");
-    if (!(actionVerb.test(predicate) || /^(?:used|updated)\b/i.test(predicate)) ||
-        !/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
-    if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after)) continue;
+    if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before) ||
+        knownHeading(plain.slice(match.index).replace(/[.!?]$/, "")) === "contact") return false;
+    const explicitAction = actionVerb.test(predicate) || /^used\b/i.test(predicate);
+    if (/^(?:github|linkedin)$/i.test(match[0])) {
+      if (!explicitAction || !/^ (?:and|or|for|to|with) \p{L}/iu.test(after)) return false;
+      continue;
+    }
+    if (!explicitAction && !(/[.!?]$/.test(plain) && isAction(plain))) return false;
     if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
     if (!/^\p{Ll}+$/u.test(match[0]) || !/^ \p{Ll}/u.test(after)) return false;
   }
@@ -487,7 +492,7 @@ export function withinPeriod(parent: string, child: string) {
 export const companySuffix =
   /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies|GmbH|PLC|LLP|AG)\.?$/i;
 
-const leadershipTitle = /\bhead\s+of\s+\p{L}/iu;
+const leadershipTitle = /\b(?:head|chief)\s+of\s+\p{L}/iu;
 
 // A nested label can start a different job. Check each heading fragment
 // without interpreting the title or company as a new structured field.
@@ -502,9 +507,9 @@ export function possibleJob(label: string) {
   const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using)\b/i;
   if (fragments.some((part, index) => {
     const subject = part.split(prose, 1)[0].trim();
-    const leadership = part.search(leadershipTitle);
-    if ((leadership < 0 || leadership >= subject.length) &&
-        !title.test(subject.split(/\s+of\s+/i)[0]) && !title.test(subject)) return false;
+    const role = subject.split(/\s+of\s+/i, 1)[0];
+    if (!leadershipTitle.test(subject) && !title.test(role) && !title.test(subject)) return false;
+    if (subject !== part && role === subject && /\s\p{Ll}/u.test(subject)) return false;
     if (fragments.length > 1) return fragments.some((other, i) => i !== index && isName(other));
     if (/[.!?]$/.test(part)) return false;
     if (!action) return true;
