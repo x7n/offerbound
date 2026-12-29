@@ -31,7 +31,7 @@ export async function pdf(lines: Paragraphs) {
   const width = doc.page.width - 2 * margin;
   const rows = lines.flatMap(line => line.text.split("\n").map((text, index) => ({
     ...line, text: text || " ", before: index === 0 ? line.before : 0,
-  }))).map(({ text, size, bold, before, color }) => {
+  }))).flatMap(({ text, size, bold, before, color }) => {
     const primary = bold ? strong : regular;
     const fallback = bold ? strongSC : regularSC;
     const chars = Array.from(text);
@@ -44,12 +44,32 @@ export async function pdf(lines: Paragraphs) {
       if (previous?.bytes === font.bytes) previous.text += c;
       else runs.push({ bytes: font.bytes, text: c });
     }
-    doc.font(preferred.bytes).fontSize(size);
-    // Measure mixed headings with full-width stand-ins for missing glyphs.
-    const height = bold
-      ? doc.heightOfString(chars.map(c => preferred.supports(c) ? c : "田").join(""))
-      : doc.currentLineHeight(true);
-    return { runs, size, color, bold, before, required: before + height };
+    doc.fontSize(size);
+    const groups = [[runs[0]]];
+    for (const run of runs.slice(1)) {
+      const group = groups.at(-1)!;
+      doc.font(run.bytes);
+      let start = run.text.length;
+      for (const { substring, position } of new LineBreaker(run.text)) {
+        if (doc.widthOfString(substring) > width) {
+          start = position - substring.length;
+          break;
+        }
+      }
+      if (start) group.push({ bytes: run.bytes, text: run.text.slice(0, start) });
+      if (start < run.text.length)
+        groups.push([{ bytes: run.bytes, text: run.text.slice(start) }]);
+    }
+    return groups.map((runs, index) => {
+      const spacing = index === 0 ? before : 0;
+      const font = runs.length === 1 ? runs[0].bytes : preferred.bytes;
+      doc.font(font);
+      const height = bold
+        ? doc.heightOfString(runs.map(run => run.bytes === font
+          ? run.text : "田".repeat(Array.from(run.text).length)).join(""))
+        : doc.currentLineHeight(true);
+      return { runs, size, color, bold, before: spacing, required: spacing + height };
+    });
   });
 
   // Keep consecutive headings with the first line below when they fit.
@@ -65,20 +85,7 @@ export async function pdf(lines: Paragraphs) {
     if (doc.y > margin) doc.y += before;
     doc.fontSize(size).fillColor("#" + color);
     runs.forEach(({ bytes, text }, i) => {
-      // PDFKit can count the previous font's advance twice when deciding
-      // whether to split an oversized word. Give such runs a fresh line.
-      const next = runs[i + 1];
-      let continued = !!next;
-      if (next) {
-        doc.font(next.bytes);
-        for (const { substring } of new LineBreaker(next.text)) {
-          if (doc.widthOfString(substring) > width) {
-            continued = false;
-            break;
-          }
-        }
-      }
-      doc.font(bytes).text(text, { continued });
+      doc.font(bytes).text(text, { continued: i + 1 < runs.length });
     });
   }
   doc.end();
