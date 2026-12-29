@@ -15,9 +15,10 @@ function motion() {
   return matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 }
 
-export function FollowProgress({ label, progress }: {
+export function FollowProgress({ label, progress, target }: {
   label: string;
   progress: unknown;
+  target?: string;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const [following, setFollowing] = useState(true);
@@ -29,8 +30,9 @@ export function FollowProgress({ label, progress }: {
 
   useLayoutEffect(() => {
     if (!following) return;
-    button.current?.scrollIntoView({ block: "center", behavior: motion() });
-  }, [following, progress]);
+    const active = target && document.getElementById(target);
+    (active || button.current)?.scrollIntoView({ block: "center", behavior: motion() });
+  }, [following, progress, target]);
 
   useLayoutEffect(() => {
     if (!following) return;
@@ -49,7 +51,7 @@ export function FollowProgress({ label, progress }: {
   }, [following]);
 
   return (
-    <button ref={button} aria-pressed={following}
+    <button type="button" ref={button} aria-pressed={following}
       onClick={() => following ? pause() : setFollowing(true)}>
       {following ? "Following " : "Follow "}{label}
     </button>

@@ -13,6 +13,28 @@
     opacity: .55;
   }
 }
+/* Scan summaries and the request container can be busy without doing scan work. */
+.studio .section.running:not(.activity, .intro > .actions, .requests),
+.process .scan-active {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    conic-gradient(
+      from var(--angle),
+      var(--line) 0% 62%,
+      #936af8 78%,
+      #a4dcff 88%,
+      #f4bdff 94%,
+      var(--line) 100%
+    )
+    border-box;
+  animation: beam 2.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .process .scan-active {
+    animation: none;
+  }
+}
 .studio {
   container-type: inline-size;
   .intro {
@@ -159,22 +181,6 @@
     margin-top: 12px;
     padding: 17px;
     min-width: 0;
-  }
-  /* Scan summaries and the request container can be busy without doing scan work. */
-  .section.running:not(.activity, .intro > .actions, .requests) {
-    border: 1px solid transparent;
-    background:
-      linear-gradient(var(--panel), var(--panel)) padding-box,
-      conic-gradient(
-          from var(--angle),
-          var(--line) 0% 62%,
-          #936af8 78%,
-          #a4dcff 88%,
-          #f4bdff 94%,
-          var(--line) 100%
-        )
-        border-box;
-    animation: beam 2.8s linear infinite;
   }
   .orb3 {
     width: 32px;

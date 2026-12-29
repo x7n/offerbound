@@ -289,7 +289,8 @@ export async function run(
   const cwd = await mkdtemp(join(tmpdir(), "offerbound-"));
   try {
     if (
-      (task?.kind === "design" ||
+      (task?.kind === "process" ||
+        task?.kind === "design" ||
         task?.kind === "scan" ||
         task?.kind === "fit") &&
       provider === "codex"
@@ -309,7 +310,6 @@ export async function run(
     const notify =
       send &&
       task &&
-      task.kind !== "process" &&
       task.kind !== "criterion" &&
       task.kind !== "rewrite"
         ? observe({ provider, task }, send)

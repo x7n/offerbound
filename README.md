@@ -150,11 +150,17 @@ In **Overview**, choose a role and find **Interview process**. Choose
 **Edit process** to change a saved process. For a new process, choose
 **Build manually** or type a description and choose **Draft with AI**.
 Drafting requires a tested default model in
-[local agent settings](#optional-local-agents). Check the destination
-and description before choosing **Approve and send**. Include each known
-duration next to its round name. A shared time budget or split ratio
-can prevent a timed draft. Compare the proposal with
-**Original description**, then choose **Use draft** to edit it.
+[local agent settings](#optional-local-agents). Check the displayed agent and model
+before clicking. **Draft with AI** sends only the description immediately.
+The editor shows verified rounds as they arrive. Some agents return everything
+at once. Choose **Following draft** to pause automatic scrolling and
+**Follow draft** to resume. **Stop** returns to the description but cannot
+recall sent text.
+
+When drafting finishes, check for missing rounds, conflicting counts and
+estimated minutes. Use **Back to description** to revise the text or retry.
+**Build manually** reopens manual edits. **Resume AI draft** keeps your
+edited AI draft if you go back without editing a new result.
 
 Name each stage and add rounds individually or choose **Paste rounds**
 to enter one name per line. Pasted times stay in the name. To add an
@@ -443,9 +449,9 @@ Codex does not report the served model in its exec JSON events.
 
 Offerbound uses the
 [Codex app server](https://developers.openai.com/codex/app-server/)
-for resume scans, fit checks and system design feedback. It verifies the
-provider and model at thread startup and uses a structured output
-schema and final-answer deltas. This requires a
+for resume scans, fit checks, interview process drafting and system design
+feedback. It verifies the provider and model at thread startup and uses a
+structured output schema and final-answer deltas. This requires a
 compatible CLI and the default file login. The CLI gets a temporary
 configuration directory linked to its usual login file. Offerbound never
 reads login tokens. Other login stores or managed policies can prevent
