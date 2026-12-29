@@ -665,6 +665,14 @@ test("quoted prefixes distinguish shared durations from untimed interviews", () 
     stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
   });
   for (const partial of [true, false]) {
+    const counted = resolveProcess(
+      "Onsite: Coding and 45 min two design rounds, each forty-five minutes",
+      draft("Coding", "45 min two design rounds"),
+      partial,
+    );
+    expect(counted?.stages[0].interviews.map(row => [row.name, row.minutes]))
+      .toEqual([["Coding", 45], ["design rounds", 45], ["design rounds", 45]]);
+    expect(counted?.notes).toEqual([]);
     for (const suffix of ["each sixty minutes", "sixty minutes each", "each 60 minutes"]) {
       const text = "Onsite: Coding and 60 min Design, " + suffix;
       const pair = resolveProcess(text, draft("Coding", "60 min Design"), partial);

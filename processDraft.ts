@@ -453,7 +453,7 @@ export function resolveProcess(
       const timed = parsed.minutes !== undefined;
       if (parsed.unresolved || omittedPrefix) notes.push(unclearTime);
       if (!parsed.unresolved && !timed && hasTime.test(phrase)) return;
-      const counted = prefix.test(phrase) ? undefined : countedRound(parsed.name);
+      const counted = countedRound(parsed.name);
       if (counted?.combined)
         notes.push(
           `The initial draft combined “${parsed.name}” into one row. Check the count for ${stage.name}.`,
