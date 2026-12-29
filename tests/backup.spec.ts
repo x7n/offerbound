@@ -442,6 +442,33 @@ test("System Design preserves answer revisions and consistent focus without exte
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  const reordered = JSON.parse(raw);
+  const design = reordered.companies[0].sessions[0].design;
+  for (const snapshot of [design.answer, design.reports[0].answer]) {
+    snapshot.fields = Object.fromEntries(Object.entries(snapshot.fields).reverse());
+  }
+  reordered.standaloneRoles.push({ id: id(), title: "Analyst", level: "", location: "" });
+  await inspect(page, reordered);
+  await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  await expect(page.getByLabel("I confirm the changes")).toBeVisible();
+  const reversed = JSON.parse(design.answer.scene);
+  reversed.elements.reverse();
+  design.answer.scene = design.reports[0].answer.scene = JSON.stringify(reversed);
+  await inspect(page, reordered);
+  await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 conflict");
+  for (const count of [1300, 10001]) {
+    const oversized = JSON.parse(raw);
+    const draft = oversized.companies[0].sessions[0].design;
+    const drawing = JSON.parse(draft.answer.scene);
+    const pen = drawing.elements[2];
+    pen.points = Array.from({ length: count }, (_, i) => [i, i]);
+    pen.pressures = Array(count).fill(0.5);
+    draft.answer.scene = JSON.stringify(drawing);
+    if (count === 1300) draft.reports[0].answer.scene = draft.answer.scene;
+    else draft.reports = [];
+    await inspect(page, oversized);
+    await expect(page.getByText("Backups support up to 10,000 array entries")).toBeVisible();
+  }
   for (const withReport of [false, true]) {
     const invalid = JSON.parse(raw);
     const draft = invalid.companies[0].sessions[0];

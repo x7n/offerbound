@@ -84,7 +84,17 @@ function checkSize(value: unknown) {
       if (remaining < 0) throw new BackupError("Backups support up to 10,000 array entries in total.");
       for (const child of item) visit(child, depth + 1);
     } else {
-      for (const key in item) visit(Reflect.get(item, key), depth + 1);
+      for (const [key, child] of Object.entries(item)) {
+        if (key === "scene" && typeof child === "string" && child) {
+          let decoded: unknown;
+          try {
+            decoded = JSON.parse(child);
+          } catch {
+            throw new BackupError("Invalid or unknown records. Choose an unedited export.");
+          }
+          visit(decoded, depth + 1);
+        } else visit(child, depth + 1);
+      }
     }
   }
   visit(value, 0);
@@ -106,7 +116,10 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   function add(kind: string, key: string, value: unknown) {
     const rows = groups.get(kind) ?? new Map<string, string>();
     check(!rows.has(key), kind.toLowerCase());
-    rows.set(key, JSON.stringify(value));
+    rows.set(key, JSON.stringify(value, (_, item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(k => [k, item[k]]))
+        : item));
     groups.set(kind, rows);
   }
   const openings = new Set<string>();
