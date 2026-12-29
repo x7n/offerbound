@@ -290,10 +290,7 @@ export function writeWorkspace(isCurrent: () => boolean, storageKey: string, val
 export function settlePlan(id: string, previous?: string | null) {
   const committed = activeGeneration() === id;
   if (!committed) localStorage.removeItem(generationPlan(id));
-  else if (previous !== undefined) {
-    localStorage.removeItem(generationPlan(previous));
-    if (previous === null) localStorage.removeItem(legacyKey);
-  }
+  else if (previous !== undefined) localStorage.removeItem(generationPlan(previous));
   if (localStorage.getItem(pendingKey) === id) localStorage.removeItem(pendingKey);
   return committed;
 }

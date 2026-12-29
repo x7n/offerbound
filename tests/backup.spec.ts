@@ -378,6 +378,53 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   expect(writes).toEqual([]);
 });
 
+test("retrying a design draft preserves its round label and target across a new duplicate round", async ({ page, context }) => {
+  const id = () => crypto.randomUUID();
+  const round = { id: id(), name: "Reliability", type: "System design" };
+  const stage = { id: id(), name: "Panel", order: "Single", interviews: [round] };
+  const role = { id: id(), title: "Engineer", level: "", location: "", stages: [stage] };
+  const company = { id: id(), name: "Cedar", roles: [role],
+    questions: [{ id: id(), type: round.type, text: "Design a queue", detail: "", roles: [] }] };
+  const plan = { selected: company.id, companies: [company], attempts: [] };
+  const other = await context.newPage();
+  await other.goto("/agents");
+  await other.evaluate(plan => localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan)), plan);
+  await page.goto(`/targets?company=${company.id}&role=${role.id}&view=Questions&round=${round.id}`);
+  await page.getByRole("button", { name: "Practice question" }).click();
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2") {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Full", "QuotaExceededError");
+      }
+      write.call(this, key, value);
+    };
+  });
+  const notes = page.getByLabel("Design notes");
+  await notes.fill("Bound retries");
+  const retry = page.getByRole("button", { name: "Retry saving" });
+  await expect(retry).toBeVisible();
+  role.stages.push({ ...stage, id: id(), interviews: [{ ...round, id: id() }] });
+  await other.evaluate(plan => localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan)), plan);
+  await expect(page.getByText(/Stage 1.*Unsaved/)).toBeVisible();
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await other.reload();
+  const raw = await download(other);
+  expect(JSON.parse(raw).companies[0].sessions[0]).toMatchObject({
+    label: "Reliability", answer: "Bound retries", design: { target: "Cedar · Engineer · Reliability" },
+  });
+  await inspect(other, raw);
+  await expect(other.getByText("No changes selected.")).toBeVisible();
+  await notes.fill("Bound retries with backoff");
+  await other.reload();
+  const label = "Reliability · Stage 1 · Panel · Interview 1";
+  expect(JSON.parse(await download(other)).companies[0].sessions[0]).toMatchObject({
+    label, design: { target: "Cedar · Engineer · " + label },
+  });
+});
+
 test("System Design preserves answer revisions and consistent focus without external scene data", async ({ page }) => {
   const id = () => crypto.randomUUID();
   const company = id(), token = id();
@@ -1501,26 +1548,37 @@ for (const published of [false, true]) {
   });
 }
 
-test("a committed journal survives interrupted cleanup", async ({ page }) => {
-  const data = legacyBackup();
-  await page.goto("/agents");
-  await inspect(page, data);
-  await page.evaluate(() => {
-    const write = Storage.prototype.setItem;
-    Storage.prototype.setItem = function(key, value) {
-      write.call(this, key, value);
-      if (key === "offerbound.plan.v2.generation")
-        IDBDatabase.prototype.transaction = () => { throw Error("Cleanup interrupted"); };
-    };
+for (const interrupted of [false, true]) {
+  test(`a committed journal preserves v1 during ${interrupted ? "interrupted" : "immediate"} cleanup`, async ({ page }) => {
+    const data = legacyBackup();
+    const legacy = JSON.stringify({ companies: [{ id: crypto.randomUUID(), name: "Pine", roles: [] }],
+      selected: null, attempts: [] });
+    await page.goto("/agents");
+    await page.evaluate(legacy => {
+      localStorage.setItem("offerbound.plan.v1", legacy);
+      localStorage.setItem("offerbound.plan.v2", JSON.stringify({ companies: [], selected: null, attempts: [] }));
+    }, legacy);
+    await page.reload();
+    await inspect(page, data);
+    if (interrupted) await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        write.call(this, key, value);
+        if (key === "offerbound.plan.v2.generation")
+          IDBDatabase.prototype.transaction = () => { throw Error("Cleanup interrupted"); };
+      };
+    });
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    await page.goto("/experience");
+    await expect(page.getByText("Open and edit")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v1"))).toBe(legacy);
+    expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
+    await page.goto("/agents");
+    await inspect(page, data);
+    await expect(page.getByText("No changes selected.")).toBeVisible();
   });
-  await confirmRestore(page);
-  await expect(page.getByText(/Restore complete/)).toBeVisible();
-  await page.goto("/experience");
-  await expect(page.getByText("Open and edit")).toBeVisible();
-  await page.goto("/agents");
-  await inspect(page, data);
-  await expect(page.getByText("No changes selected.")).toBeVisible();
-});
+}
 
 test("historical runbooks agree across evaluations, interrupted prefixes and design scores", async ({ page }) => {
   const id = () => crypto.randomUUID();

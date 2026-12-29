@@ -167,6 +167,7 @@ export type PracticeProps = {
   plan: Plan;
   label: string;
   save: (s: Session) => boolean;
+  retry: () => void;
   close: () => void;
   conflict: boolean;
   unsaved: boolean;
@@ -178,6 +179,7 @@ export function DesignPractice({
   plan,
   label,
   save,
+  retry,
   close,
   conflict,
   unsaved,
@@ -484,7 +486,7 @@ export function DesignPractice({
         </p>
       )}
       {unsaved && !conflict && (
-        <button onClick={() => save(s)}>Retry saving</button>
+        <button onClick={retry}>Retry saving</button>
       )}
       <div className="bank-filters">
         <label>

@@ -176,9 +176,8 @@ export function PracticeWorkspace({
     q.type === "System design"
       ? "System design"
       : (s.origin?.label ?? (s.story ? "Private story" : "Written response"));
-  function save(draft: Session) {
+  function save(next: Session) {
     if (conflict) return false;
-    const next = { ...draft, label };
     const discard =
       !next.finished &&
       !next.answer.trim() &&
@@ -224,7 +223,8 @@ export function PracticeWorkspace({
     plan,
     role,
     label,
-    save,
+    save: (draft: Session) => save({ ...draft, label }),
+    retry: () => save(s),
     close,
     conflict,
     unsaved,
@@ -244,6 +244,7 @@ function BehavioralPractice({
   role,
   label,
   save,
+  retry,
   close,
   conflict,
   unsaved,
@@ -614,7 +615,7 @@ function BehavioralPractice({
           </p>
         )}
         {unsaved && !conflict && (
-          <button onClick={() => save(s)}>Retry saving</button>
+          <button onClick={retry}>Retry saving</button>
         )}
         <div className="actions">
           <button
