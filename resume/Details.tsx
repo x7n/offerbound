@@ -1,6 +1,6 @@
-import { useUnfinished } from "./Unfinished";
+import { Unfinished, useUnfinished } from "./Unfinished";
 import { CopyProfile } from "./Reuse";
-import { useState, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useContext, useState, useLayoutEffect, useRef, type ReactNode } from "react";
 import { PartialCard, active, included, type Preview } from "./Scanning";
 import type { Part } from "./scan";
 import { Edit, Field } from "./Edit";
@@ -219,6 +219,7 @@ function Skills({ data, change, edited, setEdited }: Props & {
   setEdited: (edited: boolean) => void;
 }) {
   const [active, setActive] = useState<number>();
+  const transient = useContext(Unfinished);
   const unfinished = active !== undefined && edited;
   useUnfinished(unfinished);
   function editTag(index: number) {
@@ -294,7 +295,7 @@ function Skills({ data, change, edited, setEdited }: Props & {
       {active !== undefined && (
         <form
           key={active}
-          onChange={() => setEdited(true)}
+          onChange={transient ? () => setEdited(true) : undefined}
           onSubmit={(e) => {
             e.preventDefault();
             const form = new FormData(e.currentTarget);

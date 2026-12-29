@@ -83,6 +83,24 @@ export default function Experience(workspace: Workspace) {
 }
 
 function ExperienceLibrary(workspace: Workspace) {
+  const router = useRouter();
+  const [navigating, setNavigating] = useState(false);
+  const [pushing, setPushing] = useState(false);
+  useLayoutEffect(() => {
+    const start = () => setNavigating(true);
+    const finish = () => setNavigating(false);
+    const events = router.events;
+    events.on("routeChangeStart", start);
+    events.on("routeChangeComplete", finish);
+    events.on("hashChangeComplete", finish);
+    events.on("routeChangeError", finish);
+    return () => {
+      events.off("routeChangeStart", start);
+      events.off("routeChangeComplete", finish);
+      events.off("hashChangeComplete", finish);
+      events.off("routeChangeError", finish);
+    };
+  }, [router.events]);
   const [approvedScan, setApprovedScan] = useState<{
     id: string;
     approval: Entry;
@@ -181,15 +199,29 @@ function ExperienceLibrary(workspace: Workspace) {
     setNotice("");
     window.scrollTo(0, 0);
   }
+  const onBlank = pushing || navigating ? undefined : startBlank;
   if (!current)
     return (
       <>
         {blank && (
           <BlankEditor
-            exit={(saved) => {
+            exit={(saved, destination) => {
               setBlank(false);
               if (saved) void open(null);
               else window.scrollTo(0, 0);
+              if (destination === undefined || destination === location.href) return;
+              if (typeof destination === "number") {
+                const origin = location.href;
+                setNavigating(true);
+                window.addEventListener("popstate", () => {
+                  if (location.href === origin) setNavigating(false);
+                }, { once: true });
+                history.go(destination);
+              } else {
+                setPushing(true);
+                const finish = () => setPushing(false);
+                void router.push(destination).then(finish, finish);
+              }
             }}
             close={(record) => {
               setBlank(false);
@@ -209,7 +241,7 @@ function ExperienceLibrary(workspace: Workspace) {
             {notice && <p role="status">{notice}</p>}
             {records.length && selected !== "" ? (
               <Library
-                onBlank={startBlank}
+                onBlank={onBlank}
                 busy={libraryBusy}
                 setBusy={setLibraryBusy}
                 records={records}
@@ -219,7 +251,7 @@ function ExperienceLibrary(workspace: Workspace) {
               />
             ) : (
               <Import
-                onBlank={startBlank}
+                onBlank={onBlank}
                 status={importStatus}
                 setStatus={setImportStatus}
                 onCancel={

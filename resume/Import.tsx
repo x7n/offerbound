@@ -15,7 +15,7 @@ export default function Import({
   workspace: Workspace;
   status: string;
   setStatus: (status: string) => void;
-  onBlank: () => void;
+  onBlank: (() => void) | undefined;
   onCreate: (r: Resume, entry?: Entry) => void;
   onCancel?: () => void;
 }) {
@@ -246,6 +246,7 @@ export default function Import({
         {!paste.trim() && !file && !status && (
           <button
             className="link"
+            disabled={!onBlank}
             onClick={onBlank}
           >
             Start a blank resume

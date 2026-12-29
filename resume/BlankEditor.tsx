@@ -68,7 +68,7 @@ export function BlankEditor({
   exit,
 }: {
   close: (saved: Resume) => void;
-  exit: (saved?: boolean) => void;
+  exit: (saved?: boolean, destination?: string | number) => void;
 }) {
   const router = useRouter();
   const [record, setRecord] = useState(createBlank);
@@ -124,8 +124,7 @@ export function BlankEditor({
         return;
       event.preventDefault();
       leave((saved) => {
-        exit(saved);
-        if (link.href !== location.href) void router.push(link.href);
+        exit(saved, link.href);
       });
     }
     if (dirty || saving || copies)
@@ -151,8 +150,7 @@ export function BlankEditor({
       leave((saved) => {
         router.beforePopState(() => true);
         window.removeEventListener("popstate", traverse);
-        exit(saved);
-        history.go(delta || -1);
+        exit(saved, delta || -1);
       });
     }
     if (dirty || saving || copies) {

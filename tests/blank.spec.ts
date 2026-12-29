@@ -83,6 +83,56 @@ test("keep editing, discard and save a draft through same-tab navigation", async
   await expect(page.getByText("Delete resume")).toBeVisible();
 });
 
+test("a cancelled navigation releases the blank start only after settling", async ({ page }) => {
+  await page.goto("/experience");
+  await start(page);
+  await page.getByLabel("Resume name").fill("Synthetic draft");
+  await page.evaluate(() => {
+    const { router } = (window as Window & {
+      next: { router: { push: () => Promise<boolean> } };
+    }).next;
+    const push = router.push;
+    router.push = () => new Promise((resolve) => {
+      window.addEventListener("cancel-navigation", () => {
+        router.push = push;
+        resolve(false);
+      }, { once: true });
+    });
+  });
+  await targets(page);
+  await page.getByText("Leave without saving").click();
+  const button = page.getByRole("button", { name: "Start a blank resume" });
+  await expect(button).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("cancel-navigation")));
+  await button.click();
+  await expect(page.getByText("Not saved yet")).toBeVisible();
+});
+
+test("saving a blank restores ordinary skill editing", async ({ page }) => {
+  await page.goto("/experience");
+  await start(page);
+  const add = page.getByRole("button", { name: "Add skill" });
+  const skill = page.getByRole("textbox", { name: "Skill", exact: true });
+  await add.click();
+  await skill.fill("Synthetic skill");
+  await page.getByText("Save skill").click();
+  await add.click();
+  await skill.fill("Unfinished");
+  const remove = page.getByRole("button", { name: "Remove Synthetic skill" });
+  await expect(remove).toBeDisabled();
+  await page.locator("form").filter({ has: skill }).getByText("Cancel").click();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Delete resume")).toBeVisible();
+  await add.click();
+  await skill.fill("Unfinished");
+  await expect(remove).toBeEnabled();
+  await page.getByRole("button", { name: "Synthetic skill", exact: true }).click();
+  await expect(skill).toHaveValue("Synthetic skill");
+  await skill.fill("Changed");
+  await page.getByText("Edit skills").click();
+  await expect(page.getByLabel("Skill", { exact: true })).toHaveValue("Synthetic skill");
+});
+
 test("browser history protects unfinished skill text", async ({ page }) => {
   await page.goto("/targets");
   await page.getByRole("link", { name: "Experience" }).click();
