@@ -810,6 +810,32 @@ test("round totals preserve individual times and missing onsite rounds keep thei
   }
 });
 
+test("group estimates never supply individual interview durations", () => {
+  const recruiter = { name: "Recruiter", rounds: [{ source: "Recruiter", type: "Recruiter" }] };
+  for (const [text, sources] of [
+    ["two coding rounds", ["two coding rounds"]],
+    ["two coding rounds", ["coding rounds"]],
+    ["Coding and Design", ["Coding", "Design"]],
+  ] as const) {
+    const rounds = sources.map(source => ({ source, type: "Other" }));
+    for (const heading of ["Onsite: ", ""]) {
+      const stage = { name: heading ? "Onsite" : sources[0], rounds };
+      const draft = { stages: [recruiter, stage] };
+      const description = "Recruiter about thirty minutes, then " + heading + text;
+      for (const partial of [true, false]) {
+        for (const amount of ["60", "sixty"]) {
+          const result = resolveProcess(description + ", about " + amount + " minutes.", draft, partial);
+          expect(result?.stages.flatMap(item => item.interviews.map(row => row.minutes)))
+            .toEqual([30, undefined, undefined]);
+          expect(result?.notes.join(" ")).toContain("Check the duration");
+        }
+        const each = resolveProcess(description + ", each sixty minutes.", draft, partial);
+        expect(each?.stages[1].interviews.map(row => row.minutes)).toEqual([60, 60]);
+      }
+    }
+  }
+});
+
 test("an attached estimate and a separate literal time can share a sentence", () => {
   const screen = { name: "Recruiter screen", rounds: [{ source: "Recruiter screen", type: "Recruiter" }] };
   const coding = { source: "Coding 45 min", type: "Coding" };

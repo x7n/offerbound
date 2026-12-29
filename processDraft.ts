@@ -504,12 +504,13 @@ export function resolveProcess(
       const name = counted?.name ?? parsed.name;
       const approx =
         !timed && !budget && description.slice(offset).match(estimate);
+      const groupEstimate = approx && (grouped || interviewParts(name).length > 1);
       let duration = unresolved ? undefined : parsed.minutes;
       if (approx) {
         const amount = approx[1].toLowerCase();
         const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
         if (value) offset += approx[0].length;
-        if (value && !unresolved) {
+        if (value && !unresolved && !groupEstimate) {
           duration = value;
           notes.push(
             `The original estimate for ${name} was about ${value} minutes. Confirm the estimate.`,
@@ -521,6 +522,7 @@ export function resolveProcess(
         interviews.push(row);
         if (!unresolved) timeCandidates.push(row);
       }
+      if (groupEstimate) clearAmbiguousTime();
       if (grouped && i + 1 < stage.rounds.length) {
         const local = description.slice(offset).match(sharedTime);
         if (local?.index === 0) {
