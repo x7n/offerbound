@@ -131,8 +131,9 @@ export const assessments = z.array(assessment.omit({ profileId: true, profileNam
 type Session = z.infer<typeof session>;
 type Runbook = Pick<Company, "signals" | "runbookVersion">;
 
-function outcomes(cards: { receipt: { outcome: string }; feedback?: unknown }[], complete: boolean) {
+function outcomes(cards: { receipt: { outcome: string; provider: string; engine: string }; feedback?: unknown }[], complete: boolean) {
   return cards.every(({ receipt, feedback }, i) =>
+    receipt.provider === cards[0].receipt.provider && receipt.engine === cards[0].receipt.engine &&
     (receipt.outcome === "Completed") === !!feedback && !!feedback === (complete || i < cards.length - 1));
 }
 
@@ -245,7 +246,11 @@ const signalText = /^Company signal: [^\n]+\nSource: [^\n]+\nCandidate notes: .*
 export function consistentDesign(s: Session, checkSignals: CheckSignals) {
   if (!s.design) return true;
   if (s.question.type !== "System design" || written(s.design.answer) !== s.answer) return false;
-  if (!s.design.target.endsWith((s.role ? "" : " · No role") + " · " + s.label)) return false;
+  // Historical names may have changed and can themselves contain separators.
+  const suffix = (s.role ? "" : " · No role") + " · " + s.label;
+  if (!s.design.target.endsWith(suffix)) return false;
+  const namesAtSave = s.design.target.slice(0, -suffix.length).trim();
+  if (!namesAtSave || (s.role && !namesAtSave.includes(" · "))) return false;
   if (!ordered(s.design.reports)) return false;
   let previous: { revision: number; answer: typeof s.design.answer } | undefined;
   for (const snapshot of [...s.design.reports, { revision: s.revision, answer: s.design.answer }]) {
@@ -278,7 +283,7 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals) {
         (!s.role || !/^Role level: .{1,80} · Standalone$/su.test(suffix))) return false;
     for (const [i, { task, feedback }] of r.cards.entries()) {
       if (task.company !== first.company || task.role !== first.role || JSON.stringify(task.brief) !== brief) return false;
-      const section = scored[i]?.section ?? "Company signals";
+      const section = i < scored.length ? scored[i].section : "Company signals";
       const mode = r.check ? "Check" : section === "Company signals" ? "Company" : "Score";
       if (task.section !== section || task.mode !== mode || task.anchor !== anchors[r.answer.level] ||
           (section === "Company signals" ? !signalText.test(task.expectation) :

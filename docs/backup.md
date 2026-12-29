@@ -193,7 +193,8 @@ An unnamed draft matching its latest version keeps that version's display name.
 Each restored draft gets a fresh browser-local ID alongside its portable ID
 and revision. This prevents stale edits, retries and deletion confirmations
 from affecting a restored resume. The local ID stays out of backup files.
-The file cannot establish the authenticity of the original document. Source labels for
+The file cannot establish the authenticity of the original document.
+Source labels for
 openings and practice are marked as restored.
 
 The [library](../resume/store.ts) upgrades to IndexedDB version 3 on use.
@@ -230,8 +231,9 @@ tests, credentials, tenant tokens, device paths and authorization are excluded.
 User-written text may itself contain sensitive data.
 
 The application schedule follows the [stored schema](../interviews.ts).
-[Interview debriefs](https://github.com/x7n/offerbound/pull/47) are pending
-in a separate change. This release cannot import unknown schedule fields.
+Restore preserves each debrief exactly, including line breaks. Older
+schedules without a debrief keep that field absent. Unknown schedule
+fields block import.
 A local plan that would lose fields on save blocks restore.
 
 ## Synthetic walkthrough

@@ -1240,6 +1240,34 @@ test("a plan edit after preview cancels the confirmed restore", async ({ page })
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 });
 
+for (const schemaVersion of [1, 2]) {
+  test("v" + schemaVersion + " restores exact debriefs and legacy schedules", async ({ page }) => {
+    const data = legacyBackup();
+    const application = data.companies[0].applications[0];
+    const legacy = application.schedule[0];
+    const debrief = "  Discussed retries.\nFollow up on idempotency.  ";
+    const schedule = [legacy, { id: crypto.randomUUID(), date: "2026-01-03", name: "Panel", debrief }];
+    Object.assign(application, { schedule });
+    const incoming = { ...data, schemaVersion };
+    await page.goto("/agents");
+    await inspect(page, incoming);
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    await page.reload();
+    const saved = JSON.parse(await download(page));
+    const restored = saved.companies[0].applications[0].schedule;
+    expect(restored).toEqual(schedule);
+    expect(restored[0]).not.toHaveProperty("debrief");
+    await inspect(page, incoming);
+    await expect(page.getByText("No changes selected.")).toBeVisible();
+    restored[1].debrief = "Another answer";
+    await inspect(page, saved);
+    await expect(page.getByRole("region", { name: "Backup & Restore" }).getByRole("alert")).toContainText("conflicts");
+    await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
+    expect(JSON.parse(await download(page)).companies[0].applications[0].schedule).toEqual(schedule);
+  });
+}
+
 test("restore keeps the exact archived submission and refuses newer local schedule fields", async ({ page }) => {
   const data = legacyBackup();
   const company = data.companies[0];
@@ -1494,6 +1522,16 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
     await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 3,
       questions: [question], sessions: [history] }] });
     await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  }
+  design.design.target = " · No role · Standalone";
+  await inspect(page, snapshot());
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  design.design.target = target;
+  for (const entry of [repeated.findings[1], report.cards[1]]) {
+    entry.receipt.engine = "another-engine";
+    await inspect(page, snapshot());
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+    entry.receipt.engine = "gpt-6.2-sol";
   }
   const companyTask = report.cards[1].task;
   companyTask.expectation = expectation.replace("Explain impact", "Changed");
