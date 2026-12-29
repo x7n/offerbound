@@ -933,10 +933,9 @@ test.describe("local day changes", () => {
 test.describe("UTC device", () => {
   test.use({ timezoneId: "UTC" });
 
-  test("a saved practice draft keeps its date when the workspace moves back a day", async ({ page }) => {
+  test("a saved practice draft keeps its date when the browser clock moves back a day", async ({ page }) => {
     await page.clock.install({ time: new Date("2035-10-11T06:55:00Z") });
     await page.goto("/agents");
-    await page.getByLabel("Workspace time zone").selectOption("UTC");
     await expect(page.getByText(/Today is 2035-10-11/)).toBeVisible();
     await seed(page);
     const target = page.url();
@@ -948,8 +947,8 @@ test.describe("UTC device", () => {
     await click("Start practice");
     await field("Response").fill("My answer");
     await click("Save draft");
+    await page.clock.setSystemTime(new Date("2035-10-10T23:55:00Z"));
     await page.goto("/agents");
-    await page.getByLabel("Workspace time zone").selectOption("America/Los_Angeles");
     await expect(page.getByText(/Today is 2035-10-10/)).toBeVisible();
     await page.goto(target);
     await page.locator(".process .next-up").getByText("Resume practice").click();

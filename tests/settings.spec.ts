@@ -164,11 +164,10 @@ test("legacy connections, named defaults and private overrides survive reload an
 test.describe("UTC device", () => {
   test.use({ timezoneId: "UTC" });
 
-  test("saved company and role goals keep their dates when the workspace moves ahead", async ({ page }) => {
-    await page.clock.setFixedTime(new Date("2035-10-11T06:55:00Z"));
+  test("saved company and role goals keep their dates as the browser day advances", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2035-10-10T23:55:00Z"));
     await page.goto("/agents");
-    const zone = page.getByLabel("Workspace time zone");
-    await zone.selectOption("America/Los_Angeles");
+    await expect(page.getByLabel("Workspace time zone")).toHaveCount(0);
     const role = { id: crypto.randomUUID(), title: "Platform", level: "", location: "" };
     const company = { id: crypto.randomUUID(), name: "Harbor Labs", roles: [role] };
     await page.evaluate((company) => localStorage.setItem("offerbound.plan.v2",
@@ -185,8 +184,8 @@ test.describe("UTC device", () => {
       await page.getByText("Save goal").click();
       await expect(page.getByRole("dialog")).toBeHidden();
     }
+    await page.clock.setFixedTime(new Date("2035-10-11T06:55:00Z"));
     await page.goto("/agents");
-    await zone.selectOption("UTC");
     await expect(page.getByText(/Today is 2035-10-11/)).toBeVisible();
     for (const scope of scopes) {
       await page.goto(scope);
@@ -206,11 +205,10 @@ test.describe("UTC device", () => {
     }
   });
 
-  test("Next interview follows the workspace clock across zone changes", async ({ page, context }) => {
-    await page.clock.setFixedTime(new Date("2035-10-11T06:55:00Z"));
+  test("Next interview follows browser time and ignores legacy zones", async ({ page, context }) => {
+    await page.clock.setFixedTime(new Date("2035-10-10T23:55:00Z"));
     await page.goto("/agents");
-    const zone = page.getByLabel("Workspace time zone");
-    await zone.selectOption("America/Los_Angeles");
+    await expect(page.getByLabel("Workspace time zone")).toHaveCount(0);
     const role = { id: crypto.randomUUID(), title: "Platform", level: "", location: "" };
     const app = {
       id: crypto.randomUUID(), role: role.id, title: "Payments",
@@ -229,17 +227,21 @@ test.describe("UTC device", () => {
     await list.goto("/applications");
     const next = list.getByRole("link", { name: /Next · Scheduled/ });
     await expect(next).toContainText("03:00 · Panel");
-    await zone.selectOption("UTC");
+    const saved = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"));
+    await page.evaluate(() => localStorage.setItem(
+      "offerbound.preferences.v1", JSON.stringify({ timeZone: "America/Los_Angeles" }),
+    ));
+    await page.clock.setFixedTime(new Date("2035-10-11T06:55:00Z"));
+    await list.reload();
     await expect(next).toContainText("09:00 · Final");
-    await zone.selectOption("America/Los_Angeles");
-    await expect(next).toContainText("03:00 · Panel");
+    expect(await list.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBe(saved);
   });
 
   test("appearance and the scheduling day follow browser preferences across tabs", async ({
     page,
     context,
   }) => {
-    await page.clock.install({ time: new Date("2035-10-11T06:55:00Z") });
+    await page.clock.install({ time: new Date("2035-10-10T23:55:00Z") });
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/agents");
     await expect(page.locator("body")).toHaveCSS(
@@ -253,9 +255,7 @@ test.describe("UTC device", () => {
       "background-color",
       "rgb(23, 21, 26)",
     );
-    await page
-      .getByLabel("Workspace time zone")
-      .selectOption("America/Los_Angeles");
+    await expect(page.getByLabel("Workspace time zone")).toHaveCount(0);
     await page.reload();
     await expect(page.getByText(/Today is 2035-10-10/)).toBeVisible();
     await expect(page.getByLabel("Appearance")).toHaveValue("dark");
@@ -299,7 +299,7 @@ test.describe("UTC device", () => {
     );
     await page.emulateMedia({ colorScheme: "dark" });
     await page.getByLabel("Appearance").selectOption("light");
-    await expect(page.getByLabel("Workspace time zone")).toHaveValue("UTC");
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.preferences.v1")!).timeZone)).toBe("UTC");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
       "rgb(247, 245, 242)",

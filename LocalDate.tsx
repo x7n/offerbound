@@ -1,5 +1,5 @@
 import { readPlanStorage, readWorkspace, writeWorkspace } from "./plan";
-import { preferencesFrom, storedPreferences, zones, type Defaults } from "./preferences";
+import { preferencesFrom, storedPreferences, type Defaults } from "./preferences";
 import { frequencies } from "./watches";
 import {
   createContext,
@@ -94,18 +94,6 @@ export function General() {
           </select>
         </label>
         <label>
-          Workspace time zone
-          <select
-            value={preferences.timeZone}
-            onChange={(e) => save({ timeZone: e.target.value })}
-          >
-            <option value="">Device time zone</option>
-            {zones.map((zone) => (
-              <option key={zone}>{zone}</option>
-            ))}
-          </select>
-        </label>
-        <label>
           Default frequency for new watches
           <select value={preferences.cadence}
             onChange={e => save({ cadence: e.target.value as Defaults["cadence"] })}>
@@ -114,8 +102,8 @@ export function General() {
         </label>
       </div>
       <small>
-        Today is {useLocalDate()} for scheduling and new entries. Saved calendar
-        dates stay fixed. Activity timestamps use device time.
+        Today is {useLocalDate()} in this browser. Saved dates and interview
+        times stay fixed.
       </small>
       {error && (
         <p role="alert">
@@ -126,20 +114,13 @@ export function General() {
   );
 }
 
-function workspaceDate(instant: Date, timeZone: string) {
-  return instant.toLocaleDateString("sv-SE", {
-    timeZone: timeZone || undefined,
-  });
-}
-
-// URL intake can finish after midnight or a change in another tab.
-export function currentWorkspaceDate() {
-  const { timeZone } = preferencesFrom(read());
-  return workspaceDate(new Date(), timeZone);
+// URL intake can finish after local midnight.
+export function currentLocalDate() {
+  return new Date().toLocaleDateString("sv-SE");
 }
 
 export function LocalDateProvider({ children }: { children: ReactNode }) {
-  const { appearance, timeZone } = usePreferences();
+  const { appearance } = usePreferences();
   useEffect(() => {
     document.documentElement.dataset.appearance = appearance;
   }, [appearance]);
@@ -150,7 +131,7 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       const instant = new Date();
       setNow(instant);
-      // Check on minute boundaries so zoned midnight also follows DST changes.
+      // Check on minute boundaries so local midnight also follows DST changes.
       timer = window.setTimeout(refresh, 60000 - (instant.getTime() % 60000));
     }
     refresh();
@@ -162,9 +143,8 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("pageshow", refresh);
     };
   }, []);
-  const date = workspaceDate(now, timeZone);
+  const date = now.toLocaleDateString("sv-SE");
   const time = now.toLocaleTimeString("en-GB", {
-    timeZone: timeZone || undefined,
     hourCycle: "h23",
     hour: "2-digit",
     minute: "2-digit",

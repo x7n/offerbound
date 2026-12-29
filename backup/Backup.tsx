@@ -142,8 +142,7 @@ export function Backup(workspace: Workspace) {
             <label className="check">
               <input type="checkbox" checked={importDefaults}
                 onChange={e => { setImportDefaults(e.target.checked); setConfirmed(false); }} />
-              Replace General defaults with {review.incoming.data.defaults.appearance} appearance,
-              {" "}{review.incoming.data.defaults.timeZone || "device time zone"} and
+              Replace General defaults with {review.incoming.data.defaults.appearance} appearance and
               {" "}{review.incoming.data.defaults.cadence} watches
             </label>
           )}
