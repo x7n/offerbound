@@ -375,6 +375,7 @@ export function resolveProcess(
     }[] = [];
     let hasDuration = false;
     const timeCandidates: typeof interviews = [];
+    const unclearTime = `The original description was unclear about timing for ${stage.name}. Check the duration.`;
     function applyTime(match: RegExpMatchArray, estimated: boolean) {
       if (!timeCandidates.length) return;
       const amount = (match[1] ?? match[2]).toLowerCase();
@@ -387,16 +388,16 @@ export function resolveProcess(
         uncertain.test(match[0]) ||
         /(?:hours?|hrs?)\b/i.test(match[0])
       ) {
-        notes.push(`Check the duration for ${stage.name}.`);
+        notes.push(unclearTime);
       } else {
         if (grouped && estimated)
           notes.push(
-            `${stage.name} is about ${value} minutes per round. Confirm the estimate.`,
+            `The original estimate for ${stage.name} was about ${value} minutes per round. Confirm the estimate.`,
           );
         for (const row of timeCandidates) {
           if (row.minutes !== undefined && row.minutes !== value)
             notes.push(
-              `Check ${row.name}. Its ${row.minutes} minutes differ from the group’s ${value} minutes per round.`,
+              `The initial draft used ${row.minutes} minutes for ${row.name}, but the description specified ${value} minutes per round.`,
             );
           if (grouped) row.minutes ??= value;
         }
@@ -413,7 +414,7 @@ export function resolveProcess(
       const phrase = preceding + source;
       const parsed = parseRound(phrase);
       const timed = parsed.minutes !== undefined;
-      if (parsed.unresolved) notes.push(`Check the duration for ${stage.name}.`);
+      if (parsed.unresolved) notes.push(unclearTime);
       else if (!timed && hasTime.test(phrase)) return;
       const counted = prefix.test(phrase) ? undefined : countedRound(parsed.name);
       grouped ||= !!counted;
@@ -467,7 +468,7 @@ export function resolveProcess(
         if (value && !parsed.unresolved) {
           duration = value;
           notes.push(
-            `${name} is about ${value} minutes. Confirm the estimate.`,
+            `The original estimate for ${name} was about ${value} minutes. Confirm the estimate.`,
           );
         }
       }
@@ -570,7 +571,7 @@ export function resolveProcess(
     }
     if (!partial && grouped && (missed || trailing.missed))
       notes.push(
-        `Check ${stage.name}. Some listed rounds may be missing from the draft.`,
+        `Some listed rounds may be missing from the initial draft for ${stage.name}.`,
       );
     if (
       !partial &&
@@ -579,7 +580,7 @@ export function resolveProcess(
       interviews.length !== stated
     )
       notes.push(
-        `The description says ${stated} rounds for ${stage.name}. The draft has ${interviews.length}. Check the count.`,
+        `The original description stated ${stated} rounds for ${stage.name}. The initial draft had ${interviews.length}. Check the count.`,
       );
     stages.push({ name: stage.name, interviews });
   }
@@ -588,7 +589,7 @@ export function resolveProcess(
   unquoted.push(tail);
   if (!partial && unquoted.some(namesInterview))
     notes.push(
-      "Some interviews may be missing. Compare the stages with your description.",
+      "Some interviews may be missing from the initial draft. Compare the stages with the original description.",
     );
   return { draft, stages, notes };
 }

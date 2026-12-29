@@ -628,14 +628,16 @@ test("round counts, participants, missing groups and per-round time stay distinc
   const questions = "two coding questions in one interview";
   expect(resolveProcess("Onsite: " + questions, group(questions))?.stages[0].interviews).toHaveLength(1);
   const conflict = resolveProcess("Onsite: Coding 45 min and Design. Each round is 60 minutes.", group("Coding 45 min", "Design"));
-  expect(conflict?.notes.join(" ")).toContain("45 minutes differ");
+  expect(conflict?.notes.join(" ")).toContain(
+    "The initial draft used 45 minutes for Coding, but the description specified 60 minutes per round.",
+  );
   for (const suffix of [". Each round is 60 minutes.", ", 60 minutes each.", ", sixty minutes each."]) {
     const resolved = resolveProcess("Onsite: Coding and Design" + suffix, group("Coding", "Design"));
     expect(resolved?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
   }
   const description = "Onsite with five rounds: two system designs, two leadership interviews, one business partner and one project deep dive.";
   const result = resolveProcess(description, group("two system designs", "two leadership interviews", "one project deep dive"));
-  expect(result?.notes.join(" ")).toContain("missing");
+  expect(result?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
 });
 
 test("stage gaps, adjacent count words and conflicting individual durations are checked", () => {
@@ -645,7 +647,7 @@ test("stage gaps, adjacent count words and conflicting individual durations are 
   const omitted = resolveProcess("Recruiter screen, then Hiring manager, then Onsite: Coding", {
     stages: [stage("Recruiter screen", "Recruiter screen"), stage("Onsite", "Coding")],
   });
-  expect(omitted?.notes.join(" ")).toContain("missing");
+  expect(omitted?.notes.join(" ")).toContain("missing from the initial draft");
   const counted = resolveProcess("Onsite: Coding, two system designs", {
     stages: [stage("Onsite", "Coding", "system designs")],
   });
@@ -653,7 +655,9 @@ test("stage gaps, adjacent count words and conflicting individual durations are 
   const conflict = resolveProcess("Coding 45 min. Each round is 60 minutes.", {
     stages: [stage("Coding", "Coding 45 min")],
   });
-  expect(conflict?.notes.join(" ")).toContain("45 minutes differ");
+  expect(conflict?.notes.join(" ")).toContain(
+    "The initial draft used 45 minutes for Coding, but the description specified 60 minutes per round.",
+  );
 });
 
 test("counted groups keep topic details, scoped estimates and explicit total conflicts", () => {
@@ -846,7 +850,7 @@ test("duration verbs preserve grouped rounds and estimated headings qualify thei
         expect(exact?.notes).toEqual([]);
         const estimate = resolveProcess("Estimated durations:\n" + group + time, draft, partial);
         expect(estimate?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
-        expect(estimate?.notes.join(" ")).toContain("Confirm the estimate");
+        expect(estimate?.notes.join(" ")).toContain("The original estimate for Onsite was about 60 minutes per round. Confirm the estimate.");
       }
       expect(resolveProcess(group + ", first technical, last behavioral", draft, partial)).toBeUndefined();
     }
@@ -882,7 +886,7 @@ test("duration verbs with uncertain times leave grounded rows editable", () => {
         stages: [{ name: "Onsite", rounds }],
       }, partial);
       expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
-      expect(result?.notes.join(" ")).toContain("Check the duration");
+      expect(result?.notes.join(" ")).toContain("The original description was unclear about timing for Onsite. Check the duration.");
     }
   }
 });

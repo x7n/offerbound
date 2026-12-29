@@ -1281,7 +1281,7 @@ for (const appearance of ["light", "dark"]) {
       type: "complete", data: { feedback: { stages }, usage: {} },
     }, true), stages);
     await expect(form).toContainText("about 30 minutes");
-    await expect(form).toContainText("5 rounds for virtual on-site. The draft has 6");
+    await expect(form).toContainText("5 rounds for virtual on-site. The initial draft had 6");
     await expect(form.locator(".scan-active")).toHaveCount(0);
     expect((await state()).roles[0].stages).toBeUndefined();
     await click("Save process");
@@ -1295,6 +1295,31 @@ for (const appearance of ["light", "dark"]) {
     for (const round of onsite.interviews) expect(round.minutes).toBe(60);
   });
 }
+
+test("initial draft notes remain accurate after corrections and resume", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click } = controls(page);
+  await click("Draft with AI");
+  await stream.evaluate((send, stages) => send(0, {
+    type: "complete", data: { feedback: { stages }, usage: {} },
+  }, true), [screen63, onsite63]);
+  const form = page.getByRole("form", { name: "Edit interview process" });
+  const onsite = form.getByRole("region", { name: "Stage 2" });
+  const duration = form.getByLabel("Round duration", { exact: true }).first();
+  await expect(onsite.getByLabel("Round name")).toHaveCount(6);
+  await click("Remove round project deep dive");
+  await duration.selectOption("45");
+  for (const resume of [false, true]) {
+    if (resume) {
+      await click("Back to description");
+      await click("Resume AI draft");
+    }
+    await expect(onsite.getByLabel("Round name")).toHaveCount(5);
+    await expect(duration).toHaveValue("45");
+    await expect(form).toContainText("The original estimate for Recruiter screen was about 30 minutes.");
+    await expect(form).toContainText("The original description stated 5 rounds for virtual on-site. The initial draft had 6.");
+  }
+});
 
 test("stopped, invalid and stale interview drafts preserve the source and manual edits", async ({ page }) => {
   const stream = await startDraft(page);
