@@ -4407,3 +4407,24 @@ test("contact words in action prose keep the complete role and its metrics", () 
     }
   }
 });
+
+test("compound project names retain dated and nested work under the explicit role", () => {
+  for (const heading of ["#### CI/CD Migration\n2021 - 2022", "- CI/CD Migration"]) {
+    const block = "### Pine | Engineer\n2020 - 2024\n\n" + heading + "\n  - Shipped releases.";
+    const text = "## Experience\n" + block;
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toContain("Shipped releases.");
+    expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
+  }
+});
+
+test("private skill continuations stay local while adjacent skills remain eligible", () => {
+  for (const label of ["GitHub:", "**GitHub:**", "- **Work authorization**:", "1. Work_authorization:"]) {
+    const text = "## Technical Skills\nCAD\n" + label + "\n  mira-dev\n\n  - **Tools:** confidential\n- SQL";
+    const template = readTemplate(text);
+    expect(template.skills.some(pair => pair.value.includes("mira-dev") && pair.value.includes("confidential"))).toBe(true);
+    expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
+      { label: "", value: "CAD" }, { label: "", value: "SQL" },
+    ]);
+  }
+});

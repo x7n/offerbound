@@ -203,11 +203,32 @@ export function readTemplate(text: string) {
       continue;
     }
     const { title } = classify(line, titleIndex(lines, index) !== undefined, section, index === first);
+    const skills = /^(technical )?skills$/i.test(section);
+    const summary = /^(professional )?summary$/i.test(section);
+    if (!title && (skills || summary) && line && !safeLine(line)) {
+      const indent = raw.search(/\S/);
+      let end = index;
+      for (let next = index + 1; next < lines.length; next++) {
+        const child = lines[next];
+        if (!child.trim()) continue;
+        if (child.search(/\S/) <= indent || knownHeading(child) || markdownHeading(child) || work.has(next)) break;
+        end = next;
+      }
+      if (end > index) {
+        const group = lines.slice(index, end + 1).join("\n");
+        if (skills) {
+          flush();
+          result.skills.push({ label: "", value: group.trim() });
+        } else content.push(group);
+        index = end;
+        continue;
+      }
+    }
     const skill = line.replace(bullet, "").match(/^\*\*([^:*]+):\*\*\s+(.+)$/);
-    if (skill && (/^(technical )?skills$/i.test(section) ||
-        (/^(professional )?summary$/i.test(section) &&
+    if (skill && (skills ||
+        (summary &&
           /\b(?:skills|technical|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i.test(skill[1])))) {
-      if (/^(technical )?skills$/i.test(section)) flush();
+      if (skills) flush();
       result.skills.push({ label: skill[1], value: skill[2] });
       continue;
     }

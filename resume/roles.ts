@@ -484,7 +484,7 @@ export function possibleJob(label: string) {
   if (isAction(value) || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
   if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;
   if (fragments.length > 1 && !prose.test(value) &&
-      (fields.length > 1 || /[,，()（）\s]/.test(value)) && fragments.every(isName)) return true;
+      (fields.length > 1 || /[,，()（）]/.test(value)) && fragments.every(isName)) return true;
   return fragments.some(fragment =>
     (occupation.test(fragment) && !prose.test(fragment) && isName(fragment)) ||
     (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment)));
