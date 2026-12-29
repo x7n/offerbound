@@ -100,8 +100,9 @@ and its saved versions while those links exist.
   count. Working drafts may be blank. Saved versions require profile or
   experience content. Tailored drafts require a saved version. Immutable
   versions use the pair of resume and version IDs. Backups include
-  unapproved story wording and proposals. A linked practice story must
-  match both the story ID and text in that exact version.
+  unapproved story wording and proposals.
+  A linked practice story must match both the story ID and text in that exact
+  version.
   Tailored copies require the source version and saved opening. No
   latest-version substitution occurs.
   Download and inspection check generated version labels for submissions,
@@ -119,6 +120,12 @@ and its saved versions while those links exist.
 
 Downloads use version 2. It extends the five required version 1 arrays.
 
+- For each draft and saved version, the backup keeps a confirmed metric
+  as separate evidence only if it appears in the story's wording and the
+  story facts alone cannot support it. Restored metrics support number
+  checks only. Version 1 files cannot include this evidence.
+  Separate rewrite answers and resume evaluation runbooks
+  stay out of the snapshot, but saved wording can contain entire answers.
 - The optional `shared` object holds one revision of the shared Profile
   and Work Experience library. A different revision or content under that
   single identity blocks restore. Shared records retain profile fields, roles
@@ -205,6 +212,9 @@ does not discard its source block or grant approval. Blocks and excerpts share
 the overall backup size limit. An approved citation without a matching block,
 including an inherited employer that needs the missing original, blocks restore.
 Manual approvals also need a contribution and wording with supported numbers.
+Restored imports keep their approval history. The
+[qualification review after restore](../README.md#review-a-story-and-revise-its-wording)
+stays local and does not transfer in backups.
 An unnamed draft matching its latest version keeps that version's display name.
 Each restored draft gets a fresh browser-local ID alongside its portable ID
 and revision. This prevents stale edits, retries and deletion confirmations

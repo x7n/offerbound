@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
 import { expect, test, type Page } from "@playwright/test";
 import { fitProjection, validateFit, type FitTask } from "../resume/fit";
@@ -67,10 +68,17 @@ test("streamed and scored requirements preserve complete quantities and skills",
   const task: FitTask = {
     kind: "fit",
     posting: [
-      "Require 12 years of experience. Maintain 99.5% uptime.",
+      "- $6 million annual budget. Account for - $9 million in losses.\n",
+      "Require 12 years of experience. Maintain 99.5% uptime. Manage 20＋ teams. Achieve ≥ 98% coverage. Oversee ≥$2 million. Limit variance to ≥ − 4 million €.",
       "JavaScript development, C++/C#, .NET, Node.js and Objective-C.",
       "TypeScript and Type. Préparation. 2 years of experiences.",
       "R&D experience, AT&T and Q&A.",
+      "Requirements\n- $8 million budget management experience\n+ 12K€+ in savings\n- Managed 25K\n€+ in funding",
+      "Variance −\n7%. Budget 30K€\n＋.",
+      "Closed 20+ $1M deals.",
+      "Budget 80K€+ 5K€. Saved $90K＋\n6K€. Closed 30+ 1M€ deals.",
+      "Funding $70K+ $5K. Managed $20K + $8K. Net change was + $4K.",
+      "Managed $20K+$5K and 40K€\n＋£6K.",
     ].join(" "),
     evidence: [{ wording, contribution, context: "", outcome: "" }],
   };
@@ -78,6 +86,18 @@ test("streamed and scored requirements preserve complete quantities and skills",
   for (const requirement of [
     "2 years of experience",
     "Require 1",
+    "$9 million in losses",
+    "8 million budget management experience",
+    "12K€",
+    "25K", "7%", "30K€", "$20K+", "40K€\n＋",
+    "4 million €",
+    "$2 million",
+    "98% coverage",
+    "+ $8K", " + $8K",
+    "80K€+", "$90K＋", "Closed 30",
+    "80K€+ ", "$90K＋\n", "$70K+ ",
+    "Closed 20",
+    "Manage 20",
     "Maintain 99",
     "Maintain 99.5",
     "12  years of experience",
@@ -108,6 +128,18 @@ test("streamed and scored requirements preserve complete quantities and skills",
   }
   for (const requirement of [
     "12 years of experience",
+    "$6 million annual budget",
+    "- $9 million in losses",
+    "$8 million budget management experience",
+    "12K€+ in savings",
+    "25K\n€+ in funding", "−\n7%", "30K€\n＋", "$20K", "40K€",
+    "≥ − 4 million €",
+    "≥$2 million",
+    "≥ 98% coverage",
+    "Managed $20K + $8K", "$8K", "+ $4K",
+    "80K€", "$90K", "Closed 30+",
+    "Closed 20+", "Closed 20+ ",
+    "Manage 20＋",
     "Maintain 99.5%",
     "JavaScript",
     "C++",
@@ -125,6 +157,18 @@ test("streamed and scored requirements preserve complete quantities and skills",
     expect(show(result)).toEqual([{ type: "fit", ...result }]);
     expect(validateFit(task, result)).toEqual(result);
   }
+});
+
+test("long posting whitespace keeps arithmetic separate from a signed requirement", () => {
+  const requirement = "≤ − 4% variance";
+  const task: FitTask = {
+    kind: "fit",
+    posting: "20%" + " ".repeat(39000) + "+ 5% margin.\n- " + requirement,
+    evidence: [{ wording, contribution, context: "", outcome: "" }],
+  };
+  const result = { checks: [requirement, "5% margin"].map(requirement => ({ ...checks[2], requirement })) };
+  expect(validateFit(task, result)).toEqual(result);
+  expect(validateFit(task, { checks: [{ ...checks[2], requirement: "4% variance" }] })).toBeUndefined();
 });
 
 test("sentence and list separators cannot inflate fit coverage or change displayed skills", () => {
@@ -167,8 +211,16 @@ test("sentence and list separators cannot inflate fit coverage or change display
   expect(validateFit(task, result)).toEqual(result);
 });
 
+async function chooseFitModel(page: Page, named = false) {
+  const model = page.getByLabel("Fit agent and model");
+  await expect(model).toHaveValue("");
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await model.selectOption({ label: named ? "Preferred · Codex · gpt-6.2-sol" : "Codex · gpt-6.2-sol" });
+}
+
 async function setup(page: Page, upload = false, named = false) {
   await page.goto("/experience");
+  const outcome = "Improved. ".repeat(799).trim();
   const text = [
     "Casey Chen",
     "private@example.test",
@@ -176,8 +228,8 @@ async function setup(page: Page, upload = false, named = false) {
     "Cedar Labs",
     "Software Engineer",
     "2020 - Present",
-    "- " + contribution,
-    upload ? "- Supported product teams." : "- Unverified private story.",
+    "- " + contribution + (upload ? " " + outcome : ""),
+    upload ? "- Supported product teams." : "- Updated release notes.",
   ].join("\n");
   if (upload) {
     await page.locator("input[type=file]").setInputFiles({
@@ -198,8 +250,8 @@ async function setup(page: Page, upload = false, named = false) {
     await page.getByLabel("Story title").fill(title);
     await page.getByLabel("Resume wording").fill(text);
     if (longOutcome) {
-      await page.getByLabel("Source excerpt (optional)").fill("");
-      await page.getByLabel("Outcome", { exact: true }).fill("Improved. ".repeat(799));
+      await page.getByRole("textbox", { name: "Contribution", exact: true }).fill(contribution);
+      await page.getByLabel("Outcome", { exact: true }).fill(outcome);
     }
     await page.getByText("Done editing", { exact: true }).click();
     await page.getByLabel(/verified the facts/).first().check();
@@ -261,6 +313,7 @@ async function setup(page: Page, upload = false, named = false) {
   await page.goto("/openings");
   await page.getByText("Check resume fit").click();
   await page.getByLabel("Saved resume version").selectOption({ index: 1 });
+  await chooseFitModel(page, named);
   await expect(page.locator(".fit h3").first()).toContainText(
     upload ? "casey.txt · Version 1" : "Pasted resume · Version 1",
   );
@@ -364,6 +417,8 @@ test("review a saved version, confirm an edit and recheck only the separate copy
   await expect(include).not.toBeChecked();
   await include.check();
   await page.getByText("Save tailored version").click();
+  await expect(page.getByText(/Tailored version saved/)).toBeVisible();
+  await chooseFitModel(page);
   await expect(page.locator(".fit h3").first()).toContainText(
     "(tailored) · Version 1",
   );
@@ -501,6 +556,7 @@ if (!live)
     await expect(page.locator(".fit .running")).toBeVisible();
     await page.getByLabel("Saved resume version").selectOption({ index: 2 });
     delayed.resolve();
+    await chooseFitModel(page);
     await expect(page.locator(".fit h3").first()).toContainText(
       "Second snapshot · Version 2",
     );
@@ -545,6 +601,8 @@ test("shorten crossed proposals before saving a text-only, edited copy", async (
   await field.fill(edited);
   await include.check();
   await save.click();
+  await expect(page.getByText(/Tailored version saved/)).toBeVisible();
+  await chooseFitModel(page);
   await expect(page.locator(".fit h3").first()).toContainText("(tailored)");
   const { sources } = await snapshots(page);
   expect(sources).toHaveLength(2);
@@ -585,6 +643,7 @@ test("a late tailored save keeps the newer version selected", async ({ page }) =
   });
   await expect(picker.locator("option")).toHaveCount(4);
   await expect(picker).toHaveValue(next);
+  await chooseFitModel(page);
   await expect(page.locator(".fit h3").first()).toContainText("Second snapshot");
   await expect(page.getByText(/Tailored version saved/)).toHaveCount(0);
 });
@@ -668,7 +727,13 @@ test("fit usage stays with each attempt until the picker closes", async ({ page 
   await expect(page.getByText("Approve and send")).toBeVisible();
   await expect(page.getByText(/% evidence coverage/)).toHaveCount(0);
   await expect(page.getByText(/One call to Alternate · Codex/)).toBeVisible();
-  await page.getByLabel("Saved resume version").selectOption({ index: 2 });
+  const versions = page.getByLabel("Saved resume version");
+  await versions.selectOption("");
+  await expect(page.getByLabel("Fit agent and model")).toBeDisabled();
+  await expect(page.getByLabel("Fit agent and model")).toHaveValue("");
+  await versions.selectOption({ index: 2 });
+  await expect(page.getByLabel("Fit agent and model")).toHaveValue("");
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
   expect(requests).toHaveLength(2);
   for (const request of requests)
     expect(Object.keys(request).sort()).toEqual(["engine", "provider", "task"]);
@@ -680,6 +745,7 @@ test("fit usage stays with each attempt until the picker closes", async ({ page 
   await page.getByText("Close fit review").click();
   await page.getByText("Check resume fit").click();
   await expect(page.getByLabel("Saved resume version")).toBeVisible();
+  await expect(page.getByLabel("Fit agent and model")).toHaveValue("");
   await expect(receipts).toHaveCount(0);
 });
 
@@ -700,6 +766,8 @@ test("deleting a resume discards its existing and late fit receipts only", async
   await page.getByText("Approve and send").click();
   await page.getByLabel(/I verified this change/).check();
   await page.getByText("Save tailored version").click();
+  await expect(page.getByText(/Tailored version saved/)).toBeVisible();
+  await chooseFitModel(page);
   await expect(page.locator(".fit h3").first()).toContainText("(tailored)");
   const copy = await picker.inputValue();
   const tailored = (await snapshots(page)).versions.find(v => v.tailoredFrom);
@@ -707,6 +775,7 @@ test("deleting a resume discards its existing and late fit receipts only", async
   const receipts = page.locator(".fit .receipt");
   await expect(receipts).toHaveCount(2);
   await picker.selectOption(base);
+  await chooseFitModel(page);
   const other = await page.context().newPage();
   await other.goto("/experience");
   await other.locator(".resume-row").filter({ hasText: "Private draft" })
@@ -727,7 +796,9 @@ test("deleting a resume discards its existing and late fit receipts only", async
   await expect(page.locator(".fit h3")).toHaveCount(0);
   pending.resolve();
   await aborted;
+  await expect(page.getByLabel("Fit agent and model")).toHaveValue("");
   await picker.selectOption(copy);
+  await chooseFitModel(page);
   await expect(page.locator(".fit h3").first()).toContainText("(tailored)");
   await expect(receipts).toHaveCount(1);
   await expect(receipts).toContainText(tailored.versionId.slice(0, 8) + " · Completed");
@@ -780,6 +851,7 @@ test("capture prioritizes the matching result and preserves fit across model tes
   const picker = captured.getByLabel("Saved resume version");
   await picker.selectOption({ index: 1 });
   const version = await picker.inputValue();
+  await captured.getByLabel("Fit agent and model").selectOption({ label: "Codex · gpt-6.2-sol" });
   await captured.getByText("Approve and send").click();
   const proposal = captured.getByLabel("Proposed wording");
   await proposal.fill(edited);
@@ -813,12 +885,20 @@ test("capture prioritizes the matching result and preserves fit across model tes
     });
     localStorage.setItem(key, JSON.stringify(plan));
   });
-  await expect(destination.locator("option")).toHaveCount(2);
+  await expect(destination.locator("option")).toHaveCount(3);
   await expect(destination).toHaveValue(selected);
   await expect(proposal).toHaveValue(edited);
-  await destination.selectOption({ index: 0 });
+  await destination.selectOption({ label: "Codex · gpt-6.2-astra" });
   await expect(proposal).toHaveCount(0);
   await expect(captured.getByText("Approve and send")).toBeVisible();
+  await other.evaluate(() => {
+    const key = "offerbound.plan.v2";
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.tests.shift();
+    localStorage.setItem(key, JSON.stringify(plan));
+  });
+  await expect(destination).toHaveValue("");
+  await expect(captured.getByText("Approve and send")).toHaveCount(0);
 });
 
 for (const change of ["opening", "model test", "connection", "model recovery"]) {
@@ -851,3 +931,145 @@ for (const change of ["opening", "model test", "connection", "model recovery"]) 
     await expect(page.getByLabel("Proposed wording")).toHaveCount(0);
   });
 }
+
+test("tailoring another story keeps confirmed answers locally and metrics after restore", async ({ page, browser }) => {
+  const mockFit = (target: Page) => target.route("**/local-resume", route => route.fulfill({
+    contentType: "application/x-ndjson",
+    body: JSON.stringify({ type: "complete", data: { feedback: { checks }, usage: {} } }) + "\n",
+  }));
+  await mockFit(page);
+  await setup(page);
+  const plan = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2")!);
+  const id = await page.getByLabel("Saved resume version").inputValue();
+  const verified = "Updated release notes. Received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+. Maintained ≥99.9% uptime. Saved ≥$2 million. Net change was ≤ − 3 million €. Variance was ≤ − 4%. Managed 20K€+.";
+  await page.evaluate(async ({ id, verified }) => {
+    const db = await new Promise<IDBDatabase>(resolve => {
+      const request = indexedDB.open("offerbound-resumes");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction("versions", "readwrite");
+    const versions = tx.objectStore("versions");
+    const key = JSON.parse(id);
+    const selected = versions.get(key);
+    selected.onsuccess = () => {
+      const version = selected.result;
+      const story = version.companies[0].roles[0].stories[1];
+      Object.assign(story, {
+        detected: false, wording: verified, approved: true,
+        confirmation: { wording: verified, answer: "Private explanation: received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+ for 55 clients. Maintained ≥ 99.9% uptime. Saved ≥ $2 million. Net change was ≤−3 million €. Variance was ≤ − 4%. Managed 20K€+." },
+      });
+      versions.put(version, key);
+    };
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  }, { id, verified });
+  await page.reload();
+  await page.getByText("Check resume fit").click();
+  await page.getByLabel("Saved resume version").selectOption(id);
+  await chooseFitModel(page);
+  const preview = page.locator(".fit pre.response");
+  await expect(preview).toContainText(verified);
+  await page.getByText("Approve and send").click();
+  await page.getByLabel(/I verified this change/).check();
+  await expect(page.getByText("Save tailored version")).toBeDisabled();
+  await expect(preview).not.toContainText("confirmation");
+  await expect(page.locator(".fit li").filter({ hasText: verified })).toContainText("confirmed answers");
+  await page.getByLabel("Keep these confirmed answers").check();
+  await page.getByText("Save tailored version").click();
+  await expect(page.getByText(/Tailored version saved/)).toBeVisible();
+  await chooseFitModel(page);
+  await expect(page.locator(".fit h3").first()).toContainText("(tailored) · Version 1");
+  await expect(preview).toContainText(verified);
+  await expect(preview).not.toContainText("confirmation");
+  await page.goto("/experience");
+  await page.getByRole("article").filter({ hasText: /Tailored from Pasted resume/ }).getByText("Open and edit").click();
+  await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Approved wording" }) }).locator(".source").last()).toContainText(verified);
+
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const raw = await readFile(await (await download).path(), "utf8");
+  expect(raw).not.toContain("Private explanation");
+  expect(raw).not.toContain("55 clients");
+  const snapshot = JSON.parse(raw);
+  const tailored = snapshot.versions.find((row: { tailoredFrom?: unknown }) => row.tailoredFrom);
+  const evidence = tailored.companies[0].roles[0].stories[1].confirmation;
+  const expectedMetrics = ["20+", "5", "5K＋", "20%+", "≥99.9%", "≥$2 million", "≤ − 3 million €", "≤ − 4%", "20K€+"];
+  expect(evidence).toEqual({ wording: verified, metrics: expectedMetrics });
+  const fresh = await browser.newPage();
+  try {
+    await mockFit(fresh);
+    await fresh.goto("/agents");
+    await fresh.evaluate(plan => localStorage.setItem("offerbound.plan.v2", plan), plan);
+    await fresh.reload();
+    const metrics = evidence.metrics;
+    for (const [index, value] of [[0, "20"], [0, "21%"], [0, "Private explanation: 20+"], [4, "99.9%"], [5, "$2 million"], [5, "2 million"], [6, "3 million €"], [7, "4%"], [8, "20K€"]] as const) {
+      evidence.metrics = metrics.with(index, value);
+      await fresh.getByLabel("Backup file").setInputFiles({
+        name: "invalid.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(snapshot)),
+      });
+      await expect(fresh.getByText(/Invalid or unknown records/)).toBeVisible();
+    }
+    await fresh.getByLabel("Backup file").setInputFiles({
+      name: "test.json", mimeType: "application/json", buffer: Buffer.from(raw),
+    });
+    await fresh.getByLabel("I confirm the changes").check();
+    await fresh.getByRole("button", { name: "Restore backup" }).click();
+    await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+    const again = fresh.waitForEvent("download");
+    await fresh.getByRole("button", { name: "Download backup" }).click();
+    const restored = JSON.parse(await readFile(await (await again).path(), "utf8"));
+    expect(restored.versions).toEqual(JSON.parse(raw).versions);
+    await fresh.goto("/experience");
+    await fresh.getByRole("article").filter({ hasText: /Tailored from Pasted resume/ }).getByText("Open and edit").click();
+    await fresh.locator(".company-head").click();
+    const approvals = fresh.getByLabel(/verified the facts/);
+    await expect(approvals).toHaveCount(2);
+    for (const approval of await approvals.all()) {
+      await expect(approval).not.toBeChecked();
+      await approval.check();
+    }
+    const approved = fresh.locator("section").filter({
+      has: fresh.getByRole("heading", { name: "Approved wording" }),
+    }).locator(".source").last();
+    await expect(approved).toContainText(verified);
+    await fresh.getByText("Save version", { exact: true }).click();
+    await expect(fresh.getByText(/Version 2 saved/)).toBeVisible();
+    const reviewed = (await snapshots(fresh)).versions.find(v =>
+      v.resumeId === tailored.resumeId && v.versionId !== tailored.versionId);
+    await fresh.goto("/openings");
+    await fresh.getByText("Check resume fit").click();
+    await fresh.getByLabel("Saved resume version").selectOption(JSON.stringify([reviewed.resumeId, reviewed.versionId]));
+    await chooseFitModel(fresh);
+    const restoredPreview = fresh.locator(".fit pre.response");
+    await expect(restoredPreview).toContainText(verified);
+    await expect(restoredPreview).not.toContainText("confirmation");
+    await fresh.getByText("Approve and send").click();
+    await fresh.getByLabel("Proposed wording").fill("Developed dashboards for 12+ teams.");
+    await expect(fresh.getByLabel(/I verified this change/)).toBeDisabled();
+    await fresh.getByLabel("Proposed wording").fill(edited);
+    await fresh.getByLabel(/I verified this change/).check();
+    const save = fresh.getByText("Save tailored version");
+    await expect(save).toBeDisabled();
+    await expect(fresh.locator(".fit li").filter({ hasText: verified })).toContainText("restored metrics");
+    await fresh.getByLabel("Keep these restored metrics").check();
+    await save.click();
+    await expect(fresh.getByText(/Tailored version saved/)).toBeVisible();
+    await chooseFitModel(fresh);
+    await expect(restoredPreview).toContainText(edited);
+    await expect(restoredPreview).toContainText(verified);
+    const copy = (await snapshots(fresh)).versions.find(v => v.tailoredFrom?.versionId === reviewed.versionId);
+    const [changed, unchanged] = copy.companies[0].roles[0].stories;
+    expect(changed.wording).toBe(edited);
+    expect(unchanged.approved).toBe(true);
+    expect(unchanged.confirmation).toEqual({ wording: verified, metrics: expectedMetrics });
+    await fresh.goto("/experience");
+    await fresh.getByRole("article").filter({ hasText: /Tailored from Engineer/ }).getByText("Open and edit").click();
+    await expect(approved).toContainText(verified);
+  } finally {
+    await fresh.close();
+  }
+});

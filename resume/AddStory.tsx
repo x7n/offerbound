@@ -1,5 +1,6 @@
 import { useUnfinished } from "./Unfinished";
 import { useState } from "react";
+import { storyFacts } from "./protocol";
 import { newStory, type Story } from "./store";
 
 export function AddStory({ save }: { save: (story: Story) => void }) {
@@ -52,10 +53,7 @@ export function AddStory({ save }: { save: (story: Story) => void }) {
             disabled={!context.trim() || !action.trim()}
             onClick={() => {
               setWording(
-                [context, action, result]
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                  .join(" "),
+                storyFacts({ context, contribution: action, outcome: result }).join(" "),
               );
               setMode("review");
             }}

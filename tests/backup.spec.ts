@@ -916,6 +916,13 @@ test("legacy library ID stays navigable and shared version IDs select the right 
     const companies = structuredClone(version.companies);
     const story = companies[0].roles[0].stories[0];
     story.wording = story.contribution = i ? "Designed a queue" : "Built a dashboard";
+    const fragment = "Reduced latency by 40%";
+    const role = companies[0].roles[0];
+    Object.assign(role, { sourceBlock: "Cedar | Engineer\n- " + fragment + "\n  in simulations only" });
+    role.stories.unshift({
+      ...story, id: crypto.randomUUID(), contribution: fragment, wording: fragment, excerpt: fragment,
+      ...(i ? { detected: false } : {}),
+    });
     return {
       draft: { ...data.drafts[0], name, resumeId, companies, versions: [version.versionId], archived: !i },
       version: { ...version, name, resumeId, companies },
@@ -954,12 +961,19 @@ test("legacy library ID stays navigable and shared version IDs select the right 
   await expect(legacy).toBeVisible();
   await page.goto("/openings");
   await page.getByText("Check resume fit").click();
+  const model = page.getByLabel("Fit agent and model");
   const picker = page.getByLabel("Saved resume version");
   for (const [name, wording] of [["Other resume", "Designed a queue"], ["Legacy resume", "Built a dashboard"]]) {
     const option = picker.locator("option").filter({ hasText: name });
     await picker.selectOption({ label: await option.innerText() });
+    await expect(model).toHaveValue("");
+    await model.selectOption({ label: "Codex · gpt-6.2-sol" });
     await expect(page.locator(".fit h3").first()).toContainText(name);
-    await expect(page.locator(".fit pre.response")).toContainText(wording);
+    const preview = page.locator(".fit pre.response");
+    await expect(preview).toContainText(wording);
+    expect(JSON.parse((await preview.textContent())!).evidence).toEqual([
+      { wording, contribution: wording, context: "", outcome: "" },
+    ]);
   }
 });
 
@@ -1206,6 +1220,50 @@ test("v1 long role and proposal evidence survives restore and v2 download", asyn
   await expect(page.getByText("No changes selected.")).toBeVisible();
 });
 
+for (const [body, eligible] of [["Built tools.", true], ["Built tools: dashboards.", false]] as const) {
+  test(`adjacent roles after a quantity survive backup, inspection and restore with ${body}`, async ({ page, browser }) => {
+    const first = "Acme | Engineer\n- Led a team of 3";
+    const second = "X | Manager\n- " + body;
+    const employers = eligible ? ["Acme", "X"] : ["Acme"];
+    await page.goto("/experience");
+    await page.getByLabel("Paste resume").fill(["Experience", first, second].join("\n"));
+    await page.getByText("Review input").click();
+    await expect(page.locator(".company-head")).toHaveCount(employers.length);
+    await page.getByText("Save as a resume", { exact: true }).click();
+    await page.getByText("Open and edit", { exact: true }).click();
+    for (const employer of employers) {
+      const folder = page.locator(".folder").filter({ has: page.getByText(employer, { exact: true }) });
+      await folder.locator(".company-head").click();
+      await folder.getByLabel(/verified the facts/).check();
+    }
+    await page.getByText("Save version", { exact: true }).click();
+    await expect(page.getByText(/Version 2 saved/)).toBeVisible();
+    await page.goto("/agents");
+    const raw = await download(page);
+    const data = JSON.parse(raw);
+    expect(data.versions).toHaveLength(2);
+    for (const record of [...data.drafts, ...data.versions]) {
+      expect(record.companies).toMatchObject(employers.map((employer, index) => ({
+        employer, roles: [{ sourceBlock: [first, second][index] }],
+      })));
+    }
+    await inspect(page, raw);
+    await expect(page.getByText("No changes selected.")).toBeVisible();
+    const fresh = await browser.newPage();
+    try {
+      await fresh.goto("/agents");
+      await inspect(fresh, raw);
+      await confirmRestore(fresh);
+      await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+      const restored = JSON.parse(await download(fresh));
+      expect(restored.drafts).toEqual(data.drafts);
+      expect(restored.versions).toEqual(data.versions);
+    } finally {
+      await fresh.close();
+    }
+  });
+}
+
 test("approved citations survive restore while unsupported version evidence blocks inspection", async ({ page }) => {
   const data = legacyBackup();
   const role = data.drafts[0].companies[0].roles[0];
@@ -1230,10 +1288,17 @@ test("approved citations survive restore while unsupported version evidence bloc
   await page.getByRole("button", { name: "Go to Experience" }).click();
   await page.getByRole("button", { name: "Cedar Engineer 1 story" }).click();
   const approval = page.getByRole("checkbox", { name: /verified the facts/ });
-  await expect(approval).toBeChecked();
-  await approval.uncheck();
+  await expect(approval).not.toBeChecked();
+  await expect(page.getByText("Copy approved text")).toBeDisabled();
   await approval.check();
   await expect(approval).toBeChecked();
+  await expect(page.getByText("Copy approved text")).toBeEnabled();
+  await page.getByText("Save version", { exact: true }).click();
+  await expect(page.getByText(/Version 3 saved/)).toBeVisible();
+  await page.goto("/agents");
+  const saved = JSON.parse(await download(page));
+  expect(saved.versions).toContainEqual(backup.versions[0]);
+  expect(JSON.stringify(saved)).not.toContain("reviewedAfterRestore");
 });
 
 for (const proposal of [false, true]) {

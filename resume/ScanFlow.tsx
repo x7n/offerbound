@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { currentPart, type useUploadScan } from "./Scanning";
-import { runbook } from "./protocol";
 
 const titles = {
   profile: "Profile",
@@ -10,6 +9,53 @@ const titles = {
   summary: "Summary",
   sections: "Other sections",
 };
+const scrollKeys = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
+
+function motion() {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+}
+
+export function FollowProgress({ label, progress }: {
+  label: string;
+  progress: unknown;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [following, setFollowing] = useState(true);
+
+  function pause() {
+    setFollowing(false);
+    window.scrollTo({ top: window.scrollY, behavior: "instant" });
+  }
+
+  useLayoutEffect(() => {
+    if (!following) return;
+    button.current?.scrollIntoView({ block: "center", behavior: motion() });
+  }, [following, progress]);
+
+  useLayoutEffect(() => {
+    if (!following) return;
+    function interrupt(event: Event) {
+      if (event instanceof KeyboardEvent && !scrollKeys.includes(event.key)) return;
+      if (event.target === button.current &&
+          (event.type === "pointerdown" || event.type === "focusin" ||
+            (event instanceof KeyboardEvent && event.key === " "))) return;
+      pause();
+    }
+    const events = ["wheel", "touchmove", "pointerdown", "focusin", "keydown"];
+    for (const name of events) window.addEventListener(name, interrupt, true);
+    return () => {
+      for (const name of events) window.removeEventListener(name, interrupt, true);
+    };
+  }, [following]);
+
+  return (
+    <button ref={button} aria-pressed={following}
+      onClick={() => following ? pause() : setFollowing(true)}>
+      {following ? "Following " : "Follow "}{label}
+    </button>
+  );
+}
+
 export function ScanFlow({
   upload,
   stop,
@@ -21,7 +67,9 @@ export function ScanFlow({
 }) {
   const { running, status, view, review } = upload;
   const [paused, setPaused] = useState<typeof upload.run>();
-  const following = paused !== upload.run;
+  const [expanded, setExpanded] = useState(0);
+  const activity = running || (!!review && expanded !== upload.run);
+  const following = activity && paused !== upload.run;
   const area = useRef<HTMLDivElement>(null);
   const part = currentPart(view);
   const target = part ?? (review ? "evaluation" : undefined);
@@ -51,7 +99,7 @@ export function ScanFlow({
         );
     }
     const field = Array.from(
-      panel.querySelectorAll<HTMLElement>("[data-preview] dd"),
+      panel.querySelectorAll<HTMLElement>("[data-preview] dd, [data-evaluation-preview]"),
     ).at(-1);
     if (field)
       top = Math.max(
@@ -64,12 +112,9 @@ export function ScanFlow({
       );
     node.scrollTo({
       top,
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
+      behavior: motion(),
     });
-  }, [target, following, last, review?.finding, review?.note]);
-  const activity = running || !!review;
+  }, [target, following, last, review?.preview, review?.finding, review?.note]);
   return (
     <>
       {running ? (
@@ -104,6 +149,10 @@ export function ScanFlow({
       <div
         ref={area}
         className={activity ? "scan-viewport" : undefined}
+        onClick={(event) => {
+          if (!running && activity && (event.target as Element).closest("button, input, textarea, select"))
+            setExpanded(upload.run);
+        }}
         role={activity ? "region" : undefined}
         aria-label={activity ? "Resume sections" : undefined}
         tabIndex={activity ? 0 : undefined}
@@ -112,18 +161,7 @@ export function ScanFlow({
         onPointerDown={pause}
         onFocusCapture={pause}
         onKeyDown={(e) => {
-          if (
-            [
-              "ArrowUp",
-              "ArrowDown",
-              "PageUp",
-              "PageDown",
-              "Home",
-              "End",
-              " ",
-            ].includes(e.key)
-          )
-            pause();
+          if (scrollKeys.includes(e.key)) pause();
         }}
       >
         {children}
@@ -135,7 +173,7 @@ export function ScanFlow({
             }
           >
             <span className="cap">
-              Baseline · {review.version ?? runbook.version} · Experience only
+              Baseline · {review.version ?? upload.version} · Experience only
             </span>
             <h2>
               {review.pending && (
@@ -154,6 +192,9 @@ export function ScanFlow({
                 <strong>Preliminary · Local scope and impact check</strong>
                 <p>{review.preliminary}</p>
               </article>
+            )}
+            {review.pending && review.preview && (
+              <p data-evaluation-preview>Unverified preview · {review.preview}</p>
             )}
             {review.finding ? (
               <article className="card">

@@ -1,7 +1,8 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { libraryLock, hasResumeContent, supported, type Original, type Draft, type ResumeVersion } from "../resume/store";
-import { clearRole, containsFact } from "../resume/protocol";
+import { sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { requiresCitation } from "../resume/evaluation";
+import { backupConfirmation, clearRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
@@ -11,11 +12,21 @@ const story = z.object({
   detected: z.boolean().optional(), proposal: text,
   origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
 });
+// inspect() rejects any input changed by projection, including extra answer text.
+const savedStory = story.extend({
+  confirmation: confirmation.optional(),
+  legacyAuthored: z.literal(true).optional(),
+}).transform(item => {
+  const evidence = backupConfirmation(item);
+  if (evidence) return { ...item, confirmation: evidence };
+  delete item.confirmation;
+  return item;
+});
 const job = z.object({
   id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
   sourceBlock: text.optional(), sourceEmployer: text.optional(),
   period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
-  stories: z.array(story),
+  stories: z.array(savedStory),
 });
 const resumeId = text.min(1).refine(id => id === id.trim());
 const content = z.object({
@@ -50,10 +61,12 @@ export const version = content.extend({
 }).refine(hasResumeContent);
 
 export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], original?: Original): Original {
+  const checks = original && sourceChecks(original);
   const blocks = new Set<string>();
+  const retained = new Map<string | undefined, ReturnType<typeof sourceChecks>["supports"]>();
   function retain(block?: string) {
-    if (!block || !clearRole(block)) return;
-    if (original && !(original.blocks ? original.blocks.includes(block) : containsFact(original.text, block)))
+    if (!block || blocks.has(block) || !clearRole(block)) return;
+    if (checks && !checks.contains(block))
       throw new Error("Missing source block");
     blocks.add(block);
   }
@@ -64,11 +77,14 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
         for (const item of role.stories) {
           retain(item.origin?.block);
           if (!item.approved) continue;
-          const cited = item.excerpt || item.proposal || item.origin || item.detected;
+          const cited = requiresCitation(item);
           const block = item.proposal ? item.origin?.block : role.sourceBlock;
+          if (!retained.has(block))
+            retained.set(block, sourceChecks({ text: "", blocks: block ? [block] : [] }).supports);
+          const supports = retained.get(block)!;
           if ((cited && (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
-              !supported({ name: "", text: "", blocks: block ? [block] : [] }, item, { employer, ...role }) ||
-              (original && !supported(original, item, { employer, ...role })))
+              !supports(item, { employer, ...role }) ||
+              (checks && !checks.supports(item, { employer, ...role })))
             throw new Error("Unverified resume citation");
         }
       }
@@ -126,9 +142,13 @@ export async function readUnlocked() {
       versions.getAllKeys(), versions.getAll(), tx.objectStore("originals").getAll(), tx.done,
     ]);
     if (JSON.stringify(ids) !== JSON.stringify(originals)) throw Error();
-    const byId = new Map(ids.map((id, i) => [id, sources[i]] as const));
-    for (const [i, row] of rows.entries()) restoredOriginal([row], sources[i]);
-    for (const row of saved) restoredOriginal([row], byId.get(row.resumeId));
+    const history = new Map<IDBValidKey, Pick<ResumeVersion, "companies">[]>(ids.map((id, i) => [id, [rows[i]]]));
+    for (const row of saved) {
+      const records = history.get(row.resumeId);
+      if (!records) throw Error();
+      records.push(row);
+    }
+    for (const [i, id] of ids.entries()) restoredOriginal(history.get(id)!, sources[i]);
     return {
       shared: records,
       drafts: rows.map((row: Partial<Draft>, index) => ({

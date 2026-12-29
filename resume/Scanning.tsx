@@ -1,3 +1,4 @@
+import { linkFinding, reviewStories } from "./evaluation";
 import {
   useRef,
   useEffect,
@@ -28,7 +29,7 @@ import { labels, type Entry } from "./Sharing";
 import {
   appendSection,
   currentRevision,
-  uniqueBlock,
+  sourceChecks,
   type Change,
   type Company,
   type Draft,
@@ -148,10 +149,11 @@ export function applyScan(
         t[key].push(row);
     }
   }
+  const checks = sourceChecks({ text: source });
   const accepted: ((typeof stories)[number] & { bind?: Company })[] = [];
   for (const story of stories) {
     const { block, item } = story;
-    if (!item.employer && !uniqueBlock(source, block)) continue;
+    if (!item.employer && !checks.unique(block)) continue;
     const matches = initial.companies.flatMap((company) =>
       company.roles
         .filter((role) => role.sourceBlock === block)
@@ -174,7 +176,7 @@ export function applyScan(
     if (!job || current?.employer !== company.employer) continue;
     const { stories: before, ...originalRole } = role;
     const prior = before.find((s) => s.contribution === item.contribution);
-    if (!prior?.detected || prior.approved) continue;
+    if (!prior?.detected || !prior.excerpt || prior.approved) continue;
     if (item.employer && !company.employer) {
       if (
         company.roles.length === 1 &&
@@ -198,13 +200,15 @@ export function applyScan(
       bind.employer = item.employer;
       bind.roles[0].sourceEmployer = item.employer;
     }
-    appendSection(d, { stories: [item] }, block, source);
+    appendSection(d, { stories: [item] }, block, checks);
   }
 }
 
 export type Review = {
   version?: string;
   preliminary?: string;
+  storyIds?: string[];
+  preview?: string;
   count?: number;
   partial?: boolean;
   pending?: boolean;
@@ -280,14 +284,14 @@ function preliminary(
   };
 }
 
-// Never send the original as if it reflected draft edits. Only scan receipts,
-// renames and version saves can account for revisions without user edits to content.
+export function isScanReceipt(receipt: Draft["receipts"][number]) {
+  return receipt.task === "Resume scan" || receipt.task === "Baseline review";
+}
+
 export function canScanOriginal(draft: Draft) {
   return (
     draft.revision - (draft.metadataWrites ?? 0) ===
-    draft.receipts.filter(
-      (r) => r.task === "Resume scan" || r.task === "Baseline review",
-    ).length
+    draft.receipts.filter(isScanReceipt).length
   );
 }
 
@@ -302,8 +306,10 @@ export function useUploadScan(
   const [view, setView] = useState<Preview>();
   const [status, setStatus] = useState(entry?.message ?? "");
   const [retry, setRetry] = useState(!!entry && !entry.approval);
-  const [review, setReview] = useState<Review | undefined>(record.draft.baseline);
-  const [run, setRun] = useState(0);
+  const [display, setReview] = useState<Review | "baseline" | undefined>("baseline");
+  const review: Review | undefined = display === "baseline" ? record.draft.baseline : display;
+  const [stale, setStale] = useState(false);
+  const [run, setRun] = useState(entry?.approval ? 1 : 0);
   const edited = useRef(false);
   const evaluating = useRef(false);
   const commit = useEffectEvent((edit: Parameters<Change>[0]) => change(edit));
@@ -374,6 +380,8 @@ export function useUploadScan(
         let checked: ReturnType<typeof preliminary>;
         let checkedOnce = false;
         const initial = snapshot();
+        const rubric = initial.draft.runbooks?.at(-1);
+        const version = (rubric ?? runbook).version;
         const before = initial.draft.revision;
         const savedRevision = await currentRevision(initial).catch(() => false);
         if (!mounted) return;
@@ -438,6 +446,7 @@ export function useUploadScan(
           checked = undefined;
           if (!edited.current) setReview({});
         }
+        let reviewed: ReturnType<typeof reviewStories> = [];
         const saved = await commit((d) => {
           if (canScanOriginal(initial.draft)) {
             const stories = result.stories.map(({ block, item }) => ({
@@ -451,6 +460,14 @@ export function useUploadScan(
               { ...result, stories },
               initial.source.text,
             );
+            const rows = reviewStories(d.companies);
+            const mapped = new Set(stories.map(({ block, item }) => {
+              const matches = rows.filter(({ story }) =>
+                story.origin?.block === block && story.contribution === item.contribution);
+              return matches.length === 1 ? matches[0] : undefined;
+            }));
+            if (!mapped.has(undefined) && mapped.size === stories.length)
+              reviewed = rows.filter(row => mapped.has(row));
           }
           d.receipts.push({
             ...running,
@@ -480,19 +497,13 @@ export function useUploadScan(
           "Scan complete · " +
           (fields.size ? "" : "Final answer only. ") +
           (job?.omitted ? "Some information may have stayed local. " : "");
-        const evidence = result.stories
-          .map(({ item }) =>
-            [
-              item.employer,
-              item.title,
-              item.team,
-              item.dates,
-              item.contribution,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          )
-          .join("\n");
+        const metadata = result.stories.map(({ item }) =>
+          [item.employer, item.title, item.team, item.dates].filter(Boolean),
+        );
+        const lines = result.stories.map(({ item }, i) =>
+          [...metadata[i], item.contribution].join(" · "),
+        );
+        const evidence = lines.join("\n\n");
         const evaluation = resumeRequest.safeParse({
           provider,
           engine,
@@ -501,7 +512,8 @@ export function useUploadScan(
             role: "General resume",
             level: "Unspecified",
             criterion: "Overall",
-            version: runbook.version,
+            version,
+            rubric,
             text: evidence,
           },
         }).data;
@@ -519,25 +531,36 @@ export function useUploadScan(
         evaluating.current = true;
         running = receipt();
         setStatus(label + " · Finishing evaluation");
-        setReview({
+        const pending = {
+          version,
           preliminary: checked?.note,
+          storyIds: reviewed.map(row => row.id),
           pending: true,
           count: result.stories.length,
           partial: job?.partial,
-        });
+        };
+        setReview(pending);
         const answer = await call(
           evaluation,
           (event) => {
-            if (event.type !== "started" && event.type !== "finding")
-              throw Error();
+            if (event.type === "started") setReview(pending);
+            else if (event.type === "finding" && provider === "claude" &&
+                (event.fields.finding?.length ?? 0) <= 3000)
+              setReview({ ...pending, preview: event.fields.finding });
+            else throw Error();
           },
           running,
         );
         check();
         const final = validateOutput(evaluation.task, answer);
-        if (edited.current || !final || !("finding" in final)) throw Error();
+        if (evaluation.task.kind !== "review" || !final || !("finding" in final) ||
+            !await currentRevision(initial, before + 1) || edited.current) throw Error();
+        check();
         const baseline = {
-          version: runbook.version,
+          requestId: running.id,
+          selection: evidence,
+          link: linkFinding(evaluation.task, reviewed, final.excerpt, before + 1, metadata.flat()),
+          version,
           finding: final.finding,
           excerpt: final.excerpt,
           count: result.stories.length,
@@ -548,9 +571,11 @@ export function useUploadScan(
         // before queuing the result through normal draft save and retry.
         evaluating.current = false;
         setJob(undefined);
-        setReview(baseline);
-        setStatus(completed + "Evaluation complete.");
-        void commit((d) => {
+        setReview("baseline");
+        const saving = completed + "Saving evaluation…";
+        setStatus(saving);
+        const persisted = await commit((d) => {
+          if (d.baseline) (d.previousBaselines ??= []).push(d.baseline);
           d.baseline = baseline;
           d.receipts.push({
             ...running,
@@ -558,6 +583,9 @@ export function useUploadScan(
             task: "Baseline review",
           });
         });
+        // The Studio save alert owns failure and clears after a successful retry.
+        setStatus(previous => previous !== saving ? previous : completed +
+          (persisted ? "Evaluation complete." : ""));
       } catch {
         if (!mounted) return;
         if (signal.aborted) running.outcome = "Canceled";
@@ -606,30 +634,29 @@ export function useUploadScan(
   function invalidate(external = true) {
     edited.current = true;
     if (evaluating.current) requestRef.current?.abort();
-    if (review) {
-      if (!job) {
-        setStatus("Draft changed. Use the runbook below for a new review.");
-        if (external || !review.finding) setReview(undefined);
-      } else
-        setReview({
-          note: "Draft changed. Use the runbook below for a new review.",
-        });
+    if (external) setStale(true);
+    const notice = external
+      ? "Draft changed in another tab. Reopen before reviewing."
+      : "Draft changed. Use the runbook below for a new review.";
+    if (job && review) setReview({ note: notice });
+    else if (external || review) {
+      setStatus(notice);
+      if (external || !review?.finding) setReview(undefined);
     }
   }
   return {
     view,
     status,
     retry,
+    stale,
     review,
+    version: (record.draft.runbooks?.at(-1) ?? runbook).version,
     changed: record.draft.baseline?.changed,
     running: !!job,
     run,
     invalidate,
-    edit: (edit: Parameters<Change>[0]) => {
-      invalidate(false);
-      change(edit);
-    },
     start: (entry: Entry) => {
+      edited.current = false;
       setRun((r) => r + 1);
       setStatus(entry.message);
       setRetry(!entry.approval);

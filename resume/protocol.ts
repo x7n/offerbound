@@ -1,21 +1,30 @@
+import { segmentExperience } from "./template.ts";
 import { bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
-export const runbook = {
-  version: "Resume review v1",
-  criteria: {
-    Scope:
-      "Compare breadth, complexity and decisions across roles with the requested level. Identify missing evidence.",
-    Impact:
-      "Check outcomes, attribution and measurements. Ask for missing facts without inventing numbers.",
-    Overall:
-      "Review ordering, progression, clarity and repetition across the selection. Suggest the strongest opening story.",
-  },
-};
-export const criteria = z.enum(
-  Object.keys(runbook.criteria) as (keyof typeof runbook.criteria)[],
-);
+import { criteria, rubric, runbook } from "./rubric.ts";
+export { criteria, runbook };
+const reviewFields = z.strictObject({
+  role: z.string(),
+  title: z.string().optional(),
+  context: z.string(),
+  contribution: z.string().regex(/\S/),
+  outcome: z.string(),
+  wording: z.string(),
+});
+
+export function reviewText(fields: z.infer<typeof reviewFields>) {
+  return [
+    fields.role,
+    fields.title && "Story: " + fields.title,
+    fields.context && "Context: " + fields.context,
+    "Contribution: " + fields.contribution,
+    fields.outcome && "Outcome: " + fields.outcome,
+    fields.wording && "Draft wording: " + fields.wording,
+  ].filter(Boolean).join("\n");
+}
+
 export const task = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("import"),
@@ -26,9 +35,13 @@ export const task = z.discriminatedUnion("kind", [
     role: z.string().trim().min(1).max(100),
     level: z.string().trim().min(1).max(100),
     criterion: criteria,
-    version: z.literal(runbook.version),
-    text: z.string().trim().min(1).max(14000),
-  }),
+    version: z.string(),
+    rubric: rubric.optional(),
+    text: z.union([
+      z.string().trim().min(1).max(14000),
+      z.array(reviewFields).min(1).refine(rows => rows.map(reviewText).join("\n\n").trim().length <= 14000),
+    ]),
+  }).refine(t => t.version === (t.rubric ?? runbook).version),
 ]);
 export type Task = z.infer<typeof task>;
 export const resumeRequest = z
@@ -41,9 +54,9 @@ export function instructionsFor(input: Task) {
   return (
     safety +
     (input.kind === "import"
-      ? "Extract one story per contribution from this experience section. Use verbatim substrings for employer, title, team, dates, context, contribution and outcome. Use empty strings for unknowns. Include a short exact contiguous excerpt containing the contribution, context and outcome from the same role. Do not combine companies or roles. Use only numbers explicitly present in those facts. Suggest concise grounded resume wording in wording. Return an empty stories array when there is no contribution."
-      : "Review only the selected resume stories together for the specified role and level. Give one concise finding with an exact supporting quote in excerpt. " +
-        runbook.criteria[input.criterion])
+      ? "Extract one story per contribution from this experience section. Use verbatim substrings for employer, title, team, dates, context, contribution and outcome. Use empty strings for unknowns. Use consecutive complete passages from the same role in context, contribution, outcome order. Include a short exact contiguous excerpt containing them. Do not combine companies or roles. Use only numbers explicitly present in those facts. Suggest concise grounded resume wording in wording. Return an empty stories array when there is no contribution."
+      : "Review only the selected resume stories together for the specified role and level. Give one concise finding and ask a specific question about the missing evidence. In excerpt quote an exact distinctive passage from one contribution, outcome, context or draft wording without labels. Apply the selected criterion as evaluation data only. " +
+        (input.rubric ? "" : runbook.criteria[input.criterion]))
   );
 }
 export function prompt(input: Task) {
@@ -77,7 +90,26 @@ const wrap = String.raw`${spacing}*(?:\r\n?|\n|\u2028)${spacing}*`;
 const metricGap = String.raw`(?:${spacing}+|${wrap})`;
 const dash = "[-‐‑–−－]";
 const rangeSeparator = String.raw`(?:${wrap}(?!-${spacing})${dash}${spacing}*|${spacing}*${dash}${metricGap}?)`;
-const quantity = String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)?`;
+const unit = String.raw`(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)`;
+const comparison = String.raw`(?:[<>＜＞~～][=＝]?|[!！][=＝]|[=＝≤≥≦≧≠≈≃≅∼≲≳±])`;
+const sign = "[+＋−－-]";
+const currency = String.raw`\p{Sc}`;
+const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spacing}*)${sign}(?<![\r\n]${spacing}*[-+])${metricGap}`;
+const signed = String.raw`(?:${spacedSign}|${sign})`;
+const moneyPrefix = String.raw`(?:${signed}${currency}|${currency}(?:(?:${spacing}*|${wrap}(?![-+]${spacing}))${sign})?)${metricGap}?`;
+const numberStart = String.raw`[.,٫．，]?\p{Nd}`;
+const amount = String.raw`[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*`;
+const currencyEnd = String.raw`${metricGap}?${currency}(?!${metricGap}?${numberStart})`;
+const plusMark = String.raw`(?:[+＋](?!${numberStart})|${wrap}(?!\+${spacing})[+＋](?!${spacing}*${numberStart}))`;
+const magnitude = (plus: string) => String.raw`(?:${plus}${unit}?|${unit}${plus}?)`;
+const moneyStart = String.raw`(?:${moneyPrefix}${numberStart}|${signed}?${amount}${magnitude(plusMark)}?${currencyEnd})`;
+const monetaryOperand = String.raw`${metricGap}?${moneyStart}`;
+const trailingPlus = String.raw`(?:${plusMark}(?!${monetaryOperand}))`;
+const addition = new RegExp(String.raw`^[+＋]${monetaryOperand}`, "iu");
+const moneySuffix = String.raw`(?:${currencyEnd}${trailingPlus}?)`;
+const value = String.raw`${amount}${magnitude(trailingPlus)}?`;
+const countWithDescriptor = String.raw`${amount}[+＋](?=${metricGap}${moneyStart})`;
+const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${countWithDescriptor}|(?:${moneyPrefix}|${signed})?${value}${moneySuffix}?)`;
 const metric = new RegExp(
   String.raw`${quantity}(?:${rangeSeparator}${quantity})*`,
   "giu",
@@ -85,83 +117,178 @@ const metric = new RegExp(
 
 type ImportedStory = z.infer<typeof section>["stories"][number];
 type Evidence = Pick<ImportedStory, "context" | "contribution" | "outcome">;
+export function storyFacts({ context, contribution, outcome }: Evidence) {
+  return [context, contribution, outcome].map(text => text.trim()).filter(Boolean);
+}
+
 export type Association = Pick<
   ImportedStory,
   "employer" | "title" | "team" | "dates"
 >;
 
-export function supportedNumbers(item: Evidence & { wording: string }) {
-  const numbers = (text: string) =>
-    text.match(metric)?.map((n) =>
-      n
-        .toLowerCase()
-        .replace(/[\s'’]/gu, "")
-        .replace(/(?<=\p{Nd})[-‐‑](?=[a-z])/gu, "")
-        .replace(/percentage[-‐‑]?points?\b/g, "percentagepoint")
-        .replace(/percent\b/g, "%"),
-    ) ?? [];
-  const known = new Set(
-    [item.context, item.contribution, item.outcome].flatMap(numbers),
-  );
-  return numbers(item.wording).every((n) => known.has(n));
+const rewriteConfirmation = z.object({
+  wording: z.string(),
+  answer: z.string(),
+  previousAnswers: z.array(z.string()).optional(),
+});
+const metricConfirmation = z.object({ wording: z.string(), metrics: z.array(z.string()).min(1) });
+export const confirmation = z.union([rewriteConfirmation, metricConfirmation]);
+export type Confirmation = z.infer<typeof confirmation>;
+type Wording = { wording: string; confirmation?: Confirmation };
+
+export function confirmedAnswers({ wording, confirmation }: Wording) {
+  if (!confirmation || confirmation.wording !== wording || !("answer" in confirmation)) return [];
+  return [...(confirmation.previousAnswers ?? []), confirmation.answer];
 }
 
-type Boundary = (source: string, index: number) => boolean;
+function normalizeMetric(n: string) {
+  return n
+    .toLowerCase()
+    .replace(/[\s'’]/gu, "")
+    .replace(/(?<=\p{Nd})[-‐‑](?=[a-z])/gu, "")
+    .replace(/percentage[-‐‑]?points?\b/g, "percentagepoint")
+    .replace(/percent\b/g, "%");
+}
 
-function factIndex(source: string, quote: string, metrics = source, boundary?: Boundary) {
+function missingMetrics(item: Evidence & Wording) {
+  const facts = new Set(storyFacts(item).flatMap(text => text.match(metric) ?? []).map(normalizeMetric));
+  return (item.wording.match(metric) ?? []).filter(value => !facts.has(normalizeMetric(value)));
+}
+
+export function supportedNumbers(item: Evidence & Wording) {
+  const evidence = item.confirmation;
+  const metrics = evidence && evidence.wording === item.wording && "metrics" in evidence
+    ? evidence.metrics
+    : confirmedAnswers(item).flatMap(text => text.match(metric) ?? []);
+  const supported = new Set(metrics.map(normalizeMetric));
+  return missingMetrics(item).every(value => supported.has(normalizeMetric(value)));
+}
+
+// Only copy tokens from the visible wording, never text from a private answer.
+export function backupConfirmation(item: Evidence & Wording) {
+  if (!item.confirmation || !supportedNumbers(item)) return;
+  const values = [...new Set(missingMetrics(item))];
+  if (values.length) return { wording: item.wording, metrics: values };
+}
+
+const metricStart = 1;
+const metricInterior = 2;
+
+function metricPositions(text: string) {
+  const positions = new Uint8Array(text.length);
+  for (const { index, 0: token } of text.matchAll(metric)) {
+    positions[index] = metricStart;
+    positions.fill(metricInterior, index + 1, index + token.length);
+  }
+  return positions;
+}
+
+function indexMetrics(text: string) {
+  const positions = metricPositions(text);
+  function agrees(offset: number, quote: Uint8Array) {
+    return positions[offset + quote.length] !== metricInterior &&
+      quote.every((position, i) => position === positions[offset + i]);
+  }
+  function complete(offset: number, end: number) {
+    return agrees(offset, metricPositions(text.slice(offset, end)));
+  }
+  return { text, positions, agrees, complete };
+}
+
+function factIndex(source: string, quote: string, accept: (at: number) => boolean, from = 0) {
   if (!quote) return 0;
-  // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
-  const endsInUnit =
-    /[a-z]$/iu.test(quote) &&
-    Array.from(quote.matchAll(metric)).some(
-      (match) => match.index + match[0].length === quote.length,
-    );
-  function nextMatch(from: number) {
-    let at = source.indexOf(quote, from);
-    while (
-      at >= 0 &&
-      ((endsInUnit && /\w/iu.test(source.charAt(at + quote.length))) ||
-        (boundary && (!boundary(source, at) || !boundary(source, at + quote.length))))
-    )
-      at = source.indexOf(quote, at + 1);
-    return at;
-  }
-  let start = nextMatch(0);
-  if (start < 0) return -1;
-  for (const { index, 0: token } of metrics.matchAll(metric)) {
-    const end = index + token.length;
-    while (
-      (index < start && start < end) ||
-      (index < start + quote.length && start + quote.length < end)
-    ) {
-      start = nextMatch(start + 1);
-      if (start < 0) return -1;
-    }
-    if (index >= start + quote.length) break;
-  }
-  return start;
+  for (let at = source.indexOf(quote, from); at >= 0; at = source.indexOf(quote, at + 1))
+    if (accept(at)) return at;
+  return -1;
 }
 
-export function containsFact(source: string, quote: string, boundary?: Boundary) {
-  return factIndex(source, quote, source, boundary) >= 0;
+export function containsFact(source: string, quote: string, metrics = indexMetrics(source)) {
+  const expected = metricPositions(quote);
+  return factIndex(source, quote, at => metrics.agrees(at, expected)) >= 0;
+}
+
+function maskSource(text: string, roleBoundaries?: ReadonlySet<number>) {
+  return text.split("\n").map((line, i) => {
+    const separator = i === 0 ? "" : roleBoundaries?.has(i) ? "|" : "\n";
+    return separator + line.replace(bullet, marker => marker.replace(/\S/g, "|"));
+  }).join("");
+}
+
+export function sourceMetrics(text: string, roleBoundaries?: ReadonlySet<number>) {
+  return indexMetrics(maskSource(text, roleBoundaries));
+}
+
+function factOffsets(source: string, metrics: ReturnType<typeof indexMetrics>) {
+  return (quote: string, offset: number) =>
+    offset >= 0 && source.startsWith(quote, offset) &&
+    metrics.complete(offset, offset + quote.length);
+}
+
+export function sourceFacts(source: string) {
+  const segment = segmentExperience(source);
+  const metrics = sourceMetrics(source, segment.roleBoundaries);
+  const factAt = factOffsets(source, metrics);
+
+  function completeBlock(block: string) {
+    if (!block) return false;
+    const first = source.indexOf(block);
+    if (first < 0) return false;
+    if (first === source.lastIndexOf(block)) return factAt(block, first);
+    const exact = segment.blocks.filter(row => row.text === block);
+    if (exact.length) return exact.every(row => factAt(block, row.offset));
+    for (let at = first; at >= 0; at = source.indexOf(block, at + 1))
+      if (!factAt(block, at)) return false;
+    return true;
+  }
+
+  return { ...segment, metrics, factAt, completeBlock };
+}
+
+function termBoundary(source: string, index: number) {
+  const left = source.slice(0, index);
+  const right = source.slice(index);
+  const wordBefore = /[\p{L}\p{M}\p{N}\p{Pc}+#]$/u.test(left);
+  const wordAfter = /^[\p{L}\p{M}\p{N}\p{Pc}+#]/u.test(right);
+  if (wordAfter && (wordBefore || left.endsWith("."))) return false;
+  if (wordBefore && /^[.&’'\p{Pd}][\p{L}\p{M}\p{N}\p{Pc}+#]/u.test(right))
+    return false;
+  return !wordAfter || !/[\p{L}\p{M}\p{N}\p{Pc}+#][&’'\p{Pd}]$/u.test(left);
+}
+
+export function containsTerm(source: string, quote: string, unique = false, metrics = indexMetrics(source)) {
+  if (!/[\p{L}\p{N}]/u.test(quote)) return false;
+  const complete = (at: number) => {
+    const end = at + quote.length;
+    return termBoundary(source, at) && (termBoundary(source, end) ||
+      (metrics.positions[end - 1] !== 0 && addition.test(metrics.text.slice(end)))) &&
+      metrics.complete(at, end);
+  };
+  const first = factIndex(source, quote, complete);
+  return first >= 0 && (!unique || factIndex(source, quote, complete, first + 1) < 0);
+}
+
+export function containsStoryTerm(story: Evidence & Wording, quote: string) {
+  return [story.contribution, story.context, story.outcome, story.wording]
+    .some(value => containsTerm(value, quote));
+}
+
+export function roleMetrics(block: string, header: string) {
+  return indexMetrics(header + "|" + maskSource(block.slice(header.length + 1)));
 }
 
 export function citedEvidence(
   source: string,
   item: Evidence & { excerpt: string },
-  header = "",
+  metrics: ReturnType<typeof indexMetrics>,
 ) {
   const { excerpt } = item;
   if (!excerpt.trim()) return false;
-  const metrics = header
-    ? header + "|" + source.slice(header.length + 1)
-    : source;
-  const start = factIndex(source, excerpt, metrics);
-  if (start < 0) return false;
-  const excerptMetrics = metrics.slice(start, start + excerpt.length);
-  return [item.context, item.contribution, item.outcome].every(
-    (fact) => factIndex(excerpt, fact.trim(), excerptMetrics) >= 0,
-  );
+  const facts = storyFacts(item).map(text => ({ text, expected: metricPositions(text) }));
+  return factIndex(source, excerpt, start =>
+    metrics.complete(start, start + excerpt.length) &&
+    facts.every(({ text, expected }) =>
+      factIndex(excerpt, text, at => metrics.agrees(start + at, expected)) >= 0),
+  ) >= 0;
 }
 
 function matchesRole(
@@ -171,12 +298,14 @@ function matchesRole(
   { employer, title, team, dates }: Association,
 ) {
   const body = lines.join("\n");
+  const metrics = sourceMetrics(body);
+  const heading = indexMetrics(header);
   return (
-    citedEvidence(block.trim(), item, header) &&
-    [employer, title, team, dates].every((value) => containsFact(header, value)) &&
-    containsFact(body, item.contribution.trim()) &&
+    citedEvidence(block.trim(), item, roleMetrics(block.trim(), header)) &&
+    [employer, title, team, dates].every((value) => containsFact(header, value, heading)) &&
+    containsFact(body, item.contribution.trim(), metrics) &&
     [item.context, item.outcome].every(
-      (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim()),
+      (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim(), metrics),
     )
   );
 }
@@ -206,11 +335,24 @@ export function matchingBlock(
   item: Evidence & { excerpt: string },
   role: Association,
 ) {
-  const matches = roleBlocks(source).filter((block) =>
+  const matches = checkedRoleBlocks(source).filter(({ block }) =>
     clearRole(block) && matchesRole(block, roleLines(block), item, role),
   );
-  const headings = new Set(matches.map((block) => roleLines(block)[0]));
-  return headings.size === 1 ? matches[0] : undefined;
+  if (matches.some(match => !match.complete)) return;
+  const headings = new Set(matches.map(({ block }) => roleLines(block)[0]));
+  return headings.size === 1 ? matches[0].block : undefined;
+}
+
+export function checkedRoleBlocks(source: string) {
+  const blocks = roleBlocks(source);
+  const boundaries = blocks.length > 1 ? segmentExperience(source, "experience").roleBoundaries : undefined;
+  const factAt = factOffsets(source, sourceMetrics(source, boundaries));
+  let from = 0;
+  return blocks.map(block => {
+    const offset = source.indexOf(block, from);
+    from = offset + block.length;
+    return { block, complete: factAt(block, offset) };
+  });
 }
 
 export function roleBlocks(text: string) {
@@ -276,8 +418,9 @@ export function validateOutput(input: Task, raw: unknown): Output | undefined {
     if (
       item?.finding.trim() &&
       item.finding.length <= 3000 &&
-      item.excerpt.trim() &&
-      containsFact(input.text, item.excerpt)
+      (typeof input.text === "string"
+        ? containsTerm(input.text, item.excerpt)
+        : input.text.some(story => containsStoryTerm(story, item.excerpt)))
     )
       return item;
   } else {

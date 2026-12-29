@@ -1,10 +1,15 @@
+import { flushSync } from "react-dom";
+import { EarlierFinding, Evaluation } from "../resume/Feedback";
+import type { Confirmation } from "../resume/protocol";
+import { reviewStories } from "../resume/evaluation";
+import { runbook } from "../resume/rubric";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { applicationFilter, filterHash } from "../interviews";
 import { targetUrl } from "../readiness";
 import { ResumeScan, type Entry } from "../resume/Sharing";
 import { ScanFlow } from "../resume/ScanFlow";
-import { canScanOriginal, useUploadScan } from "../resume/Scanning";
+import { canScanOriginal, isScanReceipt, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
 import { useEffect, useEffectEvent, useLayoutEffect, useState, useRef } from "react";
@@ -14,19 +19,21 @@ import {
   library,
   submissions,
   deleteResume,
+  DraftConflict,
   save,
   saveVersion,
   resumeName,
   hasResumeContent,
   matchesVersion,
   sameTemplate,
+  sameReviewInputs,
   historyFor,
   preserve,
   approvedText,
   type Change,
   type Resume,
 } from "../resume/store";
-import { PendingDraftCopies } from "../resume/Reuse";
+import { DraftSharing } from "../resume/Reuse";
 import { ExperienceTabs } from "../resume/Shared";
 import { BlankEditor, ResumeFields } from "../resume/BlankEditor";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
@@ -350,6 +357,7 @@ function Studio({
   const [state, setState] = useState<"Saved" | "Saving" | "Unsaved">(
     recovery ? "Unsaved" : "Saved",
   );
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [scan, setScan] = useState<Scan>();
   const [legacyBusy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -362,9 +370,16 @@ function Studio({
       .catch(() => setMessage("Copy history unavailable."));
   }, [initial.id]);
   const upload = useUploadScan(record, approval, change, request);
+  function invalidate(external = true) {
+    if (scan?.storyIds) {
+      request.current?.abort();
+      setScan(undefined);
+    }
+    upload.invalidate(external);
+  }
   const revisionChannel = "offerbound-resume-revisions-" + initial.id;
   const externalSave = useEffectEvent((revision: number) => {
-    if (revision > saved.current) upload.invalidate();
+    if (revision > saved.current) invalidate();
   });
   useEffect(() => {
     const channel = new BroadcastChannel(revisionChannel);
@@ -373,9 +388,9 @@ function Studio({
   }, [revisionChannel]);
   const [editorKey, setEditorKey] = useState(0);
   const [pendingCopies, setPendingCopies] = useState(0);
-  const [snapshotting, setSnapshotting] = useState(false);
+  const [committing, setCommitting] = useState(false);
   const [versionError, setVersionError] = useState("");
-  const busy = legacyBusy || upload.running || snapshotting;
+  const busy = legacyBusy || upload.running || committing;
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
       e.preventDefault();
@@ -385,26 +400,46 @@ function Studio({
       window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [state, busy]);
-  async function flush() {
+  function savedDraft(next: Resume, reviewChanged: boolean) {
+    saved.current = next.draft.revision;
+    if (reviewChanged) {
+      const channel = new BroadcastChannel(revisionChannel);
+      channel.postMessage(saved.current);
+      channel.close();
+    }
+    onSaved(next);
+  }
+  async function flush(agentBase?: Resume) {
     if (writing.current) return false;
     writing.current = true;
     setState("Saving");
     try {
       while (saved.current !== latest.current.draft.revision) {
         const next = latest.current;
-        await save(next.id, next.draft, saved.current);
-        saved.current = next.draft.revision;
-        const channel = new BroadcastChannel(revisionChannel);
-        channel.postMessage(saved.current);
-        channel.close();
+        const reviewChanged = await save(next.id, next.draft, saved.current);
+        savedDraft(next, reviewChanged);
         const waiting = pending.get(next.id);
         if (waiting?.record === next) pending.delete(next.id);
         else if (waiting) waiting.expected = saved.current;
-        onSaved(next);
       }
       setState("Saved");
       return true;
-    } catch {
+    } catch (error) {
+      if (
+        error instanceof DraftConflict &&
+        agentBase &&
+        saved.current === agentBase.draft.revision &&
+        latest.current.draft.revision === saved.current + 1
+      ) {
+        latest.current = agentBase;
+        pending.delete(agentBase.id);
+        setRecord(agentBase);
+        if (!error.stored || !sameReviewInputs(error.stored, agentBase.draft))
+          invalidate();
+        setMessage("Another tab saved a newer revision. Reopen before continuing.");
+        setState("Saved");
+        return false;
+      }
       setState("Unsaved");
       return false;
     } finally {
@@ -416,21 +451,24 @@ function Studio({
     const draft = structuredClone(latest.current.draft);
     edit(draft);
     const previous = latest.current;
+    const receipt = draft.receipts[previous.draft.receipts.length];
     const companiesChanged =
       JSON.stringify(draft.companies) !==
       JSON.stringify(previous.draft.companies);
-    const metadataChanged =
-      draft.name !== previous.draft.name ||
-      draft.targetCompany !== previous.draft.targetCompany ||
-      draft.targetRole !== previous.draft.targetRole;
-    if (restoring || metadataChanged) {
+    if (!receipt || !isScanReceipt(receipt)) {
       const contentChanged =
         companiesChanged ||
         !sameTemplate(draft.template, previous.draft.template);
-      if (restoring && !contentChanged && !metadataChanged) return true;
-      if (!contentChanged)
+      if (contentChanged) invalidate(false);
+      else {
+        if (
+          restoring &&
+          draft.name === previous.draft.name &&
+          draft.targetCompany === previous.draft.targetCompany &&
+          draft.targetRole === previous.draft.targetRole
+        ) return true;
         draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
-      else if (restoring) upload.invalidate(false);
+      }
     }
     draft.revision++;
     if (draft.baseline && companiesChanged) draft.baseline.changed = true;
@@ -438,29 +476,76 @@ function Studio({
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
     setMessage("");
-    return flush();
+    return flush(receipt ? previous : undefined);
   }
   const { draft, source } = record;
   const approved = approvedText(record);
+  const book = draft.runbooks?.at(-1) ?? runbook;
+  const rows = reviewStories(draft.companies);
+  const baseline = draft.baseline;
+  const findings = [baseline?.link?.selection.length === baseline?.count ? baseline : undefined, ...draft.findings.slice().reverse()].flatMap(item =>
+    item?.link && item.requestId ? [{ ...item, link: item.link, requestId: item.requestId }] : []);
+  const progress = scan?.storyIds ? {
+    ids: scan.storyIds, label: scan.label,
+    text: scan.storyIds.length === 1 && scan.cards[0]?.type === "finding" ? scan.cards[0].fields.finding : undefined,
+  } : upload.review?.pending && upload.review.storyIds ? {
+    ids: upload.review.storyIds, label: "Overall review",
+    text: upload.review.storyIds.length === 1 ? upload.review.preview : undefined,
+  } : undefined;
   const versions = draft.versions ?? [];
   const empty = !hasResumeContent(draft);
   const unchanged = matchesVersion(record);
   const canNavigate = !busy && !deleting && state === "Saved";
   const ready = canNavigate && pendingCopies === 0;
-  const canOpenCopy = useRef(false);
+  const readyRef = useRef(false);
   useLayoutEffect(() => {
-    canOpenCopy.current = ready;
+    readyRef.current = ready;
   }, [ready]);
+  async function applyRewrite(id: string, confirmation: Confirmation, signal: AbortSignal) {
+    const next = structuredClone(record.draft);
+    const story = next.companies
+      .flatMap((company) => company.roles.flatMap((role) => role.stories))
+      .find((item) => item.id === id);
+    if (!story) return false;
+    if (story.detected) story.detected = false;
+    story.wording = confirmation.wording;
+    story.approved = false;
+    story.confirmation = confirmation;
+    next.revision++;
+    if (next.baseline) next.baseline.changed = true;
+    let locked = false;
+    try {
+      const changed = await save(record.id, next, draft.revision, () => {
+        signal.throwIfAborted();
+        if (retired.current || !readyRef.current || writing.current ||
+            latest.current !== record || !workspace.isCurrent()) throw Error("Stale rewrite");
+        locked = true;
+        flushSync(() => setCommitting(true));
+      });
+      const accepted = { ...record, draft: next };
+      latest.current = accepted;
+      setRecord(accepted);
+      savedDraft(accepted, changed);
+      invalidate(false);
+      setMessage("");
+      return true;
+    } catch (error) {
+      if (error instanceof DraftConflict && !signal.aborted && latest.current === record) {
+        if (!error.stored || !sameReviewInputs(error.stored, draft)) invalidate();
+        setMessage("Another tab saved a newer revision. Reopen before continuing.");
+      }
+      return false;
+    } finally {
+      if (locked) setCommitting(false);
+    }
+  }
   const canSnapshot = ready && !empty && !unchanged;
   async function snapshot() {
     if (!canSnapshot || writing.current) return;
-    setSnapshotting(true);
+    setCommitting(true);
     setVersionError("");
     try {
       const next = await saveVersion(record);
-      const channel = new BroadcastChannel(revisionChannel);
-      channel.postMessage(next.draft.revision);
-      channel.close();
       onSaved(next);
       back(
         "Version " + next.draft.versions!.length + " saved in this browser.",
@@ -469,7 +554,7 @@ function Studio({
       setVersionError(
         "Could not save a version. Check storage and retry, or reload if another tab changed this draft.",
       );
-      setSnapshotting(false);
+      setCommitting(false);
     }
   }
   async function discard() {
@@ -508,7 +593,7 @@ function Studio({
     }
   }
   return (
-    <div className="studio" inert={snapshotting}>
+    <div className="studio" inert={committing}>
       {notice && <p role="status">{notice}</p>}
       <div className={upload.running ? "intro scanning" : "intro"}>
         <span className="cap">
@@ -579,7 +664,7 @@ function Studio({
               duplicate={(copy, active) =>
                 duplicate(
                   copy,
-                  active && canOpenCopy.current && !writing.current &&
+                  active && readyRef.current && !writing.current &&
                     !retired.current && latest.current.draft.revision === draft.revision,
                 )
               }
@@ -607,10 +692,11 @@ function Studio({
           />
           <small role="status">{state} in this browser</small>
         </div>
+        {message && <p role="status">{message}</p>}
         {state === "Unsaved" && (
           <div role="alert">
             Save failed. Check storage or another tab for changes. Copy your
-            work before leaving.<button onClick={flush}>Retry save</button>
+            work before leaving.<button onClick={() => flush()}>Retry save</button>
           </div>
         )}
         {records.length > 1 && (
@@ -657,6 +743,7 @@ function Studio({
       ) : (
         <>
           {!source.blank &&
+            !upload.stale &&
             !busy &&
             state === "Saved" &&
             canScanOriginal(draft) && (
@@ -669,26 +756,38 @@ function Studio({
                 <ResumeScan
                   workspace={workspace}
                   source={source.text}
+                  book={book}
                   start={upload.start}
                 />
               </details>
             )}
           <ScanFlow {...{ upload }} stop={() => request.current?.abort()}>
-            <PendingDraftCopies value={setPendingCopies}>
+            <Evaluation.Provider value={{
+              record, rows, findings, book,
+              busy, setBusy, workspace, activeRef: request, ready,
+              change, applyRewrite, answers,
+              setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),
+              stale: upload.stale, pending: upload.stale ? undefined : progress,
+            }}>
+            <DraftSharing value={{ setPendingCopies, record, canShare: state === "Saved" && !upload.stale }}>
               <Editor
                 key={editorKey}
                 record={record}
-                change={upload.edit}
+                change={change}
                 scan={scan}
                 preview={upload.view}
               />
-            </PendingDraftCopies>
+            </DraftSharing>
+            </Evaluation.Provider>
           </ScanFlow>
-          {!upload.running && (
+          <div hidden={upload.running}>
             <Requests
+              savedRecord={() => latest.current.draft.revision === saved.current ? latest.current : undefined}
+              stale={upload.stale}
+              ready={ready}
               {...{
                 record,
-                change: upload.edit,
+                change,
                 workspace,
                 busy,
                 setBusy,
@@ -697,7 +796,26 @@ function Studio({
                 setScan,
               }}
             />
-          )}
+          </div>
+          {findings.map(item => {
+            const answer = answers[item.requestId];
+            if (!answer || rows.some(row => row.id === item.link.storyId)) return null;
+            return <EarlierFinding key={item.requestId} item={item} answer={answer} />;
+          })}
+          {draft.previousBaselines?.map((item, i) => (
+            <details key={item.requestId ?? i}>
+              <summary>Earlier scan · {item.version}</summary>
+              <p>{item.finding}</p>
+              <q>{item.excerpt}</q>
+              <p className="response">{item.selection}</p>
+              {item.requestId && answers[item.requestId] && (
+                <label>
+                  Your answer
+                  <textarea readOnly rows={3} value={answers[item.requestId]} />
+                </label>
+              )}
+            </details>
+          ))}
           {!!draft.findings.length && (
             <section className="section">
               <h2>Whole-resume findings</h2>
@@ -737,7 +855,6 @@ function Studio({
                 Export TXT
               </button>
             </div>
-            <p role="status">{message}</p>
             {!!copies.length && (
               <details>
                 <summary>Approved text history ({copies.length})</summary>

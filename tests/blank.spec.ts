@@ -54,6 +54,24 @@ test("untouched blank resumes leave no records or prompts", async ({
   expect(await counts(page)).toEqual([0, 0, 0]);
 });
 
+test("discarding a blank leaves the next import and its review independent", async ({ page }) => {
+  await page.goto("/experience");
+  await start(page);
+  await page.getByLabel("Resume name").fill("Discard this blank");
+  await back(page);
+  await page.getByRole("dialog").getByText("Leave without saving").click();
+  expect(await counts(page)).toEqual([0, 0, 0]);
+  await page.getByLabel("Paste resume").fill("Experience\nCedar Labs | Engineer\n- Built release dashboards.");
+  await page.getByText("Review input", { exact: true }).click();
+  await expect(page.getByText(/Resume evaluation runbook/)).toBeVisible();
+  await page.locator(".company-head").click();
+  await expect(page.locator(".story-summary")).toContainText("Built release dashboards.");
+  await expect(page.getByLabel("Resume name")).not.toHaveValue("Discard this blank");
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await expect(page.getByText("Open and edit", { exact: true })).toHaveCount(1);
+  expect(await counts(page)).toEqual([1, 1, 1]);
+});
+
 test("keep editing, discard and save a draft through same-tab navigation", async ({
   page,
 }) => {

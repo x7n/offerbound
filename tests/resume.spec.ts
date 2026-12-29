@@ -1,6 +1,6 @@
 import { emptyTemplate, experienceBlocks, profileMatcher, readTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
-import { appendSection, approvedText, localCompanies, supported, type Resume } from "../resume/store";
+import { appendSection, sourceChecks, approvedText, localCompanies, type Resume } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
 import { readResult } from "../resume/events";
@@ -97,7 +97,7 @@ test("unseparated employers require a narrower role excerpt", () => {
   for (const text of ["Contoso: Designed billing.", "Contoso：Designed billing."]) {
     expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeUndefined();
     const manual = { ...item, proposal: "", approved: false };
-    expect(supported({ name: "Synthetic", text }, manual, item)).toBe(true);
+    expect(sourceChecks({ text }).supports(manual, item)).toBe(true);
   }
 });
 
@@ -108,7 +108,7 @@ test("imports without location only reuse roles without location", () => {
     template: emptyTemplate(), revision: 0, receipts: [], findings: [],
     companies: [{ employer: story.employer, roles: [paris] }],
   };
-  appendSection(draft, { stories: [story, story] }, selection, selection);
+  appendSection(draft, { stories: [story, story] }, selection, sourceChecks({ text: selection }));
   expect(draft.companies).toHaveLength(1);
   const roles = draft.companies[0].roles;
   expect(roles).toHaveLength(2);
@@ -127,8 +127,8 @@ test("imported roles stay separate by source heading across requests", () => {
   const item = { ...story, contribution: billing, excerpt: billing, wording: billing };
   const blocks = [paris, london.replace(story.excerpt, billing), london];
   const original = blocks.join("\n\n");
-  appendSection(draft, { stories: [story, item] }, blocks.slice(0, 2).join("\n\n"), original);
-  appendSection(draft, { stories: [story] }, london, original);
+  appendSection(draft, { stories: [story, item] }, blocks.slice(0, 2).join("\n\n"), sourceChecks({ text: original }));
+  appendSection(draft, { stories: [story] }, london, sourceChecks({ text: original }));
   const roles = draft.companies[0].roles;
   expect(roles).toHaveLength(2);
   roles[0].location = "Paris";
@@ -150,11 +150,11 @@ test("identical contributions need a citation that identifies one heading", () =
     id: "test", source: { name: "Synthetic", text },
     draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
   };
-  expect(() => appendSection(record.draft, ambiguous, text, record.source.text)).toThrow();
+  expect(() => appendSection(record.draft, ambiguous, text, sourceChecks(record.source))).toThrow();
   expect(record.draft.companies).toHaveLength(0);
   const stories = [london, paris].map((excerpt) => ({ ...story, excerpt }));
   expect(validateOutput(input, { stories })).toBeTruthy();
-  appendSection(record.draft, { stories }, text, record.source.text);
+  appendSection(record.draft, { stories }, text, sourceChecks(record.source));
   const roles = record.draft.companies[0].roles;
   expect(roles.map((role) => role.stories[0].origin?.block)).toEqual([london, paris]);
   roles[0].stories[0].approved = true;
@@ -171,7 +171,7 @@ test("a numeric bullet after a role date remains independently citable", () => {
     id: "test", source: { name: "Synthetic", text },
     draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
   };
-  appendSection(record.draft, output, text, record.source.text);
+  appendSection(record.draft, output, text, sourceChecks(record.source));
   record.draft.companies[0].roles[0].stories[0].approved = true;
   expect(approvedText(record)).toBe(contribution);
 });
@@ -194,16 +194,16 @@ test("imported headings leave signed and numeric contributions independently cit
         id: "test", source,
         draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
       };
-      appendSection(record.draft, output, text, record.source.text);
+      appendSection(record.draft, output, text, sourceChecks(record.source));
       const saved = record.draft.companies[0].roles[0].stories[0];
       saved.approved = true;
       expect(approvedText(record)).toBe(contribution);
       const manual = { ...item, approved: true, proposal: "" };
-      expect(supported(source, manual, item)).toBe(false);
+      expect(sourceChecks(source).supports(manual, item)).toBe(false);
       const truncated = contribution.slice(1);
       const claim = { ...item, contribution: truncated, wording: truncated };
       expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
-      expect(supported(source, { ...manual, ...claim }, item)).toBe(false);
+      expect(sourceChecks(source).supports({ ...manual, ...claim }, item)).toBe(false);
     }
   }
 });
@@ -222,7 +222,7 @@ test("imported bullet evidence stays bound to the original role", () => {
   };
   const output = validateOutput({ ...selected, text: selection }, { stories: [item] });
   if (!output || !("stories" in output)) throw Error("Valid bullet excerpt rejected");
-  appendSection(record.draft, output, selection, record.source.text);
+  appendSection(record.draft, output, selection, sourceChecks(record.source));
   const company = record.draft.companies[0];
   const role = company.roles[0];
   const proposal = role.stories[0];
@@ -236,11 +236,11 @@ test("imported bullet evidence stays bound to the original role", () => {
   company.employer = "Contoso";
   expect(approvedText(record)).toBe("");
   company.employer = item.employer;
-  expect(supported(record.source, { ...proposal, origin: undefined }, item)).toBe(false);
+  expect(sourceChecks(record.source).supports({ ...proposal, origin: undefined }, item)).toBe(false);
   Object.assign(proposal, {
     excerpt: "Saved 60%.", contribution: "Saved 60%.", wording: "Saved 60%.", outcome: "",
   });
-  expect(supported(record.source, proposal, item)).toBe(false);
+  expect(sourceChecks(record.source).supports(proposal, item)).toBe(false);
   expect(approvedText(record)).toBe("");
 });
 
@@ -255,15 +255,15 @@ test("separate facts cannot manufacture a magnitude or grouped quantity", () => 
     expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeUndefined();
     const manual = { ...item, excerpt: "", proposal: "", approved: true };
     const original = { name: "Synthetic", text };
-    expect(supported(original, manual, story)).toBe(false);
-    expect(supported(original, { ...manual, wording: "Built 5 services." }, story)).toBe(true);
+    expect(sourceChecks(original).supports(manual, story)).toBe(false);
+    expect(sourceChecks(original).supports({ ...manual, wording: "Built 5 services." }, story)).toBe(true);
   }
 });
 
 test("a percentage supports equivalent wording but a project count does not", () => {
   for (const contribution of ["Managed 5 projects.", "Saved 5%.", "Saved 5 percent."]) {
     const item = { ...story, contribution, wording: "A 5-percent saving.", excerpt: "", proposal: "", approved: true };
-    expect(supported({ name: "Synthetic", text: "" }, item, story)).toBe(contribution !== "Managed 5 projects.");
+    expect(sourceChecks({ text: "" }).supports(item, story)).toBe(contribution !== "Managed 5 projects.");
   }
 });
 
@@ -283,10 +283,10 @@ test("percentage points require evidence in the same unit", () => {
       "A 5-percentage-point gain.",
       "A 5-percentage-\npoint gain.",
     ]) {
-      expect(supported(source, { ...item, wording }, story)).toBe(points);
+      expect(sourceChecks(source).supports({ ...item, wording }, story)).toBe(points);
     }
     if (points) {
-      expect(supported(source, { ...item, wording: "Saved 5%." }, story)).toBe(false);
+      expect(sourceChecks(source).supports({ ...item, wording: "Saved 5%." }, story)).toBe(false);
     }
   }
 });
@@ -300,7 +300,7 @@ test("hyphenated wording requires the full magnitude", () => {
     const manual = { ...item, approved: true, proposal: "" };
     const original = { name: "Synthetic", text: input.text };
     expect(!!validateOutput(input, { stories: [item] })).toBe(quantity !== "5");
-    expect(supported(original, manual, story)).toBe(quantity !== "5");
+    expect(sourceChecks(original).supports(manual, story)).toBe(quantity !== "5");
   }
 });
 
@@ -316,7 +316,7 @@ test("paragraph breaks keep role quantities and citations independent", () => {
       ...story, contribution: text, excerpt: text, proposal: "", approved: true,
       wording: "Led a team of 5500",
     };
-    expect(supported({ name: "Synthetic", text }, manual, story)).toBe(false);
+    expect(sourceChecks({ text }).supports(manual, story)).toBe(false);
   }
 
   const selection = left + "\n\n" + right;
@@ -331,7 +331,7 @@ test("paragraph breaks keep role quantities and citations independent", () => {
     id: "test", source: { name: "Synthetic", text: selection },
     draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
   };
-  appendSection(record.draft, output, selection, record.source.text);
+  appendSection(record.draft, output, selection, sourceChecks(record.source));
   for (const company of record.draft.companies)
     company.roles[0].stories[0].approved = true;
   expect(approvedText(record)).toBe("Led a team of 5\n\nBuilt tests.");
@@ -350,7 +350,7 @@ test("a date range cannot separate an inline role from its contribution", () => 
       ...claim, origin: { ...role, block: text }, proposal: claim.wording, approved: true,
     };
     const original = { name: "Synthetic", text };
-    expect(supported(original, saved, role)).toBe(false);
+    expect(sourceChecks(original).supports(saved, role)).toBe(false);
     expect(approvedText({
       id: "test", source: original,
       draft: {
@@ -375,7 +375,7 @@ test("a role date cannot supply a contribution, context or outcome metric", () =
       id: "test", source: { name: "Synthetic", text },
       draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies: [] },
     };
-    appendSection(record.draft, { stories: [item] }, text, record.source.text);
+    appendSection(record.draft, { stories: [item] }, text, sourceChecks(record.source));
     const proposal = record.draft.companies[0].roles[0].stories[0];
     proposal.approved = true;
     expect(approvedText(record)).toBe("Built tests.");
@@ -383,10 +383,84 @@ test("a role date cannot supply a contribution, context or outcome metric", () =
       const claim = { ...item, [field]: year, wording: "Built " + year + " tests." };
       expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
       Object.assign(proposal, claim);
-      expect(supported(record.source, proposal, item)).toBe(false);
+      expect(sourceChecks(record.source).supports(proposal, item)).toBe(false);
       expect(approvedText(record)).toBe("");
     }
   }
+});
+
+test("a structural bullet cannot supply a signed imported fact", () => {
+  for (const marker of ["-", "+"]) {
+    for (const amount of ["$2 million", "4%", "20K€+"]) {
+      const line = marker + " " + amount + " saved.";
+      const text = first.replace("Built tests.", "- Built tests.") + "\n" + line;
+      const checks = sourceChecks({ text });
+      const item = { ...story, excerpt: text };
+      for (const field of ["context", "contribution", "outcome"]) {
+        const claim = { ...item, [field]: line, wording: marker + amount + " saved." };
+        expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+        const role = { ...story, sourceBlock: text };
+        const manual = { ...claim, approved: true, proposal: "" };
+        expect(checks.supports(manual, role)).toBe(false);
+        const saved = { ...manual, proposal: claim.wording, origin: { ...story, block: text } };
+        expect(checks.supports(saved, role)).toBe(false);
+      }
+    }
+  }
+});
+
+test("numbered list markers cannot support imported quantities", () => {
+  for (const line of ["2. Built dashboards.", "  2)\tBuilt dashboards."]) {
+    const text = first + "\n" + line;
+    const checks = sourceChecks({ text });
+    for (const field of ["context", "contribution", "outcome"]) {
+      const claim = { ...story, [field]: line.trim(), excerpt: text, wording: "Built 2 dashboards." };
+      expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+      const role = { ...story, sourceBlock: text };
+      const saved = { ...claim, approved: true, proposal: claim.wording, origin: { ...story, block: text } };
+      expect(checks.supports(saved, role)).toBe(false);
+    }
+  }
+  for (const contribution of ["2.5 million users.", "2 dashboards built."]) {
+    const text = first.replace(story.excerpt, contribution);
+    const result = { stories: [{ ...story, contribution, excerpt: contribution, wording: contribution }] };
+    expect(validateOutput({ ...selected, text }, result)).toEqual(result);
+  }
+});
+
+test("arithmetic signs must match the cited occurrence in imported facts", () => {
+  for (const signed of ["+ $5K", "＋ 5K€", "+\n$5K", "+ 4%"]) {
+    const sum = "Managed $20K " + signed + ".";
+    const text = first + "\n- " + sum;
+    const checks = sourceChecks({ text });
+    expect(containsFact(text, signed)).toBe(false);
+    expect(checks.contains(signed)).toBe(false);
+    expect(containsFact(text, sum)).toBe(true);
+    for (const field of ["context", "contribution", "outcome"]) {
+      const claim = { ...story, [field]: signed, excerpt: text, wording: signed };
+      expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+      const role = { ...story, sourceBlock: text };
+      const manual = { ...claim, approved: true, proposal: "" };
+      expect(checks.supports(manual, role)).toBe(false);
+      expect(checks.supports({ ...manual, proposal: signed, origin: { ...story, block: text } }, role)).toBe(false);
+    }
+    const repeated = text + "\n- Net change was " + signed + ".";
+    expect(containsFact(repeated, signed)).toBe(true);
+    const claim = { ...story, contribution: signed, excerpt: signed, wording: signed };
+    expect(validateOutput({ ...selected, text: repeated }, { stories: [claim] })).toEqual({ stories: [claim] });
+  }
+});
+
+test("manual citations accept only a genuine signed occurrence within the excerpt", () => {
+  const contribution = "- $2 million net.";
+  const text = first.replace(story.excerpt, contribution + "\n- " + contribution);
+  for (const excerpt of [contribution, text]) {
+    const result = { stories: [{ ...story, contribution, wording: contribution, excerpt }] };
+    expect(validateOutput({ ...selected, text }, result)).toEqual(result);
+  }
+  const excerpt = text.split("\n").slice(0, 2).join("\n");
+  const claim = { ...story, contribution, wording: contribution, excerpt };
+  expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
 });
 
 test("independent numeric bullets cannot supply a range", () => {
@@ -400,8 +474,8 @@ test("independent numeric bullets cannot supply a range", () => {
     expect(validateOutput({ ...selected, text }, { stories: [item] })).toBeUndefined();
     const manual = { ...item, approved: true, proposal: "" };
     const source = { name: "Synthetic", text };
-    expect(supported(source, manual, story)).toBe(false);
-    expect(supported(source, { ...manual, wording: value + " savings" }, story)).toBe(true);
+    expect(sourceChecks(source).supports(manual, story)).toBe(false);
+    expect(sourceChecks(source).supports({ ...manual, wording: value + " savings" }, story)).toBe(true);
   }
 });
 
@@ -412,10 +486,10 @@ test("a single wrap on either side of a range separator preserves both endpoints
     const item = { ...story, contribution, excerpt: contribution, approved: true, proposal: "" };
     for (const wording of ["5", "10%", "-10%"]) {
       expect(containsFact(contribution, wording)).toBe(false);
-      expect(supported(source, { ...item, wording }, story)).toBe(false);
+      expect(sourceChecks(source).supports({ ...item, wording }, story)).toBe(false);
     }
     const wording = range.includes("–") ? "5–10%" : "5-10%";
-    expect(supported(source, { ...item, wording }, story)).toBe(true);
+    expect(sourceChecks(source).supports({ ...item, wording }, story)).toBe(true);
   }
   expect(containsFact("5-\n\n10%", "10%")).toBe(true);
   expect(containsFact("5\r\n \r\n-10%", "-10%")).toBe(true);
@@ -437,12 +511,12 @@ test("line wraps preserve quantities within a single fact", () => {
     const claim = { ...story, excerpt, contribution: excerpt, wording: "Built " + wrapped + " services." };
     expect(validateOutput(input, { stories: [claim] })).toBeUndefined();
     const manual = { ...claim, approved: true, proposal: "" };
-    expect(supported({ name: "Synthetic", text: input.text }, manual, story)).toBe(false);
+    expect(sourceChecks({ text: input.text }).supports(manual, story)).toBe(false);
 
     const original = { name: "Synthetic", text: "Built " + wrapped + " services." };
     const citation = { ...manual, excerpt: "Built 5", contribution: "Built 5", wording: "Built 5" };
-    expect(supported(original, citation, story)).toBe(false);
-    expect(supported(original, {
+    expect(sourceChecks(original).supports(citation, story)).toBe(false);
+    expect(sourceChecks(original).supports({
       ...manual, excerpt: original.text, contribution: original.text,
       wording: "Built " + whole + " services.",
     }, story)).toBe(true);
@@ -455,10 +529,10 @@ test("a pipe in manual prose cannot split a wrapped quantity", () => {
     ...story, approved: true, proposal: "", contribution: "Served 1\n500 users.",
     excerpt: source.text, wording: "Served 1500 users.",
   };
-  expect(supported(source, manual, story)).toBe(true);
+  expect(sourceChecks(source).supports(manual, story)).toBe(true);
   for (const excerpt of ["500 users.", source.text]) {
     const claim = { ...manual, excerpt, contribution: "500 users.", wording: "Served 500 users." };
-    expect(supported(source, claim, story)).toBe(false);
+    expect(sourceChecks(source).supports(claim, story)).toBe(false);
     expect(approvedText({
       id: "test", source,
       draft: {
@@ -479,9 +553,9 @@ test("manual citations preserve complete quantities despite surrounding sections
     contribution: "Served 1 500 users.", excerpt: "Served 1 500 users.",
     wording: "Served 1 500 users.",
   };
-  expect(supported(original, manual, story)).toBe(true);
+  expect(sourceChecks(original).supports(manual, story)).toBe(true);
   for (const excerpt of ["500 users.", manual.excerpt]) {
-    expect(supported(original, {
+    expect(sourceChecks(original).supports({
       ...manual, excerpt, contribution: "500 users.", wording: "Served 500 users.",
     }, story)).toBe(false);
   }
@@ -499,7 +573,7 @@ test("editing a proposal cannot combine evidence from separate roles", () => {
       origin: { ...story, block: first },
       excerpt: text, outcome: "Saved 40%.", wording: "Built tests. Saved 40%.",
     };
-    expect(supported(original, edited, story)).toBe(false);
+    expect(sourceChecks(original).supports(edited, story)).toBe(false);
     expect(approvedText({
       id: "test", source: original,
       draft: {
@@ -532,7 +606,7 @@ test("a clipped word cannot create a new magnitude in a citation", () => {
   for (const quote of [excerpt, contribution]) {
     const claim = { ...item, excerpt: quote };
     expect(validateOutput(task, { stories: [claim] })).toBeUndefined();
-    expect(supported({ name: "Synthetic", text }, {
+    expect(sourceChecks({ text }).supports({
       ...claim, approved: true, proposal: "",
     }, story)).toBe(false);
   }
@@ -543,8 +617,32 @@ test("a clipped word cannot create a new magnitude in a citation", () => {
   })).toBeTruthy();
 });
 
+test("approved text checks each story and scopes repeated blocks to its original", () => {
+  const block = first.replace("Built tests.", "- Built tests.\n- Saved 3");
+  const approved = { ...story, approved: true, proposal: "" };
+  const saved = { ...approved, contribution: "Saved 3", excerpt: "Saved 3", wording: "Saved 3" };
+  const missing = { ...approved, contribution: "Built apps.", excerpt: "Built apps.", wording: "Built apps." };
+  const draft = {
+    template: emptyTemplate(), revision: 0, receipts: [], findings: [],
+    companies: [{ employer: story.employer, roles: [{ ...story, sourceBlock: block, stories: [approved, missing, saved] }] }],
+  };
+  const read = (text: string) => approvedText({ id: "test", source: { name: "Synthetic", text }, draft });
+  expect(read(block)).toBe("Built tests.\n\nSaved 3");
+  expect(read(block + "\n  million dollars.")).toBe("");
+  expect(read(block)).toBe("Built tests.\n\nSaved 3");
+});
+
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["≤ − 4%", "4%"], ["20K€+", "20K€"], ["20K€＋", "20K€"],
+    ["− 2 million €", "2 million €"], ["≤ − 2 million €", "− 2 million €"],
+    ["≥$2 million", "$2 million"], ["≥$2 million", "2 million"],
+    ["<= € 5K", "€ 5K"], ["−£3M", "£3M"], ["$-2", "-2"],
+    ["$2-$5", "$5"], ["2€-5€", "2€"], ["≈ 2 million €", "≈ 2 million"],
+    ["≥99.9%", "99.9%"], ["<= 5K", "5K"], ["≈ 5-10%", "5-10%"],
+    ["＞＝－１５％", "－１５％"], ["~20+", "20+"],
+    ["20+", "20"], ["２０＋", "２０"], ["5K＋", "5K"], ["20%+", "20%"],
+    ["5 million+", "5 million"], ["5+ million", "5+"], ["10-20+", "10-20"],
     ["5-10%", "-10%"], ["5-10%", "5"], ["5-10%", "510%"],
     ["5%-10%", "-10%"], ["5–10%", "10%"], ["-5--1%", "-1%"],
     ["-10%", "10%"], ["−10%", "10%"],
@@ -587,7 +685,7 @@ test("only complete source metrics support imports, approvals and exports", () =
         ...claim, approved: true, proposal: claim.wording,
         origin: { ...story, block: original.text },
       };
-      expect(supported(original, draftStory, story)).toBe(false);
+      expect(sourceChecks(original).supports(draftStory, story)).toBe(false);
       expect(approvedText({
         id: "test", source: original,
         draft: {
@@ -866,7 +964,7 @@ test("piped contributions and dated titles keep their original role boundaries",
           contribution: "Led sales.", wording: "Led sales.", excerpt: "Led sales." },
       ];
       expect(validateOutput({ ...selected, text }, { stories })).toEqual({ stories });
-      appendSection(record.draft, { stories }, text, original);
+      appendSection(record.draft, { stories }, text, sourceChecks({ text: original }));
       for (const company of record.draft.companies) {
         const proposal = company.roles[0].stories[0];
         expect(proposal.origin?.employer).toBe(company.employer);
@@ -1060,7 +1158,10 @@ test("partial sections survive edits, cancellation and rejected output, then rev
       level,
       criterion,
       version: "Resume review v1",
-      text: "NORTHWIND · Engineer · 2020 - 2024\nContribution: Built tests.\nDraft wording: Built tests for releases.",
+      text: [{
+        role: "NORTHWIND · Engineer · 2020 - 2024", context: "", contribution: "Built tests.",
+        outcome: "", wording: "Built tests for releases.",
+      }],
     }));
   async function preview(model: string, tasks: readonly Task[]) {
     await text("Preview requests").click();
@@ -1136,6 +1237,8 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(page.getByLabel("Draft in progress")).toHaveCount(0);
   await expect(wording).toHaveValue("Built tests for releases.");
   await expect(head).toHaveAttribute("aria-expanded", "true");
+  await expect(dest).toHaveValue("");
+  await dest.selectOption("claude/claude-sonnet-5-6");
   await text("Choose experience excerpts").click();
   await checks.first().check();
   await preview(model, [selected]);
@@ -1145,25 +1248,37 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   expect(calls[2]).toEqual({ ...claude, task: selected });
   await expect(head).toContainText("1 story");
   await wording.fill("Built tests for releases.  \n");
+  await expect(dest).toHaveValue("");
+  await dest.selectOption("claude/claude-sonnet-5-6");
   await text("Evaluate with runbook").click();
+  await expect(dest).toHaveValue("");
+  await dest.selectOption("claude/claude-sonnet-5-6");
+  await text("Extract stories").click();
+  await expect(dest).toHaveValue("");
+  await text("Evaluate with runbook").click();
+  await dest.selectOption("claude/claude-sonnet-5-6");
   await checks.first().check();
   await expect(text("Preview requests")).toBeDisabled();
   await page.getByLabel("Target role").fill("Engineer");
   await expect(text("Preview requests")).toBeDisabled();
-  await page.getByLabel("Level").fill("Staff");
+  await page.getByLabel("Level", { exact: true }).fill("Staff");
   await preview(model, reviews("Staff"));
-  await page.getByLabel("Level").fill(" Principal ");
+  await page.getByLabel("Level", { exact: true }).fill(" Principal ");
   await expect(text("Approve and send")).toHaveCount(0);
   await preview(model, reviews("Principal"));
   await text("Approve and send").click();
   await expect(text("Scope finding")).toBeVisible();
   await expectLiveBeam(page);
   await expect(text("Overall finding")).toHaveCount(0);
+  await expect.poll(() => calls[4]?.task).toEqual(reviews("Principal")[1]);
   await wording.fill("Built automated tests.");
   finish();
-  await expect(text("Overall finding")).toBeVisible();
+  await expect(page.getByText(/Canceled. Sent text/)).toBeVisible();
+  await expect(text("Scope finding")).toBeVisible();
+  await expect(text("Impact finding")).toHaveCount(0);
+  await expect(text("Overall finding")).toHaveCount(0);
   expect(calls.slice(3)).toEqual(
-    reviews("Principal").map((task) => ({ ...claude, task })),
+    reviews("Principal").slice(0, 2).map((task) => ({ ...claude, task })),
   );
   await expect(wording).toBeFocused();
   expect(JSON.stringify(calls)).not.toMatch(
@@ -1171,10 +1286,12 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   );
   await expect(text("Saved in this browser")).toBeVisible();
   await page.reload();
-  await expect(text("Overall finding")).toBeVisible();
+  await expect(text("Scope finding")).toBeVisible();
+  await expect(text("Impact finding")).toHaveCount(0);
+  await expect(text("Overall finding")).toHaveCount(0);
   const snapshots = page.locator("article details q + p.response");
   expect(await snapshots.allTextContents()).toEqual(
-    reviews("Principal").map((task) => task.text),
+    ["NORTHWIND · Engineer · 2020 - 2024\nContribution: Built tests.\nDraft wording: Built tests for releases."],
   );
   await head.click();
   await expect(text("Built automated tests.")).toBeVisible();
@@ -1872,6 +1989,89 @@ const promotionStories = ["Led hiring.", "Ran reviews."].map((contribution) => (
   contribution, excerpt: contribution, wording: contribution,
 }));
 
+test("manual imports separate an adjacent employer from a trailing quantity", async ({ page }) => {
+  const blocks = ["Acme | Engineer\n- Led a team of 3", "X | Manager\n- Built tools."];
+  await start(page, true, ["Experience", ...blocks].join("\n"));
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Choose experience excerpts").click();
+  const requests = page.locator(".requests");
+  for (const choice of await requests.getByRole("checkbox").all()) await choice.check();
+  await page.getByText("Preview requests").click();
+  await expect(requests.locator("pre")).toHaveCount(2);
+  for (const [index, block] of blocks.entries()) {
+    const prompt = await requests.locator("pre").nth(index).innerText();
+    expect(JSON.parse(prompt.split("\n").at(-1)!)).toEqual({ kind: "import", text: block });
+  }
+});
+
+test("a titleless pipe cannot separate a wrapped quantity for approval or manual import", async ({ page }) => {
+  const excerpt = "Acme | Engineer\n- Led a team of 3\nmillion | projected savings\n- Built tools.";
+  await start(page, true, "Experience\n" + excerpt);
+  await page.locator(".company-head").click();
+  await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Choose experience excerpts").click();
+  await page.locator(".requests").getByRole("checkbox").first().check();
+  await expect(page.getByText("Preview requests")).toBeDisabled();
+  await page.getByLabel("Additional exact excerpt from original").fill(excerpt);
+  await page.locator(".requests").getByRole("checkbox").first().uncheck();
+  await expect(page.getByText("Preview requests")).toBeDisabled();
+  await page.getByText("Evaluate with runbook").click();
+  await expect(page.locator(".requests .choice")).toHaveCount(0);
+  await page.goto("/agents");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  await expect(page.getByText(/Cannot verify local records/)).toBeVisible();
+});
+
+test("only recognized role headings interrupt quantities regardless of body eligibility", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const nextRole = "3M | Engineer" + newline + "- Built tools.";
+    const prefix = ["Experience", "Acme | Engineer", "- Maintained ≥"].join(newline);
+    expect(sourceChecks({ text: prefix + newline + nextRole }).contains(nextRole)).toBe(true);
+    expect(sourceChecks({ text: prefix + newline + "  99.9% uptime." }).contains("99.9% uptime.")).toBe(false);
+    const first = "Acme | Engineer" + newline + "- Led a team of 3";
+    for (const body of ["", newline + "- Built tools: dashboards."]) {
+      const second = "X | Manager" + body;
+      const source = { name: "Synthetic", text: ["Experience", first, second].join(newline) };
+      const checks = sourceChecks(source);
+      expect(checks.contains(first)).toBe(true);
+      expect(checks.contains(second)).toBe(true);
+      const continuation = "million | projected savings" + body;
+      const wrapped = { ...source, text: ["Experience", first, continuation].join(newline) };
+      const wrappedChecks = sourceChecks(wrapped);
+      expect(wrappedChecks.contains(first)).toBe(false);
+      expect(wrappedChecks.contains(continuation)).toBe(false);
+    }
+  }
+});
+
+test("role boundaries protect citations and inherited employers without splitting wrapped metrics", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const first = "Acme | Engineer" + newline + "- Led a team of 3";
+    const second = "X | Engineer" + newline + "- Built tools.";
+    const promotion = "Manager" + newline + "Led hiring.";
+    const text = ["Experience", first, second, promotion].join(newline);
+    const companies = localCompanies(text);
+    const draft = { companies, template: emptyTemplate(), revision: 0, receipts: [], findings: [] };
+    const record = { id: "test", source: { name: "Synthetic", text }, draft };
+    for (const [block, employer, contribution] of [
+      [first, "Acme", "Led a team of 3"], [second, "X", "Built tools."],
+    ]) {
+      const item = { ...story, employer, dates: "", contribution, excerpt: contribution, wording: contribution };
+      appendSection(draft, { stories: [item] }, block, sourceChecks({ text }));
+    }
+    appendSection(draft, { stories: [promotionStories[0]] }, promotion, sourceChecks({ text }));
+    for (const company of companies)
+      for (const role of company.roles) role.stories[0].approved = true;
+    expect(approvedText(record)).toBe("Led a team of 3\n\nBuilt tools.\n\nLed hiring.");
+    const proposal = companies[0].roles[0].stories[0];
+    const wrapped = text.replace(first, first + newline + "  million users.");
+    expect(sourceChecks({ ...record.source, text: wrapped }).supports(proposal, {
+      ...companies[0].roles[0], employer: "Acme",
+    })).toBe(false);
+  }
+});
+
 test("extraction keeps a promotion under its source employer through reload", async ({ page }) => {
   await start(page, true, promotionText);
   await page.route("**/local-resume", async (route) => {
@@ -1908,13 +2108,13 @@ test("promotion approval stays bound to the source employer and preserves edits"
     { employer: "Acme", roles: [{ title: "Engineer" }, { title: "Manager" }] },
   ]);
   Object.assign(manager.stories[0], { detected: false, wording: "My edit." });
-  appendSection(record.draft, { stories: promotionStories }, promotionBlock, record.source.text);
+  appendSection(record.draft, { stories: promotionStories }, promotionBlock, sourceChecks(record.source));
   expect(manager.stories.map(s => s.wording)).toEqual(["My edit.", "Ran reviews.", "Led hiring."]);
   for (const item of manager.stories) item.approved = !!item.proposal;
   expect(approvedText(record)).toBe("Ran reviews.\n\nLed hiring.");
   company.employer = "Renamed";
   expect(approvedText(record)).toBe("");
-  appendSection(record.draft, { stories: promotionStories }, promotionBlock, record.source.text);
+  appendSection(record.draft, { stories: promotionStories }, promotionBlock, sourceChecks(record.source));
   expect(manager.stories).toHaveLength(3);
   expect(record.draft.companies.map(c => c.employer)).toEqual(["Renamed", ""]);
 });
@@ -1929,12 +2129,12 @@ test("unknown or ambiguous promotions group only by exact source block", () => {
     };
     const initial = companies.length;
     for (const item of promotionStories)
-      appendSection(draft, { stories: [item] }, promotionBlock, repeated);
+      appendSection(draft, { stories: [item] }, promotionBlock, sourceChecks({ text: repeated }));
     expect(companies).toHaveLength(initial + 1);
     expect(companies.at(-1)).toMatchObject({
       employer: "", roles: [{ stories: [{ contribution: "Led hiring." }, { contribution: "Ran reviews." }] }],
     });
-    appendSection(draft, { stories: [promotionStories[0]] }, "Manager\nLed hiring.", repeated);
+    appendSection(draft, { stories: [promotionStories[0]] }, "Manager\nLed hiring.", sourceChecks({ text: repeated }));
     expect(companies).toHaveLength(initial + 2);
   }
 });
@@ -1950,15 +2150,15 @@ test("a shorter promotion shared with a longer block cannot inherit an employer"
   };
   const companies = record.draft.companies;
   const acme = companies[0].roles[1];
-  appendSection(record.draft, { stories: [promotionStories[0]] }, short, text);
+  appendSection(record.draft, { stories: [promotionStories[0]] }, short, sourceChecks({ text }));
   expect(companies.map(c => c.employer)).toEqual(["Acme", "Contoso", ""]);
   expect(acme.stories[0].detected).toBe(true);
   const proposal = companies[2].roles[0].stories[0];
   acme.stories = [{ ...proposal, approved: true }];
-  expect(supported(record.source, acme.stories[0], { ...acme, employer: "Acme" })).toBe(false);
+  expect(sourceChecks(record.source).supports(acme.stories[0], { ...acme, employer: "Acme" })).toBe(false);
   expect(approvedText(record)).toBe("");
 
-  appendSection(record.draft, { stories: promotionStories }, promotionBlock, text);
+  appendSection(record.draft, { stories: promotionStories }, promotionBlock, sourceChecks({ text }));
   const manager = companies[1].roles[1];
   manager.stories[0].approved = true;
   expect(approvedText(record)).toBe("Led hiring.");
@@ -1975,7 +2175,7 @@ test("removing a duplicate cannot establish employer evidence for a saved propos
   };
   role.stories = [item];
   const source = { name: "Synthetic", text };
-  expect(supported(source, item, { ...role, employer: "Acme" })).toBe(false);
+  expect(sourceChecks(source).supports(item, { ...role, employer: "Acme" })).toBe(false);
   expect(approvedText({
     id: "test", source,
     draft: { template: emptyTemplate(), revision: 0, receipts: [], findings: [], companies },
@@ -2034,7 +2234,7 @@ test("multiline headings preserve signed detected and imported contributions", (
       const output = validateOutput({ ...selected, text }, { stories: [item] });
       if (!output || !("stories" in output)) throw Error("Signed contribution rejected");
       record.draft.companies = [];
-      appendSection(record.draft, output, text, record.source.text);
+      appendSection(record.draft, output, text, sourceChecks(record.source));
       const saved = record.draft.companies[0].roles[0].stories[0];
       saved.approved = true;
       expect(approvedText(record)).toBe(contribution);

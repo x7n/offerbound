@@ -103,14 +103,16 @@ Capture does not monitor boards or submit applications.
 In the [local workspace](#optional-local-agents), choose **Check resume fit**
 on a saved opening with a job description. The check uses the saved text
 without fetching the posting again. Select a specific saved version and an
-eligible connection. If the version has no verified stories, confirm the
+eligible connection and model. Fit starts with no model selected, even
+when you have a default. If the version has no verified stories, confirm the
 evidence, approve wording in **Experience** and
 [save a new version](#save-and-reopen-a-resume).
 
 Open **Preview exact evidence** before choosing **Approve and send**.
 One call shares the job description and every verified story's approved
 wording, context, contribution and outcome. Profile and working edits stay
-local. Check for personal details embedded in the shared text.
+local. Check the shared text for personal details and any rewrite answers
+included in the wording before sending.
 **Cancel check** stops the review. After cancellation or failure, check the
 preview before choosing **Retry**, which sends a new request. Switching
 versions, connections or models clears feedback and unsaved wording edits.
@@ -128,14 +130,19 @@ the citations, starting with its confirmed contribution and outcome.
 The wording must differ from the current text and use only numbers from
 the story's verified facts. Review or edit the text and check
 **I verified this change. Include it.** for each change you want.
-Editing clears that confirmation. **Save tailored version** creates a
+Editing clears that confirmation. When an unchanged story needs evidence to
+support a number, review its wording and agree to keep the listed confirmed
+answers or restored metrics in the private tailored copy. See
+[what backups retain](docs/backup.md#version-2-and-compatibility).
+**Save tailored version** creates a
 separate resume in **Experience** linked to the opening and base version.
-The base and its working draft stay unchanged. The copy retains the
-original text for evidence checks even if you delete the base.
-It excludes the uploaded file.
-If you stay in the same review while saving, the copy is selected for a
-fresh preview. Otherwise, select it under **Saved resume version**.
-Choose **Approve and send** again to recheck it.
+The base and its working draft stay unchanged. The copy retains available
+source text for evidence checks, even if you delete the base. Restored
+resumes have only saved source blocks. The uploaded file stays out.
+If you stay in the same review while saving, the copy is selected.
+Otherwise, select it under **Saved resume version**. Each version change
+clears the destination. Choose the fit agent and model again, review the
+exact evidence and select **Approve and send** to recheck it.
 
 ## Company workspace
 
@@ -360,8 +367,9 @@ before sending. No credentials go into Offerbound. Verified interfaces are
 and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
-Defaults, practice feedback, fit checks and resume scans use eligible
-models. A successful test counts only while its connection remains saved.
+Defaults, practice feedback, fit checks, resume scans and story rewrites use
+eligible models. A successful test counts only while its connection remains
+saved.
 A failed or canceled retest blocks that model across shortcuts for the
 same provider until it passes again, even if you remove the shortcut
 that failed. A failed addition does not count as a retest.
@@ -371,7 +379,7 @@ that failed. A failed addition does not count as a retest.
    A successful connection saves the requested engine. **Add another**
    creates a separate named shortcut to the same CLI login. Account switching
    happens outside Offerbound. **Set as default** preselects a connection
-   and engine for new assessments, practice feedback and fit checks
+   and engine for new assessments and practice feedback
    while that model remains eligible. You can choose a different connection
    for one evaluation without changing the default. After a successful
    retest of your selected model, review sharing again before sending. See
@@ -602,8 +610,10 @@ downloaded resume text. Downloading does not approve stories.
 when versions differ. **Restore as draft** replaces the
 working draft after confirmation and leaves every saved version intact.
 **Duplicate for a role** copies the selected version and original to a
-new draft with its own name, optional company and role. Delete duplicates
-separately.
+new draft with its own name, optional company and role. The duplicate
+keeps the wording but omits separate rewrite answers and restored metrics.
+If a number depends on that evidence, the copied story needs supporting
+facts and new approval. Delete duplicates separately.
 
 ### Shared Profile and Work Experience
 
@@ -614,8 +624,15 @@ also lets you add custom fields and links. Within a company, choose
 intact. In a draft, **Use current shared profile** lets you review and
 replace the draft profile, including links and custom fields. **Copy from
 Work Experience** adds a role and its stories. To copy in the other direction,
-choose **Update shared profile** or **Save role to Work Experience**. Role copies
-start without approvals. Source excerpts stay with the original resume.
+choose **Update shared profile** or **Save role to Work Experience**.
+You can confirm either change locally before saving a blank resume.
+The shared records remain even if you leave without saving the resume.
+For a saved draft, wait for **Saved in this browser**. If another tab has
+changed the draft, copy any unsaved edits and reopen it before sharing.
+
+Role copies start without approvals. Check the wording before sharing a role.
+It can include answers you supplied during a rewrite. Source excerpts and
+separate confirmations stay with the original resume.
 
 For a new story choose **Write it yourself** or **Guide me**. Guided wording
 combines your situation and action with any result you supply. Edit it
@@ -654,8 +671,9 @@ The editor follows the active card and then the evaluation. Scroll or
 focus a field to pause, then choose **Follow scan** to resume. A local baseline
 checks the first complete, source-validated story that cannot be a
 prefix of another submitted contribution during streaming.
-After extraction, the same agent can receive one **Resume review v1**
-Overall request with validated experience only, excluding Profile.
+After extraction, the same agent can receive one Overall review request
+using the resume’s current saved runbook, initially **Resume review v1**.
+Only validated experience goes into the review. Profile stays out.
 The review requires at least one story, a complete match for the sent
 stories and at most 14,000 characters of evidence. **Partial review**
 means some experience may have stayed local. Check the validated story
@@ -670,9 +688,13 @@ Only a validated final extraction updates the draft. Check names, dates,
 grouping and every claim. **Stop scan**, connection changes and invalid
 output discard provisional fields. Saved results and edits remain.
 Retry through **Scan saved original** or **Connect or resume scan**.
-Retry sends original excerpts, never editor changes. A completed new
-evaluation replaces the draft's baseline. After editing resume content,
-use the manual tools below or import the original as a new draft to scan again.
+Extraction uses the original resume excerpts. Before **Start scan**, check
+the runbook version and criteria shown for review. If you saved new rules,
+the review sends those rules with the validated experience. Unsaved rule
+edits stay local. A completed new evaluation keeps the previous baseline
+under **Earlier scan**.
+After editing resume content, use the manual tools below or import the
+original as a new draft to scan again.
 
 Use clear role blocks with complete contributions, up to 40 stories.
 Oversized fields stay local. If the layout is unclear, check unassigned
@@ -697,7 +719,9 @@ or team** within a company and **Add story** for more contributions.
 **Export TXT** under Approved wording includes only approved stories.
 
 For **Extract stories** and **Evaluate with runbook**, choose any listed
-model from a connected provider. If you test that model in another
+model from a connected provider. Before each call, Offerbound checks that
+the draft is saved and current. If another tab changes it, reopen the draft
+and preview the remaining requests again. If you test that model in another
 tab or remove every connection that provider had when you opened the
 preview, choose **Preview requests** again before sending.
 
@@ -705,6 +729,8 @@ preview, choose **Preview requests** again before sending.
    “Northwind | Engineer” and “Built tests.” on separate lines.
    Check the detected company, role and story. Use **Add company** for
    missing employers. Edit the contribution and wording as needed.
+   Detected stories still need a matching source excerpt after edits.
+   Keep each number with its sign, unit and qualifiers in the excerpt.
    Unknown outcomes can stay empty. Confirm the evidence and
    approve the wording. Export TXT or copy it into the original layout.
    Editing the role or story reopens approval and keeps prior exports.
@@ -728,14 +754,76 @@ preview, choose **Preview requests** again before sending.
    Cancel or trigger an invalid result. Earlier cards and edits remain.
    Check the excerpt and wording yourself. Keep imported proposals tied to
    their original company, role, team, dates and source block. Add a new
-   story for a different claim. Numbers in the wording need support from
-   the context, contribution or outcome. These checks cannot establish
+   story for a different claim. Numbers in extracted wording need support
+   from the context, contribution or outcome. These checks cannot establish
    that every claim is true.
 4. Choose **Evaluate with runbook**, set role and level, and select stories.
+   Choose a destination for each manual transfer. Switching modes, canceling
+   sharing or sending clears the selection and destination.
    Check the preview for role details (including location) and draft wording.
    Stories with a contribution can be evaluated before export approval.
-   Review v1 makes three calls over the same selection for scope, impact and
+   Each review makes three calls over the same selection for scope, impact and
    overall structure. Findings retain the reviewed snapshot. Each request
    has its own receipt. Summary generation, skills generation and
    rewriting the original document are outside this workflow. For a specific
    opening, [check resume fit](#check-resume-fit-and-tailor-a-copy).
+
+### Review a story and revise its wording
+
+Open **Resume evaluation runbook** to edit Scope, Impact and Overall for
+this draft. **Save new version** keeps the earlier rules and findings.
+**Rerun evaluation** prepares a general review when there is no target.
+Each rerun starts with no stories selected. Select the stories to share,
+choose a model and check the exact prompts before sending.
+Edits during review stop outdated results. Earlier completed checks remain.
+If you scroll away during a manual review or rewrite, choose **Follow review**
+or **Follow rewrite** to resume following progress.
+
+Open a company to see feedback beside its story. If a quote cannot identify
+one story, it stays in the review summary. If you change the runbook or
+any reviewed story, rerun evaluation for fresh feedback.
+**Help me rewrite** asks about the missing evidence. Write one complete
+sentence and choose a tested model each time you open the rewrite.
+Check **Review exact request** for personal details. One call shares the
+story facts and current wording, quote, answer, role, level and versioned
+criteria. Profile fields and other stories stay local.
+
+Before rewriting or sharing an imported story, use **Show original resume**
+to review the full import locally if available. Correct missing qualifications
+before sharing and confirm that the facts stand on their own. For a rewrite,
+the facts must match complete, consecutive passages from the cited role.
+Keep context, contribution and outcome in source order. If you correct a
+fragment, rerun evaluation. Include any additional qualifications in your
+answer.
+
+Backups omit the full original. After restore, check your own document for
+missing qualifications before sharing or approving an imported story.
+Approve it again for approved text
+and save a new version for fit and tailoring. To rewrite it, add a new story
+with complete facts you can verify.
+
+When **Current wording** appears, include any qualifications that still
+apply in your answer and confirm you reviewed the text. This matters after
+a restore or duplication. The new wording replaces the old text, and
+restored metrics never count as earlier answers.
+
+When earlier confirmed answers are available, review them before sending
+them with your new answer. Confirm the facts and choose **Approve and draft
+rewrite**. The proposal keeps context, contribution and outcome
+together, followed by earlier answers and then your new answer. The agent
+checks the wording against all three criteria. **Dismiss proposal**
+leaves the draft alone. Until you apply a proposal, your answer stays
+in the current editor session. **Apply to working draft** saves the wording
+and confirmed evidence locally and reopens approval. Verify the claims
+yourself before approving. Saved versions, application submissions and
+shared records remain unchanged.
+
+Check ambiguous numbers before approving. In `20+ $1M deals`, the plus
+qualifies the deal count, just as in `20+ 5-star reviews`. Offerbound reads
+`20+$1M` and `$20K+ $5K` as addition. It uses spacing and currency symbols
+to make this distinction. Write out the meaning if the notation is unclear.
+
+Open **Confirmed evidence** to see the answers supporting the wording,
+including any new numbers. After restore, this shows only supporting metrics
+when available. Editing the context, contribution, outcome,
+source excerpt or wording clears that evidence from the draft.

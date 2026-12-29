@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   validateScan,
   resolveScan,
@@ -9,8 +9,10 @@ import {
   type ScanTask,
 } from "../resume/scan";
 import { prepare } from "../resume/Sharing";
+import { validateOutput } from "../resume/protocol";
 import { applyScan } from "../resume/Scanning";
-import { localCompanies, type Draft } from "../resume/store";
+import { completeRewriteFacts, isImportedStory } from "../resume/evaluation";
+import { appendSection, sourceChecks, confirmedStories, localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
 
@@ -105,7 +107,7 @@ test("scan fields are section scoped and final evidence must match the same comp
   ).toEqual([]);
   const events: unknown[] = [];
   const feed = observe(
-    { provider: "claude", engine: "claude-sonnet-5-6", task },
+    { provider: "claude", task },
     (e) => events.push(e),
   );
   const send = (event: object) =>
@@ -340,6 +342,36 @@ function scanDraft(
   };
 }
 
+test("scans separate list markers from signs on monetary contributions", () => {
+  for (const marker of ["- ", "  +\t", "• ", "1. "]) {
+    for (const contribution of ["$2 million saved.", "2 million € saved.", "− 2 million € net.", "- $2 million net."]) {
+      const block = "Acme | Engineer\n" + marker + contribution;
+      const row = { employer: "Acme", title: "Engineer", team: "", dates: "", contribution };
+      const { draft, apply } = scanDraft([block], [row]);
+      apply();
+      const story = draft.companies[0].roles[0].stories[0];
+      expect(story.origin?.block).toBe(block);
+      const source = { name: "Synthetic", text: "Experience\n" + block };
+      expect(completeRewriteFacts(story, source.text, block)).toBe(true);
+      story.approved = true;
+      expect(confirmedStories(draft.companies, source)).toEqual([story]);
+    }
+  }
+});
+
+test("scans find a genuine signed occurrence after a matching bullet", () => {
+  const block = "Acme | Engineer\n- $2 million net.\n- - $2 million net.";
+  const rows = ["$2 million net.", "- $2 million net."].map(contribution => ({
+    employer: "Acme", title: "Engineer", team: "", dates: "", contribution,
+  }));
+  const { draft, apply } = scanDraft([block], rows);
+  apply();
+  const stories = draft.companies[0].roles[0].stories;
+  expect(stories.map(item => item.contribution)).toEqual(rows.map(item => item.contribution));
+  for (const item of stories) item.approved = true;
+  expect(confirmedStories(draft.companies, { name: "Synthetic", text: block })).toEqual(stories);
+});
+
 test("ambiguous promotions stay local without creating an unnamed company", () => {
   const block = "Senior Engineer\n- Led hiring.";
   const source = "Experience\nAcme | Engineer\n- Built dashboards.\n" + block;
@@ -458,35 +490,7 @@ test("education and summary share the stream and request limit", () => {
   }
 });
 
-async function upload(
-  page: Page,
-  text = source,
-  profile = false,
-  method: "file" | "drop" | "paste" | "rawPaste" | "local" | "oversize" = "file",
-) {
-  await page.goto("/experience");
-  await page.evaluate(() =>
-    localStorage.setItem(
-      "offerbound.plan.v1",
-      JSON.stringify({
-        companies: [],
-        selected: null,
-        attempts: [],
-        connections: ["codex", "claude"],
-        tests: ["codex", "claude"].map((provider) => ({
-          provider,
-          engine: provider === "codex" ? "gpt-6.2-sol" : "claude-sonnet-5-6",
-          id: crypto.randomUUID(),
-          date: new Date().toISOString(),
-          outcome: "Completed",
-          usage: {},
-        })),
-      }),
-    ),
-  );
-  await page.reload();
-  const preview = page.locator(".scope");
-  await expect(preview).toContainText("Profile stays local");
+async function mockAgent(page: Page) {
   const stream = await page.evaluateHandle(() => {
     const original = window.fetch;
     const state = {
@@ -513,6 +517,54 @@ async function upload(
     };
     return state;
   });
+  const emit = (events: unknown[], end = false) =>
+    stream.evaluate(
+      (s, { events, end }) => {
+        for (const event of events)
+          s.controller!.enqueue(
+            new TextEncoder().encode(JSON.stringify(event) + "\n"),
+          );
+        if (end) s.controller!.close();
+      },
+      { events, end },
+    );
+  return { stream, emit };
+}
+
+async function connectSyntheticAgents(page: Page) {
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "offerbound.plan.v1",
+      JSON.stringify({
+        companies: [],
+        selected: null,
+        attempts: [],
+        connections: ["codex", "claude"],
+        tests: ["codex", "claude"].map((provider) => ({
+          provider,
+          engine: provider === "codex" ? "gpt-6.2-sol" : "claude-sonnet-5-6",
+          id: crypto.randomUUID(),
+          date: "2026-01-01T00:00:00.000Z",
+          outcome: "Completed",
+          usage: {},
+        })),
+      }),
+    ),
+  );
+}
+
+async function upload(
+  page: Page,
+  text = source,
+  profile = false,
+  method: "file" | "drop" | "paste" | "rawPaste" | "local" | "oversize" = "file",
+) {
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  const preview = page.locator(".scope");
+  await expect(preview).toContainText("Profile stays local");
+  const { stream, emit } = await mockAgent(page);
   const choose = page.getByLabel("Scan agent and model");
   await choose.selectOption({ label: "Claude Code · claude-sonnet-5-6" });
   const consent = page.getByLabel(/Include Profile/);
@@ -558,17 +610,6 @@ async function upload(
   await expect(page.locator(".intro")).toBeVisible();
   if (method !== "local" && method !== "oversize")
     await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(1);
-  const emit = (events: unknown[], end = false) =>
-    stream.evaluate(
-      (s, { events, end }) => {
-        for (const event of events)
-          s.controller!.enqueue(
-            new TextEncoder().encode(JSON.stringify(event) + "\n"),
-          );
-        if (end) s.controller!.close();
-      },
-      { events, end },
-    );
   return { stream, preview, emit };
 }
 
@@ -796,7 +837,9 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
   test(
     "automatic baseline overlaps extraction, protects Profile and handles " +
       finish,
-    async ({ page }) => {
+    async ({ page }, info) => {
+      if (info.project.name === "mobile")
+        await page.emulateMedia({ reducedMotion: "reduce" });
       const { stream, emit } = await upload(page, source, true);
       const viewport = page.getByRole("region", { name: "Resume sections" });
       await expect(viewport).toBeVisible();
@@ -888,11 +931,16 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
           true,
         );
       await expect(page.getByText("Stop scan")).toHaveCount(0);
-      if (finish === "complete")
+      if (finish === "complete") {
+        await expect.poll(() => viewport.evaluate((el) => {
+          const area = el.getBoundingClientRect();
+          const finding = el.querySelector(".evaluation article:last-child p")!.getBoundingClientRect();
+          return el.scrollTop > 0 && finding.top >= area.top && finding.bottom <= area.bottom;
+        })).toBe(true);
         await expect(page.locator(".evaluation")).toContainText(
           "Lead with this dashboard.",
         );
-      else {
+      } else {
         if (finish !== "fail")
           expect(await stream.evaluate((s) => s.aborted)).toBe(true);
         await expect(page.locator(".evaluation")).not.toContainText(
@@ -947,7 +995,8 @@ test("connected drop cannot review a stale draft after a concurrent edit", async
     true,
   );
   await expect(page.getByText(/Automatic review skipped/)).toBeVisible();
-  await expect(page.getByText("Unsaved in this browser")).toBeVisible();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Saved resumes" })).toBeEnabled();
   expect(await stream.evaluate((s) => s.calls.length)).toBe(1);
   await other.reload();
   await expect(other.getByText("New Name", { exact: true })).toBeVisible();
@@ -1100,8 +1149,8 @@ test("retry fills missing proposals and reviews only safe stories in source orde
   });
   await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(3);
   const review = await stream.evaluate((s) => JSON.parse(s.calls[2]).task.text);
-  expect(review.split("\n").map((line: string) => line.split(" · ").at(-1))).toEqual([
-    first, ...result.experience[0].contribution.split("\n"),
+  expect(review.split("\n\n").map((line: string) => line.split(" · ").at(-1))).toEqual([
+    first, result.experience[0].contribution,
   ]);
   await complete({ finding: "Describe the tools.", excerpt: first });
   await expect(page.locator(".evaluation")).toContainText("Partial review");
@@ -1160,7 +1209,7 @@ test("repeated role headings defer a prefix and identify the later story by exce
   await expect(page.locator(".evaluation.running")).toBeVisible();
   await expect(note).toContainText(long);
   const review = await stream.evaluate((s) => JSON.parse(s.calls[1]).task.text);
-  expect(review.split("\n")).toEqual([
+  expect(review.split("\n\n")).toEqual([
     "Acme · Engineer · " + short,
     "Acme · Engineer · " + long,
   ]);
@@ -1229,8 +1278,117 @@ test("a lone truncated contribution never qualifies as automatic experience", ()
       profile: false,
     });
     expect(entry.approval).toBeUndefined();
-    expect(localCompanies(text)[0].roles[0].stories[0].contribution).toBe("Built a dashboard for");
+    const detected = localCompanies(text)[0].roles[0];
+    const story = detected.stories[0];
+    expect(story.contribution).toBe("Built a dashboard for");
+    expect(completeRewriteFacts(story, text, detected.sourceBlock)).toBe(false);
+    expect(completeRewriteFacts({ ...story, detected: false }, text, detected.sourceBlock)).toBe(false);
+    const cited = { ...story, detected: undefined };
+    expect(isImportedStory(cited, detected.sourceBlock)).toBe(true);
+    expect(completeRewriteFacts(cited, "", detected.sourceBlock)).toBe(false);
   }
+});
+
+for (const [claim, qualification] of [
+  ["Reduced latency by 40%", "in simulations only."],
+  ["I never", "managed a team of 12."],
+]) {
+  test("wrapped narrative stays intact for rewrite and role copy: " + claim, async ({ page }) => {
+    const text = ["Experience", "Cedar Labs | Engineer", claim, qualification].join("\n");
+    const role = localCompanies(text)[0].roles[0];
+    expect(role.stories.map(s => s.contribution)).toEqual([claim, qualification]);
+    for (const story of role.stories)
+      expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(false);
+    await upload(page, text, false, "local");
+    await page.locator(".company-head").click();
+    const consent = page.waitForEvent("dialog");
+    const sharing = page.getByText("Save role to Work Experience").click();
+    const dialog = await consent;
+    const prompt = dialog.message();
+    await dialog.dismiss();
+    await sharing;
+    expect(prompt).toContain(claim);
+    expect(prompt).toContain(qualification);
+  });
+}
+
+test("independent sentences and list items remain eligible for rewrite", () => {
+  const text = "Experience\nCedar Labs | Engineer\nBuilt dashboards.\nManaged a team of 12\n- Led hiring";
+  const role = localCompanies(text)[0].roles[0];
+  expect(role.stories).toHaveLength(3);
+  for (const story of role.stories)
+    expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(true);
+});
+
+async function rerunWithStories(page: Page) {
+  await page.getByText("Rerun evaluation").click();
+  const choices = page.locator(".requests").getByRole("checkbox");
+  await expect(choices.first()).toBeVisible();
+  for (const choice of await choices.all()) {
+    await expect(choice).not.toBeChecked();
+    await choice.check();
+  }
+}
+
+async function chooseRewriteModel(scope: Page | Locator) {
+  const model = scope.getByLabel("Rewrite agent and model");
+  await expect(model).toHaveValue("");
+  await expect(scope.getByText("Approve and draft rewrite")).toBeDisabled();
+  await model.selectOption({ label: "Codex · gpt-6.2-sol" });
+}
+
+test("local fragments need verification after edits while authored stories remain eligible", async ({ page }) => {
+  const fragment = "Built a dashboard for";
+  const text = "Experience\nCedar Labs | Engineer\n- Led hiring.\n- " + fragment +
+    "\n  users at https://example.test";
+  const { stream, emit } = await upload(page, text, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByLabel(/verified the facts/).last().check();
+  await page.getByText("Add story", { exact: true }).click();
+  await page.getByText("Write it yourself").click();
+  await page.getByRole("textbox", { name: "Story", exact: true }).fill("Designed alerts.");
+  await page.getByText("Save story", { exact: true }).click();
+  await page.getByLabel(/verified the facts/).last().check();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await rerunWithStories(page);
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const [index, excerpt] of ["Led hiring.", fragment, "Designed alerts."].entries()) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(index + 1);
+    await emit([{
+      type: "complete", data: { feedback: { finding: "What changed?", excerpt }, usage: {} },
+    }], true);
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  expect(await stream.evaluate(s => s.calls.join(""))).not.toContain("https://example.test");
+  await page.reload();
+  await page.locator(".company-head").click();
+  const cards = page.locator(".story-feedback");
+  await expect(cards).toHaveCount(3);
+  for (const index of [0, 1, 2]) {
+    const card = cards.nth(index);
+    await card.getByText("Help me rewrite").click();
+    if (index === 1) {
+      await expect(card.getByText(/Use complete source passages/)).toBeVisible();
+      await expect(card.getByText("Approve and draft rewrite")).toHaveCount(0);
+    } else {
+      await expect(card.getByRole("textbox")).toBeVisible();
+    }
+  }
+  const consent = page.waitForEvent("dialog");
+  const sharing = page.getByText("Save role to Work Experience").click();
+  const dialog = await consent;
+  const prompt = dialog.message();
+  await dialog.dismiss();
+  await sharing;
+  expect(prompt).toContain(fragment);
+  expect(prompt).toContain("Led hiring.");
+  expect(prompt).toContain("Show original resume");
+  expect(prompt).not.toContain("users at https://example.test");
+  expect(prompt).not.toContain("Designed alerts.");
+  await page.getByText("Copy from Work Experience").click();
+  await expect(page.getByText("No shared roles yet.")).toBeVisible();
 });
 
 for (const phase of ["preliminary", "pending", "final"]) {
@@ -1246,23 +1404,37 @@ for (const phase of ["preliminary", "pending", "final"]) {
       await expect(page.locator(".evaluation.running")).toBeVisible();
     }
     if (phase === "final") {
-      await complete({ finding: "Lead with this dashboard.", excerpt: "Cedar Labs" });
+      await complete({ finding: "Lead with this dashboard.", excerpt: "Built a release dashboard" });
       await expect(evaluation).toContainText("Lead with this dashboard.");
+      await page.locator(".company-head").click();
+      await expect(page.getByText("Help me rewrite")).toBeVisible();
     }
     const other = await context.newPage();
     await other.goto("/experience");
-    if (phase === "final") await other.getByText("Continue review").click();
-    await other.getByText("Edit profile").click();
-    await other.getByLabel("Full name").fill("New Name");
+    if (phase === "final") {
+      await other.getByText("Continue review").click();
+      await other.locator(".company-head").click();
+      await other.getByText("Edit story", { exact: true }).click();
+      await other.getByRole("textbox", { name: "Contribution", exact: true }).fill("Built tests.");
+    } else {
+      await other.getByText("Edit profile").click();
+      await other.getByLabel("Full name").fill("New Name");
+    }
     await expect(other.getByText("Saved in this browser")).toBeVisible();
     await expect(page.getByText(/Draft changed/).first()).toBeVisible();
     await expect(evaluation.locator("article")).toHaveCount(0);
+    if (phase === "final") {
+      await expect(page.getByText(/Earlier Overall finding/)).toBeVisible();
+      await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+    }
     if (phase === "preliminary") {
       await complete(result);
       await expect(page.getByText(/Automatic review skipped/)).toBeVisible();
     }
     if (phase === "pending")
       await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
+    await expect(page.getByRole("button", { name: "Saved resumes" })).toBeEnabled();
+    await expect(page.getByText("Retry save")).toHaveCount(0);
     expect(await stream.evaluate((s) => s.calls.length)).toBe(phase === "preliminary" ? 1 : 2);
   });
 }
@@ -1273,6 +1445,110 @@ const scanDestination = {
   current: () => true,
   profile: false,
 } as const;
+
+test("large numeric imports count all eligible roles before declining a scan", () => {
+  const blocks = Array.from({ length: 600 }, (_, i) =>
+    "Acme | Engineer\n- Managed " + (i + 1) + " projects with 20% savings.");
+  const { approval, message } = prepare("Experience\n" + blocks.join("\n\n"), scanDestination);
+  expect(approval).toBeUndefined();
+  expect(message).toContain("600 stories");
+});
+
+test("wrapped metrics cannot become standalone imports or rewrite facts", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const block = "Acme | Engineer" + newline + "- Saved 3";
+    const association = { employer: "Acme", title: "Engineer", team: "", dates: "" };
+    const item = { ...association, context: "", contribution: "Saved 3", outcome: "", excerpt: "Saved 3", wording: "Saved 3" };
+    for (const [heading, valid] of [["million | projected savings", false], ["X | Manager", true]] as const) {
+      const excerpt = [block, heading, "- Built tools."].join(newline);
+      const text = "Experience" + newline + excerpt;
+      const role = localCompanies(text)[0].roles[0];
+      const story = role.stories[0];
+      const scan = prepare(text, scanDestination).approval;
+      expect(scan?.input.task.experience.includes(block) ?? false).toBe(valid);
+      expect(!!validateOutput({ kind: "import", text: excerpt }, { stories: [item] })).toBe(valid);
+      for (const candidate of [
+        story,
+        { ...story, detected: false, excerpt: "" },
+        { ...story, ...item, proposal: item.wording, origin: { ...association, block } },
+      ]) expect(completeRewriteFacts(candidate, text, role.sourceBlock)).toBe(valid);
+    }
+  }
+});
+
+for (const header of ["Beta | Analyst", "Acme | Engineer"]) {
+  test("a repeated excerpt cannot approve a split quantity via " + header, async ({ page }) => {
+    const first = "Acme | Engineer\n- Saved 3";
+    const other = header + "\n- Saved 3 hours.";
+    const text = ["Experience", first, "million | projected savings", "- Built tools.", other].join("\n");
+    await upload(page, text, false, "local");
+    const heads = page.locator(".company-head");
+    await heads.first().click();
+    const approvals = page.getByLabel(/verified the facts/);
+    await expect(approvals.first()).toBeDisabled();
+    if (header.startsWith("Beta")) await heads.last().click();
+    await approvals.last().check();
+    await expect(page.getByText("Copy approved text")).toBeEnabled();
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Choose experience excerpts").click();
+    const choices = page.locator(".requests .choice");
+    await choices.first().getByRole("checkbox").check();
+    await expect(page.getByText("Preview requests")).toBeDisabled();
+    await choices.last().getByRole("checkbox").check();
+    await choices.first().getByRole("checkbox").uncheck();
+    await expect(page.getByText("Preview requests")).toBeEnabled();
+    await page.getByText("Evaluate with runbook").click();
+    await expect(choices).toHaveCount(1);
+    await expect(choices).toContainText("Saved 3 hours.");
+    await page.goto("/agents");
+    await page.getByRole("button", { name: "Download backup" }).click();
+    await expect(page.getByText(/Cannot verify local records/)).toBeVisible();
+  });
+}
+
+test("only the complete occurrence supports intake, fit and rewrite across repeated headings", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const short = "Acme | Engineer" + newline + "- Saved 3";
+    const split = [short, "million | projected savings", "- Built tools."].join(newline);
+    const full = short + " hours.";
+    const item = { employer: "Acme", title: "Engineer", team: "", dates: "",
+      contribution: "Saved 3", excerpt: "Saved 3", wording: "Saved 3", context: "", outcome: "" };
+    for (const roles of [[split, full], [full, split]]) {
+      const selection = roles.join(newline);
+      const text = "Experience" + newline + selection;
+      const companies = localCompanies(text);
+      const rows = companies[0].roles;
+      expect(rows).toHaveLength(2);
+      expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([full]);
+      for (const role of rows) {
+        const story = role.stories[0];
+        story.approved = true;
+        expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(role.sourceBlock === full);
+      }
+      expect(confirmedStories(companies, { name: "Synthetic", text }).map(s => s.contribution))
+        .toEqual(["Saved 3 hours."]);
+      expect(validateOutput({ kind: "import", text: selection }, { stories: [item] })).toBeUndefined();
+      const draft = { companies, template: readTemplate(text), revision: 0, receipts: [], findings: [] };
+      expect(() => appendSection(draft, { stories: [item] }, short, sourceChecks({ text }))).toThrow();
+    }
+  }
+});
+
+test("automatic intake and overall review omit a split metric but retain independent roles", async ({ page }) => {
+  const safe = "Beta | Analyst\n- Built reports.";
+  const text = "Experience\nAcme | Engineer\n- Saved 3\nmillion | projected savings\n- Built tools.\n" + safe;
+  const { stream, emit } = await upload(page, text);
+  expect(await stream.evaluate(s => JSON.parse(s.calls[0]).task.experience)).toEqual([safe]);
+  const feedback = {
+    profile: { ...result.profile, name: "" },
+    links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+    experience: [{ employer: "Beta", title: "Analyst", team: "", dates: "", contribution: "Built reports." }],
+  };
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  expect(await stream.evaluate(s => JSON.parse(s.calls[1]).task.text)).toBe("Beta · Analyst · Built reports.");
+  await page.getByText("Stop scan").click();
+});
 
 test("automatic selection keeps candidate headlines out of experience and review", () => {
   const role = "Acme | Engineer\n- Built tests.";
@@ -1564,3 +1840,1802 @@ for (const target of ["", "Harbor Labs"]) {
     await page.getByText("Stop scan").click();
   });
 }
+
+test("an imported claim missing its negation cannot be sent for rewriting", async ({ page }) => {
+  const text = "Experience\nCedar Labs | Engineer\n- Did not lead the migration.";
+  const { stream, emit } = await upload(page, text, false, "local");
+  const calls = () => stream.evaluate(s => s.calls.length);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Choose experience excerpts").click();
+  await page.locator(".requests").getByRole("checkbox").check();
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect.poll(calls).toBe(1);
+  const excerpt = "lead the migration.";
+  await complete({ stories: [{
+    employer: "Cedar Labs", title: "Engineer", team: "", dates: "",
+    context: "", contribution: excerpt, outcome: "", excerpt, wording: excerpt,
+  }] });
+  await expect(page.getByText(/Import complete/)).toBeVisible();
+  await expect(page.locator(".restart")).toHaveCount(0);
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.locator(".requests").getByRole("checkbox").last().check();
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [2, 3, 4]) {
+    await expect.poll(calls).toBe(count);
+    await complete({ finding: "What did you own?", excerpt });
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByText("Help me rewrite").first().click();
+  await expect(page.getByText(/Use complete source passages/)).toBeVisible();
+  await expect(page.getByText("Approve and draft rewrite")).toHaveCount(0);
+  const share = page.getByText("Save role to Work Experience");
+  await expect(share).toHaveCount(0);
+  await page.getByLabel(/verified the facts/).last().check();
+  const prompts: string[] = [];
+  page.on("dialog", async dialog => {
+    prompts.push(dialog.message());
+    if (prompts.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await share.click();
+  await page.getByText("Copy from Work Experience").click();
+  await expect(page.getByText("No shared roles yet.")).toBeVisible();
+  expect(prompts[0]).toContain("Confirm that each is complete and accurate");
+  expect(prompts[0]).toContain(excerpt);
+  await share.click();
+  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  await page.getByRole("button", { name: /^Copy Cedar Labs/ }).click();
+  await expect(page.locator(".story-summary")).toHaveCount(4);
+  await expect(page.locator(".story-summary").last()).toContainText(excerpt);
+  await expect(page.locator(".story-summary").last().getByText("View source excerpt")).toHaveCount(0);
+  await expect(page.getByLabel(/verified the facts/).last()).not.toBeChecked();
+  expect(await calls()).toBe(4);
+});
+
+test("review and rewrite receipts preserve an untouched original", async ({ page, context }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  const calls = () => stream.evaluate(s => s.calls.length);
+  const finding = { finding: "What changed?", excerpt: "Built a release dashboard" };
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(calls).toBe(2);
+  await complete(finding);
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await other.getByText("Continue review").click();
+  const baseline = other.locator(".evaluation");
+  await expect(baseline).toContainText(finding.finding);
+  await page.getByText(/Resume evaluation runbook/).click();
+  await rerunWithStories(page);
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect.poll(calls).toBe(3);
+  await complete(finding);
+  await expect.poll(calls).toBe(4);
+  await emit([{ type: "failed", usage: {} }], true);
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText("Scan saved original")).toBeVisible();
+  await expect(page.getByText(/Draft changed/)).toHaveCount(0);
+  await page.locator(".company-head").click();
+  const card = page.locator(".story-feedback").first();
+  await card.getByText("Help me rewrite").click();
+  await chooseRewriteModel(card);
+  await card.getByRole("textbox").fill("Reduced delays.");
+  await card.getByLabel(/accurate on their own/).check();
+  await card.getByLabel("I confirm these facts").check();
+  await card.getByText("Approve and draft rewrite").click();
+  await expect.poll(calls).toBe(5);
+  await card.getByText("Cancel rewrite").click();
+  await expect(page.getByText("Agent receipts (5)")).toBeVisible();
+  await expect(page.getByText("Scan saved original")).toBeVisible();
+  await expect(page.getByText(/Draft changed/)).toHaveCount(0);
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.getByRole("textbox", { name: "Impact", exact: true }).fill("Check specific outcomes.");
+  await page.getByText("Save new version").click();
+  await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await expect(other.getByText(/Draft changed/)).toBeVisible();
+  await expect(baseline).toHaveCount(0);
+  await other.locator(".company-head").click();
+  await expect(other.getByText(/Earlier Overall finding/)).toBeVisible();
+  await expect(other.getByText("Help me rewrite")).toHaveCount(0);
+  await other.reload();
+  await other.getByText("Continue review").click();
+  await expect(baseline).toContainText(finding.finding);
+  await page.reload();
+  await page.getByText("Continue review").click();
+  await expect(page.locator(".evaluation")).toContainText(finding.finding);
+  await expect(page.getByText("Scan saved original")).toBeVisible();
+  await expect(page.getByText(/Draft changed/)).toHaveCount(0);
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("Morgan Lee");
+  await expect(other.getByText(/Draft changed/)).toBeVisible();
+  await expect(baseline).toHaveCount(0);
+});
+
+for (const edit of ["rename", "version"]) {
+  test("manual extraction stops after a cross-tab " + edit, async ({ page, context }) => {
+    const { stream } = await upload(page, source, false, "local");
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Choose experience excerpts").click();
+    await page.locator(".requests").getByRole("checkbox").check();
+    await page.getByText("Preview requests").click();
+    const other = await context.newPage();
+    await other.goto("/experience");
+    if (edit === "rename") {
+      await other.getByLabel("Resume name").fill("Changed elsewhere");
+      await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    } else {
+      await other.getByText("Save as a resume", { exact: true }).click();
+      await expect(other.getByText("Open and edit", { exact: true })).toBeVisible();
+    }
+    await page.getByText("Approve and send").click();
+    await expect(page.locator(".requests [role=status]")).toContainText("Stopped before");
+    expect(await stream.evaluate(s => s.calls)).toEqual([]);
+    await expect(page.getByText(/Agent receipts/)).toHaveCount(0);
+  });
+}
+
+for (const replaced of [false, true]) {
+  test("manual extraction after a local edit " + (replaced ? "stops at a replaced lifetime" : "continues with the saved edit"), async ({ page }) => {
+    const text = "Experience\n" + work + "\n\nMaple Labs | Manager\n- Led hiring.";
+    const { stream, emit } = await upload(page, text, false, "local");
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Choose experience excerpts").click();
+    const choices = page.locator(".requests").getByRole("checkbox");
+    await expect(choices).toHaveCount(2);
+    await choices.first().check();
+    await choices.last().check();
+    await page.getByText("Preview requests").click();
+    await page.getByText("Approve and send").click();
+    const calls = () => stream.evaluate(s => s.calls.length);
+    await expect.poll(calls).toBe(1);
+    await page.getByLabel("Resume name").fill("My local edit");
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    if (replaced) await competingMetadataSave(page, "replace after save");
+    const item = result.experience[0];
+    const feedback = { stories: [{ ...item, context: "", outcome: "", excerpt: item.contribution, wording: item.contribution }] };
+    await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    if (replaced) {
+      await expect(page.locator(".requests [role=status]")).toContainText("Stopped before");
+      expect(await calls()).toBe(1);
+    } else {
+      await expect.poll(calls).toBe(2);
+      await emit([{ type: "complete", data: { feedback: { stories: [] }, usage: {} } }], true);
+      await expect(page.getByText(/Import complete/)).toBeVisible();
+    }
+    await page.reload();
+    await expect(page.getByLabel("Resume name")).toHaveValue("My local edit");
+    await expect(page.getByText(replaced ? "Agent receipts (1)" : "Agent receipts (2)")).toBeVisible();
+    await page.locator(".company-head").first().click();
+    await expect(page.getByText(/Story 1 · Proposal/)).toBeVisible();
+  });
+}
+
+for (const mode of ["automatic", "manual"]) {
+  test(mode + " extraction and a pending profile edit recover together", async ({ page }) => {
+    const { stream, emit } = await upload(page, source, false, mode === "manual" ? "local" : "file");
+    const item = result.experience[0];
+    if (mode === "manual") {
+      await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+      await page.getByText("Choose experience excerpts").click();
+      await page.locator(".requests").getByRole("checkbox").check();
+      await page.getByText("Preview requests").click();
+      await page.getByText("Approve and send").click();
+      await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+    }
+    await page.getByText("Edit profile").click();
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      let failures = 2;
+      IDBObjectStore.prototype.put = function (...args) {
+        const request = put.apply(this, args);
+        if (this.name === "drafts") {
+          if (--failures === 0) IDBObjectStore.prototype.put = put;
+          request.addEventListener("success", () => this.transaction.abort());
+        }
+        return request;
+      };
+    });
+    await page.getByLabel("Full name").fill("Morgan Lee");
+    await expect(page.getByText(/Save failed/)).toBeVisible();
+    const feedback = mode === "manual"
+      ? { stories: [{ ...item, context: "", outcome: "", excerpt: item.contribution, wording: item.contribution }] }
+      : { ...result, profile: { ...result.profile, name: "" } };
+    await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await expect(page.getByText("Agent receipts (1)")).toBeVisible();
+    await page.getByText("Retry save").click();
+    await expect(page.getByText("Saved in this browser")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Morgan Lee", { exact: true })).toBeVisible();
+    await page.locator(".company-head").click();
+    await expect(page.getByText(/Story 1 · Proposal/)).toBeVisible();
+    await expect(page.getByText("Agent receipts (1)")).toBeVisible();
+    await expect(page.locator(".restart")).toHaveCount(0);
+  });
+}
+
+test("saved scan retry discloses and uses the current runbook", async ({ page }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({});
+  await expect(page.getByText(/Scan failed/)).toBeVisible();
+  await page.getByText(/Resume evaluation runbook/).click();
+  const rule = "Check the release cadence.";
+  await page.getByRole("textbox", { name: "Overall", exact: true }).fill(rule);
+  await page.getByText("Save new version").click();
+  const retry = page.locator(".resume-scan");
+  await expect(retry).toContainText("Resume review v2");
+  await expect(retry).toContainText(rule);
+  expect(await stream.evaluate(s => s.calls.length)).toBe(1);
+  await retry.getByText("Start scan").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  expect(await stream.evaluate(s => JSON.parse(s.calls[2]).task)).toMatchObject({
+    version: "Resume review v2", rubric: { criteria: { Overall: rule } },
+  });
+  await complete({ finding: "Check cadence.", excerpt: "Built a release dashboard" });
+  await expect(page.locator(".evaluation")).toContainText("Resume review v2");
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+});
+
+test("inline resume review asks for facts, checks a proposal and keeps the saved version intact", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let { stream, emit } = await upload(page);
+  const calls = () =>
+    stream.evaluate((s) => s.calls.map((body) => JSON.parse(body).task));
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  const excerpt = "Built a release dashboard";
+  const finding = "What changed for the teams using the dashboard?";
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(async () => (await calls()).length).toBe(2);
+  await complete({ finding, excerpt });
+  await expect(
+    page.getByText("Evaluation complete.", { exact: false }),
+  ).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByLabel(/verified the facts/).check();
+  page.on("dialog", dialog => dialog.accept());
+  await page.getByText("Save role to Work Experience").click();
+  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  const card = page.locator(".story-feedback").first();
+  await expect(card).toContainText("Resume review v1");
+  await expect(card).toContainText(finding);
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page
+    .getByRole("textbox", { name: "Impact", exact: true })
+    .fill("Ask about verified time saved.");
+  await page.getByText("Save new version", { exact: true }).click();
+  await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
+  await expect(page.getByText(/Earlier Overall finding/)).toBeVisible();
+  await expect(page.getByText("Save version", { exact: true })).toBeDisabled();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  const submitted = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("offerbound-resumes");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction("drafts", "readwrite");
+    const cursor = tx.objectStore("drafts").openCursor();
+    const sent = await new Promise((resolve, reject) => {
+      tx.onabort = reject;
+      cursor.onsuccess = () => {
+        const row = cursor.result!;
+        const draft = row.value;
+        delete draft.companies[0].roles[0].stories[0].id;
+        row.update(draft);
+        tx.oncomplete = () => resolve({
+          resumeId: row.key, versionId: draft.versions[0].versionId, number: 1, label: "ada.md",
+        });
+      };
+    });
+    db.close();
+    const plan = JSON.parse(localStorage.getItem("offerbound.plan.v1")!);
+    const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
+    const company = {
+      id: crypto.randomUUID(), name: "Harbor", roles: [role], applications: [{
+        id: crypto.randomUUID(), role: role.id, title: "Core", status: "Applied",
+        schedule: [], next: "", notes: "", submitted: sent,
+      }],
+    };
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      ...plan, companies: [company], selected: company.id,
+    }));
+    return sent;
+  });
+  const preserved = () => page.evaluate(async () => {
+    async function read(name: string, store: string) {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const request = indexedDB.open(name);
+        request.onsuccess = () => resolve(request.result);
+      });
+      const values = await new Promise<unknown[]>((resolve) => {
+        const request = db.transaction(store).objectStore(store).getAll();
+        request.onsuccess = () => resolve(request.result);
+      });
+      db.close();
+      return values;
+    }
+    return {
+      versions: await read("offerbound-resumes", "versions"),
+      originals: await read("offerbound-resumes", "originals"),
+      shared: await read("offerbound-experience", "records"),
+      submitted: JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0].applications[0].submitted,
+    };
+  });
+  const before = await preserved();
+  expect(before.shared).toMatchObject([{ companies: [{ employer: "Cedar Labs" }] }]);
+  expect(before.originals).toMatchObject([{ text: source }]);
+  expect(before.versions).toHaveLength(1);
+  expect(before.submitted).toEqual(submitted);
+  await page.reload();
+  ({ stream, emit } = await mockAgent(page));
+  await expect(page.getByText("Submitted · Version 1")).toBeVisible();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await rerunWithStories(page);
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  expect(await calls()).toHaveLength(0);
+  await page.getByText("Approve and send").click();
+  for (const i of [1, 2, 3]) {
+    await expect.poll(async () => (await calls()).length).toBe(i);
+    const input = (await calls()).at(-1);
+    expect(input).toMatchObject({
+      version: "Resume review v2",
+      rubric: { criteria: { Impact: "Ask about verified time saved." } },
+    });
+    await complete({ finding, excerpt });
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  await expect(card).toContainText("Resume review v2");
+  const answer = "Cut release preparation time by 20%.";
+  const help = async () => {
+    await card.getByText("Help me rewrite").click();
+    await chooseRewriteModel(card);
+    await card.getByRole("textbox").fill(answer);
+    await expect(card.getByText("Approve and draft rewrite")).toBeDisabled();
+    await card.getByLabel(/accurate on their own/).check();
+    await card.getByLabel("I confirm these facts").check();
+  };
+  const unsavedRule = page.getByRole("textbox", { name: "Impact", exact: true });
+  await unsavedRule.fill("Unfinished criterion");
+  await help();
+  expect(await calls()).toHaveLength(3);
+  const draft = card.getByText("Approve and draft rewrite");
+  await draft.click();
+  await expect.poll(async () => (await calls()).length).toBe(4);
+  await card.getByText("Cancel rewrite").click();
+  await expect(unsavedRule).toHaveValue("Unfinished criterion");
+  await expect(card.getByRole("textbox")).toHaveValue(answer);
+  await draft.click();
+  await expect.poll(async () => (await calls()).length).toBe(5);
+  await complete({ wording: "Invented 90% savings." });
+  await expect(card.getByText(/No verified proposal/)).toBeVisible();
+  await expect(card.getByRole("textbox")).toHaveValue(answer);
+  const proposal = {
+    safe: true,
+    order: ["contribution", "answer"],
+    checks: {
+      Scope: "Teams specified.",
+      Impact: "Time saved.",
+      Overall: "Action first.",
+    },
+  };
+  for (const i of [6, 7]) {
+    await draft.click();
+    await expect.poll(async () => (await calls()).length).toBe(i);
+    const tasks = await calls();
+    expect(tasks.at(-1)).not.toHaveProperty("finding");
+    expect(tasks.at(-1)).toMatchObject({
+      kind: "resumeRewrite",
+      answer,
+      rubric: tasks[2].rubric,
+      contribution: result.experience[0].contribution,
+    });
+    expect(JSON.stringify(tasks)).not.toMatch(
+      /Ada Moreno|ada@example|415|https/,
+    );
+    await complete(proposal);
+    await expect(
+      card.getByText("Checked against Resume review v2"),
+    ).toBeVisible();
+    await expect(page.locator(".story-summary")).not.toContainText(answer);
+    await expect(
+      page.getByText("Save version", { exact: true }),
+    ).toBeDisabled();
+    if (i === 6) {
+      await card.getByText("Dismiss proposal").click();
+      await help();
+    }
+  }
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  await card.screenshot({ path: info.outputPath("rewrite.png") });
+  await card.getByText("Apply to working draft").click();
+  await expect(page.getByText(/Draft changed. Use the runbook/)).toBeVisible();
+  await expect(page.locator(".story-summary")).toContainText(answer);
+  await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
+  await expect(page.getByLabel(/verified the facts/)).not.toBeChecked();
+  await expect(page.getByText("Save version", { exact: true })).toBeEnabled();
+  await page.reload();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  await expect(page.locator(".story-summary")).toContainText(answer);
+  await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
+  expect(await preserved()).toEqual(before);
+  await page.getByRole("button", { name: /^Version 1 ·.*Submitted/ }).click();
+  await expect(page.locator(".snapshot")).toContainText(excerpt);
+  await expect(page.locator(".snapshot")).not.toContainText(answer);
+  await page.getByLabel(/verified the facts/).check();
+  await page.getByText("Save role to Work Experience").click();
+  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  const copied = (await preserved()).shared;
+  expect(copied).toMatchObject([{ companies: [{ roles: [
+    expect.anything(), { stories: [{ wording: expect.stringContaining(answer) }] },
+  ] }] }]);
+  expect(copied[0]).not.toHaveProperty("companies.0.roles.1.stories.0.confirmation");
+  await page.getByText("Copy from Work Experience").click();
+  await page.getByRole("button", { name: /^Copy Cedar Labs/ }).last().click();
+  await expect(page.locator(".story-summary").last()).toContainText(answer);
+  await expect(page.getByLabel(/verified the facts/).last()).toBeDisabled();
+  await page.getByText("Edit story", { exact: true }).first().click();
+  await page
+    .getByRole("textbox", { name: "Outcome", exact: true })
+    .fill("Changed evidence.");
+  await expect(page.getByText("Confirmed evidence")).toHaveCount(0);
+  await expect(page.getByLabel(/verified the facts/).first()).toBeDisabled();
+});
+
+test("editing source facts aborts a pending rewrite and retains the edit", async ({
+  page,
+}) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(2);
+  await complete({
+    finding: "How did the dashboard change releases?",
+    excerpt: "Built a release dashboard",
+  });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByText("Help me rewrite").click();
+  await chooseRewriteModel(page);
+  await page
+    .locator(".story-feedback textarea")
+    .fill("Reduced release delays.");
+  await page.getByLabel(/accurate on their own/).check();
+  await page.getByLabel("I confirm these facts").check();
+  await page.getByText("Approve and draft rewrite").click();
+  await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(3);
+  const follow = page.getByRole("button", { name: /Follow(ing)? rewrite$/ });
+  await expect(follow).toBeInViewport();
+  await page.keyboard.press("PageUp");
+  await emit([{ type: "started" }]);
+  await expect(page.getByText(/Drafting and checking against/)).toBeVisible();
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  await follow.click();
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Edit story", { exact: true }).click();
+  const wording = page.getByRole("textbox", { name: "Resume wording" });
+  const original = await wording.inputValue();
+  await wording.fill("My latest edit.");
+  await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(wording).toHaveValue("My latest edit.");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await wording.fill(original);
+  await page.getByText("Help me rewrite").click();
+  await chooseRewriteModel(page);
+  await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced release delays.");
+  await expect(page.getByLabel("I confirm these facts")).not.toBeChecked();
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+});
+
+async function competingMetadataSave(page: Page, edit: "rename" | "runbook" | "replace after save" = "rename") {
+  await page.evaluate((edit) => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      if (args[0] === "drafts" && args[1] === "readwrite") {
+        IDBDatabase.prototype.transaction = transaction;
+        const first = edit === "replace after save" ? transaction.apply(this, args) : undefined;
+        const competing = transaction.call(this, "drafts", "readwrite");
+        const cursor = competing.objectStore("drafts").openCursor();
+        cursor.onsuccess = () => {
+          const draft = cursor.result!.value;
+          if (edit === "replace after save") {
+            draft.lifetime = crypto.randomUUID();
+            cursor.result!.update(draft);
+            return;
+          }
+          if (edit === "runbook") draft.runbooks = [{
+            version: "Resume review v2",
+            criteria: { Scope: "Check ownership.", Impact: "Check metrics.", Overall: "Check clarity." },
+          }];
+          else draft.name = "Updated elsewhere";
+          draft.revision++;
+          draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
+          cursor.result!.update(draft);
+        };
+        if (first) return first;
+      }
+      return transaction.apply(this, args);
+    };
+  }, edit);
+}
+
+async function failDraftWrite(page: Page) {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === "drafts") {
+        IDBObjectStore.prototype.put = put;
+        request.addEventListener("success", () => this.transaction.abort());
+      }
+      return request;
+    };
+  });
+}
+
+async function pendingRewrite(page: Page, answer = "Reduced delays.") {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ finding: "What changed?", excerpt: "Built a release dashboard" });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.locator(".company-head").click();
+  await page.getByText("Help me rewrite").click();
+  await chooseRewriteModel(page);
+  await page.locator(".story-feedback textarea").fill(answer);
+  await page.getByLabel(/accurate on their own/).check();
+  await page.getByLabel("I confirm these facts").check();
+  await page.getByText("Approve and draft rewrite").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  return { stream, complete };
+}
+
+async function proposedRewrite(page: Page) {
+  const { complete } = await pendingRewrite(page);
+  await complete({
+    safe: true, order: ["contribution", "answer"],
+    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+  });
+  await expect(page.getByText("Apply to working draft")).toBeEnabled();
+}
+
+test("a conflicting runbook save retires a published rewrite on Apply", async ({ page }) => {
+  await proposedRewrite(page);
+  await competingMetadataSave(page, "runbook");
+  await page.getByText("Apply to working draft").click();
+  await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(page.getByText("Proposed wording")).toHaveCount(0);
+  await expect(page.locator(".story-summary")).not.toContainText("Reduced delays.");
+  const answer = page.getByRole("textbox", { name: "Your answer", exact: true });
+  await expect(answer).toHaveValue("Reduced delays.");
+  await expect(answer).toHaveJSProperty("readOnly", true);
+});
+
+for (const failure of ["conflict", "storage failure"]) {
+  test("rewrite receipt preserves the answer without publishing a proposal on " + failure, async ({ page }) => {
+    const { complete } = await pendingRewrite(page);
+    if (failure === "conflict") await competingMetadataSave(page, "runbook");
+    else await failDraftWrite(page);
+    await complete({
+      safe: true, order: ["contribution", "answer"],
+      checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+    });
+    await expect(page.getByText(failure === "conflict" ? /Reopen before continuing/ : /Save failed/)).toBeVisible();
+    await expect(page.getByText("Cancel rewrite")).toHaveCount(0);
+    await expect(page.getByText("Proposed wording")).toHaveCount(0);
+    await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+    const answer = page.getByRole("textbox", { name: /Your answer/ });
+    await expect(answer).toHaveValue("Reduced delays.");
+    await expect(answer).toHaveJSProperty("readOnly", failure === "conflict");
+    if (failure === "storage failure") {
+      await page.getByText("Retry save").click();
+      await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+      await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+      await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
+    }
+  });
+
+  test("Apply preserves the answer and original wording on " + failure, async ({ page }) => {
+    await proposedRewrite(page);
+    if (failure === "conflict") await competingMetadataSave(page);
+    else await failDraftWrite(page);
+    await page.getByText("Apply to working draft").click();
+    await expect(page.getByText(/Could not apply the rewrite/)).toBeVisible();
+    await expect(page.locator(".story-summary")).not.toContainText("Reduced delays.");
+    await expect(page.getByText("Retry save")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Saved resumes" })).toBeEnabled();
+    await page.getByText("Dismiss proposal").click();
+    await page.getByText("Help me rewrite").click();
+    await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
+    await page.reload();
+    await page.getByText("Continue review").click();
+    await page.locator(".company-head").click();
+    await expect(page.locator(".story-summary")).not.toContainText("Reduced delays.");
+    if (failure === "conflict") await expect(page.getByLabel("Resume name")).toHaveValue("Updated elsewhere");
+  });
+}
+
+test("rescanning archives a canceled answer only for the current session", async ({ page }) => {
+  const { stream, complete } = await pendingRewrite(page);
+  await page.getByText("Cancel rewrite").click();
+  await page.getByText("Scan saved original").click();
+  await page.getByRole("button", { name: "Start scan" }).click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(5);
+  await complete({ finding: "New finding.", excerpt: "Built a release dashboard" });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  const archive = page.locator("details").filter({ has: page.getByText(/Earlier scan ·/) });
+  await archive.locator("summary").click();
+  const answer = archive.getByRole("textbox", { name: "Your answer" });
+  await expect(answer).toHaveValue("Reduced delays.");
+  await expect(answer).toHaveJSProperty("readOnly", true);
+  await expect(archive.getByRole("button")).toHaveCount(0);
+  await page.getByText("Help me rewrite").click();
+  await expect(page.locator(".story-feedback textarea")).toHaveValue("");
+  await page.reload();
+  await page.getByText("Continue review").click();
+  await archive.locator("summary").click();
+  await expect(answer).toHaveCount(0);
+});
+
+test("clearing a contribution keeps the pending answer readable until the story returns", async ({ page }) => {
+  const { stream } = await pendingRewrite(page);
+  await page.getByText("Edit story", { exact: true }).click();
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  const original = await contribution.inputValue();
+  await contribution.fill("");
+  await expect.poll(() => stream.evaluate(s => s.aborted)).toBe(true);
+  const retained = page.getByRole("textbox", { name: "Your answer", exact: true });
+  await expect(retained).toHaveValue("Reduced delays.");
+  await expect(retained).toHaveJSProperty("readOnly", true);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await contribution.fill(original);
+  await expect(retained).toHaveCount(0);
+  await page.getByText("Help me rewrite").click();
+  await chooseRewriteModel(page);
+  await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
+  await expect(page.getByLabel("I confirm these facts")).not.toBeChecked();
+});
+
+async function openManualReview(page: Page, { stream, complete }: Awaited<ReturnType<typeof pendingRewrite>>, excerpt: string) {
+  const start = await stream.evaluate(s => s.calls.length);
+  await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByText("Rerun evaluation").click();
+  const requests = page.locator(".requests");
+  await expect(requests.locator("input:checked")).toHaveCount(0);
+  await expect(page.getByLabel("Destination")).toHaveValue("");
+  await requests.getByRole("checkbox", { name: excerpt }).check();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [start + 1, start + 2, start + 3]) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+    await complete({ finding: "Who used it?", excerpt });
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  await expect(page.getByLabel("Destination")).toHaveValue("");
+  const manual = page.locator(".story-feedback").filter({ hasText: "Who used it?" }).filter({ hasText: excerpt }).first();
+  await manual.getByText("Help me rewrite").click();
+  return manual;
+}
+
+async function answerManualReview(page: Page, agent: Awaited<ReturnType<typeof pendingRewrite>>, excerpt = "Built a release dashboard") {
+  const manual = await openManualReview(page, agent, excerpt);
+  await chooseRewriteModel(manual);
+  await manual.getByRole("textbox").fill("The operations team.");
+  return manual;
+}
+
+test("restored metrics require review of qualifiers before a subsequent rewrite", async ({ page, browser }) => {
+  const earlier = "Supported 20+ teams. Saved ≥20% in simulations only.";
+  const action = "Launched a pilot.";
+  const fragment = "Reduced latency by 40%";
+  const text = "Experience\nCedar Labs | Engineer\n- " + fragment + "\n  in simulations only at https://example.test";
+  const local = await upload(page, text, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByLabel(/verified the facts/).check();
+  await page.getByText("Add story", { exact: true }).click();
+  await page.getByText("Guide me").click();
+  await page.getByLabel("Situation").fill("During onboarding.");
+  await page.getByLabel("Your action or behavior").fill(action);
+  await page.getByText("Review wording").click();
+  await page.getByText("Save story", { exact: true }).click();
+  const agent = {
+    stream: local.stream,
+    complete: (feedback: unknown) => local.emit([{ type: "complete", data: { feedback, usage: {} } }], true),
+  };
+  const first = await answerManualReview(page, agent, action);
+  expect(await agent.stream.evaluate(s => s.calls.join(""))).not.toContain(fragment);
+  await first.getByRole("textbox").fill(earlier);
+  await first.getByLabel("I confirm these facts").check();
+  await first.getByText("Approve and draft rewrite").click();
+  await expect.poll(() => agent.stream.evaluate(s => s.calls.length)).toBe(4);
+  const proposal = {
+    safe: true, order: ["context", "contribution", "answer"],
+    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+  };
+  await agent.complete(proposal);
+  await page.getByText("Apply to working draft").click();
+  await expect(page.locator(".story-summary").filter({ hasText: action })).toContainText(earlier);
+  await page.getByLabel(/verified the facts/).last().check();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await expect(page.getByText("Open and edit", { exact: true })).toBeVisible();
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const restored = await browser.newPage();
+  try {
+    await restored.goto("/agents");
+    await connectSyntheticAgents(restored);
+    await restored.reload();
+    await expect(restored.getByRole("button", { name: "Test Codex" })).toBeVisible();
+    await restored.getByLabel("Backup file").setInputFiles({
+      name: "restore.json", mimeType: "application/json", buffer: await readFile(await (await download).path()),
+    });
+    await expect(restored.getByRole("region", { name: "Backup & Restore" }).getByRole("status")).toContainText("Read-only preview");
+    await restored.getByLabel("I confirm the changes").check();
+    await restored.getByRole("button", { name: "Restore backup" }).click();
+    await expect(restored.getByText(/Restore complete/)).toBeVisible();
+    await restored.goto("/experience");
+    await restored.getByText("Open and edit", { exact: true }).click();
+    await restored.locator(".company-head").click();
+    await expect(restored.getByLabel(/verified the facts/).first()).not.toBeChecked();
+    await expect(restored.getByLabel(/verified the facts/).last()).toBeChecked();
+    const authored = "Designed alerts.";
+    await restored.getByText("Add story", { exact: true }).click();
+    await restored.getByText("Write it yourself").click();
+    await restored.getByRole("textbox", { name: "Story", exact: true }).fill(authored);
+    await restored.getByText("Save story", { exact: true }).click();
+    await restored.getByText("Edit story", { exact: true }).last().click();
+    const citation = restored.getByRole("textbox", { name: /Source excerpt/ });
+    await citation.fill(fragment);
+    const approval = restored.getByLabel(/verified the facts/).last();
+    await expect(approval).toBeDisabled();
+    await citation.clear();
+    await expect(approval).toBeEnabled();
+    await approval.check();
+    await restored.getByText("Done editing", { exact: true }).click();
+    const { stream, emit } = await mockAgent(restored);
+    const complete = (feedback: unknown) =>
+      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    const dialog = restored.waitForEvent("dialog");
+    const sharing = restored.getByText("Save role to Work Experience").click();
+    const warning = await dialog;
+    const message = warning.message();
+    await warning.accept();
+    await sharing;
+    await expect(restored.getByText("Role added to Work Experience.")).toBeVisible();
+    expect(message).toContain(fragment);
+    expect(message).not.toContain(authored);
+    expect(message).toContain("missing qualifications");
+    expect(message).not.toContain("Show original resume");
+    const blocked = await openManualReview(restored, { stream, complete }, fragment);
+    await expect(blocked.getByRole("alert")).toContainText("full original is unavailable");
+    await expect(blocked.getByText("Approve and draft rewrite")).toHaveCount(0);
+    await blocked.getByText("Cancel").click();
+    await restored.getByText(/Resume evaluation runbook/).click();
+    const manual = await answerManualReview(restored, { stream, complete }, action);
+    await expect(manual.getByText("Current wording", { exact: true })).toBeVisible();
+    await expect(manual).toContainText(earlier);
+    await expect(manual.getByText(/Earlier confirmed answers/)).toHaveCount(0);
+    const answer = earlier + " The operations team.";
+    await manual.getByRole("textbox").fill(answer);
+    await manual.getByLabel("I confirm these facts").check();
+    const send = manual.getByText("Approve and draft rewrite");
+    await expect(send).toBeDisabled();
+    await manual.getByLabel(/reviewed the current wording/).check();
+    await send.click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(7);
+    expect(await stream.evaluate(s => JSON.parse(s.calls[6]).task.previousAnswers)).toBeUndefined();
+    await complete(proposal);
+    await manual.getByText("Apply to working draft").click();
+    await expect(restored.locator(".story-summary").filter({ hasText: action })).toContainText(answer);
+    await restored.getByText(/Resume evaluation runbook/).click();
+    const fresh = await answerManualReview(restored, { stream, complete }, authored);
+    await fresh.getByLabel("I confirm these facts").check();
+    await fresh.getByText("Approve and draft rewrite").click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(11);
+    await complete({ ...proposal, order: ["contribution", "answer"] });
+    await fresh.getByText("Apply to working draft").click();
+    await expect(restored.locator(".story-summary").filter({ hasText: authored })).toContainText("The operations team.");
+  } finally {
+    await restored.close();
+  }
+});
+
+test("successive rewrites retain confirmed qualifications and numbers", async ({ page }) => {
+  const earlier = "Saved 20% in simulations only.";
+  const next = "The operations team.";
+  const agent = await pendingRewrite(page, earlier);
+  const proposal = {
+    safe: true, order: ["contribution", "answer"],
+    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+  };
+  await agent.complete(proposal);
+  await page.getByText("Apply to working draft").click();
+  await expect(page.locator(".story-summary")).toContainText(earlier);
+  const approval = page.getByLabel(/verified the facts/);
+  await approval.check();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByLabel("Story title").fill("Release dashboard");
+  await expect(approval).not.toBeChecked();
+  await expect(approval).toBeEnabled();
+  await page.getByText("Done editing", { exact: true }).click();
+  await approval.check();
+  await page.getByRole("button", { name: /^Role location/ }).click();
+  await page.getByLabel("Role location").fill("Remote");
+  await expect(approval).not.toBeChecked();
+  await expect(approval).toBeEnabled();
+  await approval.check();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  const manual = await answerManualReview(page, agent);
+  await expect(manual.getByText(earlier, { exact: true })).toBeVisible();
+  await expect(manual.getByLabel("I confirm these facts")).not.toBeChecked();
+  const calls = () => agent.stream.evaluate(s => s.calls.map(body => JSON.parse(body).task));
+  expect(await calls()).toHaveLength(6);
+  await manual.getByLabel(/accurate on their own/).check();
+  await manual.getByLabel("I confirm these facts").check();
+  const send = manual.getByText("Approve and draft rewrite");
+  await send.click();
+  await expect.poll(async () => (await calls()).length).toBe(7);
+  expect((await calls()).at(-1)).toMatchObject({ previousAnswers: [earlier], answer: next });
+  await agent.complete(proposal);
+  await expect(manual.getByText(/No verified proposal/)).toBeVisible();
+  await expect(manual.getByText("Apply to working draft")).toHaveCount(0);
+  await send.click();
+  await expect.poll(async () => (await calls()).length).toBe(8);
+  await agent.complete({ ...proposal, order: ["contribution", "answer", "previousAnswers"] });
+  await expect(manual.getByText(/No verified proposal/)).toBeVisible();
+  await expect(manual.getByRole("textbox")).toHaveValue(next);
+  await expect(manual.getByText("Apply to working draft")).toHaveCount(0);
+  await send.click();
+  await expect.poll(async () => (await calls()).length).toBe(9);
+  await agent.complete({ ...proposal, order: ["contribution", "previousAnswers", "answer"] });
+  await manual.getByText("Apply to working draft").click();
+  await expect(page.locator(".story-summary")).toContainText(earlier + " " + next);
+  await page.reload();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.locator(".company-head").click();
+  await page.getByText("Confirmed evidence", { exact: true }).click();
+  await expect(page.getByText(earlier, { exact: true })).toBeVisible();
+  await expect(page.getByText(next, { exact: true })).toBeVisible();
+  await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
+  await page.getByText(/Show original resume/).click();
+  await expect(page.locator(".intro .source")).toHaveText(source);
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await expect(page.locator(".snapshot")).toContainText(earlier);
+  await expect(page.locator(".snapshot")).not.toContainText(next);
+});
+
+test("role edits reopen approval without losing confirmed evidence", async ({ page }) => {
+  await proposedRewrite(page);
+  await page.getByText("Apply to working draft").click();
+  await page.getByText("Confirmed evidence", { exact: true }).click();
+  const evidence = page.getByText("Reduced delays.", { exact: true });
+  const approval = page.getByLabel(/verified the facts/);
+  await page.getByText("Edit role", { exact: true }).click();
+  for (const [label, value] of [
+    ["Company", "Maple Labs"], ["Role title", "Engineer"],
+    ["Team", "Delivery"], ["Start date", "2020"],
+  ]) {
+    await approval.check();
+    const field = page.getByRole("textbox", { name: label, exact: true });
+    const original = await field.inputValue();
+    await field.fill(value);
+    await expect(evidence).toBeVisible();
+    await field.fill(original);
+    await expect(approval).toBeEnabled();
+    await expect(approval).not.toBeChecked();
+  }
+  await approval.check();
+  await page.getByLabel("Present", { exact: true }).uncheck();
+  await page.getByLabel("End date").fill("2025");
+  await expect(evidence).toBeVisible();
+  await page.getByLabel("Present", { exact: true }).check();
+  await expect(approval).toBeEnabled();
+  await expect(approval).not.toBeChecked();
+});
+
+for (const field of ["Context", "Contribution", "Outcome", "Source excerpt", "Resume wording"]) {
+  test("changing " + field + " clears confirmed evidence", async ({ page }) => {
+    await proposedRewrite(page);
+    await page.getByText("Apply to working draft").click();
+    const evidence = page.getByText("Confirmed evidence", { exact: true });
+    await expect(evidence).toBeVisible();
+    const approval = page.getByLabel(/verified the facts/);
+    await approval.check();
+    await page.getByText("Edit story", { exact: true }).click();
+    await page.getByRole("textbox", { name: field, exact: true }).fill("Changed evidence.");
+    await expect(evidence).toHaveCount(0);
+    await expect(approval).not.toBeChecked();
+  });
+}
+
+test("removing a story keeps baseline and manual answers separate and read-only", async ({ page }) => {
+  const agent = await pendingRewrite(page);
+  await page.getByText("Cancel rewrite").click();
+  await answerManualReview(page, agent);
+  await page.getByText("Edit story", { exact: true }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByText("Remove story", { exact: true }).click();
+  const answers = page.getByRole("textbox", { name: "Your answer", exact: true });
+  await expect(answers).toHaveCount(2);
+  await expect(answers.nth(0)).toHaveValue("Reduced delays.");
+  await expect(answers.nth(1)).toHaveValue("The operations team.");
+  for (const answer of await answers.all()) await expect(answer).toHaveJSProperty("readOnly", true);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(page.getByText("Approve and draft rewrite")).toHaveCount(0);
+  await page.reload();
+  await page.getByText("Continue review").click();
+  await expect(answers).toHaveCount(0);
+});
+
+for (const action of ["unchanged", "dismiss", "edit story", "edit profile"]) {
+  test("pending Apply with " + action, async ({ page }) => {
+    await proposedRewrite(page);
+    const apply = page.getByText("Apply to working draft");
+    const snapshot = () => page.evaluate(async () => {
+      const open = indexedDB.open("offerbound-resumes");
+      const db = await new Promise<IDBDatabase>(resolve => {
+        open.onsuccess = () => resolve(open.result);
+      });
+      const read = db.transaction("drafts").objectStore("drafts").getAll();
+      db.close();
+      return new Promise<{ revision: number; wording: string }>(resolve => {
+        read.onsuccess = () => {
+          const [draft] = read.result;
+          resolve({ revision: draft.revision, wording: draft.companies[0].roles[0].stories[0].wording });
+        };
+      });
+    });
+    const before = await snapshot();
+    const paused = await page.evaluateHandle(() => {
+      const open = IDBFactory.prototype.open;
+      const gate = { release: null as null | (() => void) };
+      IDBFactory.prototype.open = function (...args) {
+        const request = open.apply(this, args);
+        if (args[0] === "offerbound-resumes") {
+          IDBFactory.prototype.open = open;
+          request.addEventListener("success", event => {
+            event.stopImmediatePropagation();
+            gate.release = () => request.dispatchEvent(new Event("success"));
+          }, { once: true });
+        }
+        return request;
+      };
+      return gate;
+    });
+    await apply.click();
+    await expect.poll(() => paused.evaluate(g => !!g.release)).toBe(true);
+    if (action === "dismiss") {
+      await page.getByText("Dismiss proposal").click();
+      await page.getByText("Help me rewrite").click();
+    } else if (action === "edit story") {
+      await page.getByText("Edit story", { exact: true }).click();
+      await page.getByRole("textbox", { name: "Resume wording" }).fill("Edited wording.");
+    } else if (action === "edit profile") {
+      await page.getByText("Edit profile").click();
+      await page.getByLabel("Full name").fill("Morgan Lee");
+    }
+    await expect(page.getByText("Saved in this browser")).toBeVisible();
+    await paused.evaluate(g => g.release!());
+    if (action === "unchanged") {
+      await expect(page.locator(".story-summary")).toContainText("Reduced delays.");
+      expect(await snapshot()).toEqual({
+        revision: before.revision + 1,
+        wording: result.experience[0].contribution + ". Reduced delays.",
+      });
+      return;
+    }
+    if (action === "edit profile") {
+      await page.getByText("Dismiss proposal").click();
+      await page.getByText("Help me rewrite").click();
+    }
+    await expect(page.getByRole("textbox", { name: /Your answer/ })).toHaveValue("Reduced delays.");
+    expect(await snapshot()).toEqual({
+      revision: before.revision + (action === "dismiss" ? 0 : 1),
+      wording: action === "edit story" ? "Edited wording." : before.wording,
+    });
+  });
+}
+
+test("a stale rewrite retains the answer without blocking navigation", async ({ page, context }) => {
+  const { stream } = await pendingRewrite(page);
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await other.getByText("Continue review").click();
+  await other.getByText("Edit profile").click();
+  await other.getByLabel("Full name").fill("New name");
+  await expect(other.getByText("Saved in this browser")).toBeVisible();
+  await expect.poll(() => stream.evaluate(s => s.aborted)).toBe(true);
+  const retained = page.getByRole("textbox", { name: "Your answer", exact: true });
+  await expect(retained).toHaveValue("Reduced delays.");
+  await expect(retained).toHaveJSProperty("readOnly", true);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(page.getByText("Approve and draft rewrite")).toHaveCount(0);
+  await expect(page.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
+  await page.getByRole("button", { name: "Saved resumes" }).click();
+  await page.getByText("Continue review").click();
+  await expect(page.getByText("New name", { exact: true })).toBeVisible();
+});
+
+test("a baseline conflict restores the previous evaluation after a competing metadata save", async ({ page }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  const extraction = { ...result, profile: { ...result.profile, name: "" } };
+  const excerpt = "Built a release dashboard";
+  await complete(extraction);
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await complete({ finding: "Previous evaluation.", excerpt });
+  await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+  await page.getByText("Scan saved original").click();
+  await page.getByRole("button", { name: "Start scan" }).click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+  await complete(extraction);
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
+  await competingMetadataSave(page);
+  await complete({ finding: "Discarded evaluation.", excerpt });
+  await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
+  await expect(page.locator(".evaluation")).toContainText("Previous evaluation.");
+  await expect(page.getByText(/Discarded evaluation/)).toHaveCount(0);
+  await expect(page.getByText(/Evaluation complete/)).toHaveCount(0);
+  await expect(page.getByText("Retry save")).toHaveCount(0);
+});
+
+test("a failed baseline write remains recoverable without a success message", async ({ page }) => {
+  const { stream, emit } = await upload(page);
+  const complete = (feedback: unknown) =>
+    emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await complete({ ...result, profile: { ...result.profile, name: "" } });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  await failDraftWrite(page);
+  await complete({ finding: "Explain the impact.", excerpt: "Built a release dashboard" });
+  await expect(page.getByText(/Save failed/)).toBeVisible();
+  await expect(page.getByText(/Evaluation complete/)).toHaveCount(0);
+  await page.getByText("Retry save").click();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await expect(page.getByText(/Save failed/)).toHaveCount(0);
+  await page.reload();
+  await page.getByText("Continue review").click();
+  await expect(page.locator(".evaluation")).toContainText("Explain the impact.");
+});
+
+test("duplicated wording requires reconfirming qualifications before replacement", async ({ page }) => {
+  const qualification = "These measurements were simulations only.";
+  const agent = await pendingRewrite(page, qualification);
+  const proposal = {
+    safe: true, order: ["contribution", "answer"],
+    checks: { Scope: "Clear.", Impact: "Clear.", Overall: "Clear." },
+  };
+  await agent.complete(proposal);
+  await page.getByText("Apply to working draft").click();
+  await page.getByLabel(/verified the facts/).check();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await page.getByText("Open and edit", { exact: true }).click();
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await page.getByText("Duplicate for a role").click();
+  await page.getByText("Create draft", { exact: true }).click();
+  await page.locator(".company-head").click();
+  await expect(page.getByText("Confirmed evidence")).toHaveCount(0);
+  const manual = await answerManualReview(page, agent);
+  await manual.getByLabel("I confirm these facts").check();
+  const send = manual.getByText("Approve and draft rewrite");
+  await expect(send).toBeDisabled();
+  await expect(manual.locator("p.response").filter({ hasText: qualification })).toBeVisible();
+  const answer = "The operations team. " + qualification;
+  await manual.getByRole("textbox").fill(answer);
+  await manual.getByLabel("I confirm these facts").check();
+  await manual.getByLabel(/I reviewed the current wording/).check();
+  await send.click();
+  await expect.poll(() => agent.stream.evaluate(s => s.calls.length)).toBe(7);
+  await agent.complete(proposal);
+  await manual.getByText("Apply to working draft").click();
+  await expect(page.locator(".story-summary")).toContainText(answer);
+});
+
+test("unchanged guided wording needs only the ordinary rewrite consent", async ({ page }) => {
+  const { stream, emit } = await upload(page, source, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByText("Add story", { exact: true }).click();
+  await page.getByText("Guide me").click();
+  await page.getByLabel("Situation").fill(" During onboarding. ");
+  await page.getByLabel("Your action or behavior").fill("Built dashboards.");
+  await page.getByText("Review wording").click();
+  await expect(page.getByLabel("Proposed wording")).toHaveValue("During onboarding. Built dashboards.");
+  await page.getByText("Save story", { exact: true }).click();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await rerunWithStories(page);
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [1, 2, 3]) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+    await emit([{
+      type: "complete", data: { feedback: { finding: "Who used them?", excerpt: "Built dashboards." }, usage: {} },
+    }], true);
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  const card = page.locator(".story-feedback").first();
+  await card.getByText("Help me rewrite").click();
+  await chooseRewriteModel(card);
+  await card.getByRole("textbox").fill("New hires used them.");
+  await card.getByLabel("I confirm these facts").check();
+  await expect(card.getByLabel(/I reviewed the current wording|accurate on their own/)).toHaveCount(0);
+  await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
+});
+
+test("mixed separators keep the original scan scope and require local review", () => {
+  const block = "Cedar Labs | Engineer\n- Reduced latency by 40%.";
+  const continuation = [
+    "", "  ", "- This figure was a projection only. See https://example.test",
+    "", "  Measured in simulations.", "", "- Production results are unknown.",
+  ].join("\n");
+  for (const boundary of ["Maple Labs | Engineer", "Education", "## Projects"]) {
+    const original = block + "\n" + continuation;
+    const text = ["Experience", original, "", boundary, "- Built tools."].join("\n");
+    const role = localCompanies(text)[0].roles[0];
+    expect(role.sourceBlock).toBe(block);
+    expect(role.stories).toHaveLength(1);
+    expect(isImportedStory(role.stories[0], role.sourceBlock)).toBe(true);
+    expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
+    expect(prepare(text, scanDestination).approval!.input.task.experience[0]).toBe(block);
+  }
+});
+
+test("ambiguous title boundaries keep imported claims eligible for local review", () => {
+  const block = "Cedar Labs | Engineer\n- Led the migration";
+  for (const heading of [
+    "Senior Manager", "Manager at Maple Labs", "Manager 2021 - 2022", "  Maple Labs | Manager",
+    "Maple Labs | Manager", "### Maple Labs | Manager", "Only in simulations | production impact unknown",
+  ]) {
+    const text = ["Experience", block, heading, "- Managed a private project."].join("\n");
+    const role = localCompanies(text)[0].roles[0];
+    expect(isImportedStory(role.stories[0], role.sourceBlock)).toBe(true);
+    expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
+  }
+});
+
+test("imports require standalone review regardless of neighboring roles or sections", () => {
+  const first = "Cedar Labs | Engineer\n- Built tools.";
+  const second = "Maple Labs | Manager\n- Led hiring.";
+  for (const separator of ["\n", "\n\n", "\nEducation\nUniversity\nExperience\n"]) {
+    const text = "Experience\n" + first + separator + second;
+    const companies = localCompanies(text);
+    for (const [index, block] of [first, second].entries()) {
+      const role = companies[index].roles[0];
+      expect(role.sourceBlock).toBe(block);
+      expect(isImportedStory(role.stories[0], role.sourceBlock)).toBe(true);
+      expect(isImportedStory({ ...role.stories[0], detected: false, excerpt: "" }, role.sourceBlock)).toBe(true);
+      expect(completeRewriteFacts(role.stories[0], text, role.sourceBlock)).toBe(true);
+    }
+  }
+});
+
+for (const [scenario, before, after] of [
+  ["a pipe-separated qualification", "", "\nOnly in simulations | production impact unknown\n- Built monitoring tools."],
+  ["an unassigned preceding qualification", "All metrics below are projections.\n\n", ""],
+  ["a single imported bullet", "", ""],
+]) {
+  test(scenario + " requires consent before sharing or rewriting", async ({ page }) => {
+    const excerpt = "Reduced latency by 40%.";
+    const text = "Experience\n" + before + "Cedar Labs | Engineer\n- " + excerpt + after;
+    const { stream, emit } = await upload(page, text, false, "local");
+    await page.locator(".company-head").click();
+    const consent = page.waitForEvent("dialog");
+    const sharing = page.getByText("Save role to Work Experience").click();
+    const dialog = await consent;
+    const prompt = dialog.message();
+    await dialog.dismiss();
+    await sharing;
+    expect(prompt).toContain("accurate on its own");
+    expect(prompt).toContain("Show original resume");
+    expect(prompt).not.toMatch(/All metrics below|Built monitoring tools/);
+    await page.getByText(/^Show original resume ·/).click();
+    await expect(page.locator(".intro .source")).toHaveText(text);
+    await page.getByText(/Resume evaluation runbook/).click();
+    await rerunWithStories(page);
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Preview requests").click();
+    await page.getByText("Approve and send").click();
+    for (const count of [1, 2, 3]) {
+      await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+      await emit([{ type: "complete", data: { feedback: { finding: "How was it measured?", excerpt }, usage: {} } }], true);
+    }
+    await expect(page.getByText(/Review complete/)).toBeVisible();
+    const card = page.locator(".story-feedback").first();
+    await card.getByText("Help me rewrite").click();
+    await chooseRewriteModel(card);
+    await card.getByRole("textbox").fill("I measured this in a simulation.");
+    await card.getByLabel("I confirm these facts").check();
+    const send = card.getByText("Approve and draft rewrite");
+    await expect(send).toBeDisabled();
+    await expect(card).toContainText("Show original resume");
+    await card.getByLabel(/accurate on their own/).check();
+    await send.click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(4);
+    expect(await stream.evaluate(s => s.calls.join(""))).not.toMatch(/All metrics below|production impact unknown|Built monitoring tools/);
+    await card.getByText("Cancel rewrite").click();
+  });
+}
+
+for (const scenario of [
+  "omitted role passages", "excluded bullets", "blank separators",
+  "title-like continuation", "continuation with employer", "continuation with dates",
+]) {
+  const continuation = scenario.includes("continuation");
+  const claim = continuation ? "Led the migration" : "Reduced latency by 40%.";
+  const after = scenario === "continuation with employer" ? "only as acting manager at Cedar Labs"
+    : scenario === "continuation with dates" ? "only as acting manager 2021 - 2022"
+    : continuation ? "only as acting manager" : "This figure was a projection only.";
+  const excluded = scenario !== "omitted role passages";
+  const separator = continuation ? "\n " : scenario === "blank separators" ? "\n\n- " : "\n- ";
+  const suffix = scenario === "excluded bullets" ? " See https://example.test" : "";
+  test("automatic rewrites require local review of " + scenario, async ({ page }) => {
+    const before = "Built a prototype.";
+    const bullets = excluded ? [claim] : [before, claim, after];
+    const original = excluded ? [claim, after + suffix] : bullets;
+    const { stream, emit } = await upload(page, source.replace(work.split("- ")[1], original.join(separator)));
+    const complete = (feedback: unknown) =>
+      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await complete({
+      ...result, profile: { ...result.profile, name: "" },
+      experience: bullets.map(contribution => ({ ...result.experience[0], contribution })),
+    });
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+    await complete({ finding: "How was this measured?", excerpt: claim });
+    await expect(page.getByText(/Evaluation complete/)).toBeVisible();
+    await page.locator(".company-head").click();
+    const card = page.locator(".story-feedback");
+    await card.getByText("Help me rewrite").click();
+    await chooseRewriteModel(card);
+    await card.getByRole("textbox").fill("I ran a simulation.");
+    await card.getByLabel("I confirm these facts").check();
+    const send = card.getByText("Approve and draft rewrite");
+    await expect(send).toBeDisabled();
+    await expect(card).toContainText("Show original resume");
+    await page.getByText(/^Show original resume ·/).click();
+    await expect(page.locator(".intro .source")).toContainText(after);
+    const standalone = card.getByLabel(/accurate on their own/);
+    await standalone.check();
+    await card.getByRole("textbox").fill("I projected the change in a simulation.");
+    await expect(standalone).not.toBeChecked();
+    await standalone.check();
+    await card.getByLabel("I confirm these facts").check();
+    await send.click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(3);
+    const request = await stream.evaluate(s => s.calls[2]);
+    expect(request).toContain(claim);
+    expect(request).not.toContain(before);
+    expect(request).not.toContain(after);
+    if (excluded) {
+      expect(await stream.evaluate(s => s.calls.join(""))).not.toMatch(/acting manager|projection only|https:\/\/example\.test/);
+    }
+    await card.getByText("Cancel rewrite").click();
+  });
+
+  test("sharing a single remaining story requires reviewing " + scenario, async ({ page }) => {
+    const qualification = after + suffix;
+    const text = "Experience\nCedar Labs | Engineer\n- " + claim + separator + qualification;
+    await upload(page, text, false, "local");
+    await page.locator(".company-head").click();
+    if (!excluded) {
+      await page.getByText("Edit story", { exact: true }).last().click();
+      page.once("dialog", dialog => dialog.accept());
+      await page.getByText("Remove story", { exact: true }).click();
+    }
+    const share = page.getByText("Save role to Work Experience");
+    const consent = page.waitForEvent("dialog");
+    const sharing = share.click();
+    const dialog = await consent;
+    const prompt = dialog.message();
+    await dialog.dismiss();
+    await sharing;
+    expect(prompt).toContain("accurate on its own");
+    expect(prompt).toContain("Show original resume");
+    expect(prompt).not.toContain(qualification);
+    await page.getByText("Copy from Work Experience").click();
+    await expect(page.getByText("No shared roles yet.")).toBeVisible();
+    page.once("dialog", dialog => dialog.accept());
+    await share.click();
+    await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+    await page.getByRole("button", { name: /^Copy Cedar Labs/ }).click();
+    const stories = page.locator(".story-summary");
+    await expect(stories).toHaveCount(2);
+    await expect(stories.last()).toContainText(claim);
+    await expect(stories.last()).not.toContainText(qualification);
+    await expect(stories.last().getByText("View source excerpt")).toHaveCount(0);
+  });
+}
+
+test("editing a story clears manual previews and keeps completed findings", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const excerpt = "Built a dashboard.";
+  const { stream, emit } = await upload(page, "Experience\nCedar Labs | Engineer\n- " + excerpt, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByText(/Resume evaluation runbook/).click();
+  await rerunWithStories(page);
+  await page.getByLabel("Destination").selectOption("claude/claude-sonnet-5-6");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  const follow = page.getByRole("button", { name: /Follow(ing)? review$/ });
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".live").dispatchEvent("wheel", { deltaY: -80 });
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const finding = "Who used the dashboard?";
+  await emit([{ type: "complete", data: { feedback: { finding, excerpt }, usage: {} } }], true);
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+  const preview = "What changed after release?";
+  await emit([{ type: "started" }, { type: "finding", fields: { finding: preview } }]);
+  await expect(page.getByText(preview, { exact: false })).toHaveCount(2);
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await follow.dispatchEvent("click");
+  await expect(follow).toBeInViewport();
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Edit story", { exact: true }).click();
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  await contribution.fill("Built tests.");
+  await expect(page.getByText(preview, { exact: false })).toHaveCount(0);
+  await expect.poll(() => stream.evaluate(s => s.aborted)).toBe(true);
+  await expect(page.locator(".live")).toHaveCount(0);
+  await expect(contribution).toHaveValue("Built tests.");
+  await page.getByText(/Earlier Scope finding/).click();
+  await expect(page.getByText("Feedback · " + finding)).toBeVisible();
+});
+
+test("manual feedback matching a title and a contribution stays in the summary", async ({ page }) => {
+  const { stream, emit } = await upload(page, "Experience\nAcme | Engineer\n- Built tools.\n\nBeta | Manager\n- Hired an Engineer.", false, "local");
+  await page.getByText(/Resume evaluation runbook/).click();
+  await rerunWithStories(page);
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  for (const count of [1, 2, 3]) {
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+    await emit([{ type: "complete", data: {
+      feedback: { finding: "Clarify responsibilities.", excerpt: "Engineer" }, usage: {},
+    } }], true);
+  }
+  await expect(page.getByText(/Review complete/)).toBeVisible();
+  const summary = page.locator("section:has(> h2:text-is('Whole-resume findings'))");
+  await expect(summary.locator("q")).toHaveText(["Engineer", "Engineer", "Engineer"]);
+  await page.locator(".company-head").filter({ hasText: "Beta" }).click();
+  await expect(page.locator(".story-feedback")).toHaveCount(0);
+  await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+});
+
+for (const [excerpt, contribution] of [
+  ["Engineer", "Hired an Engineer."],
+  ["Acme · Engineer", "Filled Acme · Engineer openings."],
+  ["X", "Published reports on X."],
+  ["Led a team of 3", "Published reports on X."],
+]) {
+  const unique = excerpt === "Led a team of 3";
+  test("automatic feedback " + (unique ? "links to Acme for " : "stays in the summary for ambiguous ") + excerpt, async ({ page }) => {
+    const experience = [
+      { employer: "Acme", title: "Engineer", team: "", dates: "", contribution: "Led a team of 3" },
+      { employer: "X", title: "Manager", team: "", dates: "", contribution: "Built tools." },
+      { employer: "Beta", title: "Analyst", team: "", dates: "", contribution },
+    ];
+    const source = experience.map(row => row.employer + " | " + row.title + "\n- " + row.contribution).join("\n\n");
+    const { stream, emit } = await upload(page, "Experience\n" + source);
+    const complete = (feedback: unknown) =>
+      emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await complete({
+      profile: { ...result.profile, name: "" },
+      links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+      experience,
+    });
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+    await complete({ finding: "Clarify responsibilities.", excerpt });
+    await expect(page.locator(".evaluation q")).toHaveText(excerpt);
+    if (unique) {
+      await page.locator(".company-head").filter({ hasText: "Acme" }).click();
+      await expect(page.locator(".story-feedback q")).toHaveText(excerpt);
+      await expect(page.getByText("Help me rewrite")).toBeVisible();
+      return;
+    }
+    await page.locator(".company-head").filter({ hasText: "Beta" }).click();
+    await expect(page.locator(".story-feedback")).toHaveCount(0);
+    await expect(page.getByText("Help me rewrite")).toHaveCount(0);
+  });
+}
+
+for (const excerpt of ["Led hiring.", "Built dashboards."]) {
+  const extra = excerpt === "Built dashboards.";
+  test("ambiguous promotion feedback stays in the summary for " + excerpt, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const block = "Senior Engineer\n- Led hiring.";
+    const { stream, emit } = await upload(page, "Experience\n" + block + "\n\nBeta | " + block + (extra ? "\n- " + excerpt : ""), false, "local");
+    await page.getByLabel("Scan agent and model").selectOption({ label: "Claude Code · claude-sonnet-5-6" });
+    await page.getByRole("button", { name: "Start scan" }).click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+    const feedback = {
+      profile: { ...result.profile, name: "" },
+      links: [], custom: [], skills: [], sections: [], education: "", summary: "",
+      experience: ["", "Beta"].map(employer => ({
+        employer, title: "Senior Engineer", team: "", dates: "", contribution: "Led hiring.",
+      })),
+    };
+    if (extra) feedback.experience.push({ ...feedback.experience[1], contribution: excerpt });
+    await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(2);
+    const viewport = page.getByRole("region", { name: "Resume sections" });
+    const preview = "Which team was involved? ".repeat(100);
+    await emit([{ type: "finding", fields: { finding: preview } }]);
+    await expect(page.locator(".evaluation")).toContainText(preview);
+    await expect.poll(() => viewport.evaluate(el =>
+      el.querySelector(".evaluation > p:first-of-type")!.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom
+    )).toBe(true);
+    await page.locator(".company-head").filter({ hasText: "Beta" }).click();
+    const finding = extra ? "Who used the dashboards?" : "How many hires were made?";
+    await emit([{ type: "finding", fields: { finding } }]);
+    await expect(page.locator(".evaluation")).toContainText(finding);
+    await expect(page.getByText(finding, { exact: false })).toHaveCount(1);
+    await expect(page.getByText(/Overall review ·/)).toHaveCount(0);
+    await emit([{ type: "complete", data: { feedback: { finding, excerpt }, usage: {} } }], true);
+    await expect(page.locator(".evaluation q")).toHaveText(excerpt);
+    await expect(page.locator(".story-feedback")).toHaveCount(0);
+  });
+}
+
+for (const blank of [true, false]) {
+  test(`legacy authored stories on ${blank ? "blank drafts" : "imported roles"} support sharing and rewriting`, async ({ page }) => {
+    const excerpt = "Built dashboards.";
+    await upload(page, "Experience\nCedar Labs | Engineer\n- Built tools.", false, "local");
+    await page.evaluate(async (blank) => {
+      const db = await new Promise<IDBDatabase>(resolve => {
+        const request = indexedDB.open("offerbound-resumes");
+        request.onsuccess = () => resolve(request.result);
+      });
+      const tx = db.transaction(["originals", "drafts"], "readwrite");
+      const cursor = tx.objectStore("drafts").openCursor();
+      await new Promise<void>((resolve, reject) => {
+        tx.onabort = reject;
+        tx.oncomplete = () => resolve();
+        cursor.onsuccess = () => {
+          const row = cursor.result!;
+          if (blank) tx.objectStore("originals").put({ blank: true, name: "Blank draft", text: "" }, row.key);
+          const draft = row.value;
+          const role = draft.companies[0].roles[0];
+          if (blank) {
+            delete role.sourceBlock;
+            delete role.sourceEmployer;
+          }
+          Object.assign(role.stories[0], {
+            detected: false, excerpt: "", approved: true, context: "Cedar Labs",
+            contribution: "Built dashboards.", wording: "Built dashboards.",
+          });
+          row.update(draft);
+        };
+      });
+      db.close();
+    }, blank);
+    await page.reload();
+    await page.locator(".company-head").click();
+    await page.getByText("Edit story", { exact: true }).click();
+    const citation = page.getByRole("textbox", { name: /Source excerpt/ });
+    await citation.fill("Built tools.");
+    await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    await page.reload();
+    await page.locator(".company-head").click();
+    await page.getByText("Edit story", { exact: true }).click();
+    await citation.clear();
+    await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
+    await page.getByLabel(/verified the facts/).check();
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    await page.reload();
+    const { stream, emit } = await mockAgent(page);
+    await page.locator(".company-head").click();
+    const consent = page.waitForEvent("dialog");
+    const sharing = page.getByText("Save role to Work Experience").click();
+    const dialog = await consent;
+    const prompt = dialog.message();
+    await dialog.dismiss();
+    await sharing;
+    expect(prompt.includes("Show original resume")).toBe(!blank);
+    await page.getByText(/Resume evaluation runbook/).click();
+    await rerunWithStories(page);
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Preview requests").click();
+    await page.getByText("Approve and send").click();
+    for (const count of [1, 2, 3]) {
+      await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+      await emit([{ type: "complete", data: { feedback: { finding: "Who used them?", excerpt }, usage: {} } }], true);
+    }
+    await expect(page.getByText(/Review complete/)).toBeVisible();
+    const card = page.locator(".story-feedback").first();
+    await card.getByText("Help me rewrite").click();
+    await chooseRewriteModel(card);
+    await card.getByRole("textbox").fill("The support team used them.");
+    await card.getByLabel("I confirm these facts").check();
+    if (blank) await expect(page.getByText(/Show original resume/)).toHaveCount(0);
+    else {
+      await expect(card.getByText("Approve and draft rewrite")).toBeDisabled();
+      await card.getByLabel(/accurate on their own/).check();
+    }
+    await expect(card.getByText("Approve and draft rewrite")).toBeEnabled();
+  });
+}
+
+test("manual findings cannot cite generated labels", async ({ page }) => {
+  const { stream, emit } = await upload(page, "Experience\nCedar Labs | Engineer\n- Built dashboards.", false, "local");
+  await page.getByText(/Resume evaluation runbook/).click();
+  await rerunWithStories(page);
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Preview requests").click();
+  await page.getByText("Approve and send").click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  await emit([{ type: "complete", data: {
+    feedback: { finding: "Unsupported finding", excerpt: "Contribution" }, usage: {},
+  } }], true);
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText("Unsupported finding")).toHaveCount(0);
+  expect(await stream.evaluate(s => s.calls.length)).toBe(1);
+});
+
+for (const conflict of [true, false]) {
+  test("manual approval requires a saved runbook after " + (conflict ? "a competing v2" : "a storage failure"), async ({ page }) => {
+    const { stream, emit } = await upload(page, source, false, "local");
+    await page.getByText(/Resume evaluation runbook/).click();
+    const rule = "Ask about deployment frequency.";
+    const impact = page.getByRole("textbox", { name: "Impact", exact: true });
+    await impact.fill(rule);
+    if (conflict) await competingMetadataSave(page, "runbook");
+    else await failDraftWrite(page);
+    await page.getByText("Save new version").click();
+    await expect(page.getByText(/Save failed/)).toBeVisible();
+    await rerunWithStories(page);
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Preview requests").click();
+    const approve = page.getByText("Approve and send");
+    const preview = page.locator(".requests pre").nth(1);
+    await expect(preview).toContainText(rule);
+    await expect(approve).toBeDisabled();
+    await page.locator(".company-head").click();
+    await expect(page.getByText("Save role to Work Experience")).toBeDisabled();
+    await expect(page.getByText("Update shared profile")).toBeDisabled();
+    await expect(page.getByText("Start scan")).toHaveCount(0);
+    await page.getByText("Retry save").click();
+    await expect(impact).toHaveValue(rule);
+    await expect(preview).toContainText(rule);
+    expect(await stream.evaluate(s => s.calls)).toEqual([]);
+    if (conflict) {
+      await expect(page.getByText("Unsaved in this browser", { exact: true })).toBeVisible();
+      await expect(approve).toBeDisabled();
+      return;
+    }
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    await expect(page.getByText("Update shared profile")).toBeEnabled();
+    await expect(page.getByText("Save role to Work Experience")).toBeEnabled();
+    await approve.click();
+    for (const count of [1, 2, 3]) {
+      await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
+      expect(await stream.evaluate(s => JSON.parse(s.calls.at(-1)!).task)).toMatchObject({
+        version: "Resume review v2", rubric: { criteria: { Impact: rule } },
+      });
+      await emit([{ type: "complete", data: {
+        feedback: { finding: "What changed?", excerpt: "Built a release dashboard" }, usage: {},
+      } }], true);
+    }
+    await expect(page.getByText(/Review complete/)).toBeVisible();
+  });
+}
+
+test("a monetary descriptor preserves the count qualifier during approval", async ({ page }) => {
+  await upload(page, "Experience\nAcme | Engineer\n- Closed 20+ $1M deals.", false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByLabel("Resume wording").fill("Closed 20 $1M deals.");
+  await expect(approval).toBeDisabled();
+  await page.getByLabel("Resume wording").fill("Closed 20+ deals.");
+  await expect(approval).toBeEnabled();
+});
+
+test("an arithmetic operator cannot become an approved signed fact", async ({ page }) => {
+  const original = "Managed $20K + $5K.";
+  await upload(page, "Experience\nAcme | Engineer\n- " + original, false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  const excerpt = page.getByLabel("Source excerpt");
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  const wording = page.getByLabel("Resume wording");
+  await excerpt.fill("+ $5K");
+  await contribution.fill("+ $5K");
+  await wording.fill("+$5K");
+  await expect(approval).toBeDisabled();
+  await excerpt.fill(original);
+  await expect(approval).toBeDisabled();
+  await contribution.fill("$5K");
+  await wording.fill("$5K");
+  await expect(approval).toBeEnabled();
+});
+
+test("trailing whitespace cannot turn a monetary sum into approved evidence", async ({ page }) => {
+  const claim = "Managed $20K+";
+  const original = claim + " 5K€.";
+  await upload(page, "Experience\nAcme | Engineer\n- " + original, false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  const excerpt = page.getByLabel("Source excerpt");
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  const wording = page.getByLabel("Resume wording");
+  await excerpt.fill(claim + " ");
+  await contribution.fill(claim);
+  await wording.fill(claim);
+  await expect(approval).toBeDisabled();
+  await excerpt.fill(original);
+  await contribution.fill(original);
+  await wording.fill("Managed $20K.");
+  await expect(approval).toBeEnabled();
+});
+
+for (const [sum, first] of [["$20K+$5K", "$20K"], ["20K€+ 5K€", "20K€"]]) {
+  test("monetary addition cannot justify a lower bound during approval for " + sum, async ({ page }) => {
+    await upload(page, "Experience\nAcme | Engineer\n- Managed " + sum + ".", false, "local");
+    await page.locator(".company-head").click();
+    const approval = page.getByLabel(/verified the facts/);
+    await expect(approval).toBeEnabled();
+    await page.getByText("Edit story", { exact: true }).click();
+    await page.getByLabel("Resume wording").fill("Managed " + first + "+.");
+    await expect(approval).toBeDisabled();
+    await page.getByLabel("Resume wording").fill("Managed " + first + ".");
+    await expect(approval).toBeEnabled();
+  });
+}
+
+test("a numbered bullet cannot supply a dashboard count", async ({ page }) => {
+  await upload(page, "Experience\nAcme | Engineer\n2. Built dashboards.", false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByRole("textbox", { name: "Contribution", exact: true }).fill("2. Built dashboards.");
+  await page.getByLabel("Resume wording").fill("Built 2 dashboards.");
+  await expect(approval).toBeDisabled();
+});
+
+test("monetary bullets remain eligible for approval and backup restore", async ({ page, browser }) => {
+  const contribution = "$2 million saved.";
+  await upload(page, "Experience\nAcme | Engineer\n- " + contribution, false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByRole("textbox", { name: "Contribution", exact: true }).fill("- " + contribution);
+  await page.getByLabel("Resume wording").fill("-" + contribution);
+  await expect(approval).toBeDisabled();
+  await page.getByRole("textbox", { name: "Contribution", exact: true }).fill(contribution);
+  await page.getByLabel("Resume wording").fill(contribution);
+  await page.getByText("Done editing", { exact: true }).click();
+  await approval.check();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await expect(page.getByText("Open and edit", { exact: true })).toBeVisible();
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const restored = await browser.newPage();
+  try {
+    await restored.goto("/agents");
+    await restored.getByLabel("Backup file").setInputFiles({
+      name: "restore.json", mimeType: "application/json", buffer: await readFile(await (await download).path()),
+    });
+    await restored.getByLabel("I confirm the changes").check();
+    await restored.getByRole("button", { name: "Restore backup" }).click();
+    await expect(restored.getByText(/Restore complete/)).toBeVisible();
+    await restored.goto("/experience");
+    await restored.getByText("Open and edit", { exact: true }).click();
+    await restored.locator(".company-head").click();
+    const review = restored.getByLabel(/verified the facts/);
+    await expect(review).not.toBeChecked();
+    await review.check();
+    await expect(restored.getByText("Copy approved text")).toBeEnabled();
+    await expect(restored.locator(".story-summary")).toContainText(contribution);
+  } finally {
+    await restored.close();
+  }
+});
+
+for (const action of ["Update shared profile", "Save role to Work Experience"]) {
+  test(action + " rejects a source changed during confirmation", async ({ page, context }) => {
+    await upload(page, "Alex Chen\nalex@example.test\nExperience\nAcme | Engineer\n- Saved 20+ hours.", false, "local");
+    await page.locator(".company-head").click();
+    const other = await context.newPage();
+    await other.goto("/experience");
+    const consent = page.waitForEvent("dialog");
+    const sharing = page.getByText(action).click();
+    const dialog = await consent;
+    try {
+      await other.getByLabel("Resume name").fill("Changed elsewhere");
+      await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    } finally {
+      await dialog.accept();
+      await sharing;
+    }
+    await expect(page.getByText(/could not be updated|Could not add role/)).toBeVisible();
+    if (action === "Update shared profile") {
+      await other.getByText("Use current shared profile").click();
+      await expect(other.getByText("Shared profile is empty.")).toBeVisible();
+    } else {
+      await other.getByText("Copy from Work Experience").click();
+      await expect(other.getByText("No shared roles yet.")).toBeVisible();
+    }
+  });
+}
+
+test("clearing an imported excerpt cannot authorize a clipped fact", async ({ page }) => {
+  const original = "Saved 20+ hours.";
+  await upload(page, "Experience\nAcme | Engineer\n- " + original, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByLabel("Story title").fill("Savings");
+  const citation = page.getByLabel("Source excerpt");
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  const wording = page.getByLabel("Resume wording");
+  await citation.clear();
+  await contribution.fill("Saved 20 hours.");
+  await wording.fill("Saved 20 hours.");
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeDisabled();
+  await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.locator(".company-head").click();
+  await expect(approval).toBeDisabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  await citation.fill(original);
+  await expect(approval).toBeDisabled();
+  await contribution.fill(original);
+  await wording.fill(original);
+  await expect(approval).toBeEnabled();
+});

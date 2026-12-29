@@ -3,7 +3,7 @@ import { useRouter } from "next/router";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Unfinished } from "./Unfinished";
 import { Editor } from "./Editor";
-import { PendingDraftCopies } from "./Reuse";
+import { DraftSharing } from "./Reuse";
 import { targetText } from "./VersionText";
 import {
   createBlank,
@@ -228,11 +228,11 @@ export function BlankEditor({
           {error && <p role="alert">{error}</p>}
           <ResumeFields record={record} change={change} />
         </div>
-        <PendingDraftCopies value={setCopies}>
+        <DraftSharing value={{ setPendingCopies: setCopies, record: null, canShare: !saving && !navigationPending }}>
           <Unfinished value={setUnfinished}>
             <Editor record={record} change={change} />
           </Unfinished>
-        </PendingDraftCopies>
+        </DraftSharing>
       </div>
       <dialog
         ref={dialog}

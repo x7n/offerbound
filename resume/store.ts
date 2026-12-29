@@ -1,3 +1,5 @@
+import { revisions, sameRunbook } from "./rubric";
+import { isImportedStory, requiresCitation, reviewLink } from "./evaluation";
 import { settlePlan, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
@@ -8,16 +10,18 @@ import {
   template,
   emptyTemplate,
   readTemplate,
-  experienceBlocks,
   experienceRanges,
 } from "./template";
 import { receipt } from "../agents";
 import {
   citedEvidence,
+  confirmation,
+  sourceFacts,
   containsFact,
   finding,
   matchingBlock,
   roleLines,
+  roleMetrics,
   savedRoleMatches,
   supportedNumbers,
   type Association,
@@ -25,6 +29,7 @@ import {
 } from "./protocol";
 
 const story = z.object({
+  confirmation: confirmation.optional(),
   id: z.string().optional(),
   title: z.string().optional(),
   context: z.string(),
@@ -33,7 +38,9 @@ const story = z.object({
   excerpt: z.string(),
   wording: z.string(),
   approved: z.boolean(),
+  reviewedAfterRestore: z.literal(true).optional(),
   detected: z.boolean().optional(),
+  legacyAuthored: z.literal(true).optional(),
   proposal: z.string(),
   origin: z
     .object({
@@ -74,6 +81,18 @@ const lineage = z.object({
   versionId: z.string(),
   label: z.string(),
 });
+const baseline = z.object({
+    link: reviewLink.optional(),
+    selection: z.string().optional(),
+    requestId: z.string().optional(),
+    version: z.string(),
+    finding: z.string(),
+    excerpt: z.string(),
+    count: z.number(),
+    partial: z.boolean(),
+    preliminary: z.string().optional(),
+    changed: z.boolean().optional(),
+});
 const draft = z.object({
   lifetime: z.uuid().optional(),
   archived: z.boolean().optional(),
@@ -83,15 +102,9 @@ const draft = z.object({
   name: z.string().optional(),
   versions: z.array(versionHeader).optional(),
   metadataWrites: z.number().int().nonnegative().optional(),
-  baseline: z.object({
-    version: z.string(),
-    finding: z.string(),
-    excerpt: z.string(),
-    count: z.number(),
-    partial: z.boolean(),
-    preliminary: z.string().optional(),
-    changed: z.boolean().optional(),
-  }).optional(),
+  runbooks: revisions.optional(),
+  previousBaselines: z.array(baseline).optional(),
+  baseline: baseline.optional(),
   revision: z.number().int().nonnegative(),
   companies: z.array(company),
   contact: z.string().optional(),
@@ -99,6 +112,7 @@ const draft = z.object({
   receipts: z.array(receipt.extend({ task: z.string() })),
   findings: z.array(
     finding.extend({
+      link: reviewLink.optional(),
       criterion: z.string(),
       target: z.string(),
       selection: z.string(),
@@ -169,63 +183,90 @@ export function newRole(): Role {
   };
 }
 
-export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
+type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
-export function uniqueBlock(source: string, block: string) {
-  const index = source.indexOf(block);
-  return (
-    index >= 0 &&
-    index === source.lastIndexOf(block) &&
-    experienceBlocks(source).includes(block)
-  );
-}
+type Source = Pick<Original, "text" | "blocks">;
 
-export function supported(source: Original, item: Story, role: StoryRole) {
-  if (
-    !item.contribution.trim() ||
-    !item.wording.trim() ||
-    !supportedNumbers(item)
-  )
-    return false;
-  if (!item.proposal) {
-    if (!item.excerpt) return true;
-    const block = role.sourceBlock;
-    if (
-      block &&
-      block.includes(item.excerpt) &&
-      (source.blocks ? source.blocks.includes(block) : containsFact(source.text, block)) &&
-      describe(block.split("\n")).title &&
-      clearRole(block)
-    )
-      return citedEvidence(block, item, roleLines(block)[0]);
-    return !source.blocks && citedEvidence(source.text, item);
+export function sourceChecks({ text, blocks }: Source) {
+  const complete = new Map<string, boolean>();
+  const distinct = new Map<string, boolean>();
+  const roleMasks = new Map<string, ReturnType<typeof roleMetrics> | undefined>();
+  const employers = new Map<string, boolean>();
+  let parsed: ReturnType<typeof sourceFacts> | undefined;
+  const segment = () => parsed ??= sourceFacts(text);
+
+  function contains(block: string) {
+    if (!complete.has(block))
+      complete.set(block, blocks ? blocks.includes(block) : segment().completeBlock(block));
+    return complete.get(block)!;
   }
 
-  const { origin } = item;
-  if (!origin) return false;
-  const inherited = !origin.employer && role.sourceEmployer;
-  if (
-    inherited &&
-    (role.sourceBlock !== origin.block ||
-      !uniqueBlock(source.text, origin.block) ||
-      !containsFact(source.text, inherited))
-  )
-    return false;
-  return (
-    role.employer === (inherited || origin.employer) &&
-    role.title === origin.title &&
-    role.team === origin.team &&
-    role.dates === origin.dates &&
-    (source.blocks ? source.blocks.includes(origin.block) : containsFact(source.text, origin.block)) &&
-    savedRoleMatches(origin.block, item, origin)
-  );
+  function unique(block: string) {
+    if (!distinct.has(block)) {
+      const index = text.indexOf(block);
+      distinct.set(block, index >= 0 && index === text.lastIndexOf(block) &&
+        segment().blocks.some(row => row.text === block));
+    }
+    return distinct.get(block)!;
+  }
+
+  function supports(item: Story, role: StoryRole) {
+    if (
+      !item.contribution.trim() ||
+      !item.wording.trim() ||
+      !supportedNumbers(item)
+    )
+      return false;
+    if (!item.proposal) {
+      const block = role.sourceBlock;
+      if (!item.excerpt)
+        return !requiresCitation(item) && (!block || item.detected !== false || contains(block));
+      if (block) {
+        if (!contains(block)) return false;
+        if (!roleMasks.has(block)) {
+          const valid = describe(block.split("\n")).title && clearRole(block);
+          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block)[0]) : undefined);
+        }
+        const mask = roleMasks.get(block);
+        return !!mask && citedEvidence(block, item, mask);
+      }
+      return !blocks && citedEvidence(text, item, segment().metrics);
+    }
+
+    const { origin } = item;
+    if (!origin) return false;
+    const inherited = !origin.employer && role.sourceEmployer;
+    if (inherited) {
+      if (role.sourceBlock !== origin.block || !unique(origin.block)) return false;
+      if (!employers.has(inherited))
+        employers.set(inherited, containsFact(text, inherited, segment().metrics));
+      if (!employers.get(inherited)) return false;
+    }
+    return (
+      role.employer === (inherited || origin.employer) &&
+      role.title === origin.title &&
+      role.team === origin.team &&
+      role.dates === origin.dates &&
+      contains(origin.block) &&
+      savedRoleMatches(origin.block, item, origin)
+    );
+  }
+
+  return { contains, unique, supports };
+}
+
+export function needsQualificationReview(source: Original, story: Story, sourceBlock?: string) {
+  return !!source.blocks && isImportedStory(story, sourceBlock) &&
+    !(story.approved && story.reviewedAfterRestore);
 }
 
 export function confirmedStories(companies: Company[], source: Original) {
+  const { supports } = sourceChecks(source);
   return companies.flatMap(({ employer, roles }) =>
     roles.flatMap((role) =>
       role.stories.filter((story) =>
-        story.approved && supported(source, story, { employer, ...role }),
+        story.approved && !needsQualificationReview(source, story, role.sourceBlock) &&
+        supports(story, { employer, ...role }),
       ),
     ),
   );
@@ -277,8 +318,11 @@ function versionCompanies(companies: Company[]) {
           contribution: story.contribution,
           outcome: story.outcome,
           excerpt: story.excerpt,
+          legacyAuthored: story.legacyAuthored,
           wording: story.wording,
+          confirmation: story.confirmation,
           approved: story.approved,
+          reviewedAfterRestore: story.reviewedAfterRestore,
           proposal: story.proposal,
           origin: story.origin,
         })),
@@ -291,14 +335,22 @@ export function sameTemplate(a: Draft["template"], b: Draft["template"]) {
   return JSON.stringify(template.parse(a)) === JSON.stringify(template.parse(b));
 }
 
+function sameContent(a: Recognition, b: Recognition) {
+  return sameTemplate(a.template, b.template) &&
+    versionCompanies(a.companies) === versionCompanies(b.companies);
+}
+
+export function sameReviewInputs(a: Draft, b: Draft) {
+  return sameContent(a, b) && sameRunbook(a.runbooks?.at(-1), b.runbooks?.at(-1));
+}
+
 // Receipts, review findings and revision bookkeeping are not versioned content.
 export function matchesVersion(record: Resume) {
   const { latestVersion, draft } = record;
   return !!latestVersion && resumeName(record) === latestVersion.name &&
     draft.targetCompany === latestVersion.targetCompany &&
     draft.targetRole === latestVersion.targetRole &&
-    sameTemplate(draft.template, latestVersion.template) &&
-    versionCompanies(draft.companies) === versionCompanies(latestVersion.companies);
+    sameContent(draft, latestVersion);
 }
 
 interface Library extends DBSchema {
@@ -443,6 +495,20 @@ export function localCompanies(text: string) {
 
 export type Recognition = Pick<Draft, "companies" | "template">;
 
+function copyCompanies(companies: Company[], retain = new Set<Story>()) {
+  const copy = structuredClone({ companies, retain });
+  for (const company of copy.companies) {
+    for (const role of company.roles) {
+      for (const story of role.stories) {
+        if (!story.confirmation || copy.retain.has(story)) continue;
+        delete story.confirmation;
+        if (!supportedNumbers(story)) story.approved = false;
+      }
+    }
+  }
+  return copy.companies;
+}
+
 export function createBlank() {
   return newRecord({ blank: true, name: "Blank draft", text: "" });
 }
@@ -460,7 +526,9 @@ function newRecord(source: Original, detected?: Recognition,
     lifetime: crypto.randomUUID(),
     // A duplicate may already differ from its preserved original.
     revision: duplicate ? 1 : 0,
-    companies: detected?.companies ?? localCompanies(source.text),
+    companies: duplicate && detected
+      ? copyCompanies(detected.companies)
+      : detected?.companies ?? localCompanies(source.text),
     template: detected?.template ?? readTemplate(source.text),
     receipts: [],
     findings: [],
@@ -496,12 +564,31 @@ export async function currentRevision({ id, draft }: Resume, revision = draft.re
   return withLibrary(async db => sameRevision(await db.get("drafts", id), draft, revision));
 }
 
-export async function save(id: string, next: Draft, expected: number) {
+export class DraftConflict extends Error {
+  stored?: Draft;
+
+  constructor(stored?: Draft) {
+    super("Draft changed");
+    this.stored = stored;
+  }
+}
+
+export async function save(
+  id: string,
+  next: Draft,
+  expected: number,
+  beforeWrite?: () => void,
+) {
   return withLibrary(async db => {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
-    if (!sameRevision(stored, next, expected)) throw new Error("Draft changed");
-    await Promise.all([tx.store.put(restoreDraft(next), id), tx.done]);
+    const previous = stored && restoreDraft(stored);
+    if (!sameRevision(previous, next, expected)) throw new DraftConflict(previous);
+    beforeWrite?.();
+    const normalized = restoreDraft(next);
+    const reviewChanged = !sameReviewInputs(previous, normalized);
+    await Promise.all([tx.store.put(normalized, id), tx.done]);
+    return reviewChanged;
   });
 }
 
@@ -575,12 +662,12 @@ export function appendSection(
   draft: Draft,
   output: Extract<Output, { stories: unknown }>,
   selection: string,
-  original: string,
+  checks: ReturnType<typeof sourceChecks>,
 ) {
   for (const { employer, title, team, dates, ...item } of output.stories) {
     const association = { employer, title, team, dates };
     const block = matchingBlock(selection, item, association);
-    if (!block) throw new Error("Missing source role");
+    if (!block || !checks.contains(block)) throw new Error("Missing source role");
     const matches = draft.companies.flatMap((company) =>
       company.roles
         .filter((role) => role.sourceBlock === block)
@@ -590,7 +677,7 @@ export function appendSection(
       role.title === title && role.dates === dates && role.team === team;
     const local =
       matches.length === 1 &&
-      (employer || uniqueBlock(original, block)) &&
+      (employer || checks.unique(block)) &&
       sameRole(matches[0].role) &&
       matches[0].company.employer === (employer || matches[0].role.sourceEmployer || "")
         ? matches[0]
@@ -622,7 +709,7 @@ export function appendSection(
     }
     const detected = job.stories.find(
       (s) =>
-        s.detected &&
+        s.detected && s.excerpt &&
         (s.contribution === item.contribution ||
           (item.excerpt.includes(s.contribution) &&
             s.contribution.includes(item.contribution))),
@@ -697,6 +784,7 @@ export async function saveTailored(
   lifetime: Draft["lifetime"],
   name: string,
   edits: Map<number, string>,
+  retainEvidence: number[],
 ) {
   return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "versions"], "readwrite");
@@ -708,6 +796,12 @@ export async function saveTailored(
         !sameLifetime(await tx.objectStore("drafts").get(from.resumeId), lifetime)) throw Error();
     const source = { name, text: original.text, blank: original.blank, blocks: original.blocks };
     const stories = confirmedStories(base.companies, source);
+    const retain = new Set<Story>();
+    for (const [index, story] of stories.entries()) {
+      if (edits.has(index) || supportedNumbers({ ...story, confirmation: undefined })) continue;
+      if (!retainEvidence.includes(index)) throw Error();
+      retain.add(story);
+    }
     for (const [index, wording] of edits) {
       const story = stories[index];
       if (!story || !wording.trim() || wording.trim() === story.wording.trim() ||
@@ -718,8 +812,8 @@ export async function saveTailored(
     const versionId = crypto.randomUUID();
     const savedAt = new Date();
     const draft = restoreDraft({
+      companies: copyCompanies(base.companies, retain), template: base.template,
       lifetime: crypto.randomUUID(), name, tailoredFrom: from, revision: 1,
-      companies: base.companies, template: base.template,
       versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
     });
     const version: ResumeVersion = {
@@ -738,8 +832,10 @@ export async function saveTailored(
 
 // Shared records are independent of the resume library. A stale tab must never
 // overwrite another tab's changes, including a newly contributed role.
-export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0): Promise<Draft> {
-  return withLibrary(async () => {
+export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0, source?: Resume | null): Promise<Draft> {
+  return withLibrary(async library => {
+    if (source && !sameRevision(await library.get("drafts", source.id), source.draft))
+      throw Error("Source draft changed");
     const db = await openExperience();
     try {
       const tx = db.transaction("records", "readwrite");
@@ -753,7 +849,7 @@ export async function sharedRecords(next?: Draft, expected = next ? next.revisio
     } finally {
       db.close();
     }
-  });
+  }, source ? "exclusive" : "shared");
 }
 
 export function openExperience() {

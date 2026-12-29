@@ -1,8 +1,10 @@
+import type { Rubric } from "./rubric";
 import Link from "next/link";
 import { useState } from "react";
 import { providers, type Provider } from "../agents";
 import { modelConsentKey, testedModels, type Workspace } from "../plan";
-import { segmentExperience, readTemplate } from "./template";
+import { readTemplate } from "./template";
+import { sourceFacts } from "./protocol";
 import { safeLine } from "./roles";
 import {
   scanFieldLimit,
@@ -143,7 +145,7 @@ export function prepare(
     education: "",
     summary: "",
   };
-  const { blocks, partial, headlineNames } = segmentExperience(text);
+  const { blocks, partial, headlineNames, factAt } = sourceFacts(text);
   let omitted = partial;
   const privateValues = [
     ...headlineNames,
@@ -162,14 +164,14 @@ export function prepare(
       "iu",
     ),
   );
-  function eligible(value: string) {
+  function safeValue(value: string) {
     return (
       value.length <= scanFieldLimit &&
-      text.includes(value) &&
       value.split("\n").every(safeLine) &&
       !privateValues.some((pattern) => pattern.test(value))
     );
   }
+  const eligible = (value: string) => safeValue(value) && text.includes(value);
   if (dest.profile) {
     for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
       const value = t[field];
@@ -184,10 +186,14 @@ export function prepare(
       else omitted = true;
   }
   const localBlocks = new Map<string, string>();
-  for (const { text, scanText } of blocks) {
-    if (eligible(text) && scanRole(text) && (scanText === text || scanRole(scanText))) {
+  const incomplete = new Set(blocks
+    .filter(row => !factAt(row.text, row.offset))
+    .map(row => row.text));
+  for (const { text: block, scanText, offset } of blocks) {
+    if (safeValue(block) && scanRole(block) && !incomplete.has(block) &&
+        (scanText === block || (scanRole(scanText) && factAt(scanText, offset)))) {
       task.experience.push(scanText);
-      if (scanText !== text) localBlocks.set(scanText, text);
+      if (scanText !== block) localBlocks.set(scanText, block);
     } else omitted = true;
   }
   for (const part of ["education", "summary"] as const) {
@@ -239,10 +245,12 @@ export function prepare(
 export function ResumeScan({
   workspace,
   source,
+  book,
   start,
 }: {
   workspace: Workspace;
   source: string;
+  book: Rubric;
   start: (entry: Entry) => void;
 }) {
   const { destination, controls } = useScope(workspace);
@@ -253,6 +261,14 @@ export function ResumeScan({
         Scanning uses the original text. Existing approved stories stay intact.
       </small>
       {controls}
+      {destination && (
+        <div>
+          <strong>Overall review · {book.version}</strong>
+          {Object.entries(book.criteria).map(([name, rule]) => (
+            <p key={name}>{name} · {rule}</p>
+          ))}
+        </div>
+      )}
       <button
         className="main"
         disabled={!destination}
