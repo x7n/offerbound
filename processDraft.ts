@@ -53,6 +53,8 @@ const lowerBound = new RegExp(
   duration + "\\)?\\s*\\+|(?:^|\\s)\\+\\s*" + duration,
   "i",
 );
+const roundTotal =
+  /\b(?:the\s+)?total\s*(?:is\s+|of\s+|:\s*)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:rounds?|interviews?)\b\.?/gi;
 const sharedBudget =
   /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all)\b/i;
 const operand = String.raw`(?:\d+(?:\.\d+)?|\.\d+)(?:\s*%)?`;
@@ -72,7 +74,7 @@ const precedingClock = new RegExp(
 // "Time: 60:40" can qualify an allocation, but "Start time: 10:30"
 // is an ordinary clock time and should not invalidate the interview.
 function hasSharedBudget(text: string) {
-  if (sharedBudget.test(text)) return true;
+  if (sharedBudget.test(text.replace(roundTotal, ""))) return true;
   for (const [, label, value] of text.matchAll(allocation)) {
     if (label.toLowerCase() !== "time" || !clock.test(value)) return true;
   }
@@ -192,7 +194,7 @@ function numberOf(word: string) {
   return /^\d+$/.test(word) ? Number(word) : counts.indexOf(word.toLowerCase());
 }
 const groupIntro =
-  /^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+(\w+)\s+(?:different\s+)?(?:interviews|rounds)(?: of interviews?)?)?\s*,?\s*(?:including\b)?\s*:?)\s*$/i;
+  /^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+(\w+)\s+(?:different\s+)?(?:interviews|rounds)(?: of interviews?)?)?\s*,?\s*(?:including\b)?\s*:?)\s*/i;
 const estimate =
   /^\s*,?\s*(?:for\s+)?(?:about|around|roughly|approximately)\s+(\d+|fifteen|twenty|thirty|forty-five|sixty|ninety)\s*(?:minutes?|mins?)\s*(?=$|[.]|,?\s*(?:then|followed by)\b)/i;
 const words: Record<string, number> = {
@@ -206,7 +208,7 @@ const words: Record<string, number> = {
 const eachSuffix =
   /^\s*[,;]?\s*(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?) each\.?\s*$/i;
 const each =
-  /^\s*[.,;]?\s*each (?:round|interview) (?:is |lasts )?(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?)\.?\s*$/i;
+  /^\s*[.,;]?\s*each\s+(?:(?:round|interview) (?:is |lasts )?)?(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?)\.?\s*$/i;
 
 // A leading number may describe panelists, days or a topic. Expand only
 // when it counts round names, never participants or a duration.
@@ -214,24 +216,31 @@ function countedRound(source: string) {
   const match = source.match(/^(\w+)\s+(.+)$/);
   if (!match) return;
   const count = numberOf(match[1]);
+  const name = match[2];
+  if (count < 1) return;
+  const label = name.split(",", 1)[0];
+  if (count === 1 && /^(?:business partner|[\w-]+ interview)\b/i.test(label))
+    return { count, name };
   if (
-    count < 1 ||
-    /\b(?:questions?|exercises?|topics?|problems?|tasks?|participants?|in one|in a single)\b/i.test(
-      match[2],
+    !/^(?:(?:system|systems|product) designs?|(?:[\w-]+ +){0,3}(?:interviews?|rounds?|screens?|calls?|deep dives?|panels?))$/i.test(
+      label,
     ) ||
-    /^(?:people|engineers?|interviewers?|managers?|panelists?|days?|weeks?|hours?|minutes?)\b/i.test(
-      match[2],
-    ) ||
-    !/^(?:(?:system|systems|product) designs?|(?:[\w-]+ +){0,3}(?:interviews?|rounds?|screens?|calls?|deep dives?|panels?)|business partners?|coding|leadership)\b/i.test(
-      match[2],
-    )
+    (count > 1 && !/s$/i.test(label)) ||
+    /\b(?:in|on|with|for)\b/i.test(label)
   )
     return;
-  return { count, name: match[2] };
+  return { count, name };
+}
+
+function roundParts(text: string) {
+  return text
+    .split(/[,;]|\band\b/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 function missedRounds(text: string) {
-  return text.split(/[,;]|\band\b/i).some((part) => countedRound(part.trim()));
+  return roundParts(text).some(countedRound);
 }
 
 // Both the runtime and editor check source order. Only the editor needs the
@@ -252,6 +261,7 @@ export function resolveProcess(
   const stages = [];
   let offset = 0;
   const unquoted: string[] = [];
+  let tail = description;
   for (const [index, stage] of draft.stages.entries()) {
     const first = stage.rounds[0].source;
     const explicit = stage.name !== parseRound(first).name;
@@ -263,6 +273,7 @@ export function resolveProcess(
     unquoted.push(description.slice(offset, groupStart));
     let start = groupStart;
     let stated: number | undefined;
+    let missed = false;
     let leadingCount = "";
     let firstItem: RegExpMatchArray | null = null;
     if (explicit) {
@@ -276,11 +287,25 @@ export function resolveProcess(
         separator = separator.slice(0, -token.length);
       }
       firstItem = separator.match(listBreak);
-      const intro = separator.slice(0, firstItem?.index).match(groupIntro);
+      const heading = separator.slice(0, firstItem?.index);
+      const intro = heading.match(groupIntro);
       if (!intro || !wholePhrase(description, groupStart, end)) return;
+      const skipped = heading.slice(intro[0].length);
+      if (skipped) {
+        const parts = roundParts(skipped);
+        if (
+          !/(?:[,;]|\band)\s*$/i.test(skipped) ||
+          !parts.length ||
+          !countedRound(parts[0]) ||
+          sentenceEnd.test(skipped) ||
+          skipped.includes(":") ||
+          sequence.test(skipped)
+        )
+          return;
+        missed = true;
+      }
       if (intro[1]) stated = numberOf(intro[1]);
     }
-    let missed = false;
     const interviews = [];
     let hasDuration = false;
     for (const [i, { source, type }] of stage.rounds.entries()) {
@@ -321,10 +346,11 @@ export function resolveProcess(
       offset = at + source.length;
       hasDuration ||= timed;
       if (explicit && i > 0 && missedRounds(gap)) missed = true;
-      const preceding = i === 0 ? leadingCount : gap.match(/\b\w+ +$/)?.[0] ?? "";
+      const preceding =
+        i === 0 ? leadingCount : (gap.match(/\b\w+ +$/)?.[0] ?? "");
       const counted =
         explicit && !prefix.test(source)
-          ? countedRound(parsed.name) ?? countedRound(preceding + parsed.name)
+          ? (countedRound(parsed.name) ?? countedRound(preceding + parsed.name))
           : undefined;
       const copies = counted?.count ?? 1;
       if (copies + interviews.length > 50) return;
@@ -377,7 +403,16 @@ export function resolveProcess(
           lowerBound.test(context)))
     )
       return;
-    const tail = description.slice(offset);
+    const remainder = description.slice(offset);
+    const total = remainder.matchAll(roundTotal).next().value;
+    if (
+      explicit &&
+      index === draft.stages.length - 1 &&
+      total &&
+      stated === undefined
+    )
+      stated = numberOf(total[1]);
+    tail = remainder.replace(roundTotal, "").trimEnd();
     if (
       !partial &&
       explicit &&
@@ -416,12 +451,12 @@ export function resolveProcess(
   if (
     !partial &&
     hasQuotedTime &&
-    hasTime.test(description.slice(offset)) &&
-    !each.test(description.slice(offset)) &&
-    !eachSuffix.test(description.slice(offset))
+    hasTime.test(tail) &&
+    !each.test(tail) &&
+    !eachSuffix.test(tail)
   )
     return;
-  unquoted.push(description.slice(offset));
+  unquoted.push(tail);
   if (
     !partial &&
     unquoted.some((text) =>

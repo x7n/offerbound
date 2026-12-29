@@ -655,3 +655,36 @@ test("stage gaps, adjacent count words and conflicting individual durations are 
   });
   expect(conflict?.notes.join(" ")).toContain("45 minutes differ");
 });
+
+test("counted groups keep topic details, scoped estimates and explicit total conflicts", () => {
+  const screen = "Recruiter screen";
+  const sources = [
+    "two system designs, product focus",
+    "two leadership interviews, people management",
+    "one business partner with Design",
+    "one experience interview with Project Deep Dive",
+  ];
+  const description = screen + ", for about thirty minutes, then virtual on-site with five different rounds of interview, including " + sources.join(", ");
+  const group = (items: string[]) => ({
+    stages: [
+      { name: screen, rounds: [{ source: screen, type: "Recruiter" }] },
+      { name: "virtual on-site", rounds: items.map(source => ({ source, type: "Other" })) },
+    ],
+  });
+  for (const suffix of [". Each round is 60 minutes.", ", each sixty minutes. The total is five rounds."]) {
+    const draft = resolveProcess(description + suffix, group(sources));
+    expect(draft?.stages.map(stage => stage.interviews.map(row => row.minutes))).toEqual([
+      [30], [60, 60, 60, 60, 60, 60],
+    ]);
+    expect(draft?.notes.join(" ")).toContain("Check the count");
+  }
+  const omitted = resolveProcess(description, group(sources.slice(1)));
+  expect(omitted?.notes.join(" ")).toContain("missing");
+  expect(omitted?.stages[0].interviews[0].minutes).toBe(30);
+  for (const source of ["two business partners on one panel", "two leadership interviewers on one panel"]) {
+    const result = resolveProcess("Onsite: " + source, {
+      stages: [{ name: "Onsite", rounds: [{ source, type: "Other" }] }],
+    });
+    expect(result?.stages[0].interviews).toHaveLength(1);
+  }
+});

@@ -1002,27 +1002,29 @@ test("a typed description uses the displayed default immediately and needs a sep
   const requests: unknown[] = [];
   await page.route("**/local-assessment", async (route) => {
     requests.push(route.request().postDataJSON());
-    await route.fulfill({
-      json: {
-        feedback: {
-          stages: [
-            {
-              name: "Recruiter call",
-              rounds: [
-                { source: "Recruiter call (30 min)", type: "Recruiter" },
-              ],
-            },
-            {
-              name: "onsite",
-              rounds: [
-                { source: "Coding", type: "Coding" },
-                { source: "System design (60 min)", type: "System design" },
-              ],
-            },
-          ],
-        },
-        usage: {},
+    const data = {
+      feedback: {
+        stages: [
+          {
+            name: "Recruiter call",
+            rounds: [
+              { source: "Recruiter call (30 min)", type: "Recruiter" },
+            ],
+          },
+          {
+            name: "onsite",
+            rounds: [
+              { source: "Coding", type: "Coding" },
+              { source: "System design (60 min)", type: "System design" },
+            ],
+          },
+        ],
       },
+      usage: {},
+    };
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data }) + "\n",
     });
   });
   await description.fill(text);
@@ -1205,13 +1207,13 @@ test("a new practice link protects a round already removed from an open draft", 
 });
 
 const description63 =
-  "Recruiter screen, for about thirty minutes, then virtual onsite with five different rounds of interview, including two system designs, two leadership interviews, one business partner and one project deep dive. Each round is 60 minutes.";
+  "Recruiter screen, for about thirty minutes, then virtual on-site with five different rounds of interview, including two system designs, two leadership interviews, one business partner and one project deep dive. Each round is 60 minutes.";
 const screen63 = {
   name: "Recruiter screen",
   rounds: [{ source: "Recruiter screen", type: "Recruiter" }],
 };
 const onsite63 = {
-  name: "virtual onsite",
+  name: "virtual on-site",
   rounds: [
     { source: "two system designs", type: "System design" },
     { source: "two leadership interviews", type: "Behavioral" },
@@ -1256,6 +1258,8 @@ for (const appearance of ["light", "dark"]) {
     await click("Draft with AI");
     const form = page.getByRole("form", { name: "Edit interview process" });
     await expect(form).toContainText("Waiting for the agent");
+    await expect(form).toContainText("0 stages · 0 rounds");
+    await expect(form.getByText("1 round", { exact: true })).toHaveCount(0);
     await expect(form.getByText("Save process")).toHaveCount(0);
     const names = page.getByLabel("Round name");
     await expect(names).toHaveValue("");
@@ -1277,7 +1281,7 @@ for (const appearance of ["light", "dark"]) {
       type: "complete", data: { feedback: { stages }, usage: {} },
     }, true), stages);
     await expect(form).toContainText("about 30 minutes");
-    await expect(form).toContainText("5 rounds for virtual onsite. The draft has 6");
+    await expect(form).toContainText("5 rounds for virtual on-site. The draft has 6");
     await expect(form.locator(".scan-active")).toHaveCount(0);
     expect((await state()).roles[0].stages).toBeUndefined();
     await click("Save process");
@@ -1313,6 +1317,10 @@ test("stopped, invalid and stale interview drafts preserve the source and manual
   await expect(page.getByText(/Some interviews may be missing/)).toBeVisible();
   await page.getByLabel("Stage name").fill("Keep AI edit");
   await click("Back to description");
+  await click("Draft with AI");
+  await stream.evaluate((send, event) => send(3, event, true), complete);
+  await expect(page.getByLabel("Stage name")).toHaveValue("Recruiter screen");
+  await click("Back to description");
   await click("Resume AI draft");
   await expect(page.getByLabel("Stage name")).toHaveValue("Keep AI edit");
   await click("Back to description");
@@ -1321,16 +1329,16 @@ test("stopped, invalid and stale interview drafts preserve the source and manual
   await page.goBack();
   await expect(page.getByText(/Stopped. Already sent/)).toBeVisible();
   await click("Draft with AI");
-  await stream.evaluate((send, stages) => send(4, { type: "process", draft: { stages } }), [screen63, onsite63]);
+  await stream.evaluate((send, stages) => send(5, { type: "process", draft: { stages } }), [screen63, onsite63]);
   await expect(page.getByLabel("Round name")).toHaveCount(7);
-  await stream.evaluate((send, event) => send(4, event, true), complete);
+  await stream.evaluate((send, event) => send(5, event, true), complete);
   await expect(page.getByText(/Could not verify a draft/)).toBeVisible();
   await click("Draft with AI");
   await page.evaluate(key => {
     const plan = JSON.parse(localStorage.getItem(key)!);
     localStorage.setItem(key, JSON.stringify({ ...plan, destinationRevision: crypto.randomUUID() }));
   }, key);
-  await stream.evaluate((send, event) => send(5, event, true), complete);
+  await stream.evaluate((send, event) => send(6, event, true), complete);
   await expect(page.getByText(/Your workspace changed/)).toBeVisible();
   await expect(page.getByLabel("Describe the interview process")).toHaveValue(description63);
   await click("Build manually");

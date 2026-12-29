@@ -54,7 +54,7 @@ const draftEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("process"), draft: processOutput }),
   z.strictObject({ type: z.literal("complete"), data: result }),
 ]);
-type Draft = { stages: Stage[]; notes: string[]; generated?: boolean };
+type Draft = { stages: Stage[]; notes: string[]; generated?: "new" | "edited" };
 
 function materialize(
   description: string,
@@ -98,7 +98,7 @@ function materialize(
     })
   )
     throw Error();
-  return { stages, notes: resolved.notes, generated: true };
+  return { stages, notes: resolved.notes, generated: "new" };
 }
 
 const presets = [15, 20, 30, 45, 60, 75, 90, 120];
@@ -446,10 +446,12 @@ function Builder({
                   value={s.name}
                   onChange={(e) => edit({ name: e.target.value })}
                 />
-                <small hidden={!!waiting}>
-                  {s.interviews.length}{" "}
-                  {s.interviews.length === 1 ? "round" : "rounds"}
-                </small>
+                {!waiting && (
+                  <small>
+                    {s.interviews.length}{" "}
+                    {s.interviews.length === 1 ? "round" : "rounds"}
+                  </small>
+                )}
                 {(s.interviews.length > 1 || s.order !== "Single") && (
                   <select
                     aria-label="Group order"
@@ -738,26 +740,19 @@ export function ProcessEditor({
       if (!response.ok) throw Error();
       let feedback;
       let previous: Draft | undefined;
-      if (
-        response.headers.get("content-type")?.split(";")[0] ===
-        "application/json"
-      ) {
-        feedback = result.parse(await response.json()).feedback;
-      } else {
-        for await (const value of readEvents(response)) {
-          check();
-          if (feedback) throw Error();
-          const event = draftEvent.parse(value);
-          if (event.type === "complete") feedback = event.data.feedback;
-          if (event.type === "process") {
-            previous = materialize(
-              coach.description,
-              event.draft,
-              previous,
-              true,
-            );
-            setDraft(previous);
-          }
+      for await (const value of readEvents(response)) {
+        check();
+        if (feedback) throw Error();
+        const event = draftEvent.parse(value);
+        if (event.type === "complete") feedback = event.data.feedback;
+        if (event.type === "process") {
+          previous = materialize(
+            coach.description,
+            event.draft,
+            previous,
+            true,
+          );
+          setDraft(previous);
         }
       }
       check();
@@ -859,8 +854,14 @@ export function ProcessEditor({
             live={running ? stop : undefined}
             close={(success, current) => {
               if (!saved?.length && current) {
-                const preserve = draft.generated ? setGenerated : setManual;
-                preserve({ ...draft, stages: current });
+                if (!draft.generated) setManual({ ...draft, stages: current });
+                else if (current !== draft.stages)
+                  setGenerated({
+                    ...draft,
+                    stages: current,
+                    generated: "edited",
+                  });
+                else if (generated?.generated !== "edited") setGenerated(draft);
               }
               if (success) {
                 setManual(undefined);

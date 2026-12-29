@@ -445,9 +445,9 @@ Codex does not report the served model in its exec JSON events.
 
 Offerbound uses the
 [Codex app server](https://developers.openai.com/codex/app-server/)
-for resume scans, fit checks and system design feedback. It verifies the
-provider and model at thread startup and uses a structured output
-schema and final-answer deltas. This requires a
+for resume scans, fit checks, interview process drafting and system design
+feedback. It verifies the provider and model at thread startup and uses a
+structured output schema and final-answer deltas. This requires a
 compatible CLI and the default file login. The CLI gets a temporary
 configuration directory linked to its usual login file. Offerbound never
 reads login tokens. Other login stores or managed policies can prevent
