@@ -9,6 +9,30 @@ import { section, type Task } from "../resume/protocol.ts";
 
 export const scanOutputLimit = 1024 * 1024;
 
+function processPrefix(fragment: string) {
+  let quoted = false;
+  let depth = 0;
+  let end = 0;
+  let open = 0;
+  for (let i = 0; i < fragment.length; i++) {
+    const char = fragment[i];
+    if (quoted && char === "\\") i++;
+    else if (char === '"') quoted = !quoted;
+    else if (!quoted && char === "{") depth++;
+    else if (!quoted && char === "}") {
+      depth--;
+      end = i + 1;
+      open = depth;
+    }
+  }
+  if (!end || open < 0 || open > 2) return;
+  const value = JSON.parse(fragment.slice(0, end) + "]}".repeat(open));
+  const stages = value?.stages;
+  if (open === 2 && Array.isArray(stages) && stages.at(-1)?.name === undefined)
+    stages.pop();
+  return value;
+}
+
 // Expose only public fields projected from structured output. Keep raw provider
 // messages, reasoning, tool activity and diagnostics out of the browser.
 export type Send = (event: StreamEvent | { type: "process"; draft: ProcessOutput }) => void;
@@ -20,7 +44,7 @@ export function project(task: ScanTask | FitTask | ProcessTask | DesignTask, sen
       // Never project a partial string (including a prefix of a longer quote).
       let value;
       try {
-        value = parse(fragment, Allow.ARR | Allow.OBJ);
+        value = processPrefix(fragment);
       } catch {
         return;
       }

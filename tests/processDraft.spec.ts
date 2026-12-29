@@ -1084,3 +1084,80 @@ test("omitted named interviews are flagged at every position without reordering 
   expect(resolveProcess("Onsite: Coding, then Design and Leadership", draft(["Design", "Leadership"])))
     .toBeUndefined();
 });
+
+test("shortened counted quotes cannot bypass budgets or unverified times", () => {
+  const phrase = "two 45-minute coding rounds";
+  const group = "Onsite: " + phrase;
+  const recruiter = { name: "Recruiter", rounds: [{ source: "Recruiter", type: "Recruiter" }] };
+  const manager = { name: "Manager", rounds: [{ source: "Manager", type: "Other" }] };
+  for (const source of [phrase, "45-minute coding rounds", "coding rounds"]) {
+    const stage = { name: "Onsite", rounds: [{ source, type: "Coding" }] };
+    const draft = { stages: [stage] };
+    for (const partial of [true, false]) {
+      expect(resolveProcess(group, draft, partial)?.stages[0].interviews.map(row => row.minutes))
+        .toEqual([45, 45]);
+      expect(resolveProcess(group + ". Total 60 minutes.", draft, partial)).toBeUndefined();
+      expect(resolveProcess("Recruiter 20 min, then " + group, {
+        stages: [recruiter, stage],
+      }, partial)).toBeUndefined();
+      expect(resolveProcess(group + ", 20 min, then Manager", {
+        stages: [stage, manager],
+      }, partial)).toBeUndefined();
+      const later = { name: "Onsite", rounds: [{ source: "Design", type: "Other" }, ...stage.rounds] };
+      expect(resolveProcess("Onsite: Design, " + phrase + ". Total 60 minutes.", {
+        stages: [later],
+      }, partial)).toBeUndefined();
+    }
+    expect(resolveProcess(group + ". 60 minutes.", draft)).toBeUndefined();
+  }
+});
+
+test("process progress stops at closed rounds across provider chunk boundaries", () => {
+  const task = { kind: "process" as const, description: "Onsite: Coding and Design, then Manager" };
+  const coding = { source: "Coding", type: "Coding" };
+  const design = { source: "Design", type: "System design" };
+  const onsite = { name: "Onsite", rounds: [coding, design] };
+  const manager = { name: "Manager", rounds: [{ source: "Manager", type: "Other" }] };
+  const first = { stages: [{ ...onsite, rounds: [coding] }] };
+  const pair = { stages: [onsite] };
+  const full = { stages: [onsite, manager] };
+  const events: unknown[] = [];
+  const emit = project(task, event => events.push(event));
+  const firstRow = JSON.stringify(first).slice(0, -4);
+  const firstStage = JSON.stringify(pair).slice(0, -2);
+  emit(firstRow.slice(0, -1));
+  expect(events).toEqual([]);
+  emit(firstRow + ',{"source":"Des');
+  expect(events).toEqual([{ type: "process", draft: first }]);
+  emit(firstRow + "," + JSON.stringify(design).slice(0, -1));
+  expect(events).toHaveLength(1);
+  emit(firstStage + ',{"name":"Man');
+  expect(events.at(-1)).toEqual({ type: "process", draft: pair });
+  emit(firstStage + ',{"name":"Manager","rounds":[{"source":"Manager","type":"Oth');
+  expect(events).toHaveLength(2);
+  emit(JSON.stringify(full));
+  expect(events).toHaveLength(3);
+  expect(events.at(-1)).toEqual({ type: "process", draft: full });
+  for (const suffix of [
+    ',{"name":"Manager","rounds":[{"source":"Man',
+    ',{"rounds":[{"source":"Manager","type":"Other"}],"name":"Man',
+  ]) {
+    const projected: unknown[] = [];
+    project(task, event => projected.push(event))(firstStage + suffix);
+    expect(projected).toEqual([{ type: "process", draft: pair }]);
+  }
+  const invalid = { stages: [{ ...onsite, rounds: [coding, {}, design] }] };
+  const rejected: unknown[] = [];
+  project(task, event => rejected.push(event))(JSON.stringify(invalid));
+  expect(rejected).toEqual([]);
+  expect(validateCoach(task, invalid)).toBeUndefined();
+});
+
+test("braces in an unfinished field cannot close a progress row", () => {
+  const events: unknown[] = [];
+  const emit = project({ kind: "process", description: "Onsite: Coding and Design" }, event => events.push(event));
+  const first = { name: "Onsite", rounds: [{ source: "Coding", type: "Coding" }] };
+  const fragment = JSON.stringify({ stages: [first] }).slice(0, -4);
+  emit(fragment + String.raw`,{"source":"Design","type":"System design","extra":"escaped \" } {`);
+  expect(events).toEqual([{ type: "process", draft: { stages: [first] } }]);
+});

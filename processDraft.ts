@@ -320,10 +320,8 @@ export function resolveProcess(
   const draft = processOutput.safeParse(value).data;
   if (!draft) return;
   const budget = hasSharedBudget(description);
-  const hasQuotedTime = draft.stages.some(({ rounds }) =>
-    rounds.some(({ source }) => hasTime.test(source)),
-  );
-  if (hasQuotedTime && budget) return;
+  let hasRoundTime = false;
+  let hasUnverifiedTime = budget;
   const notes: string[] = [];
   const stages = [];
   let offset = 0;
@@ -438,8 +436,10 @@ export function resolveProcess(
           (omitted?.otherHeading ?? interviewParts(gap).some((part) => part.includes(":"))))
       )
         return;
+      hasRoundTime ||= hasTime.test(phrase);
+      hasUnverifiedTime ||= omitted?.unverified ?? hasTime.test(gap);
       if (
-        (hasQuotedTime && (omitted?.unverified ?? hasTime.test(gap))) ||
+        (hasRoundTime && hasUnverifiedTime) ||
         (timed &&
           prefix.test(phrase) &&
           (ambiguousPrefix(description.slice(at)) ||
@@ -584,7 +584,7 @@ export function resolveProcess(
     stages.push({ name: stage.name, interviews });
   }
   const tail = description.slice(offset);
-  if (!partial && hasQuotedTime && hasTime.test(tail)) return;
+  if (!partial && hasRoundTime && hasTime.test(tail)) return;
   unquoted.push(tail);
   if (!partial && unquoted.some(namesInterview))
     notes.push(
