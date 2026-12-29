@@ -54,7 +54,7 @@ const lowerBound = new RegExp(
   "i",
 );
 const sharedBudget =
-  /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all)\b/i;
+  /\b(?:combined|total|altogether|split|divided|shared|distributed(?![\s-]+systems?\b)|across|jointly|in\s+all|(?:time|allocation|ratio)\s*:?\s*\d+%?\s*[/:]\s*\d+)\b/i;
 const uncertain =
   /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
@@ -96,10 +96,9 @@ const sequentialGroup =
 const sentenceEnd = /[!\r\n]|(?<=\?)|(?<!\bapprox)(?<!\best)\.(?!\d)/i;
 function ambiguousPrefix(text: string) {
   const group = text.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
-  return (
-    /\band\b/i.test(group) &&
-    group.split(/,|\band\b/i).some((part) => part.trim() && !hasTime.test(part))
-  );
+  return group
+    .split(/[,&+/|]|\b(?:and|plus)\b/i)
+    .some((part) => part.trim() && !hasTime.test(part));
 }
 function continuesTime(text: string) {
   const following = text.split(sentenceEnd, 1)[0].trimStart();

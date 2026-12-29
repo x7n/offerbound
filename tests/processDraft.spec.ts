@@ -281,6 +281,12 @@ test("only complete, ordered source phrases can become a proposal", () => {
 
 test("a combined time cannot become an individual round duration", () => {
   for (const [description, a, b] of [
+    ["60 min Coding & Design", "60 min Coding", "Design"],
+    ["60 min Coding + Design", "60 min Coding", "Design"],
+    ["60 min Coding / Design", "60 min Coding", "Design"],
+    ["60 min Coding, Design", "60 min Coding", "Design"],
+    ["Coding and Design (60 min). Time distributed 50/50.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time allocation: 60:40.", "Coding", "Design (60 min)"],
     ["60 min Coding and Design, both rounds together", "60 min Coding", "Design"],
     ["60 min Coding and Design", "60 min Coding", "Design"],
     ["Coding and Design 60 min, distributed evenly", "Coding", "Design 60 min"],
@@ -318,6 +324,8 @@ test("a combined time cannot become an individual round duration", () => {
     { source: "Design", type: "System design" },
   ];
   for (const description of [
+    "60 min Coding & Design",
+    "Coding and Design (60 min). Time distributed 50/50.",
     "60 min Coding and Design, both rounds together",
     "60 min Coding and Design combined",
     "60 min Coding and Design, split evenly",
@@ -338,10 +346,12 @@ test("a combined time cannot become an individual round duration", () => {
 });
 
 test("a prefix needs distinct times for coordinated interviews", () => {
-  const description = "60 min Coding and Design";
-  for (const name of ["Coding", "Coding and Design"]) {
-    const stages = [{ name, rounds: [{ source: "60 min " + name, type: "Coding" }] }];
-    expect(validateCoach({ kind: "process", description }, { stages })).toBeUndefined();
+  for (const pair of ["Coding and Design", "Coding & Design", "Coding plus Design", "Coding | Design"]) {
+    const description = "60 min " + pair;
+    for (const name of ["Coding", pair]) {
+      const stages = [{ name, rounds: [{ source: "60 min " + name, type: "Coding" }] }];
+      expect(validateCoach({ kind: "process", description }, { stages })).toBeUndefined();
+    }
   }
   for (const [a, b] of [
     ["60 min Coding", "45 min Design"],
@@ -352,8 +362,10 @@ test("a prefix needs distinct times for coordinated interviews", () => {
       { name: "Coding", rounds: [{ source: a, type: "Coding" }] },
       { name: "Design", rounds: [{ source: b, type: "System design" }] },
     ];
-    expect(validateCoach({ kind: "process", description: a + " and " + b }, { stages }))
-      .toEqual({ stages });
+    for (const separator of [" and ", " & ", " / "]) {
+      const description = a + separator + b;
+      expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+    }
   }
 });
 
