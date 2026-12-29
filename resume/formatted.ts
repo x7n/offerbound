@@ -27,7 +27,7 @@ export function paragraphs(version: ResumeVersion) {
     };
   }).filter(line => line.text.trim());
   const last = result.at(-1);
-  if (last) last.text = last.text.replace(/\n\s*$/u, "");
+  if (last) last.text = last.text.trimEnd();
   return result;
 }
 

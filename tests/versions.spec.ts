@@ -752,3 +752,36 @@ test("formatted downloads use only the selected saved wording, including submitt
   expect(unexpected).toEqual([]);
   expect(await state()).toEqual(before);
 });
+
+test("formatted downloads omit trailing tabs without adding a blank page", async ({ page }) => {
+  await page.goto("/experience");
+  await page.getByText("Start a blank resume").click();
+  await page.getByText("Optional overview").click();
+  await page.getByText("Edit summary").click();
+  const identifier = "a".repeat(87);
+  const summary = "Line\n".repeat(46) + identifier + "\t\t";
+  await page.getByRole("textbox", { name: "Summary" }).fill(summary);
+  await page.getByText("Save version", { exact: true }).click();
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  const preview = page.locator(".snapshot");
+  async function download(name: string) {
+    const file = page.waitForEvent("download");
+    await preview.getByRole("button", { name }).click();
+    return (await file).path();
+  }
+  const { readFile } = await import("node:fs/promises");
+  expect(await readFile(await download("Download full resume"), "utf8")).toBe("Summary\n" + summary);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pdf = await getDocument({
+    data: new Uint8Array(await readFile(await download("Download PDF"))),
+  }).promise;
+  const { items } = await (await pdf.getPage(pdf.numPages)).getTextContent();
+  expect(items.some(item => "str" in item && item.str === identifier)).toBe(true);
+  expect(pdf.numPages).toBe(1);
+  const mammoth = await import("mammoth");
+  const { value } = await mammoth.convertToHtml({ path: await download("Download Word") });
+  const last = await page.evaluate(html =>
+    new DOMParser().parseFromString(html, "text/html").body.lastElementChild?.textContent, value);
+  expect(last?.endsWith(identifier)).toBe(true);
+});
