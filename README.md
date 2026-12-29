@@ -159,8 +159,8 @@ every role. Choose **Practice question** to write a behavioral response or
 a [system design](docs/system-design-practice.md). You can also add and edit
 coding questions here.
 
-For optional system design feedback, [connect and test a local
-agent](#optional-local-agents). Check one section for coaching or choose
+For optional system design feedback, [set a tested default
+model](#optional-local-agents). Check one section for coaching or choose
 **Evaluate full design** for scores. Review what each request shares
 before choosing **Approve and send**.
 
@@ -175,7 +175,7 @@ even when you select a role.
 
 For behavioral questions, write your answer or choose **Start from a
 private story** and confirm the text to copy. For optional feedback,
-[connect and test a local agent](#optional-local-agents), then choose
+[set a tested default model](#optional-local-agents), then choose
 **Evaluate response**. Review the model, request count and text before
 **Approve and send**. Company checks can share private runbook notes and
 examples. Choose **Improve with agent** on a finding to add evidence.
@@ -367,16 +367,14 @@ before sending. No credentials go into Offerbound. Verified interfaces are
 and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
-Defaults, practice feedback, fit checks, resume scans and story rewrites use
-eligible models. A successful test counts only while its connection remains
-saved.
+A successful test counts only while its connection remains saved.
 A failed or canceled retest blocks that model across shortcuts for the
 same provider until it passes again, even if you remove the shortcut
 that failed. A failed addition does not count as a retest.
 
 1. In **Settings**, connect Codex or Claude Code. Connecting and testing
    send a fixed synthetic rollout example and may use your allowance.
-   Choose **Default agent and model** from your connected providers.
+   In **Default**, choose a model under a connected provider.
    An untested choice requires **Test and set default**. Use **Setup and
    connection settings** to name, test or remove shortcuts. **Add another**
    creates a separate shortcut to the same CLI login. Account switching
