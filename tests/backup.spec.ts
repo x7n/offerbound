@@ -1016,6 +1016,38 @@ for (const [kind, name] of [["omitted", undefined], ["empty", ""], ["whitespace"
   });
 }
 
+test("an open practice picker can confirm a restored story after cross-tab deletion", async ({ page, context }) => {
+  const data = legacyBackup();
+  const company = data.companies[0];
+  company.sessions = [];
+  data.versions.pop();
+  data.drafts[0].versions.pop();
+  const library = await context.newPage();
+  await library.goto("/agents");
+  await inspect(library, data);
+  await confirmRestore(library);
+  await expect(library.getByText(/Restore complete/)).toBeVisible();
+  await page.goto(`/targets?company=${company.id}&role=${company.roles[0].id}&view=Questions`);
+  await page.getByLabel("Filter by role").selectOption(company.roles[0].id);
+  await page.getByRole("button", { name: "Practice question" }).click();
+  await page.getByText("Start from a private story").click();
+  const browse = page.getByRole("button", { name: "Browse saved stories" });
+  const confirm = page.getByRole("button", { name: "Confirm and use story" });
+  await browse.click();
+  await expect(confirm).toBeVisible();
+  await library.goto("/experience");
+  await library.getByText("Delete resume").click();
+  await library.getByText("Delete permanently").click();
+  await expect(page.getByText("No stories in saved versions.")).toBeVisible();
+  await library.goto("/agents");
+  await inspect(library, { ...data, companies: [], standaloneRoles: [], attempts: [] });
+  await confirmRestore(library);
+  await expect(library.getByText(/Restore complete/)).toBeVisible();
+  await browse.click();
+  await confirm.click();
+  await expect(page.getByLabel("Your response")).toHaveValue("Built a dashboard");
+});
+
 test("a pending retry cannot overwrite a restored resume with the same ID and revision", async ({ page, context }) => {
   const data = { ...legacyBackup(), companies: [], standaloneRoles: [], attempts: [] };
   await page.goto("/agents");
@@ -1505,6 +1537,30 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
     signals: [{ ...signal, notes: "Revised guidance" }], questions: [question, designQuestion],
     sessions: [behavioral, design] }] });
   await page.goto("/agents");
+  const finished = "2026-01-02";
+  const retry = { ...interrupted, runbook: 3 };
+  const section = { ...report, runbook: 3, check: "API", cards: [{
+    task: { ...task, runbook: 3, mode: "Check", section: "API", expectation: expectations.API },
+    receipt: receipt(), feedback: { ...designFeedback, score: 0 },
+  }] };
+  const partial = { ...report, runbook: 3, complete: false, cards: [{
+    task: { ...report.cards[0].task, runbook: 3 }, receipt: { ...receipt(), outcome: "Canceled" },
+  }] };
+  for (const attempt of [
+    { ...session, evaluations: [evaluation(), retry] },
+    ...[partial, section].map(last => ({ ...design, design: { ...design.design, reports: [report, last] } })),
+  ]) {
+    for (const evaluated of [true, false]) {
+      await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0],
+        sessions: [{ ...attempt, finished, evaluated }] }] });
+      await expect(page.getByText(evaluated ? "Duplicate ID or broken reference" : "Practice sessions (1)")).toBeVisible();
+    }
+  }
+  await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0], sessions: [
+    { ...session, finished, evaluated: true, evaluations: [evaluation(), interrupted] },
+    { ...design, finished, evaluated: true },
+  ] }] });
+  await expect(page.getByText("Practice sessions (2)")).toBeVisible();
   for (const sessions of [[behavioral, design], [design, behavioral]]) {
     const backup = snapshot();
     backup.companies[0].sessions = sessions;

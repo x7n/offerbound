@@ -303,10 +303,10 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals) {
 
 export function consistentStatus(s: Session, company: Runbook) {
   if (!s.finished) return s.evaluated === undefined;
-  const reports = s.design?.reports.filter(r => !r.check && r.target === s.design?.target) ?? s.evaluations;
-  const completed = reports.filter(r => r.complete && r.revision === s.revision);
   if (s.evaluated === undefined)
     return !s.design && !s.evaluations.length && !s.changes.length && s.rewritten === undefined;
-  return s.evaluated ? completed.length > 0 :
-    !completed.some(r => r.runbook === (company.runbookVersion ?? 1));
+  const history = s.design?.reports ?? s.evaluations;
+  const runbook = s.evaluated ? history.at(-1)?.runbook : (company.runbookVersion ?? 1);
+  const reports = s.design?.reports.filter(r => !r.check && r.target === s.design?.target) ?? s.evaluations;
+  return s.evaluated === reports.some(r => r.complete && r.revision === s.revision && r.runbook === runbook);
 }
