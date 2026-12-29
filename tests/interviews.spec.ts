@@ -1,4 +1,4 @@
-import { expectControlEdge } from "./controlEdge";
+import { expectControlEdge, luminance } from "./controlEdge";
 import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 const key = "offerbound.plan.v2";
@@ -1151,9 +1151,29 @@ test("manual paste, scoped undo, drag and accessible movement preserve the role"
   await minutes.fill("480");
   await expectControlEdge(minutes);
   await expectControlEdge(names.first());
-  await expect(page.getByLabel("Remove round Design", { exact: true })).toHaveCSS(
-    "color", dark ? "rgb(217, 155, 170)" : "rgb(161, 39, 56)",
-  );
+  const interactive = dark ? "rgb(255, 173, 187)" : "rgb(161, 39, 56)";
+  for (const [label, previous] of [
+    ["Remove stage Onsite", page.getByLabel("Group order")],
+    ["Remove round Design", minutes],
+  ] as const) {
+    const remove = page.getByRole("button", { name: label, exact: true });
+    await page.mouse.move(0, 0);
+    await previous.focus();
+    const resting = await remove.evaluate((button) => getComputedStyle(button).color);
+    if (dark) {
+      const brightness = (color: string) => luminance(color.match(/\d+/g)!.map(Number));
+      expect(brightness(resting)).toBeLessThan(brightness(interactive));
+    } else {
+      expect(resting).toBe(interactive);
+    }
+    await previous.press("Tab");
+    await expect(remove).toBeFocused();
+    await expect(remove).toHaveCSS("color", interactive);
+    await remove.press("Shift+Tab");
+    await expect(remove).toHaveCSS("color", resting);
+    await remove.hover();
+    await expect(remove).toHaveCSS("color", interactive);
+  }
   await expect(minutes).toHaveCSS("font-variant-numeric", "tabular-nums");
   const unit = panel.getByText("min", { exact: true });
   await expect(unit).toBeVisible();
