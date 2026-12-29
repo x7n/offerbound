@@ -516,7 +516,8 @@ function RoleSheets({
               const story = r.stories[k];
               if (evidenceFields.some(key => key in patch && patch[key] !== story[key]))
                 delete story.confirmation;
-              if (story.detected || (r.sourceBlock && story.excerpt && patch.excerpt === "" && !story.proposal))
+              if (story.detected || (story.detected === false && r.sourceBlock &&
+                story.excerpt && patch.excerpt === "" && !story.proposal))
                 story.detected = !(patch.excerpt ?? story.excerpt);
               Object.assign(story, patch);
             })

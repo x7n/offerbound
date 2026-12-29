@@ -2552,6 +2552,20 @@ test("restored metrics require review of qualifiers before a subsequent rewrite"
     await restored.locator(".company-head").click();
     await expect(restored.getByLabel(/verified the facts/).first()).not.toBeChecked();
     await expect(restored.getByLabel(/verified the facts/).last()).toBeChecked();
+    const authored = "Designed alerts.";
+    await restored.getByText("Add story", { exact: true }).click();
+    await restored.getByText("Write it yourself").click();
+    await restored.getByRole("textbox", { name: "Story", exact: true }).fill(authored);
+    await restored.getByText("Save story", { exact: true }).click();
+    await restored.getByText("Edit story", { exact: true }).last().click();
+    const citation = restored.getByRole("textbox", { name: /Source excerpt/ });
+    await citation.fill(fragment);
+    const approval = restored.getByLabel(/verified the facts/).last();
+    await expect(approval).toBeDisabled();
+    await citation.clear();
+    await expect(approval).toBeEnabled();
+    await approval.check();
+    await restored.getByText("Done editing", { exact: true }).click();
     const { stream, emit } = await mockAgent(restored);
     const complete = (feedback: unknown) =>
       emit([{ type: "complete", data: { feedback, usage: {} } }], true);
@@ -2559,9 +2573,11 @@ test("restored metrics require review of qualifiers before a subsequent rewrite"
     const sharing = restored.getByText("Save role to Work Experience").click();
     const warning = await dialog;
     const message = warning.message();
-    await warning.dismiss();
+    await warning.accept();
     await sharing;
+    await expect(restored.getByText("Role added to Work Experience.")).toBeVisible();
     expect(message).toContain(fragment);
+    expect(message).not.toContain(authored);
     expect(message).toContain("missing qualifications");
     expect(message).not.toContain("Show original resume");
     const blocked = await openManualReview(restored, { stream, complete }, fragment);
@@ -2585,6 +2601,14 @@ test("restored metrics require review of qualifiers before a subsequent rewrite"
     await complete(proposal);
     await manual.getByText("Apply to working draft").click();
     await expect(restored.locator(".story-summary").filter({ hasText: action })).toContainText(answer);
+    await restored.getByText(/Resume evaluation runbook/).click();
+    const fresh = await answerManualReview(restored, { stream, complete }, authored);
+    await fresh.getByLabel("I confirm these facts").check();
+    await fresh.getByText("Approve and draft rewrite").click();
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(11);
+    await complete({ ...proposal, order: ["contribution", "answer"] });
+    await fresh.getByText("Apply to working draft").click();
+    await expect(restored.locator(".story-summary").filter({ hasText: authored })).toContainText("The operations team.");
   } finally {
     await restored.close();
   }
