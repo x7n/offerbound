@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, emptyPrivateLabel, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -207,11 +207,14 @@ export function readTemplate(text: string) {
     const summary = /^(professional )?summary$/i.test(section);
     if (!title && (skills || summary) && line && !safeLine(line)) {
       const indent = raw.search(/\S/);
+      const empty = emptyPrivateLabel(line);
       let end = index;
       for (let next = index + 1; next < lines.length; next++) {
         const child = lines[next];
         if (!child.trim()) continue;
-        if (child.search(/\S/) <= indent || knownHeading(child) || markdownHeading(child) || work.has(next)) break;
+        if (knownHeading(child) || markdownHeading(child) || work.has(next)) break;
+        if (child.search(/\S/) <= indent &&
+            (!empty || end !== index || /[:：=＝]/.test(child) || !safeLine(child))) break;
         end = next;
       }
       if (end > index) {

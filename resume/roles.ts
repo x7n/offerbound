@@ -48,6 +48,7 @@ export const profileKeys = new Map<
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
 const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
+const emptyLabel = new RegExp(String.raw`^(?:${privateLabels})$`, "iu");
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
 const proseReference = String.raw`(?:github|linkedin)\s+(?:and|or|for|to|with)\s+|(?<=\b(?:a|an|the|our|their)\s)(?:link|website|portfolio|name|location|address|phone|email)\b|(?<=\bto\s)address\s+\p{L}`;
@@ -409,6 +410,12 @@ export function describe(source: string[], start = 0) {
   }
   return { employer, canInherit, title: job, dates, location, team, count };
 }
+
+export function emptyPrivateLabel(line: string) {
+  const label = clean(line.replace(bullet, "")).replace(/[*_~`[\]]/g, " ").trim();
+  return /[:：=＝|·•▪●◦\p{Pd}]$/u.test(label) || emptyLabel.test(label);
+}
+
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
   const plain = text.replace(/[*~`]/g, "").replace(/(?<=\p{L})_+(?=\p{L})/gu, " ").replace(/_/g, "");
@@ -479,7 +486,7 @@ export function possibleJob(label: string) {
   const fragments = fields.flatMap(field => field.split(/[,，()（）/]/).map(clean).filter(Boolean));
   const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using)\b/i;
   if (fragments.length > 1 && fragments.some((part, index) =>
-    (title.test(part) || title.test(part.split(/\s+of\s+/i)[0])) &&
+    (title.test(part) || title.test(part.split(/\s+of\s+/i)[0]) || /\bhead\s+of\s+\p{L}/iu.test(part)) &&
     !prose.test(part) && fragments.some((other, i) => i !== index && isName(other)))) return true;
   if (isAction(value) || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
   if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;

@@ -3933,7 +3933,7 @@ test("nested job titles stay out of the preceding role regardless of case", () =
     "Oak Labs (Managed Services Engineer)", "Managed Services Engineer ▪ Oak Labs",
     "Managed Services Engineer / Oak Labs", "Managed Services Engineer（Oak Labs）",
     "Managed Services Director of Operations · Oak", "Oak | Managed Services Engineer",
-    ...[" | ", " · ", " • ", " / ", " ▪ ", " ● ", " ◦ ", "\t", "  ", " - ", " – ", " at "].flatMap(separator =>
+    ...[" | ", " · ", " • ", " / ", "/", " ▪ ", " ● ", " ◦ ", "\t", "  ", " - ", " – ", " at "].flatMap(separator =>
       ["Oak" + separator + "Head of Operations", "Head of Operations" + separator + "Oak"]),
   ]) {
     const combined = block + "\n\n- " + title + "\n  - Managed a team.";
@@ -4350,7 +4350,8 @@ test("bare private fields stay out of every selected section across list separat
 
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
-  for (const title of ["Oak / Head of Operations", "Head of Operations ▪ Oak",
+  for (const title of ["Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
+    "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
     const combined = block + "\n\n#### " + title + "\n2021 - 2022\n- Managed a team.";
     const text = "## Experience\n" + combined;
@@ -4426,5 +4427,16 @@ test("private skill continuations stay local while adjacent skills remain eligib
     expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
       { label: "", value: "CAD" }, { label: "", value: "SQL" },
     ]);
+  }
+});
+
+test("flat private skill values stay with empty labels after indentation is lost", () => {
+  for (const label of ["Work authorization:", "- **Work authorization:**", "1. **GitHub**:", "__GitHub__"]) {
+    for (const value of ["US citizen", "- mira-dev", "1. **mira-dev**"]) {
+      const text = ["## Skills", "CAD", label, value, "SQL", "**Tools:** Ruby"].join("\n");
+      expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
+        { label: "", value: "CAD" }, { label: "", value: "SQL" }, { label: "Tools", value: "Ruby" },
+      ]);
+    }
   }
 });

@@ -89,7 +89,7 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
       if (promotions.get(block) !== employer) throw new Error("Ambiguous promotion");
       continue;
     }
-    const parents = new Set<string>();
+    let parentBlock: string | undefined;
     for (const { groups, citations } of history) {
       if (!citations.includes(block)) continue;
       if (citations.filter(row => row.includes(block)).length !== 1)
@@ -98,12 +98,11 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
         const parent = promotionSource(group, block);
         if (!parent) continue;
         if (parent.employer !== employer) throw new Error("Ambiguous promotion");
-        parents.add(parent.block);
+        parentBlock ??= parent.block;
       }
     }
-    if (parents.size !== 1) throw new Error("Missing or ambiguous promotion source");
-    const [parent] = parents;
-    blocks.get(parent)!.push(block);
+    if (!parentBlock) throw new Error("Missing promotion source");
+    blocks.get(parentBlock)!.push(block);
     promotions.set(block, employer);
   }
   const ordered = [...blocks].flatMap(([block, children]) => promotions.has(block) ? [] : [block, ...children]);

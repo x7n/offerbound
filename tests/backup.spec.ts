@@ -2175,7 +2175,7 @@ test("restoring an unrelated target preserves unfinished Work Experience stories
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 });
 
-for (const missing of ["promotions", "parents"])
+for (const missing of ["promotions", "parents", "intermediate roles"])
 test("history-only " + missing + " retain the verified employer through restore and another backup", async ({ page }) => {
   const data = legacyBackup();
   const cedar = data.drafts[0].companies[0];
@@ -2203,6 +2203,15 @@ test("history-only " + missing + " retain the verified employer through restore 
   await inspect(page, conflict);
   await expect(page.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
   if (missing === "parents") data.drafts[0].companies[0].roles = [promotion];
+  if (missing === "intermediate roles") {
+    data.drafts[0].companies[0].roles.push(promotion);
+    const intermediate = {
+      ...first, id: crypto.randomUUID(), title: "Designer",
+      sourceBlock: "Cedar | Designer\n- Built a dashboard",
+      stories: [{ ...first.stories[0], id: crypto.randomUUID() }],
+    };
+    cedar.roles.splice(1, 0, intermediate);
+  }
   await inspect(page, data);
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
