@@ -166,7 +166,8 @@ test("legacy Forward and multi-entry Back keep their direction after cancellatio
   await page.addInitScript(() =>
     Object.defineProperty(window, "navigation", { value: undefined }),
   );
-  await page.goto("/");
+  await page.goto("/experience");
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
   await targets(page);
   const target = page.getByRole("heading", {
     name: "Where would you like to work?",

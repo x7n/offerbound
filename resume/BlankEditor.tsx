@@ -138,8 +138,13 @@ export function BlankEditor({
     const url = location.href;
     if (dirty || saving || copies) {
       router.beforePopState(() => {
-        if (location.href === url) return false;
         const target = historyIndex();
+        if (
+          target !== undefined
+            ? target === index
+            : history.state?.key === state?.key
+        )
+          return false;
         const delta =
           target !== undefined && index !== undefined ? target - index : 0;
         if (delta) history.go(-delta);

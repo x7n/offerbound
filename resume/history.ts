@@ -8,28 +8,25 @@ function navigationIndex() {
   return browser.navigation?.currentEntry?.index;
 }
 
+const positions = new Map<string, number>();
+
 export function historyIndex(): number | undefined {
-  return navigationIndex() ?? history.state?.offerboundIndex;
+  return navigationIndex() ?? positions.get(history.state?.key);
 }
 
 // Older browsers report a traversal only after it happens, without direction.
-// Tag Pages Router entries so a cancelled Back or Forward can return to the
-// editor without pushing a new entry and destroying the forward history.
+// Pages Router preserves an entry's key on traversal and replacement. Remember
+// positions in memory so cancelling Back or Forward never needs a new entry.
 export function useHistoryIndex() {
   const { events } = useRouter();
   useEffect(() => {
     if (navigationIndex() !== undefined) return;
-    let index = 0;
-    let key = history.state?.key;
+    let index = -1;
     function remember() {
-      const state = history.state;
-      if (!state) return;
-      if (state.offerboundIndex !== undefined) index = state.offerboundIndex;
-      else {
-        if (key !== state.key) index++;
-        history.replaceState({ ...state, offerboundIndex: index }, "");
-      }
-      key = state.key;
+      const key = history.state?.key;
+      if (!key) return;
+      index = positions.get(key) ?? index + 1;
+      positions.set(key, index);
     }
     remember();
     events.on("routeChangeComplete", remember);
@@ -37,6 +34,7 @@ export function useHistoryIndex() {
     return () => {
       events.off("routeChangeComplete", remember);
       events.off("hashChangeComplete", remember);
+      positions.clear();
     };
   }, [events]);
 }
