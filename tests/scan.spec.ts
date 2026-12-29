@@ -3922,6 +3922,7 @@ test("technology names survive skills and list context without sharing profile l
 test("nested job titles stay out of the preceding role regardless of case", () => {
   const block = "Pine | Engineer\n\n- Built tools.";
   for (const title of [
+    "Managed Services Engineer:", "**Managed Services Engineer**:", "**Managed Services Engineer:**",
     "Managed Services Engineer", "**Managed Services Engineer**", "Managed Services Director of Operations",
     "Head of Operations", "**Head of Operations**", "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
@@ -4235,7 +4236,7 @@ test("saved competing periods retain authentic approvals without admitting new r
 test("action statements with role separators keep surrounding contributions together", () => {
   for (const gap of ["\n", "\n\n"]) {
     for (const contribution of ["Worked with the Managed Services Engineer", "Managed a team of engineers.",
-      "Mentored a new engineer", "Worked as Product Manager", "Reported to Senior Engineer",
+      "Mentored junior engineer", "Hired senior designer", "Mentored a new engineer", "Worked as Product Manager", "Reported to Senior Engineer",
       "Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
       "Worked with the product manager at Pine", "Hired an analyst at Oak.", "Hired an analyst at Oak"]) {
       const claims = ["Built tools.", contribution, "Shipped the release."];
@@ -4353,7 +4354,7 @@ test("bare private fields stay out of every selected section across list separat
 
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
-  for (const title of ["Managed Services Engineer", "Managed Services Director of Operations",
+  for (const title of ["Managed Services Engineer:", "managed services engineer：", "Managed Services Engineer", "Managed Services Director of Operations",
     "Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
     "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
@@ -4436,6 +4437,7 @@ test("private skill continuations stay local while adjacent skills remain eligib
 
 test("flat private skill values stay with empty labels after indentation is lost", () => {
   for (const label of ["Work authorization:", "- **Work authorization:**", "1. **GitHub**:", "__GitHub__",
+    "**Work authorization status**", "GitHub public identity", "- __Location preference__",
     "**GitHub username**", "GitHub user-name", "- __LinkedIn_profile_URL__", "1. GitHub (personal)",
     "**Full name [preferred]**", "Work_authorization（current）", "[GitHub handle]", "GitHub account ID ="]) {
     for (const value of ["US citizen", "- mira-dev", "1. **mira-dev**"]) {
@@ -4450,6 +4452,7 @@ test("flat private skill values stay with empty labels after indentation is lost
 test("private lists and qualified values stay local before independent skills", () => {
   for (const group of [
     "Work authorization:\n- US citizen\n- No sponsorship required",
+    "**Work authorization status**\n- US citizen\n- No sponsorship required",
     "**Work authorization:**\n1. US citizen\n\n2. **No sponsorship required**",
     "GitHub:\nPersonal: mira-dev\nWork: mira-team",
     "**GitHub username**\n- mira-dev\n- mira-team",
@@ -4461,5 +4464,15 @@ test("private lists and qualified values stay local before independent skills", 
       expect(selected.skills).toEqual([{ label: "Languages", value: "SQL" }, { label: "Tools", value: "CAD" }]);
       expect(JSON.stringify(selected)).not.toMatch(/citizen|sponsorship|mira-/);
     }
+  }
+});
+
+test("private headings leave explicit technologies and separate skills eligible", () => {
+  for (const field of ["Work authorization status: US citizen", "GitHub public identity = mira-dev",
+    "**Work authorization status**"]) {
+    const text = ["Skills", field, "GitHub Actions", "SQL", "**Tools:** Ruby"].join("\n");
+    expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
+      { label: "", value: "GitHub Actions" }, { label: "", value: "SQL" }, { label: "Tools", value: "Ruby" },
+    ]);
   }
 });

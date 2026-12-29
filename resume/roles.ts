@@ -49,10 +49,10 @@ export const linkLabels = new Set(["linkedin", "github", "portfolio", "website",
 
 const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
 const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
-const bracketed = String.raw`\s*[(\[{（][^)\]}）\n]+[)\]}）]`;
-const emptyLabel = new RegExp(String.raw`^(?:${privateLabels})(?:${qualifier}|${bracketed})*$`, "iu");
+const privatePrefix = new RegExp(String.raw`^\[?(?:${privateLabels})\b`, "iu");
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
+const technologySkill = new RegExp(String.raw`^${technologyReference}$`, "iu");
 const proseReference = String.raw`(?:github|linkedin)\s+(?:and|or|for|to|with)\s+|(?<=\b(?:a|an|the|our|their)\s)(?:link|website|portfolio|name|location|address|phone|email)\b|(?<=\bto\s)address\s+\p{L}`;
 const privateToken = new RegExp(
   String.raw`\b(?!${technologyReference}|${proseReference})(?:${privateLabels})\b`,
@@ -419,7 +419,12 @@ function plainLabel(text: string) {
 
 export function emptyPrivateLabel(line: string) {
   const label = plainLabel(clean(line).replace(bullet, "")).replace(/^\[(.+)\]$/, "$1").trim();
-  return /[:：=＝|·•▪●◦\p{Pd}]$/u.test(label) || emptyLabel.test(label);
+  return /[:：=＝|·•▪●◦\p{Pd}]$/u.test(label) ||
+    (privatePrefix.test(label) && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label));
+}
+
+export function explicitTechnology(line: string) {
+  return technologySkill.test(plainLabel(clean(line).replace(bullet, "")));
 }
 
 export function safeLine(line: string) {
@@ -488,17 +493,24 @@ const leadershipTitle = /\bhead\s+of\s+\p{L}/iu;
 // A nested label can start a different job. Check each heading fragment
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string) {
-  const value = clean(label);
+  const text = clean(label);
+  const value = text.replace(/[:：]+$/, "").replace(/^([*_~`]{1,3})([^*_~`]+)\1$/, "$2").replace(/[:：]+$/, "").trim();
+  const heading = value !== text || /^#{1,6}\s|^\*\*.+\*\*$/u.test(label.trim());
+  const action = isAction(value);
   const fields = parts(value).flatMap(field =>
     field.split(/[▪●◦◆‣►▸○■✓✔]|\s+\/|\/\s+/).map(clean).filter(Boolean));
   const fragments = fields.flatMap(field => field.split(/[,，()（）/]/).map(clean).filter(Boolean));
   const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using)\b/i;
-  if (fragments.some((part, index) =>
-    (title.test(part) || title.test(part.split(/\s+of\s+/i)[0]) || leadershipTitle.test(part)) &&
-    !prose.test(part) && (fragments.length === 1
-      ? !/[.!?]$/.test(part) && !(isAction(part) && /\b(?:as|to)\b/i.test(part))
-      : fragments.some((other, i) => i !== index && isName(other))))) return true;
-  if (isAction(value) || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
+  if (fragments.some((part, index) => {
+    if (prose.test(part) || !(title.test(part.split(/\s+of\s+/i)[0]) || title.test(part) || leadershipTitle.test(part)))
+      return false;
+    if (fragments.length > 1) return fragments.some((other, i) => i !== index && isName(other));
+    if (/[.!?]$/.test(part)) return false;
+    if (!action) return true;
+    return !/\b(?:as|to)\b/i.test(part) &&
+      (heading || part.split(/\s+/).every(word => word === "of" || /^\p{Lu}/u.test(word)));
+  })) return true;
+  if (action || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
   if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;
   if (fragments.length > 1 && !prose.test(value) &&
       (fields.length > 1 || /[,，()（）]/.test(value)) && fragments.every(isName)) return true;

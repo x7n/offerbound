@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, emptyPrivateLabel, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, emptyPrivateLabel, explicitTechnology, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -218,7 +218,7 @@ export function readTemplate(text: string) {
         if (!child.trim()) continue;
         if (knownHeading(child) || markdownHeading(child) || work.has(next)) break;
         if (child.search(/\S/) <= indent) {
-          if (!empty || (!safeLine(child) && emptyPrivateLabel(child))) break;
+          if (!empty || explicitTechnology(child) || (!safeLine(child) && emptyPrivateLabel(child))) break;
           const field = child.replace(bullet, "").match(/^([^:：=＝]+)[:：=＝]/);
           if (field && skillLabel.test(field[1])) break;
           const item = bullet.test(child);
