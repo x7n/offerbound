@@ -5,16 +5,15 @@ import { clearRole, containsFact } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
-const citation = text.max(8000);
 const story = z.object({
   id: z.uuid(), title: text.optional(), context: text, contribution: text,
-  outcome: text, excerpt: citation, wording: text, approved: z.boolean(),
+  outcome: text, excerpt: text, wording: text, approved: z.boolean(),
   detected: z.boolean().optional(), proposal: text,
-  origin: z.object({ block: citation, employer: text, title: text, team: text, dates: text }).optional(),
+  origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
 });
 const job = z.object({
   id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
-  sourceBlock: citation.optional(), sourceEmployer: text.optional(),
+  sourceBlock: text.optional(), sourceEmployer: text.optional(),
   period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
   stories: z.array(story),
 });

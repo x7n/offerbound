@@ -136,7 +136,10 @@ Downloads use version 2. It extends the five required version 1 arrays.
   and level anchors. Finished status and linked assistance must agree with
   the recorded history. Version 1 omitted assessment status and history,
   so its original log labels are preserved. Later runbook changes do not
-  invalidate a previously completed assessment.
+  invalidate a previously completed assessment. Within each company and
+  runbook revision, full design reports and behavioral evaluations must agree
+  on the ordered signals they record. Interrupted runs can stop at any prefix.
+  Diagram revisions advance only on diagram edits, at most once per answer edit.
   Replay ignores empty optional histories and
   compares starter assessments newest first. Only completed practice from
   another round and starter answers can be reused.
@@ -172,8 +175,8 @@ checked again under the resume library's Web Lock. A changed preview must
 be inspected again. An existing application, answer or resume never gets
 replaced. The restored resume keeps only validated role and proposal blocks
 from the draft and its versions for citation checks. Clearing draft wording
-does not discard its source block or grant approval. Each block and excerpt
-is limited to 8,000 characters. An approved citation without a matching block,
+does not discard its source block or grant approval. Blocks and excerpts share
+the overall backup size limit. An approved citation without a matching block,
 including an inherited employer that needs the missing original, blocks restore.
 Manual approvals also need a contribution and wording with supported numbers.
 An unnamed draft matching its latest version keeps that version's display name.
@@ -187,9 +190,12 @@ changes limited to plan records or General defaults. A second transaction
 adds shared Experience and its restore ID to the separate Experience
 database when needed. Only absent keys can
 be added. Plan and General saves queue a shared Web Lock before checking
-for pending publication. Their synchronous writes finish before the lock
-callback can run and release the lock. Restore marks publication pending,
-then waits for exclusive access before the final comparison. It stages the
+for pending publication. This relies on request ordering for the same
+lock name and JavaScript running each synchronous save to completion.
+An earlier save finishes before its shared lock callback can release the
+lock. Restore sets the pending marker before requesting exclusive access,
+so later saves see the marker and stop. Once earlier requests drain, restore
+compares the preview again while holding the exclusive lock. It stages the
 plan and selected defaults under a fresh localStorage key and publishes
 its generation ID in one write. Recovery removes the inactive plan
 and clears the pending marker under the library lock.

@@ -153,10 +153,34 @@ function historicalRole(id: string, target: string) {
   }
 }
 
-export function consistentBehavior(s: Session, company: Runbook, question: string) {
+type SignalEvidence = { expectation: string; signal?: NonNullable<Company["signals"]>[number] };
+
+export function runbookHistory(company: Runbook) {
+  const current = company.runbookVersion ?? 1;
+  const revisions = new Map<number, { rows: SignalEvidence[]; complete: boolean }>();
+  revisions.set(current, { rows: documentedSignals(company), complete: true });
+  return (revision: number, rows: SignalEvidence[], complete: boolean) => {
+    if (revision > current) return false;
+    const known = revisions.get(revision) ?? { rows: [], complete: false };
+    if ((known.complete && rows.length > known.rows.length) ||
+        (complete && rows.length < known.rows.length)) return false;
+    for (const [i, row] of rows.entries()) {
+      const prior = known.rows[i];
+      if (prior && (prior.expectation !== row.expectation ||
+          (prior.signal && row.signal && JSON.stringify(prior.signal) !== JSON.stringify(row.signal)))) return false;
+      if (!prior || row.signal) known.rows[i] = row;
+    }
+    known.complete ||= complete;
+    revisions.set(revision, known);
+    return true;
+  };
+}
+
+type CheckSignals = ReturnType<typeof runbookHistory>;
+
+export function consistentBehavior(s: Session, checkSignals: CheckSignals, question: string) {
   const revisions = new Map<number, string>();
   const evaluations = new Map(s.evaluations.map(e => [e.id, e]));
-  const signals = documentedSignals(company);
   for (const { revision, answer, story, origin } of [s, ...s.evaluations]) {
     const value = JSON.stringify([answer, story, origin]);
     if (revision > s.revision || (revisions.has(revision) && revisions.get(revision) !== value)) return false;
@@ -166,25 +190,24 @@ export function consistentBehavior(s: Session, company: Runbook, question: strin
     const role = s.role ? historicalRole(s.role, e.target) : undefined;
     if (s.role ? !role : e.target !== noRoleTarget) return false;
     const core = behavioralChecks(s.question, role);
-    const current = company.runbookVersion ?? 1;
-    const count = core.length + signals.length;
-    if (e.runbook > current || !outcomes(e.findings, e.complete) ||
-        (e.complete && e.findings.length < core.length) ||
-        (e.runbook === current && (e.findings.length > count || (e.complete && e.findings.length !== count)))) return false;
+    if (!outcomes(e.findings, e.complete) || (e.complete && e.findings.length < core.length)) return false;
+    const signals: SignalEvidence[] = [];
     const seen = new Set<string>();
     for (const [i, f] of e.findings.entries()) {
       if (i < core.length) {
         if (f.signal || f.name !== core[i].name || f.expectation !== core[i].expectation) return false;
       } else {
-        if (!f.signal || f.name !== f.signal.name || seen.has(f.signal.id) ||
-            !documentedSignals({ signals: [f.signal] }).some(row => signalExpectation(row.expectation) === f.expectation) ||
-            (e.runbook === current && JSON.stringify(f.signal) !== JSON.stringify(signals[i - core.length].signal))) return false;
+        if (!f.signal || f.name !== f.signal.name || seen.has(f.signal.id)) return false;
+        const [row] = documentedSignals({ signals: [f.signal] });
+        if (!row || signalExpectation(row.expectation) !== f.expectation) return false;
+        signals.push(row);
         seen.add(f.signal.id);
       }
       if (f.feedback && !validateCoach({
         kind: "criterion", question, answer: e.answer, expectation: f.expectation,
       }, f.feedback)) return false;
     }
+    if (!checkSignals(e.runbook, signals, e.complete)) return false;
   }
   const applied = new Set<number>();
   for (const change of s.changes) {
@@ -206,28 +229,28 @@ export function consistentBehavior(s: Session, company: Runbook, question: strin
   return s.rewritten ? applied.size > 0 : !applied.has(s.revision - 1);
 }
 
-export function consistentDesign(s: Session, company: Runbook) {
+const signalText = /^Company signal: [^\n]+\nSource: [^\n]+\nCandidate notes: .*\nExample in action: [^\n]+$/s;
+
+export function consistentDesign(s: Session, checkSignals: CheckSignals) {
   if (!s.design) return true;
   if (s.question.type !== "System design" || written(s.design.answer) !== s.answer) return false;
   if (!s.design.target.endsWith((s.role ? "" : " · No role") + " · " + s.label)) return false;
-  const revisions = new Map<number, string>([[s.revision, JSON.stringify(s.design.answer)]]);
-  const scenes = new Map([[s.design.answer.diagramRevision, s.design.answer.scene]]);
+  let previous = { revision: 0, diagram: 0, scene: "", answer: "" };
+  for (const { revision, answer } of [...s.design.reports, { revision: s.revision, answer: s.design.answer }]) {
+    const { diagramRevision: diagram, scene } = answer;
+    const serialized = JSON.stringify(answer);
+    if (diagram < previous.diagram || diagram - previous.diagram > revision - previous.revision ||
+        (diagram === previous.diagram && scene !== previous.scene) ||
+        (revision === previous.revision && previous.answer && previous.answer !== serialized)) return false;
+    previous = { revision, diagram, scene, answer: serialized };
+  }
   for (const r of s.design.reports) {
-    const { diagramRevision, scene } = r.answer;
-    if (scenes.has(diagramRevision) && scenes.get(diagramRevision) !== scene) return false;
-    scenes.set(diagramRevision, scene);
-    const serialized = JSON.stringify(r.answer);
-    if (r.revision > s.revision || r.answer.diagramRevision > s.design.answer.diagramRevision ||
-        (revisions.has(r.revision) && revisions.get(r.revision) !== serialized)) return false;
-    revisions.set(r.revision, serialized);
     const inputs = names.map(section => ({ section, values: evidence(r.answer, section) }));
     const scored = inputs.filter(row => row.values.length && (!r.check || row.section === r.check));
-    const current = company.runbookVersion ?? 1;
-    const signals = r.check ? [] : documentedSignals(company);
-    const count = scored.length + signals.length;
-    if (!scored.length || r.runbook > current || !outcomes(r.cards, r.complete) ||
-        (r.complete && r.cards.length < scored.length) ||
-        ((r.check || r.runbook === current) && (r.cards.length > count || (r.complete && r.cards.length !== count)))) return false;
+    if (!scored.length || !outcomes(r.cards, r.complete) ||
+        (r.complete && r.cards.length < scored.length)) return false;
+    const signals = r.cards.slice(scored.length).map(({ task }) => ({ expectation: task.expectation }));
+    if ((r.check && signals.length) || !checkSignals(r.runbook, signals, !r.check && r.complete)) return false;
     const brief = JSON.stringify(designBrief(s.question.focus, r.answer.level));
     const first = r.cards[0].task;
     if (!first.company.trim() || (s.role ? !first.role.trim() : first.role !== "")) return false;
@@ -241,8 +264,8 @@ export function consistentDesign(s: Session, company: Runbook) {
       const section = scored[i]?.section ?? "Company signals";
       const mode = r.check ? "Check" : section === "Company signals" ? "Company" : "Score";
       if (task.section !== section || task.mode !== mode || task.anchor !== anchors[r.answer.level] ||
-          (section !== "Company signals" ? task.expectation !== expectations[section] :
-            r.runbook === current && task.expectation !== signals[i - scored.length].expectation)) return false;
+          (section === "Company signals" ? !signalText.test(task.expectation) :
+            task.expectation !== expectations[section])) return false;
       const values = inputs.filter(row => task.section === "Company signals" || row.section === task.section)
         .flatMap(row => row.values);
       const context = inputs.filter(row => row.section !== task.section).flatMap(row => row.values);

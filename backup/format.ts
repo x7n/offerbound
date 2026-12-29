@@ -4,7 +4,7 @@ import { practiceAssistance, reuse, signal, application, opening, practice, prom
 import { newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
-import { assessments, consistentBehavior, consistentDesign, consistentStatus, history } from "./history";
+import { assessments, consistentBehavior, consistentDesign, consistentStatus, history, runbookHistory } from "./history";
 import { draft, readResumes, restoredOriginal, shared, version } from "./resumes";
 
 const id = z.uuid();
@@ -260,6 +260,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       }
       add("Applications", a.id, [c.id, a]);
     }
+    const checkSignals = runbookHistory(c);
     const drafts = new Set<string>();
     for (const s of c.sessions ?? []) {
       const q = prompts.get(s.question.id);
@@ -288,8 +289,8 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       const changes = s.changes ?? [];
       const session = { ...s, evaluations, changes };
       check(consistentStatus(session, c), "practice assessment status");
-      check(consistentDesign(session, c), "design revisions");
-      check(s.question.type === "Behavioral" ? consistentBehavior(session, c, promptText(s.question)) :
+      check(consistentDesign(session, checkSignals), "design revisions");
+      check(s.question.type === "Behavioral" ? consistentBehavior(session, checkSignals, promptText(s.question)) :
         !evaluations.length && !changes.length && !s.rewritten, "evaluation history");
       for (const e of evaluations) {
         uniqueHistory(e.id);
