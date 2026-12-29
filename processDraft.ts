@@ -67,13 +67,15 @@ const counts = [
   "ten",
 ];
 const countToken = `(\\d+|${counts.join("|")})`;
+const rangeStart = String.raw`${countToken}(?: +to +| *[-–] *)`;
+const countRange = new RegExp(String.raw`^${rangeStart}(?=${countToken} +)`, "i");
 const perRoundTime = String.raw`(?:(?:about|around|roughly|approximately|up to|at least)\s+)?(\d+(?:[ \t]+\w+[ \t]+|[ \t]*[-–][ \t]*)\d+|[\w-]+?)(?:\s*-)?\s*(?:minutes?|mins?|hours?|hrs?)\b`;
 const embeddedTime = new RegExp(
   String.raw`^${countToken} +${perRoundTime} +`,
   "i",
 );
 const countBefore = new RegExp(
-  String.raw`\b${countToken} +(?:${perRoundTime} +)?$`,
+  String.raw`\b(?:${rangeStart}(?:${countToken} +)?|${countToken} +)(?:${perRoundTime} +)?$`,
   "i",
 );
 const timeBefore = new RegExp(
@@ -276,11 +278,16 @@ function singleCount(source: string) {
 }
 
 function countedRound(source: string) {
+  const range = source.match(countRange);
+  if (range)
+    return singleCount(source.slice(range[0].length))
+      ? { count: 1, name: source, ambiguous: true }
+      : undefined;
   const [first, ...rest] = roundParts(source);
   if (first && singleCount(first) && rest.some(singleCount))
-    return { count: 1, name: source, combined: true };
+    return { count: 1, name: source, ambiguous: true };
   const counted = singleCount(source);
-  return counted && { ...counted, combined: false };
+  return counted && { ...counted, ambiguous: false };
 }
 
 function precedingCount(text: string, source: string) {
@@ -455,11 +462,11 @@ export function resolveProcess(
       if (parsed.unresolved || omittedPrefix) notes.push(unclearTime);
       if (!parsed.unresolved && !timed && hasTime.test(phrase)) return;
       const counted = countedRound(parsed.name);
-      if (counted?.combined)
+      if (counted?.ambiguous)
         notes.push(
-          `The initial draft combined “${parsed.name}” into one row. Check the count for ${stage.name}.`,
+          `The initial draft kept “${parsed.name}” in one row. Check the count for ${stage.name}.`,
         );
-      const unresolved = parsed.unresolved || !!omittedPrefix || counted?.combined;
+      const unresolved = parsed.unresolved || !!omittedPrefix || counted?.ambiguous;
       grouped ||= !!counted;
       const omitted =
         grouped && !afterHeading
@@ -507,10 +514,13 @@ export function resolveProcess(
         !timed && !budget && description.slice(offset).match(attachedEstimate);
       const groupEstimate =
         approx &&
-        (copies > 1 ||
+        (copies > 1 || interviewParts(name).length > 1 ||
           interviewParts(
             description.slice(0, offset).split(durationBoundary).at(-1) ?? "",
-          ).length > 1);
+          ).slice(0, -1).some(part =>
+            namesInterview(part) || countedRound(part) ||
+            draft.stages.some(({ rounds }) => rounds.some(row => part.endsWith(row.source))),
+          ));
       let duration = unresolved ? undefined : parsed.minutes;
       if (approx) {
         const amount = approx[1].toLowerCase();

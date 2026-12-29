@@ -640,6 +640,25 @@ test("round counts, participants, missing groups and per-round time stay distinc
   expect(result?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
 });
 
+test("count ranges remain editable without selecting either endpoint", () => {
+  for (const range of ["two to three", "2 to 3", "2-3"]) {
+    const phrase = range + " coding rounds";
+    const text = "Onsite: " + phrase + ", each sixty minutes";
+    for (const source of [phrase, phrase.split(/ +|-/).slice(-3).join(" "), "coding rounds"]) {
+      const rounds = [{ source, type: "Coding" }];
+      for (const partial of [true, false]) {
+        const result = resolveProcess(text, { stages: [{ name: "Onsite", rounds }] }, partial);
+        expect(result?.stages[0].interviews).toEqual([{ name: phrase, type: "Coding" }]);
+        expect(result?.notes.join(" ")).toContain("Check the count");
+      }
+    }
+    const omitted = resolveProcess("Onsite: " + phrase + ", Design", {
+      stages: [{ name: "Onsite", rounds: [{ source: "Design", type: "Other" }] }],
+    });
+    expect(omitted?.notes.join(" ")).toContain("missing");
+  }
+});
+
 test("combined counted quotes cannot conceal the five-round conflict", () => {
   const first = ["two system designs", "two leadership interviews"];
   for (const combined of [
@@ -833,6 +852,20 @@ test("group estimates never supply individual interview durations", () => {
         expect(each?.stages[1].interviews.map(row => row.minutes)).toEqual([60, 60]);
       }
     }
+  }
+});
+
+test("ordering labels and introductory text preserve individual recruiter estimates", () => {
+  const screen = { name: "Recruiter screen", rounds: [{ source: "Recruiter screen", type: "Recruiter" }] };
+  const onsite = { name: "virtual onsite", rounds: [{ source: "two system design rounds", type: "System design" }] };
+  const text = "Recruiter screen about thirty minutes, then virtual onsite with two system design rounds, each sixty minutes";
+  for (const partial of [true, false]) {
+    for (const intro of ["First, ", "1st, ", "To start, "]) {
+      const result = resolveProcess(intro + text, { stages: [screen, onsite] }, partial);
+      expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes))).toEqual([30, 60, 60]);
+      expect(result?.notes).toEqual([expect.stringContaining("Confirm the estimate")]);
+    }
+    expect(resolveProcess("Second, " + text, { stages: [screen, onsite] }, partial)).toBeUndefined();
   }
 });
 
