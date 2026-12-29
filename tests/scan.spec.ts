@@ -3922,6 +3922,7 @@ test("technology names survive skills and list context without sharing profile l
 test("nested job titles stay out of the preceding role regardless of case", () => {
   const block = "Pine | Engineer\n\n- Built tools.";
   for (const title of [
+    "Managed Services Engineer", "**Managed Services Engineer**", "Managed Services Director of Operations",
     "Head of Operations", "**Head of Operations**", "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
@@ -4233,7 +4234,9 @@ test("saved competing periods retain authentic approvals without admitting new r
 
 test("action statements with role separators keep surrounding contributions together", () => {
   for (const gap of ["\n", "\n\n"]) {
-    for (const contribution of ["Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
+    for (const contribution of ["Worked with the Managed Services Engineer", "Managed a team of engineers.",
+      "Mentored a new engineer", "Worked as Product Manager", "Reported to Senior Engineer",
+      "Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
       "Worked with the product manager at Pine", "Hired an analyst at Oak.", "Hired an analyst at Oak"]) {
       const claims = ["Built tools.", contribution, "Shipped the release."];
       const block = ["Pine | Engineer", ...claims.map(claim => "- " + claim)].join(gap);
@@ -4350,7 +4353,8 @@ test("bare private fields stay out of every selected section across list separat
 
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
-  for (const title of ["Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
+  for (const title of ["Managed Services Engineer", "Managed Services Director of Operations",
+    "Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
     "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
     const combined = block + "\n\n#### " + title + "\n2021 - 2022\n- Managed a team.";
@@ -4431,7 +4435,9 @@ test("private skill continuations stay local while adjacent skills remain eligib
 });
 
 test("flat private skill values stay with empty labels after indentation is lost", () => {
-  for (const label of ["Work authorization:", "- **Work authorization:**", "1. **GitHub**:", "__GitHub__"]) {
+  for (const label of ["Work authorization:", "- **Work authorization:**", "1. **GitHub**:", "__GitHub__",
+    "**GitHub username**", "GitHub user-name", "- __LinkedIn_profile_URL__", "1. GitHub (personal)",
+    "**Full name [preferred]**", "Work_authorization（current）", "[GitHub handle]", "GitHub account ID ="]) {
     for (const value of ["US citizen", "- mira-dev", "1. **mira-dev**"]) {
       const text = ["## Skills", "CAD", label, value, "SQL", "**Tools:** Ruby"].join("\n");
       expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
@@ -4446,6 +4452,7 @@ test("private lists and qualified values stay local before independent skills", 
     "Work authorization:\n- US citizen\n- No sponsorship required",
     "**Work authorization:**\n1. US citizen\n\n2. **No sponsorship required**",
     "GitHub:\nPersonal: mira-dev\nWork: mira-team",
+    "**GitHub username**\n- mira-dev\n- mira-team",
     "- **GitHub:**\n- **Personal:** mira-dev\n- **Work:** mira-team",
   ]) {
     for (const section of ["Skills", "Summary"]) {
