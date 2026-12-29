@@ -1,0 +1,255 @@
+import { useRouter } from "next/router";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Unfinished } from "./Unfinished";
+import { Editor } from "./Editor";
+import { PendingDraftCopies } from "./Reuse";
+import { targetText } from "./VersionText";
+import {
+  createBlank,
+  hasResumeContent,
+  insertResume,
+  resumeName,
+  saveVersion,
+  type Change,
+  type Resume,
+} from "./store";
+
+export function ResumeFields({
+  record,
+  change,
+}: {
+  record: Resume;
+  change: Change;
+}) {
+  const { draft, source } = record;
+  return (
+    <>
+      <label>
+        Resume name
+        <input
+          value={draft.name ?? resumeName(record)}
+          placeholder={source.name}
+          onChange={(e) =>
+            change((d) => {
+              d.name = e.target.value;
+            })
+          }
+        />
+      </label>
+      <details>
+        <summary>
+          {targetText(draft) || "Target company and role (optional)"}
+        </summary>
+        <div className="fields">
+          {(["targetCompany", "targetRole"] as const).map((key) => (
+            <label key={key}>
+              {key === "targetCompany"
+                ? "Target company"
+                : "Role for this resume"}
+              <input
+                value={draft[key] ?? ""}
+                onChange={(e) =>
+                  change((d) => {
+                    d[key] = e.target.value || undefined;
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+      </details>
+    </>
+  );
+}
+
+export function BlankEditor({
+  close,
+  exit,
+}: {
+  close: (saved: Resume) => void;
+  exit: () => void;
+}) {
+  const router = useRouter();
+  const [record, setRecord] = useState(createBlank);
+  const [copies, setCopies] = useState(0);
+  const [unfinished, setUnfinished] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const destination = useRef<() => void>(() => {});
+  const dirty = record.draft.revision > 0 || unfinished > 0;
+  const blocked = saving || copies > 0 || unfinished > 0;
+
+  const change: Change = (edit) => {
+    setRecord((previous) => {
+      const draft = structuredClone(previous.draft);
+      edit(draft);
+      draft.revision++;
+      return { ...previous, draft };
+    });
+  };
+
+  function leave(next: () => void) {
+    if (saving || copies) return;
+    if (!dirty) return next();
+    destination.current = next;
+    dialog.current?.showModal();
+  }
+
+  useLayoutEffect(() => {
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    function follow(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        !(event.target instanceof Element)
+      )
+        return;
+      const link = event.target.closest("a");
+      if (
+        !link ||
+        (link.target && link.target !== "_self") ||
+        link.hasAttribute("download") ||
+        link.origin !== location.origin ||
+        link.getAttribute("href")?.startsWith("#")
+      )
+        return;
+      event.preventDefault();
+      leave(() => {
+        if (link.href === location.href) exit();
+        else void router.push(link.href);
+      });
+    }
+    if (dirty || saving || copies)
+      window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", follow, true);
+    // Pages Router handles history traversals without firing beforeunload.
+    // Restore the editor URL while the user decides whether to leave.
+    const navigation = (
+      window as Window & {
+        navigation?: { currentEntry: { index: number } };
+      }
+    ).navigation;
+    const index = navigation?.currentEntry.index;
+    const state = history.state;
+    const url = location.href;
+    if (dirty || saving || copies) {
+      router.beforePopState(({ as }) => {
+        if (location.href === url) return false;
+        const delta =
+          navigation && index !== undefined
+            ? navigation.currentEntry.index - index
+            : 0;
+        if (delta) history.go(-delta);
+        else history.pushState(state, "", url);
+        leave(() => {
+          router.beforePopState(() => true);
+          if (delta) history.go(delta);
+          else void router.replace(as);
+        });
+        return false;
+      });
+    }
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", follow, true);
+      router.beforePopState(() => true);
+    };
+  });
+
+  async function save(version: boolean, navigate = false) {
+    if (blocked) return;
+    setSaving(true);
+    setError("");
+    try {
+      const saved = version
+        ? await saveVersion(record, "new")
+        : await insertResume(record);
+      if (navigate) {
+        dialog.current?.close();
+        destination.current();
+      } else close(saved);
+    } catch {
+      setSaving(false);
+      setError(
+        "Could not save. Check browser storage and try again. Your edits are still here.",
+      );
+    }
+  }
+
+  const hint = unfinished
+    ? "Save or cancel the unfinished story or skill before saving this resume."
+    : "";
+  return (
+    <div className="studio">
+      <div className="columns" inert={saving}>
+        <div className="intro">
+          <span className="cap">Blank draft</span>
+          <h1 tabIndex={-1}>
+            New <em>resume</em>
+          </h1>
+          <p>
+            Save a draft to keep editing with autosave, or save a version for
+            applications.
+          </p>
+          <div className="actions">
+            <button disabled={!!copies} onClick={() => leave(exit)}>
+              Back
+            </button>
+            <button disabled={blocked} onClick={() => save(false)}>
+              Save draft
+            </button>
+            <button
+              className="main"
+              disabled={blocked || !hasResumeContent(record.draft)}
+              onClick={() => save(true)}
+            >
+              Save version
+            </button>
+          </div>
+          <p role="status">{saving ? "Saving…" : hint || "Not saved yet"}</p>
+          {error && <p role="alert">{error}</p>}
+          <ResumeFields record={record} change={change} />
+        </div>
+        <PendingDraftCopies value={setCopies}>
+          <Unfinished value={setUnfinished}>
+            <Editor record={record} change={change} />
+          </Unfinished>
+        </PendingDraftCopies>
+      </div>
+      <dialog
+        ref={dialog}
+        aria-labelledby="leave-title"
+        onCancel={(event) => {
+          if (saving) event.preventDefault();
+        }}
+      >
+        <h2 id="leave-title">Save this draft before leaving?</h2>
+        <p>{hint || "Leaving without saving will discard your edits."}</p>
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          <button disabled={saving} onClick={() => dialog.current?.close()}>
+            Keep editing
+          </button>
+          <button
+            className="main"
+            disabled={blocked}
+            onClick={() => save(false, true)}
+          >
+            Save draft
+          </button>
+          <button disabled={saving} onClick={() => destination.current()}>
+            Leave without saving
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}

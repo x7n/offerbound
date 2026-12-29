@@ -1,0 +1,133 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function counts(page: Page) {
+  return page.evaluate(async () => {
+    const open = indexedDB.open("offerbound-resumes");
+    return new Promise<number[]>((resolve, reject) => {
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const names = ["originals", "drafts", "versions"];
+        const tx = db.transaction(names);
+        const requests = names.map((name) => tx.objectStore(name).count());
+        tx.oncomplete = () => {
+          db.close();
+          resolve(requests.map((request) => request.result));
+        };
+      };
+    });
+  });
+}
+
+const start = (page: Page) => page.getByText("Start a blank resume").click();
+const back = (page: Page) =>
+  page.getByRole("button", { name: "Back", exact: true }).click();
+const targets = (page: Page) =>
+  page.getByRole("link", { name: "Targets" }).click();
+
+test("untouched blank resumes leave no records or prompts", async ({
+  page,
+}) => {
+  const dialogs: string[] = [];
+  page.on("dialog", async (dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.dismiss();
+  });
+  await page.goto("/experience");
+  await start(page);
+  await expect(page.getByText("Delete resume")).toHaveCount(0);
+  await expect(page.getByText("Not saved yet")).toBeVisible();
+  expect(await counts(page)).toEqual([0, 0, 0]);
+  await back(page);
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
+  await expect(page.getByText("File limits and privacy")).toHaveCount(0);
+  await start(page);
+  await targets(page);
+  await expect(page).toHaveURL(/\/targets$/);
+  await page.goBack();
+  await start(page);
+  await page.reload();
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
+  expect(dialogs).toEqual([]);
+  expect(await counts(page)).toEqual([0, 0, 0]);
+});
+
+test("keep editing, discard and save a draft through same-tab navigation", async ({
+  page,
+}) => {
+  await page.goto("/experience");
+  await start(page);
+  const name = page.getByLabel("Resume name");
+  await name.fill("Synthetic draft");
+  await back(page);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Keep editing")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(name).toHaveValue("Synthetic draft");
+  await targets(page);
+  await dialog.getByText("Keep editing").click();
+  await expect(name).toHaveValue("Synthetic draft");
+  await back(page);
+  await dialog.getByText("Leave without saving").click();
+  await start(page);
+  expect(await counts(page)).toEqual([0, 0, 0]);
+  await name.fill("Retained draft");
+  await targets(page);
+  await dialog.getByText("Save draft").click();
+  await expect(page).toHaveURL(/\/targets$/);
+  expect(await counts(page)).toEqual([1, 1, 0]);
+  await page.goBack();
+  await expect(name).toHaveValue("Retained draft");
+  await expect(page.getByText("Delete resume")).toBeVisible();
+});
+
+test("browser history protects unfinished skill text", async ({ page }) => {
+  await page.goto("/targets");
+  await page.getByRole("link", { name: "Experience" }).click();
+  await start(page);
+  await page.getByRole("button", { name: "Add skill" }).click();
+  const skill = page.getByRole("textbox", { name: "Skill", exact: true });
+  await skill.fill("Synthetic skill");
+  await page.evaluate(() => history.back());
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Save draft")).toBeDisabled();
+  await dialog.getByText("Keep editing").click();
+  await expect(page).toHaveURL(/\/experience$/);
+  await expect(skill).toHaveValue("Synthetic skill");
+  await page.getByText("Save skill").click();
+  await page.evaluate(() => history.back());
+  await dialog.getByText("Leave without saving").click();
+  await expect(page).toHaveURL(/\/targets$/);
+  expect(await counts(page)).toEqual([0, 0, 0]);
+});
+
+test("failed first version is atomic and library Start blank is transient", async ({
+  page,
+}) => {
+  await page.goto("/experience");
+  await start(page);
+  await page.getByText("Edit profile").click();
+  await page.getByLabel("Full name").fill("Riley Reed");
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (...args) {
+      const result = add.apply(this, args);
+      if (this.name === "drafts") {
+        IDBObjectStore.prototype.add = add;
+        this.transaction.abort();
+      }
+      return result;
+    };
+  });
+  await page.getByText("Save version").click();
+  await expect(page.locator("main").getByRole("alert")).toContainText(
+    "Could not save",
+  );
+  await expect(page.getByLabel("Full name")).toHaveValue("Riley Reed");
+  expect(await counts(page)).toEqual([0, 0, 0]);
+  await page.getByText("Save version").click();
+  await page.getByText("Start blank").click();
+  await back(page);
+  await expect(page.getByText("Open and edit")).toHaveCount(1);
+  expect(await counts(page)).toEqual([1, 1, 1]);
+});

@@ -28,7 +28,7 @@ import {
 } from "../resume/store";
 import { PendingDraftCopies } from "../resume/Reuse";
 import { ExperienceTabs } from "../resume/Shared";
-import { targetText } from "../resume/VersionText";
+import { BlankEditor, ResumeFields } from "../resume/BlankEditor";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
@@ -90,6 +90,7 @@ function ExperienceLibrary(workspace: Workspace) {
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string | null>();
   const current = records?.find((item) => item.id === selected);
+  const [blank, setBlank] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [importStatus, setImportStatus] = useState("");
   const [notice, setNotice] = useState("");
@@ -160,7 +161,7 @@ function ExperienceLibrary(workspace: Workspace) {
       document
         .querySelector<HTMLElement>("main h1")
         ?.focus({ preventScroll: true });
-  }, [ready, selected, current?.id]);
+  }, [ready, selected, current?.id, blank]);
   if (error)
     return (
       <p role="alert">
@@ -175,12 +176,37 @@ function ExperienceLibrary(workspace: Workspace) {
     channel.postMessage(id);
     if (!deletions.current) channel.close();
   }
+  function startBlank() {
+    setBlank(true);
+    setNotice("");
+    window.scrollTo(0, 0);
+  }
+  if (blank)
+    return (
+      <BlankEditor
+        exit={() => {
+          setBlank(false);
+          void open(null);
+        }}
+        close={(record) => {
+          setBlank(false);
+          if (record.latestVersion)
+            void open(null, "Version 1 saved in this browser.");
+          else {
+            setRecords([record, ...records]);
+            setSelected(record.id);
+          }
+          window.scrollTo(0, 0);
+        }}
+      />
+    );
   if (!current)
     return (
       <ExperienceTabs busy={libraryBusy || !!importStatus}>
         {notice && <p role="status">{notice}</p>}
         {records.length && selected !== "" ? (
           <Library
+            onBlank={startBlank}
             busy={libraryBusy}
             setBusy={setLibraryBusy}
             records={records}
@@ -190,6 +216,7 @@ function ExperienceLibrary(workspace: Workspace) {
           />
         ) : (
           <Import
+            onBlank={startBlank}
             status={importStatus}
             setStatus={setImportStatus}
             onCancel={
@@ -506,40 +533,7 @@ function Studio({
               )}
             </div>
             {versionError && <p role="alert">{versionError}</p>}
-            <label>
-              Resume name
-              <input
-                value={draft.name ?? resumeName(record)}
-                placeholder={source.name}
-                onChange={(e) =>
-                  change((d) => {
-                    d.name = e.target.value;
-                  })
-                }
-              />
-            </label>
-            <details>
-              <summary>
-                {targetText(draft) || "Target company and role (optional)"}
-              </summary>
-              <div className="fields">
-                {(["targetCompany", "targetRole"] as const).map((key) => (
-                  <label key={key}>
-                    {key === "targetCompany"
-                      ? "Target company"
-                      : "Role for this resume"}
-                    <input
-                      value={draft[key] ?? ""}
-                      onChange={(e) =>
-                        change((d) => {
-                          d[key] = e.target.value || undefined;
-                        })
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-            </details>
+            <ResumeFields record={record} change={change} />
             <VersionHistory
               record={record}
               duplicate={(copy, active) =>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useUnfinished } from "./Unfinished";
 import { newStory, type Story } from "./store";
 
 export function AddStory({ save }: { save: (story: Story) => void }) {
@@ -7,6 +8,7 @@ export function AddStory({ save }: { save: (story: Story) => void }) {
   const [action, setAction] = useState("");
   const [result, setResult] = useState("");
   const [wording, setWording] = useState("");
+  useUnfinished(!!(context || action || result || wording));
   function reset() {
     setMode(undefined);
     setContext("");

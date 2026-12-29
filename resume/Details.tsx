@@ -1,3 +1,4 @@
+import { useUnfinished } from "./Unfinished";
 import { CopyProfile } from "./Reuse";
 import { useState, useLayoutEffect, useRef, type ReactNode } from "react";
 import { PartialCard, active, included, type Preview } from "./Scanning";
@@ -213,6 +214,14 @@ export function Profile({ data, change, preview, shared }: Props) {
 
 function Skills({ data, change }: Props) {
   const [active, setActive] = useState<number>();
+  const [edited, setEdited] = useState(false);
+  useUnfinished(active !== undefined && edited);
+  function editTag(index: number) {
+    if (active === index) return;
+    if (edited && active !== undefined && !confirm("Discard the unfinished skill?")) return;
+    setEdited(false);
+    setActive(index);
+  }
   const tags = data.skills.flatMap(({ label, value }, row) => {
     const tokens = Array.from(value.matchAll(/[^,;\n]+/g))
       .filter(([part]) => part.trim())
@@ -261,7 +270,7 @@ function Skills({ data, change }: Props) {
       <div className="actions">
         {tags.map(({ label, value }, i) => (
           <span className="pill" key={i}>
-            <button onClick={() => setActive(i)}>
+            <button onClick={() => editTag(i)}>
               {label && <small>{label}</small>}
               <span>{value}</span>
             </button>
@@ -274,10 +283,11 @@ function Skills({ data, change }: Props) {
           </span>
         ))}
       </div>
-      <button onClick={() => setActive(tags.length)}>Add skill</button>
+      <button onClick={() => editTag(tags.length)}>Add skill</button>
       {active !== undefined && (
         <form
           key={active}
+          onChange={() => setEdited(true)}
           onSubmit={(e) => {
             e.preventDefault();
             const form = new FormData(e.currentTarget);
