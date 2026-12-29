@@ -367,8 +367,9 @@ before sending. No credentials go into Offerbound. Verified interfaces are
 and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
-Defaults, practice feedback, fit checks and resume scans use eligible
-models. A successful test counts only while its connection remains saved.
+Defaults, practice feedback, fit checks, resume scans and story rewrites use
+eligible models. A successful test counts only while its connection remains
+saved.
 A failed or canceled retest blocks that model across shortcuts for the
 same provider until it passes again, even if you remove the shortcut
 that failed. A failed addition does not count as a retest.
@@ -623,10 +624,15 @@ also lets you add custom fields and links. Within a company, choose
 intact. In a draft, **Use current shared profile** lets you review and
 replace the draft profile, including links and custom fields. **Copy from
 Work Experience** adds a role and its stories. To copy in the other direction,
-choose **Update shared profile** or **Save role to Work Experience**. Role copies
-start without approvals. Check the wording before sharing a role. It can
-include answers you supplied during a rewrite. Source excerpts and separate
-confirmations stay with the original resume.
+choose **Update shared profile** or **Save role to Work Experience**.
+You can confirm either change locally before saving a blank resume.
+The shared records remain even if you leave without saving the resume.
+For a saved draft, wait for **Saved in this browser**. If another tab has
+changed the draft, copy any unsaved edits and reopen it before sharing.
+
+Role copies start without approvals. Check the wording before sharing a role.
+It can include answers you supplied during a rewrite. Source excerpts and
+separate confirmations stay with the original resume.
 
 For a new story choose **Write it yourself** or **Guide me**. Guided wording
 combines your situation and action with any result you supply. Edit it
@@ -713,7 +719,9 @@ or team** within a company and **Add story** for more contributions.
 **Export TXT** under Approved wording includes only approved stories.
 
 For **Extract stories** and **Evaluate with runbook**, choose any listed
-model from a connected provider. If you test that model in another
+model from a connected provider. Before each call, Offerbound checks that
+the draft is saved and current. If another tab changes it, reopen the draft
+and preview the remaining requests again. If you test that model in another
 tab or remove every connection that provider had when you opened the
 preview, choose **Preview requests** again before sending.
 
@@ -721,6 +729,8 @@ preview, choose **Preview requests** again before sending.
    “Northwind | Engineer” and “Built tests.” on separate lines.
    Check the detected company, role and story. Use **Add company** for
    missing employers. Edit the contribution and wording as needed.
+   Detected stories still need a matching source excerpt after edits.
+   Keep each number with its sign, unit and qualifiers in the excerpt.
    Unknown outcomes can stay empty. Confirm the evidence and
    approve the wording. Export TXT or copy it into the original layout.
    Editing the role or story reopens approval and keeps prior exports.
@@ -778,9 +788,9 @@ Check **Review exact request** for personal details. One call shares the
 story facts and current wording, quote, answer, role, level and versioned
 criteria. Profile fields and other stories stay local.
 
-Before rewriting or sharing any imported story, open **Show original resume**
-to review the full import locally. Correct missing qualifications before
-sharing and confirm that the facts stand on their own. For a rewrite,
+Before rewriting or sharing an imported story, use **Show original resume**
+to review the full import locally if available. Correct missing qualifications
+before sharing and confirm that the facts stand on their own. For a rewrite,
 the facts must match complete, consecutive passages from the cited role.
 Keep context, contribution and outcome in source order. If you correct a
 fragment, rerun evaluation. Include any additional qualifications in your
