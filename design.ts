@@ -92,6 +92,10 @@ export const designTask = z.strictObject({
   context: z.array(excerpt).optional(),
 });
 export type DesignTask = z.infer<typeof designTask>;
+export const designRequestLimit = 65536;
+export function designRequestSize({ provider, engine }: { provider: string; engine: string }, coach: DesignTask) {
+  return new TextEncoder().encode(JSON.stringify({ provider, engine, coach })).length;
+}
 export const scores = [
   "Below bar",
   "Needs detail",

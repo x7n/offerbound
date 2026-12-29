@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { assessment, receipt } from "../agents";
-import { anchors, designBrief, designTarget, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
+import { anchors, designBrief, designRequestLimit, designRequestSize, designTarget, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
 import { evaluation, findingLabel, session } from "../interviews";
 import { criterion, evidenceLimit, rewrite, validateCoach } from "../coaching";
 import { anchors as behavioralChecks, noRoleTarget, documentedSignals, rubricVersion, signalExpectation } from "../runbook";
@@ -158,13 +158,17 @@ type SignalEvidence = { expectation: string; signal?: NonNullable<Company["signa
 
 export function runbookHistory(company: Runbook) {
   const current = company.runbookVersion ?? 1;
-  const revisions = new Map<number, { rows: SignalEvidence[]; complete: boolean; minimum: number }>();
+  type Revision = { rows: SignalEvidence[]; complete: boolean; minimum: number; behavioral?: boolean; companyBytes?: number };
+  const revisions = new Map<number, Revision>();
   const signals = documentedSignals(company);
   revisions.set(current, { rows: signals, complete: true, minimum: signals.length });
-  return (revision: number, rows: SignalEvidence[], complete: boolean, moreSignals = false) => {
+  function check(revision: number, rows: SignalEvidence[], complete: boolean,
+    { moreSignals, companyBytes }: { moreSignals?: boolean; companyBytes?: number } = {}) {
     if (revision > current) return false;
-    const known = revisions.get(revision) ?? { rows: [], complete: false, minimum: 0 };
-    known.minimum = Math.max(known.minimum, rows.length + Number(moreSignals));
+    const known: Revision = revisions.get(revision) ?? { rows: [], complete: false, minimum: 0 };
+    if (moreSignals !== undefined) known.behavioral = true;
+    if (companyBytes) known.companyBytes = Math.max(known.companyBytes ?? 0, companyBytes);
+    known.minimum = Math.max(known.minimum, rows.length + (moreSignals ? 1 : 0));
     if ((known.complete && known.minimum > known.rows.length) ||
         (complete && rows.length < known.minimum)) return false;
     for (const [i, row] of rows.entries()) {
@@ -176,10 +180,23 @@ export function runbookHistory(company: Runbook) {
     known.complete ||= complete;
     revisions.set(revision, known);
     return true;
-  };
+  }
+  function requestsFit() {
+    for (const { rows, behavioral, companyBytes } of revisions.values()) {
+      for (const { expectation } of rows) {
+        if (behavioral && !criterion.shape.expectation.safeParse(signalExpectation(expectation)).success) return false;
+        if (companyBytes) {
+          const content = JSON.stringify(expectation).slice(1, -1);
+          if (companyBytes + new TextEncoder().encode(content).length > designRequestLimit) return false;
+        }
+      }
+    }
+    return true;
+  }
+  return { check, requestsFit };
 }
 
-type CheckSignals = ReturnType<typeof runbookHistory>;
+type CheckSignals = ReturnType<typeof runbookHistory>["check"];
 
 function ordered(history: { revision: number; runbook: number }[]) {
   return history.every((entry, i) => !i || (entry.revision >= history[i - 1].revision &&
@@ -218,7 +235,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
       }).data;
       if (!task || (f.feedback && !validateCoach(task, f.feedback))) return false;
     }
-    if (!checkSignals(e.runbook, signals, e.complete, betweenRequests && e.findings.length >= core.length)) return false;
+    if (!checkSignals(e.runbook, signals, e.complete, { moreSignals: betweenRequests && e.findings.length >= core.length })) return false;
   }
   const applied = new Set<number>();
   let previous = -1;
@@ -277,16 +294,28 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals) {
     if (!scored.length || !outcomes(r.cards, r.complete) ||
         (r.complete && r.cards.length < scored.length)) return false;
     const signals = r.cards.slice(scored.length).map(({ task }) => ({ expectation: task.expectation }));
-    if ((r.check && signals.length) || !checkSignals(r.runbook, signals, !r.check && r.complete)) return false;
+    if (r.check && signals.length) return false;
     const brief = JSON.stringify(designBrief(s.question.focus, r.answer.level));
-    const first = r.cards[0].task;
+    const { task: first, receipt } = r.cards[0];
+    const companyRequest = !r.check && !r.complete ? { companyBytes: designRequestSize(receipt, {
+      ...first, section: "Company signals", mode: "Company", context: undefined,
+      expectation: "", evidence: scored.flatMap(row => row.values),
+    }) } : undefined;
+    if (!checkSignals(r.runbook, signals, !r.check && r.complete, companyRequest)) return false;
     if (!first.company.trim() || (s.role ? !first.role.trim() : first.role !== "")) return false;
     const prefix = designTarget(first.company, first.role, "", "") + " · ";
     if (!r.target.startsWith(prefix)) return false;
     const suffix = r.target.slice(prefix.length);
     if (s.round ? !suffix.trim() : suffix !== "Standalone" &&
         (!s.role || !/^Role level: .{1,80} · Standalone$/su.test(suffix))) return false;
-    for (const [i, { task, feedback }] of r.cards.entries()) {
+    for (const { section, values } of scored.slice(r.cards.length)) {
+      if (designRequestSize(receipt, {
+        ...first, section, expectation: expectations[section], evidence: values,
+        context: scored.filter(row => row.section !== section).flatMap(row => row.values),
+      }) > designRequestLimit) return false;
+    }
+    for (const [i, { task, feedback, receipt }] of r.cards.entries()) {
+      if (designRequestSize(receipt, task) > designRequestLimit) return false;
       if (task.company !== first.company || task.role !== first.role || JSON.stringify(task.brief) !== brief) return false;
       const section = i < scored.length ? scored[i].section : "Company signals";
       const mode = r.check ? "Check" : section === "Company signals" ? "Company" : "Score";

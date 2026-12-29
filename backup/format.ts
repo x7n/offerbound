@@ -286,7 +286,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       }
       add("Applications", a.id, [c.id, a]);
     }
-    const checkSignals = runbookHistory(c);
+    const { check: checkSignals, requestsFit } = runbookHistory(c);
     const drafts = new Set<string>();
     for (const s of c.sessions ?? []) {
       const q = prompts.get(s.question.id);
@@ -340,6 +340,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       }
       add("Practice sessions", s.id, [c.id, s]);
     }
+    check(requestsFit(), "assessment request limits");
     for (const link of c.reuse ?? []) {
       const log = logs.get(link.attempt)?.practice;
       check(roles.has(rounds.get(link.round) ?? "") &&

@@ -1587,14 +1587,14 @@ test("behavioral history respects the editor's request limits without limiting d
   const feedback = { evidence: "", relationship: "inconclusive", verdict: "Insufficient evidence",
     reason: "Missing decision", followUp: "Why?" };
   await page.goto("/agents");
-  for (const excess of ["none", "answer", "prompt", "expectation", "draft"]) {
+  for (const excess of ["none", "answer", "prompt", "expectation", "unsent", "draft"]) {
     const answer = "A".repeat(excess === "answer" || excess === "draft" ? 8001 : 8000);
     const question = { id: id(), type: "Behavioral" as const, text: "Why?", roles: [], criteria: ["Judgment"],
       detail: "Q".repeat(excess === "prompt" || excess === "draft" ? 5996 : 5995) };
     const start = "Company signal: Ownership\nSource: Interview\nCandidate notes: ";
     const end = "\nExample in action: None recorded\nConnect only observed behavior to this signal. Missing evidence is insufficient.";
     const signal = { id: id(), name: "Ownership", source: "Interview",
-      notes: "N".repeat((excess === "expectation" ? 3001 : 3000) - start.length - end.length) };
+      notes: "N".repeat((excess === "expectation" || excess === "unsent" ? 3001 : 3000) - start.length - end.length) };
     const interrupted = excess === "expectation" || excess === "prompt";
     const evaluation = { id: id(), answer, revision: 1, rubric: 1, runbook: 2,
       target: "No role · General baseline", complete: !interrupted, findings: [
@@ -1603,6 +1603,10 @@ test("behavioral history respects the editor's request limits without limiting d
           receipt: { ...receipt, id: id(), outcome: interrupted ? "Canceled" : "Completed" },
           feedback: interrupted ? undefined : feedback },
       ] };
+    if (excess === "unsent") {
+      evaluation.complete = false;
+      evaluation.findings.pop();
+    }
     const session = { id: id(), question, answer, revision: 1, label: "Standalone",
       ...(excess === "none" || excess === "answer" ? { finished: "2026-01-02", evaluated: true } : {}),
       evaluations: excess === "draft" ? [] : [evaluation] };
@@ -1685,6 +1689,36 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
   const partial = { ...report, runbook: 3, complete: false, cards: [{
     task: { ...report.cards[0].task, runbook: 3 }, receipt: { ...receipt(), outcome: "Canceled" },
   }] };
+  const longSignal = structuredClone(design);
+  longSignal.design.reports[0].cards[1].task.expectation = expectation.replace(signal.notes, "N".repeat(3000));
+  const stopped = { ...session, evaluations: [prefix] };
+  for (const sessions of [[longSignal], [stopped, longSignal], [longSignal, stopped]]) {
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0], sessions }] });
+    await expect(page.getByText(sessions.length === 1 ? "Practice sessions (1)" : "Duplicate ID or broken reference")).toBeVisible();
+  }
+  for (const mode of ["Check", "Score", "Company", "Unsent company"]) {
+    const check = mode === "Check";
+    const withSignal = mode === "Company" || mode === "Unsent company";
+    const base = check ? section : mode === "Unsent company" ? partial : report;
+    const coach = check ? section.cards[0].task : report.cards[withSignal ? 1 : 0].task;
+    const { provider, engine } = receipt();
+    const room = 65536 - Buffer.byteLength(JSON.stringify({ provider, engine, coach }));
+    for (const extra of [0, 1]) {
+      const padding = "界".repeat(Math.floor(room / 3)) + "x".repeat(room % 3 + extra);
+      const value = "POST /jobs" + (withSignal ? "" : padding);
+      const notes = signal.notes + (withSignal ? padding : "");
+      const snapshotAnswer = { ...answer, fields: { API: value } };
+      const cards = base.cards.slice(0, mode === "Company" ? 2 : 1).map(card => ({
+        ...card, task: { ...card.task, expectation: card.task.expectation.replace(signal.notes, notes),
+          evidence: [{ field: "API", value }] },
+      }));
+      const saved = { ...design, answer: "API: " + value, design: { target, answer: snapshotAnswer,
+        reports: [{ ...base, answer: snapshotAnswer, cards }] } };
+      await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: base.runbook,
+        signals: withSignal ? [{ ...signal, notes }] : [], questions: [designQuestion], sessions: [saved] }] });
+      await expect(page.getByText(extra ? "Duplicate ID or broken reference" : "Practice sessions (1)")).toBeVisible();
+    }
+  }
   for (const attempt of [
     { ...session, evaluations: [evaluation(), retry] },
     ...[partial, section].map(last => ({ ...design, design: { ...design.design, reports: [report, last] } })),

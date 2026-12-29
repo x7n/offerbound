@@ -7,6 +7,8 @@ import { coaching } from "./coaching";
 import {
   anchors,
   designBrief,
+  designRequestLimit,
+  designRequestSize,
   designTarget,
   evidence,
   expectations,
@@ -410,7 +412,7 @@ export function DesignPractice({
         const body = { provider: agent.provider, engine: agent.engine, coach };
         return (
           coaching.safeParse(body).success &&
-          new TextEncoder().encode(JSON.stringify(body)).length <= 65536
+          designRequestSize(agent, coach) <= designRequestLimit
         );
       });
     const active = pending && review?.check === check;
