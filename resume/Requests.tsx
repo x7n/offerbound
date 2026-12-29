@@ -26,7 +26,7 @@ import {
 } from "./protocol";
 import { experienceBlocks } from "./template";
 import {
-  containsSourceFact,
+  sourceChecks,
   currentRevision,
   appendSection,
   type Resume,
@@ -78,13 +78,17 @@ export function Requests({
   const { plan } = workspace;
   const { source, draft } = record;
   const importing = mode === "import";
-  const excerpts = useMemo(() => experienceBlocks(source.text), [source.text]);
+  const excerpts = useMemo(() => importing ? experienceBlocks(source.text) : [], [importing, source.text]);
   const history = draft.runbooks ?? [];
   const book = history.at(-1) ?? runbook;
-  const rows = reviewStories(draft.companies).filter(({ story, sourceBlock }) => {
-    const block = story.origin?.block ?? sourceBlock;
-    return !block || !isImportedStory(story, sourceBlock) || containsSourceFact(source, block);
-  });
+  const rows = useMemo(() => {
+    if (importing) return [];
+    const { contains } = sourceChecks(source);
+    return reviewStories(draft.companies).filter(({ story, sourceBlock }) => {
+      const block = story.origin?.block ?? sourceBlock;
+      return !block || !isImportedStory(story, sourceBlock) || contains(block);
+    });
+  }, [importing, draft.companies, source]);
   const choices = importing ? excerpts : rows.map((row) => row.text);
   const keys = choices.map((text, i) =>
     importing ? JSON.stringify([i, text]) : rows[i].snapshot,
@@ -123,6 +127,7 @@ export function Requests({
   const requests = requestBatch.safeParse(
     tasks.map((task) => ({ provider, engine, task })),
   ).data;
+  const checks = sourceChecks(source);
   const valid =
     connected &&
     requests?.every(
@@ -133,9 +138,9 @@ export function Requests({
   function validTask(task: Task) {
     return (
       task.kind === "review" ||
-      (containsSourceFact(source, task.text) &&
+      (checks.contains(task.text) &&
         checkedRoleBlocks(task.text).every(({ block, complete }) =>
-          complete && clearRole(block) && containsSourceFact(source, block)))
+          complete && clearRole(block) && checks.contains(block)))
     );
   }
   const confirmed =
@@ -250,7 +255,7 @@ export function Requests({
           receipt.outcome = "Completed";
           const saved = await change((d) => {
             if (task.kind === "import" && "stories" in output)
-              appendSection(d, output, task.text, source.text);
+              appendSection(d, output, task.text, checks);
             else if (task.kind === "review" && "finding" in output) {
               if (d.revision !== preview.revision + completed)
                 throw Error("Stale review");

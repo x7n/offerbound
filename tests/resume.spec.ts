@@ -543,8 +543,26 @@ test("a clipped word cannot create a new magnitude in a citation", () => {
   })).toBeTruthy();
 });
 
+test("approved text checks each story and scopes repeated blocks to its original", () => {
+  const block = first.replace("Built tests.", "- Built tests.\n- Saved 3");
+  const approved = { ...story, approved: true, proposal: "" };
+  const saved = { ...approved, contribution: "Saved 3", excerpt: "Saved 3", wording: "Saved 3" };
+  const missing = { ...approved, contribution: "Built apps.", excerpt: "Built apps.", wording: "Built apps." };
+  const draft = {
+    template: emptyTemplate(), revision: 0, receipts: [], findings: [],
+    companies: [{ employer: story.employer, roles: [{ ...story, sourceBlock: block, stories: [approved, missing, saved] }] }],
+  };
+  const read = (text: string) => approvedText({ id: "test", source: { name: "Synthetic", text }, draft });
+  expect(read(block)).toBe("Built tests.\n\nSaved 3");
+  expect(read(block + "\n  million dollars.")).toBe("");
+  expect(read(block)).toBe("Built tests.\n\nSaved 3");
+});
+
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["≥$2 million", "$2 million"], ["≥$2 million", "2 million"],
+    ["<= € 5K", "€ 5K"], ["−£3M", "£3M"], ["$-2", "-2"],
+    ["$2-$5", "$5"], ["2€-5€", "2€"], ["≈ 2 million €", "≈ 2 million"],
     ["≥99.9%", "99.9%"], ["<= 5K", "5K"], ["≈ 5-10%", "5-10%"],
     ["＞＝－１５％", "－１５％"], ["~20+", "20+"],
     ["20+", "20"], ["２０＋", "２０"], ["5K＋", "5K"], ["20%+", "20%"],

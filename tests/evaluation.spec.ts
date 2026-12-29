@@ -385,6 +385,24 @@ test("a trailing quantity cannot hide the next employer or role in automatic evi
   }
 });
 
+test("monetary evidence keeps currency, bounds, signs and scale together", () => {
+  const facts = { context: "", contribution: "Reduced costs.", outcome: "" };
+  for (const [amount, truncated] of [
+    ["≥$2 million", "$2 million"], ["≥$2 million", "≥2 million"], ["$2 million", "€2 million"],
+    ["<= − € 2M", "€ 2M"], ["≈ £ -2.5K", "-2.5K"], ["-$2", "$2"], ["$+2", "+2"],
+    ["＞＝￥２", "２"], ["₹\n  5 million", "5 million"], ["2 million €", "2 million"],
+    ["$2 - $5", "$2"], ["−€5–−€2", "−€2"], ["$20+", "20+"],
+  ]) {
+    const wording = "Saved " + amount + ".";
+    expect(containsFact(wording, amount)).toBe(true);
+    expect(containsFact(wording, truncated)).toBe(false);
+    expect(supportedNumbers({ ...facts, contribution: wording, wording: truncated })).toBe(false);
+    expect(supportedNumbers({ ...facts, wording, confirmation: { wording, answer: truncated } })).toBe(false);
+    expect(backupConfirmation({ ...facts, wording, confirmation: { wording, answer: wording + " Private 55." } }))
+      .toEqual({ wording, metrics: [amount] });
+  }
+});
+
 test("comparison and approximation qualifiers stay with the visible metric", () => {
   const facts = { context: "", contribution: "Maintained uptime.", outcome: "" };
   for (const operator of ["<", ">", "<=", ">=", "≤", "≥", "~", "≈", "＜", "＞", "＜＝", "＞＝", "～", "≦", "≧"]) {

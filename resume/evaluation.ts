@@ -24,9 +24,10 @@ export function completeRewriteFacts(
   if (!source) return false;
   const { origin } = story;
   const block = origin?.block ?? sourceBlock;
-  const { blocks, roleBoundaries } = segmentExperience(source);
+  const segment = segmentExperience(source);
+  const { blocks, roleBoundaries } = segment;
   const metrics = sourceMetrics(source, roleBoundaries);
-  if (block && !completeBlock(source, block)) return false;
+  if (block && !completeBlock(source, block, () => segment)) return false;
   const facts = storyFacts(story);
   if (origin) {
     if (!savedRoleMatches(origin.block, story, origin)) return false;

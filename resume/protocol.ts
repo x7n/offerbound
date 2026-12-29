@@ -93,7 +93,13 @@ const rangeSeparator = String.raw`(?:${wrap}(?!-${spacing})${dash}${spacing}*|${
 const unit = String.raw`(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)`;
 const trailingPlus = String.raw`(?:[+＋](?![.,٫．，]?\p{Nd}))`;
 const comparison = String.raw`(?:[<>＜＞~～][=＝]?|[!！][=＝]|[=＝≤≥≦≧≠≈≃≅∼≲≳±])`;
-const quantity = String.raw`(?:${comparison}${metricGap}?)?[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)?`;
+const sign = "[+＋−－-]";
+const currency = String.raw`\p{Sc}`;
+const moneyPrefix = String.raw`(?:${sign}${spacing}*${currency}|${currency}(?:${spacing}*${sign})?)${metricGap}?`;
+const amount = String.raw`[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*`;
+const magnitude = String.raw`(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)`;
+const moneySuffix = String.raw`(?:${spacing}*${currency}(?!${spacing}*[.,٫．，]?\p{Nd}))`;
+const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${moneyPrefix}|${sign}?)${amount}${magnitude}?${moneySuffix}?`;
 const metric = new RegExp(
   String.raw`${quantity}(?:${rangeSeparator}${quantity})*`,
   "giu",
@@ -205,12 +211,12 @@ export function factAt(source: string, quote: string, metrics: string, offset: n
   return offset >= 0 && factIndex(source, quote, metrics, undefined, offset) === offset;
 }
 
-export function completeBlock(source: string, block: string) {
+export function completeBlock(source: string, block: string, segment = () => segmentExperience(source)) {
   const first = source.indexOf(block);
   if (!block || first < 0) return false;
   const repeated = first !== source.lastIndexOf(block);
   if (!repeated && containsFact(source, block)) return true;
-  const { blocks, roleBoundaries } = segmentExperience(source);
+  const { blocks, roleBoundaries } = segment();
   const metrics = sourceMetrics(source, roleBoundaries);
   if (repeated) {
     const exact = blocks.filter(row => row.text === block);

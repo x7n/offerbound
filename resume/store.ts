@@ -10,7 +10,7 @@ import {
   template,
   emptyTemplate,
   readTemplate,
-  experienceBlocks,
+  segmentExperience,
   experienceRanges,
 } from "./template";
 import { receipt } from "../agents";
@@ -185,56 +185,82 @@ export function newRole(): Role {
 
 export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
-export function uniqueBlock(source: string, block: string) {
-  const index = source.indexOf(block);
-  return (
-    index >= 0 &&
-    index === source.lastIndexOf(block) &&
-    experienceBlocks(source).includes(block)
-  );
+type Source = Pick<Original, "text" | "blocks">;
+
+export function sourceChecks({ text, blocks }: Source) {
+  const complete = new Map<string, boolean>();
+  const distinct = new Map<string, boolean>();
+  const headers = new Map<string, string>();
+  const employers = new Map<string, boolean>();
+  let parsed: ReturnType<typeof segmentExperience> | undefined;
+  let masked: string | undefined;
+  const segment = () => parsed ??= segmentExperience(text);
+  const metrics = () => masked ??= sourceMetrics(text, segment().roleBoundaries);
+
+  function contains(block: string) {
+    if (!complete.has(block))
+      complete.set(block, blocks ? blocks.includes(block) : completeBlock(text, block, segment));
+    return complete.get(block)!;
+  }
+
+  function unique(block: string) {
+    if (!distinct.has(block)) {
+      const index = text.indexOf(block);
+      distinct.set(block, index >= 0 && index === text.lastIndexOf(block) &&
+        segment().blocks.some(row => row.text === block));
+    }
+    return distinct.get(block)!;
+  }
+
+  function supports(item: Story, role: StoryRole) {
+    if (
+      !item.contribution.trim() ||
+      !item.wording.trim() ||
+      !supportedNumbers(item)
+    )
+      return false;
+    if (!item.proposal) {
+      const block = role.sourceBlock;
+      if (!item.excerpt)
+        return !block || !isImportedStory(item, block) || contains(block);
+      if (block) {
+        if (!contains(block)) return false;
+        if (!headers.has(block))
+          headers.set(block, describe(block.split("\n")).title && clearRole(block) ? roleLines(block)[0] : "");
+        const header = headers.get(block);
+        return !!header && citedEvidence(block, item, header);
+      }
+      return !blocks && citedEvidence(text, item, "", metrics());
+    }
+
+    const { origin } = item;
+    if (!origin) return false;
+    const inherited = !origin.employer && role.sourceEmployer;
+    if (inherited) {
+      if (role.sourceBlock !== origin.block || !unique(origin.block)) return false;
+      if (!employers.has(inherited))
+        employers.set(inherited, containsFact(text, inherited, metrics()));
+      if (!employers.get(inherited)) return false;
+    }
+    return (
+      role.employer === (inherited || origin.employer) &&
+      role.title === origin.title &&
+      role.team === origin.team &&
+      role.dates === origin.dates &&
+      contains(origin.block) &&
+      savedRoleMatches(origin.block, item, origin)
+    );
+  }
+
+  return { contains, unique, supports };
 }
 
-export function containsSourceFact(source: Pick<Original, "text" | "blocks">, quote: string) {
-  if (source.blocks) return source.blocks.includes(quote);
-  return completeBlock(source.text, quote);
+export function containsSourceFact(source: Source, quote: string) {
+  return sourceChecks(source).contains(quote);
 }
 
 export function supported(source: Original, item: Story, role: StoryRole) {
-  if (
-    !item.contribution.trim() ||
-    !item.wording.trim() ||
-    !supportedNumbers(item)
-  )
-    return false;
-  if (!item.proposal) {
-    const block = role.sourceBlock;
-    if (!item.excerpt)
-      return !block || !isImportedStory(item, block) || containsSourceFact(source, block);
-    if (block)
-      return containsSourceFact(source, block) &&
-        !!describe(block.split("\n")).title && clearRole(block) &&
-        citedEvidence(block, item, roleLines(block)[0]);
-    return !source.blocks && citedEvidence(source.text, item, "", sourceMetrics(source.text));
-  }
-
-  const { origin } = item;
-  if (!origin) return false;
-  const inherited = !origin.employer && role.sourceEmployer;
-  if (
-    inherited &&
-    (role.sourceBlock !== origin.block ||
-      !uniqueBlock(source.text, origin.block) ||
-      !containsFact(source.text, inherited, sourceMetrics(source.text)))
-  )
-    return false;
-  return (
-    role.employer === (inherited || origin.employer) &&
-    role.title === origin.title &&
-    role.team === origin.team &&
-    role.dates === origin.dates &&
-    containsSourceFact(source, origin.block) &&
-    savedRoleMatches(origin.block, item, origin)
-  );
+  return sourceChecks(source).supports(item, role);
 }
 
 export function needsQualificationReview(source: Original, story: Story, sourceBlock?: string) {
@@ -243,11 +269,12 @@ export function needsQualificationReview(source: Original, story: Story, sourceB
 }
 
 export function confirmedStories(companies: Company[], source: Original) {
+  const { supports } = sourceChecks(source);
   return companies.flatMap(({ employer, roles }) =>
     roles.flatMap((role) =>
       role.stories.filter((story) =>
         story.approved && !needsQualificationReview(source, story, role.sourceBlock) &&
-        supported(source, story, { employer, ...role }),
+        supports(story, { employer, ...role }),
       ),
     ),
   );
@@ -630,12 +657,13 @@ export function appendSection(
   draft: Draft,
   output: Extract<Output, { stories: unknown }>,
   selection: string,
-  original: string,
+  original: string | ReturnType<typeof sourceChecks>,
 ) {
+  const checks = typeof original === "string" ? sourceChecks({ text: original }) : original;
   for (const { employer, title, team, dates, ...item } of output.stories) {
     const association = { employer, title, team, dates };
     const block = matchingBlock(selection, item, association);
-    if (!block || !containsSourceFact({ text: original }, block)) throw new Error("Missing source role");
+    if (!block || !checks.contains(block)) throw new Error("Missing source role");
     const matches = draft.companies.flatMap((company) =>
       company.roles
         .filter((role) => role.sourceBlock === block)
@@ -645,7 +673,7 @@ export function appendSection(
       role.title === title && role.dates === dates && role.team === team;
     const local =
       matches.length === 1 &&
-      (employer || uniqueBlock(original, block)) &&
+      (employer || checks.unique(block)) &&
       sameRole(matches[0].role) &&
       matches[0].company.employer === (employer || matches[0].role.sourceEmployer || "")
         ? matches[0]

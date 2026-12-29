@@ -29,7 +29,7 @@ import { labels, type Entry } from "./Sharing";
 import {
   appendSection,
   currentRevision,
-  uniqueBlock,
+  sourceChecks,
   type Change,
   type Company,
   type Draft,
@@ -149,10 +149,11 @@ export function applyScan(
         t[key].push(row);
     }
   }
+  const checks = sourceChecks({ text: source });
   const accepted: ((typeof stories)[number] & { bind?: Company })[] = [];
   for (const story of stories) {
     const { block, item } = story;
-    if (!item.employer && !uniqueBlock(source, block)) continue;
+    if (!item.employer && !checks.unique(block)) continue;
     const matches = initial.companies.flatMap((company) =>
       company.roles
         .filter((role) => role.sourceBlock === block)
@@ -199,7 +200,7 @@ export function applyScan(
       bind.employer = item.employer;
       bind.roles[0].sourceEmployer = item.employer;
     }
-    appendSection(d, { stories: [item] }, block, source);
+    appendSection(d, { stories: [item] }, block, checks);
   }
 }
 

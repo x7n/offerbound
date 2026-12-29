@@ -68,7 +68,7 @@ test("streamed and scored requirements preserve complete quantities and skills",
   const task: FitTask = {
     kind: "fit",
     posting: [
-      "Require 12 years of experience. Maintain 99.5% uptime. Manage 20＋ teams. Achieve ≥ 98% coverage.",
+      "Require 12 years of experience. Maintain 99.5% uptime. Manage 20＋ teams. Achieve ≥ 98% coverage. Oversee ≥$2 million.",
       "JavaScript development, C++/C#, .NET, Node.js and Objective-C.",
       "TypeScript and Type. Préparation. 2 years of experiences.",
       "R&D experience, AT&T and Q&A.",
@@ -79,6 +79,7 @@ test("streamed and scored requirements preserve complete quantities and skills",
   for (const requirement of [
     "2 years of experience",
     "Require 1",
+    "$2 million",
     "98% coverage",
     "Manage 20",
     "Maintain 99",
@@ -111,6 +112,7 @@ test("streamed and scored requirements preserve complete quantities and skills",
   }
   for (const requirement of [
     "12 years of experience",
+    "≥$2 million",
     "≥ 98% coverage",
     "Manage 20＋",
     "Maintain 99.5%",
@@ -901,7 +903,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
   await setup(page);
   const plan = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2")!);
   const id = await page.getByLabel("Saved resume version").inputValue();
-  const verified = "Updated release notes. Received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+. Maintained ≥99.9% uptime.";
+  const verified = "Updated release notes. Received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+. Maintained ≥99.9% uptime. Saved ≥$2 million.";
   await page.evaluate(async ({ id, verified }) => {
     const db = await new Promise<IDBDatabase>(resolve => {
       const request = indexedDB.open("offerbound-resumes");
@@ -916,7 +918,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
       const story = version.companies[0].roles[0].stories[1];
       Object.assign(story, {
         detected: false, wording: verified, approved: true,
-        confirmation: { wording: verified, answer: "Private explanation: received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+ for 55 clients. Maintained ≥ 99.9% uptime." },
+        confirmation: { wording: verified, answer: "Private explanation: received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+ for 55 clients. Maintained ≥ 99.9% uptime. Saved ≥ $2 million." },
       });
       versions.put(version, key);
     };
@@ -957,7 +959,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
   const snapshot = JSON.parse(raw);
   const tailored = snapshot.versions.find((row: { tailoredFrom?: unknown }) => row.tailoredFrom);
   const evidence = tailored.companies[0].roles[0].stories[1].confirmation;
-  expect(evidence).toEqual({ wording: verified, metrics: ["20+", "5", "5K＋", "20%+", "≥99.9%"] });
+  expect(evidence).toEqual({ wording: verified, metrics: ["20+", "5", "5K＋", "20%+", "≥99.9%", "≥$2 million"] });
   const fresh = await browser.newPage();
   try {
     await mockFit(fresh);
@@ -965,7 +967,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
     await fresh.evaluate(plan => localStorage.setItem("offerbound.plan.v2", plan), plan);
     await fresh.reload();
     const metrics = evidence.metrics;
-    for (const [index, value] of [[0, "20"], [0, "21%"], [0, "Private explanation: 20+"], [4, "99.9%"]] as const) {
+    for (const [index, value] of [[0, "20"], [0, "21%"], [0, "Private explanation: 20+"], [4, "99.9%"], [5, "$2 million"], [5, "2 million"]] as const) {
       evidence.metrics = metrics.with(index, value);
       await fresh.getByLabel("Backup file").setInputFiles({
         name: "invalid.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(snapshot)),
@@ -1024,7 +1026,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
     const [changed, unchanged] = copy.companies[0].roles[0].stories;
     expect(changed.wording).toBe(edited);
     expect(unchanged.approved).toBe(true);
-    expect(unchanged.confirmation).toEqual({ wording: verified, metrics: ["20+", "5", "5K＋", "20%+", "≥99.9%"] });
+    expect(unchanged.confirmation).toEqual({ wording: verified, metrics: ["20+", "5", "5K＋", "20%+", "≥99.9%", "≥$2 million"] });
     await fresh.goto("/experience");
     await fresh.getByRole("article").filter({ hasText: /Tailored from Engineer/ }).getByText("Open and edit").click();
     await expect(approved).toContainText(verified);

@@ -14,12 +14,11 @@ import {
   needsQualificationReview,
   newRole,
   type Draft,
-  supported,
+  sourceChecks,
   type Change,
   type Resume,
   type Role,
   type Story,
-  type StoryRole,
 } from "./store";
 
 const evidenceFields = [
@@ -36,17 +35,17 @@ function reopenApproval(story: Story) {
 
 function StoryCard({
   shared,
-  association,
+  eligible,
+  review,
   story,
-  source,
   update,
   index,
   remove,
 }: {
   shared: boolean;
-  association: StoryRole;
+  eligible: boolean;
+  review: boolean;
   story: Story;
-  source: Resume["source"];
   update: (patch: Partial<Story>) => void;
   index: number;
   remove: () => void;
@@ -58,8 +57,6 @@ function StoryCard({
     excerpt: story.proposal ? "Source excerpt" : "Source excerpt (optional)",
     wording: "Resume wording",
   };
-  const eligible = supported(source, story, association);
-  const review = needsQualificationReview(source, story, association.sourceBlock);
   const approved = story.approved && eligible && !review;
   return (
     <Sheet>
@@ -233,6 +230,7 @@ export function Work({
   preview?: Preview;
   shared?: boolean;
 }) {
+  const { supports } = sourceChecks(source);
   const evaluation = useContext(Evaluation);
   const picker = useSharedPicker(draft.companies);
   const empty = !draft.companies.length;
@@ -311,7 +309,7 @@ export function Work({
               return (
                 <RoleSheets
                   key={role.id}
-                  {...{ role, source, updateRole, shared }}
+                  {...{ role, source, supports, updateRole, shared }}
                   picker={picker}
                   number={j + 1}
                   remove={() => {
@@ -365,6 +363,7 @@ function RoleSheets({
   role,
   number,
   source,
+  supports,
   updateRole,
   employer,
   rename,
@@ -376,12 +375,19 @@ function RoleSheets({
   picker: ReturnType<typeof useSharedPicker>;
   number: number;
   source: Resume["source"];
+  supports: ReturnType<typeof sourceChecks>["supports"];
   updateRole: (edit: (r: Role) => void) => void;
   employer: string;
   rename: (value: string) => void;
   remove: () => void;
   only: boolean;
 }) {
+  const association = { employer, ...role };
+  const stories = role.stories.map(story => ({
+    story,
+    eligible: supports(story, association),
+    review: needsQualificationReview(source, story, role.sourceBlock),
+  }));
   const period = role.period ?? readPeriod(role.dates);
   function editDetails(edit: (r: Role) => void) {
     updateRole((r) => {
@@ -494,7 +500,7 @@ function RoleSheets({
           </button>
         </Edit>
       </Sheet>
-      {role.stories.map((story, k) => (
+      {stories.map(({ story, eligible, review }, k) => (
         <StoryCard
           shared={shared}
           key={story.id}
@@ -503,16 +509,7 @@ function RoleSheets({
             if (confirm("Remove this story?"))
               updateRole((r) => r.stories.splice(k, 1));
           }}
-          association={{
-            employer,
-            title: role.title,
-            team: role.team,
-            dates: role.dates,
-            sourceBlock: role.sourceBlock,
-            sourceEmployer: role.sourceEmployer,
-          }}
-          story={story}
-          source={source}
+          {...{ story, eligible, review }}
           update={(patch) =>
             updateRole((r) => {
               const story = r.stories[k];
@@ -527,11 +524,10 @@ function RoleSheets({
       <Sheet>
         <AddStory save={(story) => updateRole((r) => r.stories.push(story))} />
         {!shared &&
-          (role.stories.some(
-            (story) =>
-              (story.proposal && (!story.approved || needsQualificationReview(source, story, role.sourceBlock))) ||
-              ((story.excerpt || story.proposal) &&
-                !supported(source, story, { employer, ...role })),
+          (stories.some(
+            ({ story, eligible, review }) =>
+              (story.proposal && (!story.approved || review)) ||
+              ((story.excerpt || story.proposal) && !eligible),
           ) ? (
             <small>
               Verify imported stories and approve agent wording before sharing
