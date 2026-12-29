@@ -53,8 +53,24 @@ const lowerBound = new RegExp(
   duration + "\\)?\\s*\\+|(?:^|\\s)\\+\\s*" + duration,
   "i",
 );
-const roundTotal =
-  /\b(?:the\s+)?total\s*(?:is\s+|of\s+|:\s*)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:rounds?|interviews?)\b\.?/gi;
+const counts = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+];
+const countToken = `(\\d+|${counts.join("|")})`;
+const roundTotal = new RegExp(
+  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)))|${countToken}\s+(?:rounds?|interviews?)\s+in\s+total\b)\.?`,
+  "gi",
+);
 const sharedBudget =
   /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all)\b/i;
 const operand = String.raw`(?:\d+(?:\.\d+)?|\.\d+)(?:\s*%)?`;
@@ -127,6 +143,10 @@ const reverseOrder =
 const sequentialGroup =
   /\b(?:in sequence|in (?:that |this )?order|one at a time|sequential(?:ly)?|consecutively|one by one)\b/i;
 const sentenceEnd = /[!\r\n]|(?<=\?)|(?<!\bapprox)(?<!\best)\.(?!\d)/i;
+const durationBoundary = new RegExp(
+  sentenceEnd.source + String.raw`|\b(?:then|followed by)\b`,
+  "i",
+);
 function interviewParts(text: string) {
   return text
     .split(/[,&+/|]|\b(?:and|plus)\b/i)
@@ -147,11 +167,16 @@ function continuesTime(text: string) {
     !ordinal.test(following.split(/\s+/, 1)[0])
   );
 }
-function sentence(text: string, start: number, end: number) {
+function sentence(
+  text: string,
+  start: number,
+  end: number,
+  boundary = sentenceEnd,
+) {
   return (
-    (text.slice(0, start).split(sentenceEnd).pop() ?? "") +
+    (text.slice(0, start).split(boundary).pop() ?? "") +
     text.slice(start, end) +
-    text.slice(end).split(sentenceEnd, 1)[0]
+    text.slice(end).split(boundary, 1)[0]
   );
 }
 function listHeadings(text: string) {
@@ -177,19 +202,6 @@ function wholePhrase(text: string, start: number, end: number) {
 }
 export type ProcessTask = z.infer<typeof processTask>;
 export type ProcessOutput = z.infer<typeof processOutput>;
-const counts = [
-  "zero",
-  "one",
-  "two",
-  "three",
-  "four",
-  "five",
-  "six",
-  "seven",
-  "eight",
-  "nine",
-  "ten",
-];
 function numberOf(word: string) {
   return /^\d+$/.test(word) ? Number(word) : counts.indexOf(word.toLowerCase());
 }
@@ -206,9 +218,9 @@ const words: Record<string, number> = {
   ninety: 90,
 };
 const eachSuffix =
-  /^\s*[,;]?\s*(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?) each\.?\s*$/i;
+  /(?:^|[,;])\s*(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?) each\.?\s*$/i;
 const each =
-  /^\s*[.,;]?\s*each\s+(?:(?:round|interview) (?:is |lasts )?)?(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?)\.?\s*$/i;
+  /(?:^|[.,;])\s*each\s+(?:(?:round|interview) (?:is |lasts )?)?(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?)\.?\s*$/i;
 
 // A leading number may describe panelists, days or a topic. Expand only
 // when it counts round names, never participants or a duration.
@@ -355,14 +367,14 @@ export function resolveProcess(
       const copies = counted?.count ?? 1;
       if (copies + interviews.length > 50) return;
       const name = counted?.name ?? parsed.name;
-      const approx = description
-        .slice(offset)
-        .match(estimate)?.[1]
-        .toLowerCase();
+      const approx =
+        !timed && !budget && description.slice(offset).match(estimate);
       let duration = parsed.minutes;
-      if (approx && !timed && !budget) {
-        const value = minutes.safeParse(words[approx] ?? Number(approx)).data;
+      if (approx) {
+        const amount = approx[1].toLowerCase();
+        const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
         if (value) {
+          offset += approx[0].length;
           duration = value;
           notes.push(
             `${name} is about ${value} minutes. Confirm the estimate.`,
@@ -394,11 +406,13 @@ export function resolveProcess(
       exclusion.test(context) ||
       exclusion.test(headings) ||
       reverseOrder.test(context) ||
-      (stage.rounds.length > 1 &&
+      (interviews.length > 1 &&
         (sequentialGroup.test(context) ||
           ordinal.test(description.slice(start, offset)))) ||
       (hasDuration &&
-        (uncertain.test(context) ||
+        (uncertain.test(
+          sentence(description, groupStart, offset, durationBoundary),
+        ) ||
           uncertain.test(headings) ||
           lowerBound.test(context)))
     )
@@ -411,8 +425,33 @@ export function resolveProcess(
       total &&
       stated === undefined
     )
-      stated = numberOf(total[1]);
-    tail = remainder.replace(roundTotal, "").trimEnd();
+      stated = numberOf(total[1] ?? total[2] ?? total[3]);
+    tail = remainder.replace(roundTotal, "").trim();
+    const shared = tail.match(each) ?? tail.match(eachSuffix);
+    const skipped = tail.slice(0, shared?.index).trim();
+    if (
+      shared &&
+      (!skipped ||
+        (explicit &&
+          missedRounds(skipped) &&
+          !sentenceEnd.test(skipped) &&
+          !sequence.test(skipped) &&
+          !skipped.includes(":") &&
+          !hasTime.test(skipped)))
+    ) {
+      tail = skipped;
+      const amount = shared[1].toLowerCase();
+      const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
+      if (value && !budget) {
+        for (const row of interviews) {
+          if (row.minutes !== undefined && row.minutes !== value)
+            notes.push(
+              `Check ${row.name}. Its ${row.minutes} minutes differ from the group’s ${value} minutes per round.`,
+            );
+          if (explicit) row.minutes ??= value;
+        }
+      }
+    }
     if (
       !partial &&
       explicit &&
@@ -431,37 +470,15 @@ export function resolveProcess(
       notes.push(
         `The description says ${stated} rounds for ${stage.name}. The draft has ${interviews.length}. Check the count.`,
       );
-    const shared = tail.match(each) ?? tail.match(eachSuffix);
-    if (shared && !budget) {
-      const value = minutes.safeParse(
-        words[shared[1].toLowerCase()] ?? Number(shared[1]),
-      ).data;
-      if (value) {
-        for (const row of interviews) {
-          if (row.minutes !== undefined && row.minutes !== value)
-            notes.push(
-              `Check ${row.name}. Its ${row.minutes} minutes differ from the group’s ${value} minutes per round.`,
-            );
-          if (explicit) row.minutes ??= value;
-        }
-      }
-    }
     stages.push({ name: stage.name, interviews });
   }
-  if (
-    !partial &&
-    hasQuotedTime &&
-    hasTime.test(tail) &&
-    !each.test(tail) &&
-    !eachSuffix.test(tail)
-  )
-    return;
+  if (!partial && hasQuotedTime && hasTime.test(tail)) return;
   unquoted.push(tail);
   if (
     !partial &&
     unquoted.some((text) =>
       /\b(?:on-?site|recruiter|hiring manager|screen|interviews?|coding|leadership|design|deep dive)\b/i.test(
-        text.replace(each, ""),
+        text,
       ),
     )
   )
