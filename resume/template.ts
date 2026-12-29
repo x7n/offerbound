@@ -211,8 +211,6 @@ export function readTemplate(text: string) {
       const indent = raw.search(/\S/);
       const empty = emptyPrivateLabel(line);
       let end = index;
-      let list = false;
-      let qualified = false;
       for (let next = index + 1; next < lines.length; next++) {
         const child = lines[next];
         if (!child.trim()) continue;
@@ -221,10 +219,9 @@ export function readTemplate(text: string) {
           if (!empty || explicitTechnology(child) || (!safeLine(child) && emptyPrivateLabel(child))) break;
           const field = child.replace(bullet, "").match(/^([^:：=＝]+)[:：=＝]/);
           if (field && skillLabel.test(field[1])) break;
-          const item = bullet.test(child);
-          if (end !== index && !(list && item) && !(qualified && field)) break;
-          list = item;
-          qualified = !!field;
+          const sameList = bullet.test(child) && bullet.test(lines[end]) && lines[end].search(/\S/) === indent;
+          if (skills && end !== index && !sameList && [content.at(-1), child].every(row =>
+            row && /^\p{Lu}+$/u.test(row.replace(bullet, "").trim()))) break;
         }
         end = next;
       }

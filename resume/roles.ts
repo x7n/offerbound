@@ -49,7 +49,6 @@ export const linkLabels = new Set(["linkedin", "github", "portfolio", "website",
 
 const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
 const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
-const privatePrefix = new RegExp(String.raw`^\[?(?:${privateLabels})\b`, "iu");
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
 const technologySkill = new RegExp(String.raw`^${technologyReference}$`, "iu");
@@ -418,9 +417,10 @@ function plainLabel(text: string) {
 }
 
 export function emptyPrivateLabel(line: string) {
-  const label = plainLabel(clean(line).replace(bullet, "")).replace(/^\[(.+)\]$/, "$1").trim();
-  return /[:：=＝|·•▪●◦\p{Pd}]$/u.test(label) ||
-    (privatePrefix.test(label) && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label));
+  const label = plainLabel(clean(line).replace(bullet, ""));
+  if (/[:：=＝|·•▪●◦\p{Pd}]$/u.test(label)) return true;
+  const start = label.search(privateToken);
+  return start >= 0 && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label.slice(start));
 }
 
 export function explicitTechnology(line: string) {
@@ -502,8 +502,10 @@ export function possibleJob(label: string) {
   const fragments = fields.flatMap(field => field.split(/[,，()（）/]/).map(clean).filter(Boolean));
   const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using)\b/i;
   if (fragments.some((part, index) => {
-    if (prose.test(part) || !(title.test(part.split(/\s+of\s+/i)[0]) || title.test(part) || leadershipTitle.test(part)))
-      return false;
+    const subject = part.split(prose, 1)[0].trim();
+    const leadership = part.search(leadershipTitle);
+    if ((leadership < 0 || leadership >= subject.length) &&
+        !title.test(subject.split(/\s+of\s+/i)[0]) && !title.test(subject)) return false;
     if (fragments.length > 1) return fragments.some((other, i) => i !== index && isName(other));
     if (/[.!?]$/.test(part)) return false;
     if (!action) return true;
@@ -515,7 +517,7 @@ export function possibleJob(label: string) {
   if (fragments.length > 1 && !prose.test(value) &&
       (fields.length > 1 || /[,，()（）]/.test(value)) && fragments.every(isName)) return true;
   return fragments.some(fragment =>
-    ((occupation.test(fragment) || leadershipTitle.test(fragment)) && !prose.test(fragment) && isName(fragment)) ||
+    (occupation.test(fragment) && !prose.test(fragment) && isName(fragment)) ||
     (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment)));
 }
 

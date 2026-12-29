@@ -3924,6 +3924,7 @@ test("nested job titles stay out of the preceding role regardless of case", () =
   for (const title of [
     "Managed Services Engineer:", "**Managed Services Engineer**:", "**Managed Services Engineer:**",
     "Managed Services Engineer", "**Managed Services Engineer**", "Managed Services Director of Operations",
+    "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "**Head of Operations**", "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
@@ -4237,6 +4238,7 @@ test("action statements with role separators keep surrounding contributions toge
   for (const gap of ["\n", "\n\n"]) {
     for (const contribution of ["Worked with the Managed Services Engineer", "Managed a team of engineers.",
       "Mentored junior engineer", "Hired senior designer", "Mentored a new engineer", "Worked as Product Manager", "Reported to Senior Engineer",
+      "Worked with the Head of Product for Europe", "Reported to Director of Engineering for Europe",
       "Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
       "Worked with the product manager at Pine", "Hired an analyst at Oak.", "Hired an analyst at Oak"]) {
       const claims = ["Built tools.", contribution, "Shipped the release."];
@@ -4355,6 +4357,7 @@ test("bare private fields stay out of every selected section across list separat
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
   for (const title of ["Managed Services Engineer:", "managed services engineer：", "Managed Services Engineer", "Managed Services Director of Operations",
+    "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
     "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
@@ -4437,6 +4440,7 @@ test("private skill continuations stay local while adjacent skills remain eligib
 
 test("flat private skill values stay with empty labels after indentation is lost", () => {
   for (const label of ["Work authorization:", "- **Work authorization:**", "1. **GitHub**:", "__GitHub__",
+    "**Personal GitHub**", "1. __Current work authorization__", "Preferred contact address",
     "**Work authorization status**", "GitHub public identity", "- __Location preference__",
     "**GitHub username**", "GitHub user-name", "- __LinkedIn_profile_URL__", "1. GitHub (personal)",
     "**Full name [preferred]**", "Work_authorization（current）", "[GitHub handle]", "GitHub account ID ="]) {
@@ -4451,6 +4455,9 @@ test("flat private skill values stay with empty labels after indentation is lost
 
 test("private lists and qualified values stay local before independent skills", () => {
   for (const group of [
+    "Work authorization:\nUS citizen\nNo sponsorship required",
+    "**Personal GitHub**\nmira-dev\nmira-team",
+    "- **Personal GitHub**\n- mira-dev\nPersonal: mira-team",
     "Work authorization:\n- US citizen\n- No sponsorship required",
     "**Work authorization status**\n- US citizen\n- No sponsorship required",
     "**Work authorization:**\n1. US citizen\n\n2. **No sponsorship required**",
