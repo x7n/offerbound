@@ -60,7 +60,8 @@ function ApplicationEditor({
       submit={(get) => {
         if (!get("title")) return "Enter an application title.";
         const selection = !app?.submitted && get("submitted");
-        const selected: Application["submitted"] = selection ? JSON.parse(selection) : undefined;
+        const { submitted: selected, lifetime }: { submitted?: Application["submitted"]; lifetime?: string } =
+          selection ? JSON.parse(selection) : {};
         const next: Company = {
           ...company,
           applications: put(company.applications, {
@@ -80,7 +81,7 @@ function ApplicationEditor({
           }),
         };
         return selected
-          ? recordSubmission(selected, () => update(next))
+          ? recordSubmission(selected, lifetime, () => update(next))
           : update(next);
       }}
     >

@@ -448,6 +448,7 @@ function Review({
                 versionId: version.versionId,
                 label,
               },
+              record.draft.lifetime,
               opening.title + " (tailored)",
               edits,
             );

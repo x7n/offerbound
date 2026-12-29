@@ -178,7 +178,13 @@ export function runbookHistory(company: Runbook) {
 
 type CheckSignals = ReturnType<typeof runbookHistory>;
 
+function ordered(history: { revision: number; runbook: number }[]) {
+  return history.every((entry, i) => !i || (entry.revision >= history[i - 1].revision &&
+    entry.runbook >= history[i - 1].runbook));
+}
+
 export function consistentBehavior(s: Session, checkSignals: CheckSignals, question: string) {
+  if (!ordered(s.evaluations)) return false;
   const revisions = new Map<number, string>();
   const evaluations = new Map(s.evaluations.map(e => [e.id, e]));
   for (const { revision, answer, story, origin } of [s, ...s.evaluations]) {
@@ -235,14 +241,20 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals) {
   if (!s.design) return true;
   if (s.question.type !== "System design" || written(s.design.answer) !== s.answer) return false;
   if (!s.design.target.endsWith((s.role ? "" : " · No role") + " · " + s.label)) return false;
-  let previous = { revision: 0, diagram: 0, scene: "", answer: "" };
-  for (const { revision, answer } of [...s.design.reports, { revision: s.revision, answer: s.design.answer }]) {
-    const { diagramRevision: diagram, scene } = answer;
-    const serialized = JSON.stringify(answer);
-    if (diagram < previous.diagram || diagram - previous.diagram > revision - previous.revision ||
-        (diagram === previous.diagram && scene !== previous.scene) ||
-        (revision === previous.revision && previous.answer && previous.answer !== serialized)) return false;
-    previous = { revision, diagram, scene, answer: serialized };
+  if (!ordered(s.design.reports)) return false;
+  let previous: { revision: number; answer: typeof s.design.answer } | undefined;
+  for (const snapshot of [...s.design.reports, { revision: s.revision, answer: s.design.answer }]) {
+    const { revision, answer } = snapshot;
+    const prior = previous?.answer;
+    const diagrams = answer.diagramRevision - (prior?.diagramRevision ?? 0);
+    const edits = revision - (previous?.revision ?? 0);
+    if (diagrams < 0 || diagrams > edits || (!diagrams && answer.scene !== (prior?.scene ?? ""))) return false;
+    if (prior) {
+      const fields = new Set([...Object.keys(prior.fields), ...Object.keys(answer.fields)]);
+      const changed = [...fields].filter(key => prior.fields[key] !== answer.fields[key]).length;
+      if (diagrams + changed + Number(prior.level !== answer.level) > edits) return false;
+    }
+    previous = snapshot;
   }
   for (const r of s.design.reports) {
     const inputs = names.map(section => ({ section, values: evidence(r.answer, section) }));

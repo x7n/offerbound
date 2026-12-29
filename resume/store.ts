@@ -75,6 +75,7 @@ const lineage = z.object({
   label: z.string(),
 });
 const draft = z.object({
+  lifetime: z.uuid().optional(),
   archived: z.boolean().optional(),
   targetCompany: z.string().optional(),
   targetRole: z.string().optional(),
@@ -447,10 +448,11 @@ export function createBlank() {
 }
 
 export async function create(source: Original, detected?: Recognition,
-  duplicate?: Pick<Draft, "name" | "targetRole" | "targetCompany">) {
+  duplicate?: { from: Resume; fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }) {
   const id = Date.now() + "-" + crypto.randomUUID();
   const initial: Draft = {
-    ...duplicate,
+    ...duplicate?.fields,
+    lifetime: crypto.randomUUID(),
     // A duplicate may already differ from its preserved original.
     revision: duplicate ? 1 : 0,
     companies: detected?.companies ?? localCompanies(source.text),
@@ -460,6 +462,8 @@ export async function create(source: Original, detected?: Recognition,
   };
   return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts"], "readwrite");
+    if (duplicate && !sameLifetime(await tx.objectStore("drafts").get(duplicate.from.id), duplicate.from.draft.lifetime))
+      throw Error("Draft changed");
     await Promise.all([
       tx.objectStore("originals").add(source, id),
       tx.objectStore("drafts").add(initial, id),
@@ -469,17 +473,23 @@ export async function create(source: Original, detected?: Recognition,
   });
 }
 
-export async function currentRevision(id: string, revision: number) {
-  return withLibrary(async db => {
-    return (await db.get("drafts", id))?.revision === revision;
-  });
+function sameLifetime(stored: Draft | undefined, lifetime: Draft["lifetime"]): stored is Draft {
+  return !!stored && stored.lifetime === lifetime;
+}
+
+function sameRevision(stored: Draft | undefined, draft: Draft, revision = draft.revision): stored is Draft {
+  return sameLifetime(stored, draft.lifetime) && stored.revision === revision;
+}
+
+export async function currentRevision({ id, draft }: Resume, revision = draft.revision) {
+  return withLibrary(async db => sameRevision(await db.get("drafts", id), draft, revision));
 }
 
 export async function save(id: string, next: Draft, expected: number) {
   return withLibrary(async db => {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
-    if (stored?.revision !== expected) throw new Error("Draft changed");
+    if (!sameRevision(stored, next, expected)) throw new Error("Draft changed");
     await Promise.all([tx.store.put(restoreDraft(next), id), tx.done]);
   });
 }
@@ -492,7 +502,7 @@ export async function saveVersion(record: Resume): Promise<Resume> {
     const tx = db.transaction(["drafts", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
     const stored = await drafts.get(id);
-    if (!stored || stored.revision !== draft.revision) throw Error("Draft changed");
+    if (!sameRevision(stored, draft)) throw Error("Draft changed");
     if (matchesVersion(record))
       throw Error("Version already saved");
     const revision = draft.revision + 1;
@@ -530,7 +540,7 @@ export async function preserve(record: Resume) {
   return withLibrary(async db => {
     const tx = db.transaction(["drafts", "copies"], "readwrite");
     const stored = await tx.objectStore("drafts").get(record.id);
-    if (stored?.revision !== record.draft.revision)
+    if (!sameRevision(stored, record.draft))
       throw new Error("Draft changed");
     const copy = {
       id: record.id,
@@ -622,11 +632,13 @@ export type Change = (edit: (draft: Draft) => void) => void;
 
 export async function recordSubmission(
   { resumeId, versionId }: { resumeId: string; versionId: string },
+  lifetime: Draft["lifetime"],
   persist: () => boolean,
 ) {
   return withLibrary(async db => {
-    const tx = db.transaction("versions", "readwrite");
-    const exists = await tx.store.getKey([resumeId, versionId]);
+    const tx = db.transaction(["drafts", "versions"], "readwrite");
+    const exists = sameLifetime(await tx.objectStore("drafts").get(resumeId), lifetime) &&
+      await tx.objectStore("versions").getKey([resumeId, versionId]);
     const result = exists
       ? persist()
       : "This resume version is no longer available. Review your selection.";
@@ -645,20 +657,20 @@ export function submissions(plan: Plan, id: string) {
 
 // Delete only this revision. Concurrent writes either win before this transaction
 // (and force a fresh confirmation) or fail because the draft no longer exists.
-export async function deleteResume(id: string, expected: number) {
+export async function deleteResume({ id, draft }: Resume) {
   return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "copies", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
     const copies = tx.objectStore("copies");
     const saved = await drafts.get(id);
-    if (saved && saved.revision !== expected) throw Error("Draft changed");
+    if (!sameRevision(saved, draft)) throw Error("Draft changed");
     const keys = await copies.index("resume").getAllKeys(id);
     const current = readWorkspace();
     if (!current || submissions(current.plan, id).size)
       throw Error("Check submitted versions before deleting");
     await Promise.all([
       ...keys.map((key) => copies.delete(key)),
-      ...(saved?.versions ?? []).map(({ versionId }) =>
+      ...(saved.versions ?? []).map(({ versionId }) =>
         tx.objectStore("versions").delete([id, versionId]),
       ),
       tx.objectStore("originals").delete(id),
@@ -670,6 +682,7 @@ export async function deleteResume(id: string, expected: number) {
 
 export async function saveTailored(
   from: z.infer<typeof lineage>,
+  lifetime: Draft["lifetime"],
   name: string,
   edits: Map<number, string>,
 ) {
@@ -679,7 +692,8 @@ export async function saveTailored(
     const versions = tx.objectStore("versions");
     const base = await versions.get([from.resumeId, from.versionId]);
     const original = await originals.get(from.resumeId);
-    if (!base || !original || !edits.size) throw Error();
+    if (!base || !original || !edits.size ||
+        !sameLifetime(await tx.objectStore("drafts").get(from.resumeId), lifetime)) throw Error();
     const source = { name, text: original.text, blank: original.blank, blocks: original.blocks };
     const stories = confirmedStories(base.companies, source);
     for (const [index, wording] of edits) {
@@ -692,7 +706,7 @@ export async function saveTailored(
     const versionId = crypto.randomUUID();
     const savedAt = new Date();
     const draft = restoreDraft({
-      name, tailoredFrom: from, revision: 1,
+      lifetime: crypto.randomUUID(), name, tailoredFrom: from, revision: 1,
       companies: base.companies, template: base.template,
       versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
     });

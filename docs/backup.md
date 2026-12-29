@@ -139,7 +139,9 @@ Downloads use version 2. It extends the five required version 1 arrays.
   invalidate a previously completed assessment. Within each company and
   runbook revision, full design reports and behavioral evaluations must agree
   on the ordered signals they record. Interrupted runs can stop at any prefix.
-  Diagram revisions advance only on diagram edits, at most once per answer edit.
+  Answer and runbook revisions can repeat within a session but cannot go
+  backward. Each diagram edit, changed field or level change between saved
+  snapshots requires its own answer revision.
   Replay ignores empty optional histories and
   compares starter assessments newest first. Only completed practice from
   another round and starter answers can be reused.
@@ -180,6 +182,9 @@ the overall backup size limit. An approved citation without a matching block,
 including an inherited employer that needs the missing original, blocks restore.
 Manual approvals also need a contribution and wording with supported numbers.
 An unnamed draft matching its latest version keeps that version's display name.
+Each restored draft gets a fresh browser-local ID alongside its portable ID
+and revision. This prevents stale edits, retries and deletion confirmations
+from affecting a restored resume. The local ID stays out of backup files.
 The file cannot establish the authenticity of the original document. Source labels for
 openings and practice are marked as restored.
 

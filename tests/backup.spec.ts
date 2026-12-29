@@ -456,24 +456,67 @@ test("System Design preserves answer revisions and consistent focus without exte
     await inspect(page, invalid);
     await expect(page.getByText(/Invalid or unknown|Duplicate ID or broken reference/)).toBeVisible();
   }
-  for (const [first, second, current] of [[1, 0, 2], [0, 2, 2], [1, 1, 20], [1, 1, 2]]) {
+  for (const [first, second, current, valid] of [
+    [1, 0, 2, false], [0, 2, 2, false], [1, 1, 20, false], [1, 1, 2, true],
+  ] as const) {
     const copy = JSON.parse(raw);
     const session = copy.companies[0].sessions[0];
     const { answer, reports } = session.design;
-    session.revision = 3;
+    session.revision = 6;
     answer.diagramRevision = current;
     const later = structuredClone(reports[0]);
-    later.revision = 2;
+    reports[0].revision = 4;
+    later.revision = 5;
     later.cards[0].receipt.id = id();
     reports.push(later);
     reports[0].answer.diagramRevision = first;
     later.answer.diagramRevision = second;
     if (!first) reports[0].answer.scene = "";
     if (!second) later.answer.scene = "";
+    if (valid) later.answer.fields["Design notes"] = answer.fields["Design notes"] = "Keep ordering.";
+    session.answer = "API: POST /jobs\n\n" + answer.fields["Design notes"];
     await inspect(page, copy);
-    if (current === 2 && second === 1)
-      await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+    if (valid) await expect(page.getByText("Practice sessions (1)")).toBeVisible();
     else await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  for (const [edits, valid] of [[1, false], [2, false], [3, true]] as const) {
+    const copy = JSON.parse(raw);
+    const session = copy.companies[0].sessions[0];
+    const { answer, reports } = session.design;
+    reports[0].revision = 4;
+    reports[0].answer.scene = "";
+    reports[0].answer.diagramRevision = 0;
+    session.revision = 4 + edits;
+    answer.fields.API = "POST /tasks";
+    answer.level = "Staff";
+    session.answer = "API: POST /tasks\n\n" + answer.fields["Design notes"];
+    await inspect(page, copy);
+    if (valid) await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+    else await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  for (const change of ["field", "runbook", "revision"]) {
+    const copy = JSON.parse(raw);
+    const company = copy.companies[0];
+    company.runbookVersion = 3;
+    const session = company.sessions[0];
+    const { reports } = session.design;
+    session.revision = 6;
+    const earlier = structuredClone(reports[0]);
+    earlier.revision = change === "revision" ? 6 : 4;
+    earlier.cards[0].receipt.id = id();
+    earlier.complete = false;
+    earlier.cards[0].receipt.outcome = "Canceled";
+    delete earlier.cards[0].feedback;
+    if (change === "field") {
+      earlier.answer.scene = "";
+      earlier.answer.diagramRevision = 0;
+      earlier.answer.fields["Design notes"] = "Changed";
+    }
+    if (change === "runbook") earlier.runbook = earlier.cards[0].task.runbook = 2;
+    reports[0].revision = 5;
+    reports.unshift(earlier);
+    await inspect(page, copy);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
   }
   const conflicting = JSON.parse(raw);
   conflicting.companies[0].sessions[0].revision++;
@@ -851,6 +894,55 @@ test("unnamed matching drafts keep the saved name without a duplicate version", 
   await page.goto("/agents");
   await inspect(page, data);
   await expect(page.getByText("No changes selected.")).toBeVisible();
+});
+
+test("a pending retry cannot overwrite a restored resume with the same ID and revision", async ({ page, context }) => {
+  const data = { ...legacyBackup(), companies: [], standaloneRoles: [], attempts: [] };
+  await page.goto("/agents");
+  await inspect(page, data);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/experience");
+  await page.getByText("Open and edit").click();
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === "drafts") {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException("Full", "QuotaExceededError");
+      }
+      return put.apply(this, args);
+    };
+  });
+  await page.getByLabel("Resume name", { exact: true }).fill("Stale edit");
+  await expect(page.getByText("Retry save")).toBeVisible();
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await other.getByText("Delete resume").click();
+  await other.getByText("Delete permanently").click();
+  await expect(other.getByText("Resume deleted from this browser.")).toBeVisible();
+  data.drafts[0].name = "Restored draft";
+  data.drafts[0].versions[1] = data.versions[1].versionId = crypto.randomUUID();
+  await other.goto("/agents");
+  await inspect(other, data);
+  await confirmRestore(other);
+  await expect(other.getByText(/Restore complete/)).toBeVisible();
+  await page.getByRole("link", { name: "Experience", exact: true }).click();
+  await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Stale edit");
+  await page.getByText("Retry save").click();
+  await expect(page.getByText("Retry save")).toBeVisible();
+  const exported = JSON.parse(await download(other));
+  expect(exported.drafts).toEqual(data.drafts);
+  expect(exported.versions).toContainEqual(data.versions[1]);
+  await other.goto("/experience");
+  await other.getByText("Open and edit").click();
+  await other.getByLabel("Resume name", { exact: true }).fill("Fresh edit");
+  await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await other.reload();
+  await expect(other.getByRole("heading", { name: "Fresh edit" })).toBeVisible();
 });
 
 test("v1 long role and proposal evidence survives restore and v2 download", async ({ page }) => {
@@ -1268,6 +1360,18 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
     backup.companies[0].sessions = sessions;
     await inspect(page, backup);
     await expect(page.getByText("Practice sessions (2)")).toBeVisible();
+  }
+  for (const field of ["revision", "runbook"] as const) {
+    const later = structuredClone(interrupted);
+    later[field] = field === "revision" ? 2 : 3;
+    const history = { ...behavioral, revision: 2, evaluations: [later, evaluation()] };
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 3,
+      questions: [question], sessions: [history] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+    history.evaluations.reverse();
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 3,
+      questions: [question], sessions: [history] }] });
+    await expect(page.getByText("Practice sessions (1)")).toBeVisible();
   }
   const companyTask = report.cards[1].task;
   companyTask.expectation = expectation.replace("Explain impact", "Changed");

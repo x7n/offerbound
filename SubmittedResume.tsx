@@ -35,10 +35,8 @@ export function VersionPicker({ opening }: { opening?: string }) {
           <option
             key={versionId}
             value={JSON.stringify({
-              resumeId: id,
-              versionId,
-              label,
-              number: index + 1,
+              lifetime: draft.lifetime,
+              submitted: { resumeId: id, versionId, label, number: index + 1 },
             })}
           >
             {label} · {versionId.slice(0, 8)}

@@ -411,7 +411,7 @@ function Studio({
     request.current?.abort();
     setDeleting(true);
     try {
-      await deleteResume(record.id, saved.current);
+      await deleteResume(record);
       onDeleted();
     } catch {
       retired.current = false;
