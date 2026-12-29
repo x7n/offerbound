@@ -33,7 +33,7 @@ export function VersionPicker({ opening }: { opening?: string }) {
         const label = (name || "Saved resume") + " · Version " + (index + 1);
         return (
           <option
-            key={versionId}
+            key={JSON.stringify([id, versionId])}
             value={JSON.stringify({
               lifetime: draft.lifetime,
               submitted: { resumeId: id, versionId, label, number: index + 1 },

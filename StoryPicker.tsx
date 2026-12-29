@@ -85,7 +85,7 @@ export function StoryPicker({
         </p>
       )}
       {choices?.map(({ text, origin }) => (
-        <div className="record" key={origin.versionId + origin.storyId}>
+        <div className="record" key={JSON.stringify([origin.resumeId, origin.versionId, origin.storyId])}>
           <small>{origin.label}</small>
           <p className="response">{text}</p>
           <button onClick={() => {

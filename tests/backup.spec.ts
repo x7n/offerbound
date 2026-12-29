@@ -411,7 +411,7 @@ test("System Design preserves answer revisions and consistent focus without exte
     }], files: { private: "SECRET" } }),
     diagramRevision: 1, level: "Senior",
   };
-  const report = { revision: 1, answer, runbook: 1, rubric: 1, target: "Cedar · No role · Standalone", check: "API",
+  const report = { revision: 2, answer, runbook: 1, rubric: 1, target: "Cedar · No role · Standalone", check: "API",
     complete: true, cards: [{
       task: { kind: "design", mode: "Check", question: question.text, constraints: "", version: 2,
         rubric: 1, runbook: 1, company: "Cedar", role: "", level: "Senior", anchor: anchors.Senior,
@@ -424,7 +424,7 @@ test("System Design preserves answer revisions and consistent focus without exte
       feedback: { evidence: "POST /jobs", strength: "Concrete endpoint", judgment: "Supported", next: "Specify retries", score: 0 },
     }] };
   const written = "API: POST /jobs\n\n  Partition by tenant.\nKeep ordering.  ";
-  const session = { id: id(), question, label: "Standalone", answer: written, revision: 1,
+  const session = { id: id(), question, label: "Standalone", answer: written, revision: 2,
     evaluations: [], changes: [], design: { target: "Cedar · No role · Standalone", answer, reports: [report] } };
   const plan = { selected: company, attempts: [], monitor: { token, revision: 1, dismissed: [] },
     companies: [{ id: company, name: "Cedar", roles: [], questions: [question], sessions: [session] }] };
@@ -437,11 +437,22 @@ test("System Design preserves answer revisions and consistent focus without exte
   const data = JSON.parse(raw);
   const saved = data.companies[0];
   expect(saved.questions).toEqual([question]);
-  expect(saved.sessions[0]).toMatchObject({ id: session.id, question, label: "Standalone", answer: written, revision: 1,
+  expect(saved.sessions[0]).toMatchObject({ id: session.id, question, label: "Standalone", answer: written, revision: 2,
     design: { target: "Cedar · No role · Standalone", reports: [{ target: "Cedar · No role · Standalone" }] } });
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  for (const withReport of [false, true]) {
+    const invalid = JSON.parse(raw);
+    const draft = invalid.companies[0].sessions[0];
+    if (withReport) draft.design.reports[0].revision = 1;
+    else {
+      draft.design.reports = [];
+      draft.revision = 1;
+    }
+    await inspect(page, invalid);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
   const checkOnly = JSON.parse(raw);
   Object.assign(checkOnly.companies[0].sessions[0], { evaluated: true, finished: "2026-01-02" });
   await inspect(page, checkOnly);
@@ -792,6 +803,85 @@ async function confirmRestore(page: Page) {
   await page.getByLabel("I confirm the changes").check();
   await apply.click();
 }
+
+test("combined targets reject equivalent names and allow distinct levels and locations", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const company = { id: id(), name: "Cedar Labs" };
+  const role = { id: id(), title: "Platform Engineer", level: "Senior", location: "New York" };
+  const standalone = { id: id(), title: "Product Designer", level: "", location: "" };
+  const empty = { ...legacyBackup(), attempts: [], drafts: [], versions: [], companies: [], standaloneRoles: [] };
+  const saved = { ...empty, companies: [{ ...company, roles: [role] }], standaloneRoles: [standalone] };
+  const duplicate = { id: id(), title: "platform  engineer", level: "SENIOR", location: "New  York" };
+  await page.goto("/agents");
+  await inspect(page, saved);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const before = await page.evaluate(() => JSON.stringify(localStorage));
+  for (const change of [
+    { companies: [{ id: id(), name: "cedar  LABS", roles: [] }] },
+    { standaloneRoles: [{ ...standalone, id: id(), title: "Product  DESIGNER" }] },
+    { companies: [{ ...company, roles: [duplicate] }] },
+  ]) {
+    await inspect(page, { ...empty, ...change });
+    await expect(page.getByText(/duplicate (company names|target roles)/)).toBeVisible();
+    await expect(page.getByLabel("I confirm the changes")).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(before);
+  const roles = [{ ...duplicate, level: "Staff" }, { ...duplicate, id: id(), location: "Boston" }];
+  await inspect(page, { ...empty, companies: [{ ...company, roles }] });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page)).companies[0].roles).toEqual([role, ...roles]);
+});
+
+test("legacy library ID stays navigable and shared version IDs select the right resume", async ({ page }) => {
+  const data = legacyBackup();
+  const version = data.versions[0];
+  const rows = ["library", "z-other"].map((resumeId, i) => {
+    const name = i ? "Other resume" : "Legacy resume";
+    const companies = structuredClone(version.companies);
+    const story = companies[0].roles[0].stories[0];
+    story.wording = story.contribution = i ? "Designed a queue" : "Built a dashboard";
+    return {
+      draft: { ...data.drafts[0], name, resumeId, companies, versions: [version.versionId], archived: !i },
+      version: { ...version, name, resumeId, companies },
+    };
+  });
+  await page.goto("/agents");
+  await page.evaluate(() => {
+    const role = crypto.randomUUID();
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      selected: null, attempts: [], connections: ["codex"],
+      tests: [{ id: crypto.randomUUID(), provider: "codex", engine: "gpt-6.2-sol",
+        date: new Date().toISOString(), outcome: "Completed", usage: {} }],
+      companies: [{ id: crypto.randomUUID(), name: "Pine", roles: [{ id: role, title: "Engineer", level: "", location: "" }],
+        openings: [{ id: crypto.randomUUID(), role, title: "Engineer", date: "2026-01-01",
+          source: "Job board", description: "Build dashboards." }] }],
+    }));
+  });
+  await page.reload();
+  await inspect(page, { ...data, companies: [], attempts: [], standaloneRoles: [],
+    drafts: rows.map(row => row.draft), versions: rows.map(row => row.version) });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/experience");
+  await page.getByText("Archived resumes (1)").click();
+  const legacy = page.locator(".resume-row").filter({ hasText: "Legacy resume" });
+  await legacy.getByText("Restore resume").click();
+  await legacy.getByText("Open and edit").click();
+  await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Legacy resume");
+  await page.getByRole("button", { name: "Saved resumes", exact: true }).click();
+  await expect(legacy).toBeVisible();
+  await page.goto("/openings");
+  await page.getByText("Check resume fit").click();
+  const picker = page.getByLabel("Saved resume version");
+  for (const [name, wording] of [["Other resume", "Designed a queue"], ["Legacy resume", "Built a dashboard"]]) {
+    const option = picker.locator("option").filter({ hasText: name });
+    await picker.selectOption({ label: await option.innerText() });
+    await expect(page.locator(".fit h3").first()).toContainText(name);
+    await expect(page.locator(".fit pre.response")).toContainText(wording);
+  }
+});
 
 test("v1 restores exact history and inactive watch preferences once", async ({ page }, info) => {
   const data = legacyBackup();
@@ -1424,6 +1514,31 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
     }] }],
   };
   await page.goto("/agents");
+  const history = structuredClone(backup);
+  const draft = history.companies[0].sessions[0];
+  const first = draft.changes[0];
+  const second = structuredClone(evaluation);
+  second.id = crypto.randomUUID();
+  second.revision = 2;
+  second.answer = first.proposal;
+  second.findings[0].receipt.id = crypto.randomUUID();
+  second.findings[0].feedback.evidence = second.answer;
+  draft.evaluations.push(second);
+  const next = { ...first, evaluation: second.id, context: "Verified impact",
+    proposal: second.answer + "\n\nVerified impact", receipt: { ...receipt, id: crypto.randomUUID() } };
+  draft.answer = next.proposal;
+  Object.assign(draft, { rewritten: true });
+  const canceled = { ...first, applied: false, receipt: { ...receipt, id: crypto.randomUUID(), outcome: "Canceled" } };
+  Reflect.deleteProperty(canceled, "proposal");
+  const unused = { ...first, applied: false, receipt: { ...receipt, id: crypto.randomUUID() } };
+  draft.changes = [canceled, unused, first, next];
+  await inspect(page, history);
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  for (const changes of [[next, first], [first, next, canceled], [first, next, unused]]) {
+    draft.changes = changes;
+    await inspect(page, history);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
   await inspect(page, { ...backup, shared: { ...backup.shared, revision: 0 } });
   await expect(page.getByText("Invalid or unknown")).toBeVisible();
   for (const patch of [{ approved: true }, { excerpt: "Hidden source" }, { proposal: "Hidden wording" }]) {

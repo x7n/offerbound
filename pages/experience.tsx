@@ -46,7 +46,7 @@ function initialSelection(rows: Resume[]) {
       ({ draft }) => draft.archived || draft.versions?.length || draft.baseline,
     )
   )
-    return "library";
+    return null;
   return rows[0]?.id;
 }
 
@@ -88,7 +88,7 @@ function ExperienceLibrary(workspace: Workspace) {
     approval: Entry;
   }>();
   const [records, setRecords] = useState<Resume[]>();
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<string | null>();
   const current = records?.find((item) => item.id === selected);
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [importStatus, setImportStatus] = useState("");
@@ -133,7 +133,7 @@ function ExperienceLibrary(workspace: Workspace) {
       channel.close();
     };
   }, []);
-  async function open(id: string | undefined, message = "") {
+  async function open(id: string | null | undefined, message = "") {
     setNotice(message);
     if (id !== "") {
       setRecords(undefined);
@@ -141,8 +141,8 @@ function ExperienceLibrary(workspace: Workspace) {
         const rows = await library();
         setRecords(rows);
         if (id === undefined) id = rows.find((r) => !r.draft.archived)?.id;
-        else if (id !== "library" && !rows.some((row) => row.id === id)) {
-          setSelected("library");
+        else if (id !== null && !rows.some((row) => row.id === id)) {
+          setSelected(null);
           setNotice("This resume is no longer available.");
           return;
         }
@@ -225,7 +225,7 @@ function ExperienceLibrary(workspace: Workspace) {
       records={records.filter((r) => !r.draft.archived)}
       back={(message) => {
         setApprovedScan(undefined);
-        void open("library", message);
+        void open(null, message);
       }}
       select={(i) => {
         setApprovedScan(undefined);

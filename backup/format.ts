@@ -1,3 +1,4 @@
+import { normalizeName } from "../NameLookup";
 import { defaults } from "../preferences";
 import { z } from "zod";
 import { practiceAssistance, reuse, signal, application, opening, practice, prompt, session, stage, type Round } from "../interviews";
@@ -184,7 +185,16 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     check(!rounds.has(id), "interview rounds");
     rounds.set(id, role);
   }
+  const companyNames = new Set<string>();
+  const roleNames = new Set<string>();
+  function normalized(value: string) {
+    return normalizeName(value).toLowerCase();
+  }
   function target(r: z.infer<typeof role>, parent: string | null) {
+    const identity = JSON.stringify(parent === null ? [normalized(r.title)] :
+      [parent, normalized(r.title), normalized(r.level), normalized(r.location)]);
+    check(!roleNames.has(identity), "duplicate target roles");
+    roleNames.add(identity);
     add("Roles", r.id, { parent, ...r });
     uniqueGoal(r.goal);
     goals.set(r.id, r.goal?.id);
@@ -208,6 +218,9 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   }
   const attempts = new Set(data.attempts.map(a => a.id));
   for (const c of data.companies) {
+    const name = normalized(c.name);
+    check(!companyNames.has(name), "duplicate company names");
+    companyNames.add(name);
     if (c.signals || c.runbookVersion) {
       for (const signal of c.signals ?? []) uniqueHistory(signal.id);
       add("Runbooks", c.id, [c.runbookVersion, c.signals]);

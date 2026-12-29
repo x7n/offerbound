@@ -51,6 +51,9 @@ download and comparison, even with a valid file. Keep the original resume
 and its saved versions while those links exist.
 
 - Companies and roles retain IDs, goals, stages and expected interviews.
+  Preview checks the combined workspace for duplicate company names and
+  standalone role titles, ignoring case and extra whitespace. Roles within
+  one company must differ in title, level or location.
   Goals require a date or weekly budget.
   Board, cadence and pause preferences belong to the company. Follow flags
   belong to roles. Openings keep ID, role, title, location and date.
@@ -131,7 +134,8 @@ Downloads use version 2. It extends the five required version 1 arrays.
   historical target. Later company, role and round renames remain valid.
   Completed reports require all applicable sections. Interrupted reports keep
   a partial history ending in a failed or canceled request. Behavioral rewrites
-  must reference a finding and preserve both input passages. Feedback must
+  must follow evaluation order, reference a finding and preserve both input
+  passages. Multiple requests can refer to the same evaluation. Feedback must
   match the receipt outcome. Checks use the saved criteria, signals, focus
   and level anchors. Finished status and linked assistance must agree with
   the recorded history. Version 1 omitted assessment status and history,
@@ -141,7 +145,9 @@ Downloads use version 2. It extends the five required version 1 arrays.
   on the ordered signals they record. Interrupted runs can stop at any prefix.
   Answer and runbook revisions can repeat within a session but cannot go
   backward. Each diagram edit, changed field or level change between saved
-  snapshots requires its own answer revision.
+  snapshots requires its own answer revision. Initial structured fields and
+  diagram edits count toward the first revision. Inherited Design notes and
+  the starting level can predate those edits.
   Replay ignores empty optional histories and
   compares starter assessments newest first. Only completed practice from
   another round and starter answers can be reused.

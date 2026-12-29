@@ -82,7 +82,7 @@ export function Library({
   records: Resume[];
   busy: boolean;
   setBusy: (busy: boolean) => void;
-  open: (id: string, message?: string) => void;
+  open: (id: string | null, message?: string) => void;
   plan: Plan;
   removed: (id: string) => void;
 }) {
@@ -158,7 +158,7 @@ export function Library({
                   draft.revision,
                 );
                 open(
-                  "library",
+                  null,
                   draft.archived ? "Resume restored." : "Resume archived.",
                 );
               })

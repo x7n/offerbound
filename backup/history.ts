@@ -186,7 +186,7 @@ function ordered(history: { revision: number; runbook: number }[]) {
 export function consistentBehavior(s: Session, checkSignals: CheckSignals, question: string) {
   if (!ordered(s.evaluations)) return false;
   const revisions = new Map<number, string>();
-  const evaluations = new Map(s.evaluations.map(e => [e.id, e]));
+  const evaluations = new Map(s.evaluations.map((e, i) => [e.id, i]));
   for (const { revision, answer, story, origin } of [s, ...s.evaluations]) {
     const value = JSON.stringify([answer, story, origin]);
     if (revision > s.revision || (revisions.has(revision) && revisions.get(revision) !== value)) return false;
@@ -216,10 +216,14 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
     if (!checkSignals(e.runbook, signals, e.complete)) return false;
   }
   const applied = new Set<number>();
+  let previous = -1;
   for (const change of s.changes) {
-    const e = evaluations.get(change.evaluation);
-    const f = e?.findings.find((item, i) => findingLabel(item, i) === change.criterion);
-    if (!e || !f?.feedback || change.context.length > evidenceLimit(e.answer)) return false;
+    const index = evaluations.get(change.evaluation);
+    if (index === undefined || index < previous) return false;
+    previous = index;
+    const e = s.evaluations[index];
+    const f = e.findings.find((item, i) => findingLabel(item, i) === change.criterion);
+    if (!f?.feedback || change.context.length > evidenceLimit(e.answer)) return false;
     const task = { kind: "rewrite" as const, question, answer: e.answer, expectation: f.expectation,
       followUp: f.feedback.followUp, context: change.context };
     if (change.receipt.outcome === "Completed") {
@@ -249,11 +253,11 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals) {
     const diagrams = answer.diagramRevision - (prior?.diagramRevision ?? 0);
     const edits = revision - (previous?.revision ?? 0);
     if (diagrams < 0 || diagrams > edits || (!diagrams && answer.scene !== (prior?.scene ?? ""))) return false;
-    if (prior) {
-      const fields = new Set([...Object.keys(prior.fields), ...Object.keys(answer.fields)]);
-      const changed = [...fields].filter(key => prior.fields[key] !== answer.fields[key]).length;
-      if (diagrams + changed + Number(prior.level !== answer.level) > edits) return false;
-    }
+    const fields = new Set([...Object.keys(prior?.fields ?? {}), ...Object.keys(answer.fields)]);
+    if (!prior) fields.delete("Design notes");
+    const changed = [...fields].filter(key => prior?.fields[key] !== answer.fields[key]).length;
+    const levelChanged = prior && prior.level !== answer.level ? 1 : 0;
+    if (diagrams + changed + levelChanged > edits) return false;
     previous = snapshot;
   }
   for (const r of s.design.reports) {
