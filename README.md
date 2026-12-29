@@ -151,16 +151,22 @@ In **Overview**, choose a role and find **Interview process**. Choose
 **Build manually** or type a description and choose **Draft with AI**.
 Drafting requires a tested default model in
 [local agent settings](#optional-local-agents). Check the destination
-and description before choosing **Approve and send**. Include exact
-durations next to round names if you know them. Review the proposal
-against **Original description**, then choose **Use draft** to edit it.
+and description before choosing **Approve and send**. Include each known
+duration next to its round name. A shared time budget or split ratio
+can prevent a timed draft. Compare the proposal with
+**Original description**, then choose **Use draft** to edit it.
 
 Name each stage and add rounds individually or choose **Paste rounds**
-to enter one name per line. For multiple rounds in a stage, choose
-**Parallel** or **Flexible**. Set each round’s type and optionally pick
-a duration or enter custom minutes. Drag a grip or activate it with
-the keyboard or by tapping to reorder stages or move rounds within or
-between stages. **Undo** restores the last removal in the draft.
+to enter one name per line. Pasted times stay in the name. To add an
+optional duration, pick a preset or enter custom minutes.
+For multiple rounds in a
+stage, choose **Parallel** or **Flexible**. Set each round’s type.
+Recruiter, Hiring manager, Technical and Cross-functional rounds use
+**Other** for practice.
+
+Drag a grip to reorder stages or move rounds within or between stages.
+You can also tap the grip or use the keyboard to open its move options.
+**Undo** restores the last removal in the draft.
 Scheduled rounds and rounds with linked work keep their names and types
 and cannot be removed. Choose **Save process** to apply your changes.
 
