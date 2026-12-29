@@ -135,15 +135,15 @@ export function validateProcess(description: string, value: unknown) {
   let previousTimed = false;
   for (const [index, stage] of draft.stages.entries()) {
     const first = stage.rounds[0].source;
-    const start = description.indexOf(first, offset);
-    if (start < 0 || hasTime.test(stage.name)) return;
-    let groupStart = start;
-    if (stage.name !== parseRound(first).name) {
-      groupStart = description.indexOf(stage.name, offset);
+    const explicit = stage.name !== parseRound(first).name;
+    const groupStart = description.indexOf(explicit ? stage.name : first, offset);
+    if (groupStart < 0 || hasTime.test(stage.name)) return;
+    let start = groupStart;
+    if (explicit) {
       const end = groupStart + stage.name.length;
+      start = description.indexOf(first, end);
       if (
-        groupStart < offset ||
-        end > start ||
+        start < 0 ||
         !/^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+\w+\s+(?:interviews|rounds))?\s*:?)\s*$/i.test(
           description.slice(end, start).replace(listBreak, ""),
         ) ||
@@ -153,12 +153,12 @@ export function validateProcess(description: string, value: unknown) {
     }
     let hasDuration = false;
     for (const [i, { source }] of stage.rounds.entries()) {
-      const at = description.indexOf(source, offset);
+      const at = i === 0 ? start : description.indexOf(source, offset);
       if (at < 0 || !wholePhrase(description, at, at + source.length)) return;
       const timed = parseRound(source).minutes !== undefined;
       if (!timed && hasTime.test(source)) return;
       const gap = description.slice(offset, i === 0 ? groupStart : at);
-      const groupedItem = groupStart < start && gap.search(listBreak) === 0;
+      const groupedItem = explicit && gap.search(listBreak) === 0;
       if (
         i > 0 &&
         !groupedItem &&

@@ -279,6 +279,29 @@ test("only complete, ordered source phrases can become a proposal", () => {
   });
 });
 
+test("a heading cannot supply the first round of its own group", () => {
+  const group = {
+    name: "Coding interviews",
+    rounds: [
+      { source: "Coding", type: "Coding" },
+      { source: "Debugging", type: "Coding" },
+    ],
+  };
+  const intro = { name: "Intro", rounds: [{ source: "Intro", type: "Other" }] };
+  for (const [description, stages] of [
+    ["Coding interviews:\n- Coding\n- Debugging", [group]],
+    ["Intro. Coding interviews: Coding, Debugging", [intro, group]],
+  ] as const) {
+    expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+  }
+  expect(
+    validateCoach(
+      { kind: "process", description: "Coding interviews:\n- Debugging" },
+      { stages: [group] },
+    ),
+  ).toBeUndefined();
+});
+
 test("only an explicit group can span a multiline list of rounds", () => {
   for (const [a, b] of [
     ["Coding", "System design"],
