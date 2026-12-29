@@ -3792,7 +3792,8 @@ test("lowercase nouns in a list do not turn a contribution into an employer", ()
 test("embedded private labels stay out of every selected section", () => {
   const block = "### Pine | Engineer\n\n- Built tools.";
   for (const label of [
-    "**Work authorization:**", "__Work   authorisation__", "~~Visa~~", "[Phone]:", "`References`",
+    "Work-authorization:", "Work_authorization:", "**Work‑authorisation:**", "__Work_authorization__",
+    "Full_name:", "Full-name:", "**Work_**authorization:", "**Work authorization:**", "__Work   authorisation__", "~~Visa~~", "[Phone]:", "`References`",
     "**Full name:**", "Name:", "__Full   name__", "Email:", "Location:", "Address:",
     "**GitHub:**", "Portfolio:", "LinkedIn:", "Website:", "Social:", "Link:",
     "GitHub -", "Full name -", "Full   name\t", "Name –", "Portfolio =", "Social |",
@@ -3925,7 +3926,8 @@ test("nested job titles stay out of the preceding role regardless of case", () =
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
     "Oak | Director of Engineering", "Director of Engineering at Oak", "Oak · VP of Product",
-    "Oak, Director of Engineering",
+    "Oak, Director of Engineering", "Oak, Head of Operations", "Head of Operations (Oak)",
+    "Oak（Head of Operations）", "Head of Operations，Oak",
     "Managed Services Engineer | Oak", "Managed Services Engineer at Oak",
     "Managed Services Engineer, Oak Labs", "Managed Services Engineer (Oak Labs)",
     "Oak Labs (Managed Services Engineer)", "Managed Services Engineer ▪ Oak Labs",
@@ -4348,7 +4350,8 @@ test("bare private fields stay out of every selected section across list separat
 
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
-  for (const title of ["Oak / Head of Operations", "Head of Operations ▪ Oak"]) {
+  for (const title of ["Oak / Head of Operations", "Head of Operations ▪ Oak",
+    "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
     const combined = block + "\n\n#### " + title + "\n2021 - 2022\n- Managed a team.";
     const text = "## Experience\n" + combined;
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
@@ -4376,6 +4379,31 @@ test("Markdown around dates cannot supply missing role names", () => {
       if (marker === "~~") expect(scan).toBeUndefined();
       else expect(scan).toBeDefined();
       expect(validateScan(input, { ...result, experience: [{ ...row, employer: marker }] })).toBeUndefined();
+    }
+  }
+});
+
+test("private label word separators cannot disclose authorization through skill pairs", () => {
+  for (const separator of ["-", "_", " – ", "‑", "__", " \t "]) {
+    const text = "## Skills\nCAD\nWork" + separator + "authorization: US citizen";
+    expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([{ label: "", value: "CAD" }]);
+  }
+});
+
+test("contact words in action prose keep the complete role and its metrics", () => {
+  for (const action of ["Developed email campaigns.", "Managed social media campaigns.",
+    "Improved phone support.", "Led contact center operations."]) {
+    const claims = [action, "Increased conversions by 20%."];
+    for (const gap of ["\n", "\n\n"]) {
+      const block = ["Pine | Engineer", ...claims.map(claim => "- " + claim)].join(gap);
+      const text = ["Summary", action, "Experience", block, "Education", action, "Projects", action].join("\n");
+      const selected = prepare(text, scanDestination).approval!.input.task;
+      expect(selected.experience).toEqual([block]);
+      expect(selected.summary).toBe(action);
+      expect(selected.education).toBe(action);
+      expect(selected.sections).toContainEqual({ label: "Projects", value: action });
+      expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(claims);
+      expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
     }
   }
 });

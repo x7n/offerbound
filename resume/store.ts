@@ -187,6 +187,16 @@ type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
 type Source = Pick<Original, "text" | "blocks">;
 
+export function promotionSource(blocks: string[], block: string) {
+  const matches = blocks.filter(row => row.includes(block));
+  if (matches.length !== 1 || matches[0] !== block) return;
+  for (let i = blocks.indexOf(block) - 1; i >= 0; i--) {
+    const heading = describe(blocks[i].split("\n"));
+    if (heading.employer) return { block: blocks[i], employer: heading.employer };
+    if (!heading.canInherit) return;
+  }
+}
+
 export function sourceChecks({ text, blocks }: Source) {
   const complete = new Map<string, boolean>();
   const distinct = new Map<string, boolean>();
@@ -212,16 +222,7 @@ export function sourceChecks({ text, blocks }: Source) {
   function inheritedCitation(block: string, employer: string) {
     const promotion = describe(block.split("\n"));
     if (!promotion.canInherit || promotion.employer || !promotion.title) return false;
-    if (blocks) {
-      const matches = blocks.filter(row => row.includes(block));
-      if (matches.length !== 1 || matches[0] !== block) return false;
-      for (let i = blocks.indexOf(block) - 1; i >= 0; i--) {
-        const heading = describe(blocks[i].split("\n"));
-        if (heading.employer) return heading.employer === employer;
-        if (!heading.canInherit) return false;
-      }
-      return false;
-    }
+    if (blocks) return promotionSource(blocks, block)?.employer === employer;
     const start = text.indexOf(block);
     if (start < 0 || start !== text.lastIndexOf(block)) return false;
     const end = start + block.length;

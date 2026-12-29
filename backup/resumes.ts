@@ -1,6 +1,6 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { promotionSource, sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
 import { requiresCitation } from "../resume/evaluation";
 import { backupConfirmation, savedRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
@@ -62,12 +62,13 @@ export const version = content.extend({
 
 export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], original?: Original): Original {
   const checks = original && sourceChecks(original);
-  const blocks = new Set<string>();
+  const blocks = new Map<string, string[]>();
+  const promotions = new Map<string, string>();
   function retain(block?: string) {
     if (!block || blocks.has(block) || !savedRole(block)) return;
     if (checks && !checks.contains(block))
       throw new Error("Missing source block");
-    blocks.add(block);
+    blocks.set(block, []);
   }
   for (const { companies } of records) {
     const citations = companies.flatMap(company => company.roles.flatMap(role => {
@@ -87,11 +88,25 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
               !retained.supports(item, { employer, ...role }) ||
               (checks && !checks.supports(item, { employer, ...role })))
             throw new Error("Unverified resume citation");
+          if (block && item.proposal && !item.origin?.employer && role.sourceEmployer) {
+            const prior = promotions.get(block);
+            if (prior && prior !== employer) throw new Error("Ambiguous promotion");
+            if (!prior) {
+              const parent = promotionSource(citations, block);
+              const children = parent && blocks.get(parent.block);
+              if (!children) throw new Error("Missing promotion source");
+              children.push(block);
+              promotions.set(block, employer);
+            }
+          }
         }
       }
     }
   }
-  return { name: "Untitled resume", blank: true, text: "", blocks: [...blocks] };
+  const ordered = [...blocks].flatMap(([block, children]) => promotions.has(block) ? [] : [block, ...children]);
+  for (const [block, employer] of promotions)
+    if (promotionSource(ordered, block)?.employer !== employer) throw new Error("Ambiguous promotion");
+  return { name: "Untitled resume", blank: true, text: "", blocks: ordered };
 }
 
 function legacyTemplate(value: unknown) {

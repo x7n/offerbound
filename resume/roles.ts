@@ -47,13 +47,13 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
 const proseReference = String.raw`(?:github|linkedin)\s+(?:and|or|for|to|with)\s+|(?<=\b(?:a|an|the|our|their)\s)(?:link|website|portfolio|name|location|address|phone|email)\b|(?<=\bto\s)address\s+\p{L}`;
 const privateToken = new RegExp(
   String.raw`\b(?!${technologyReference}|${proseReference})(?:${privateLabels})\b`,
-  "iu",
+  "giu",
 );
 const qualifiedLabel = new RegExp(
   String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|[\s-]+(?:user[\s-]*name|handle|profile|account|id|url|link|website|address|page)\b|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
@@ -63,7 +63,7 @@ const privateLabel = new RegExp(
   String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
   "iu",
 );
-const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${privateLabels})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "i");
+const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${privateLabels})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "iu");
 const privateLine =
   /@|https?:|!\[[^\]]*\]\(|\b\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
@@ -411,9 +411,15 @@ export function describe(source: string[], start = 0) {
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  const plain = text.replace(/[*_~`]/g, "");
+  const plain = text.replace(/[*~`]/g, "").replace(/(?<=\p{L})_+(?=\p{L})/gu, " ").replace(/_/g, "");
   const normalized = plain.replace(/\s+/g, " ");
-  return !privateLine.test(normalized) && !privateToken.test(normalized) &&
+  for (const match of plain.matchAll(privateToken)) {
+    const before = plain.slice(0, match.index);
+    const after = plain.slice(match.index + match[0].length);
+    if (!isAction(plain) || !/^(?:[\p{L}\p{N}]+ )+$/u.test(before) ||
+        !/^\p{Ll}+$/u.test(match[0]) || !/^ \p{Ll}/u.test(after)) return false;
+  }
+  return !privateLine.test(normalized) &&
     !privateLabel.test(plain) && !qualifiedLabel.test(plain) &&
     !formattedLabel.test(text.replace(/\s+/g, " ")) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
@@ -476,7 +482,9 @@ export function possibleJob(label: string) {
     (title.test(part) || title.test(part.split(/\s+of\s+/i)[0])) &&
     !prose.test(part) && fragments.some((other, i) => i !== index && isName(other)))) return true;
   if (isAction(value) || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
-  if (fields.length > 1 && (fields.some(field => occupation.test(field)) || fields.every(isName))) return true;
+  if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;
+  if (fragments.length > 1 && !prose.test(value) &&
+      (fields.length > 1 || /[,，()（）\s]/.test(value)) && fragments.every(isName)) return true;
   return fragments.some(fragment =>
     (occupation.test(fragment) && !prose.test(fragment) && isName(fragment)) ||
     (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment)));
