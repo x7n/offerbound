@@ -946,6 +946,27 @@ test("omitting a counted group also omits its own per-round suffix", () => {
   }
 });
 
+test("an omitted round's shared time separates earlier rows from later durations", () => {
+  for (const partial of [true, false]) {
+    for (const [heading, time] of [["", "each sixty minutes"], ["Onsite: ", "60 minutes each"]]) {
+      for (const extra of ["", ", and Recruiter, 30 minutes each"]) {
+        const sources = ["Coding", "Leadership"];
+        if (extra) sources.push("Recruiter");
+        const rounds = sources.map(source => ({ source, type: "Other" }));
+        const result = resolveProcess(
+          heading + "Coding and Design, " + time + ", and Leadership, 45 minutes each" + extra,
+          { stages: [{ name: heading ? "Onsite" : "Coding", rounds }] },
+          partial,
+        );
+        expect(result?.stages[0].interviews.map(row => row.minutes))
+          .toEqual(extra ? [undefined, 45, 30] : [undefined, 45]);
+        expect(result?.notes.join(" ")).toContain("Check the duration");
+        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
+      }
+    }
+  }
+});
+
 test("counted phrases supply their own stage and scoped time without a heading", () => {
   const screen = { name: "Recruiter screen", rounds: [{ source: "Recruiter screen", type: "Recruiter" }] };
   const description = "Recruiter screen about thirty minutes, then two system design rounds, each sixty minutes";

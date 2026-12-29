@@ -454,7 +454,14 @@ export function resolveProcess(
         return;
       offset = at + source.length;
       hasDuration ||= timed;
-      if (omitted?.missed) missed = true;
+      if (omitted?.missed) {
+        missed = true;
+        if (sharedTime.test(gap)) {
+          if (timeCandidates.some(row => row.minutes === undefined))
+            notes.push(unclearTime);
+          timeCandidates.length = 0;
+        }
+      }
       const copies = counted?.count ?? 1;
       if (copies + interviews.length > 50) return;
       const name = counted?.name ?? parsed.name;
