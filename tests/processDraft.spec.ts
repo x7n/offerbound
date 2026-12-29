@@ -871,7 +871,13 @@ test("successive counted groups keep their own shared durations as quotes arrive
 test("duration verbs with uncertain times leave grounded rows editable", () => {
   const rounds = ["Coding", "Design"].map(source => ({ source, type: "Other" }));
   for (const partial of [true, false]) {
-    for (const time of ["both last about sixty minutes", "both last around 60 minutes"]) {
+    for (const time of [
+      "both last about sixty minutes",
+      "both last around 60 minutes",
+      "both last about an hour",
+      "both last roughly 1 hr",
+      "each 2 hours",
+    ]) {
       const result = resolveProcess("Onsite: Coding and Design, " + time, {
         stages: [{ name: "Onsite", rounds }],
       }, partial);
@@ -908,5 +914,49 @@ test("an interview total between stages is not a missing interview", () => {
   for (const total of ["Two interviews in total.", "The total is two interviews."]) {
     const text = "Onsite: Coding and Design. " + total + " Manager 45 min";
     expect(resolveProcess(text, draft)?.notes).toEqual([]);
+  }
+});
+
+test("omitting a counted group also omits its own per-round suffix", () => {
+  const recruiter = { name: "Recruiter", rounds: [{ source: "Recruiter 30 min", type: "Recruiter" }] };
+  const groups = ["two coding rounds", "two design rounds", "two leadership rounds"];
+  for (const time of ["each 45 minutes", "forty-five minutes each"]) {
+    const clauses = [groups[0] + ", " + time, groups[1] + ", each 60 minutes", groups[2] + ", 30 minutes each"];
+    for (const [length, omitted, expected] of [
+      [2, 0, [60, 60]],
+      [2, 1, [45, 45]],
+      [3, 1, [45, 45, 30, 30]],
+    ] as const) {
+      const rounds = groups.slice(0, length).filter((_, i) => i !== omitted)
+        .map(source => ({ source, type: "Other" }));
+      for (const heading of ["Onsite: ", ""]) {
+        const description = "Recruiter 30 min, then " + heading + clauses.slice(0, length).join(", and ");
+        const stage = { name: heading ? "Onsite" : rounds[0].source, rounds };
+        for (const partial of [true, false]) {
+          const result = resolveProcess(description, { stages: [recruiter, stage] }, partial);
+          expect(result?.stages[1].interviews.map(row => row.minutes)).toEqual(expected);
+          if (!partial) expect(result?.notes.join(" ")).toContain("missing");
+        }
+      }
+    }
+  }
+});
+
+test("counted phrases supply their own stage and scoped time without a heading", () => {
+  const screen = { name: "Recruiter screen", rounds: [{ source: "Recruiter screen", type: "Recruiter" }] };
+  const description = "Recruiter screen about thirty minutes, then two system design rounds, each sixty minutes";
+  for (const source of ["two system design rounds", "system design rounds"]) {
+    const first = { source, type: "System design" };
+    const stage = { name: source, rounds: [first] };
+    for (const partial of [true, false]) {
+      const draft = { stages: [screen, stage] };
+      const result = resolveProcess(description, draft, partial);
+      expect(result?.stages.map(item => item.interviews.map(row => row.minutes))).toEqual([[30], [60, 60]]);
+      expect(resolveProcess(description + " in sequence", draft, partial)).toBeUndefined();
+      const longer = resolveProcess(description + ", and two coding rounds, each 45 minutes", {
+        stages: [screen, { ...stage, rounds: [first, { source: "two coding rounds", type: "Coding" }] }],
+      }, partial);
+      expect(longer?.stages[1].interviews.map(row => row.minutes)).toEqual([60, 60, 45, 45]);
+    }
   }
 });

@@ -132,14 +132,18 @@ const positions = [
   "ninth",
   "tenth",
 ];
-const perRoundTime = String.raw`(?:(?:about|around|roughly|approximately|up to|at least)\s+)?([\w-]+)\s*(?:minutes?|mins?)`;
+const perRoundTime = String.raw`(?:(?:about|around|roughly|approximately|up to|at least)\s+)?([\w-]+)\s*(?:minutes?|mins?|hours?|hrs?)`;
 const ordinal = new RegExp(
-  String.raw`\b(?:${positions.join("|")}|last(?!\s+(?:${perRoundTime}|[\w-]+\s*(?:hours?|hrs?))\b)|\d+(?:st|nd|rd|th))\b`,
+  String.raw`\b(?:${positions.join("|")}|last(?!\s+${perRoundTime}\b)|\d+(?:st|nd|rd|th))\b`,
   "i",
 );
 const leadingOrdinal = new RegExp("^[ \\t]*" + ordinal.source, "i");
 const sequence =
   /\b(?:then|next|followed by|before|after|afterwards|finally|sequentially|in sequence)\b|->|→/i;
+const stageTransition = new RegExp(
+  String.raw`^\s*[,;]?\s*(?:${sequence.source})\s*`,
+  "i",
+);
 const reverseOrder =
   /\b(?:after|preceded by|follows|in reverse order)\b|^\s*before\b|←|<-/i;
 const sequentialGroup =
@@ -155,9 +159,11 @@ function interviewParts(text: string) {
     .map((part) => part.trim())
     .filter((part) => part && !clockAnnotation.test(part) && !clock.test(part));
 }
+function firstClause(text: string) {
+  return text.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
+}
 function ambiguousPrefix(text: string) {
-  const group = text.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
-  return interviewParts(group).some((part) => !hasTime.test(part));
+  return interviewParts(firstClause(text)).some((part) => !hasTime.test(part));
 }
 function continuesTime(text: string) {
   const following = text.split(sentenceEnd, 1)[0].trimStart();
@@ -254,18 +260,20 @@ function roundParts(text: string) {
 }
 
 function omissions(text: string) {
-  const parts = roundParts(text).map(parseRound);
-  const counted = parts.map(part => countedRound(part.name));
+  const phrases = roundParts(text);
+  const parts = phrases.map(parseRound);
+  const counted = parts.map((part) => countedRound(part.name));
   return {
     first: counted[0],
     missed: counted.some(Boolean),
     otherHeading: parts.some(part =>
       interviewParts(part.name).some(label => label.includes(":")),
     ),
-    unverified: parts.some(
-      (part, i) =>
-        hasTime.test(part.name) || (part.minutes !== undefined && !counted[i]),
-    ),
+    unverified: parts.some((part, i) => {
+      if (counted[i - 1] && phrases[i].match(sharedTime)?.[0] === phrases[i])
+        return false;
+      return hasTime.test(part.name) || (part.minutes !== undefined && !counted[i]);
+    }),
   };
 }
 
@@ -297,6 +305,7 @@ export function resolveProcess(
     const first = stage.rounds[0].source;
     const anchor = anchors[index];
     const explicit = anchor !== first;
+    let grouped = explicit;
     const groupStart = description.indexOf(anchor, offset);
     if (groupStart < 0 || hasTime.test(stage.name)) return;
     unquoted.push(description.slice(offset, groupStart));
@@ -311,7 +320,7 @@ export function resolveProcess(
       if (start < 0) return;
       let separator = description.slice(end, start);
       const token = separator.match(/\b(\w+) +$/)?.[0];
-      if (token && countedRound(token + first)) {
+      if (token && countedRound(token + parseRound(first).name)) {
         leadingCount = token;
         separator = separator.slice(0, -token.length);
       }
@@ -347,10 +356,15 @@ export function resolveProcess(
     function applyTime(match: RegExpMatchArray, estimated: boolean) {
       const amount = (match[1] ?? match[2]).toLowerCase();
       const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
-      if (!value || budget || uncertain.test(match[0])) {
+      if (
+        !value ||
+        budget ||
+        uncertain.test(match[0]) ||
+        /(?:hours?|hrs?)\b/i.test(match[0])
+      ) {
         notes.push(`Check the duration for ${stage.name}.`);
       } else {
-        if (explicit && estimated)
+        if (grouped && estimated)
           notes.push(
             `${stage.name} is about ${value} minutes per round. Confirm the estimate.`,
           );
@@ -359,7 +373,7 @@ export function resolveProcess(
             notes.push(
               `Check ${row.name}. Its ${row.minutes} minutes differ from the group’s ${value} minutes per round.`,
             );
-          if (explicit) row.minutes ??= value;
+          if (grouped) row.minutes ??= value;
         }
       }
       sharedFrom = interviews.length;
@@ -371,7 +385,16 @@ export function resolveProcess(
       const timed = parsed.minutes !== undefined;
       if (!timed && hasTime.test(source)) return;
       const gap = description.slice(offset, i === 0 ? groupStart : at);
-      const omitted = explicit && i > 0 ? omissions(gap) : undefined;
+      const preceding =
+        i === 0 && explicit ? leadingCount : (gap.match(/\b\w+ +$/)?.[0] ?? "");
+      const counted = prefix.test(source)
+        ? undefined
+        : (countedRound(parsed.name) ?? countedRound(preceding + parsed.name));
+      grouped ||= !!counted;
+      const omitted =
+        grouped && (i > 0 || !explicit)
+          ? omissions(i === 0 ? gap.replace(stageTransition, "") : gap)
+          : undefined;
       const item = firstItem && gap.match(listBreak);
       const groupedItem =
         firstItem &&
@@ -403,12 +426,6 @@ export function resolveProcess(
       offset = at + source.length;
       hasDuration ||= timed;
       if (omitted?.missed) missed = true;
-      const preceding =
-        i === 0 ? leadingCount : (gap.match(/\b\w+ +$/)?.[0] ?? "");
-      const counted =
-        explicit && !prefix.test(source)
-          ? (countedRound(parsed.name) ?? countedRound(preceding + parsed.name))
-          : undefined;
       const copies = counted?.count ?? 1;
       if (copies + interviews.length > 50) return;
       const name = counted?.name ?? parsed.name;
@@ -428,7 +445,7 @@ export function resolveProcess(
       }
       for (let n = 0; n < copies; n++)
         interviews.push({ name, type, minutes: duration });
-      if (explicit && i + 1 < stage.rounds.length) {
+      if (grouped && i + 1 < stage.rounds.length) {
         const local = description.slice(offset).match(sharedTime);
         if (local?.index === 0) {
           applyTime(local, uncertain.test(headings));
@@ -456,7 +473,7 @@ export function resolveProcess(
       if (position !== index + 1) return;
     }
     const context = sentence(description, groupStart, offset);
-    const clause = remainder.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
+    const clause = firstClause(remainder);
     const uncertainTime =
       uncertain.test(headings) ||
       uncertain.test(
@@ -480,14 +497,13 @@ export function resolveProcess(
       (hasDuration && (uncertainTime || lowerBound.test(context)))
     )
       return;
-    if (explicit && stated === undefined) {
+    if (grouped && stated === undefined) {
       const total = remainder
         .split(sequence, 1)[0]
         .matchAll(roundTotal)
         .next().value;
       if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
     }
-    const trailing = omissions(clause.replace(roundTotal, ""));
     const shared = remainder.match(sharedTime);
     const skipped = remainder
       .slice(0, shared?.index)
@@ -497,9 +513,9 @@ export function resolveProcess(
     const omitted = omissions(skipped);
     if (
       shared &&
-      (explicit || index === draft.stages.length - 1) &&
+      (grouped || index === draft.stages.length - 1) &&
       (!skipped ||
-        (explicit &&
+        (grouped &&
           omitted.missed &&
           !omitted.unverified &&
           !sentenceEnd.test(skipped) &&
@@ -508,16 +524,20 @@ export function resolveProcess(
     ) {
       offset += (shared.index ?? 0) + shared[0].length;
       applyTime(shared, uncertainTime);
-    } else if (
-      explicit &&
+      missed ||= omitted.missed;
+    }
+    const rest = firstClause(description.slice(offset, end));
+    const trailing = omissions(rest.replace(roundTotal, ""));
+    if (
+      grouped &&
       trailing.missed &&
       !trailing.otherHeading &&
       !trailing.unverified &&
-      hasTime.test(clause)
+      hasTime.test(rest)
     ) {
-      offset += clause.length;
+      offset += rest.length;
     }
-    if (!partial && explicit && (missed || trailing.missed))
+    if (!partial && grouped && (missed || trailing.missed))
       notes.push(
         `Check ${stage.name}. Some listed rounds may be missing from the draft.`,
       );
