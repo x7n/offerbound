@@ -602,11 +602,12 @@ test("formatted downloads use only the selected saved wording, including submitt
   await expect(page.getByText("Open and edit")).toBeVisible();
   const { resumeId, versionId } = app.submitted;
   const identifier = "中".repeat(40) + "Ł" + "a".repeat(150) + "END";
+  const awards = "Gold\u0085Silver\u2028Bronze\u2029Best in class" + "\u2028 \t\u0085\u2029\n".repeat(50);
   const marginName = "中".repeat(48) + " Łukasz";
   const longNameLine = "東京 Łukasz " + "a".repeat(150) + "END";
   const nonbreaking = "中".repeat(40) + "Ł" + "b".repeat(60) + "\u00a0" + "b".repeat(60) + "END";
   const heading = "Staff Engineer, " + "International Infrastructure & Developer Experience ".repeat(4);
-  await page.evaluate(({ resumeId, versionId, heading, identifier, longNameLine, nonbreaking, marginName }) => new Promise<void>((resolve, reject) => {
+  await page.evaluate(({ resumeId, versionId, heading, identifier, longNameLine, nonbreaking, marginName, awards }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("offerbound-resumes");
     request.onsuccess = () => {
       const db = request.result;
@@ -620,7 +621,7 @@ test("formatted downloads use only the selected saved wording, including submitt
           name: "Zoë Łukasz 张三", summary: "東京\nŁódź\n" + identifier + "\n" + longNameLine + "\n" + nonbreaking + "\n" + marginName, custom: [{ label: "Availability", value: "München & 京都" }],
           skills: [{ label: "Languages", value: "C++, Go <3" }],
           schools: [{ school: "Université", degree: "BS", subject: "Math", dates: "2012", location: "Paris", details: "Honors" }],
-          sections: [{ label: "Awards", value: "Best in class" + "\n \t".repeat(50) }],
+          sections: [{ label: "Awards", value: awards }],
         });
         const story = { title: "Reliability", wording: "Reduced latency by 25% – “fast” isn’t enough.", context: "Private context", contribution: "", outcome: "" };
         version.companies = [{ employer: "Cedar Labs", roles: [
@@ -633,7 +634,7 @@ test("formatted downloads use only the selected saved wording, including submitt
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onabort = () => reject(tx.error);
     };
-  }), { resumeId, versionId, heading, identifier, longNameLine, nonbreaking, marginName });
+  }), { resumeId, versionId, heading, identifier, longNameLine, nonbreaking, marginName, awards });
   await page.getByText("Open and edit").click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const preview = page.locator(".snapshot");
@@ -709,8 +710,9 @@ test("formatted downloads use only the selected saved wording, including submitt
       expect(lodz).toBeDefined();
       expect(tokyo!.transform[5] - lodz!.transform[5]).toBeGreaterThan(10);
     }
-    pages.push(items.map(item => "str" in item ? item.str + (item.hasEOL ? " " : "") : "").join(""));
+    pages.push(items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "").join(""));
   }
+  expect(pages.join("\n")).toMatch(/Gold\n+Silver\n+Bronze\n+Best in class/);
   expect(pages.at(-1)?.trimEnd()).toMatch(/Best in class$/);
   const mammoth = await import("mammoth");
   const { value: html } = await mammoth.convertToHtml({ path: word });
@@ -720,7 +722,7 @@ test("formatted downloads use only the selected saved wording, including submitt
     return Array.from(doc.body.children, element => element.textContent).join("\n");
   }, html);
   expect(wordText).toContain("東京\nŁódź");
-  expect(wordText.endsWith("Best in class")).toBe(true);
+  expect(wordText.endsWith("Gold\nSilver\nBronze\nBest in class")).toBe(true);
   const wording = "Reduced latency by 25% – “fast” isn’t enough.";
   const expected = [
     "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 京都",
@@ -729,15 +731,15 @@ test("formatted downloads use only the selected saved wording, including submitt
     "Engineer · 2012–2020 · Oslo",
     ...Array.from({ length: 72 }, (_, i) => "Project " + i + ". " + wording),
     "", "Education", "Pacific College", "Université · BS · Math · 2012 · Paris · Honors",
-    "", "Awards", "Best in class",
+    "", "Awards",
   ];
   const txt = page.waitForEvent("download");
   await preview.getByText("Download full resume (.txt)").click();
-  expect(await readFile(await (await txt).path(), "utf8")).toBe(expected.join("\n") + "\n \t".repeat(50));
+  expect(await readFile(await (await txt).path(), "utf8")).toBe([...expected, awards].join("\n"));
   const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
   expect(pages[0]).toContain("東京 Łukasz");
   // PDF extraction inserts whitespace where these long identifiers wrap.
-  const pdfText = pages.join(" ").replace(/東京 Łukasz [a\s]+END/u, token => {
+  const pdfText = pages.join(" ").replace(/東京 Łukasz\s+[a\s]+END/u, token => {
     expect(token.replace(/\s/g, "")).toBe(longNameLine.replace(/\s/g, ""));
     return longNameLine;
   }).replace(/中[\s中Łab]*END/gu, token => {
@@ -746,7 +748,7 @@ test("formatted downloads use only the selected saved wording, including submitt
     return original;
   });
   for (const text of [pdfText, wordText])
-    expect(normalize(text)).toBe(normalize(expected.slice(1).join(" ")));
+    expect(normalize(text)).toBe(normalize([...expected.slice(1), "Gold Silver Bronze Best in class"].join(" ")));
   expect(unexpected).toEqual([]);
   expect(await state()).toEqual(before);
 });

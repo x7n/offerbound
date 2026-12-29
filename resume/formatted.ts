@@ -18,14 +18,14 @@ export function paragraphs(version: ResumeVersion) {
       lines.push({ text: title, kind: "section" });
     lines.push(...groups.flat());
   }
-  const result = lines.filter(line => line.text.trim()).map(({ text, kind }) => {
+  const result = lines.map(({ text, kind }) => {
     if (/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(text))
       throw new Error("Invalid document text");
     return {
       ...styles[kind], bold: kind !== "body",
-      text: text.replace(/\r\n?/g, "\n").replaceAll("\t", "    "),
+      text: text.replace(/\r\n?|[\u0085\u2028\u2029]/gu, "\n").replaceAll("\t", "    "),
     };
-  });
+  }).filter(line => line.text.trim());
   const last = result.at(-1);
   if (last) last.text = last.text.replace(/\n\s*$/u, "");
   return result;

@@ -30,7 +30,7 @@ export async function pdf(lines: Paragraphs) {
   const blob = toBlob(doc);
   const width = doc.page.width - 2 * margin;
   const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  const rows = lines.flatMap(line => line.text.split(/[\n\u0085\u2028\u2029]/u).map((text, index) => ({
+  const rows = lines.flatMap(line => line.text.split("\n").map((text, index) => ({
     ...line, text: text || " ", before: index === 0 ? line.before : 0,
   }))).flatMap(({ text, size, bold, before, color }) => {
     const primary = bold ? strong : regular;
