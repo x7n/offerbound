@@ -132,12 +132,11 @@ export function BlankEditor({
       window.addEventListener("beforeunload", warn);
     document.addEventListener("click", follow, true);
     // The Pages Router can skip beforePopState on a first traversal to
-    // the same URL. Intercept before it runs and replay only after approval.
+    // the same URL. Pause routing and handle the browser event directly.
     const index = historyIndex();
     const state = history.state;
     const url = location.href;
-    function traverse(event: PopStateEvent) {
-      event.stopImmediatePropagation();
+    function traverse() {
       const target = historyIndex();
       if (
         target !== undefined
@@ -150,17 +149,21 @@ export function BlankEditor({
       if (delta) history.go(-delta);
       else history.pushState(state, "", url);
       leave((saved) => {
-        window.removeEventListener("popstate", traverse, true);
+        router.beforePopState(() => true);
+        window.removeEventListener("popstate", traverse);
         exit(saved);
         history.go(delta || -1);
       });
     }
-    if (dirty || saving || copies)
-      window.addEventListener("popstate", traverse, true);
+    if (dirty || saving || copies) {
+      router.beforePopState(() => false);
+      window.addEventListener("popstate", traverse);
+    }
     return () => {
       window.removeEventListener("beforeunload", warn);
       document.removeEventListener("click", follow, true);
-      window.removeEventListener("popstate", traverse, true);
+      window.removeEventListener("popstate", traverse);
+      router.beforePopState(() => true);
     };
   });
 
