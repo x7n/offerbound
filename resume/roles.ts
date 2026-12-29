@@ -44,11 +44,14 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|");
-const privateLabel = new RegExp(String.raw`\b(?:${privateLabels})\s*[:：]|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`, "i");
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
+const privateLabel = new RegExp(
+  String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
+  "iu",
+);
 const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels})\s*[*_~\x60\]]`, "i");
 const privateLine =
-  /@|https?:|!\[[^\]]*\]\(|\bwork authori[sz]ation\b|(?:^|[,，|·•▪●◦;:：>(]|\s[-–])\s*(?:\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:email|contact|phone|address|visa|references?|linkedin)\b)/i;
+  /@|https?:|!\[[^\]]*\]\(|\bwork authori[sz]ation\b|(?:^|[,，|·•▪●◦;:：>(]|\s[-–])\s*(?:\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:email|contact|phone|address|visa|references?|linkedin(?!\s+(?:and|or)\s+))\b)/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 const markdownImage = new RegExp("!" + markdownLink.source, "g");
 export function extractUrls(text: string) {
@@ -83,6 +86,44 @@ export function clean(line: string) {
     .replace(/^\*\*([^*]+)\*\*$/, "$1")
     .trim();
 }
+const experienceHeading =
+  /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
+export function knownHeading(line: string) {
+  const title = clean(line.trim().replace(/:$/, ""))
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/:$/, "")
+    .trim();
+  if (/^(?:about me|career summary|executive summary|overview)$/i.test(title))
+    return "Summary";
+  if (
+    /^(?:competencies|core competencies|core skills|tools & technologies|technologies|skills & tools)$/i.test(
+      title,
+    )
+  )
+    return "Skills";
+  if (
+    /^(?:academic background|education & training|academic qualifications)$/i.test(
+      title,
+    )
+  )
+    return "Education";
+  if (experienceHeading.test(title)) return "experience";
+  if (/^(?:personal |professional )?(?:references?|referees?)\b/i.test(title))
+    return "References";
+  if (/^(?:contact|personal|basic) (?:details|information|info)$/i.test(title))
+    return "contact";
+  if (
+    /^(?:summary|professional summary|skills|technical skills|education|certifications|awards|projects|languages|community|references|referees|volunteering|interests|custom|contact|profile|additional information)$/i.test(
+      title,
+    )
+  )
+    return title;
+}
+
+export function sectionBoundary(line: string) {
+  return /^#{1,6}\s/.test(line.trim()) || !!knownHeading(line);
+}
+
 export function parts(line: string) {
   return clean(line)
     .split(/\s*(?:[|·•]|\t)\s*|\s+(?:[-–]|at)\s+|\s{2,}/i)
@@ -147,7 +188,7 @@ function employerCandidate(value: string) {
 
 export function employerBeforeTitle(line: string, next: string) {
   return (
-    !/^#\s/.test(line.trim()) &&
+    !/^#\s/.test(line.trim()) && !knownHeading(line) && !sectionBoundary(next) &&
     employerCandidate(clean(line)) &&
     !hasRole(line) &&
     !metadata(line) &&
@@ -212,7 +253,7 @@ export function continuesBullet(previous: string, line: string) {
   return (
     (!/[.!?]\s*$/.test(previous) || afterAbbreviation) &&
     (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value)) || continuationPhrase(value)) &&
-    !bullet.test(line) && safeLine(line) &&
+    !bullet.test(line) && !sectionBoundary(line) &&
     (!metadataOnly(line) ||
       (connected && value.includes(",") && isPlace(value) && !cityState.test(value))) &&
     (!hasRole(line) || (connected && !period.test(line) && parts(line).length === 1)) &&
@@ -261,7 +302,7 @@ export function startsRole(lines: string[], start: number, index: number) {
 
 export function describe(lines: string[]) {
   const head = lines[0] ?? "";
-  const second = lines[1] ?? "";
+  const second = lines[1] && !sectionBoundary(lines[1]) ? lines[1] : "";
   let count = 1;
   if (employerBeforeTitle(head, second)) count++;
   else if (
@@ -270,14 +311,14 @@ export function describe(lines: string[]) {
     employerCandidate(clean(second)) &&
     !hasRole(second) &&
     !metadata(second) &&
-    metadataRow(lines[2] ?? "")
+    !sectionBoundary(lines[2] ?? "") && metadataRow(lines[2] ?? "")
   )
     count++;
   while (count < lines.length && count < 5) {
     let index = count;
     while (index < 5 && lines[index]?.trim() === "") index++;
     const row = lines[index];
-    if (!row || index >= 5 || !metadataRow(row) || hasRole(row) || !safeRoleLine(row)) break;
+    if (!row || index >= 5 || sectionBoundary(row) || !metadataRow(row) || hasRole(row) || !safeRoleLine(row)) break;
     count = index + 1;
   }
   let canInherit = true;
@@ -307,8 +348,9 @@ export function describe(lines: string[]) {
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  const plain = text.replace(/[*_~`]/g, "").replace(/\s+/g, " ");
-  return !privateLine.test(plain) && !privateLabel.test(plain) &&
+  const plain = text.replace(/[*_~`]/g, "");
+  const normalized = plain.replace(/\s+/g, " ");
+  return !privateLine.test(normalized) && !privateLabel.test(plain) &&
     !formattedLabel.test(text.replace(/\s+/g, " ")) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }
@@ -362,9 +404,12 @@ export const companySuffix =
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string) {
   const value = clean(label);
+  const fields = parts(value);
+  if (fields.length > 1 && fields.some(hasRole)) return true;
+  if (isAction(value)) return false;
   return value.split(/[|,()·•▪●◦]|\s+[-–]\s+/).some(part => {
     const fragment = clean(part);
-    const prose = /\b(?:with|for|from|by|the|our|their|your|my|and|using)\b/i.test(fragment);
+    const prose = /\b(?:with|for|from|by|the|our|their|your|my|using)\b/i.test(fragment);
     return (hasRole(fragment) && !prose) ||
       (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment));
   });
@@ -372,6 +417,5 @@ export function possibleJob(label: string) {
 
 export function roleInList(line: string) {
   if (!bullet.test(line)) return false;
-  const value = clean(line.split("\n")[0].replace(bullet, ""));
-  return !isAction(value) && possibleJob(value);
+  return possibleJob(line.split("\n")[0].replace(bullet, ""));
 }

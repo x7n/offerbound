@@ -1,4 +1,4 @@
-import { profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -20,40 +20,6 @@ export const template = z.object({
   sections: z.array(pair),
 });
 export type Template = z.infer<typeof template>;
-
-const experienceHeading =
-  /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
-function knownHeading(line: string) {
-  const title = clean(line.trim().replace(/:$/, ""))
-    .replace(/^#{1,6}\s+/, "")
-    .replace(/:$/, "")
-    .trim();
-  if (/^(?:about me|career summary|executive summary|overview)$/i.test(title))
-    return "Summary";
-  if (
-    /^(?:competencies|core competencies|core skills|tools & technologies|technologies|skills & tools)$/i.test(
-      title,
-    )
-  )
-    return "Skills";
-  if (
-    /^(?:academic background|education & training|academic qualifications)$/i.test(
-      title,
-    )
-  )
-    return "Education";
-  if (experienceHeading.test(title)) return "experience";
-  if (/^(?:personal |professional )?(?:references?|referees?)\b/i.test(title))
-    return "References";
-  if (/^(?:contact|personal|basic) (?:details|information|info)$/i.test(title))
-    return "contact";
-  if (
-    /^(?:summary|professional summary|skills|technical skills|education|certifications|awards|projects|languages|community|references|referees|volunteering|interests|custom|contact|profile|additional information)$/i.test(
-      title,
-    )
-  )
-    return title;
-}
 
 function markdownHeading(line: string) {
   if (/^#{1,6}\s/.test(line.trim())) return clean(line).replace(/:$/, "").trim();
@@ -272,7 +238,7 @@ function listContext(row: string) {
   return !!label && contextLabel.test(label[1]);
 }
 
-export function listedRole(lines: string[], start = 0) {
+export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {
   const { title, dates, count } = describe(lines.slice(start, start + 5));
   if (!title) return;
   const level = lines[start].trim().match(/^#+(?=\s)/)?.[0].length;
@@ -282,13 +248,13 @@ export function listedRole(lines: string[], start = 0) {
   for (let i = end; i < lines.length; i++) {
     const row = lines[i];
     if (!row.trim()) continue;
-    if (!safeLine(row)) break;
+    if (knownHeading(row) || (eligible && !eligible(row))) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     if (depth) {
-      if (!level || depth <= level || knownHeading(row) || row.includes("|") || possibleJob(row)) break;
+      if (!level || depth <= level || row.includes("|") || possibleJob(row)) break;
       let date = i + 1;
       while (lines[date]?.trim() === "") date++;
-      if (!withinPeriod(dates, lines[date] ?? "")) break;
+      if (markdownHeading(lines[date] ?? "") || !withinPeriod(dates, lines[date] ?? "")) break;
       structured = true;
       i = date;
       continue;
@@ -302,7 +268,7 @@ export function listedRole(lines: string[], start = 0) {
       if (roleInList(row)) break;
       if (i > end) structured = true;
       body.push(row);
-    } else if (body.length && i === end && continuesBullet(lines[i - 1], row)) {
+    } else if (i === end && body.at(-1) === lines[i - 1] && continuesBullet(lines[i - 1], row)) {
       body.push(row);
     } else break;
     end = i + 1;
@@ -433,10 +399,11 @@ export function segmentExperience(source: string, section = "") {
     }
     if (start === undefined && !inferred && (job || employer)) {
       roleDepth = depth;
-      const list = listedRole(lines, i);
+      const list = listedRole(lines, i, safeLine);
       if (list) {
         start = i;
         i = list.end - 1;
+        if (listContext(lines[i])) flush(list.end);
         continue;
       }
     }

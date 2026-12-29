@@ -1,5 +1,5 @@
 import { listedRole, segmentExperience } from "./template.ts";
-import { safeLine, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
+import { sectionBoundary, safeLine, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -400,7 +400,7 @@ export function clearRole(block: string) {
   const rows = storyRows(body);
   return header.split("\n").every(safeRoleLine) &&
     block.trim().slice(header.length).split("\n").every(safeLine) &&
-    rows.every(line => safeLine(line) && !roleInList(line)) &&
+    rows.every(line => !sectionBoundary(line) && safeLine(line) && !roleInList(line)) &&
     roleStructure(header, rows);
 }
 
