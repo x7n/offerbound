@@ -2,16 +2,43 @@ import { expect, type Locator } from "@playwright/test";
 
 export async function expectControlEdge(control: Locator) {
   await expect(control).toBeVisible();
-  const edge = await control.evaluate((element) => {
+  const edges = await control.evaluate((element) => {
     const style = getComputedStyle(element);
-    const panel = element.closest(".panel, .drop")!;
-    return {
-      width: parseFloat(style.borderTopWidth),
-      color: style.borderTopColor,
-      fill: style.backgroundColor,
-      boundary: getComputedStyle(panel).borderTopColor,
-    };
+    const panel = getComputedStyle(element.closest(".panel, .drop")!);
+    const context = document.createElement("canvas").getContext("2d")!;
+
+    function paint(color: string) {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return Array.from(context.getImageData(0, 0, 1, 1).data);
+    }
+
+    function luminance(rgb: number[]) {
+      const [r, g, b] = rgb.map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    const surface = luminance(paint(panel.backgroundColor));
+    const divider = paint(panel.borderTopColor);
+    return ["top", "right", "bottom", "left"].map((side) => {
+      paint(panel.backgroundColor);
+      const fill = paint(style.backgroundColor);
+      const color = paint(style.getPropertyValue(`border-${side}-color`));
+      const border = luminance(color);
+      return {
+        side,
+        width: parseFloat(style.getPropertyValue(`border-${side}-width`)),
+        contrast: (Math.max(border, surface) + 0.05) / (Math.min(border, surface) + 0.05),
+        color, fill, divider,
+      };
+    });
   });
-  expect(edge.width).toBeGreaterThan(0);
-  expect(["rgba(0, 0, 0, 0)", edge.fill, edge.boundary]).not.toContain(edge.color);
+  for (const edge of edges) {
+    expect(edge.width, edge.side).toBeGreaterThan(0);
+    expect(edge.contrast, edge.side).toBeGreaterThanOrEqual(3);
+    expect([edge.fill, edge.divider], edge.side).not.toContainEqual(edge.color);
+  }
 }
