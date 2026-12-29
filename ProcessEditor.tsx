@@ -31,8 +31,8 @@ function format(kind: string): Pick<Round, "type" | "specialty"> {
   const specialty = specialties.find((s) => s === kind);
   return { type: specialty ? "Other" : (kind as Round["type"]), specialty };
 }
-function round(name = "", kind = "Other"): Round {
-  return { id: crypto.randomUUID(), ...parseRound(name), ...format(kind) };
+function round(name = ""): Round {
+  return { id: crypto.randomUUID(), name, type: "Other" };
 }
 function blank(): Stage {
   return {
@@ -98,7 +98,11 @@ function Intake({
           id: crypto.randomUUID(),
           name,
           order: rounds.length === 1 ? "Single" : "Parallel",
-          interviews: rounds.map((r) => round(r.source, r.type)),
+          interviews: rounds.map((r) => ({
+            id: crypto.randomUUID(),
+            ...parseRound(r.source),
+            ...format(r.type),
+          })),
         })),
       );
     } catch {
@@ -120,7 +124,7 @@ function Intake({
         <ol>
           {proposal.map((s) => (
             <li key={s.id}>
-              <strong>{s.name}</strong>
+              <strong>{s.name}</strong> · {s.order}
               <ul>
                 {s.interviews.map((r) => (
                   <li key={r.id}>

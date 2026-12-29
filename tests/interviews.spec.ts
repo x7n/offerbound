@@ -1052,6 +1052,9 @@ test("a typed description needs approval, review and a separate save", async ({
   await click("Draft with AI");
   await click("Approve and send");
   await expect(page.getByText("Review the draft")).toBeVisible();
+  const review = page.locator(".process ol > li");
+  await expect(review.nth(0)).toContainText("Recruiter call · Single");
+  await expect(review.nth(1)).toContainText("onsite · Parallel");
   expect(requests).toEqual([
     {
       provider: "codex",
@@ -1071,6 +1074,7 @@ test("a typed description needs approval, review and a separate save", async ({
     specialty: "Recruiter",
     minutes: 30,
   });
+  expect(onsite.order).toBe("Parallel");
   expect(onsite.interviews[0].minutes).toBeUndefined();
   expect(onsite.interviews[1].minutes).toBe(60);
 });
@@ -1100,8 +1104,10 @@ test("manual paste, scoped undo, drag and accessible movement preserve the role"
   await click("Paste rounds");
   await page
     .getByLabel("Enter one interview per line")
-    .fill("Design\nCoding\nValues");
+    .fill("Design\nCoding\nCoding probably 45 min");
   await click("Add rounds");
+  await expect(names.last()).toHaveValue("Coding probably 45 min");
+  await expect(page.getByLabel("Round duration").last()).toHaveValue("");
   await page.getByLabel("Round duration").first().selectOption("custom");
   await page.getByLabel("Custom round duration in minutes").fill("37");
   await click("Remove round Coding");
