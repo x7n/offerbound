@@ -543,8 +543,8 @@ test("shared durations after skipped list items respect the original list bounda
       expect(result?.notes.join(" ")).not.toContain("missing from the initial draft for Onsite");
     }
   }
-  for (const suffix of ["each sixty minutes", "both last sixty minutes"]) {
-    const text = list + " - two leadership rounds, " + suffix;
+  for (const [prefix, separator] of [[list, " - "], ["Onsite: Coding, Design, ", "and "]]) {
+    const text = prefix + separator + "two leadership rounds, both last sixty minutes";
     for (const partial of [true, false]) {
       const omitted = resolveProcess(text, draft, partial);
       expect(omitted?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
@@ -553,7 +553,7 @@ test("shared durations after skipped list items respect the original list bounda
         const rounds = [...draft.stages[0].rounds, { source, type: "Other" }];
         const full = resolveProcess(text, { stages: [{ name: "Onsite", rounds }] }, partial);
         expect(full?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined, 60, 60]);
-        const middle = resolveProcess(text + "\n - Coding", {
+        const middle = resolveProcess(text + (prefix === list ? "\n - Coding" : ", Coding"), {
           stages: [{ name: "Onsite", rounds: [...rounds, { source: "Coding", type: "Other" }] }],
         }, partial);
         expect(middle?.stages[0].interviews.map(row => row.minutes))
@@ -914,7 +914,23 @@ test("round totals preserve individual times and missing onsite rounds keep thei
         { name: "Onsite", rounds: items.map(source => ({ source, type: "Other" })) },
       ],
     });
+    const list = recruiter + ", then Onsite:\n- " + groups.join("\n- ");
+    for (const suffix of [". Each round is 60 minutes.", ", each sixty minutes"]) {
+      for (const partial of [true, false]) {
+        const full = resolveProcess(list + suffix, draft(groups), partial);
+        expect(full?.stages.flatMap(stage => stage.interviews.map(row => row.minutes)))
+          .toEqual([30, 60, 60, 60, 60, 60, 60]);
+      }
+      for (const missing of [0, 1, 3]) {
+        const omitted = resolveProcess(list + suffix, draft(groups.filter((_, i) => i !== missing)));
+        expect(omitted?.stages[1].interviews.map(row => row.minutes))
+          .toEqual(missing === 3 ? [60, 60, 60, 60, 60] : [60, 60, 60, 60]);
+        expect(omitted?.notes.join(" ")).toContain("missing");
+      }
+    }
     for (const heading of [
+      "a total of five rounds",
+      "a total of 5 different rounds of interview",
       "five rounds total",
       "5 interviews in total",
       "five different rounds of interview in total",

@@ -84,9 +84,10 @@ const timeBefore = new RegExp(
   "i",
 );
 const roundCount = String.raw`${countToken}\s+(?:different\s+)?(?:rounds?|interviews?)\b(?:\s+of\s+interviews?\b)?`;
+const totalPrefix = String.raw`(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?`;
 const totalSuffix = String.raw`\s+(?:in\s+)?total\b`;
 const roundTotal = new RegExp(
-  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${roundCount}|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${roundCount}${totalSuffix})(?:\s+conflicts?\s+with\s+(?:the\s+)?${countToken}\s+listed\b)?\.?`,
+  String.raw`\b(?:(?:a|the)\s+)?(?:${totalPrefix}${roundCount}|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${roundCount}${totalSuffix})(?:\s+conflicts?\s+with\s+(?:the\s+)?${countToken}\s+listed\b)?\.?`,
   "gi",
 );
 const sharedBudget =
@@ -239,7 +240,7 @@ function numberOf(word: string) {
   return /^\d+$/.test(word) ? Number(word) : counts.indexOf(word.toLowerCase());
 }
 const groupIntro = new RegExp(
-  String.raw`^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:including\b)?\s*:?)\s*`,
+  String.raw`^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+(?:(?:(?:a|the)\s+)?${totalPrefix})?${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:including\b)?\s*:?)\s*`,
   "i",
 );
 const estimate = new RegExp(
@@ -325,11 +326,11 @@ const omissionTime = new RegExp(perRoundTime, "i");
 function omissions(text: string) {
   const phrases = roundParts(text);
   const parts = phrases.map(parseRound);
-  const counts = parts.map(({ name }) => countedRound(name));
-  const rounds = parts.map(({ name }, i) => !!counts[i] || namesInterview(name));
+  const rounds = parts.map(
+    ({ name }) => !!countedRound(name) || namesInterview(name),
+  );
   return {
     first: rounds[0],
-    multiple: counts.some(count => count && (count.ambiguous || count.count > 1)),
     missed: rounds.some(Boolean),
     timed: hasTime.test(text) || omissionTime.test(text),
     otherHeading: parts.some(part =>
@@ -351,7 +352,7 @@ function sameItem(item: RegExpMatchArray, first: RegExpMatchArray) {
 
 function skippedItems(text: string, first: RegExpMatchArray) {
   let length = 0;
-  let separateTime = false;
+  let timed = false;
   while (length < text.length) {
     const item = text.slice(length).match(listBreak);
     if (!item || item.index !== 0 || !sameItem(item, first)) break;
@@ -359,10 +360,10 @@ function skippedItems(text: string, first: RegExpMatchArray) {
     const omitted = omissions(line);
     if (!omitted.first || omitted.unverified || omitted.otherHeading ||
         sequence.test(line) || sentenceEnd.test(line)) break;
-    separateTime ||= omitted.timed || omitted.multiple;
+    timed ||= omitted.timed;
     length += item[0].length + line.length;
   }
-  return { length, separateTime };
+  return { length, timed };
 }
 
 function stageAnchor(stage: ProcessOutput["stages"][number]) {
@@ -451,8 +452,12 @@ export function resolveProcess(
         notes.push(unclearTime);
       timeCandidates.length = 0;
     }
-    function applyTime(match: RegExpMatchArray, estimated: boolean) {
+    function applyTime(match: RegExpMatchArray, estimated: boolean, skipped = false) {
       if (!timeCandidates.length) return;
+      const both = /\bboth\b/i.test(match[0]);
+      const rows = both ? interviews.slice(-2) : timeCandidates;
+      if (both && (skipped || rows.length < 2 || rows.some(row => !timeCandidates.includes(row))))
+        return clearAmbiguousTime();
       const amount = (match[1] ?? match[2]).toLowerCase();
       const value = minutes.safeParse(
         /^\d+$/.test(amount) ? Number(amount) : words[amount],
@@ -469,7 +474,7 @@ export function resolveProcess(
           notes.push(
             `The original estimate for ${stage.name} was about ${value} minutes per round. Confirm the estimate.`,
           );
-        for (const row of timeCandidates) {
+        for (const row of rows) {
           if (row.minutes !== undefined && row.minutes !== value)
             notes.push(
               `The initial draft used ${row.minutes} minutes for ${row.name}, but the description specified ${value} minutes per round.`,
@@ -477,7 +482,7 @@ export function resolveProcess(
           if (grouped) row.minutes ??= value;
         }
       }
-      timeCandidates.length = 0;
+      timeCandidates.length -= rows.length;
     }
     for (const [i, { source, type }] of stage.rounds.entries()) {
       const at = i === 0 ? start : description.indexOf(source, offset);
@@ -513,8 +518,7 @@ export function resolveProcess(
         const siblings = skippedItems(gap.slice(0, item.index), firstItem);
         if (siblings.length !== item.index) return;
         if (siblings.length) missed = true;
-        if (siblings.separateTime) clearAmbiguousTime();
-        if (counted && (counted.ambiguous || counted.count > 1)) timeCandidates.length = 0;
+        if (siblings.timed) clearAmbiguousTime();
         gap = "";
       }
       const omitted =
@@ -662,13 +666,13 @@ export function resolveProcess(
           !omitted.otherHeading);
     if (shared && (grouped || index === draft.stages.length - 1) && inScope) {
       offset += beforeShared.length + shared[0].length;
-      if (siblings?.separateTime ?? omitted.timed) clearAmbiguousTime();
-      else if (!partial || !skipped || next) applyTime(shared, uncertainTime);
+      if (siblings?.timed ?? omitted.timed) clearAmbiguousTime();
+      else if (!partial || !skipped || next) applyTime(shared, uncertainTime, !!skipped);
       missed ||= !!siblings || omitted.missed;
     } else if (siblings?.length) {
       missed = true;
       offset += siblings.length;
-      if (siblings.separateTime) clearAmbiguousTime();
+      if (siblings.timed) clearAmbiguousTime();
     }
     const rest = firstClause(description.slice(offset, end));
     const trailing = omissions(rest.replace(roundTotal, ""));
