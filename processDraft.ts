@@ -54,7 +54,7 @@ const lowerBound = new RegExp(
   "i",
 );
 const sharedBudget =
-  /\b(?:combined|total|altogether|split|divided|shared|distributed|across|jointly|in\s+all)\b/i;
+  /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all)\b/i;
 const uncertain =
   /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
@@ -94,6 +94,13 @@ const reverseOrder =
 const sequentialGroup =
   /\b(?:in sequence|in (?:that |this )?order|one at a time|sequential(?:ly)?|consecutively|one by one)\b/i;
 const sentenceEnd = /[!\r\n]|(?<=\?)|(?<!\bapprox)(?<!\best)\.(?!\d)/i;
+function ambiguousPrefix(text: string) {
+  const group = text.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
+  return (
+    /\band\b/i.test(group) &&
+    group.split(/,|\band\b/i).some((part) => part.trim() && !hasTime.test(part))
+  );
+}
 function continuesTime(text: string) {
   const following = text.split(sentenceEnd, 1)[0].trimStart();
   return (
@@ -185,8 +192,9 @@ export function validateProcess(description: string, value: unknown) {
         (hasQuotedTime && hasTime.test(gap)) ||
         (timed &&
           prefix.test(source) &&
-          (gap.endsWith(".") || partialNumber.test(gap)) &&
-          !listMarker.test(description.slice(0, at))) ||
+          (ambiguousPrefix(description.slice(at)) ||
+            ((gap.endsWith(".") || partialNumber.test(gap)) &&
+              !listMarker.test(description.slice(0, at))))) ||
         (timed &&
           suffix.test(source) &&
           continuesTime(description.slice(at + source.length)))

@@ -281,6 +281,9 @@ test("only complete, ordered source phrases can become a proposal", () => {
 
 test("a combined time cannot become an individual round duration", () => {
   for (const [description, a, b] of [
+    ["60 min Coding and Design, both rounds together", "60 min Coding", "Design"],
+    ["60 min Coding and Design", "60 min Coding", "Design"],
+    ["Coding and Design 60 min, distributed evenly", "Coding", "Design 60 min"],
     ["60 min Coding and Design combined", "60 min Coding", "Design"],
     ["Coding and Design 60 min combined", "Coding", "Design 60 min"],
     ["Combined time:\nCoding (60 min)\nDesign", "Coding (60 min)", "Design"],
@@ -315,6 +318,7 @@ test("a combined time cannot become an individual round duration", () => {
     { source: "Design", type: "System design" },
   ];
   for (const description of [
+    "60 min Coding and Design, both rounds together",
     "60 min Coding and Design combined",
     "60 min Coding and Design, split evenly",
     "60 min Coding and Design. Split evenly.",
@@ -330,6 +334,39 @@ test("a combined time cannot become an individual round duration", () => {
     ]) {
       expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
     }
+  }
+});
+
+test("a prefix needs distinct times for coordinated interviews", () => {
+  const description = "60 min Coding and Design";
+  for (const name of ["Coding", "Coding and Design"]) {
+    const stages = [{ name, rounds: [{ source: "60 min " + name, type: "Coding" }] }];
+    expect(validateCoach({ kind: "process", description }, { stages })).toBeUndefined();
+  }
+  for (const [a, b] of [
+    ["60 min Coding", "45 min Design"],
+    ["60 min Coding", "Design (45 min)"],
+    ["Coding (60 min)", "Design"],
+  ]) {
+    const stages = [
+      { name: "Coding", rounds: [{ source: a, type: "Coding" }] },
+      { name: "Design", rounds: [{ source: b, type: "System design" }] },
+    ];
+    expect(validateCoach({ kind: "process", description: a + " and " + b }, { stages }))
+      .toEqual({ stages });
+  }
+});
+
+test("Distributed systems is a round name with or without minutes", () => {
+  const name = "Distributed systems";
+  for (const source of [name, "Distributed systems (60 min)", "60 min Distributed systems"]) {
+    const stages = [
+      { name: "Recruiter", rounds: [{ source: "Recruiter (30 min)", type: "Recruiter" }] },
+      { name, rounds: [{ source, type: "System design" }] },
+    ];
+    const description = "Recruiter (30 min). Then " + source;
+    expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+    expect(parseRound(source)).toEqual(source === name ? { name } : { name, minutes: 60 });
   }
 });
 
