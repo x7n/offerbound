@@ -878,7 +878,7 @@ test("the grouped default includes only connected agents and never sends on sele
   await approve.click();
   await expect(approve).toHaveCount(0);
   await page.reload();
-  await expect(picker.locator("option:checked")).toHaveText(target);
+  await expect(picker.locator("option:checked")).toHaveText("claude-haiku-5-5 · Claude Code · claude-haiku-5-5");
   expect(requests).toEqual([
     { provider: "codex", engine: "gpt-6.2-sol" },
     { provider: "claude", engine: "claude-sonnet-5-6" },
@@ -899,4 +899,27 @@ test("the grouped default includes only connected agents and never sends on sele
   await page.getByRole("button", { name: "Remove Claude Code" }).click();
   await expect(picker.locator("optgroup")).toHaveCount(1);
   await expect(picker).toHaveValue("");
+});
+
+test("an engine-named shortcut stays distinct in Settings and sharing notices", async ({ page }) => {
+  await page.route("**/local-assessment", (route) => route.fulfill({
+    json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+  }));
+  await page.goto("/agents");
+  await manageConnections(page);
+  const connect = page.getByRole("button", { name: "Connect Codex", exact: true });
+  await connect.click();
+  await page.getByText("Add another Codex").click();
+  await page.getByLabel("Codex name").fill("gpt-6.2-sol");
+  await connect.click();
+  await expect(page.getByText("gpt-6.2-sol test passed.")).toBeVisible();
+  const picker = page.getByLabel("Default agent and model");
+  await expect(picker.locator("optgroup option")).toHaveText([
+    "Codex · gpt-6.2-sol",
+    "gpt-6.2-sol · Codex · gpt-6.2-sol",
+    "Codex · gpt-6.2-astra",
+  ]);
+  await setDefault(page, "gpt-6.2-sol");
+  await page.goto("/experience");
+  await expect(page.getByText(/Default model · gpt-6.2-sol · Codex · gpt-6.2-sol/)).toBeVisible();
 });

@@ -5,7 +5,7 @@ export function DefaultModel({ model, compact }: { model?: Receipt; compact?: bo
   return (
     <p>
       {model ? (
-        <>Default model · {profileLabel(model.provider, model.profileName === model.engine ? undefined : model.profileName)} · {model.engine}.{" "}
+        <>Default model · {profileLabel(model.provider, model.profileName)} · {model.engine}.{" "}
           <Link href="/agents" aria-label="Change in Settings">
             {compact ? "Settings" : "Change in Settings"}
           </Link>

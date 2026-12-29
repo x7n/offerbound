@@ -374,7 +374,7 @@ export function Connections({
               <optgroup key={provider} label={providers[provider].name}>
                 {options.map(({ engine, profile, value }) => (
                   <option key={value} value={value}>
-                    {profileLabel(provider, profile?.name === engine ? undefined : profile?.name)} · {engine}
+                    {profileLabel(provider, profile?.name)} · {engine}
                   </option>
                 ))}
               </optgroup>
@@ -384,7 +384,7 @@ export function Connections({
       </div>
       {pending && (
         <div className="test-default">
-          <p>Test {providers[pending.provider].name} · {pending.engine} before changing the default.
+          <p>Test {profileLabel(pending.provider, pending.profile?.name)} · {pending.engine} before changing the default.
             {active && <> The current default is {profileLabel(active.provider, active.profileName)} · {active.engine}.</>}
           </p>
           <div className="actions">
