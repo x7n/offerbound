@@ -1,4 +1,4 @@
-import { currentWorkspaceDate } from "./LocalDate";
+import { currentLocalDate } from "./LocalDate";
 import { z } from "zod";
 import { normalizeName } from "./NameLookup";
 import type { Company, Plan, Role } from "./plan";
@@ -140,7 +140,7 @@ export function savePosting(
     title: data.title,
     description: data.description,
     location: data.location,
-    date: currentWorkspaceDate(),
+    date: currentLocalDate(),
   };
   const updated = {
     ...company,

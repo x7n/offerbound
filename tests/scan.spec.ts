@@ -1,3 +1,4 @@
+import { connectSyntheticAgents, manageConnections, setDefault, switchToClaude } from "./profiles";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
@@ -531,28 +532,6 @@ async function mockAgent(page: Page) {
   return { stream, emit };
 }
 
-async function connectSyntheticAgents(page: Page) {
-  await page.evaluate(() =>
-    localStorage.setItem(
-      "offerbound.plan.v1",
-      JSON.stringify({
-        companies: [],
-        selected: null,
-        attempts: [],
-        connections: ["codex", "claude"],
-        tests: ["codex", "claude"].map((provider) => ({
-          provider,
-          engine: provider === "codex" ? "gpt-6.2-sol" : "claude-sonnet-5-6",
-          id: crypto.randomUUID(),
-          date: "2026-01-01T00:00:00.000Z",
-          outcome: "Completed",
-          usage: {},
-        })),
-      }),
-    ),
-  );
-}
-
 async function upload(
   page: Page,
   text = source,
@@ -565,18 +544,16 @@ async function upload(
   const preview = page.locator(".scope");
   await expect(preview).toContainText("Profile stays local");
   const { stream, emit } = await mockAgent(page);
-  const choose = page.getByLabel("Scan agent and model");
-  await choose.selectOption({ label: "Claude Code · claude-sonnet-5-6" });
+  const choose = page.getByLabel("Keep everything local");
+  await expect(preview).toContainText("Default model · Codex · gpt-6.2-sol");
+  await expect(preview.getByRole("combobox")).toHaveCount(0);
   const consent = page.getByLabel(/Include Profile/);
-  await consent.check();
-  await choose.selectOption({ label: "Codex · gpt-6.2-sol" });
-  await expect(consent).not.toBeChecked();
   if (profile) await consent.check();
   if (method === "local") {
-    await choose.selectOption({ label: "Keep everything local" });
+    await choose.check();
     await page.getByText("Start a blank resume").click();
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await expect(choose).toHaveValue("");
+    await expect(choose).toBeChecked();
     await expect(preview).toContainText("Nothing is sent.");
   }
   expect(await stream.evaluate((s) => s.calls)).toEqual([]);
@@ -624,8 +601,8 @@ test("connected local intake sends only after an explicit saved scan", async ({ 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download original" }).click();
   expect(await readFile(await (await download).path())).toEqual(Buffer.from(source));
-  const choose = page.getByLabel("Scan agent and model");
-  await choose.selectOption({ label: "Claude Code · claude-sonnet-5-6" });
+  await switchToClaude(page);
+  await page.getByLabel("Keep everything local").uncheck();
   await expect(page.getByLabel(/Include Profile/)).not.toBeChecked();
   expect(await stream.evaluate((s) => s.calls)).toEqual([]);
   await page.getByRole("button", { name: "Start scan" }).click();
@@ -1049,6 +1026,8 @@ test("a failed latest test excludes that engine even when the provider is connec
         selected: null,
         attempts: [],
         connections: ["codex"],
+        profiles: [{ id: "codex", name: "Codex", provider: "codex", engine: "gpt-6.2-sol" }],
+        defaultProfile: "codex",
         tests: ["Completed", "Failed"].map((outcome, i) => ({
           provider: "codex",
           engine: "gpt-6.2-sol",
@@ -1061,9 +1040,7 @@ test("a failed latest test excludes that engine even when the provider is connec
     ),
   );
   await page.reload();
-  await expect(
-    page.getByLabel("Scan agent and model").locator("option"),
-  ).toHaveText(["Keep everything local"]);
+  await expect(page.locator(".scope")).toContainText("Choose a tested default");
 });
 
 test("Profile scope excludes standalone values but keeps unrelated words", () => {
@@ -1330,11 +1307,9 @@ async function rerunWithStories(page: Page) {
   }
 }
 
-async function chooseRewriteModel(scope: Page | Locator) {
-  const model = scope.getByLabel("Rewrite agent and model");
-  await expect(model).toHaveValue("");
+async function expectRewriteDefault(scope: Page | Locator) {
+  await expect(scope.getByText("Approve and draft rewrite").locator("..").getByText(/Default model · Codex/)).toBeVisible();
   await expect(scope.getByText("Approve and draft rewrite")).toBeDisabled();
-  await model.selectOption({ label: "Codex · gpt-6.2-sol" });
 }
 
 test("local fragments need verification after edits while authored stories remain eligible", async ({ page }) => {
@@ -1351,7 +1326,6 @@ test("local fragments need verification after edits while authored stories remai
   await page.getByLabel(/verified the facts/).last().check();
   await page.getByText(/Resume evaluation runbook/).click();
   await rerunWithStories(page);
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
   for (const [index, excerpt] of ["Led hiring.", fragment, "Designed alerts."].entries()) {
@@ -1489,7 +1463,6 @@ for (const header of ["Beta | Analyst", "Acme | Engineer"]) {
     if (header.startsWith("Beta")) await heads.last().click();
     await approvals.last().check();
     await expect(page.getByText("Copy approved text")).toBeEnabled();
-    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
     await page.getByText("Choose experience excerpts").click();
     const choices = page.locator(".requests .choice");
     await choices.first().getByRole("checkbox").check();
@@ -1802,18 +1775,17 @@ test("clipboard scan keeps the outer page still through the final review", async
 
 test("saved-original scan stays local when another tab retests an agent", async ({ page, context }) => {
   await upload(page, source, false, "local");
-  const choose = page.getByLabel("Scan agent and model");
-  await choose.selectOption("");
+  const choose = page.getByLabel("Keep everything local");
+  await choose.check();
   const other = await context.newPage();
   await other.route("**/local-assessment", (route) => route.fulfill({
     json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
   }));
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Test Codex", { exact: true }).click();
   await expect(other.getByText("Codex test passed.")).toBeVisible();
-  const latest = await other.evaluate(() => JSON.parse(localStorage.getItem("offerbound.plan.v2")!).tests[0].id);
-  await expect(choose.locator("option").first()).toHaveAttribute("value", latest);
-  await expect(choose).toHaveValue("");
+  await expect(choose).toBeChecked();
   await expect(page.getByRole("button", { name: "Start scan" })).toBeDisabled();
 });
 
@@ -1831,7 +1803,6 @@ for (const target of ["", "Harbor Labs"]) {
     await page.getByText("Restore as draft").click();
     await page.getByText("Replace working draft").click();
     await page.getByText("Scan saved original",{exact:true}).click();
-    await page.getByLabel("Scan agent and model").selectOption({label:"Codex · gpt-6.2-sol"});
     expect(await stream.evaluate(s=>s.calls)).toEqual([]);
     await page.getByRole("button",{name:"Start scan"}).click();
     await expect.poll(()=>stream.evaluate(s=>s.calls.map(c=>JSON.parse(c)))).toEqual([
@@ -1847,7 +1818,6 @@ test("an imported claim missing its negation cannot be sent for rewriting", asyn
   const calls = () => stream.evaluate(s => s.calls.length);
   const complete = (feedback: unknown) =>
     emit([{ type: "complete", data: { feedback, usage: {} } }], true);
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Choose experience excerpts").click();
   await page.locator(".requests").getByRole("checkbox").check();
   await page.getByText("Preview requests").click();
@@ -1862,7 +1832,6 @@ test("an imported claim missing its negation cannot be sent for rewriting", asyn
   await expect(page.locator(".restart")).toHaveCount(0);
   await page.getByText(/Resume evaluation runbook/).click();
   await page.getByText("Rerun evaluation").click();
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.locator(".requests").getByRole("checkbox").last().check();
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
@@ -1916,7 +1885,6 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await expect(baseline).toContainText(finding.finding);
   await page.getByText(/Resume evaluation runbook/).click();
   await rerunWithStories(page);
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
   await expect.poll(calls).toBe(3);
@@ -1929,7 +1897,7 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await page.locator(".company-head").click();
   const card = page.locator(".story-feedback").first();
   await card.getByText("Help me rewrite").click();
-  await chooseRewriteModel(card);
+  await expectRewriteDefault(card);
   await card.getByRole("textbox").fill("Reduced delays.");
   await card.getByLabel(/accurate on their own/).check();
   await card.getByLabel("I confirm these facts").check();
@@ -1967,7 +1935,6 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
 for (const edit of ["rename", "version"]) {
   test("manual extraction stops after a cross-tab " + edit, async ({ page, context }) => {
     const { stream } = await upload(page, source, false, "local");
-    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
     await page.getByText("Choose experience excerpts").click();
     await page.locator(".requests").getByRole("checkbox").check();
     await page.getByText("Preview requests").click();
@@ -1991,7 +1958,6 @@ for (const replaced of [false, true]) {
   test("manual extraction after a local edit " + (replaced ? "stops at a replaced lifetime" : "continues with the saved edit"), async ({ page }) => {
     const text = "Experience\n" + work + "\n\nMaple Labs | Manager\n- Led hiring.";
     const { stream, emit } = await upload(page, text, false, "local");
-    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
     await page.getByText("Choose experience excerpts").click();
     const choices = page.locator(".requests").getByRole("checkbox");
     await expect(choices).toHaveCount(2);
@@ -2028,7 +1994,6 @@ for (const mode of ["automatic", "manual"]) {
     const { stream, emit } = await upload(page, source, false, mode === "manual" ? "local" : "file");
     const item = result.experience[0];
     if (mode === "manual") {
-      await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
       await page.getByText("Choose experience excerpts").click();
       await page.locator(".requests").getByRole("checkbox").check();
       await page.getByText("Preview requests").click();
@@ -2194,7 +2159,6 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   await page.locator(".company-head").click();
   await page.getByText(/Resume evaluation runbook/).click();
   await rerunWithStories(page);
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Preview requests").click();
   expect(await calls()).toHaveLength(0);
   await page.getByText("Approve and send").click();
@@ -2212,7 +2176,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   const answer = "Cut release preparation time by 20%.";
   const help = async () => {
     await card.getByText("Help me rewrite").click();
-    await chooseRewriteModel(card);
+    await expectRewriteDefault(card);
     await card.getByRole("textbox").fill(answer);
     await expect(card.getByText("Approve and draft rewrite")).toBeDisabled();
     await card.getByLabel(/accurate on their own/).check();
@@ -2325,7 +2289,7 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await expect(page.getByText(/Evaluation complete/)).toBeVisible();
   await page.locator(".company-head").click();
   await page.getByText("Help me rewrite").click();
-  await chooseRewriteModel(page);
+  await expectRewriteDefault(page);
   await page
     .locator(".story-feedback textarea")
     .fill("Reduced release delays.");
@@ -2352,7 +2316,7 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await wording.fill(original);
   await page.getByText("Help me rewrite").click();
-  await chooseRewriteModel(page);
+  await expectRewriteDefault(page);
   await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced release delays.");
   await expect(page.getByLabel("I confirm these facts")).not.toBeChecked();
   await expect(page.getByText("Apply to working draft")).toHaveCount(0);
@@ -2415,7 +2379,7 @@ async function pendingRewrite(page: Page, answer = "Reduced delays.") {
   await expect(page.getByText(/Evaluation complete/)).toBeVisible();
   await page.locator(".company-head").click();
   await page.getByText("Help me rewrite").click();
-  await chooseRewriteModel(page);
+  await expectRewriteDefault(page);
   await page.locator(".story-feedback textarea").fill(answer);
   await page.getByLabel(/accurate on their own/).check();
   await page.getByLabel("I confirm these facts").check();
@@ -2529,7 +2493,7 @@ test("clearing a contribution keeps the pending answer readable until the story 
   await contribution.fill(original);
   await expect(retained).toHaveCount(0);
   await page.getByText("Help me rewrite").click();
-  await chooseRewriteModel(page);
+  await expectRewriteDefault(page);
   await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
   await expect(page.getByLabel("I confirm these facts")).not.toBeChecked();
 });
@@ -2540,9 +2504,8 @@ async function openManualReview(page: Page, { stream, complete }: Awaited<Return
   await page.getByText("Rerun evaluation").click();
   const requests = page.locator(".requests");
   await expect(requests.locator("input:checked")).toHaveCount(0);
-  await expect(page.getByLabel("Destination")).toHaveValue("");
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
   await requests.getByRole("checkbox", { name: excerpt }).check();
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
   for (const count of [start + 1, start + 2, start + 3]) {
@@ -2550,7 +2513,7 @@ async function openManualReview(page: Page, { stream, complete }: Awaited<Return
     await complete({ finding: "Who used it?", excerpt });
   }
   await expect(page.getByText(/Review complete/)).toBeVisible();
-  await expect(page.getByLabel("Destination")).toHaveValue("");
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
   const manual = page.locator(".story-feedback").filter({ hasText: "Who used it?" }).filter({ hasText: excerpt }).first();
   await manual.getByText("Help me rewrite").click();
   return manual;
@@ -2558,7 +2521,7 @@ async function openManualReview(page: Page, { stream, complete }: Awaited<Return
 
 async function answerManualReview(page: Page, agent: Awaited<ReturnType<typeof pendingRewrite>>, excerpt = "Built a release dashboard") {
   const manual = await openManualReview(page, agent, excerpt);
-  await chooseRewriteModel(manual);
+  await expectRewriteDefault(manual);
   await manual.getByRole("textbox").fill("The operations team.");
   return manual;
 }
@@ -2605,11 +2568,12 @@ test("restored metrics require review of qualifiers before a subsequent rewrite"
     await restored.goto("/agents");
     await connectSyntheticAgents(restored);
     await restored.reload();
+    await manageConnections(restored);
     await expect(restored.getByRole("button", { name: "Test Codex" })).toBeVisible();
     await restored.getByLabel("Backup file").setInputFiles({
       name: "restore.json", mimeType: "application/json", buffer: await readFile(await (await download).path()),
     });
-    await expect(restored.getByRole("region", { name: "Backup & Restore" }).getByRole("status")).toContainText("Read-only preview");
+    await expect(restored.getByRole("region", { name: "Backup and restore" }).getByRole("status")).toContainText("Read-only preview");
     await restored.getByLabel("I confirm the changes").check();
     await restored.getByRole("button", { name: "Restore backup" }).click();
     await expect(restored.getByText(/Restore complete/)).toBeVisible();
@@ -2986,7 +2950,6 @@ test("unchanged guided wording needs only the ordinary rewrite consent", async (
   await page.getByText("Save story", { exact: true }).click();
   await page.getByText(/Resume evaluation runbook/).click();
   await rerunWithStories(page);
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
   for (const count of [1, 2, 3]) {
@@ -2998,7 +2961,7 @@ test("unchanged guided wording needs only the ordinary rewrite consent", async (
   await expect(page.getByText(/Review complete/)).toBeVisible();
   const card = page.locator(".story-feedback").first();
   await card.getByText("Help me rewrite").click();
-  await chooseRewriteModel(card);
+  await expectRewriteDefault(card);
   await card.getByRole("textbox").fill("New hires used them.");
   await card.getByLabel("I confirm these facts").check();
   await expect(card.getByLabel(/I reviewed the current wording|accurate on their own/)).toHaveCount(0);
@@ -3075,7 +3038,6 @@ for (const [scenario, before, after] of [
     await expect(page.locator(".intro .source")).toHaveText(text);
     await page.getByText(/Resume evaluation runbook/).click();
     await rerunWithStories(page);
-    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
     await page.getByText("Preview requests").click();
     await page.getByText("Approve and send").click();
     for (const count of [1, 2, 3]) {
@@ -3085,7 +3047,7 @@ for (const [scenario, before, after] of [
     await expect(page.getByText(/Review complete/)).toBeVisible();
     const card = page.locator(".story-feedback").first();
     await card.getByText("Help me rewrite").click();
-    await chooseRewriteModel(card);
+    await expectRewriteDefault(card);
     await card.getByRole("textbox").fill("I measured this in a simulation.");
     await card.getByLabel("I confirm these facts").check();
     const send = card.getByText("Approve and draft rewrite");
@@ -3128,7 +3090,7 @@ for (const scenario of [
     await page.locator(".company-head").click();
     const card = page.locator(".story-feedback");
     await card.getByText("Help me rewrite").click();
-    await chooseRewriteModel(card);
+    await expectRewriteDefault(card);
     await card.getByRole("textbox").fill("I ran a simulation.");
     await card.getByLabel("I confirm these facts").check();
     const send = card.getByText("Approve and draft rewrite");
@@ -3195,7 +3157,7 @@ test("editing a story clears manual previews and keeps completed findings", asyn
   await page.locator(".company-head").click();
   await page.getByText(/Resume evaluation runbook/).click();
   await rerunWithStories(page);
-  await page.getByLabel("Destination").selectOption("claude/claude-sonnet-5-6");
+  await switchToClaude(page);
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
@@ -3230,7 +3192,6 @@ test("manual feedback matching a title and a contribution stays in the summary",
   const { stream, emit } = await upload(page, "Experience\nAcme | Engineer\n- Built tools.\n\nBeta | Manager\n- Hired an Engineer.", false, "local");
   await page.getByText(/Resume evaluation runbook/).click();
   await rerunWithStories(page);
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
   for (const count of [1, 2, 3]) {
@@ -3290,7 +3251,8 @@ for (const excerpt of ["Led hiring.", "Built dashboards."]) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const block = "Senior Engineer\n- Led hiring.";
     const { stream, emit } = await upload(page, "Experience\n" + block + "\n\nBeta | " + block + (extra ? "\n- " + excerpt : ""), false, "local");
-    await page.getByLabel("Scan agent and model").selectOption({ label: "Claude Code · claude-sonnet-5-6" });
+    await switchToClaude(page);
+    await page.getByLabel("Keep everything local").uncheck();
     await page.getByRole("button", { name: "Start scan" }).click();
     await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
     const feedback = {
@@ -3380,7 +3342,6 @@ for (const blank of [true, false]) {
     expect(prompt.includes("Show original resume")).toBe(!blank);
     await page.getByText(/Resume evaluation runbook/).click();
     await rerunWithStories(page);
-    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
     await page.getByText("Preview requests").click();
     await page.getByText("Approve and send").click();
     for (const count of [1, 2, 3]) {
@@ -3390,7 +3351,7 @@ for (const blank of [true, false]) {
     await expect(page.getByText(/Review complete/)).toBeVisible();
     const card = page.locator(".story-feedback").first();
     await card.getByText("Help me rewrite").click();
-    await chooseRewriteModel(card);
+    await expectRewriteDefault(card);
     await card.getByRole("textbox").fill("The support team used them.");
     await card.getByLabel("I confirm these facts").check();
     if (blank) await expect(page.getByText(/Show original resume/)).toHaveCount(0);
@@ -3406,7 +3367,6 @@ test("manual findings cannot cite generated labels", async ({ page }) => {
   const { stream, emit } = await upload(page, "Experience\nCedar Labs | Engineer\n- Built dashboards.", false, "local");
   await page.getByText(/Resume evaluation runbook/).click();
   await rerunWithStories(page);
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Preview requests").click();
   await page.getByText("Approve and send").click();
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
@@ -3430,7 +3390,6 @@ for (const conflict of [true, false]) {
     await page.getByText("Save new version").click();
     await expect(page.getByText(/Save failed/)).toBeVisible();
     await rerunWithStories(page);
-    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
     await page.getByText("Preview requests").click();
     const approve = page.getByText("Approve and send");
     const preview = page.locator(".requests pre").nth(1);
@@ -3638,4 +3597,40 @@ test("clearing an imported excerpt cannot authorize a clipped fact", async ({ pa
   await contribution.fill(original);
   await wording.fill(original);
   await expect(approval).toBeEnabled();
+});
+
+test("returning from Settings never repeats an authorized scan", async ({ page }) => {
+  const { stream } = await upload(page);
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await page.goBack();
+  await page.getByText("Stop scan").click();
+  await expect.poll(() => stream.evaluate((s) => s.aborted)).toBe(true);
+  expect(await stream.evaluate((s) => s.calls)).toHaveLength(1);
+});
+
+test("repairing an unavailable default retains the next resume and requires fresh consent", async ({ page }) => {
+  const { stream } = await upload(page, source, false, "local");
+  await page.getByText("Import another resume").click();
+  const paste = page.getByLabel("Paste resume");
+  await paste.fill(source);
+  await page.getByLabel(/Include Profile/).check();
+  await page.locator(".scope").getByRole("link").click();
+  await page.getByLabel("Default agent and model").selectOption("");
+  await page.goBack();
+  await expect(paste).toHaveValue(source);
+  await expect(page.getByLabel(/Include Profile/)).toHaveCount(0);
+  await page.locator(".scope").getByRole("link", { name: "Settings" }).click();
+  await setDefault(page, "Claude Code");
+  await page.goBack();
+  await expect(paste).toHaveValue(source);
+  await expect(page.getByLabel("Keep everything local")).toBeChecked();
+  await page.getByLabel("Keep everything local").uncheck();
+  await expect(page.getByLabel(/Include Profile/)).not.toBeChecked();
+  expect(await stream.evaluate((s) => s.calls)).toHaveLength(0);
+  await page.getByText("Scan resume", { exact: true }).click();
+  await expect.poll(() => stream.evaluate(s => s.calls.map(c => JSON.parse(c)))).toEqual([
+    { provider: "claude", engine: "claude-sonnet-5-6", task: { ...task, profile: [] } },
+  ]);
+  await page.getByText("Stop scan").click();
 });

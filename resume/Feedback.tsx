@@ -1,3 +1,4 @@
+import { DefaultModel } from "../DefaultModel";
 import { FollowProgress } from "./ScanFlow";
 import {
   createContext,
@@ -7,11 +8,10 @@ import {
   useState,
   type RefObject,
 } from "react";
-import Link from "next/link";
-import { providers, type Receipt } from "../agents";
+import { type Receipt } from "../agents";
 import {
   modelConsentKey,
-  testedModels,
+  defaultModel,
   subscribeExternalPlan,
   type Workspace,
 } from "../plan";
@@ -141,9 +141,10 @@ function Interview({
   const { plan } = workspace;
   const { link, excerpt, finding } = item;
   const { story } = row;
-  const models = testedModels(plan, "scan");
+  const model = defaultModel(plan);
+  const consent = modelConsentKey(plan, model);
   const [open, setOpen] = useState(false);
-  const [choice, setChoice] = useState<string>();
+  const [choice, setChoice] = useState(consent);
   const [approved, setApproved] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const [running, setRunning] = useState<"starting" | "drafting">();
@@ -151,9 +152,9 @@ function Interview({
   const [proposal, setProposal] = useState<ReturnType<typeof compose>>();
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), [proposal]);
-  const model = models.find((m) => modelConsentKey(plan, m) === choice);
-  if (choice && !model) {
-    setChoice(undefined);
+  if (choice !== consent) {
+    setChoice(consent);
+    setReviewed(false);
     setApproved(false);
     setProposal(undefined);
   }
@@ -199,7 +200,6 @@ function Interview({
     }).data;
   function close() {
     setOpen(false);
-    setChoice(undefined);
     setReviewed(false);
     setProposal(undefined);
     setApproved(false);
@@ -380,29 +380,7 @@ function Interview({
             Write a complete, verifiable sentence. Include only facts you can
             confirm.
           </small>
-          {models.length ? (
-            <label>
-              Rewrite agent and model
-              <select
-                value={choice ?? ""}
-                onChange={(e) => {
-                  setChoice(e.target.value);
-                  setApproved(false);
-                }}
-              >
-                <option value="">Choose a tested model</option>
-                {models.map((m) => (
-                  <option key={m.id} value={modelConsentKey(plan, m)}>
-                    {providers[m.provider].name} · {m.engine}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <Link href="/agents" target="_blank" rel="noopener">
-              Connect or test an agent
-            </Link>
-          )}
+          <DefaultModel model={model} />
           {input && (
             <>
               <details>

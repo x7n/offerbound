@@ -537,6 +537,7 @@
     margin-top: 5px;
   }
   .scope a {
+    display: inline;
     color: var(--accent);
   }
   .activity {

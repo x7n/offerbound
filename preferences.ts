@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { preferences } from "./watches";
 
-export const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
+// Keep the legacy field readable for stored plans and version 2 backups.
+const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 export const defaults = z.object({
   appearance: z.enum(["system", "light", "dark"]),
   timeZone: z.string().refine(value => !value || zones.includes(value)),
@@ -20,7 +21,7 @@ export function storedPreferences(raw: string | null): Record<string, unknown> {
 export function preferencesFrom(raw: string | null): Defaults {
   const value = storedPreferences(raw);
   return {
-    appearance: defaults.shape.appearance.catch("system").parse(value?.appearance),
+    appearance: defaults.shape.appearance.catch("light").parse(value?.appearance),
     timeZone: defaults.shape.timeZone.catch("").parse(value?.timeZone),
     cadence: defaults.shape.cadence.catch("Daily").parse(value?.cadence),
   };

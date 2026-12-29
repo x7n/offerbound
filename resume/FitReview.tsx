@@ -1,8 +1,9 @@
+import { DefaultModel } from "../DefaultModel";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReceiptView } from "../AgentControls";
 import { profileLabel, type Receipt } from "../agents";
-import { evaluationKey, modelConsentKey, readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
+import { defaultModel, modelConsentKey, readWorkspace, usePlan, type Workspace } from "../plan";
 import { openings } from "../postings";
 import { deletionChannel } from "./channels";
 import { readResult } from "./events";
@@ -27,6 +28,7 @@ import {
 
 type Opening = ReturnType<typeof openings>[number]["opening"];
 type FitReceipt = Receipt & { resumeId: string; label: string };
+type TailoringDraft = { id: string; checks: Check[]; input: FitRequest };
 type Choice = { version: ResumeVersion; number: number; record: Resume };
 
 export function useFit(opening: Opening) {
@@ -44,13 +46,13 @@ export function useFit(opening: Opening) {
 
 function Picker({ opening }: { opening: Opening }) {
   const workspace = usePlan();
+  const restoreId = typeof workspace === "string" ? undefined : workspace.plan.restoreId;
   const [{ records, receipts }, setLibrary] = useState<{
     records?: Resume[];
     receipts: FitReceipt[];
   }>({ receipts: [] });
   const [selected, setSelected] = useState("");
   const [choice, setChoice] = useState<Choice>();
-  const [model, setModel] = useState("");
   const [message, setMessage] = useState("");
   useEffect(() => {
     const channel = new BroadcastChannel(deletionChannel);
@@ -62,10 +64,13 @@ function Picker({ opening }: { opening: Opening }) {
       setChoice((c) => (c?.record.id === data ? undefined : c));
     };
     library()
-      .then((records) => setLibrary({ records, receipts: [] }))
+      .then((rows) => setLibrary(({ records, receipts }) => ({
+        records: rows.map(row => records?.find(r => r.id === row.id) ?? row),
+        receipts,
+      })))
       .catch(() => setMessage("Cannot read resumes. Close and retry."));
     return () => channel.close();
-  }, []);
+  }, [restoreId]);
   const versions = records?.flatMap(record =>
     record.draft.versions?.map((header, i) => ({
       key: JSON.stringify([record.id, header.versionId]), record, header, number: i + 1,
@@ -93,11 +98,8 @@ function Picker({ opening }: { opening: Opening }) {
     };
   }, [record, versionId, number]);
   if (typeof workspace === "string") return <p>Waiting for your local plan.</p>;
-  const models = testedModels(workspace.plan);
-  const agent = models.find((t) => evaluationKey(t) === model);
-  if (model && (!agent || !selectedVersion)) setModel("");
+  const agent = defaultModel(workspace.plan);
   function selectVersion(key: string) {
-    setModel("");
     setChoice(undefined);
     setSelected(key);
   }
@@ -135,26 +137,10 @@ function Picker({ opening }: { opening: Opening }) {
           <Link href="/experience">Experience</Link>.
         </p>
       )}
-      {models.length ? (
-        <label>
-          Fit agent and model
-          <select disabled={!selectedVersion} value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">Choose a tested model</option>
-            {models.map((t) => (
-              <option key={t.id} value={evaluationKey(t)}>
-                {profileLabel(t.provider, t.profileName)} · {t.engine}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <p>
-          <Link href="/agents">Connect and test an agent</Link> to check fit.
-        </p>
-      )}
-      {agent && choice && choice.record === record && choice.version.versionId === versionId && (
+      <DefaultModel model={agent} />
+      {choice && choice.record === record && choice.version.versionId === versionId && (
         <Review
-          key={JSON.stringify([selected, modelConsentKey(workspace.plan, agent), opening])}
+          key={JSON.stringify([selected, opening])}
           choice={choice}
           workspace={workspace}
           opening={opening}
@@ -174,7 +160,7 @@ function Picker({ opening }: { opening: Opening }) {
             if (!current) return;
             selectVersion(JSON.stringify([copy.id, copy.latestVersion.versionId]));
             setMessage(
-              "Tailored version saved in Experience. Choose a model and review the evidence before sending again.",
+              "Tailored version saved in Experience. Review the evidence before sending again.",
             );
           }}
         />
@@ -197,7 +183,7 @@ function Review({
   choice: Choice;
   workspace: Workspace;
   opening: Opening;
-  agent: Receipt;
+  agent?: Receipt;
   report: (entry: FitReceipt) => void;
   saved: (
     record: Awaited<ReturnType<typeof saveTailored>>,
@@ -211,11 +197,74 @@ function Review({
     number +
     " · " +
     version.versionId.slice(0, 8);
-  const { provider, engine } = agent;
   const stories = useMemo(
     () => confirmedStories(version.companies, record.source),
     [version, record.source],
   );
+  // Keep local wording edits with the version, separate from the approval
+  // and streamed feedback for a specific model test.
+  const [draft, setDraft] = useState<TailoringDraft>();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  return (
+    <>
+      {agent && (
+        <CheckFit
+          key={modelConsentKey(workspace.plan, agent)}
+          choice={choice}
+          workspace={workspace}
+          opening={opening}
+          agent={agent}
+          stories={stories}
+          label={label}
+          report={report}
+          complete={setDraft}
+        />
+      )}
+      {draft && (
+        <Tailor
+          key={draft.id}
+          checks={draft.checks}
+          stories={stories}
+          input={draft.input}
+          save={async (edits, retainEvidence) => {
+            const copy = await saveTailored(
+              {
+                openingId: opening.id,
+                resumeId: record.id,
+                versionId: version.versionId,
+                label,
+              },
+              record.draft.lifetime,
+              opening.title + " (tailored)",
+              edits,
+              retainEvidence,
+            );
+            saved(copy, mounted.current);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function CheckFit({
+  choice, workspace, opening, agent, stories, label, report, complete,
+}: {
+  choice: Choice;
+  workspace: Workspace;
+  opening: Opening;
+  agent: Receipt;
+  stories: ReturnType<typeof confirmedStories>;
+  label: string;
+  report: (entry: FitReceipt) => void;
+  complete: (draft: TailoringDraft) => void;
+}) {
+  const { version, record } = choice;
+  const { provider, engine } = agent;
   const task = useMemo<FitTask>(
     () => ({
       kind: "fit",
@@ -242,14 +291,7 @@ function Review({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
-  const mounted = useRef(false);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      active.current?.abort();
-    };
-  }, []);
+  useLayoutEffect(() => () => active.current?.abort(), []);
   async function send() {
     if (active.current || !input) return;
     const controller = new AbortController();
@@ -272,9 +314,7 @@ function Review({
       );
       if (
         JSON.stringify(posting?.opening) !== JSON.stringify(opening) ||
-        !testedModels(next.plan).some(
-          (test) => modelConsentKey(next.plan, test) === consent,
-        )
+        modelConsentKey(next.plan, defaultModel(next.plan)) !== consent
       )
         throw Error();
       latest = next;
@@ -324,6 +364,7 @@ function Review({
       if (!checked) throw Error();
       receipt.outcome = "Completed";
       setResult(checked.checks);
+      complete({ id: receipt.id, checks: checked.checks, input });
     } catch {
       if (receipt && signal.aborted) receipt.outcome = "Canceled";
       setRows([]);
@@ -447,28 +488,6 @@ function Review({
           </article>
         );
       })}
-      {result && (
-        <Tailor
-          checks={result}
-          stories={stories}
-          input={input}
-          save={async (edits, retainEvidence) => {
-            const copy = await saveTailored(
-              {
-                openingId: opening.id,
-                resumeId: record.id,
-                versionId: version.versionId,
-                label,
-              },
-              record.draft.lifetime,
-              opening.title + " (tailored)",
-              edits,
-              retainEvidence,
-            );
-            saved(copy, mounted.current);
-          }}
-        />
-      )}
     </>
   );
 }

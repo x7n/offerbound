@@ -4,6 +4,8 @@ test("the static Prism mark and favicon follow the theme without moving the head
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/agents");
+  await page.getByLabel("Appearance").selectOption("system");
   await page.goto("/");
   const brand = page.getByRole("link", { name: "Offerbound", exact: true });
   const mark = brand.locator('[aria-hidden="true"]');
@@ -64,6 +66,27 @@ test("all seven sections follow Settings at narrow and desktop widths", async ({
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         page.viewportSize()!.width,
       );
+    }
+  }
+});
+
+test("a fresh browser starts light and honors each saved appearance across reloads", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/agents");
+  const appearance = page.getByRole("combobox", { name: "Appearance" });
+  const body = page.locator("body");
+  await expect(appearance).toHaveValue("light");
+  await expect(body).toHaveCSS("background-color", "rgb(247, 245, 242)");
+  expect(await page.evaluate(() => localStorage.getItem("offerbound.preferences.v1"))).toBeNull();
+  for (const theme of ["dark", "light", "system"]) {
+    await appearance.selectOption(theme);
+    await page.reload();
+    await expect(appearance).toHaveValue(theme);
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const effective = theme === "system" ? colorScheme : theme;
+      await expect(body).toHaveCSS("background-color",
+        effective === "light" ? "rgb(247, 245, 242)" : "rgb(23, 21, 26)");
     }
   }
 });

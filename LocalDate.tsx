@@ -1,5 +1,5 @@
 import { readPlanStorage, readWorkspace, writeWorkspace } from "./plan";
-import { preferencesFrom, storedPreferences, zones, type Defaults } from "./preferences";
+import { preferencesFrom, storedPreferences, type Defaults } from "./preferences";
 import { frequencies } from "./watches";
 import {
   createContext,
@@ -76,47 +76,32 @@ export function General() {
     }
   }
   return (
-    <section className="panel">
-      <h2>General</h2>
-      <p>
-        Changes save automatically in this browser. The Today banner stays dark.
-      </p>
-      <div className="grid">
-        <label>
-          Appearance
-          <select
-            value={preferences.appearance}
-            onChange={(e) => save({ appearance: e.target.value as Defaults["appearance"] })}
-          >
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
-        <label>
-          Workspace time zone
-          <select
-            value={preferences.timeZone}
-            onChange={(e) => save({ timeZone: e.target.value })}
-          >
-            <option value="">Device time zone</option>
-            {zones.map((zone) => (
-              <option key={zone}>{zone}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Default frequency for new watches
-          <select value={preferences.cadence}
-            onChange={e => save({ cadence: e.target.value as Defaults["cadence"] })}>
-            {Object.keys(frequencies).map(f => <option key={f}>{f}</option>)}
-          </select>
-        </label>
+    <section className="panel preferences">
+      <div className="setting-row">
+        <div>
+          <h2 id="appearance-label">Appearance</h2>
+          <p>Choose how Offerbound looks.</p>
+        </div>
+        <select
+          aria-labelledby="appearance-label"
+          value={preferences.appearance}
+          onChange={(e) => save({ appearance: e.target.value as Defaults["appearance"] })}
+        >
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
       </div>
-      <small>
-        Today is {useLocalDate()} for scheduling and new entries. Saved calendar
-        dates stay fixed. Activity timestamps use device time.
-      </small>
+      <div className="setting-row">
+        <div>
+          <label htmlFor="watch-frequency">Default frequency for new watches</label>
+          <small>Today is {useLocalDate()} in this browser.</small>
+        </div>
+        <select id="watch-frequency" value={preferences.cadence}
+          onChange={e => save({ cadence: e.target.value as Defaults["cadence"] })}>
+          {Object.keys(frequencies).map(f => <option key={f}>{f}</option>)}
+        </select>
+      </div>
       {error && (
         <p role="alert">
           Could not save defaults. Check browser storage and try again.
@@ -126,20 +111,13 @@ export function General() {
   );
 }
 
-function workspaceDate(instant: Date, timeZone: string) {
-  return instant.toLocaleDateString("sv-SE", {
-    timeZone: timeZone || undefined,
-  });
-}
-
-// URL intake can finish after midnight or a change in another tab.
-export function currentWorkspaceDate() {
-  const { timeZone } = preferencesFrom(read());
-  return workspaceDate(new Date(), timeZone);
+// URL intake can finish after local midnight.
+export function currentLocalDate() {
+  return new Date().toLocaleDateString("sv-SE");
 }
 
 export function LocalDateProvider({ children }: { children: ReactNode }) {
-  const { appearance, timeZone } = usePreferences();
+  const { appearance } = usePreferences();
   useEffect(() => {
     document.documentElement.dataset.appearance = appearance;
   }, [appearance]);
@@ -150,7 +128,7 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       const instant = new Date();
       setNow(instant);
-      // Check on minute boundaries so zoned midnight also follows DST changes.
+      // Check on minute boundaries so local midnight also follows DST changes.
       timer = window.setTimeout(refresh, 60000 - (instant.getTime() % 60000));
     }
     refresh();
@@ -162,9 +140,8 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("pageshow", refresh);
     };
   }, []);
-  const date = workspaceDate(now, timeZone);
+  const date = now.toLocaleDateString("sv-SE");
   const time = now.toLocaleTimeString("en-GB", {
-    timeZone: timeZone || undefined,
     hourCycle: "h23",
     hour: "2-digit",
     minute: "2-digit",

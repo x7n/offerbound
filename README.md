@@ -102,9 +102,9 @@ Capture does not monitor boards or submit applications.
 
 In the [local workspace](#optional-local-agents), choose **Check resume fit**
 on a saved opening with a job description. The check uses the saved text
-without fetching the posting again. Select a specific saved version and an
-eligible connection and model. Fit starts with no model selected, even
-when you have a default. If the version has no verified stories, confirm the
+without fetching the posting again. Select a specific saved version and
+check the tested default shown from **Settings**.
+If the version has no verified stories, confirm the
 evidence, approve wording in **Experience** and
 [save a new version](#save-and-reopen-a-resume).
 
@@ -115,8 +115,9 @@ local. Check the shared text for personal details and any rewrite answers
 included in the wording before sending.
 **Cancel check** stops the review. After cancellation or failure, check the
 preview before choosing **Retry**, which sends a new request. Switching
-versions, connections or models clears feedback and unsaved wording edits.
-Retesting the selected model also clears them. Fit receipts remain visible
+versions clears feedback and unsaved wording edits. A changed or retested
+default clears feedback but keeps wording edits until the next successful
+check for that version. Fit receipts remain visible
 across checks until you close the panel or delete the resume.
 
 Feedback can arrive in stages. Once validated, each quoted requirement earns
@@ -140,8 +141,7 @@ The base and its working draft stay unchanged. The copy retains available
 source text for evidence checks, even if you delete the base. Restored
 resumes have only saved source blocks. The uploaded file stays out.
 If you stay in the same review while saving, the copy is selected.
-Otherwise, select it under **Saved resume version**. Each version change
-clears the destination. Choose the fit agent and model again, review the
+Otherwise, select it under **Saved resume version**. For each version, review the
 exact evidence and select **Approve and send** to recheck it.
 
 ## Company workspace
@@ -180,8 +180,8 @@ every role. Choose **Practice question** to write a behavioral response or
 a [system design](docs/system-design-practice.md). You can also add and edit
 coding questions here.
 
-For optional system design feedback, [connect and test a local
-agent](#optional-local-agents). Check one section for coaching or choose
+For optional system design feedback, [set a tested default
+model](#optional-local-agents). Check one section for coaching or choose
 **Evaluate full design** for scores. Review what each request shares
 before choosing **Approve and send**.
 
@@ -196,7 +196,7 @@ even when you select a role.
 
 For behavioral questions, write your answer or choose **Start from a
 private story** and confirm the text to copy. For optional feedback,
-[connect and test a local agent](#optional-local-agents), then choose
+[set a tested default model](#optional-local-agents), then choose
 **Evaluate response**. Review the model, request count and text before
 **Approve and send**. Company checks can share private runbook notes and
 examples. Choose **Improve with agent** on a finding to add evidence.
@@ -267,7 +267,7 @@ cannot be deleted, even after the application closes.
 Add a follow-up date and describe the action in **Next step**. Use
 **Mark follow-up done** after completing it.
 
-Today checks all companies in the [workspace time zone](#settings).
+Today checks all companies using the [device clock](#settings).
 Remaining interviews today come first, then overdue and due follow-ups
 (oldest first), future interviews, unfinished practice, local watch matches
 and saved openings without an application. Today skips interviews and
@@ -352,20 +352,20 @@ port's watch database. Existing browser preferences can sync again on return.
 
 ## Settings
 
-Open **Settings** at `/agents`. General saves preferences
-in this browser at this origin. Appearance follows the system unless you
-choose Light or Dark. Resume Studio follows this choice. The Today hero
+Open **Settings** at `/agents`. Preferences are saved in this browser
+at this origin. Appearance starts in Light. Choose Dark for a dark theme
+or System to follow your device. Resume Studio follows this choice. The Today hero
 keeps its dark background in both themes. See the [Prism theme contract](docs/prism.md).
-The workspace time zone defaults to the device time zone. It
+The device clock
 sets today for goal dates, interview priority, new round practice entries
-and manual openings. **Next** in Applications also uses the workspace clock
-to compare interview times. URL imports use the workspace date when the
+and manual openings. **Next** in Applications also uses the device clock
+to compare interview times. URL imports use the device date when the
 posting arrives. Saved calendar dates stay fixed. You can edit weekly hours
 without changing a saved goal date even if it is now in the past.
 Activity timestamps and the browser tab icon follow device settings.
 New company watches start with Daily unless you change the default frequency
-in General. Existing watches keep their own frequency.
-Use **Backup & Restore** for a
+in Settings. Existing watches keep their own frequency.
+Use **Backup and restore** for a
 [partial local export, preview and confirmed restore](docs/backup.md).
 General defaults are optional on both download and restore. Start restored
 watches separately and authorize agents on the receiving device.
@@ -388,37 +388,32 @@ before sending. No credentials go into Offerbound. Verified interfaces are
 and [Claude Code print mode](https://code.claude.com/docs/en/headless)
 2.1.358. Access to individual models varies by account.
 
-Defaults, practice feedback, fit checks, resume scans and story rewrites use
-eligible models. A successful test counts only while its connection remains
-saved.
+A successful test counts only while its connection remains saved.
 A failed or canceled retest blocks that model across shortcuts for the
 same provider until it passes again, even if you remove the shortcut
 that failed. A failed addition does not count as a retest.
 
-1. In **Settings**, name a connection and choose a model. Connect and Test
+1. In **Settings**, connect Codex or Claude Code. Connecting and testing
    send a fixed synthetic rollout example and may use your allowance.
-   A successful connection saves the requested engine. **Add another**
-   creates a separate named shortcut to the same CLI login. Account switching
-   happens outside Offerbound. **Set as default** preselects a connection
-   and engine for new assessments and practice feedback
-   while that model remains eligible. You can choose a different connection
-   for one evaluation without changing the default. After a successful
-   retest of your selected model, review sharing again before sending. See
-   [resume scan selection](#scan-a-resume-with-a-connected-agent) for
-   separate sharing controls.
+   In **Default**, choose a model under a connected provider.
+   An untested choice requires **Test and set default**. Use **Setup and
+   connection settings** to name, test or remove shortcuts. **Add another**
+   creates a separate shortcut to the same CLI login. Account switching
+   happens outside Offerbound. Assessments, practice feedback, fit checks,
+   scans, manual resume requests and rewrites use this tested default.
+   After a change or retest, review sharing again before sending.
    Remove clears that connection and its default, keeping the CLI signed
    in and history intact. Removing the last shortcut disconnects the provider.
-   **Settings** opens in a new tab from an editor or while you have an
-   unsaved posting URL on **Today** or **Openings**.
+   **Settings** opens in the same tab. Use Back to return to your draft.
+   If the default is missing or unavailable, choose a tested default in
+   Settings. Offerbound does not switch to another model on its own.
 2. Save “Pause the rollout.” on A stalled rollout. Expand the saved
    attempt on Today and choose **Assess this attempt**. Edit the copy
-   if needed. Check the connection and choose an engine for this assessment.
+   if needed. Check the displayed default.
    Review the question, answer and rubric.
    The assistance label stays local. Choose
    **Cancel sharing** or **Approve and send**. Editing the answer or
-   changing engines closes the review. If the plan changes in another tab,
-   a valid destination stays selected. If the selection clears, choose
-   another destination. Review sharing again before sending.
+   changing the default closes the review. Review sharing again before sending.
 3. To reassess, open **Review assessment requests** on Today. Expand
    **Submitted work** and choose **Reuse answer** to start from a previous
    submission. You can edit the copy without changing the saved attempt.
@@ -554,10 +549,10 @@ Drop or choose a text PDF (up to 50 pages), Word DOCX,
 UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
 Check the agent, model and sharing notice **before** choosing a file,
 dropping it or pasting into the empty resume field. Each action saves a
-local original and starts a scan immediately if an
-[eligible model](#scan-a-resume-with-a-connected-agent) is
-selected and the recognized text fits the scan limits. For a private
-import, choose **Keep everything local** first.
+local original. Without a [tested default](#scan-a-resume-with-a-connected-agent)
+or with **Keep everything local** checked, the import stays private.
+Otherwise, the same action authorizes an immediate scan if the recognized
+text fits the scan limits.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
 legacy .doc files. A local worker reads files. Use **Show original resume**
 to inspect reading order. If extraction fails, paste readable text to
@@ -661,14 +656,16 @@ before choosing **Save story**. Leaving the form discards unsaved wording.
 
 ### Scan a resume with a connected agent
 
-Scans initially select the most recently tested
-[eligible provider and model](#optional-local-agents), regardless of
-your evaluation default.
+Scans show the [tested Settings default](#optional-local-agents).
+Check the model and scope before choosing, dropping or pasting a resume.
 
-If no model qualifies or another tab invalidates your selection, the
-scan stays local and **Include Profile** resets. To scan a saved original,
+If the default changes, is retested or becomes unavailable while the
+form is open, sharing turns off and **Include Profile** resets. Review the
+new destination before clearing **Keep everything local**.
+To scan a saved original,
 open **Scan saved original** or **Connect or resume scan**. Test a
-connection in Settings if needed, then select the model and choose
+connection in Settings if needed, set the default and return with Back.
+Clear **Keep everything local** if checked, review the scope and choose
 **Start scan**.
 
 Each scan can use up to two calls against your allowance, one for
@@ -739,12 +736,11 @@ Add role locations and dates or mark a role **Present**. Use **Add role
 or team** within a company and **Add story** for more contributions.
 **Export TXT** under Approved wording includes only approved stories.
 
-For **Extract stories** and **Evaluate with runbook**, choose any listed
-model from a connected provider. Before each call, Offerbound checks that
-the draft is saved and current. If another tab changes it, reopen the draft
-and preview the remaining requests again. If you test that model in another
-tab or remove every connection that provider had when you opened the
-preview, choose **Preview requests** again before sending.
+**Extract stories** and **Evaluate with runbook** use the tested Settings
+default. Before each call, Offerbound checks that the draft is saved and
+current. If another tab changes it, reopen the draft and preview the
+remaining requests again. If the default changes or is retested, choose
+**Preview requests** again before sending.
 
 1. Choose **Keep everything local** and paste “EXPERIENCE”,
    “Northwind | Engineer” and “Built tests.” on separate lines.
@@ -755,8 +751,7 @@ preview, choose **Preview requests** again before sending.
    Unknown outcomes can stay empty. Confirm the evidence and
    approve the wording. Export TXT or copy it into the original layout.
    Editing the role or story reopens approval and keeps prior exports.
-2. For an imported resume, choose **Extract stories** and a connected
-   agent on the local server.
+2. For an imported resume, choose **Extract stories** on the local server.
    No excerpts are preselected. Suggestions use recognizable English headings
    or job titles and evidence. Choose or paste an exact role excerpt with
    dates or location as applicable, followed by narrative or bulleted work.
@@ -779,8 +774,7 @@ preview, choose **Preview requests** again before sending.
    from the context, contribution or outcome. These checks cannot establish
    that every claim is true.
 4. Choose **Evaluate with runbook**, set role and level, and select stories.
-   Choose a destination for each manual transfer. Switching modes, canceling
-   sharing or sending clears the selection and destination.
+   Switching modes, canceling sharing or sending clears the selection.
    Check the preview for role details (including location) and draft wording.
    Stories with a contribution can be evaluated before export approval.
    Each review makes three calls over the same selection for scope, impact and
@@ -795,7 +789,7 @@ Open **Resume evaluation runbook** to edit Scope, Impact and Overall for
 this draft. **Save new version** keeps the earlier rules and findings.
 **Rerun evaluation** prepares a general review when there is no target.
 Each rerun starts with no stories selected. Select the stories to share,
-choose a model and check the exact prompts before sending.
+check the default and the exact prompts before sending.
 Edits during review stop outdated results. Earlier completed checks remain.
 If you scroll away during a manual review or rewrite, choose **Follow review**
 or **Follow rewrite** to resume following progress.
@@ -804,7 +798,7 @@ Open a company to see feedback beside its story. If a quote cannot identify
 one story, it stays in the review summary. If you change the runbook or
 any reviewed story, rerun evaluation for fresh feedback.
 **Help me rewrite** asks about the missing evidence. Write one complete
-sentence and choose a tested model each time you open the rewrite.
+sentence and check the displayed default before approving the rewrite.
 Check **Review exact request** for personal details. One call shares the
 story facts and current wording, quote, answer, role, level and versioned
 criteria. Profile fields and other stories stay local.

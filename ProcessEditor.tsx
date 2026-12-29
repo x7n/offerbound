@@ -42,6 +42,8 @@ function blank(): Stage {
     order: "Single",
   };
 }
+const missingModel = "Choose a tested default model in Settings to draft with AI.";
+
 function Intake({
   plan,
   start,
@@ -58,6 +60,8 @@ function Intake({
   useEffect(() => () => active.current?.abort(), []);
   const agent = defaultModel(plan);
   const consent = modelConsentKey(plan, agent);
+  if (agent && error === missingModel) setError("");
+  if (approval && approval !== consent) setApproval(undefined);
   const coach = { kind: "process", description: description.trim() };
   async function send() {
     if (active.current || !agent || !consent || consent !== approval) return;
@@ -200,10 +204,7 @@ function Intake({
             onClick={() => {
               if (!coach.description)
                 return setError("Describe at least one interview stage.");
-              if (!agent)
-                return setError(
-                  "Choose a tested default model in Settings to draft with AI.",
-                );
+              if (!agent) return setError(missingModel);
               setError("");
               setApproval(consent);
             }}
@@ -224,11 +225,7 @@ function Intake({
       {error && (
         <p role="alert">
           {error}{" "}
-          {!agent && (
-            <Link href="/agents" target="_blank" rel="noopener">
-              Settings (opens in a new tab)
-            </Link>
-          )}
+          {!agent && <Link href="/agents">Settings</Link>}
         </p>
       )}
     </>

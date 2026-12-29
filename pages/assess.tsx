@@ -2,70 +2,46 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import {
-  Connections,
-  profilesFor,
   Feedback,
   AgentStatus,
   ReceiptView,
   type Agent,
 } from "../AgentControls";
-import { profileLabel, providers, type Assessment } from "../agents";
+import { DefaultModel } from "../DefaultModel";
+import { providers, type Assessment } from "../agents";
 import {
-  matchesProfile,
+  defaultModel,
   notifyPlanChange,
   questions,
   readWorkspace,
   subscribeExternalPlan,
-  testedModels,
   type Workspace,
 } from "../plan";
 
 export default function Assess({
   plan,
-  save,
   isCurrent,
   agent,
-}: Workspace & { agent: Agent }) {
+  showStatus,
+}: Workspace & { agent: Agent; showStatus: boolean }) {
   const router = useRouter();
   const attempt = plan.attempts.find((a) => a.id === router.query.id);
   const question = questions.find((q) => q.id === attempt?.question);
   const [draft, setAnswer] = useState<string>();
   const answer = draft ?? attempt?.response ?? "";
   const [assistance, setAssistance] = useState("Unspecified");
-  const saved = profilesFor(plan);
-  // Preserve the original select values for the first connection per CLI.
-  const profiles = saved.map((p) => ({
-    ...p,
-    value:
-      saved.find((item) => item.provider === p.provider) === p
-        ? p.provider
-        : p.id,
-  }));
-  const [destination, setDestination] = useState<{ id: string; engine?: string }>({
-    id: plan.defaultProfile ?? "",
-  });
-  const selected = profiles.find((p) => p.id === destination.id);
+  const selected = defaultModel(plan);
   const provider = selected?.provider;
-  const engine = destination.engine ?? selected?.engine ?? "";
+  const engine = selected?.engine;
   const [review, setReview] = useState<Pick<Workspace, "isCurrent">>();
   const [stale, setStale] = useState(false);
-  function clearDestination() {
-    setDestination({ id: "" });
-    setReview(undefined);
-  }
   useEffect(() => subscribeExternalPlan(() => setReview(undefined)), []);
-  const invalidDefault = selected && destination.engine === undefined &&
-    (selected.id !== plan.defaultProfile ||
-      !testedModels(plan).some((test) => matchesProfile(test, selected)));
-  if (destination.id && (!selected || invalidDefault)) {
-    clearDestination();
-    return null;
-  }
+  if (review && review.isCurrent !== isCurrent) setReview(undefined);
   if (!attempt || !question)
     return (
       <>
         <h1 tabIndex={-1}>Attempt unavailable</h1>
-        <AgentStatus agent={agent} />
+        {showStatus && <AgentStatus agent={agent} />}
         <Link href="/">Today</Link>
       </>
     );
@@ -79,7 +55,6 @@ export default function Assess({
     setReview(undefined);
     if (!review.isCurrent()) {
       if (readWorkspace()) notifyPlanChange();
-      else clearDestination();
       setStale(true);
       return;
     }
@@ -87,8 +62,8 @@ export default function Assess({
     if (!run) return;
     const record: Assessment = {
       ...run.receipt,
-      profileId: selected?.id,
-      profileName: selected?.name,
+      profileId: selected?.profileId,
+      profileName: selected?.profileName,
       evidence,
       assistance,
       feedback: run.feedback,
@@ -131,66 +106,7 @@ export default function Assess({
             ))}
           </select>
         </label>
-        <details
-          open={!plan.connections.length}
-          onToggle={(e) => {
-            if (e.currentTarget.open) setReview(undefined);
-          }}
-        >
-          <summary>Manage connections</summary>
-          <Connections
-            plan={plan}
-            save={save}
-            agent={agent}
-            onManage={() => setReview(undefined)}
-          />
-        </details>
-        {plan.connections.length > 0 && (
-          <div className="grid">
-            <label>
-              Connection
-              <select
-                value={selected?.value ?? ""}
-                disabled={!!agent.running}
-                onChange={(e) => {
-                  const next = profiles.find((p) => p.value === e.target.value);
-                  setReview(undefined);
-                  setStale(false);
-                  setDestination({
-                    id: next?.id ?? "",
-                    engine: next && providers[next.provider].engines.includes(next.engine)
-                      ? next.engine
-                      : "",
-                  });
-                }}
-              >
-                <option value="">Choose a connection</option>
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.value}>
-                    {profileLabel(p.provider, p.name)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Engine
-              <select
-                value={engine}
-                disabled={!provider || !!agent.running}
-                onChange={(e) => {
-                  setDestination({ ...destination, engine: e.target.value });
-                  setReview(undefined);
-                }}
-              >
-                <option value="">Choose an engine</option>
-                {provider &&
-                  providers[provider].engines.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-              </select>
-            </label>
-          </div>
-        )}
+        <DefaultModel model={selected} />
         {answer.length > 8000 && (
           <p role="alert">Shorten the shared answer to 8,000 characters.</p>
         )}
@@ -199,7 +115,7 @@ export default function Assess({
             <h2>
               Share with {providers[provider].name} · {engine}
             </h2>
-            <p>Connection · {selected?.name}</p>
+            <p>Connection · {selected?.profileName}</p>
             <p>
               Only these three items go to the provider through your current CLI
               account. Usage may apply.
@@ -238,7 +154,7 @@ export default function Assess({
             Nothing sent. Check your saved plan and review sharing again.
           </p>
         )}
-        <AgentStatus agent={agent} attemptId={attempt.id} />
+        {showStatus && <AgentStatus agent={agent} attemptId={attempt.id} />}
         <Link href="/">Return to Today</Link>
       </section>
       {attempt.assessments.map((a) => (

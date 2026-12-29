@@ -1,13 +1,14 @@
 import { useWatchResults } from "../Monitoring";
-import Intake, { type IntakePageProps } from "../Intake";
+import type { TargetNavigation } from "../readiness";
+import Intake from "../Intake";
 
-export default function Openings(props: IntakePageProps) {
+export default function Openings(props: TargetNavigation) {
   const { results } = useWatchResults(props);
   return (
     <>
       <h1 tabIndex={-1}>Openings</h1>
       {results}
-      <Intake navigation={props} setHasDraft={props.setHasDraft} inbox />
+      <Intake navigation={props} inbox />
     </>
   );
 }

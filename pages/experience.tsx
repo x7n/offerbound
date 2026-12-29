@@ -141,24 +141,28 @@ function ExperienceLibrary(workspace: Workspace) {
       if (typeof data !== "string") return;
       remoteDeletion(data);
     };
+    let active = true;
     library()
       .then((rows) => {
+        if (!active) return;
         rows.sort(
           (a, b) => Number(pending.has(b.id)) - Number(pending.has(a.id)),
         );
         setRecords(rows);
-        setSelected(
-          rows.length && pending.has(rows[0].id)
-            ? rows[0].id
-            : initialSelection(rows),
-        );
+        // Restores add records without replacing an open editor or intake.
+        setSelected((selection) => {
+          if (selection !== undefined) return selection;
+          if (!rows.length) return "";
+          return pending.has(rows[0].id) ? rows[0].id : initialSelection(rows);
+        });
       })
       .catch(() => setError(true));
     return () => {
+      active = false;
       deletions.current = null;
       channel.close();
     };
-  }, []);
+  }, [workspace.plan.restoreId]);
   async function open(id: string | null | undefined, message = "") {
     setNotice(message);
     if (id !== "") {
@@ -166,7 +170,7 @@ function ExperienceLibrary(workspace: Workspace) {
       try {
         const rows = await library();
         setRecords(rows);
-        if (id === undefined) id = rows.find((r) => !r.draft.archived)?.id;
+        if (id === undefined) id = rows.find((r) => !r.draft.archived)?.id ?? (rows.length ? null : "");
         else if (id !== null && !rows.some((row) => row.id === id)) {
           setSelected(null);
           setNotice("This resume is no longer available.");
@@ -247,7 +251,7 @@ function ExperienceLibrary(workspace: Workspace) {
         )}
         {/* Keep the intake mounted so Back preserves the chosen transfer scope. */}
         <div hidden={blank}>
-          <ExperienceTabs busy={libraryBusy || !!importStatus}>
+          <ExperienceTabs busy={libraryBusy || !!importStatus} restoreId={workspace.plan.restoreId}>
             {notice && <p role="status">{notice}</p>}
             {records.length && selected !== "" ? (
               <Library

@@ -1,13 +1,14 @@
 # Local backup and restore
 
-In [Settings](../README.md#settings) under **Backup & Restore**, review the
-coverage and exclusions before choosing **Download backup**. Save the
+In [Settings](../README.md#settings), expand **What’s in a backup?** to
+review coverage and exclusions before choosing **Download backup**. Save the
 unencrypted JSON privately. It may contain contact details, private answers,
 source excerpts and anything pasted into free text, including sensitive links.
-Offerbound does not scan your writing for secrets. No agent, server, upload,
-watch enrollment or authorization is needed to read or restore a file.
+Offerbound does not scan your writing for secrets. The browser reads and
+restores the file locally without sending it to a server. No agent,
+watch enrollment or authorization is needed.
 
-Choose **Inspect backup** and select the file. The preview reports counts by
+Choose **Upload backup** and select the file. The preview reports counts by
 record type, including IDs absent here, identical records and conflicting
 content under the same ID. Only exported fields count. Comparison ignores
 object key order but preserves list order. The preview reflects this browser
@@ -180,8 +181,7 @@ Downloads use version 2. It extends the five required version 1 arrays.
   elements such as images block export instead of losing part of a drawing.
 
 Checking **Include General defaults** adds an optional `defaults` object.
-For example, a device using dark mode, UTC and weekly checks can export
-these settings.
+This example shows dark mode and weekly checks with a legacy UTC preference.
 
 ```json
 {
@@ -191,8 +191,10 @@ these settings.
 }
 ```
 
-Appearance accepts system, light or dark. The time zone must be empty
-(device), UTC or a supported zone. Frequency accepts Daily, Weekly or
+Appearance accepts system, light or dark. The legacy time zone field accepts
+an empty string, UTC or a supported zone for compatibility. Scheduling uses
+the device clock and leaves stored event dates and times intact.
+Frequency accepts Daily, Weekly or
 Every 6 hours. Applying defaults requires a second opt-in during preview.
 The version 1 reader migrates records in memory with no defaults, keeping the
 receiving device's preferences. Version 1 save times are normalized to
@@ -239,8 +241,8 @@ compares the preview again while holding the exclusive lock. It stages the
 plan and selected defaults under a fresh localStorage key and publishes
 its generation ID in one write. Recovery removes the inactive plan
 and clears the pending marker under the library lock.
-Storage must temporarily accommodate both plans. Later edits in
-General use the separate preferences key and the selected defaults' ID.
+Storage must temporarily accommodate both plans. Later edits to General
+defaults use the separate preferences key and the selected defaults' ID.
 They never rewrite the plan. A failed restore write
 rolls back just the journaled additions. After interruption, the next library
 open checks that ID before showing any records. It keeps committed additions

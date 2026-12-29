@@ -4,10 +4,11 @@ import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { ExternalLink, CircleCheck } from "lucide-react";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import { CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
-import { questions, usePlan } from "../plan";
+import { usePlan } from "../plan";
 import { LocalDateProvider } from "../LocalDate";
 import "../styles.css";
 import "../resume/studio.css";
@@ -29,7 +30,6 @@ export default function App({ Component }: AppProps) {
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;
-  const [hasDraft, setHasDraft] = useState(false);
   const [search, setSearch] = useState("");
   const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<{
@@ -57,13 +57,13 @@ export default function App({ Component }: AppProps) {
   const section = sections[router.pathname as keyof typeof sections];
   const ready = typeof workspace !== "string" && router.isReady;
   const agentPage = ready && (router.pathname === "/agents" || router.pathname === "/assess");
-  const editing =
-    hasDraft ||
-    router.pathname === "/experience" ||
-    router.pathname === "/targets" ||
-    router.pathname === "/assess" ||
-    (router.pathname === "/practice" &&
-      questions.some((q) => q.id === router.query.question));
+  // Keep one editor in memory during a Settings visit. Its query must stay
+  // intact while hidden. Keep effects mounted so returning cannot replay a scan.
+  const settings = router.pathname === "/agents";
+  const [editor, setEditor] = useState({ Component, router });
+  if (!settings && (editor.router !== router || editor.Component !== Component))
+    setEditor({ Component, router });
+  const Editor = editor.Component;
   const pageKey = router.pathname === "/applications" ? router.pathname : router.asPath;
   const previousPath = useRef<string | null>(null);
   useEffect(() => {
@@ -114,24 +114,16 @@ export default function App({ Component }: AppProps) {
           </Link>
           <nav aria-label="Sections">
             {Object.entries(sections).map(([path, label]) => {
-              const separate = path === "/agents" && editing;
               return (
                 <Link
                   key={path}
                   href={path}
-                  target={separate ? "_blank" : undefined}
-                  rel={separate ? "noopener" : undefined}
                   aria-label={
-                    separate
-                      ? "Settings (opens in a new tab)"
-                      : path === "/openings" && router.query.company
-                        ? "All openings"
-                        : undefined
+                    path === "/openings" && router.query.company ? "All openings" : undefined
                   }
                   aria-current={section === label ? "page" : undefined}
                 >
                   {label}
-                  {separate && <ExternalLink aria-hidden="true" size={14} />}
                 </Link>
               );
             })}
@@ -158,27 +150,30 @@ export default function App({ Component }: AppProps) {
           </p>
         ) : ready ? (
           <Monitoring plan={workspace.plan} probe={router.query.view === "Openings"}>
-            <Component
-              key={pageKey}
-              {...(router.pathname === "/targets" && { search, setSearch })}
-              {...((router.pathname === "/" || router.pathname === "/openings") && {
-                hasDraft,
-                setHasDraft,
-              })}
-              {...workspace}
-              agent={agentPage ? agent : undefined}
-              clearStatus={() => {
-                setStatus(null);
-                setSaveError("");
-              }}
-              onSaveError={(message: string) => {
-                setStatus(null);
-                setSaveError(message);
-              }}
-              onSaved={(message: string, pendingNavigation: boolean) =>
-                setStatus({ message, pendingNavigation })
-              }
-            />
+            {settings && <Component {...workspace} agent={agent} />}
+            {editor.router.pathname !== "/agents" && (
+              <div hidden={settings} inert={settings} style={{ display: settings ? "none" : "contents" }}>
+                <RouterContext.Provider value={editor.router}>
+                  <Editor
+                    key={editor.router.pathname === "/applications" ? "/applications" : editor.router.asPath.split("#", 1)[0]}
+                    {...(editor.router.pathname === "/targets" && { search, setSearch })}
+                    {...workspace}
+                    {...(editor.router.pathname === "/assess" && { agent, showStatus: !settings })}
+                    clearStatus={() => {
+                      setStatus(null);
+                      setSaveError("");
+                    }}
+                    onSaveError={(message: string) => {
+                      setStatus(null);
+                      setSaveError(message);
+                    }}
+                    onSaved={(message: string, pendingNavigation: boolean) =>
+                      setStatus({ message, pendingNavigation })
+                    }
+                  />
+                </RouterContext.Provider>
+              </div>
+            )}
           </Monitoring>
         ) : (
           <p role="status">Loading plan…</p>

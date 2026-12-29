@@ -1,5 +1,5 @@
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import { DefaultModel } from "./DefaultModel";
 import { useEffect, useRef, useState } from "react";
 import { ReceiptView } from "./AgentControls";
 import { profileLabel, type Receipt } from "./agents";
@@ -27,11 +27,10 @@ import {
 import type { Session } from "./interviews";
 import { useLocalDate } from "./LocalDate";
 import {
-  evaluationKey,
   modelConsentKey,
   readWorkspace,
   subscribePlan,
-  testedModels,
+  defaultModel,
   type Company,
   type Plan,
 } from "./plan";
@@ -202,9 +201,7 @@ export function DesignPractice({
   const reports = s.design?.reports ?? [],
     runbook = company.runbookVersion ?? 1;
   const date = useLocalDate();
-  const models = testedModels(plan);
-  const [selection, select] = useState(evaluationKey(models[0]));
-  const agent = models.find((m) => evaluationKey(m) === selection);
+  const agent = defaultModel(plan);
   const [review, setReview] = useState<{ check?: Section; key: string }>();
   const [running, setRunning] = useState<DesignTask>();
   const [partial, setPartial] = useState("");
@@ -277,6 +274,7 @@ export function DesignPractice({
     review && agent && review.key === key(review.check)
       ? tasks(review.check)
       : undefined;
+  if (review && !pending) setReview(undefined);
   const current = (r: Report) =>
     r.complete &&
     r.rubric === rubric &&
@@ -505,30 +503,8 @@ export function DesignPractice({
             ))}
           </select>
         </label>
-        <label>
-          Agent and model
-          <select
-            disabled={locked}
-            value={agent ? selection : ""}
-            onChange={(e) => {
-              select(e.target.value);
-              setReview(undefined);
-            }}
-          >
-            <option value="">Choose a tested model</option>
-            {models.map((m) => (
-              <option key={m.id} value={evaluationKey(m)}>
-                {profileLabel(m.provider, m.profileName)} · {m.engine}
-              </option>
-            ))}
-          </select>
-        </label>
+        <DefaultModel model={agent} />
       </div>
-      {!agent && (
-        <Link href="/agents" target="_blank" rel="noopener">
-          Connect and test an agent in Settings
-        </Link>
-      )}
       <small>
         {brief.length ? "Question focus" : "General rubric"} · Rubric v{rubric}{" "}
         · Runbook v{runbook} · {shared.anchor}

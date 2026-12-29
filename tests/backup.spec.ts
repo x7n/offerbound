@@ -9,7 +9,7 @@ async function inspect(page: Page, data: unknown, keyboard = false) {
     name: "fixture.json", mimeType: "application/json",
     buffer: Buffer.from(typeof data === "string" ? data : JSON.stringify(data)),
   };
-  const button = page.getByRole("button", { name: "Inspect backup" });
+  const button = page.getByRole("button", { name: "Upload backup" });
   await expect(button).toBeEnabled();
   if (!keyboard) {
     await page.getByLabel("Backup file").setInputFiles(file);
@@ -32,13 +32,18 @@ async function download(page: Page) {
 
 test("empty workspace stays empty through inspection and invalid files", async ({ page }) => {
   await page.goto("/agents");
+  await page.getByText("What’s in a backup?").click();
   await expect(page.getByText("10,000 array entries across all lists")).toBeVisible();
+  await expect(page.getByText(/^Excludes original files/)).toContainText("resume evaluation runbooks");
   const empty = {
     format: "offerbound.local-backup", schemaVersion: 1, companies: [],
     standaloneRoles: [], attempts: [], drafts: [], versions: [],
   };
   await inspect(page, empty, true);
   await expect(page.getByText("No records in this backup.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel preview" }).click();
+  await expect(page.getByRole("button", { name: "Upload backup" })).toBeFocused();
+  await expect(page.getByText("Restore preview")).toHaveCount(0);
   const raw = await download(page);
   expect(JSON.parse(raw)).toEqual({ ...empty, schemaVersion: 2 });
   await inspect(page, raw);
@@ -126,7 +131,7 @@ test("missing local story sources block download and comparison without blaming 
     selected: c.id, attempts: [], companies: [{ ...c, sessions: [{ ...c.sessions[0], evaluations: [], changes: [] }] }],
   })), company);
   await page.reload();
-  const status = page.getByRole("region", { name: "Backup & Restore" }).getByRole("status");
+  const status = page.getByRole("region", { name: "Backup and restore" }).getByRole("status");
   const downloads: string[] = [];
   page.on("download", file => downloads.push(file.suggestedFilename()));
   await page.getByRole("button", { name: "Download backup" }).click();
@@ -217,7 +222,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     });
   }, { plan, resumeId, earlier, versionId, storyId, school });
   await page.reload();
-  await expect(page.getByRole("button", { name: "Inspect backup" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Upload backup" })).toBeVisible();
   const writes: string[] = [];
   page.on("console", msg => { if (msg.text() === "unexpected write") writes.push(msg.text()); });
   await page.evaluate(() => {
@@ -242,14 +247,14 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   expect(data.attempts[0].catalogVersion).toBe(questions[0].version);
   expect(data.companies[0].applications[0]).toMatchObject({ opening, applied: "2026-01-02", followUp, submitted });
   await inspect(page, raw);
-  const panel = page.getByRole("region", { name: "Backup & Restore" });
+  const panel = page.getByRole("region", { name: "Backup and restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 identical");
   await expect(panel.getByText("Watches (1)")).toBeVisible();
   expect(data.shared.template.name).toBe("Shared Riley");
   await expect(panel.getByText("Shared Profile and Work Experience (1)")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.screenshot({ path: info.outputPath("preview.png") });
-  await panel.getByText("What stays out of the backup?").click();
+  await panel.getByText("What’s in a backup?").click();
   await expect(panel.getByText(/diagram files and links/)).toBeVisible();
   for (const change of [
     { applied: "2026-01-03" },
@@ -933,6 +938,8 @@ test("legacy library ID stays navigable and shared version IDs select the right 
     const role = crypto.randomUUID();
     localStorage.setItem("offerbound.plan.v2", JSON.stringify({
       selected: null, attempts: [], connections: ["codex"],
+        profiles: [{ id: "codex", name: "Codex", provider: "codex", engine: "gpt-6.2-sol" }],
+        defaultProfile: "codex",
       tests: [{ id: crypto.randomUUID(), provider: "codex", engine: "gpt-6.2-sol",
         date: new Date().toISOString(), outcome: "Completed", usage: {} }],
       companies: [{ id: crypto.randomUUID(), name: "Pine", roles: [{ id: role, title: "Engineer", level: "", location: "" }],
@@ -961,13 +968,11 @@ test("legacy library ID stays navigable and shared version IDs select the right 
   await expect(legacy).toBeVisible();
   await page.goto("/openings");
   await page.getByText("Check resume fit").click();
-  const model = page.getByLabel("Fit agent and model");
+  await expect(page.locator(".fit")).toContainText("Default model · Codex");
   const picker = page.getByLabel("Saved resume version");
   for (const [name, wording] of [["Other resume", "Designed a queue"], ["Legacy resume", "Built a dashboard"]]) {
     const option = picker.locator("option").filter({ hasText: name });
     await picker.selectOption({ label: await option.innerText() });
-    await expect(model).toHaveValue("");
-    await model.selectOption({ label: "Codex · gpt-6.2-sol" });
     await expect(page.locator(".fit h3").first()).toContainText(name);
     const preview = page.locator(".fit pre.response");
     await expect(preview).toContainText(wording);
@@ -1016,7 +1021,7 @@ test("v1 restores exact history and inactive watch preferences once", async ({ p
   const legacy = { ...data, versions: data.versions.map(v => ({ ...v, savedAt: "2026-01-01T00:00:00Z" })) };
   await page.goto("/agents");
   await inspect(page, legacy);
-  const panel = page.getByRole("region", { name: "Backup & Restore" });
+  const panel = page.getByRole("region", { name: "Backup and restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 to add");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.screenshot({ path: info.outputPath("restore.png") });
@@ -1446,7 +1451,7 @@ for (const schemaVersion of [1, 2]) {
     await expect(page.getByText("No changes selected.")).toBeVisible();
     restored[1].debrief = "Another answer";
     await inspect(page, saved);
-    await expect(page.getByRole("region", { name: "Backup & Restore" }).getByRole("alert")).toContainText("conflicts");
+    await expect(page.getByRole("region", { name: "Backup and restore" }).getByRole("alert")).toContainText("conflicts");
     await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
     expect(JSON.parse(await download(page)).companies[0].applications[0].schedule).toEqual(schedule);
   });
@@ -2098,4 +2103,74 @@ test("General recovers unreadable legacy preferences and preserves future keys",
     JSON.stringify({ appearance: "dark", future: "preserve" })));
   await page.getByLabel("Appearance").selectOption("light");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.preferences.v1")!).future)).toBe("preserve");
+});
+
+test("same-tab restore refreshes Experience without replacing pasted text", async ({ page }) => {
+  await page.goto("/experience");
+  const paste = page.getByLabel("Paste resume");
+  await paste.fill("Draft still in progress");
+  await page.locator(".scope").getByRole("link", { name: "Settings" }).click();
+  await inspect(page, legacyBackup());
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goBack();
+  await expect(paste).toHaveValue("Draft still in progress");
+  await page.getByText("Back to library").click();
+  await expect(page.locator(".resume-row")).toContainText("Platform resume");
+});
+
+test("restoring shared records after deleting the last resume preserves the new intake", async ({ page }) => {
+  const data = legacyBackup();
+  await page.goto("/experience");
+  const paste = page.getByLabel("Paste resume");
+  await paste.fill("First local draft");
+  await page.getByText("Review input").click();
+  await page.getByText("Delete resume").click();
+  await page.getByText("Delete permanently").click();
+  await paste.fill("Replacement draft");
+  await page.getByRole("button", { name: "Profile", exact: true }).click();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await inspect(page, { ...data, schemaVersion: 2,
+    shared: { template: data.drafts[0].template, companies: [], revision: 1 } });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText("Riley", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Saved resumes", exact: true }).click();
+  await expect(paste).toHaveValue("Replacement draft");
+  await page.getByText("Back to library").click();
+  await expect(page.locator(".resume-row")).toContainText("Platform resume");
+});
+
+test("restoring an unrelated target preserves unfinished Work Experience stories", async ({ page }) => {
+  await page.goto("/experience");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Work Experience");
+  await click("Add company");
+  await click("Add story");
+  await click("Write it yourself");
+  const story = page.getByRole("textbox", { name: "Story", exact: true });
+  await story.fill("I automated the release checklist.");
+  await click("Add company");
+  await click("Add story");
+  await click("Guide me");
+  const situation = page.getByLabel("Situation");
+  const action = page.getByLabel("Your action or behavior");
+  await situation.fill("The queue stalled.");
+  await action.fill("I fixed retries.");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await inspect(page, { ...legacyBackup(), companies: [], attempts: [], drafts: [], versions: [] });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goBack();
+  await expect(story).toHaveValue("I automated the release checklist.");
+  await expect(situation).toHaveValue("The queue stalled.");
+  await expect(action).toHaveValue("I fixed retries.");
+  await click("Save story");
+  await click("Review wording");
+  await expect(page.getByLabel("Proposed wording")).toHaveValue("The queue stalled. I fixed retries.");
+  await click("Save story");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
 });
