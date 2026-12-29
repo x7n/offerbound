@@ -13,6 +13,7 @@
   --caution: light-dark(#865411, #f4cc8c);
   --caution-bg: light-dark(#f8eedf, #3b2d24);
   --compact: .8125rem;
+  --control-edge: color-mix(in srgb, var(--muted) 70%, var(--line));
   --control-radius: 7px;
   --panel-radius: 12px;
   --control-padding: 8px 12px;
@@ -24,6 +25,7 @@
   :root[data-appearance="system"] {
     color-scheme: dark;
     --brand: var(--brand-dark);
+    --unsupported-opacity: .65;
   }
 }
 :root[data-appearance="light"] {
@@ -33,6 +35,7 @@
 :root[data-appearance="dark"] {
   color-scheme: dark;
   --brand: var(--brand-dark);
+  --unsupported-opacity: .65;
 }
 * {
   box-sizing: border-box;
@@ -900,6 +903,7 @@ main > .watch-report { margin: 14px 0; }
 .settings details { padding: 6px 0 0; margin-top: 8px; }
 .settings summary { min-height: 32px; padding: 6px 0; font-size: var(--compact); }
 .settings select { margin: 0; width: auto; border-color: var(--line); }
+.settings select:enabled { border-color: var(--control-edge); }
 .setting-row, .agent-toolbar label, .agent-chips, .agent-chip {
   display: flex;
   flex-wrap: wrap;
@@ -965,6 +969,7 @@ span.agent-chip { background: var(--canvas); }
   padding: 2px 0;
   filter: saturate(.55);
 }
+.unsupported .agent-mark.mono { opacity: var(--unsupported-opacity, 1); }
 .unsupported :is(.agent-mark,svg) { width: 15px; height: 15px; }
 .test-default { padding: 10px 0; }
 .settings .backup .actions { gap: 8px; margin: 12px 0 4px; }

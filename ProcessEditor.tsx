@@ -244,7 +244,7 @@ function Duration({
     value !== undefined && !presets.includes(value),
   );
   return (
-    <>
+    <span className={styles.duration}>
       <select
         aria-label="Round duration"
         value={custom ? "custom" : (value ?? "")}
@@ -267,7 +267,6 @@ function Duration({
           autoFocus={value === undefined}
           required
           aria-label="Custom round duration in minutes"
-          placeholder="Min"
           type="number"
           min={1}
           max={480}
@@ -275,7 +274,8 @@ function Duration({
           onChange={(e) => change(e.target.valueAsNumber || undefined)}
         />
       )}
-    </>
+      {custom && <span aria-hidden="true">min</span>}
+    </span>
   );
 }
 

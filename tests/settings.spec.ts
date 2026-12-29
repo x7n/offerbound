@@ -833,6 +833,17 @@ test("the grouped default includes only connected agents and never sends on sele
   const picker = page.getByRole("combobox", { name: "Default agent and model" });
   await expect(picker).toBeDisabled();
   await expect(picker.locator("optgroup")).toHaveCount(0);
+  for (const name of ["Connect Codex", "Connect Claude Code"]) {
+    const action = page.getByRole("button", { name, exact: true });
+    await expect(action).toHaveText(name);
+    await expect(action.locator(".screen-reader")).toHaveCount(0);
+    await expect(action).toHaveAccessibleDescription(/sample question, answer and rubric/);
+  }
+  const setup = page.getByText("Setup and connection settings", { exact: true });
+  const catalog = page.getByRole("heading", { name: "Not supported yet" });
+  await expect(setup).toBeVisible();
+  await expect(catalog).toBeVisible();
+  expect((await setup.boundingBox())!.y).toBeLessThan((await catalog.boundingBox())!.y);
   for (const name of [
     "Claude Agent Teams", "OpenClaude", "Antigravity", "Grok", "GitHub Copilot",
     "OpenCode", "OpenCode Go", "Pi", "Kimi Code", "OpenRouter", "Amazon Bedrock", "Custom API",
@@ -843,6 +854,8 @@ test("the grouped default includes only connected agents and never sends on sele
   }
   for (const name of ["Download backup", "Upload backup"])
     await expect(page.getByRole("button", { name })).toBeVisible();
+  const mono = page.locator(".unsupported .agent-mark.mono").first();
+  await expect(mono).toHaveCSS("opacity", "1");
   const logos = page.locator(".agent-mark");
   await expect(logos).toHaveCount(12);
   await logos.evaluateAll((elements) => Promise.all(elements.map((element) => {
@@ -891,6 +904,9 @@ test("the grouped default includes only connected agents and never sends on sele
   });
   expect(selected).toMatchObject({ provider: "claude", engine: "claude-haiku-5-5" });
   await page.getByLabel("Appearance").selectOption("dark");
+  await expect(mono).toHaveCSS("opacity", "0.65");
+  await expect(page.locator(".agent-chip .agent-mark.mono")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".unsupported .agent-mark:not(.mono)").first()).toHaveCSS("opacity", "1");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("connected.png"), fullPage: true });
   await manageConnections(page);

@@ -397,22 +397,18 @@
   }
   .drop textarea.intake {
     min-height: 70px;
-    margin: 9px 0 12px;
+    margin: 8px 0 12px;
     padding: 12px;
-    text-align: center;
-    background: transparent;
-    color: inherit;
-    border: 1px solid transparent;
+    text-align: left;
+    border-color: var(--control-edge);
     line-height: 1.5;
   }
   .intake::placeholder {
     color: var(--muted);
     opacity: 1;
   }
-  .drop textarea.intake:not(:placeholder-shown) {
-    text-align: left;
-    background: var(--panel);
-    border-color: var(--muted);
+  .drop small + small {
+    margin-top: 4px;
   }
   .blank-editor,
   .columns {

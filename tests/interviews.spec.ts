@@ -1125,6 +1125,9 @@ test("pasting into a cleared saved round preserves its ID after reload", async (
 test("manual paste, scoped undo, drag and accessible movement preserve the role", async ({
   page,
 }, info) => {
+  const dark = info.project.name === "mobile";
+  await page.goto("/agents");
+  await page.getByLabel("Appearance").selectOption(dark ? "dark" : "light");
   await seed(page);
   const { click, state } = controls(page);
   const before = await state();
@@ -1143,7 +1146,21 @@ test("manual paste, scoped undo, drag and accessible movement preserve the role"
   await expect(names.last()).toHaveValue("Coding probably 45 min");
   await expect(page.getByLabel("Round duration").last()).toHaveValue("");
   await page.getByLabel("Round duration").first().selectOption("custom");
-  await page.getByLabel("Custom round duration in minutes").fill("37");
+  const minutes = page.getByLabel("Custom round duration in minutes");
+  await minutes.fill("480");
+  const divider = await panel.evaluate((el) => getComputedStyle(el).borderTopColor);
+  await expect(minutes).not.toHaveCSS("border-top-color", divider);
+  await expect(page.getByLabel("Remove round Design", { exact: true })).toHaveCSS(
+    "color", dark ? "rgb(217, 155, 170)" : "rgb(161, 39, 56)",
+  );
+  await expect(minutes).toHaveCSS("font-variant-numeric", "tabular-nums");
+  const unit = panel.getByText("min", { exact: true });
+  await expect(unit).toBeVisible();
+  const durationFields = [page.getByLabel("Round duration", { exact: true }).first(), minutes, unit];
+  const boxes = await Promise.all(durationFields.map((control) => control.boundingBox()));
+  const centers = boxes.map((box) => box!.y + box!.height / 2);
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+  await minutes.fill("37");
   await click("Remove round Coding");
   await names.last().fill("Leadership");
   await click("Undo");

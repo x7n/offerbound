@@ -197,7 +197,7 @@ export default function Import({
             <textarea
               aria-label="Paste resume"
               spellCheck={false}
-              placeholder="PDF, Word (.docx), Markdown or TXT"
+              placeholder="Paste resume text here"
               rows={paste ? 5 : 2}
               className="intake"
               disabled={!!status}
@@ -241,6 +241,7 @@ export default function Import({
                   : "Choose file"}
             </button>
           )}
+          <small>PDF, Word (.docx), Markdown or TXT</small>
           <small>Up to 5 MB · 50 PDF pages · 100,000 characters</small>
         </section>
         {!paste.trim() && !file && !status && (

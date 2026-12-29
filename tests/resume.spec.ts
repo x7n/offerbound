@@ -756,6 +756,11 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
   page,
 }) => {
   await page.goto("/experience");
+  const paste = page.getByLabel("Paste resume");
+  await expect(paste).toHaveAttribute("placeholder", "Paste resume text here");
+  await expect(paste).toHaveCSS("text-align", "left");
+  await expect(paste).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+  await expect(page.getByText("PDF, Word (.docx), Markdown or TXT")).toBeVisible();
   const upload = page.locator("input[type=file]");
   await upload.setInputFiles({
     name: "old.doc",
