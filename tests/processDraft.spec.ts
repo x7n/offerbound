@@ -24,6 +24,12 @@ test("only complete, ordered source phrases can become a proposal", () => {
     ["Coding 1 hour and a half", "Coding 1 hour"],
     ["Coding: 30 min preparation, interview duration TBD", "Coding: 30 min"],
     ["Coding 45 min maximum", "Coding 45 min"],
+    ["Max 30 min Coding", "30 min Coding"],
+    ["Min 30 min Coding", "30 min Coding"],
+    ["Coding max 30 min", "Coding max 30 min"],
+    ["Coding 30 min+", "Coding 30 min"],
+    ["Coding (30 min)+", "Coding (30 min)"],
+    ["30 min Coding max", "30 min Coding"],
     ["Coding 30 min, possibly 45 min", "Coding 30 min"],
     ["30 min Coding, possibly 45 min", "30 min Coding"],
     ["Probably 30 min Coding", "30 min Coding"],
@@ -58,6 +64,13 @@ test("only complete, ordered source phrases can become a proposal", () => {
     stages: [{ name: "Coding", rounds: [...first.rounds, ...second.rounds] }],
   };
   const separate = { stages: [first, second] };
+  for (const description of [
+    "Either Coding or System design",
+    "Coding or System design",
+  ]) {
+    expect(validateCoach(task(description), grouped)).toBeUndefined();
+    expect(validateCoach(task(description), separate)).toBeUndefined();
+  }
   for (const separator of [" then ", ", followed by ", " → "]) {
     const sequence = task("Coding" + separator + "System design");
     expect(validateCoach(sequence, grouped)).toBeUndefined();
@@ -76,6 +89,10 @@ test("only complete, ordered source phrases can become a proposal", () => {
     "Coding and System design in sequence",
     "In sequence: Coding and System design",
     "Coding and System design sequentially",
+    "Coding first, System design second",
+    "First Coding, second System design",
+    "Coding 1st, System design 2nd",
+    "Coding and System design, in that order",
   ]) {
     expect(validateCoach(task(description), grouped)).toBeUndefined();
     expect(validateCoach(task(description), separate)).toEqual(separate);
@@ -113,6 +130,25 @@ test("only complete, ordered source phrases can become a proposal", () => {
     expect(
       validateCoach(task("Coding 30 min and Design, all times approximate"), { stages }),
     ).toBeUndefined();
+  for (const [a, b] of [
+    ["Coding 30 min", "Design 45 min"],
+    ["Coding (30 min)", "Design (45 min)"],
+    ["30 min Coding", "45 min Design"],
+  ]) {
+    const stages = [
+      { name: "Coding", rounds: [{ ...coding, source: a }] },
+      { name: "Design", rounds: [{ ...design, source: b }] },
+    ];
+    for (const separator of ["\n", "\r\n", " first, "]) {
+      const description = a + separator + b;
+      expect(validateCoach(task(description), { stages })).toEqual({ stages });
+      expect(
+        validateCoach(task(description), {
+          stages: [{ name: "Coding", rounds: stages.flatMap((s) => s.rounds) }],
+        }),
+      ).toBeUndefined();
+    }
+  }
   const adjacent = task("Coding 30 min, 45 min Design");
   for (const stages of [
     [{ name: "Coding", rounds: [coding, design] }],
@@ -122,6 +158,9 @@ test("only complete, ordered source phrases can become a proposal", () => {
     ],
   ]) {
     expect(validateCoach(adjacent, { stages })).toEqual({ stages });
+    expect(
+      validateCoach(task("Either Coding 30 min or 45 min Design"), { stages }),
+    ).toBeUndefined();
     expect(
       validateCoach(task("Coding 30 min, skip 45 min Design"), { stages }),
     ).toBeUndefined();

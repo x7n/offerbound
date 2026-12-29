@@ -1052,6 +1052,8 @@ test("a typed description needs approval, review and a separate save", async ({
   await click("Draft with AI");
   await click("Approve and send");
   await expect(page.getByText("Review the draft")).toBeVisible();
+  await page.getByText("Original description", { exact: true }).click();
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
   const review = page.locator(".process ol > li");
   await expect(review.nth(0)).toContainText("Recruiter call · Single");
   await expect(review.nth(1)).toContainText("onsite · Parallel");

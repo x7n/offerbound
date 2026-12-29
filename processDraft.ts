@@ -44,8 +44,12 @@ const duration = String.raw`(\d+(?:\.\d+)?)\s*[- ]?\s*(minutes?|mins?|m|hours?|h
 const prefix = new RegExp("^" + duration + "\\s+", "i");
 const suffix = new RegExp("(?:\\s+|:\\s*|\\s*\\()" + duration + "\\)?$", "i");
 const hasTime = new RegExp(duration, "i");
+const lowerBound = new RegExp(
+  duration + "\\)?\\s*\\+|(?:^|\\s)\\+\\s*" + duration,
+  "i",
+);
 const uncertain =
-  /[~≈<>]|\b(?:estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|maximum|minimum|under|over|between|or|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
+  /[~≈<>≤≥]|\bmin(?=\s*:?\s*\d)|\b(?:estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
   const match = source.match(prefix) ?? source.match(suffix);
   if (match) {
@@ -54,7 +58,8 @@ export function parseRound(source: string) {
     if (
       name &&
       !hasTime.test(name) &&
-      !uncertain.test(name) &&
+      !uncertain.test(source) &&
+      !lowerBound.test(source) &&
       !/\d\s*(?:[-–/+]|\bto)\s*$/i.test(name) &&
       minutes.safeParse(value).success
     )
@@ -64,14 +69,26 @@ export function parseRound(source: string) {
 }
 
 const exclusion =
-  /\b(?:no|not|without|skip(?:ped)?|exclud(?:e|ed)|omit(?:ted)?|cancel(?:led|ed)?|removed|\w+n['’]t)\b/i;
+  /\b(?:either|or|no|not|without|skip(?:ped)?|exclud(?:e|ed)|omit(?:ted)?|cancel(?:led|ed)?|removed|\w+n['’]t)\b/i;
+const ordinal =
+  /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|\d+(?:st|nd|rd|th))\b/i;
 const sequence =
   /\b(?:then|next|followed by|before|after|afterwards|finally|sequentially|in sequence)\b|->|→/i;
 const reverseOrder =
   /\b(?:after|preceded by|follows|in reverse order)\b|^\s*before\b|←|<-/i;
 const sequentialGroup =
-  /\b(?:in sequence|in order|one at a time|sequential(?:ly)?|consecutively|one by one)\b/i;
-const sentenceEnd = /[!?\n]|\.(?!\d)/;
+  /\b(?:in sequence|in (?:that |this )?order|one at a time|sequential(?:ly)?|consecutively|one by one)\b/i;
+const sentenceEnd = /[!?\r\n]|\.(?!\d)/;
+function continuesTime(text: string) {
+  const following = text.split(sentenceEnd, 1)[0].trimStart();
+  return (
+    /^\p{L}/u.test(following) &&
+    !/^(?:and|then|next|before|followed by|in sequence|in (?:that |this )?order)\b/i.test(
+      following,
+    ) &&
+    !ordinal.test(following.split(/\s+/, 1)[0])
+  );
+}
 function sentence(text: string, start: number, end: number) {
   return (
     (text.slice(0, start).split(sentenceEnd).pop() ?? "") +
@@ -126,9 +143,7 @@ export function validateProcess(description: string, value: unknown) {
         (timed && prefix.test(source) && /\d\s*(?:[.,:–/+-]|to)\s*$/i.test(gap)) ||
         (timed &&
           suffix.test(source) &&
-          /^\s+(?!(?:and|then|next|before|followed by|in sequence)\b)\p{L}/iu.test(
-            description.slice(at + source.length),
-          ))
+          continuesTime(description.slice(at + source.length)))
       )
         return;
       offset = at + source.length;
@@ -139,8 +154,10 @@ export function validateProcess(description: string, value: unknown) {
     if (
       exclusion.test(context) ||
       reverseOrder.test(context) ||
-      (stage.rounds.length > 1 && sequentialGroup.test(context)) ||
-      (hasDuration && uncertain.test(context))
+      (stage.rounds.length > 1 &&
+        (sequentialGroup.test(context) ||
+          ordinal.test(description.slice(start, offset)))) ||
+      (hasDuration && (uncertain.test(context) || lowerBound.test(context)))
     )
       return;
   }

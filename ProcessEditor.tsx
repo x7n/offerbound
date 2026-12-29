@@ -121,6 +121,10 @@ function Intake({
     return (
       <>
         <h3>Review the draft</h3>
+        <details>
+          <summary>Original description</summary>
+          <p className="response">{description}</p>
+        </details>
         <ol>
           {proposal.map((s) => (
             <li key={s.id}>
