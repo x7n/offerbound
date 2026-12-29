@@ -449,17 +449,17 @@ export function createBlank() {
 
 export async function create(source: Original, detected?: Recognition,
   duplicate?: { from: Resume; fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }) {
-  return insertResume(newRecord(source, detected, duplicate?.fields), duplicate?.from);
+  return insertResume(newRecord(source, detected, duplicate), duplicate?.from);
 }
 
 function newRecord(source: Original, detected?: Recognition,
-  fields?: Pick<Draft, "name" | "targetRole" | "targetCompany">): Resume {
+  duplicate?: { fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }): Resume {
   const id = Date.now() + "-" + crypto.randomUUID();
   const initial: Draft = {
-    ...fields,
+    ...duplicate?.fields,
     lifetime: crypto.randomUUID(),
     // A duplicate may already differ from its preserved original.
-    revision: fields ? 1 : 0,
+    revision: duplicate ? 1 : 0,
     companies: detected?.companies ?? localCompanies(source.text),
     template: detected?.template ?? readTemplate(source.text),
     receipts: [],
