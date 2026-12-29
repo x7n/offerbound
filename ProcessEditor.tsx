@@ -215,7 +215,12 @@ function Intake({
       )}
       {error && (
         <p role="alert">
-          {error} {!agent && <Link href="/agents">Settings</Link>}
+          {error}{" "}
+          {!agent && (
+            <Link href="/agents" target="_blank" rel="noopener">
+              Settings (opens in a new tab)
+            </Link>
+          )}
         </p>
       )}
     </>

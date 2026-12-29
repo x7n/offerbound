@@ -43,16 +43,16 @@ export const processInstructions =
 const duration = String.raw`(\d+(?:\.\d+)?)\s*[- ]?\s*(minutes?|mins?|m|hours?|hrs?|h)\b`;
 const prefix = new RegExp("^" + duration + "\\s+", "i");
 const suffix = new RegExp("[\\s(:,-]+" + duration + "\\)?$", "i");
+const timeOnly = new RegExp("^" + duration + "$", "i");
+const precedingTime = new RegExp(duration + "\\s*(?:,|and)?\\s*$", "i");
 export function parseRound(source: string) {
   const match = source.match(prefix) ?? source.match(suffix);
   if (match) {
     const value = Number(match[1]) * (/^h/i.test(match[2]) ? 60 : 1);
     const name = source.replace(match[0], "").trim();
     if (
-      name &&
-      !/[\d≈~<>]|\b(?:to|or|about|under|over|roughly|approximately|up to)\s*$/i.test(
-        name,
-      ) &&
+      /^[\p{L}][\p{L} &'-]*$/u.test(name) &&
+      !/\b(?:at|to|or|about|around|under|over|roughly|approximately|approx|up|than|maximum|minimum|max|min|maybe|possibly|typically|usually|estimated?|tentative|prep(?:aration)?|break|buffer|before|after|tbd)\b/i.test(name) &&
       minutes.safeParse(value).success
     )
       return { name, minutes: value };
@@ -60,8 +60,11 @@ export function parseRound(source: string) {
   return { name: source };
 }
 
-function wholePhrase(text: string, start: number, end: number) {
+const exclusion = /\b(?:no|not|without|skip|exclude|omit)\b/i;
+function includedPhrase(text: string, start: number, end: number) {
   return (
+    !exclusion.test(text.slice(0, start).split(/[,;.!?\n]/).pop() ?? "") &&
+    !exclusion.test(text.slice(start, end)) &&
     !/[\p{L}\p{N}_]/u.test(text[start - 1] ?? "") &&
     !/[\p{L}\p{N}_]/u.test(text[end] ?? "")
   );
@@ -69,6 +72,7 @@ function wholePhrase(text: string, start: number, end: number) {
 export function validateProcess(description: string, value: unknown) {
   const draft = processOutput.safeParse(value).data;
   if (!draft) return;
+  const spans: { source: string; start: number; end: number }[] = [];
   let offset = 0;
   for (const stage of draft.stages) {
     const first = stage.rounds[0].source;
@@ -85,33 +89,33 @@ export function validateProcess(description: string, value: unknown) {
         !/^\s*(?::|\b(?:with|including|includes|comprising)\b)[^.;!?]*$/i.test(
           separator,
         ) ||
-        /\b(?:no|not|without|skip)\s+$/i.test(description.slice(0, label)) ||
-        !wholePhrase(description, label, label + stage.name.length))
+        !includedPhrase(description, label, label + stage.name.length))
     )
       return;
     for (const round of stage.rounds) {
       const at = description.indexOf(round.source, offset);
-      if (at < 0) return;
+      if (at < 0 || timeOnly.test(round.source)) return;
       offset = at + round.source.length;
-      if (!wholePhrase(description, at, offset)) return;
-      // A verbatim excerpt can still truncate a decimal, range or compound time.
-      const before = description.slice(0, at);
-      const after = description.slice(offset);
-      if (
-        prefix.test(round.source) &&
-        /(?:\d\s*[.,:–/+-]|[\d≈~<>–/+]|\b(?:to|or|about|under|over|roughly|approximately)|\b(?:hours?|hrs?|h|mins?|minutes?)\s*(?:,|and|plus)?)\s*$/i.test(
-          before,
-        )
-      )
-        return;
-      if (
-        suffix.test(round.source) &&
-        /^\s*(?:(?:and|plus|to|or|[,-]|[–+/])\s*)?(?:\d+\s*(?:m|h)|(?:a )?(?:half|quarter)\b)/i.test(
-          after,
-        )
-      )
-        return;
+      if (!includedPhrase(description, at, offset)) return;
+      spans.push({ source: round.source, start: at, end: offset });
     }
+  }
+  for (const [i, { source, start, end }] of spans.entries()) {
+    if (parseRound(source).minutes === undefined) continue;
+    const before = description.slice(spans[i - 1]?.end ?? 0, start);
+    const after = description.slice(end, spans[i + 1]?.start);
+    if (
+      prefix.test(source) &&
+      (!/(?:^|[,;:\n]|\b(?:then|and|with|including|includes|comprising))\s*$/i.test(before) ||
+        /\d\s*[.,:]\s*$/.test(before) ||
+        precedingTime.test(before))
+    )
+      return;
+    if (
+      !/^[ \t]*(?:$|[,;.!\n]|\b(?:and|then|followed by)\b)/i.test(after) ||
+      /^\s*(?:(?:and|,)\s*)?(?:\d+|(?:a )?(?:half|quarter)\b)/i.test(after)
+    )
+      return;
   }
   return draft;
 }

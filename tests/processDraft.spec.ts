@@ -19,6 +19,11 @@ test("only complete, ordered source phrases can become a proposal", () => {
     ["1 hour and 30 minutes Coding", "30 minutes Coding"],
     ["Coding 1 hour, 30 minutes", "Coding 1 hour"],
     ["Coding 1 hour and a half", "Coding 1 hour"],
+    ["Coding: 30 min preparation, interview duration TBD", "Coding: 30 min"],
+    ["Coding 45 min maximum", "Coding 45 min"],
+    ["At most 45 min Coding", "45 min Coding"],
+    ["No Coding, only System design", "Coding"],
+    ["Skip 30 min Coding", "30 min Coding"],
     ["Coding", "Coding 60 min"],
     ["Coding", "Cod"],
   ])
@@ -32,6 +37,30 @@ test("only complete, ordered source phrases can become a proposal", () => {
   expect(validateCoach(task("Coding"), output("Coding"))).toEqual(
     output("Coding"),
   );
+  const coding = { source: "Coding 30 min", type: "Coding" };
+  const design = { source: "45 min Design", type: "System design" };
+  const adjacent = task("Coding 30 min, 45 min Design");
+  for (const stages of [
+    [{ name: "Coding", rounds: [coding, design] }],
+    [
+      { name: "Coding", rounds: [coding] },
+      { name: "Design", rounds: [design] },
+    ],
+  ]) {
+    expect(validateCoach(adjacent, { stages })).toEqual({ stages });
+    expect(
+      validateCoach(task("Coding 30 min, skip 45 min Design"), { stages }),
+    ).toBeUndefined();
+  }
+  expect(parseRound(coding.source)).toEqual({ name: "Coding", minutes: 30 });
+  expect(parseRound(design.source)).toEqual({ name: "Design", minutes: 45 });
+  for (const name of [
+    "Coding at most 45 min",
+    "Coding at least 45 min",
+    "30 min Coding preparation",
+    "Coding: 30 min preparation, interview duration TBD",
+  ])
+    expect(parseRound(name)).toEqual({ name });
   expect(parseRound("Coding 1 hour 30 minutes").minutes).toBeUndefined();
   expect(parseRound("Coding 30-45 min").minutes).toBeUndefined();
   expect(parseRound("Coding (1.5 hours)")).toEqual({

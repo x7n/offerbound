@@ -1018,7 +1018,12 @@ test("a typed description needs approval, review and a separate save", async ({
   await click("Draft with AI");
   await expect(page.getByText(/Choose a tested default model/)).toBeVisible();
   await expect(description).toHaveValue(text);
-  await page.evaluate((k) => {
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("alert").getByRole("link", { name: /Settings/ }).click();
+  const settings = await popup;
+  await expect(settings.getByRole("heading", { name: "Settings" })).toBeVisible();
+  expect(await settings.evaluate(() => window.opener)).toBeNull();
+  await settings.evaluate((k) => {
     const plan = JSON.parse(localStorage.getItem(k)!);
     const model = { provider: "codex", engine: "gpt-6.2-sol" };
     plan.connections = ["codex"];
@@ -1036,8 +1041,9 @@ test("a typed description needs approval, review and a separate save", async ({
     ];
     localStorage.setItem(k, JSON.stringify(plan));
   }, key);
-  await page.reload();
-  await description.fill(text);
+  await settings.close();
+  await expect(description).toHaveValue(text);
+  await expect(page.getByRole("alert").getByRole("link")).toHaveCount(0);
   await click("Draft with AI");
   await expect(page.getByText(/Preferred · Codex/)).toBeVisible();
   await expect(page.getByText("Approve and send")).not.toBeFocused();
