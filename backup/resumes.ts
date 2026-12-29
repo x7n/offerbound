@@ -2,7 +2,7 @@ import { openDB } from "idb";
 import { z } from "zod";
 import { sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
 import { requiresCitation } from "../resume/evaluation";
-import { backupConfirmation, clearRole, confirmation } from "../resume/protocol";
+import { backupConfirmation, savedRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
@@ -65,7 +65,7 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
   const blocks = new Set<string>();
   const retained = new Map<string | undefined, ReturnType<typeof sourceChecks>["supports"]>();
   function retain(block?: string) {
-    if (!block || blocks.has(block) || !clearRole(block)) return;
+    if (!block || blocks.has(block) || !savedRole(block)) return;
     if (checks && !checks.contains(block))
       throw new Error("Missing source block");
     blocks.add(block);

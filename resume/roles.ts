@@ -29,8 +29,26 @@ export function readPeriod(dates: string) {
 export const cityState = /^([\p{L} .'-]+),\s*[A-Z]{2}$/u;
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
+export const profileKeys = new Map<
+  string,
+  "name" | "email" | "phone" | "location" | "authorization"
+>([
+  ["name", "name"],
+  ["full name", "name"],
+  ["email", "email"],
+  ["phone", "phone"],
+  ["location", "location"],
+  ["work authorization", "authorization"],
+  ["work authorisation", "authorization"],
+]);
+
+export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
+
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|");
+const privateLabel = new RegExp(String.raw`\b(?:${privateLabels})\s*[:：]|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`, "i");
+const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels})\s*[*_~\x60\]]`, "i");
 const privateLine =
-  /@|https?:|!\[[^\]]*\]\(|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+  /@|https?:|!\[[^\]]*\]\(|\bwork authori[sz]ation\b|(?:^|[,，|·•▪●◦;:：>(]|\s[-–])\s*(?:\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:email|contact|phone|address|visa|references?|linkedin)\b)/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 const markdownImage = new RegExp("!" + markdownLink.source, "g");
 export function extractUrls(text: string) {
@@ -259,7 +277,7 @@ export function describe(lines: string[]) {
     let index = count;
     while (index < 5 && lines[index]?.trim() === "") index++;
     const row = lines[index];
-    if (!row || index >= 5 || !metadataRow(row) || hasRole(row) || !safeLine(row)) break;
+    if (!row || index >= 5 || !metadataRow(row) || hasRole(row) || !safeRoleLine(row)) break;
     count = index + 1;
   }
   let canInherit = true;
@@ -290,12 +308,17 @@ export function describe(lines: string[]) {
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
   const plain = text.replace(/[*_~`]/g, "").replace(/\s+/g, " ");
-  const fragments = text.split(/[,，|·•▪●◦;:：>[\]()]|\s+[-–]\s+|[*_~`]+/);
-  return !privateLine.test(plain) &&
-    !/\b(?:work authori[sz]ation|(?:email|contact|phone|address|visa|references?|linkedin|github|portfolio)\s*[:：])/i.test(plain) &&
-    fragments.every(part => !privateLine.test(part.trim())) &&
+  return !privateLine.test(plain) && !privateLabel.test(plain) &&
+    !formattedLabel.test(text.replace(/\s+/g, " ")) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }
+
+export function safeRoleLine(line: string) {
+  if (/location\s*:/i.test(line) && !bullet.test(line) && (metadataOnly(line) || hasRole(line)))
+    return safeLine(line.replace(/(^|\|)\s*location\s*:/gi, "$1"));
+  return safeLine(line);
+}
+
 export function narrative(value: string) {
   const text = clean(value);
   return (
@@ -339,9 +362,10 @@ export const companySuffix =
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string) {
   const value = clean(label);
-  return value.includes("|") || value.split(/[,()·•▪●◦]|\s+[-–]\s+/).some(part => {
+  return value.split(/[|,()·•▪●◦]|\s+[-–]\s+/).some(part => {
     const fragment = clean(part);
-    return hasRole(fragment) ||
+    const prose = /\b(?:with|for|from|by|the|our|their|your|my|and|using)\b/i.test(fragment);
+    return (hasRole(fragment) && !prose) ||
       (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment));
   });
 }
@@ -349,6 +373,5 @@ export function possibleJob(label: string) {
 export function roleInList(line: string) {
   if (!bullet.test(line)) return false;
   const value = clean(line.split("\n")[0].replace(bullet, ""));
-  return !isAction(value) && possibleJob(value) &&
-    (parts(value).length > 1 || /[,()▪●◦]/.test(value) || !/\b\p{Ll}/u.test(value));
+  return !isAction(value) && possibleJob(value);
 }

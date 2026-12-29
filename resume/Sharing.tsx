@@ -5,7 +5,7 @@ import { providers, type Provider } from "../agents";
 import { defaultModel, modelConsentKey, type Workspace } from "../plan";
 import { readTemplate } from "./template";
 import { sourceFacts } from "./protocol";
-import { safeLine } from "./roles";
+import { safeLine, safeRoleLine } from "./roles";
 import {
   scanFieldLimit,
   scanStoryCount,
@@ -138,10 +138,10 @@ export function prepare(
       "iu",
     ),
   );
-  function safeValue(value: string) {
+  function safeValue(value: string, check = safeLine) {
     return (
       value.length <= scanFieldLimit &&
-      value.split("\n").every(safeLine) &&
+      value.split("\n").every(check) &&
       !privateValues.some((pattern) => pattern.test(value))
     );
   }
@@ -164,7 +164,7 @@ export function prepare(
     .filter(row => !factAt(row.text, row.offset))
     .map(row => row.text));
   for (const { text: block, scanText, offset } of blocks) {
-    if (safeValue(block) && scanRole(block) && !incomplete.has(block) &&
+    if (safeValue(block, safeRoleLine) && scanRole(block) && !incomplete.has(block) &&
         (scanText === block || (scanRole(scanText) && factAt(scanText, offset)))) {
       task.experience.push(scanText);
       if (scanText !== block) localBlocks.set(scanText, block);
@@ -186,7 +186,7 @@ export function prepare(
         !/^(projects|awards|certifications|languages)$/i.test(pair.label)
       )
         continue;
-      if (eligible(pair.label) && eligible(pair.value)) task[part].push(pair);
+      if (eligible(pair.label) && safeLine(pair.label + ":") && eligible(pair.value)) task[part].push(pair);
       else omitted = true;
     }
   const count = scanStoryCount(task.experience);

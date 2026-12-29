@@ -1,4 +1,4 @@
-import { possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles.ts";
+import { profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -96,21 +96,6 @@ export function emptyTemplate(): Template {
     sections: [],
   };
 }
-const profileKeys = new Map<
-  string,
-  "name" | "email" | "phone" | "location" | "authorization"
->([
-  ["name", "name"],
-  ["full name", "name"],
-  ["email", "email"],
-  ["phone", "phone"],
-  ["location", "location"],
-  ["work authorization", "authorization"],
-  ["work authorisation", "authorization"],
-]);
-
-const linkLabel = /^(linkedin|github|portfolio|website|social|link)$/i;
-
 function contactValues(bit: string) {
   const { urls, plain, hasImage } = extractUrls(bit);
   const emails = /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}(?![a-z0-9-])/gi;
@@ -130,7 +115,7 @@ function contactPart(raw: string) {
   const match = bit.match(/^([^:@[]{1,48}):\s*(?!\/\/)(.+)$/);
   const label = match?.[1].trim() ?? "";
   return {
-    label, value: match?.[2] ?? bit, link: linkLabel.test(label),
+    label, value: match?.[2] ?? bit, link: linkLabels.has(label.toLowerCase()),
     field: profileKeys.get(label.toLowerCase()),
   };
 }
@@ -300,7 +285,7 @@ export function listedRole(lines: string[], start = 0) {
     if (!safeLine(row)) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     if (depth) {
-      if (!level || depth <= level || knownHeading(row) || possibleJob(row)) break;
+      if (!level || depth <= level || knownHeading(row) || row.includes("|") || possibleJob(row)) break;
       let date = i + 1;
       while (lines[date]?.trim() === "") date++;
       if (!withinPeriod(dates, lines[date] ?? "")) break;
@@ -357,7 +342,7 @@ export function segmentExperience(source: string, section = "") {
     const body = rows.slice(count);
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
-      rows.every(safeLine)
+      rows.every(safeRoleLine)
     ) {
       let scanText = text;
       let contextEnd = end;
@@ -416,7 +401,7 @@ export function segmentExperience(source: string, section = "") {
       const { count, employer: company, dates } = describe(rows);
       const body = rows[count] ?? "";
       const after = body.trim().replace(bullet, "").trim();
-      if (!safeLine(line) || !safeLine(after)) {
+      if (!safeRoleLine(line) || !safeLine(after)) {
         if (bullet.test(body) || isAction(clean(after))) partial = true;
         continue;
       }
@@ -432,7 +417,7 @@ export function segmentExperience(source: string, section = "") {
       }
     }
     if (section !== "experience") continue;
-    if (!line || !safeLine(line)) {
+    if (!line || !safeRoleLine(line)) {
       if (line) partial = true;
       flush(i, !!line);
       continue;

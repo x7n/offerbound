@@ -5,7 +5,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
 import { bullet, describe, readPeriod } from "./roles";
-import { clearRole, storyRows } from "./protocol";
+import { clearRole, savedRole, storyRows } from "./protocol";
 import {
   template,
   emptyTemplate,
@@ -224,7 +224,7 @@ export function sourceChecks({ text, blocks }: Source) {
       if (block) {
         if (!contains(block)) return false;
         if (!roleMasks.has(block)) {
-          const valid = describe(block.split("\n")).title && clearRole(block);
+          const valid = describe(block.split("\n")).title && savedRole(block);
           roleMasks.set(block, valid ? roleMetrics(block, roleLines(block)[0]) : undefined);
         }
         const mask = roleMasks.get(block);

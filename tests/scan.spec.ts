@@ -10,6 +10,7 @@ import {
   type ScanTask,
 } from "../resume/scan";
 import { prepare } from "../resume/Sharing";
+import { restoredOriginal } from "../backup/resumes";
 import { validateOutput } from "../resume/protocol";
 import { applyScan } from "../resume/Scanning";
 import { completeRewriteFacts, isImportedStory } from "../resume/evaluation";
@@ -3790,7 +3791,11 @@ test("lowercase nouns in a list do not turn a contribution into an employer", ()
 
 test("embedded private labels stay out of every selected section", () => {
   const block = "### Pine | Engineer\n\n- Built tools.";
-  for (const label of ["**Work authorization:**", "__Work   authorisation__", "~~Visa~~", "[Phone]:", "`References`"]) {
+  for (const label of [
+    "**Work authorization:**", "__Work   authorisation__", "~~Visa~~", "[Phone]:", "`References`",
+    "**Full name:**", "Name:", "__Full   name__", "Email:", "Location:", "Address:",
+    "**GitHub:**", "Portfolio:", "LinkedIn:", "Website:", "Social:", "Link:",
+  ]) {
     const row = "Ruby, " + label + " confidential";
     const combined = block + "\n**Tools:** " + row;
     const text = ["## Experience", combined, "## Education", row, "## Summary", row,
@@ -3815,7 +3820,12 @@ test("dated employment qualifiers remain verbatim without inventing a location",
 });
 
 test("collaborator bullets survive recognition and confirmed legacy exports", () => {
-  for (const contribution of ["Collaboration with the product manager", "Collaboration with the\n  Product Manager"]) {
+  for (const contribution of [
+    "Collaboration with the product manager", "Collaboration with the\n  Product Manager",
+    "Automated workflows with Jenkins, GitHub Actions and Docker.",
+    "Collaboration with the product manager (contract)", "Rebuilt dashboards | reduced errors",
+    "Support for the product manager, with hiring.",
+  ]) {
     const block = "Pine | Engineer\n- " + contribution;
     const text = "Experience\n" + block;
     const companies = localCompanies("Experience\nPine | Engineer\n- Built tools.");
@@ -3824,6 +3834,7 @@ test("collaborator bullets survive recognition and confirmed legacy exports", ()
     Object.assign(role.stories[0], { contribution, excerpt: "- " + contribution, wording: contribution, approved: true });
     const draft = { revision: 0, companies, template: readTemplate(text), receipts: [], findings: [] };
     expect(approvedText({ id: "synthetic", draft, source: { name: "Synthetic", text } })).toBe(contribution);
+    expect(restoredOriginal([draft], { name: "Synthetic", text }).blocks).toEqual([block]);
     expect(localCompanies(text)[0].roles[0].stories[0].contribution).toBe(contribution);
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
   }
@@ -3890,5 +3901,56 @@ test("inline skills preserve summary prose as separate exact scan excerpts", () 
       { label: "Summary", value: "Builds displays." },
       { label: "Summary", value: "Designs furniture." },
     ]);
+  }
+});
+
+test("technology names survive skills and list context without sharing profile labels", () => {
+  const block = "### Pine | Engineer\n\n- Built tools.\n**Tools:** Jenkins, GitHub Actions and Docker.";
+  const text = "## Skills\nPython, GitHub Actions\nGitHub Actions\n## Experience\n" + block;
+  const selected = prepare(text, scanDestination).approval!.input.task;
+  expect(selected.skills.map(row => row.value)).toEqual(["Python, GitHub Actions", "GitHub Actions"]);
+  expect(selected.experience).toEqual([block]);
+});
+
+test("nested job titles stay out of the preceding role regardless of case", () => {
+  const block = "Pine | Engineer\n\n- Built tools.";
+  for (const title of ["Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer"]) {
+    const combined = block + "\n\n- " + title + "\n  - Managed a team.";
+    const text = "Experience\n" + combined;
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(localCompanies(text).flatMap(c => c.roles.flatMap(r => r.stories.map(s => s.contribution))))
+      .toEqual(["Built tools."]);
+    expect(scanTask.safeParse({ ...task, experience: [combined] }).success).toBe(false);
+  }
+});
+
+test("shortened and repeated originals retain saved roles and exact citations on rescan", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const short = "Pine | Engineer" + newline + "- Built tools.";
+    const original = short + newline + "- Oak Labs";
+    const input = { ...task, experience: [short] };
+    const experience = [{ employer: "Pine", title: "Engineer", dates: "", team: "", contribution: "Built tools." }];
+    const resolved = resolveScan(input, { ...result, experience })!;
+    for (const count of [1, 2]) {
+      const text = ["Experience", ...Array(count).fill(original)].join(newline);
+      const companies = localCompanies(text.replaceAll("Oak Labs", "Made desks."));
+      for (const role of companies[0].roles) {
+        role.sourceBlock = original;
+        Object.assign(role.stories[1], { contribution: "Oak Labs", excerpt: "- Oak Labs", wording: "Oak Labs", approved: true });
+      }
+      const initial = { revision: 0, companies, template: readTemplate(text), receipts: [], findings: [] };
+      const draft = structuredClone(initial);
+      applyScan(draft, initial, input, resolved, text);
+      expect(draft.companies).toEqual(companies);
+      const source = { name: "Synthetic", text };
+      expect(approvedText({ id: "synthetic", draft, source })).toBe(Array(count).fill("Oak Labs").join("\n\n"));
+      expect(restoredOriginal([draft], source).blocks).toEqual([original]);
+      const item = draft.companies[0].roles[0].stories[1];
+      item.wording = "Oak Labs served 50 clients.";
+      expect(confirmedStories(draft.companies, source)).not.toContain(item);
+      item.wording = item.contribution;
+      item.excerpt = "Unrelated evidence";
+      expect(confirmedStories(draft.companies, source)).not.toContain(item);
+    }
   }
 });

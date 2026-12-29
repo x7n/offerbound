@@ -151,6 +151,8 @@ export function applyScan(
     }
   }
   const checks = sourceChecks({ text: source });
+  const extendsBlock = (longer: string, shorter: string) =>
+    longer.startsWith(shorter) && /^\r?\n/.test(longer.slice(shorter.length));
   const accepted: (() => void)[] = [];
   const applied = new Set<Story>();
   const completed = initial.receipts.some(
@@ -161,7 +163,7 @@ export function applyScan(
     const candidates = initial.companies.flatMap((company) =>
       company.roles
         .filter(({ sourceBlock }) => sourceBlock && (sourceBlock === block ||
-          (block.startsWith(sourceBlock) && /^\r?\n/.test(block.slice(sourceBlock.length)))))
+          extendsBlock(block, sourceBlock) || extendsBlock(sourceBlock, block)))
         .map((role) => ({ company, role })),
     );
     const exact = candidates.filter(({ role }) => role.sourceBlock === block);
@@ -182,7 +184,7 @@ export function applyScan(
     if (JSON.stringify(originalRole) !== JSON.stringify(currentRole)) continue;
     const original = role.sourceBlock!;
     if (original !== block) {
-      if (completed || !checks.unique(block) ||
+      if (original.length > block.length || completed || !checks.unique(block) ||
           source.indexOf(original) !== source.lastIndexOf(original) ||
           index < contributionsFor(original).length ||
           current.employer !== (item.employer || role.sourceEmployer || "") ||

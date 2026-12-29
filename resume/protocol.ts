@@ -1,5 +1,5 @@
 import { listedRole, segmentExperience } from "./template.ts";
-import { roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
+import { safeLine, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -327,16 +327,17 @@ export function savedRoleMatches(
     )
   )
     return matchesRole(block, rows, item, role);
-  return !!matchingBlock(block, item, role);
+  return !!matchingBlock(block, item, role, savedRole);
 }
 
 export function matchingBlock(
   source: string,
   item: Evidence & { excerpt: string },
   role: Association,
+  valid = clearRole,
 ) {
   const matches = checkedRoleBlocks(source).filter(({ block }) =>
-    clearRole(block) && matchesRole(block, roleLines(block), item, role),
+    valid(block) && matchesRole(block, roleLines(block), item, role),
   );
   if (matches.some(match => !match.complete)) return;
   const headings = new Set(matches.map(({ block }) => roleLines(block)[0]));
@@ -396,18 +397,29 @@ export function storyRows(body: string[]) {
 
 export function clearRole(block: string) {
   const [header, ...body] = roleLines(block);
+  const rows = storyRows(body);
+  return header.split("\n").every(safeRoleLine) &&
+    block.trim().slice(header.length).split("\n").every(safeLine) &&
+    rows.every(line => safeLine(line) && !roleInList(line)) &&
+    roleStructure(header, rows);
+}
+
+export function savedRole(block: string) {
+  const [header, ...body] = roleLines(block);
+  return roleStructure(header, storyRows(body));
+}
+
+function roleStructure(header: string, body: string[]) {
   if (!header.trim() || !body.length || !body[0].trim()) return false;
   const headings = header.split("\n");
   const structured = headings.some(hasRole);
   return (
-    block.split("\n").every(safeLine) &&
     !bullet.test(header) &&
     !hasInlineClaim(header) &&
-    storyRows(body).every(
+    body.every(
       (line) =>
-        safeLine(line) &&
         !metadataOnly(line.split("\n")[0]) &&
-        !hasRole(line) && !roleInList(line) &&
+        !hasRole(line) &&
         (body.length === 1 ||
           bullet.test(line) ||
           (structured && narrative(line))) &&
