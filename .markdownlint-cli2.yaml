@@ -1,5 +1,4 @@
 ignores:
-  - "AGENTS.md"
   - "node_modules/**"
   - ".next/**"
   - "test-results/**"
