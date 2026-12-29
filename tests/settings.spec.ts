@@ -60,9 +60,7 @@ test("legacy connections, named defaults and assessment history survive reload a
   await text("Connect Codex").click();
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await page.goto("/experience");
-  await expect(
-    page.getByLabel("Scan agent and model").locator("option:checked"),
-  ).toHaveText("Codex · gpt-6.2-astra");
+  await expect(page.locator(".scope")).toContainText("Choose a tested default");
   await page.goto("/agents");
   await manageConnections(page);
   await text("Add another Codex").click();
@@ -151,11 +149,7 @@ test("legacy connections, named defaults and assessment history survive reload a
     await page.evaluate(() => localStorage.getItem("offerbound.plan.v1")),
   ).toBe(legacy);
   await page.goto("/experience");
-  const scan = page.getByLabel("Scan agent and model");
-  await expect(scan.locator("option:checked")).toHaveText(
-    "Codex · gpt-6.2-astra",
-  );
-  await expect(scan.locator("option")).toHaveCount(2);
+  await expect(page.locator(".scope")).toContainText("Choose a tested default");
 });
 
 test.describe("UTC device", () => {
@@ -501,12 +495,10 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
   await page.getByLabel("Codex name").fill("Duplicate");
   await text("Connect Codex").click();
   await text("Remove Duplicate").click();
+  await setDefault(page, "Codex");
   await page.goto("/experience");
-  const scan = page.getByLabel("Scan agent and model");
-  await expect(scan.locator("option")).toHaveCount(2);
-  await expect(scan.locator("option:checked")).toHaveText(
-    "Codex · gpt-6.2-sol",
-  );
+  const scan = page.locator(".scope");
+  await expect(scan).toContainText("Default model · Codex · gpt-6.2-sol");
   await page.goto("/agents");
   await manageConnections(page);
   await text("Add another Codex").click();
@@ -519,22 +511,21 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
   await text("Remove Duplicate").click();
   await expect(text("Remove Duplicate")).toHaveCount(0);
   await page.goto("/experience");
-  await expect(scan.locator("option")).toHaveCount(1);
-  await expect(scan).toHaveValue("");
+  await expect(scan).toContainText("Choose a tested default");
   await page.goto("/agents");
   await manageConnections(page);
   fail = false;
   await text("Test Codex").click();
   await expect(text("Codex test passed.")).toBeVisible();
   await page.goto("/experience");
-  await expect(scan.locator("option")).toHaveCount(2);
+  await expect(scan).toContainText("Choose a tested default");
   await page.goto("/agents");
   await manageConnections(page);
   fail = true;
   await text("Test Codex").click();
   await expect(text("Last test · gpt-6.2-sol · Failed")).toBeVisible();
   await page.goto("/experience");
-  await expect(scan.locator("option")).toHaveCount(1);
+  await expect(scan).toContainText("Choose a tested default");
 });
 
 test("a legacy retest without prior receipts blocks the model until a surviving shortcut passes", async ({
@@ -569,16 +560,15 @@ test("a legacy retest without prior receipts blocks the model until a surviving 
   await expect(text("Test Codex")).toHaveCount(0);
   await expect(picker).toHaveValue("");
   await page.goto("/experience");
-  const scan = page.getByLabel("Scan agent and model");
-  await expect(scan.locator("option")).toHaveCount(1);
-  await expect(scan).toHaveValue("");
+  const scan = page.locator(".scope");
+  await expect(scan).toContainText("Choose a tested default");
   await page.goto("/agents");
   await manageConnections(page);
   await text("Test Named").click();
   await expect(text("Named test passed.")).toBeVisible();
   await setDefault(page, "Named");
   await page.goto("/experience");
-  await expect(scan.locator("option:checked")).toHaveText("Codex · gpt-6.2-sol");
+  await expect(scan).toContainText("Codex · gpt-6.2-sol");
 });
 
 test("removing the only passing shortcut restores the retest block for defaults and scans", async ({
@@ -608,16 +598,15 @@ test("removing the only passing shortcut restores the retest block for defaults 
   await text("Remove Temporary").click();
   await expect(picker).toHaveValue("");
   await page.goto("/experience");
-  const scan = page.getByLabel("Scan agent and model");
-  await expect(scan).toHaveValue("");
-  await expect(scan.locator("option")).toHaveCount(1);
+  const scan = page.locator(".scope");
+  await expect(scan).toContainText("Choose a tested default");
   await page.goto("/agents");
   await manageConnections(page);
   await text("Test Codex").click();
   await expect(text("Codex test passed.")).toBeVisible();
   await setDefault(page, "Codex");
   await page.goto("/experience");
-  await expect(scan.locator("option:checked")).toHaveText("Codex · gpt-6.2-sol");
+  await expect(scan).toContainText("Codex · gpt-6.2-sol");
 });
 
 test("removing a duplicate cannot reactivate a scan or its Profile consent in another tab", async ({
@@ -634,24 +623,20 @@ test("removing a duplicate cannot reactivate a scan or its Profile consent in an
   const text = (name: string) => page.getByText(name, { exact: true });
   await text("Connect Codex").click();
   await expect(text("Test Codex")).toBeVisible();
+  await setDefault(page, "Codex");
   const other = await context.newPage();
   await other.goto("/experience");
-  const scan = other.getByLabel("Scan agent and model");
+  const scan = other.getByLabel("Keep everything local");
   const consent = other.getByLabel(/Include Profile/);
-  const original = await scan.inputValue();
   await consent.check();
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Duplicate");
   await text("Connect Codex").click();
-  await expect(scan).toHaveValue("");
+  await expect(scan).toBeChecked();
   await text("Remove Duplicate").click();
   await expect(text("Remove Duplicate")).toHaveCount(0);
-  await expect(scan.locator("option").first()).toHaveAttribute(
-    "value",
-    original,
-  );
-  await expect(scan).toHaveValue("");
-  await scan.selectOption({ label: "Codex · gpt-6.2-sol" });
+  await expect(scan).toBeChecked();
+  await scan.uncheck();
   await expect(consent).not.toBeChecked();
 });
 
@@ -666,15 +651,15 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await manageConnections(page);
   await text("Connect Codex").click();
   await expect(text("Test Codex")).toBeVisible();
+  await setDefault(page, "Codex");
   const other = await context.newPage();
   await other.goto("/experience");
-  const scan = other.getByLabel("Scan agent and model");
+  const scan = other.getByLabel("Keep everything local");
   const consent = other.getByLabel(/Include Profile/);
-  const original = await scan.inputValue();
   await consent.check();
   await text("Connect Claude Code").click();
-  await expect(scan.locator("option")).toHaveCount(3);
-  await expect(scan).toHaveValue(original);
+  await expect(text("Test Claude Code")).toBeVisible();
+  await expect(scan).not.toBeChecked();
   await expect(consent).toBeChecked();
   await text("Add another Codex").click();
   const name = page.getByLabel("Codex name");
@@ -682,11 +667,9 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }), { times: 1 });
   await text("Connect Codex").click();
   await expect(page.getByText(/Request failed/)).toBeVisible();
-  const claude = scan.getByRole("option", { name: "Claude Code · claude-sonnet-5-6" });
-  const previous = await claude.getAttribute("value");
   await text("Test Claude Code").click();
-  await expect(claude).not.toHaveAttribute("value", previous!);
-  await expect(scan).toHaveValue(original);
+  await expect(text("Claude Code test passed.")).toBeVisible();
+  await expect(scan).not.toBeChecked();
   await expect(consent).toBeChecked();
   const retry = await context.newPage();
   const pending = Promise.withResolvers<void>();
@@ -718,12 +701,12 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await name.fill("Temporary");
   await text("Connect Codex").click();
   await text("Remove Temporary").click();
-  await expect(scan).toHaveValue("");
+  await expect(scan).toBeChecked();
   await expect(consent).toHaveCount(0);
-  await scan.selectOption(original);
+  await scan.uncheck();
   await expect(consent).not.toBeChecked();
   await consent.check();
-  await expect(scan).toHaveValue(original);
+  await expect(scan).not.toBeChecked();
 
   pending.resolve();
   const save = retry.getByText("Retry saving");
@@ -731,9 +714,9 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await batchNextPair();
   await save.click();
   await retry.getByText("Remove Delayed").click();
-  await expect(scan).toHaveValue("");
+  await expect(scan).toBeChecked();
   await expect(consent).toHaveCount(0);
-  await scan.selectOption(original);
+  await scan.uncheck();
   await expect(consent).not.toBeChecked();
 });
 

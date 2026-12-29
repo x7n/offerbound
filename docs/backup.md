@@ -7,7 +7,7 @@ source excerpts and anything pasted into free text, including sensitive links.
 Offerbound does not scan your writing for secrets. No agent, server, upload,
 watch enrollment or authorization is needed to read or restore a file.
 
-Choose **Inspect backup** and select the file. The preview reports counts by
+Choose **Upload backup** and select the file. The preview reports counts by
 record type, including IDs absent here, identical records and conflicting
 content under the same ID. Only exported fields count. Comparison ignores
 object key order but preserves list order. The preview reflects this browser
@@ -191,8 +191,10 @@ these settings.
 }
 ```
 
-Appearance accepts system, light or dark. The time zone must be empty
-(device), UTC or a supported zone. Frequency accepts Daily, Weekly or
+Appearance accepts system, light or dark. The legacy time zone field accepts
+an empty string, UTC or a supported zone for compatibility. Scheduling uses
+the device clock and leaves stored event dates and times intact.
+Frequency accepts Daily, Weekly or
 Every 6 hours. Applying defaults requires a second opt-in during preview.
 The version 1 reader migrates records in memory with no defaults, keeping the
 receiving device's preferences. Version 1 save times are normalized to

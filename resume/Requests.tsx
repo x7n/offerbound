@@ -1,17 +1,16 @@
+import { DefaultModel } from "../DefaultModel";
 import { FollowProgress } from "./ScanFlow";
 import { Runbook } from "./Runbook";
 import { isImportedStory, linkFinding, reviewStories } from "./evaluation";
 import { readResult, type StreamEvent } from "./events";
 import { Live, type Scan } from "./Live";
 import { useEffect, useRef, type RefObject, useState, useMemo } from "react";
-import Link from "next/link";
 import {
   failedResult,
   providers,
-  type Provider,
   type Receipt,
 } from "../agents";
-import { profilesFor } from "../AgentControls";
+import { defaultModel, modelConsentKey } from "../plan";
 import type { Workspace } from "../plan";
 import {
   clearRole,
@@ -67,12 +66,10 @@ export function Requests({
   const [custom, setCustom] = useState("");
   const [role, setRole] = useState("");
   const [level, setLevel] = useState("");
-  const [destination, setDestination] = useState("");
   const [preview, setPreview] = useState<{
     revision: number;
     requests: ResumeRequest[];
-    profileIds: string[];
-    testIds: string;
+    consent: string;
   }>();
   const panel = useRef<HTMLElement>(null);
   const [status, setStatus] = useState("");
@@ -98,23 +95,11 @@ export function Requests({
   const selected = rows.filter((row) => selection.includes(row.snapshot));
   const chosen = choices.filter((_, i) => selection.includes(keys[i]));
   if (importing && custom.trim()) chosen.push(custom);
-  const [provider, engine] = destination.split("/") as [Provider, string];
-  const profileIds = profilesFor(plan)
-    .filter((profile) => profile.provider === provider)
-    .map((profile) => profile.id);
-  const connected = profileIds.length > 0;
-  const testIds = plan.tests
-    .filter((test) => test.provider === provider && test.engine === engine)
-    .map((test) => test.id)
-    .join("/");
-  if (
-    preview &&
-    (preview.revision !== draft.revision ||
-      preview.testIds !== testIds ||
-      !profileIds.some((id) => preview.profileIds.includes(id)))
-  ) {
+  const model = defaultModel(plan);
+  const consent = modelConsentKey(plan, model);
+  const { provider, engine } = model ?? {};
+  if (preview && (preview.revision !== draft.revision || preview.consent !== consent))
     setPreview(undefined);
-  }
   const tasks: Task[] = importing
     ? chosen.map((text) => ({ kind: "import", text }))
     : criteria.options.map((criterion) => ({
@@ -131,7 +116,7 @@ export function Requests({
   ).data;
   const checks = sourceChecks(source);
   const valid =
-    connected &&
+    model &&
     requests?.every(
       (request) =>
         new Blob([JSON.stringify(request)]).size <= 65536 &&
@@ -152,7 +137,6 @@ export function Requests({
   function reset() {
     setPreview(undefined);
     setSelection([]);
-    setDestination("");
     setCustom("");
     setStatus("");
   }
@@ -416,142 +400,111 @@ export function Requests({
                 ))}
               </>
             )}
-            {!plan.connections.length ? (
+            <DefaultModel model={model} />
+            <details open={!importing || !!selection.length || !!custom}>
+              <summary>
+                {importing
+                  ? "Choose experience excerpts"
+                  : "Choose stories"}
+              </summary>
               <p>
-                <Link href="/agents" target="_blank" rel="noopener">
-                  Connect a personal agent (opens in a new tab)
-                </Link>{" "}
-                for optional help, or edit manually above.
+                Check your selection for contact details and private
+                material. Filtering can miss them.
               </p>
-            ) : (
-              <>
-                <label>
-                  Destination
-                  <select
-                    value={connected ? destination : ""}
+              {importing && (
+                <p>
+                  Select a role and its contributions. Check the source
+                  matches above for any unassigned text. Use a narrower
+                  excerpt for ambiguous roles.
+                </p>
+              )}
+              {choices.map((text, i) => (
+                <label className="choice" key={i}>
+                  <input
+                    type="checkbox"
+                    checked={selection.includes(keys[i])}
                     onChange={(e) => {
-                      if (importing) reset();
-                      else setPreview(undefined);
-                      setDestination(e.target.value);
+                      setPreview(undefined);
+                      setSelection(
+                        e.target.checked
+                          ? [...selection, keys[i]]
+                          : selection.filter((n) => n !== keys[i]),
+                      );
                     }}
-                  >
-                    <option value="">Choose an agent and model</option>
-                    {plan.connections.map((id) =>
-                      providers[id].engines.map((model) => (
-                        <option value={id + "/" + model} key={model}>
-                          {providers[id].name} · {model}
-                        </option>
-                      )),
-                    )}
-                  </select>
+                  />
+                  <span className="response">{text}</span>
                 </label>
-                <details open={!importing || !!selection.length || !!custom}>
-                  <summary>
-                    {importing
-                      ? "Choose experience excerpts"
-                      : "Choose stories"}
-                  </summary>
-                  <p>
-                    Check your selection for contact details and private
-                    material. Filtering can miss them.
-                  </p>
-                  {importing && (
-                    <p>
-                      Select a role and its contributions. Check the source
-                      matches above for any unassigned text. Use a narrower
-                      excerpt for ambiguous roles.
-                    </p>
-                  )}
-                  {choices.map((text, i) => (
-                    <label className="choice" key={i}>
-                      <input
-                        type="checkbox"
-                        checked={selection.includes(keys[i])}
-                        onChange={(e) => {
-                          setPreview(undefined);
-                          setSelection(
-                            e.target.checked
-                              ? [...selection, keys[i]]
-                              : selection.filter((n) => n !== keys[i]),
-                          );
-                        }}
-                      />
-                      <span className="response">{text}</span>
-                    </label>
-                  ))}
-                  {importing ? (
-                    <label>
-                      Additional exact excerpt from original
-                      <textarea
-                        value={custom}
-                        onChange={(e) => {
-                          setPreview(undefined);
-                          setCustom(e.target.value);
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    !choices.length && (
-                      <p>Add a contribution before requesting a review.</p>
-                    )
-                  )}
-                </details>
-                {chosen.length > 0 && !valid && connected && (
-                  <p role="alert">
-                    {importing
-                      ? "Keep the heading and contribution on separate lines and include complete numbers."
-                      : "Enter the target role and level."}{" "}
-                    Select up to 12 sections of 8,000 characters each or 14,000
-                    characters total for review.
-                  </p>
-                )}
-                {confirmed ? (
-                  <>
-                    <h3>
-                      {providers[provider].name} · {engine} ·{" "}
-                      {preview.requests.length} calls
-                    </h3>
-                    <p>
-                      {provider === "claude"
-                        ? "Claude may preview unverified fields as they arrive."
-                        : "Codex returns text at request completion."}{" "}
-                      Only validated results are saved. The CLI adds its own
-                      system context and output schema. Editing during the run
-                      stops an outdated review. Provider usage may incur
-                      charges.
-                    </p>
-                    {preview.requests.map((r, i) => (
-                      <div key={i}>
-                        <strong>Call {i + 1}</strong>
-                        <pre tabIndex={0} className="source">
-                          {prompt(r.task)}
-                        </pre>
-                      </div>
-                    ))}
-                    <div className="actions">
-                      <button className="main" disabled={!ready || stale} onClick={send}>
-                        Approve and send
-                      </button>
-                      <button onClick={reset}>Cancel sharing</button>
-                    </div>
-                  </>
-                ) : (
-                  <button
-                    disabled={stale || !valid}
-                    onClick={() =>
-                      requests &&
-                      setPreview({
-                        revision: draft.revision,
-                        requests,
-                        profileIds,
-                        testIds,
-                      })
-                    }
-                  >
-                    Preview requests
+              ))}
+              {importing ? (
+                <label>
+                  Additional exact excerpt from original
+                  <textarea
+                    value={custom}
+                    onChange={(e) => {
+                      setPreview(undefined);
+                      setCustom(e.target.value);
+                    }}
+                  />
+                </label>
+              ) : (
+                !choices.length && (
+                  <p>Add a contribution before requesting a review.</p>
+                )
+              )}
+            </details>
+            {chosen.length > 0 && !valid && model && (
+              <p role="alert">
+                {importing
+                  ? "Keep the heading and contribution on separate lines and include complete numbers."
+                  : "Enter the target role and level."}{" "}
+                Select up to 12 sections of 8,000 characters each or 14,000
+                characters total for review.
+              </p>
+            )}
+            {confirmed && provider ? (
+              <>
+                <h3>
+                  {providers[provider].name} · {engine} ·{" "}
+                  {preview.requests.length} calls
+                </h3>
+                <p>
+                  {provider === "claude"
+                    ? "Claude may preview unverified fields as they arrive."
+                    : "Codex returns text at request completion."}{" "}
+                  Only validated results are saved. The CLI adds its own
+                  system context and output schema. Editing during the run
+                  stops an outdated review. Provider usage may incur
+                  charges.
+                </p>
+                {preview.requests.map((r, i) => (
+                  <div key={i}>
+                    <strong>Call {i + 1}</strong>
+                    <pre tabIndex={0} className="source">
+                      {prompt(r.task)}
+                    </pre>
+                  </div>
+                ))}
+                <div className="actions">
+                  <button className="main" disabled={!ready || stale} onClick={send}>
+                    Approve and send
                   </button>
-                )}
+                  <button onClick={reset}>Cancel sharing</button>
+                </div>
               </>
+            ) : (
+              <button
+                disabled={stale || !valid}
+                onClick={() =>
+                  consent && requests &&
+                  setPreview({
+                    revision: draft.revision,
+                    requests,
+                    consent,
+                  })
+                }
+              >
+                Preview requests
+              </button>
             )}
           </>
         )}

@@ -1,3 +1,4 @@
+import { connectSyntheticAgents, manageConnections, setDefault, switchToClaude } from "./profiles";
 import { emptyTemplate, experienceBlocks, profileMatcher, readTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
 import { appendSection, sourceChecks, approvedText, localCompanies, type Resume } from "../resume/store";
@@ -700,19 +701,10 @@ test("only complete source metrics support imports, approvals and exports", () =
 async function start(page: Page, connected = false, original = source) {
   if (connected) {
     await page.goto("/experience");
-    await page.evaluate(() =>
-      localStorage.setItem(
-        "offerbound.plan.v1",
-        JSON.stringify({
-          companies: [],
-          selected: null,
-          attempts: [],
-          connections: ["codex", "claude"],
-        }),
-      ),
-    );
+    await connectSyntheticAgents(page);
   }
   await page.goto("/experience");
+  if (connected) await page.getByLabel("Keep everything local").check();
   await page.getByLabel("Paste resume").fill(original);
   await page.getByText("Review input").press("Enter");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
@@ -738,7 +730,7 @@ test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await enter.press("Enter");
   await expect(studio).toBeFocused();
   await page.getByText("Edit profile").press("Enter");
-  const contact = page.getByLabel("Email");
+  const contact = page.getByLabel("Email", { exact: true });
   await contact.fill("Local note");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await expect(contact).toBeFocused();
@@ -748,18 +740,15 @@ test("both settings links keep Experience open", async ({ page }) => {
   await page.goto("/experience");
   const paste = page.getByLabel("Paste resume");
   await paste.fill(source);
-  const header = page.waitForEvent("popup");
-  await page.getByRole("link", { name: /^Settings/ }).click();
-  const agents = await header;
-  await expect(agents).toHaveURL(/\/agents$/);
-  await agents.close();
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await page.goBack();
   await expect(paste).toHaveValue(source);
   await page.getByText("Review input").click();
-  const connection = page.waitForEvent("popup");
-  await page.getByRole("link", { name: /Connect a personal agent/ }).click();
-  const setup = await connection;
-  await expect(setup).toHaveURL(/\/agents$/);
-  await setup.close();
+  await page.locator(".requests").getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await page.goBack();
+  expect(page.context().pages()).toHaveLength(1);
   await expect(page.getByText(/Show original resume/)).toBeVisible();
 });
 
@@ -813,7 +802,7 @@ test("paste fallback retains the scanned file and excludes reference contact", a
   await page.getByText(/Show original resume · scan\.pdf/).click();
   await expect(page.locator(".source").first()).toHaveText(paste);
   await page.getByText("Edit profile").click();
-  await expect(page.getByLabel("Email")).toHaveValue("");
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
   const file = page.waitForEvent("download");
   await page.getByText("Download original").click();
   expect(await readFile(await (await file).path())).toEqual(buffer);
@@ -1001,9 +990,7 @@ for (const provider of ["claude", "codex"]) {
       };
       return controller!;
     });
-    await page.getByLabel("Destination").selectOption(
-      provider === "claude" ? "claude/claude-sonnet-5-6" : "codex/gpt-6.2-sol",
-    );
+    if (provider === "claude") await switchToClaude(page);
     await page.getByText("Choose experience excerpts").click();
     await page.locator(".requests").getByRole("checkbox").check();
     await page.getByText("Preview requests").click();
@@ -1047,9 +1034,8 @@ test("manual previews expire only for tests of the chosen provider and engine", 
   context,
 }) => {
   await start(page, true, "EXPERIENCE\n" + first);
-  const destination = page.getByLabel("Destination");
-  const model = "claude/claude-sonnet-5-6";
-  await destination.selectOption(model);
+  await switchToClaude(page);
+  const destination = page.locator(".requests");
   await page.getByText("Choose experience excerpts").click();
   const excerpt = page.locator(".requests").getByRole("checkbox");
   await excerpt.check();
@@ -1065,18 +1051,18 @@ test("manual previews expire only for tests of the chosen provider and engine", 
     }),
   );
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Add another Claude Code").click();
   await other.getByLabel("Claude Code name").fill("Alternate");
   await other.getByLabel("Claude Code test model").selectOption("claude-haiku-5-5");
   await other.getByText("Connect Claude Code", { exact: true }).click();
-  const scan = page.getByLabel("Scan agent and model");
-  await expect(scan.locator("option")).toHaveCount(2);
+  await expect(other.getByText("Test Alternate")).toBeVisible();
   await expect(approve).toBeVisible();
 
   await other.getByText("Test Claude Code", { exact: true }).click();
   await expect(preview).toBeEnabled();
   await expect(approve).toHaveCount(0);
-  await expect(destination).toHaveValue(model);
+  await expect(destination).toContainText("Claude Code · claude-sonnet-5-6");
   await expect(excerpt).toBeChecked();
   await preview.click();
   await expect(approve).toBeVisible();
@@ -1085,16 +1071,12 @@ test("manual previews expire only for tests of the chosen provider and engine", 
     const key = "offerbound.plan.v2";
     const plan = JSON.parse(localStorage.getItem(key)!);
     const [latest] = plan.tests;
-    for (const outcome of ["Failed", "Canceled"]) {
-      plan.tests.push({
-        ...latest, id: crypto.randomUUID(), outcome, date: "2025-01-01T00:00:00Z",
-      });
-    }
+    plan.tests.unshift({ ...latest, id: crypto.randomUUID(), date: new Date(Date.now() + 1000).toISOString() });
     localStorage.setItem(key, JSON.stringify(plan));
   });
   await expect(preview).toBeEnabled();
   await expect(approve).toHaveCount(0);
-  await expect(destination).toHaveValue(model);
+  await expect(destination).toContainText("Claude Code · claude-sonnet-5-6");
   await expect(excerpt).toBeChecked();
 });
 
@@ -1103,9 +1085,8 @@ test("replacing the last previewed connection requires fresh approval", async ({
   context,
 }) => {
   await start(page, true, "EXPERIENCE\n" + first);
-  const destination = page.getByLabel("Destination");
-  const model = "claude/claude-haiku-5-5";
-  await destination.selectOption(model);
+  await switchToClaude(page);
+  const destination = page.locator(".requests");
   await page.getByText("Choose experience excerpts").click();
   await page.locator(".requests").getByRole("checkbox").check();
   const preview = page.getByText("Preview requests");
@@ -1120,12 +1101,14 @@ test("replacing the last previewed connection requires fresh approval", async ({
     }),
   );
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Remove Claude Code").click();
-  await expect(destination).toHaveValue("");
+  await expect(destination).toContainText("Choose a tested default");
   await expect(approve).toHaveCount(0);
   await other.getByLabel("Claude Code name").fill("Replacement");
-  await other.getByText("Connect Claude Code", { exact: true }).click();
-  await expect(destination).toHaveValue(model);
+  await other.getByText("Test and connect Claude Code", { exact: true }).click();
+  await expect(other.getByText("Test Replacement")).toBeVisible();
+  await setDefault(other, "Replacement", "claude-sonnet-5-6", "Claude Code");
   await expect(preview).toBeEnabled();
   await preview.click();
   await expect(approve).toBeVisible();
@@ -1138,8 +1121,8 @@ test("replacing the last previewed connection requires fresh approval", async ({
     replacement.name = "Another connection";
     localStorage.setItem(key, JSON.stringify(plan));
   });
-  await expect(preview).toBeEnabled();
-  await expect(destination).toHaveValue(model);
+  await expect(preview).toBeDisabled();
+  await expect(destination).toContainText("Choose a tested default");
   await expect(approve).toHaveCount(0);
 });
 
@@ -1192,17 +1175,15 @@ test("partial sections survive edits, cancellation and rejected output, then rev
         : { stories: [calls.length === 3 ? { ...story, wording: "Saved 90%." } : story] },
     ));
   });
-  const dest = page.getByLabel("Destination");
-  await dest.selectOption("codex/gpt-6.2-sol");
+  const dest = page.locator(".requests");
   await text("Choose experience excerpts").click();
   const checks = page.locator(".requests").getByRole("checkbox");
   await expect(checks).toHaveCount(2);
   await expect(checks.first()).not.toBeChecked();
   await checks.first().check();
   await preview("Codex · gpt-6.2-sol", [selected]);
-  await dest.selectOption("claude/claude-sonnet-5-6");
+  await switchToClaude(page);
   await expect(text("Approve and send")).toHaveCount(0);
-  await text("Choose experience excerpts").click();
   await checks.first().check();
   await checks.last().check();
   await preview(model, imports);
@@ -1237,8 +1218,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(page.getByLabel("Draft in progress")).toHaveCount(0);
   await expect(wording).toHaveValue("Built tests for releases.");
   await expect(head).toHaveAttribute("aria-expanded", "true");
-  await expect(dest).toHaveValue("");
-  await dest.selectOption("claude/claude-sonnet-5-6");
+  await expect(dest).toContainText("Default model · Claude Code");
   await text("Choose experience excerpts").click();
   await checks.first().check();
   await preview(model, [selected]);
@@ -1248,15 +1228,12 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   expect(calls[2]).toEqual({ ...claude, task: selected });
   await expect(head).toContainText("1 story");
   await wording.fill("Built tests for releases.  \n");
-  await expect(dest).toHaveValue("");
-  await dest.selectOption("claude/claude-sonnet-5-6");
+  await expect(dest).toContainText("Default model · Claude Code");
   await text("Evaluate with runbook").click();
-  await expect(dest).toHaveValue("");
-  await dest.selectOption("claude/claude-sonnet-5-6");
+  await expect(dest).toContainText("Default model · Claude Code");
   await text("Extract stories").click();
-  await expect(dest).toHaveValue("");
+  await expect(dest).toContainText("Default model · Claude Code");
   await text("Evaluate with runbook").click();
-  await dest.selectOption("claude/claude-sonnet-5-6");
   await checks.first().check();
   await expect(text("Preview requests")).toBeDisabled();
   await page.getByLabel("Target role").fill("Engineer");
@@ -1308,7 +1285,7 @@ test("concurrent tabs preserve the unsaved draft through navigation", async ({
   await other.getByText("Edit profile").click();
   await page.getByText("Add company").click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
-  await other.getByLabel("Email").fill("Private local note");
+  await other.getByLabel("Email", { exact: true }).fill("Private local note");
   await expect(other.locator("main [role=alert]")).toContainText("Save failed");
   await other.getByRole("link", { name: "Today" }).click();
   await other.getByRole("link", { name: "Experience" }).click();
@@ -1614,7 +1591,7 @@ test("old free-form contact and companies survive a template edit", async ({
 test("separate references and contact information from candidate fields and experience", async ({page})=>{
   await start(page,true,"Sam Rivera\nVisa: Tourist\nProfessional References\nEmail: ref@example.test\nEXPERIENCE\nHarbor Labs\nBuilt tests.\n\nContact Information\n123 Main Street");
   await page.getByText("Edit profile").click();
-  await expect(page.getByLabel("Email")).toHaveValue("");
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Work authorization")).toHaveValue("");
   await expect(page.getByRole("textbox",{name:"Value",exact:true})).toHaveValue("Tourist");
   await page.getByText("Choose experience excerpts").click();
@@ -1655,7 +1632,7 @@ test("delete affects one resume across tabs and preserves settings after reload"
     await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
     await tab.reload();
     await expect(tab.getByLabel("Resume library")).toHaveCount(0);
-    await expect(tab.getByLabel("Destination")).toBeVisible();
+    await expect(tab.locator(".requests")).toBeVisible();
     expect(await tab.evaluate(() => localStorage.getItem("offerbound.plan.v1"))).toBe(legacy);
     expect(await tab.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBe(current);
     await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
@@ -1719,7 +1696,6 @@ for (const mode of ["locally", "in another tab", "after navigating away"]) {
         }
       };
     });
-    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
     await page.getByText("Choose experience excerpts").click();
     const choices = page.locator(".requests").getByRole("checkbox");
     await expect(choices).toHaveCount(2);
@@ -1792,6 +1768,7 @@ test("a headline cannot turn profile data into experience or hide contact fields
   await page.getByText("Choose experience excerpts").click();
   await expect(page.locator(".requests .choice,.company-head")).toHaveCount(0);
   await page.getByText("Import another resume").click();
+  await page.getByLabel("Keep everything local").check();
   await page.getByLabel("Paste resume").fill("Sam Rivera\nSenior Engineer\nEmail: sam@example.test\nPhone: 555 555 0101");
   await page.getByText("Review input").click();
   await expect(page.getByText("sam@example.test",{exact:true})).toBeVisible();
@@ -1992,7 +1969,6 @@ const promotionStories = ["Led hiring.", "Ran reviews."].map((contribution) => (
 test("manual imports separate an adjacent employer from a trailing quantity", async ({ page }) => {
   const blocks = ["Acme | Engineer\n- Led a team of 3", "X | Manager\n- Built tools."];
   await start(page, true, ["Experience", ...blocks].join("\n"));
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Choose experience excerpts").click();
   const requests = page.locator(".requests");
   for (const choice of await requests.getByRole("checkbox").all()) await choice.check();
@@ -2009,7 +1985,6 @@ test("a titleless pipe cannot separate a wrapped quantity for approval or manual
   await start(page, true, "Experience\n" + excerpt);
   await page.locator(".company-head").click();
   await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Choose experience excerpts").click();
   await page.locator(".requests").getByRole("checkbox").first().check();
   await expect(page.getByText("Preview requests")).toBeDisabled();
@@ -2078,7 +2053,6 @@ test("extraction keeps a promotion under its source employer through reload", as
     expect(route.request().postDataJSON().task.text).toBe(promotionBlock);
     await route.fulfill(completed({ stories: promotionStories }));
   });
-  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
   await page.getByText("Choose experience excerpts").click();
   await page.locator(".requests").getByRole("checkbox").last().check();
   await page.getByText("Preview requests").click();

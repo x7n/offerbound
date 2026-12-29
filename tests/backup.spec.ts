@@ -937,6 +937,8 @@ test("legacy library ID stays navigable and shared version IDs select the right 
     const role = crypto.randomUUID();
     localStorage.setItem("offerbound.plan.v2", JSON.stringify({
       selected: null, attempts: [], connections: ["codex"],
+        profiles: [{ id: "codex", name: "Codex", provider: "codex", engine: "gpt-6.2-sol" }],
+        defaultProfile: "codex",
       tests: [{ id: crypto.randomUUID(), provider: "codex", engine: "gpt-6.2-sol",
         date: new Date().toISOString(), outcome: "Completed", usage: {} }],
       companies: [{ id: crypto.randomUUID(), name: "Pine", roles: [{ id: role, title: "Engineer", level: "", location: "" }],
@@ -965,13 +967,11 @@ test("legacy library ID stays navigable and shared version IDs select the right 
   await expect(legacy).toBeVisible();
   await page.goto("/openings");
   await page.getByText("Check resume fit").click();
-  const model = page.getByLabel("Fit agent and model");
+  await expect(page.locator(".fit")).toContainText("Default model · Codex");
   const picker = page.getByLabel("Saved resume version");
   for (const [name, wording] of [["Other resume", "Designed a queue"], ["Legacy resume", "Built a dashboard"]]) {
     const option = picker.locator("option").filter({ hasText: name });
     await picker.selectOption({ label: await option.innerText() });
-    await expect(model).toHaveValue("");
-    await model.selectOption({ label: "Codex · gpt-6.2-sol" });
     await expect(page.locator(".fit h3").first()).toContainText(name);
     const preview = page.locator(".fit pre.response");
     await expect(preview).toContainText(wording);

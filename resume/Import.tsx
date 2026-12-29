@@ -133,7 +133,7 @@ export default function Import({
         <h1 tabIndex={-1}>
           Bring your <em>resume.</em>
         </h1>
-        <p>Choose a file or paste text to fill your resume template.</p>
+        {!destination && <p>Choose a file or paste text to fill your resume template.</p>}
         <fieldset disabled={!!status}>{controls}</fieldset>
         <input
           hidden

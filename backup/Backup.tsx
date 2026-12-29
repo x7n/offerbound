@@ -104,7 +104,8 @@ export function Backup(workspace: Workspace) {
         <p>
           Includes resume drafts and saved versions, targets, watch preferences,
           private questions, practice answers, opening details, applications and interviews.
-          Includes shared Profile and Work Experience, runbooks, assessment history,
+          Saved resume wording can include full rewrite answers.
+          Includes shared Profile and Work Experience, company runbooks, assessment history,
           System Design fields, vector diagrams and feedback reports.
         </p>
         <p>

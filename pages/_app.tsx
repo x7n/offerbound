@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import { CircleCheck } from "lucide-react";
-import { Activity, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { usePlan } from "../plan";
 import { LocalDateProvider } from "../LocalDate";
@@ -58,7 +58,7 @@ export default function App({ Component }: AppProps) {
   const ready = typeof workspace !== "string" && router.isReady;
   const agentPage = ready && (router.pathname === "/agents" || router.pathname === "/assess");
   // Keep one editor in memory during a Settings visit. Its query must stay
-  // intact while hidden, or route-dependent forms unmount and lose drafts.
+  // intact while hidden. Keep effects mounted so returning cannot replay a scan.
   const settings = router.pathname === "/agents";
   const [editor, setEditor] = useState({ Component, router });
   if (!settings && (editor.router !== router || editor.Component !== Component))
@@ -152,7 +152,7 @@ export default function App({ Component }: AppProps) {
           <Monitoring plan={workspace.plan} probe={router.query.view === "Openings"}>
             {settings && <Component {...workspace} agent={agent} />}
             {editor.router.pathname !== "/agents" && (
-              <Activity mode={settings ? "hidden" : "visible"}>
+              <div hidden={settings} inert={settings} style={{ display: settings ? "none" : "contents" }}>
                 <RouterContext.Provider value={editor.router}>
                   <Editor
                     key={editor.router.pathname === "/applications" ? "/applications" : editor.router.asPath}
@@ -172,7 +172,7 @@ export default function App({ Component }: AppProps) {
                     }
                   />
                 </RouterContext.Provider>
-              </Activity>
+              </div>
             )}
           </Monitoring>
         ) : (

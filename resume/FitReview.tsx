@@ -1,8 +1,9 @@
+import { DefaultModel } from "../DefaultModel";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReceiptView } from "../AgentControls";
 import { profileLabel, type Receipt } from "../agents";
-import { evaluationKey, modelConsentKey, readWorkspace, testedModels, usePlan, type Workspace } from "../plan";
+import { defaultModel, modelConsentKey, readWorkspace, usePlan, type Workspace } from "../plan";
 import { openings } from "../postings";
 import { deletionChannel } from "./channels";
 import { readResult } from "./events";
@@ -50,7 +51,6 @@ function Picker({ opening }: { opening: Opening }) {
   }>({ receipts: [] });
   const [selected, setSelected] = useState("");
   const [choice, setChoice] = useState<Choice>();
-  const [model, setModel] = useState("");
   const [message, setMessage] = useState("");
   useEffect(() => {
     const channel = new BroadcastChannel(deletionChannel);
@@ -93,11 +93,8 @@ function Picker({ opening }: { opening: Opening }) {
     };
   }, [record, versionId, number]);
   if (typeof workspace === "string") return <p>Waiting for your local plan.</p>;
-  const models = testedModels(workspace.plan);
-  const agent = models.find((t) => evaluationKey(t) === model);
-  if (model && (!agent || !selectedVersion)) setModel("");
+  const agent = defaultModel(workspace.plan);
   function selectVersion(key: string) {
-    setModel("");
     setChoice(undefined);
     setSelected(key);
   }
@@ -135,23 +132,7 @@ function Picker({ opening }: { opening: Opening }) {
           <Link href="/experience">Experience</Link>.
         </p>
       )}
-      {models.length ? (
-        <label>
-          Fit agent and model
-          <select disabled={!selectedVersion} value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">Choose a tested model</option>
-            {models.map((t) => (
-              <option key={t.id} value={evaluationKey(t)}>
-                {profileLabel(t.provider, t.profileName)} · {t.engine}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <p>
-          <Link href="/agents">Connect and test an agent</Link> to check fit.
-        </p>
-      )}
+      <DefaultModel model={agent} />
       {agent && choice && choice.record === record && choice.version.versionId === versionId && (
         <Review
           key={JSON.stringify([selected, modelConsentKey(workspace.plan, agent), opening])}
@@ -174,7 +155,7 @@ function Picker({ opening }: { opening: Opening }) {
             if (!current) return;
             selectVersion(JSON.stringify([copy.id, copy.latestVersion.versionId]));
             setMessage(
-              "Tailored version saved in Experience. Choose a model and review the evidence before sending again.",
+              "Tailored version saved in Experience. Review the evidence before sending again.",
             );
           }}
         />
@@ -272,9 +253,7 @@ function Review({
       );
       if (
         JSON.stringify(posting?.opening) !== JSON.stringify(opening) ||
-        !testedModels(next.plan).some(
-          (test) => modelConsentKey(next.plan, test) === consent,
-        )
+        modelConsentKey(next.plan, defaultModel(next.plan)) !== consent
       )
         throw Error();
       latest = next;

@@ -178,7 +178,6 @@ export function modelConsentKey(plan: Plan, test?: Plan["tests"][number]) {
 
 export function testedModels(
   plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">,
-  purpose: "evaluation" | "scan" = "evaluation",
 ) {
   const tested = new Set(
     plan.tests.filter((test) => test.outcome === "Completed").map(receiptIdentity),
@@ -203,12 +202,12 @@ export function testedModels(
     }
     if (!latest.has(model)) latest.set(model, outcome === "Completed");
     if (!latest.get(model) || outcome !== "Completed") return false;
-    const key = purpose === "scan" ? model : evaluationKey(test);
+    const key = evaluationKey(test);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
-  if (purpose === "evaluation" && plan.defaultProfile) {
+  if (plan.defaultProfile) {
     const profile = plan.profiles?.find((p) => p.id === plan.defaultProfile);
     if (!profile) return eligible;
     const preferred = eligible.findIndex((test) => matchesProfile(test, profile));
