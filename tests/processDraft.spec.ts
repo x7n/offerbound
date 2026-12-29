@@ -967,6 +967,25 @@ test("an omitted round's shared time separates earlier rows from later durations
   }
 });
 
+test("timing inside omitted rounds blocks later allocations to earlier rows", () => {
+  for (const partial of [true, false]) {
+    for (const time of ["last 60 minutes", "last sixty minutes", "(60 min)"]) {
+      const text = "Onsite: Coding and Design " + time;
+      for (const [tail, sources, expected] of [
+        ["", ["Coding"], [undefined]],
+        [", and Leadership, 45 minutes each", ["Coding"], [undefined]],
+        [", and Leadership, 45 minutes each", ["Coding", "Leadership"], [undefined, 45]],
+      ] as const) {
+        const rounds = sources.map(source => ({ source, type: "Other" }));
+        const result = resolveProcess(text + tail, { stages: [{ name: "Onsite", rounds }] }, partial);
+        expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual(expected);
+        expect(result?.notes.join(" ")).toContain("Check the duration");
+        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
+      }
+    }
+  }
+});
+
 test("counted phrases supply their own stage and scoped time without a heading", () => {
   const screen = { name: "Recruiter screen", rounds: [{ source: "Recruiter screen", type: "Recruiter" }] };
   const description = "Recruiter screen about thirty minutes, then two system design rounds, each sixty minutes";

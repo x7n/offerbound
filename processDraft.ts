@@ -285,15 +285,19 @@ function namesInterview(text: string) {
   );
 }
 
+const omissionTime = new RegExp(perRoundTime, "i");
+
 function omissions(text: string) {
   const phrases = roundParts(text);
   const parts = phrases.map(parseRound);
   const rounds = parts.map(
     ({ name }) => !!countedRound(name) || namesInterview(name),
   );
+  const missed = rounds.some(Boolean);
   return {
     first: rounds[0],
-    missed: rounds.some(Boolean),
+    missed,
+    timed: missed && (hasTime.test(text) || omissionTime.test(text)),
     otherHeading: parts.some(part =>
       interviewParts(part.name).some(label => label.includes(":")),
     ),
@@ -376,6 +380,11 @@ export function resolveProcess(
     let hasDuration = false;
     const timeCandidates: typeof interviews = [];
     const unclearTime = `The original description was unclear about timing for ${stage.name}. Check the duration.`;
+    function clearAmbiguousTime() {
+      if (timeCandidates.some(row => row.minutes === undefined))
+        notes.push(unclearTime);
+      timeCandidates.length = 0;
+    }
     function applyTime(match: RegExpMatchArray, estimated: boolean) {
       if (!timeCandidates.length) return;
       const amount = (match[1] ?? match[2]).toLowerCase();
@@ -454,14 +463,8 @@ export function resolveProcess(
         return;
       offset = at + source.length;
       hasDuration ||= timed;
-      if (omitted?.missed) {
-        missed = true;
-        if (sharedTime.test(gap)) {
-          if (timeCandidates.some(row => row.minutes === undefined))
-            notes.push(unclearTime);
-          timeCandidates.length = 0;
-        }
-      }
+      if (omitted?.missed) missed = true;
+      if (omitted?.timed) clearAmbiguousTime();
       const copies = counted?.count ?? 1;
       if (copies + interviews.length > 50) return;
       const name = counted?.name ?? parsed.name;
@@ -562,18 +565,19 @@ export function resolveProcess(
           !omitted.otherHeading))
     ) {
       offset += (shared.index ?? 0) + shared[0].length;
-      if (!partial || !skipped || next) applyTime(shared, uncertainTime);
+      if (omitted.timed) clearAmbiguousTime();
+      else if (!partial || !skipped || next) applyTime(shared, uncertainTime);
       missed ||= omitted.missed;
     }
     const rest = firstClause(description.slice(offset, end));
     const trailing = omissions(rest.replace(roundTotal, ""));
     if (
       grouped &&
-      trailing.missed &&
+      trailing.timed &&
       !trailing.otherHeading &&
-      !trailing.unverified &&
-      hasTime.test(rest)
+      !trailing.unverified
     ) {
+      clearAmbiguousTime();
       offset += rest.length;
     }
     if (!partial && grouped && (missed || trailing.missed))
