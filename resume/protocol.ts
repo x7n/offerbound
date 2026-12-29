@@ -98,14 +98,16 @@ const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spa
 const signed = String.raw`(?:${spacedSign}|${sign})`;
 const moneyPrefix = String.raw`(?:${signed}${currency}|${currency}(?:(?:${spacing}*|${wrap}(?![-+]${spacing}))${sign})?)${metricGap}?`;
 const numberStart = String.raw`[.,٫．，]?\p{Nd}`;
-const monetaryOperand = String.raw`${metricGap}?${moneyPrefix}${numberStart}`;
+const moneyStart = String.raw`${moneyPrefix}${numberStart}`;
+const monetaryOperand = String.raw`${metricGap}?${moneyStart}`;
 const trailingPlus = String.raw`(?:(?:[+＋](?!${numberStart})|${wrap}(?!\+${spacing})[+＋](?!${spacing}*${numberStart}))(?!${monetaryOperand}))`;
 const addition = new RegExp(String.raw`^[+＋]${monetaryOperand}`, "u");
 const amount = String.raw`[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*`;
 const magnitude = String.raw`(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)`;
 const moneySuffix = String.raw`(?:${metricGap}?${currency}(?!${metricGap}?${numberStart})${trailingPlus}?)`;
 const value = String.raw`${amount}${magnitude}?`;
-const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${moneyPrefix}|${signed})?${value}${moneySuffix}?`;
+const countWithDescriptor = String.raw`${amount}[+＋](?=${metricGap}${moneyStart})`;
+const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${countWithDescriptor}|(?:${moneyPrefix}|${signed})?${value}${moneySuffix}?)`;
 const metric = new RegExp(
   String.raw`${quantity}(?:${rangeSeparator}${quantity})*`,
   "giu",
@@ -167,16 +169,19 @@ export function backupConfirmation(item: Evidence & Wording) {
   if (values.length) return { wording: item.wording, metrics: values };
 }
 
-function endsInMetric(quote: string) {
+function endsInMetric(quote: string, following = "") {
   // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
-  return Array.from(quote.matchAll(metric)).some(
+  return Array.from((quote + following).matchAll(metric)).some(
     (match) => match.index + match[0].length === quote.length,
   );
 }
 
 function clippedMetric(quote: string, metrics: string, end: number) {
-  return ((/[a-z]$/iu.test(quote) && /\w/iu.test(metrics.charAt(end))) ||
-    (/[+＋]$/u.test(quote) && addition.test(metrics.slice(end - 1)))) && endsInMetric(quote);
+  if (/[+＋]$/u.test(quote)) {
+    const sum = addition.exec(metrics.slice(end - 1));
+    return !!sum && endsInMetric(quote) && !endsInMetric(quote, sum[0].slice(1));
+  }
+  return /[a-z]$/iu.test(quote) && /\w/iu.test(metrics.charAt(end)) && endsInMetric(quote);
 }
 
 function factIndex(source: string, quote: string, metrics = source, accept?: (at: number) => boolean, from = 0) {

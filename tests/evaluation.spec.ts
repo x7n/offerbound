@@ -493,9 +493,30 @@ test("metric evidence distinguishes lower bounds from exact counts and addition"
   }
 });
 
+test("a monetary descriptor keeps the preceding count qualified", () => {
+  for (const count of ["20+", "20＋"]) {
+    for (const gap of [" ", "\u00a0", "\n", "\r\n  "]) {
+      const wording = "Closed " + count + gap + "$1M deals.";
+      const exact = "Closed 20 $1M deals.";
+      const facts = { contribution: "Closed deals.", context: "", outcome: "" };
+      const confirmation = { wording, answer: wording + " Private 55." };
+      const saved = { wording, metrics: [count, "$1M"] };
+      expect(backupConfirmation({ ...facts, wording, confirmation })).toEqual(saved);
+      expect(backupConfirmation({ ...facts, wording, confirmation: saved })).toEqual(saved);
+      expect(containsFact(wording, "Closed " + count)).toBe(true);
+      expect(containsFact(wording, "Closed 20")).toBe(false);
+      expect(supportedNumbers({ ...facts, contribution: wording, wording: exact })).toBe(false);
+      expect(supportedNumbers({ ...facts, contribution: exact, wording })).toBe(false);
+      expect(supportedNumbers({ ...facts, wording: exact, confirmation: { wording: exact, answer: wording } })).toBe(false);
+    }
+  }
+});
+
 test("monetary addition supplies no lower bound in facts or confirmations", () => {
   for (const first of ["$20K", "20K€", "20"]) {
-    for (const operator of ["+", "＋", "\n+", "\r\n  ＋", "+ ", "+\n"]) {
+    const operators = ["+", "＋", "\n+", "\r\n  ＋"];
+    if (first !== "20") operators.push("+ ", "+\n");
+    for (const operator of operators) {
       const contribution = first + operator + "$5K";
       const wording = first + "+";
       const item = { context: "", contribution, outcome: "", wording };

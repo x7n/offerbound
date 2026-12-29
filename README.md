@@ -792,6 +792,11 @@ and confirmed evidence locally and reopens approval. Verify the claims
 yourself before approving. Saved versions, application submissions and
 shared records remain unchanged.
 
+Check ambiguous numbers before approving. In `20+ $1M deals`, the plus
+qualifies the deal count, just as in `20+ 5-star reviews`. Offerbound reads
+`20+$1M` and `$20K+ $5K` as addition. It uses spacing and currency symbols
+to make this distinction. Write out the meaning if the notation is unclear.
+
 Open **Confirmed evidence** to see the answers supporting the wording,
 including any new numbers. After restore, this shows only supporting metrics
 when available. Editing the context, contribution, outcome,
