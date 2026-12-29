@@ -361,13 +361,18 @@ function Builder({
     }
     focus("undo");
   }
+  function closeDialog() {
+    dialog.current?.close();
+    setMove(undefined);
+    setPaste(undefined);
+  }
   function transfer(from: Position, to: Position) {
     const id =
       from.round === undefined
         ? stages[from.stage].id
         : stages[from.stage].interviews[from.round].id;
     change(relocate(stages, from, to));
-    dialog.current?.close();
+    closeDialog();
     focus(id);
   }
   function grip(pos: Position, name: string) {
@@ -680,10 +685,7 @@ function Builder({
       <dialog
         ref={dialog}
         aria-label={move ? "Move" : "Paste rounds"}
-        onClose={() => {
-          setMove(undefined);
-          setPaste(undefined);
-        }}
+        onCancel={closeDialog}
       >
         {move && (
           <>
@@ -746,7 +748,7 @@ function Builder({
                   interviews: replace ? added : [...existing, ...added],
                 }),
               );
-              dialog.current?.close();
+              closeDialog();
               focus(added[0].id);
             }}
           >
@@ -757,7 +759,7 @@ function Builder({
             <button>Add rounds</button>
           </form>
         )}
-        <button className="quiet" onClick={() => dialog.current?.close()}>
+        <button className="quiet" onClick={closeDialog}>
           Cancel
         </button>
       </dialog>
