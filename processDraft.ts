@@ -45,6 +45,7 @@ const duration = String.raw`(\d+(?:\.\d+)?)\s*[- ]?\s*(minutes?|mins?|m|hours?|h
 const prefix = new RegExp("^" + duration + "\\s+", "i");
 const suffix = new RegExp("(?:\\s+|:\\s*|\\s*\\()" + duration + "\\)?$", "i");
 const hasTime = new RegExp(duration, "i");
+const listBreak = /[ \t]*[\r\n]\s*(?:(?:[-*•]|\d+[.)])[ \t]+)?$/;
 const listMarker = /(?:^|[\r\n])[ \t]*\d+\.[ \t]+$/;
 const partialNumber = /\d[ \t]*(?:[.,:–/+\u2014-]|to)[ \t]*$/i;
 const lowerBound = new RegExp(
@@ -144,7 +145,7 @@ export function validateProcess(description: string, value: unknown) {
         groupStart < offset ||
         end > start ||
         !/^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+\w+\s+(?:interviews|rounds))?\s*:?)\s*$/i.test(
-          description.slice(end, start),
+          description.slice(end, start).replace(listBreak, ""),
         ) ||
         !wholePhrase(description, groupStart, end)
       )
@@ -157,8 +158,10 @@ export function validateProcess(description: string, value: unknown) {
       const timed = parseRound(source).minutes !== undefined;
       if (!timed && hasTime.test(source)) return;
       const gap = description.slice(offset, i === 0 ? groupStart : at);
+      const groupedItem = groupStart < start && gap.search(listBreak) === 0;
       if (
         i > 0 &&
+        !groupedItem &&
         (sequence.test(gap) || sentenceEnd.test(gap) || gap.includes(":"))
       )
         return;

@@ -279,6 +279,42 @@ test("only complete, ordered source phrases can become a proposal", () => {
   });
 });
 
+test("only an explicit group can span a multiline list of rounds", () => {
+  for (const [a, b] of [
+    ["Coding", "System design"],
+    ["Coding (30 min)", "45 min System design"],
+  ]) {
+    const rounds = [
+      { source: a, type: "Coding" },
+      { source: b, type: "System design" },
+    ];
+    const onsite = { stages: [{ name: "Onsite", rounds }] };
+    const unlabelled = { stages: [{ name: "Coding", rounds }] };
+    for (const newline of ["\n", "\r\n"]) {
+      for (const [first, next] of [
+        ["", ""],
+        ["- ", "- "],
+        ["  * ", "  * "],
+        ["• ", "• "],
+        ["1. ", "2. "],
+      ]) {
+        const list = first + a + newline + next + b;
+        for (const heading of ["Onsite:", "Onsite with two interviews:"]) {
+          const description = heading + newline + list;
+          expect(validateCoach({ kind: "process", description }, onsite)).toEqual(onsite);
+        }
+        expect(
+          validateCoach({ kind: "process", description: list }, unlabelled),
+        ).toBeUndefined();
+      }
+    }
+    for (const gap of ["\n- Then ", "\nNext stage:\n- ", ".\n", "\nOther\n"]) {
+      const description = "Onsite:\n- " + a + gap + b;
+      expect(validateCoach({ kind: "process", description }, onsite)).toBeUndefined();
+    }
+  }
+});
+
 test("literal times work for custom names and the seven-round process", () => {
   for (const source of ["Architecture 45 min", "45 min Architecture"]) {
     const proposal = {
