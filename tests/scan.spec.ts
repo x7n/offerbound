@@ -574,6 +574,9 @@ async function upload(
   if (profile) await consent.check();
   if (method === "local") {
     await choose.selectOption({ label: "Keep everything local" });
+    await page.getByText("Start a blank resume").click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(choose).toHaveValue("");
     await expect(preview).toContainText("Nothing is sent.");
   }
   expect(await stream.evaluate((s) => s.calls)).toEqual([]);

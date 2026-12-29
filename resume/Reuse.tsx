@@ -19,7 +19,7 @@ import {
 
 export const DraftSharing = createContext<{
   setPendingCopies: Dispatch<SetStateAction<number>>;
-  saved: boolean;
+  canShare: boolean;
 } | null>(null);
 
 type Operation = "load" | "copy" | "share";
@@ -37,7 +37,7 @@ export function useSharedPicker(companies?: Draft["companies"]) {
   const [operation, setOperation] = useState<Operation>();
   const sharing = useContext(DraftSharing);
   const setPendingCopies = sharing?.setPendingCopies;
-  const canShare = !!sharing?.saved && !operation;
+  const canShare = !!sharing?.canShare && !operation;
   useLayoutEffect(() => {
     if (operation !== "copy" || !setPendingCopies) return;
     setPendingCopies((count) => count + 1);

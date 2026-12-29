@@ -546,6 +546,7 @@ test("Present disables both end date editors for shared and draft roles", async 
     if (view === "draft") {
       await click("Saved resumes");
       await click("Start a blank resume");
+      await click("Save draft");
     }
     await click("Add company");
     await field("Start date", "2021");

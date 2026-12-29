@@ -1498,6 +1498,7 @@ test("dropped Markdown fills the local template, blank uses the same fields", as
   await text("Add role or team").click();
   await expect(text("Edit story")).toHaveCount(3);
   await expect(text("Edit role")).toHaveCount(2);
+  await page.getByRole("button", { name: "Save draft" }).click();
   await expect(text("Saved in this browser")).toBeVisible();
   await page.reload();
   await expect(text("River Quinn")).toBeVisible();
@@ -1637,6 +1638,8 @@ test("delete affects one resume across tabs and preserves settings after reload"
   await page.getByRole("link", { name: "Experience" }).click();
   await page.getByText("Import another resume").click();
   await page.getByText("Start a blank resume").click();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Delete resume")).toBeVisible();
   const other = await context.newPage();
   await other.goto("/experience");
   await expect(other.getByText("Blank draft", {exact:true})).toBeVisible();

@@ -2,18 +2,20 @@ import { useState, useEffect, useRef } from "react";
 import { prepare, useScope, type Entry } from "./Sharing";
 import type { Workspace } from "../plan";
 import { FileUp } from "lucide-react";
-import { create, createBlank, type Recognition, type Resume } from "./store";
+import { create, type Recognition, type Resume } from "./store";
 
 export default function Import({
   workspace,
   status,
   setStatus,
   onCreate,
+  onBlank,
   onCancel,
 }: {
   workspace: Workspace;
   status: string;
   setStatus: (status: string) => void;
+  onBlank: (() => void) | undefined;
   onCreate: (r: Resume, entry?: Entry) => void;
   onCancel?: () => void;
 }) {
@@ -35,27 +37,19 @@ export default function Import({
     input?: File,
     detected?: Recognition,
     choice?: typeof destination,
-    blank = false,
   ) {
-    if (
-      !blank &&
-      (!text.trim() || text.length > 100000 || text.includes("\0"))
-    ) {
+    if (!text.trim() || text.length > 100000 || text.includes("\0")) {
       setError("Choose readable text up to 100,000 characters.");
       return;
     }
     setStatus("Saving original");
     setError("");
     try {
-      const entry = blank
-        ? undefined
-        : prepare(text, choice, detected?.template);
-      const record = blank
-        ? await createBlank()
-        : await create(
-            { name: input?.name ?? "Pasted resume", file: input, text },
-            detected,
-          );
+      const entry = prepare(text, choice, detected?.template);
+      const record = await create(
+        { name: input?.name ?? "Pasted resume", file: input, text },
+        detected,
+      );
       onCreate(record, entry);
     } catch {
       setPaste(text);
@@ -252,7 +246,8 @@ export default function Import({
         {!paste.trim() && !file && !status && (
           <button
             className="link"
-            onClick={() => start("", undefined, undefined, undefined, true)}
+            disabled={!onBlank}
+            onClick={onBlank}
           >
             Start a blank resume
           </button>
@@ -262,14 +257,6 @@ export default function Import({
             Back to library
           </button>
         )}
-        <details>
-          <summary>File limits and privacy</summary>
-          <small>
-            Use a private browser. Anyone with access to it can read local
-            originals and drafts. Images, hidden links and some layouts may be
-            missed. Paste readable text for scans.
-          </small>
-        </details>
       </div>
     </div>
   );

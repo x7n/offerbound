@@ -1,5 +1,6 @@
+import { Unfinished, useUnfinished } from "./Unfinished";
 import { CopyProfile } from "./Reuse";
-import { useState, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useContext, useState, useLayoutEffect, useRef, type ReactNode } from "react";
 import { PartialCard, active, included, type Preview } from "./Scanning";
 import type { Part } from "./scan";
 import { Edit, Field } from "./Edit";
@@ -95,6 +96,7 @@ function Panel({
   title,
   hint,
   edit,
+  beforeEdit,
   children,
   view,
   open = false,
@@ -104,6 +106,7 @@ function Panel({
   title: string;
   hint: string;
   edit: string;
+  beforeEdit?: () => boolean;
   children: ReactNode;
   view: ReactNode;
   open?: boolean;
@@ -126,7 +129,7 @@ function Panel({
         <small>{hint}</small>
       </summary>
       <PartialCard view={preview} part={part} />
-      <Edit label={edit} view={selected ? null : view}>
+      <Edit label={edit} beforeEdit={beforeEdit} view={selected ? null : view}>
         {children}
       </Edit>
     </details>
@@ -211,8 +214,20 @@ export function Profile({ data, change, preview, shared }: Props) {
   );
 }
 
-function Skills({ data, change }: Props) {
+function Skills({ data, change, edited, setEdited }: Props & {
+  edited: boolean;
+  setEdited: (edited: boolean) => void;
+}) {
   const [active, setActive] = useState<number>();
+  const transient = useContext(Unfinished);
+  const unfinished = active !== undefined && edited;
+  useUnfinished(unfinished);
+  function editTag(index: number) {
+    if (active === index) return;
+    if (unfinished && !confirm("Discard the unfinished skill?")) return;
+    setEdited(false);
+    setActive(index);
+  }
   const tags = data.skills.flatMap(({ label, value }, row) => {
     const tokens = Array.from(value.matchAll(/[^,;\n]+/g))
       .filter(([part]) => part.trim())
@@ -254,6 +269,7 @@ function Skills({ data, change }: Props) {
         skills.splice(row, 1, ...left, ...(next ? [next] : []), ...right);
       }
     });
+    setEdited(false);
     setActive(undefined);
   }
   return (
@@ -261,11 +277,12 @@ function Skills({ data, change }: Props) {
       <div className="actions">
         {tags.map(({ label, value }, i) => (
           <span className="pill" key={i}>
-            <button onClick={() => setActive(i)}>
+            <button onClick={() => editTag(i)}>
               {label && <small>{label}</small>}
               <span>{value}</span>
             </button>
             <button
+              disabled={unfinished}
               aria-label={"Remove " + (value || label)}
               onClick={() => updateTag(i)}
             >
@@ -274,10 +291,11 @@ function Skills({ data, change }: Props) {
           </span>
         ))}
       </div>
-      <button onClick={() => setActive(tags.length)}>Add skill</button>
+      <button onClick={() => editTag(tags.length)}>Add skill</button>
       {active !== undefined && (
         <form
           key={active}
+          onChange={transient ? () => setEdited(true) : undefined}
           onSubmit={(e) => {
             e.preventDefault();
             const form = new FormData(e.currentTarget);
@@ -298,7 +316,7 @@ function Skills({ data, change }: Props) {
             <input name="label" defaultValue={tags[active]?.label} />
           </label>
           <button>Save skill</button>
-          <button type="button" onClick={() => setActive(undefined)}>
+          <button type="button" onClick={() => { setEdited(false); setActive(undefined); }}>
             Cancel
           </button>
         </form>
@@ -393,6 +411,7 @@ export function Details({
   data: Template;
   change: Change;
 }) {
+  const [skillEdited, setSkillEdited] = useState(false);
   const pairs = (key: Group) => (
     <Pairs group={key} data={data} change={change} />
   );
@@ -413,7 +432,12 @@ export function Details({
         preview={preview}
         edit="skills"
         open={blank}
-        view={<Skills data={data} change={change} />}
+        beforeEdit={() => {
+          if (skillEdited && !confirm("Discard the unfinished skill?")) return false;
+          setSkillEdited(false);
+          return true;
+        }}
+        view={<Skills data={data} change={change} edited={skillEdited} setEdited={setSkillEdited} />}
       >
         {pairs("skills")}
       </Panel>
