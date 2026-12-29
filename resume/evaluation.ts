@@ -9,9 +9,12 @@ function passageBoundary(previous: string, next: string) {
     (/[.!?]\s*$/.test(previous) && !continuesBullet(previous, next));
 }
 
+export function requiresCitation(story: Story) {
+  return !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true;
+}
+
 export function isImportedStory(story: Story, sourceBlock?: string) {
-  return !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true ||
-    (story.detected === false && !!sourceBlock);
+  return requiresCitation(story) || (story.detected === false && !!sourceBlock);
 }
 
 export function completeRewriteFacts(
@@ -25,13 +28,11 @@ export function completeRewriteFacts(
   const block = origin?.block ?? sourceBlock;
   const { blocks, factAt, completeBlock } = sourceFacts(source);
   if (block && !completeBlock(block)) return false;
+  if (!story.excerpt) return !requiresCitation(story);
   const facts = storyFacts(story);
   if (origin) {
     if (!savedRoleMatches(origin.block, story, origin)) return false;
-  } else {
-    if (story.proposal) return false;
-    if (story.detected === false && !story.excerpt) return true;
-  }
+  } else if (story.proposal) return false;
   if (!block || !facts.length) return false;
   const normalized = block.trim().replace(/\r\n/g, "\n");
   const [heading, ...body] = roleLines(normalized);
@@ -64,7 +65,6 @@ export function completeRewriteFacts(
       if (!facts.every((fact, offset) =>
         passages[index + offset] === fact && selected[index + offset]?.text === fact
       )) return false;
-      if (!excerpt) return !origin;
       const citation = normalized.lastIndexOf(excerpt, start);
       return citation >= 0 && citation + excerpt.length >= selected[index + facts.length - 1].end;
     });

@@ -3381,7 +3381,7 @@ test("an arithmetic operator cannot become an approved signed fact", async ({ pa
   const approval = page.getByLabel(/verified the facts/);
   await expect(approval).toBeEnabled();
   await page.getByText("Edit story", { exact: true }).click();
-  const excerpt = page.getByLabel("Source excerpt (optional)");
+  const excerpt = page.getByLabel("Source excerpt");
   const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
   const wording = page.getByLabel("Resume wording");
   await excerpt.fill("+ $5K");
@@ -3403,7 +3403,7 @@ test("trailing whitespace cannot turn a monetary sum into approved evidence", as
   const approval = page.getByLabel(/verified the facts/);
   await expect(approval).toBeEnabled();
   await page.getByText("Edit story", { exact: true }).click();
-  const excerpt = page.getByLabel("Source excerpt (optional)");
+  const excerpt = page.getByLabel("Source excerpt");
   const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
   const wording = page.getByLabel("Resume wording");
   await excerpt.fill(claim + " ");
@@ -3480,4 +3480,58 @@ test("monetary bullets remain eligible for approval and backup restore", async (
   } finally {
     await restored.close();
   }
+});
+
+for (const action of ["Update shared profile", "Save role to Work Experience"]) {
+  test(action + " rejects a source changed during confirmation", async ({ page, context }) => {
+    await upload(page, "Alex Chen\nalex@example.test\nExperience\nAcme | Engineer\n- Saved 20+ hours.", false, "local");
+    await page.locator(".company-head").click();
+    const other = await context.newPage();
+    await other.goto("/experience");
+    const consent = page.waitForEvent("dialog");
+    const sharing = page.getByText(action).click();
+    const dialog = await consent;
+    try {
+      await other.getByLabel("Resume name").fill("Changed elsewhere");
+      await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    } finally {
+      await dialog.accept();
+      await sharing;
+    }
+    await expect(page.getByText(/could not be updated|Could not add role/)).toBeVisible();
+    if (action === "Update shared profile") {
+      await other.getByText("Use current shared profile").click();
+      await expect(other.getByText("Shared profile is empty.")).toBeVisible();
+    } else {
+      await other.getByText("Copy from Work Experience").click();
+      await expect(other.getByText("No shared roles yet.")).toBeVisible();
+    }
+  });
+}
+
+test("clearing an imported excerpt cannot authorize a clipped fact", async ({ page }) => {
+  const original = "Saved 20+ hours.";
+  await upload(page, "Experience\nAcme | Engineer\n- " + original, false, "local");
+  await page.locator(".company-head").click();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByLabel("Story title").fill("Savings");
+  const citation = page.getByLabel("Source excerpt");
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  const wording = page.getByLabel("Resume wording");
+  await citation.clear();
+  await contribution.fill("Saved 20 hours.");
+  await wording.fill("Saved 20 hours.");
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeDisabled();
+  await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.locator(".company-head").click();
+  await expect(approval).toBeDisabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  await citation.fill(original);
+  await expect(approval).toBeDisabled();
+  await contribution.fill(original);
+  await wording.fill(original);
+  await expect(approval).toBeEnabled();
 });

@@ -1,5 +1,5 @@
 import { revisions, sameRunbook } from "./rubric";
-import { isImportedStory, reviewLink } from "./evaluation";
+import { isImportedStory, requiresCitation, reviewLink } from "./evaluation";
 import { settlePlan, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
@@ -219,7 +219,7 @@ export function sourceChecks({ text, blocks }: Source) {
     if (!item.proposal) {
       const block = role.sourceBlock;
       if (!item.excerpt)
-        return !block || !isImportedStory(item, block) || contains(block);
+        return !requiresCitation(item) && (!block || item.detected !== false || contains(block));
       if (block) {
         if (!contains(block)) return false;
         if (!roleMasks.has(block)) {
@@ -707,7 +707,7 @@ export function appendSection(
     }
     const detected = job.stories.find(
       (s) =>
-        s.detected &&
+        s.detected && s.excerpt &&
         (s.contribution === item.contribution ||
           (item.excerpt.includes(s.contribution) &&
             s.contribution.includes(item.contribution))),
@@ -830,8 +830,10 @@ export async function saveTailored(
 
 // Shared records are independent of the resume library. A stale tab must never
 // overwrite another tab's changes, including a newly contributed role.
-export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0): Promise<Draft> {
-  return withLibrary(async () => {
+export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0, source?: Resume | null): Promise<Draft> {
+  return withLibrary(async library => {
+    if (source && !sameRevision(await library.get("drafts", source.id), source.draft))
+      throw Error("Source draft changed");
     const db = await openExperience();
     try {
       const tx = db.transaction("records", "readwrite");
@@ -845,7 +847,7 @@ export async function sharedRecords(next?: Draft, expected = next ? next.revisio
     } finally {
       db.close();
     }
-  });
+  }, source ? "exclusive" : "shared");
 }
 
 export function openExperience() {

@@ -769,7 +769,7 @@ function Studio({
               setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),
               stale: upload.stale, pending: upload.stale ? undefined : progress,
             }}>
-            <DraftSharing value={{ setPendingCopies, canShare: state === "Saved" && !upload.stale }}>
+            <DraftSharing value={{ setPendingCopies, record, canShare: state === "Saved" && !upload.stale }}>
               <Editor
                 key={editorKey}
                 record={record}

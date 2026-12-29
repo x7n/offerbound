@@ -176,7 +176,7 @@ export function applyScan(
     if (!job || current?.employer !== company.employer) continue;
     const { stories: before, ...originalRole } = role;
     const prior = before.find((s) => s.contribution === item.contribution);
-    if (!prior?.detected || prior.approved) continue;
+    if (!prior?.detected || !prior.excerpt || prior.approved) continue;
     if (item.employer && !company.employer) {
       if (
         company.roles.length === 1 &&

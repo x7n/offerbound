@@ -1,6 +1,7 @@
 import { openDB } from "idb";
 import { z } from "zod";
 import { sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { requiresCitation } from "../resume/evaluation";
 import { backupConfirmation, clearRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
@@ -73,7 +74,7 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
         for (const item of role.stories) {
           retain(item.origin?.block);
           if (!item.approved) continue;
-          const cited = item.excerpt || item.proposal || item.origin || item.detected;
+          const cited = requiresCitation(item);
           const block = item.proposal ? item.origin?.block : role.sourceBlock;
           if (!retained.has(block))
             retained.set(block, sourceChecks({ text: "", blocks: block ? [block] : [] }).supports);

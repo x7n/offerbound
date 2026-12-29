@@ -1,3 +1,4 @@
+import { requiresCitation } from "./evaluation";
 import { Feedback, Evaluation } from "./Feedback";
 import { confirmedAnswers } from "./protocol";
 import { readPeriod } from "./roles";
@@ -54,7 +55,7 @@ function StoryCard({
     context: "Context",
     contribution: "Contribution",
     outcome: "Outcome",
-    excerpt: story.proposal ? "Source excerpt" : "Source excerpt (optional)",
+    excerpt: requiresCitation(story) ? "Source excerpt" : "Source excerpt (optional)",
     wording: "Resume wording",
   };
   const approved = story.approved && eligible && !review;
@@ -515,7 +516,8 @@ function RoleSheets({
               const story = r.stories[k];
               if (evidenceFields.some(key => key in patch && patch[key] !== story[key]))
                 delete story.confirmation;
-              if (story.detected || (story.excerpt && patch.excerpt === "")) story.detected = false;
+              if (story.detected || (r.sourceBlock && story.excerpt && patch.excerpt === "" && !story.proposal))
+                story.detected = !(patch.excerpt ?? story.excerpt);
               Object.assign(story, patch);
             })
           }
@@ -527,7 +529,7 @@ function RoleSheets({
           (stories.some(
             ({ story, eligible, review }) =>
               (story.proposal && (!story.approved || review)) ||
-              ((story.excerpt || story.proposal) && !eligible),
+              (requiresCitation(story) && !eligible),
           ) ? (
             <small>
               Verify imported stories and approve agent wording before sharing

@@ -220,6 +220,7 @@ async function chooseFitModel(page: Page, named = false) {
 
 async function setup(page: Page, upload = false, named = false) {
   await page.goto("/experience");
+  const outcome = "Improved. ".repeat(799).trim();
   const text = [
     "Casey Chen",
     "private@example.test",
@@ -227,7 +228,7 @@ async function setup(page: Page, upload = false, named = false) {
     "Cedar Labs",
     "Software Engineer",
     "2020 - Present",
-    "- " + contribution,
+    "- " + contribution + (upload ? " " + outcome : ""),
     upload ? "- Supported product teams." : "- Updated release notes.",
   ].join("\n");
   if (upload) {
@@ -249,8 +250,8 @@ async function setup(page: Page, upload = false, named = false) {
     await page.getByLabel("Story title").fill(title);
     await page.getByLabel("Resume wording").fill(text);
     if (longOutcome) {
-      await page.getByLabel("Source excerpt (optional)").fill("");
-      await page.getByLabel("Outcome", { exact: true }).fill("Improved. ".repeat(799));
+      await page.getByRole("textbox", { name: "Contribution", exact: true }).fill(contribution);
+      await page.getByLabel("Outcome", { exact: true }).fill(outcome);
     }
     await page.getByText("Done editing", { exact: true }).click();
     await page.getByLabel(/verified the facts/).first().check();

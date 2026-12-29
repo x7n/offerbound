@@ -14,28 +14,32 @@ import {
   newStory,
   type Change,
   type Draft,
+  type Resume,
   type Role,
 } from "./store";
 
 export const DraftSharing = createContext<{
   setPendingCopies: Dispatch<SetStateAction<number>>;
+  record: Resume | null;
   canShare: boolean;
 } | null>(null);
 
 type Operation = "load" | "copy" | "share";
 
 export function useSharedPicker(companies?: Draft["companies"]) {
+  const sharing = useContext(DraftSharing);
+  const currentSharing = useRef(sharing);
   const currentCompanies = useRef(companies);
   useLayoutEffect(() => {
     currentCompanies.current = companies;
-  }, [companies]);
+    currentSharing.current = sharing;
+  }, [companies, sharing]);
 
   const [shared, setShared] = useState<Draft>();
   const [status, setStatus] = useState("");
 
   const request = useRef<symbol | null>(null);
   const [operation, setOperation] = useState<Operation>();
-  const sharing = useContext(DraftSharing);
   const setPendingCopies = sharing?.setPendingCopies;
   const canShare = !!sharing?.canShare && !operation;
   useLayoutEffect(() => {
@@ -94,7 +98,7 @@ export function useSharedPicker(companies?: Draft["companies"]) {
       failure: string,
       source?: { employer: string; role: Role; report: typeof setStatus },
     ) {
-      if (!canShare) return;
+      if (!sharing || !canShare) return;
       const report = source?.report ?? setStatus;
       if (source) setStatus("");
       return run("share", async (draft) => {
@@ -114,11 +118,15 @@ export function useSharedPicker(companies?: Draft["companies"]) {
             return;
           }
         }
+        if (!currentSharing.current?.canShare || currentSharing.current.record !== sharing.record) {
+          report(failure);
+          return;
+        }
         if (!confirm(confirmation)) return;
         edit(draft);
         draft.revision++;
         try {
-          const saved = await sharedRecords(draft);
+          const saved = await sharedRecords(draft, undefined, sharing.record);
           setShared((open) => open && saved);
           report(success);
         } catch {
