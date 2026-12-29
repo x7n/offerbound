@@ -10,7 +10,7 @@ import {
 import { runbook, nextRevision, revisions, sameRunbook } from "../resume/rubric";
 import { backupConfirmation, confirmedAnswers, containsFact, task, supportedNumbers, validateOutput } from "../resume/protocol";
 import { compose, rewriteTask } from "../resume/rewrite";
-import { appendSection, newStory, type Draft } from "../resume/store";
+import { appendSection, sourceChecks, newStory, type Draft } from "../resume/store";
 import { emptyTemplate } from "../resume/template";
 
 const contribution = "Helped migrate 25 reports.";
@@ -128,7 +128,7 @@ test("rewrite proposals prefer exact repeated roles over longer numeric prefixes
       companies: [], template: emptyTemplate(), revision: 0, findings: [], receipts: [],
     };
     const source = (...roles: string[]) => ["Experience", ...roles].join(newline);
-    appendSection(draft, { stories: [item] }, block, source(block, longer));
+    appendSection(draft, { stories: [item] }, block, sourceChecks({ text: source(block, longer) }));
     const proposal = draft.companies[0].roles[0].stories[0];
     const narrow = block + newline + "- Built tools.";
     const split = block + newline + "million | projected savings";
@@ -160,7 +160,7 @@ test("manual import fragments cannot discard negation or qualifications in rewri
     const draft: Draft = {
       companies: [], template: emptyTemplate(), revision: 0, findings: [], receipts: [],
     };
-    appendSection(draft, output, text, source);
+    appendSection(draft, output, text, sourceChecks({ text: source }));
     return draft.companies[0].roles[0].stories[0];
   }
   expect(isImportedStory(imported({}))).toBe(true);
@@ -391,9 +391,13 @@ test("monetary evidence keeps currency, bounds, signs and scale together", () =>
     ["≥$2 million", "$2 million"], ["≥$2 million", "≥2 million"], ["$2 million", "€2 million"],
     ["<= − € 2M", "€ 2M"], ["≈ £ -2.5K", "-2.5K"], ["-$2", "$2"], ["$+2", "+2"],
     ["＞＝￥２", "２"], ["₹\n  5 million", "5 million"], ["2 million €", "2 million"],
+    ["− 2 million €", "2 million €"], ["≤ − 3 million €", "− 3 million €"],
+    ["- 2 €", "2 €"], ["+ 2 €", "2 €"], ["－　２ ￥", "２ ￥"],
+    ["- $2", "$2"], ["+ $2", "$2"], ["− 2 €–− 1 €", "− 1 €"],
     ["$2 - $5", "$2"], ["−€5–−€2", "−€2"], ["$20+", "20+"],
   ]) {
     const wording = "Saved " + amount + ".";
+    expect(containsFact(amount, truncated)).toBe(false);
     expect(containsFact(wording, amount)).toBe(true);
     expect(containsFact(wording, truncated)).toBe(false);
     expect(supportedNumbers({ ...facts, contribution: wording, wording: truncated })).toBe(false);
@@ -442,6 +446,8 @@ test("metric evidence distinguishes lower bounds from exact counts and addition"
     }
   }
   for (const [wording, metrics] of [
+    ["20 + 5 €", ["20", "5 €"]], ["20 € + 5 €", ["20 €", "5 €"]],
+    ["20 million + $5", ["20 million", "$5"]],
     ["20 + 5", ["20", "5"]], ["20+5", ["20", "+5"]], ["20＋.5", ["20", "＋.5"]],
     ["20 ＋ 5", ["20", "5"]], ["20＋5", ["20", "＋5"]],
   ] as const) {
@@ -533,7 +539,7 @@ test("imported rewrite facts follow consecutive passages in the cited source", (
     const draft: Draft = {
       companies: [], template: emptyTemplate(), revision: 0, findings: [], receipts: [],
     };
-    appendSection(draft, output, text, source);
+    appendSection(draft, output, text, sourceChecks({ text: source }));
     return completeRewriteFacts(draft.companies[0].roles[0].stories[0], source);
   }
   const negative = "Cedar Labs | Engineer\n- Did not lead the migration.\n- Led hiring.";

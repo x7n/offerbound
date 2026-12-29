@@ -12,7 +12,7 @@ import { prepare } from "../resume/Sharing";
 import { validateOutput } from "../resume/protocol";
 import { applyScan } from "../resume/Scanning";
 import { completeRewriteFacts, isImportedStory } from "../resume/evaluation";
-import { appendSection, confirmedStories, localCompanies, type Draft } from "../resume/store";
+import { appendSection, sourceChecks, confirmedStories, localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
 
@@ -341,6 +341,23 @@ function scanDraft(
     apply: () => applyScan(draft, initial, input, resolved, text),
   };
 }
+
+test("scans separate list markers from signs on monetary contributions", () => {
+  for (const marker of ["- ", "  +\t", "• ", "1. "]) {
+    for (const contribution of ["$2 million saved.", "2 million € saved.", "− 2 million € net.", "- $2 million net."]) {
+      const block = "Acme | Engineer\n" + marker + contribution;
+      const row = { employer: "Acme", title: "Engineer", team: "", dates: "", contribution };
+      const { draft, apply } = scanDraft([block], [row]);
+      apply();
+      const story = draft.companies[0].roles[0].stories[0];
+      expect(story.origin?.block).toBe(block);
+      const source = { name: "Synthetic", text: "Experience\n" + block };
+      expect(completeRewriteFacts(story, source.text, block)).toBe(true);
+      story.approved = true;
+      expect(confirmedStories(draft.companies, source)).toEqual([story]);
+    }
+  }
+});
 
 test("ambiguous promotions stay local without creating an unnamed company", () => {
   const block = "Senior Engineer\n- Led hiring.";
@@ -1488,7 +1505,7 @@ test("only the complete occurrence supports intake, fit and rewrite across repea
         .toEqual(["Saved 3 hours."]);
       expect(validateOutput({ kind: "import", text: selection }, { stories: [item] })).toBeUndefined();
       const draft = { companies, template: readTemplate(text), revision: 0, receipts: [], findings: [] };
-      expect(() => appendSection(draft, { stories: [item] }, short, text)).toThrow();
+      expect(() => appendSection(draft, { stories: [item] }, short, sourceChecks({ text }))).toThrow();
     }
   }
 });
@@ -3320,3 +3337,37 @@ for (const conflict of [true, false]) {
     await expect(page.getByText(/Review complete/)).toBeVisible();
   });
 }
+
+test("monetary bullets remain eligible for approval and backup restore", async ({ page, browser }) => {
+  const contribution = "$2 million saved.";
+  await upload(page, "Experience\nAcme | Engineer\n- " + contribution, false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await approval.check();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await expect(page.getByText("Open and edit", { exact: true })).toBeVisible();
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const restored = await browser.newPage();
+  try {
+    await restored.goto("/agents");
+    await restored.getByLabel("Backup file").setInputFiles({
+      name: "restore.json", mimeType: "application/json", buffer: await readFile(await (await download).path()),
+    });
+    await restored.getByLabel("I confirm the changes").check();
+    await restored.getByRole("button", { name: "Restore backup" }).click();
+    await expect(restored.getByText(/Restore complete/)).toBeVisible();
+    await restored.goto("/experience");
+    await restored.getByText("Open and edit", { exact: true }).click();
+    await restored.locator(".company-head").click();
+    const review = restored.getByLabel(/verified the facts/);
+    await expect(review).not.toBeChecked();
+    await review.check();
+    await expect(restored.getByText("Copy approved text")).toBeEnabled();
+    await expect(restored.locator(".story-summary")).toContainText(contribution);
+  } finally {
+    await restored.close();
+  }
+});

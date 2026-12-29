@@ -23,6 +23,7 @@ import {
   finding,
   matchingBlock,
   roleLines,
+  roleMetrics,
   savedRoleMatches,
   supportedNumbers,
   type Association,
@@ -183,14 +184,14 @@ export function newRole(): Role {
   };
 }
 
-export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
+type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
 type Source = Pick<Original, "text" | "blocks">;
 
 export function sourceChecks({ text, blocks }: Source) {
   const complete = new Map<string, boolean>();
   const distinct = new Map<string, boolean>();
-  const headers = new Map<string, string>();
+  const roleMasks = new Map<string, string>();
   const employers = new Map<string, boolean>();
   let parsed: ReturnType<typeof segmentExperience> | undefined;
   let masked: string | undefined;
@@ -225,12 +226,14 @@ export function sourceChecks({ text, blocks }: Source) {
         return !block || !isImportedStory(item, block) || contains(block);
       if (block) {
         if (!contains(block)) return false;
-        if (!headers.has(block))
-          headers.set(block, describe(block.split("\n")).title && clearRole(block) ? roleLines(block)[0] : "");
-        const header = headers.get(block);
-        return !!header && citedEvidence(block, item, header);
+        if (!roleMasks.has(block)) {
+          const valid = describe(block.split("\n")).title && clearRole(block);
+          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block)[0]) : "");
+        }
+        const mask = roleMasks.get(block);
+        return !!mask && citedEvidence(block, item, mask);
       }
-      return !blocks && citedEvidence(text, item, "", metrics());
+      return !blocks && citedEvidence(text, item, metrics());
     }
 
     const { origin } = item;
@@ -253,14 +256,6 @@ export function sourceChecks({ text, blocks }: Source) {
   }
 
   return { contains, unique, supports };
-}
-
-export function containsSourceFact(source: Source, quote: string) {
-  return sourceChecks(source).contains(quote);
-}
-
-export function supported(source: Original, item: Story, role: StoryRole) {
-  return sourceChecks(source).supports(item, role);
 }
 
 export function needsQualificationReview(source: Original, story: Story, sourceBlock?: string) {
@@ -657,9 +652,8 @@ export function appendSection(
   draft: Draft,
   output: Extract<Output, { stories: unknown }>,
   selection: string,
-  original: string | ReturnType<typeof sourceChecks>,
+  checks: ReturnType<typeof sourceChecks>,
 ) {
-  const checks = typeof original === "string" ? sourceChecks({ text: original }) : original;
   for (const { employer, title, team, dates, ...item } of output.stories) {
     const association = { employer, title, team, dates };
     const block = matchingBlock(selection, item, association);

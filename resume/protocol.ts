@@ -95,11 +95,13 @@ const trailingPlus = String.raw`(?:[+＋](?![.,٫．，]?\p{Nd}))`;
 const comparison = String.raw`(?:[<>＜＞~～][=＝]?|[!！][=＝]|[=＝≤≥≦≧≠≈≃≅∼≲≳±])`;
 const sign = "[+＋−－-]";
 const currency = String.raw`\p{Sc}`;
-const moneyPrefix = String.raw`(?:${sign}${spacing}*${currency}|${currency}(?:${spacing}*${sign})?)${metricGap}?`;
+const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spacing}*)${sign}${spacing}+`;
+const moneyPrefix = String.raw`(?:(?:${spacedSign}|${sign})${currency}|${currency}(?:${spacing}*${sign})?)${metricGap}?`;
 const amount = String.raw`[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*`;
 const magnitude = String.raw`(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)`;
 const moneySuffix = String.raw`(?:${spacing}*${currency}(?!${spacing}*[.,٫．，]?\p{Nd}))`;
-const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${moneyPrefix}|${sign}?)${amount}${magnitude}?${moneySuffix}?`;
+const value = String.raw`${amount}${magnitude}?`;
+const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${spacedSign}${value}${moneySuffix}|(?:${moneyPrefix}|${sign}?)${value}${moneySuffix}?)`;
 const metric = new RegExp(
   String.raw`${quantity}(?:${rangeSeparator}${quantity})*`,
   "giu",
@@ -201,10 +203,11 @@ export function containsFact(source: string, quote: string, metrics = source) {
   return factIndex(source, quote, metrics) >= 0;
 }
 
-export function sourceMetrics(text: string, roleBoundaries = segmentExperience(text).roleBoundaries) {
-  if (!roleBoundaries.size) return text;
-  let line = 0;
-  return text.replace(/\n/g, () => roleBoundaries.has(++line) ? "|" : "\n");
+export function sourceMetrics(text: string, roleBoundaries?: ReadonlySet<number>) {
+  return text.split("\n").map((line, i) => {
+    const separator = i === 0 ? "" : roleBoundaries?.has(i) ? "|" : "\n";
+    return separator + line.replace(bullet, marker => marker.replace(/[-+–]/u, "|"));
+  }).join("");
 }
 
 export function factAt(source: string, quote: string, metrics: string, offset: number) {
@@ -249,11 +252,14 @@ export function containsStoryTerm(story: Evidence & Wording, quote: string) {
     .some(value => containsTerm(value, quote));
 }
 
+export function roleMetrics(block: string, header: string) {
+  return header + "|" + sourceMetrics(block.slice(header.length + 1));
+}
+
 export function citedEvidence(
   source: string,
   item: Evidence & { excerpt: string },
-  header = "",
-  metrics = header ? header + "|" + source.slice(header.length + 1) : source,
+  metrics: string,
 ) {
   const { excerpt } = item;
   if (!excerpt.trim()) return false;
@@ -272,12 +278,13 @@ function matchesRole(
   { employer, title, team, dates }: Association,
 ) {
   const body = lines.join("\n");
+  const metrics = sourceMetrics(body);
   return (
-    citedEvidence(block.trim(), item, header) &&
+    citedEvidence(block.trim(), item, roleMetrics(block.trim(), header)) &&
     [employer, title, team, dates].every((value) => containsFact(header, value)) &&
-    containsFact(body, item.contribution.trim()) &&
+    containsFact(body, item.contribution.trim(), metrics) &&
     [item.context, item.outcome].every(
-      (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim()),
+      (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim(), metrics),
     )
   );
 }
@@ -317,9 +324,8 @@ export function matchingBlock(
 
 export function checkedRoleBlocks(source: string) {
   const blocks = roleBlocks(source);
-  const metrics = blocks.length > 1
-    ? sourceMetrics(source, segmentExperience(source, "experience").roleBoundaries)
-    : source;
+  const boundaries = blocks.length > 1 ? segmentExperience(source, "experience").roleBoundaries : undefined;
+  const metrics = sourceMetrics(source, boundaries);
   let from = 0;
   return blocks.map(block => {
     const offset = source.indexOf(block, from);
