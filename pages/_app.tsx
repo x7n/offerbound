@@ -1,3 +1,4 @@
+import { useHistoryIndex } from "../resume/history";
 import { Monitoring } from "../Monitoring";
 import type { AppProps } from "next/app";
 import Head from "next/head";
@@ -24,6 +25,7 @@ const sections = {
 
 export default function App({ Component }: AppProps) {
   const router = useRouter();
+  useHistoryIndex();
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;

@@ -508,8 +508,18 @@ See the [product foundation](docs/product-foundation.md),
 ## Resume studio
 
 Open **Experience**. If your library is empty, the import screen opens
-directly. From the **Saved resumes** list (#29), choose **Start blank**
-to build a resume from scratch or **Upload or paste resume** to import one.
+directly. Choose **Start a blank resume** there or **Start blank** from
+**Saved resumes**. Either way, the resume stays in memory until you save it.
+If you haven't made changes, **Back** returns to the screen you came from.
+You can also navigate away without a prompt or a new library entry.
+
+After editing, **Back** or in-app navigation lets you choose **Keep editing**,
+**Leave without saving** to discard the edits, or **Save draft** to keep
+them and leave. Save or cancel any unfinished story or skill before saving
+the resume. Choosing **Save draft** at the top of the editor keeps it open
+and turns on autosave.
+
+To import from **Saved resumes**, choose **Upload or paste resume**.
 From an open draft, choose **Import another resume**.
 Drop or choose a text PDF (up to 50 pages), Word DOCX,
 UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
@@ -518,7 +528,7 @@ dropping it or pasting into the empty resume field. Each action saves a
 local original and starts a scan immediately if an
 [eligible model](#scan-a-resume-with-a-connected-agent) is
 selected and the recognized text fits the scan limits. For a private
-draft choose **Keep everything local** first, or **Start a blank resume**.
+import, choose **Keep everything local** first.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
 legacy .doc files. A local worker reads files. Use **Show original resume**
 to inspect reading order. If extraction fails, paste readable text to
@@ -529,7 +539,7 @@ not imported.
 Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
 Saved files stay available byte for byte. Pasted text is saved with
-line endings normalized to LF. IndexedDB stores each import or blank draft
+line endings normalized to LF. IndexedDB stores imports and saved drafts
 on this origin. Site data includes unencrypted originals, drafts, versions,
 shared records, review snapshots, receipts and approved text history.
 Use a private profile, one editing tab and synthetic material.

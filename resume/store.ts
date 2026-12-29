@@ -444,11 +444,16 @@ export function localCompanies(text: string) {
 export type Recognition = Pick<Draft, "companies" | "template">;
 
 export function createBlank() {
-  return create({ blank: true, name: "Blank draft", text: "" });
+  return newRecord({ blank: true, name: "Blank draft", text: "" });
 }
 
 export async function create(source: Original, detected?: Recognition,
   duplicate?: { from: Resume; fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }) {
+  return insertResume(newRecord(source, detected, duplicate), duplicate?.from);
+}
+
+function newRecord(source: Original, detected?: Recognition,
+  duplicate?: { fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }): Resume {
   const id = Date.now() + "-" + crypto.randomUUID();
   const initial: Draft = {
     ...duplicate?.fields,
@@ -460,16 +465,22 @@ export async function create(source: Original, detected?: Recognition,
     receipts: [],
     findings: [],
   };
+  return { id, source, draft: initial };
+}
+
+export function insertResume(record: Resume, from?: Resume) {
+  const { id, source, draft } = record;
+  const normalized = restoreDraft(draft);
   return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts"], "readwrite");
-    if (duplicate && !sameLifetime(await tx.objectStore("drafts").get(duplicate.from.id), duplicate.from.draft.lifetime))
+    if (from && !sameLifetime(await tx.objectStore("drafts").get(from.id), from.draft.lifetime))
       throw Error("Draft changed");
     await Promise.all([
       tx.objectStore("originals").add(source, id),
-      tx.objectStore("drafts").add(initial, id),
+      tx.objectStore("drafts").add(normalized, id),
       tx.done,
     ]);
-    return { id, source, draft: initial };
+    return record;
   });
 }
 
@@ -496,12 +507,12 @@ export async function save(id: string, next: Draft, expected: number) {
 
 // A new version and its history entry always commit together. Advancing the
 // draft revision also invalidates stale saves and delete confirmations.
-export async function saveVersion(record: Resume): Promise<Resume> {
+export async function saveVersion(record: Resume, mode: "existing" | "new" = "existing"): Promise<Resume> {
   return withLibrary(async db => {
     const { id, draft } = record;
-    const tx = db.transaction(["drafts", "versions"], "readwrite");
+    const tx = db.transaction(["originals", "drafts", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
-    const stored = await drafts.get(id);
+    const stored = mode === "new" ? draft : await drafts.get(id);
     if (!sameRevision(stored, draft)) throw Error("Draft changed");
     if (matchesVersion(record))
       throw Error("Version already saved");
@@ -523,7 +534,8 @@ export async function saveVersion(record: Resume): Promise<Resume> {
     };
     await Promise.all([
       tx.objectStore("versions").add(latestVersion, [id, versionId]),
-      drafts.put(next, id),
+      mode === "new" ? tx.objectStore("originals").add(record.source, id) : undefined,
+      mode === "new" ? drafts.add(next, id) : drafts.put(next, id),
       tx.done,
     ]);
     return { ...record, draft: next, latestVersion };

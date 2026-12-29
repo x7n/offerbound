@@ -28,7 +28,7 @@ import {
 } from "../resume/store";
 import { PendingDraftCopies } from "../resume/Reuse";
 import { ExperienceTabs } from "../resume/Shared";
-import { targetText } from "../resume/VersionText";
+import { BlankEditor, ResumeFields } from "../resume/BlankEditor";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
@@ -83,6 +83,24 @@ export default function Experience(workspace: Workspace) {
 }
 
 function ExperienceLibrary(workspace: Workspace) {
+  const router = useRouter();
+  const [navigating, setNavigating] = useState(false);
+  const [pushing, setPushing] = useState(false);
+  useLayoutEffect(() => {
+    const start = () => setNavigating(true);
+    const finish = () => setNavigating(false);
+    const events = router.events;
+    events.on("routeChangeStart", start);
+    events.on("routeChangeComplete", finish);
+    events.on("hashChangeComplete", finish);
+    events.on("routeChangeError", finish);
+    return () => {
+      events.off("routeChangeStart", start);
+      events.off("routeChangeComplete", finish);
+      events.off("hashChangeComplete", finish);
+      events.off("routeChangeError", finish);
+    };
+  }, [router.events]);
   const [approvedScan, setApprovedScan] = useState<{
     id: string;
     approval: Entry;
@@ -90,6 +108,7 @@ function ExperienceLibrary(workspace: Workspace) {
   const [records, setRecords] = useState<Resume[]>();
   const [selected, setSelected] = useState<string | null>();
   const current = records?.find((item) => item.id === selected);
+  const [blank, setBlank] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [importStatus, setImportStatus] = useState("");
   const [notice, setNotice] = useState("");
@@ -160,7 +179,7 @@ function ExperienceLibrary(workspace: Workspace) {
       document
         .querySelector<HTMLElement>("main h1")
         ?.focus({ preventScroll: true });
-  }, [ready, selected, current?.id]);
+  }, [ready, selected, current?.id, blank]);
   if (error)
     return (
       <p role="alert">
@@ -175,37 +194,85 @@ function ExperienceLibrary(workspace: Workspace) {
     channel.postMessage(id);
     if (!deletions.current) channel.close();
   }
+  function startBlank() {
+    setBlank(true);
+    setNotice("");
+    window.scrollTo(0, 0);
+  }
+  const navigationPending = pushing || navigating;
+  const onBlank = navigationPending ? undefined : startBlank;
   if (!current)
     return (
-      <ExperienceTabs busy={libraryBusy || !!importStatus}>
-        {notice && <p role="status">{notice}</p>}
-        {records.length && selected !== "" ? (
-          <Library
-            busy={libraryBusy}
-            setBusy={setLibraryBusy}
-            records={records}
-            open={open}
-            plan={workspace.plan}
-            removed={deleted}
-          />
-        ) : (
-          <Import
-            status={importStatus}
-            setStatus={setImportStatus}
-            onCancel={
-              records.length ? () => open(initialSelection(records)) : undefined
-            }
-            workspace={workspace}
-            onCreate={(r, approval) => {
-              setImportStatus("");
-              setApprovedScan(approval ? { id: r.id, approval } : undefined);
-              setRecords((rows) => [r, ...(rows ?? [])]);
-              setSelected(r.id);
-              setNotice("");
+      <>
+        {blank && (
+          <BlankEditor
+            navigationPending={navigationPending}
+            onTraverse={() => setNavigating(true)}
+            exit={(saved, destination) => {
+              setBlank(false);
+              if (saved) void open(null);
+              else window.scrollTo(0, 0);
+              if (destination === undefined || destination === location.href) return;
+              if (typeof destination === "number") {
+                const origin = location.href;
+                setNavigating(true);
+                window.addEventListener("popstate", () => {
+                  if (location.href === origin) setNavigating(false);
+                }, { once: true });
+                history.go(destination);
+              } else {
+                setPushing(true);
+                const finish = () => setPushing(false);
+                void router.push(destination).then(finish, finish);
+              }
+            }}
+            close={(record) => {
+              setBlank(false);
+              if (record.latestVersion)
+                void open(null, "Version 1 saved in this browser.");
+              else {
+                setRecords([record, ...records]);
+                setSelected(record.id);
+              }
+              window.scrollTo(0, 0);
             }}
           />
         )}
-      </ExperienceTabs>
+        {/* Keep the intake mounted so Back preserves the chosen transfer scope. */}
+        <div hidden={blank}>
+          <ExperienceTabs busy={libraryBusy || !!importStatus}>
+            {notice && <p role="status">{notice}</p>}
+            {records.length && selected !== "" ? (
+              <Library
+                onBlank={onBlank}
+                busy={libraryBusy}
+                setBusy={setLibraryBusy}
+                records={records}
+                open={open}
+                plan={workspace.plan}
+                removed={deleted}
+              />
+            ) : (
+              <Import
+                onBlank={onBlank}
+                status={importStatus}
+                setStatus={setImportStatus}
+                onCancel={
+                  records.length ? () => open(initialSelection(records)) : undefined
+                }
+                workspace={workspace}
+                onCreate={(r, approval) => {
+                  setImportStatus("");
+                  setApprovedScan(approval ? { id: r.id, approval } : undefined);
+                  setRecords((rows) => [r, ...(rows ?? [])]);
+                  setSelected(r.id);
+                  setNotice("");
+                }}
+              />
+            )}
+          </ExperienceTabs>
+        </div>
+      </>
     );
   return (
     <Studio
@@ -506,40 +573,7 @@ function Studio({
               )}
             </div>
             {versionError && <p role="alert">{versionError}</p>}
-            <label>
-              Resume name
-              <input
-                value={draft.name ?? resumeName(record)}
-                placeholder={source.name}
-                onChange={(e) =>
-                  change((d) => {
-                    d.name = e.target.value;
-                  })
-                }
-              />
-            </label>
-            <details>
-              <summary>
-                {targetText(draft) || "Target company and role (optional)"}
-              </summary>
-              <div className="fields">
-                {(["targetCompany", "targetRole"] as const).map((key) => (
-                  <label key={key}>
-                    {key === "targetCompany"
-                      ? "Target company"
-                      : "Role for this resume"}
-                    <input
-                      value={draft[key] ?? ""}
-                      onChange={(e) =>
-                        change((d) => {
-                          d[key] = e.target.value || undefined;
-                        })
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-            </details>
+            <ResumeFields record={record} change={change} />
             <VersionHistory
               record={record}
               duplicate={(copy, active) =>

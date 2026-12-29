@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { deletionChannel } from "./channels";
 import {
   create,
-  createBlank,
   deleteResume,
   readVersion,
   matchesVersion,
@@ -76,12 +75,14 @@ export function Library({
   busy,
   setBusy,
   open,
+  onBlank,
   plan,
   removed,
 }: {
   records: Resume[];
   busy: boolean;
   setBusy: (busy: boolean) => void;
+  onBlank: (() => void) | undefined;
   open: (id: string | null, message?: string) => void;
   plan: Plan;
   removed: (id: string) => void;
@@ -196,7 +197,7 @@ export function Library({
           <button className="main" onClick={() => open("")}>
             Upload or paste resume
           </button>
-          <button onClick={() => run(async () => open((await createBlank()).id))}>
+          <button disabled={!onBlank} onClick={onBlank}>
             Start blank
           </button>
         </div>
