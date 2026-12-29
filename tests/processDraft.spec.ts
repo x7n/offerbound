@@ -986,11 +986,31 @@ test("timing inside omitted rounds blocks later allocations to earlier rows", ()
         const result = resolveProcess(text + tail, { stages: [{ name: "Onsite", rounds }] }, partial);
         expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual(expected);
         expect(result?.notes.join(" ")).toContain("Check the duration");
-        if (!partial && omitted.startsWith("Design"))
-          expect(result?.notes.join(" ")).toContain("missing");
+        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
       }
     }
   }
+});
+
+test("omitted interview labels account for attached times alongside a timed recruiter", () => {
+  const recruiter = { name: "Recruiter", rounds: [{ source: "Recruiter 30 min", type: "Recruiter" }] };
+  const rounds = ["Coding", "Leadership"].map(source => ({ source, type: "Other" }));
+  const draft = { stages: [recruiter, { name: "Onsite", rounds }] };
+  const intro = "Recruiter 30 min, then Onsite: ";
+  for (const label of ["Behavioral", "Technical", "Cross-functional", "Other"]) {
+    for (const [text, expected] of [
+      [label + " (60 min), Coding and Leadership, 45 minutes each", [30, 45, 45]],
+      ["Coding and " + label + " (60 min), and Leadership, 45 minutes each", [30, undefined, 45]],
+      ["Coding and Leadership, " + label + " (60 min)", [30, undefined, undefined]],
+    ] as const) {
+      for (const partial of [true, false]) {
+        const result = resolveProcess(intro + text, draft, partial);
+        expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes))).toEqual(expected);
+        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
+      }
+    }
+  }
+  expect(resolveProcess(intro + "Coding, 60 min, and Leadership, 45 minutes each", draft)).toBeUndefined();
 });
 
 test("counted phrases supply their own stage and scoped time without a heading", () => {

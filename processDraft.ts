@@ -279,10 +279,13 @@ function roundParts(text: string) {
     .filter(Boolean);
 }
 
+const interviewName = new RegExp(
+  String.raw`\b(?:on-?site|screen|interviews?|leadership|design|deep dive|${formats.join("|")}|${specialties.join("|")})\b|^Other$`,
+  "i",
+);
+
 function namesInterview(text: string) {
-  return /\b(?:on-?site|recruiter|hiring manager|screen|interviews?|coding|leadership|design|deep dive)\b/i.test(
-    text.replace(roundTotal, ""),
-  );
+  return interviewName.test(text.replace(roundTotal, "").trim());
 }
 
 const omissionTime = new RegExp(perRoundTime, "i");
