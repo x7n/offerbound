@@ -91,13 +91,13 @@ const metricGap = String.raw`(?:${spacing}+|${wrap})`;
 const dash = "[-‐‑–−－]";
 const rangeSeparator = String.raw`(?:${wrap}(?!-${spacing})${dash}${spacing}*|${spacing}*${dash}${metricGap}?)`;
 const unit = String.raw`(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)`;
-const trailingPlus = String.raw`(?:[+＋](?![.,٫．，]?\p{Nd}))`;
+const trailingPlus = String.raw`(?:[+＋](?![.,٫．，]?\p{Nd})|${wrap}(?!\+${spacing})[+＋](?!${spacing}*[.,٫．，]?\p{Nd}))`;
 const comparison = String.raw`(?:[<>＜＞~～][=＝]?|[!！][=＝]|[=＝≤≥≦≧≠≈≃≅∼≲≳±])`;
 const sign = "[+＋−－-]";
 const currency = String.raw`\p{Sc}`;
-const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spacing}*)${sign}(?<![\r\n]${spacing}*[-+])${spacing}+`;
+const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spacing}*)${sign}(?<![\r\n]${spacing}*[-+])${metricGap}`;
 const signed = String.raw`(?:${spacedSign}|${sign})`;
-const moneyPrefix = String.raw`(?:${signed}${currency}|${currency}(?:${spacing}*${sign})?)${metricGap}?`;
+const moneyPrefix = String.raw`(?:${signed}${currency}|${currency}(?:(?:${spacing}*|${wrap}(?![-+]${spacing}))${sign})?)${metricGap}?`;
 const amount = String.raw`[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*`;
 const magnitude = String.raw`(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)`;
 const moneySuffix = String.raw`(?:${metricGap}?${currency}(?!${metricGap}?[.,٫．，]?\p{Nd})${trailingPlus}?)`;
@@ -164,19 +164,24 @@ export function backupConfirmation(item: Evidence & Wording) {
   if (values.length) return { wording: item.wording, metrics: values };
 }
 
-function factIndex(source: string, quote: string, metrics = source, accept?: (at: number) => boolean, from = 0) {
-  if (!quote) return 0;
+function endsInUnit(quote: string) {
   // A quote ending mid-word can create a new unit ("5 key" cut to "5 k").
-  const endsInUnit =
+  return (
     /[a-z]$/iu.test(quote) &&
     Array.from(quote.matchAll(metric)).some(
       (match) => match.index + match[0].length === quote.length,
-    );
+    )
+  );
+}
+
+function factIndex(source: string, quote: string, metrics = source, accept?: (at: number) => boolean, from = 0) {
+  if (!quote) return 0;
+  const unitEnding = endsInUnit(quote);
   function nextMatch(from: number) {
     let at = source.indexOf(quote, from);
     while (
       at >= 0 &&
-      ((endsInUnit && /\w/iu.test(source.charAt(at + quote.length))) ||
+      ((unitEnding && /\w/iu.test(source.charAt(at + quote.length))) ||
         (accept && !accept(at)))
     )
       at = source.indexOf(quote, at + 1);
@@ -209,24 +214,37 @@ export function sourceMetrics(text: string, roleBoundaries?: ReadonlySet<number>
   }).join("");
 }
 
-export function factAt(source: string, quote: string, metrics: string, offset: number) {
-  return offset >= 0 && factIndex(source, quote, metrics, undefined, offset) === offset;
+function factOffsets(source: string, metrics: string) {
+  const inside = new Uint8Array(source.length);
+  for (const { index, 0: token } of metrics.matchAll(metric))
+    inside.fill(1, index + 1, index + token.length);
+
+  return (quote: string, offset: number) => {
+    const end = offset + quote.length;
+    return offset >= 0 && source.startsWith(quote, offset) &&
+      !inside[offset] && !inside[end] &&
+      !(/\w/iu.test(source.charAt(end)) && endsInUnit(quote));
+  };
 }
 
-export function completeBlock(source: string, block: string, segment = () => segmentExperience(source)) {
-  const first = source.indexOf(block);
-  if (!block || first < 0) return false;
-  const repeated = first !== source.lastIndexOf(block);
-  if (!repeated && containsFact(source, block)) return true;
-  const { blocks, roleBoundaries } = segment();
-  const metrics = sourceMetrics(source, roleBoundaries);
-  if (repeated) {
-    const exact = blocks.filter(row => row.text === block);
-    if (exact.length) return exact.every(row => factAt(source, block, metrics, row.offset));
+export function sourceFacts(source: string) {
+  const segment = segmentExperience(source);
+  const metrics = sourceMetrics(source, segment.roleBoundaries);
+  const factAt = factOffsets(source, metrics);
+
+  function completeBlock(block: string) {
+    if (!block) return false;
+    const first = source.indexOf(block);
+    if (first < 0) return false;
+    if (first === source.lastIndexOf(block)) return factAt(block, first);
+    const exact = segment.blocks.filter(row => row.text === block);
+    if (exact.length) return exact.every(row => factAt(block, row.offset));
+    for (let at = first; at >= 0; at = source.indexOf(block, at + 1))
+      if (!factAt(block, at)) return false;
+    return true;
   }
-  for (let at = first; at >= 0; at = source.indexOf(block, at + 1))
-    if (!factAt(source, block, metrics, at)) return false;
-  return true;
+
+  return { ...segment, metrics, factAt, completeBlock };
 }
 
 function termBoundary(source: string, index: number) {
@@ -331,12 +349,12 @@ export function matchingBlock(
 export function checkedRoleBlocks(source: string) {
   const blocks = roleBlocks(source);
   const boundaries = blocks.length > 1 ? segmentExperience(source, "experience").roleBoundaries : undefined;
-  const metrics = sourceMetrics(source, boundaries);
+  const factAt = factOffsets(source, sourceMetrics(source, boundaries));
   let from = 0;
   return blocks.map(block => {
     const offset = source.indexOf(block, from);
     from = offset + block.length;
-    return { block, complete: factAt(source, block, metrics, offset) };
+    return { block, complete: factAt(block, offset) };
   });
 }
 

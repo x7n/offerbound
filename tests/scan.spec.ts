@@ -1443,6 +1443,14 @@ const scanDestination = {
   profile: false,
 } as const;
 
+test("large numeric imports count all eligible roles before declining a scan", () => {
+  const blocks = Array.from({ length: 600 }, (_, i) =>
+    "Acme | Engineer\n- Managed " + (i + 1) + " projects with 20% savings.");
+  const { approval, message } = prepare("Experience\n" + blocks.join("\n\n"), scanDestination);
+  expect(approval).toBeUndefined();
+  expect(message).toContain("600 stories");
+});
+
 test("wrapped metrics cannot become standalone imports or rewrite facts", () => {
   for (const newline of ["\n", "\r\n"]) {
     const block = "Acme | Engineer" + newline + "- Saved 3";

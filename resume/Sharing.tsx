@@ -3,8 +3,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { providers, type Provider } from "../agents";
 import { modelConsentKey, testedModels, type Workspace } from "../plan";
-import { segmentExperience, readTemplate } from "./template";
-import { factAt, sourceMetrics } from "./protocol";
+import { readTemplate } from "./template";
+import { sourceFacts } from "./protocol";
 import { safeLine } from "./roles";
 import {
   scanFieldLimit,
@@ -145,8 +145,7 @@ export function prepare(
     education: "",
     summary: "",
   };
-  const { blocks, partial, headlineNames, roleBoundaries } = segmentExperience(text);
-  const metrics = sourceMetrics(text, roleBoundaries);
+  const { blocks, partial, headlineNames, factAt } = sourceFacts(text);
   let omitted = partial;
   const privateValues = [
     ...headlineNames,
@@ -165,14 +164,14 @@ export function prepare(
       "iu",
     ),
   );
-  function eligible(value: string) {
+  function safeValue(value: string) {
     return (
       value.length <= scanFieldLimit &&
-      text.includes(value) &&
       value.split("\n").every(safeLine) &&
       !privateValues.some((pattern) => pattern.test(value))
     );
   }
+  const eligible = (value: string) => safeValue(value) && text.includes(value);
   if (dest.profile) {
     for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
       const value = t[field];
@@ -188,11 +187,11 @@ export function prepare(
   }
   const localBlocks = new Map<string, string>();
   const incomplete = new Set(blocks
-    .filter(row => !factAt(text, row.text, metrics, row.offset))
+    .filter(row => !factAt(row.text, row.offset))
     .map(row => row.text));
   for (const { text: block, scanText, offset } of blocks) {
-    if (eligible(block) && scanRole(block) && !incomplete.has(block) &&
-        (scanText === block || (scanRole(scanText) && factAt(text, scanText, metrics, offset)))) {
+    if (safeValue(block) && scanRole(block) && !incomplete.has(block) &&
+        (scanText === block || (scanRole(scanText) && factAt(scanText, offset)))) {
       task.experience.push(scanText);
       if (scanText !== block) localBlocks.set(scanText, block);
     } else omitted = true;

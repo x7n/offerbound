@@ -10,16 +10,14 @@ import {
   template,
   emptyTemplate,
   readTemplate,
-  segmentExperience,
   experienceRanges,
 } from "./template";
 import { receipt } from "../agents";
 import {
   citedEvidence,
   confirmation,
-  completeBlock,
+  sourceFacts,
   containsFact,
-  sourceMetrics,
   finding,
   matchingBlock,
   roleLines,
@@ -193,14 +191,12 @@ export function sourceChecks({ text, blocks }: Source) {
   const distinct = new Map<string, boolean>();
   const roleMasks = new Map<string, string>();
   const employers = new Map<string, boolean>();
-  let parsed: ReturnType<typeof segmentExperience> | undefined;
-  let masked: string | undefined;
-  const segment = () => parsed ??= segmentExperience(text);
-  const metrics = () => masked ??= sourceMetrics(text, segment().roleBoundaries);
+  let parsed: ReturnType<typeof sourceFacts> | undefined;
+  const segment = () => parsed ??= sourceFacts(text);
 
   function contains(block: string) {
     if (!complete.has(block))
-      complete.set(block, blocks ? blocks.includes(block) : completeBlock(text, block, segment));
+      complete.set(block, blocks ? blocks.includes(block) : segment().completeBlock(block));
     return complete.get(block)!;
   }
 
@@ -233,7 +229,7 @@ export function sourceChecks({ text, blocks }: Source) {
         const mask = roleMasks.get(block);
         return !!mask && citedEvidence(block, item, mask);
       }
-      return !blocks && citedEvidence(text, item, metrics());
+      return !blocks && citedEvidence(text, item, segment().metrics);
     }
 
     const { origin } = item;
@@ -242,7 +238,7 @@ export function sourceChecks({ text, blocks }: Source) {
     if (inherited) {
       if (role.sourceBlock !== origin.block || !unique(origin.block)) return false;
       if (!employers.has(inherited))
-        employers.set(inherited, containsFact(text, inherited, metrics()));
+        employers.set(inherited, containsFact(text, inherited, segment().metrics));
       if (!employers.get(inherited)) return false;
     }
     return (

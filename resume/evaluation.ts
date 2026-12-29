@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { completeBlock, factAt, containsStoryTerm, sourceMetrics, containsTerm, reviewText, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
+import { containsStoryTerm, sourceFacts, containsTerm, reviewText, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
 import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
-import { segmentExperience } from "./template";
 
 function passageBoundary(previous: string, next: string) {
   return bullet.test(next) ||
@@ -24,10 +23,8 @@ export function completeRewriteFacts(
   if (!source) return false;
   const { origin } = story;
   const block = origin?.block ?? sourceBlock;
-  const segment = segmentExperience(source);
-  const { blocks, roleBoundaries } = segment;
-  const metrics = sourceMetrics(source, roleBoundaries);
-  if (block && !completeBlock(source, block, () => segment)) return false;
+  const { blocks, factAt, completeBlock } = sourceFacts(source);
+  if (block && !completeBlock(block)) return false;
   const facts = storyFacts(story);
   if (origin) {
     if (!savedRoleMatches(origin.block, story, origin)) return false;
@@ -55,7 +52,7 @@ export function completeRewriteFacts(
   });
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
   return matches.length > 0 && matches.every(({ scanText, offset }) => {
-    if (!factAt(source, scanText, metrics, offset)) return false;
+    if (!factAt(scanText, offset)) return false;
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (
         (i > 0 && !passageBoundary(rows[i - 1], row)) ||

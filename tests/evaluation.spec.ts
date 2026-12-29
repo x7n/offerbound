@@ -409,6 +409,26 @@ test("monetary evidence keeps currency, bounds, signs and scale together", () =>
   }
 });
 
+test("wrapped signs and lower bounds remain part of confirmed evidence", () => {
+  const facts = { context: "", contribution: "Reviewed funding.", outcome: "" };
+  for (const [amount, clipped] of [
+    ["−\n4%", "4%"], ["≤ -\r\n  4%", "4%"], ["＋\u2028 4%", "4%"],
+    ["−\n$2M", "$2M"], ["$\n− 2M", "− 2M"], ["$-\n2M", "2M"],
+    ["20K€\n＋", "20K€"], ["20K\r\n  +", "20K"], ["20\n＋%", "20"],
+  ]) {
+    const wording = "Net change was " + amount + ".";
+    expect(containsFact(wording, clipped), amount).toBe(false);
+    expect(containsFact(wording, amount)).toBe(true);
+    expect(supportedNumbers({ ...facts, wording: clipped, contribution: wording })).toBe(false);
+    expect(supportedNumbers({ ...facts, wording: clipped, confirmation: { wording: clipped, answer: wording } })).toBe(false);
+    expect(backupConfirmation({ ...facts, wording, confirmation: { wording, answer: wording } }))
+      .toEqual({ wording, metrics: [amount] });
+  }
+  for (const text of ["20K\n\n+", "20K\n+ 5", "20K\n＋ 5", "20K\n+ Built reports."])
+    expect(containsFact(text, "20K")).toBe(true);
+  expect(containsFact("−\n\n4%", "4%")).toBe(true);
+});
+
 test("wrapped currency stops at separate bullets, paragraphs and roles", () => {
   for (const separator of ["\n- ", "\n2. ", "\n\n"]) {
     const text = "Managed 20K" + separator + "€+ in funding";
