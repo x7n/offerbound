@@ -475,9 +475,7 @@ export function Connections({
                         connections: plan.connections.filter((c) =>
                           remaining.some((p) => p.provider === c),
                         ),
-                        defaultProfile: isDefault
-                          ? undefined
-                          : plan.defaultProfile,
+                        defaultProfile: active?.profileId,
                       },
                       name + " removed. History and CLI login kept.",
                     )

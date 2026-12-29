@@ -923,3 +923,30 @@ test("an engine-named shortcut stays distinct in Settings and sharing notices", 
   await page.goto("/experience");
   await expect(page.getByText(/Default model · gpt-6.2-sol · Codex · gpt-6.2-sol/)).toBeVisible();
 });
+
+test("removing a legacy connection cannot activate an unresolved default", async ({ page }) => {
+  await page.goto("/agents");
+  await page.evaluate(() => {
+    localStorage.setItem("offerbound.plan.v1", JSON.stringify({
+      companies: [], selected: null, attempts: [],
+      connections: ["codex", "claude"], defaultProfile: "codex",
+      tests: [{
+        id: crypto.randomUUID(), date: "2026-01-01T00:00:00Z", provider: "codex",
+        engine: "gpt-6.2-sol", outcome: "Completed", usage: {},
+      }],
+    }));
+  });
+  await page.reload();
+  await manageConnections(page);
+  const picker = page.getByLabel("Default agent and model");
+  await expect(picker).toHaveValue("");
+  await page.getByRole("button", { name: "Remove Claude Code" }).click();
+  await expect(picker.locator("optgroup")).toHaveCount(1);
+  await expect(picker).toHaveValue("");
+  await page.goto("/experience");
+  await expect(page.locator(".scope")).toContainText("Choose a tested default");
+  await page.getByLabel("Paste resume").fill("Skills\nTypeScript");
+  await expect(page.getByRole("button", { name: "Review input" })).toBeEnabled();
+  await page.locator(".scope").getByRole("link", { name: "Settings" }).click();
+  await setDefault(page, "Codex");
+});
