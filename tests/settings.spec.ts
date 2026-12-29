@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("legacy connections, named defaults and private overrides survive reload and removal", async ({
+test("legacy connections, named defaults and assessment history survive reload and removal", async ({
   page,
 }, info) => {
   const id = crypto.randomUUID();
@@ -90,31 +90,21 @@ test("legacy connections, named defaults and private overrides survive reload an
     { provider: "claude", engine: "claude-sonnet-5-6" },
   ]);
   await page.goto("/assess?id=" + id);
-  const connection = page.getByRole("combobox", {
-    name: "Connection",
-    exact: true,
-  });
-  const engine = page.getByRole("combobox", { name: "Engine", exact: true });
-  await expect(connection.locator("option:checked")).toContainText(
-    "Brief review",
-  );
-  await expect(engine).toHaveValue("gpt-6.2-sol");
-  await connection.selectOption("claude");
-  await engine.selectOption("claude-haiku-5-5");
+  const model = page.getByText(/Default model · Brief review · Codex · gpt-6.2-sol/);
+  await expect(model).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Connection" })).toHaveCount(0);
   await text("Select answer and review sharing").click();
   expect(requests).toHaveLength(3);
   await text("Approve and send").click();
   await expect(text("Sample finding")).toBeVisible();
   expect(requests[3]).toEqual({
-    provider: "claude",
-    engine: "claude-haiku-5-5",
+    provider: "codex",
+    engine: "gpt-6.2-sol",
     evidence: expect.any(Object),
   });
   await page.reload();
-  await expect(connection.locator("option:checked")).toContainText(
-    "Brief review",
-  );
-  await text("Manage connections").click();
+  await expect(model).toBeVisible();
+  await text("Change in Settings").click();
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Same engine");
   await text("Connect Codex").click();
@@ -123,32 +113,33 @@ test("legacy connections, named defaults and private overrides survive reload an
   for (const name of ["Same engine", "Brief review"]) {
     await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }), { times: 1 });
     await text("Test " + name).click();
-    await expect(connection).toHaveValue("");
-    await expect(engine).toHaveValue("");
+    await expect(page.getByText(/Request failed/)).toBeVisible();
+    await page.goBack();
     await expect(review).toBeDisabled();
+    await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
     if (name === "Same engine") {
       await text("Test Same engine").click();
       await expect(text("Same engine test passed.")).toBeVisible();
-      await page.reload();
-      await expect(connection.locator("option:checked")).toContainText("Brief review");
+      await page.goBack();
+      await expect(model).toBeVisible();
       await expect(review).toBeEnabled();
-      await text("Manage connections").click();
+      await text("Change in Settings").click();
       await text("Remove Same engine").click();
     }
   }
   const brief = page.getByRole("region", { name: "Brief review" });
   await expect(brief).toContainText("Last test · gpt-6.2-sol · Failed");
   await page.goto("/assess?id=" + id);
-  await expect(connection).toHaveValue("");
+  await expect(model).toHaveCount(0);
   await expect(text("Select answer and review sharing")).toBeDisabled();
-  await text("Manage connections").click();
+  await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
   await brief.getByText("Clear default").click();
   await expect(brief.getByText("Set as default")).toBeDisabled();
   await text("Remove Brief review").click();
   await text("Remove Claude Code").click();
   await page.reload();
-  await expect(connection).toHaveValue("");
-  await expect(connection.locator("option")).toHaveCount(2);
+  await page.goto("/assess?id=" + id);
+  await expect(review).toBeDisabled();
   await expect(text("Sample finding")).toBeVisible();
   expect(
     await page.evaluate(() => localStorage.getItem("offerbound.plan.v1")),
@@ -307,6 +298,33 @@ test.describe("UTC device", () => {
   });
 });
 
+test("a malformed default leaves a tested connection available only through Settings", async ({ page }) => {
+  const id = crypto.randomUUID();
+  await page.goto("/agents");
+  await page.evaluate((id) => {
+    const date = "2026-01-01T00:00:00Z";
+    const model = { provider: "codex", engine: "gpt-6.2-sol" };
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      companies: [], selected: null,
+      attempts: [{ id, company: null, date, prompt: "Rollback?", response: "Pause.", question: "incident" }],
+      connections: ["codex"], defaultProfile: "broken-id",
+      profiles: [{ ...model, id: "codex", name: "Codex" }],
+      tests: [{ ...model, id: crypto.randomUUID(), date, outcome: "Completed", usage: {} }],
+    }));
+  }, id);
+  await page.goto("/assess?id=" + id);
+  const review = page.getByText("Select answer and review sharing");
+  await expect(review).toBeDisabled();
+  const draft = page.getByLabel("Answer for assessment");
+  await draft.fill("Verify the queue.");
+  await page.getByRole("main").getByRole("link", { name: "Settings" }).press("Enter");
+  await page.getByText("Set as default").click();
+  await page.goBack();
+  await expect(draft).toHaveValue("Verify the queue.");
+  await expect(review).toBeEnabled();
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+});
+
 test("a retired default requires a supported engine before review", async ({
   page,
 }) => {
@@ -346,13 +364,13 @@ test("a retired default requires a supported engine before review", async ({
   await page.goto("/assess?id=" + id);
   const review = page.getByText("Select answer and review sharing");
   await expect(review).toBeDisabled();
-  const connection = page.getByRole("combobox", { name: "Connection", exact: true });
-  await expect(connection).toHaveValue("");
-  await connection.selectOption("codex");
-  await page
-    .getByRole("combobox", { name: "Engine", exact: true })
-    .selectOption("gpt-6.2-sol");
-  await expect(review).toBeEnabled();
+  await expect(page.getByRole("combobox", { name: "Engine" })).toHaveCount(0);
+  await page.getByLabel("Answer for assessment").fill("Keep this draft.");
+  await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByText(/Engine unavailable/)).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel("Answer for assessment")).toHaveValue("Keep this draft.");
+  await expect(review).toBeDisabled();
 });
 
 test("shortcut names collapse whitespace before testing and when retrying a concurrent save", async ({

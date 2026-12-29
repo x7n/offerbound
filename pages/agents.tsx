@@ -17,8 +17,8 @@ export default function Settings({
         <section className="panel">
           <h2>Personal agents</h2>
           <p>
-            Choose a default for new assessments or switch connections and
-            engines before sharing.
+            Test a connection and set it as the default for resume and practice
+            requests. You decide what to share before sending.
           </p>
           <details>
             <summary>Set up a local agent</summary>

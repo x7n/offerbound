@@ -1,4 +1,15 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+
+async function setDefault(page: Page, name: string) {
+  const region = page.getByRole("region", { name, exact: true });
+  await region.getByText("Set as default").click();
+  await expect(region.getByText("Clear default")).toBeVisible();
+}
+
+async function settings(page: Page) {
+  await page.getByRole("navigation", { name: "Sections" }).getByText("Settings").click();
+  await expect(page).toHaveURL(/\/agents$/);
+}
 
 const liveOrigin = `http://127.0.0.1:${Number(process.env.OFFERBOUND_TEST_PORT ?? 3921)}`;
 const live = process.env.OFFERBOUND_LIVE === "1";
@@ -51,21 +62,22 @@ test("review, cancel, retry, reassess and disconnect", async ({
   await text("Save attempt").click();
   await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await text("Assess this attempt").click();
-  const connection = page.getByRole("combobox", { name: "Connection" });
-  const engine = page.getByRole("combobox", { name: "Engine" });
-  await connection.selectOption("claude");
-  await engine.selectOption("claude-sonnet-5-6");
+  await expect(page.getByRole("combobox", { name: "Connection" })).toHaveCount(0);
+  await expect(text("Select answer and review sharing")).toBeDisabled();
+  await page.getByRole("main").getByRole("link", { name: "Settings" }).press("Enter");
+  await setDefault(page, "Claude Code");
+  await page.goBack();
   const review = text("Select answer and review sharing");
   const send = text("Approve and send");
   await review.press("Enter");
-  await engine.selectOption("claude-haiku-5-5");
+  await page.getByLabel("Assistance before feedback").selectOption("Independent");
   await expect(send).toHaveCount(0);
   await review.click();
   await text("Cancel sharing").click();
   expect(requests).toHaveLength(2);
   await review.click();
   await send.click();
-  await expect(connection).toBeDisabled();
+  await expect(page.getByLabel("Answer for assessment")).toBeDisabled();
   await page.getByText(/Cancel assessment/).click();
   if (!live) release();
   await expect(text("Assessment · Canceled")).toBeVisible();
@@ -77,10 +89,11 @@ test("review, cancel, retry, reassess and disconnect", async ({
   await expect(draft).toHaveValue(answer);
   for (const [id, model, sharedAnswer] of [
     ["codex", "gpt-6.2-sol", answer],
-    ["claude", "claude-haiku-5-5", "Check pending orders before rollback."],
+    ["claude", "claude-sonnet-5-6", "Check pending orders before rollback."],
   ]) {
-    await connection.selectOption(id);
-    await engine.selectOption(model);
+    await settings(page);
+    await setDefault(page, id === "codex" ? "Codex" : "Claude Code");
+    await page.goBack();
     if (id === "claude") await draft.fill(sharedAnswer);
     const evidence = {
       question:
@@ -127,14 +140,15 @@ test("review, cancel, retry, reassess and disconnect", async ({
   await review.click();
   await send.click();
   await expect(text("Assessment · Failed")).toBeVisible();
-  await text("Manage connections").click();
+  await settings(page);
   await text("Remove Claude Code").click();
+  await page.goBack();
   await expect(draft).toHaveValue("Check pending orders before rollback.");
   await page.reload();
   await expect(text("Assessment · Completed")).toHaveCount(2);
   await expect(page.locator("article").first()).toContainText("Input 13 · Output Unreported");
   await expect(page.locator("article").first()).toContainText("Cost $0.01");
-  await expect(connection.locator("option")).toHaveCount(2);
+  await expect(review).toBeDisabled();
   await expect(draft).toHaveValue(answer);
   await page.locator("article").nth(2).locator("summary").click();
   await expect(
@@ -182,7 +196,7 @@ test("the local boundary rejects other origins and unexpected request fields", a
   }
 });
 
-test("inline model tests exclude assessments and reconnect clears the destination", async ({
+test("Settings tests exclude assessments and reconnect clears the destination", async ({
   page,
 }) => {
   test.skip(live, "Simulated engine availability and response timing");
@@ -216,16 +230,11 @@ test("inline model tests exclude assessments and reconnect clears the destinatio
   await text("Save attempt").click();
   await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await text("Assess this attempt").click();
+  await settings(page);
   await page.getByLabel("Codex test model").selectOption(model);
   await text("Connect Codex").click();
-  const connection = page.getByRole("combobox", {
-    name: "Connection",
-    exact: true,
-  });
-  const engine = page.getByRole("combobox", { name: "Engine", exact: true });
-  await connection.selectOption("codex");
-  await engine.selectOption(model);
-  await text("Manage connections").click();
+  await setDefault(page, "Codex");
+  await page.goBack();
   const draft = page.getByLabel("Answer for assessment");
   await draft.fill("Check pending orders.");
   const review = text("Select answer and review sharing");
@@ -233,31 +242,41 @@ test("inline model tests exclude assessments and reconnect clears the destinatio
   await review.click();
   await expect(approve).toBeVisible();
   retest = true;
+  await settings(page);
   await text("Test Codex").click();
-  await expect(connection).toBeDisabled();
-  await expect(text("Select answer and review sharing")).toHaveCount(0);
+  await expect(text("Clear default")).toBeDisabled();
   await expect(text("Remove Codex")).toBeDisabled();
   release();
   await expect(text("Last test · " + model + " · Failed")).toBeVisible();
   retest = false;
+  await page.goBack();
   await expect(approve).toHaveCount(0);
+  await expect(review).toBeDisabled();
+  await settings(page);
+  await text("Test Codex").click();
+  await expect(text("Codex test passed.")).toBeVisible();
+  await page.goBack();
   for (const action of ["Connect Claude Code", "Remove Claude Code"]) {
     await review.click();
     await expect(approve).toBeVisible();
+    await settings(page);
     await text(action).click();
+    await expect(text(action.startsWith("Connect") ? "Remove Claude Code" : "Connect Claude Code")).toBeVisible();
+    await page.goBack();
     await expect(review).toBeEnabled();
     await expect(approve).toHaveCount(0);
-    await expect(connection).toHaveValue("codex");
-    await expect(engine).toHaveValue(model);
     await expect(draft).toHaveValue("Check pending orders.");
   }
   await review.click();
   await approve.click();
   await expect(text("Assessment · Completed")).toBeVisible();
+  await settings(page);
   await text("Remove Codex").click();
+  await page.getByLabel("Codex test model").selectOption(model);
   await text("Connect Codex").click();
-  await expect(connection).toHaveValue("");
-  await expect(engine).toHaveValue("");
+  await expect(text("Set as default")).toBeVisible();
+  await page.goBack();
+  await expect(review).toBeDisabled();
   await expect(text("Assessment · Completed")).toBeVisible();
 });
 
@@ -301,6 +320,7 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
       };
     });
   const retry = text("Retry saving");
+  await settings(page);
   const restoreTest = await blockStorage();
   await text("Connect Codex").click();
   await expect(retry).toBeVisible();
@@ -321,8 +341,8 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await expect(other.getByText(latest)).toBeVisible();
   await restoreTest.evaluate((restore) => restore());
   await retry.click();
-  await page.getByRole("combobox", { name: "Connection" }).selectOption("codex");
-  await page.getByRole("combobox", { name: "Engine" }).selectOption("gpt-6.2-sol");
+  await setDefault(page, "Codex");
+  await page.goBack();
   await page.getByLabel("Answer for assessment").fill("Check the queue.");
   await text("Select answer and review sharing").click();
   const restoreAssessment = await blockStorage();
@@ -332,15 +352,13 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await retry.click();
   await expect(retry).toBeVisible();
   await other.goto(page.url());
-  await other.getByRole("combobox", { name: "Connection" }).selectOption("codex");
-  await other.getByRole("combobox", { name: "Engine" }).selectOption("gpt-6.2-astra");
   await other.getByText("Select answer and review sharing").click();
   await other.getByText("Approve and send").click();
   await expect(text("Newer finding.")).toBeVisible();
   await restoreAssessment.evaluate((restore) => restore());
   await retry.click();
   await expect(page.locator("article")).toContainText(["Input 23", "Input 17"]);
-  await text("Manage connections").click();
+  await settings(page);
   await expect(text(latest)).toBeVisible();
   await text("Test Codex").click();
   await expect.poll(() => requests).toBe(3);
@@ -354,14 +372,15 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await expect(text("Connect Codex")).toBeVisible();
   await text("Connection test receipts").click();
   await expect(page.getByText(/Output 7 tokens/)).toBeVisible();
-  await expect(text("Check queued orders.")).toBeVisible();
-  await expect(page.locator("article")).toHaveCount(2);
-  await expect(page.locator("article").first()).toContainText("Newer finding.");
   await expect(page.locator("details .receipt")).toContainText([
     "Output 7 tokens",
     "Input 23",
     "Input 17",
   ]);
+  await page.goBack();
+  await expect(text("Check queued orders.")).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(2);
+  await expect(page.locator("article").first()).toContainText("Newer finding.");
   expect(requests).toBe(3);
 });
 
@@ -385,6 +404,7 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
   await button("Connect Claude Code").click();
   await button("Connect Codex").click();
   await expect(button("Remove Codex")).toBeVisible();
+  await setDefault(other, "Codex");
   await page.addInitScript(() => {
     const queued: StorageEvent[] = [];
     function delayUntilReconnected(event: StorageEvent) {
@@ -404,41 +424,27 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
   await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await page.getByText("Assess this attempt").click();
   const draft = page.getByLabel("Answer for assessment");
-  const connection = page.getByRole("combobox", { name: "Connection" });
-  const engine = page.getByRole("combobox", { name: "Engine" });
   const approve = page.getByText("Approve and send");
   await draft.fill("Check queued orders.");
-  await connection.selectOption("codex");
-  await engine.selectOption("gpt-6.2-sol");
   await page.getByText("Select answer and review sharing").click();
   await expect(approve).toBeVisible();
   await button("Remove Codex").click();
   await button("Connect Codex").click();
-  await expect(page.locator("details .receipt")).toHaveCount(3);
-  await expect(connection).toHaveValue("");
-  await expect(engine).toHaveValue("");
+  await expect(other.locator("details .receipt")).toHaveCount(3);
+  const review = page.getByText("Select answer and review sharing");
+  await expect(review).toBeDisabled();
   await expect(approve).toHaveCount(0);
   await expect(draft).toHaveValue("Check queued orders.");
-  for (const [name, id, model] of [
-    ["Codex", "codex", "gpt-6.2-sol"],
-    ["Claude Code", "claude", "claude-sonnet-5-6"],
-  ]) {
-    await connection.selectOption(id);
-    await engine.selectOption(model);
-    await page.getByText("Select answer and review sharing").click();
+  for (const name of ["Codex", "Claude Code"]) {
+    await setDefault(other, name);
+    await review.click();
     await expect(approve).toBeVisible();
     await button("Remove " + name).click();
     await expect(approve).toHaveCount(0);
     await button("Connect " + name).click();
-    await expect(connection.locator(`option[value="${id}"]`)).toHaveCount(1);
-    await expect(connection).toHaveValue("");
-    await expect(engine).toHaveValue("");
-    await expect(approve).toHaveCount(0);
+    await expect(button("Remove " + name)).toBeVisible();
+    await expect(review).toBeDisabled();
     await expect(draft).toHaveValue("Check queued orders.");
-    if (id === "codex") {
-      await button("Remove Codex").click();
-      await expect(connection.locator('option[value="codex"]')).toHaveCount(0);
-    }
   }
 });
 
@@ -451,7 +457,8 @@ test("Settings opens in place and Back preserves unsaved work", async ({
     const field = page.getByLabel(label);
     await field.fill(draft);
     const url = page.url();
-    const link = page.getByRole("link", { name, exact: true });
+    const scope = name === "Settings" ? page.getByRole("navigation", { name: "Sections" }) : page;
+    const link = scope.getByRole("link", { name, exact: true });
     if (name === "Settings") await link.press("Enter");
     else await link.click();
     await expect(page).toHaveURL(/\/agents$/);
@@ -587,6 +594,7 @@ test("approval checks storage before delayed notifications and keeps the draft",
   await expect(other.getByText("Remove Codex")).toBeVisible();
   await other.getByText("Connect Claude Code", { exact: true }).click();
   await expect(other.getByText("Remove Claude Code")).toBeVisible();
+  await setDefault(other, "Claude Code");
   await page.addInitScript(() => {
     window.addEventListener("storage", (event) => event.stopImmediatePropagation(), true);
   });
@@ -597,20 +605,15 @@ test("approval checks storage before delayed notifications and keeps the draft",
   await page.getByText("Assess this attempt").click();
   const draft = page.getByLabel("Answer for assessment");
   await draft.fill("Check pending orders.");
-  const connection = page.getByRole("combobox", { name: "Connection" });
-  const engine = page.getByRole("combobox", { name: "Engine" });
   const approve = page.getByText("Approve and send");
   const review = page.getByText("Select answer and review sharing");
-  await connection.selectOption("claude");
-  await engine.selectOption("claude-haiku-5-5");
   await review.click();
   await other.getByText("Test Codex", { exact: true }).click();
   await expect(other.getByText("Codex test passed.")).toBeVisible();
   await approve.click();
   await expect(page.getByText(/Nothing sent/)).toBeVisible();
   await expect(approve).toHaveCount(0);
-  await expect(connection).toHaveValue("claude");
-  await expect(engine).toHaveValue("claude-haiku-5-5");
+  await expect(page.getByText(/Default model · Claude Code/)).toBeVisible();
   await expect(draft).toHaveValue("Check pending orders.");
   expect(requests).toBe(3);
   await review.click();
@@ -619,13 +622,11 @@ test("approval checks storage before delayed notifications and keeps the draft",
   await expect(page.getByText("Assessment · Completed")).toBeVisible();
   expect(requests).toBe(4);
   for (const change of ["unreadable", "removed"]) {
-    await connection.selectOption("codex");
-    await engine.selectOption("gpt-6.2-sol");
     await review.click();
     await expect(approve).toBeVisible();
     if (change === "removed") {
-      await other.getByText("Remove Codex").click();
-      await expect(other.getByText("Connect Codex", { exact: true })).toBeVisible();
+      await other.getByText("Remove Claude Code").click();
+      await expect(other.getByText("Connect Claude Code", { exact: true })).toBeVisible();
     } else {
       await page.evaluate(() => {
         Storage.prototype.getItem = () => { throw Error("Unavailable"); };
@@ -635,8 +636,7 @@ test("approval checks storage before delayed notifications and keeps the draft",
     await expect(page.getByText(/Nothing sent/)).toBeVisible();
     await expect(approve).toHaveCount(0);
     await expect(draft).toHaveValue("Check pending orders.");
-    await expect(connection).toHaveValue("");
-    await expect(engine).toHaveValue("");
+    if (change === "removed") await expect(review).toBeDisabled();
     expect(requests).toBe(4);
     if (change === "unreadable") {
       await page.reload();
@@ -678,6 +678,7 @@ test("navigation keeps cancellation and private receipt recovery reachable", asy
   await other.goto("/agents");
   await other.getByText("Connect Codex", { exact: true }).click();
   await expect(other.getByText("Remove Codex")).toBeVisible();
+  await setDefault(other, "Codex");
   await page.goto("/practice?question=incident");
   await page.getByLabel("Your response").fill("Pause.");
   await text("Save attempt").click();
@@ -685,13 +686,11 @@ test("navigation keeps cancellation and private receipt recovery reachable", asy
   await attempt.click();
   await text("Assess this attempt").click();
   await page.getByLabel("Answer for assessment").fill("Private revision.");
-  await page.getByRole("combobox", { name: "Connection" }).selectOption("codex");
-  await page.getByRole("combobox", { name: "Engine" }).selectOption("gpt-6.2-sol");
   await text("Select answer and review sharing").click();
   await text("Approve and send").click();
   await expect.poll(() => requests).toBe(2);
   await other.getByText("Remove Codex").click();
-  await expect(text("Connect Codex")).toBeVisible();
+  await expect(page.getByText(/Choose a tested default/)).toBeVisible();
   await text("Return to Today").click();
   await expect(attempt).toBeVisible();
   await expect(page.getByText(/Cancel assessment/)).toBeVisible();
@@ -708,7 +707,7 @@ test("navigation keeps cancellation and private receipt recovery reachable", asy
   await text("Review assessment requests (1)").click();
   await expect(text("Private finding.")).toBeVisible();
   await expect(page.locator("article")).toContainText("Input 31");
-  await expect(text("Connect Codex")).toBeVisible();
+  await expect(page.getByText(/Choose a tested default/)).toBeVisible();
   expect(requests).toBe(2);
 });
 
@@ -751,6 +750,7 @@ test("read failures keep drafts and allow saving completed results without reloa
   const draft = page.getByLabel("Answer for assessment");
   const retry = text("Retry saving");
   await draft.fill("Inspect the queue.");
+  await settings(page);
   const restoreProbe = await blockReads();
   await text("Connect Codex").click();
   await expect(page.getByText(/Nothing sent/)).toBeVisible();
@@ -765,8 +765,8 @@ test("read failures keep drafts and allow saving completed results without reloa
   await expect(draft).toHaveValue("Inspect the queue.");
   await restoreConnection.evaluate((restore) => restore());
   await retry.click();
-  await page.getByRole("combobox", { name: "Connection" }).selectOption("codex");
-  await page.getByRole("combobox", { name: "Engine" }).selectOption("gpt-6.2-sol");
+  await setDefault(page, "Codex");
+  await page.goBack();
   await text("Select answer and review sharing").click();
   await text("Approve and send").click();
   await expect.poll(() => requests).toBe(2);
@@ -784,14 +784,15 @@ test("read failures keep drafts and allow saving completed results without reloa
   await retry.click();
   await expect(retry).toHaveCount(0);
   await expect(draft).toHaveValue("Inspect the queue.");
-  await expect(text("Connect Codex")).toBeVisible();
+  await expect(page.getByText(/Choose a tested default/)).toBeVisible();
   await expect(page.locator("article")).toContainText("Input 26 · Output 9");
   await page.reload();
-  await expect(text("Connect Codex")).toBeVisible();
+  await expect(page.getByText(/Choose a tested default/)).toBeVisible();
   await expect(text("Verify queued orders.")).toBeVisible();
   await expect(draft).toHaveValue("Pause.");
+  await expect(page.locator("article")).toHaveCount(1);
+  await settings(page);
   await text("Connection test receipts").click();
   await expect(text("Connection test · Completed")).toHaveCount(1);
-  await expect(page.locator("article")).toHaveCount(1);
   expect(requests).toBe(2);
 });

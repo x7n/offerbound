@@ -158,7 +158,7 @@ export default function App({ Component }: AppProps) {
                     key={editor.router.pathname === "/applications" ? "/applications" : editor.router.asPath}
                     {...(editor.router.pathname === "/targets" && { search, setSearch })}
                     {...workspace}
-                    agent={editor.router.pathname === "/assess" ? agent : undefined}
+                    {...(editor.router.pathname === "/assess" && { agent, showStatus: !settings })}
                     clearStatus={() => {
                       setStatus(null);
                       setSaveError("");

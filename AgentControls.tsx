@@ -280,13 +280,11 @@ export function Connections({
   plan,
   save,
   agent,
-  onManage,
-}: Pick<Workspace, "plan" | "save"> & { agent: Agent; onManage?: () => void }) {
+}: Pick<Workspace, "plan" | "save"> & { agent: Agent }) {
   const profiles = profilesFor(plan);
   const models = testedModels(plan);
   const busy = !!agent.running || !!agent.pending;
   function update(next: Plan, message: string) {
-    onManage?.();
     agent.setMessage(
       save(next)
         ? message
@@ -294,7 +292,6 @@ export function Connections({
     );
   }
   async function test(profile: Profile, add: boolean) {
-    onManage?.();
     const { id, provider, engine, name } = profile;
     if (add && !canAdd(profiles, profile)) {
       agent.setMessage("Choose a different name for this connection.");
@@ -335,7 +332,7 @@ export function Connections({
               </small>
               {!supported && (
                 <small>
-                  Engine unavailable. Choose another for assessment.
+                  Engine unavailable. Choose another default.
                 </small>
               )}
               <small>
@@ -365,7 +362,7 @@ export function Connections({
                     },
                     isDefault
                       ? "Default cleared."
-                      : name + " selected for new assessments.",
+                      : name + " selected as the default.",
                   )
                 }
               >

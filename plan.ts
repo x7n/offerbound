@@ -126,7 +126,8 @@ const schema = z
     attempts: z.array(attempt),
     connections: z.array(provider).default([]),
     profiles: z.array(profile).optional(),
-    defaultProfile: profile.shape.id.optional(),
+    // A damaged preference must not lock people out of Settings or their drafts.
+    defaultProfile: profile.shape.id.optional().catch(undefined),
     tests: z
       .array(receipt)
       .default([])
