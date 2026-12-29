@@ -8,7 +8,7 @@ const title = new RegExp(titleStem + String.raw`(?:\s*\([^()\n]{1,40}\))?$`, "i"
 const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?`;
 const ongoing = ["present", "now", "current"];
 const period = new RegExp(
-  String.raw`\b(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})\b`,
+  String.raw`(?<![a-z0-9])(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})(?![a-z0-9])`,
   "i",
 );
 const phoneCandidate = /\+?\d(?:[ ().+-]*\d){9,}/g;
@@ -47,11 +47,12 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const linkNames = [...linkLabels].join("|");
-const privateLabels = [...profileKeys.keys(), linkNames, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
-const contactToken = new RegExp(
-  String.raw`\b(?!${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+)))(?!(?:github|linkedin)\s+(?:and|or|for|to|with)\s+)(?!(?<=\b(?:a|an|the|our|their)\s)(?:link|website|portfolio)\b)(?:${linkNames})\b`,
+const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
+const proseReference = String.raw`(?:github|linkedin)\s+(?:and|or|for|to|with)\s+|(?<=\b(?:a|an|the|our|their)\s)(?:link|website|portfolio|name|location|address|phone|email)\b|(?<=\bto\s)address\s+\p{L}`;
+const privateToken = new RegExp(
+  String.raw`\b(?!${technologyReference}|${proseReference})(?:${privateLabels})\b`,
   "iu",
 );
 const qualifiedLabel = new RegExp(
@@ -64,7 +65,7 @@ const privateLabel = new RegExp(
 );
 const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${privateLabels})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "i");
 const privateLine =
-  /@|https?:|!\[[^\]]*\]\(|\bwork authori[sz]ation\b|(?:^|[,，|·•▪●◦;:：>(]|\s[-–])\s*(?:\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:email|contact|phone|address|visa|references?)\b)/i;
+  /@|https?:|!\[[^\]]*\]\(|\b\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 const markdownImage = new RegExp("!" + markdownLink.source, "g");
 export function extractUrls(text: string) {
@@ -170,8 +171,9 @@ function nameField(s: string, safe: (line: string) => boolean) {
     !narrative(s)
   );
 }
+const nameText = /[\p{L}\p{N}]/u;
 function isName(s: string) {
-  return nameField(s, safeLine);
+  return nameText.test(s) && nameField(s, safeLine);
 }
 export function hasRole(s: string) {
   return (
@@ -394,6 +396,7 @@ export function describe(source: string[], start = 0) {
       const label = part.match(metadataLabel);
       const key = label?.[1].toLowerCase();
       const value = label ? part.slice(label[0].length) : part;
+      if (!nameText.test(value)) continue;
       if (key === "team") team = value;
       else if (key === "location") location = value;
       else if (singleDate.test(value)) dates ||= value;
@@ -410,7 +413,7 @@ export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
   const plain = text.replace(/[*_~`]/g, "");
   const normalized = plain.replace(/\s+/g, " ");
-  return !privateLine.test(normalized) && !contactToken.test(normalized) &&
+  return !privateLine.test(normalized) && !privateToken.test(normalized) &&
     !privateLabel.test(plain) && !qualifiedLabel.test(plain) &&
     !formattedLabel.test(text.replace(/\s+/g, " ")) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
@@ -465,8 +468,9 @@ export const companySuffix =
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string) {
   const value = clean(label);
-  const fields = parts(value);
-  const fragments = fields.flatMap(field => field.split(/[,，()（）▪●◦/]/).map(clean).filter(Boolean));
+  const fields = parts(value).flatMap(field =>
+    field.split(/[▪●◦◆‣►▸○■✓✔]|\s+\/|\/\s+/).map(clean).filter(Boolean));
+  const fragments = fields.flatMap(field => field.split(/[,，()（）/]/).map(clean).filter(Boolean));
   const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using)\b/i;
   if (fragments.length > 1 && fragments.some((part, index) =>
     (title.test(part) || title.test(part.split(/\s+of\s+/i)[0])) &&

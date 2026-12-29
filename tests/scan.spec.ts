@@ -3931,7 +3931,7 @@ test("nested job titles stay out of the preceding role regardless of case", () =
     "Oak Labs (Managed Services Engineer)", "Managed Services Engineer ▪ Oak Labs",
     "Managed Services Engineer / Oak Labs", "Managed Services Engineer（Oak Labs）",
     "Managed Services Director of Operations · Oak", "Oak | Managed Services Engineer",
-    ...[" | ", " · ", " • ", "\t", "  ", " - ", " – ", " at "].flatMap(separator =>
+    ...[" | ", " · ", " • ", " / ", " ▪ ", " ● ", " ◦ ", "\t", "  ", " - ", " – ", " at "].flatMap(separator =>
       ["Oak" + separator + "Head of Operations", "Head of Operations" + separator + "Oak"]),
   ]) {
     const combined = block + "\n\n- " + title + "\n  - Managed a team.";
@@ -4322,5 +4322,60 @@ test("contact tokens stay private across list separators while technology workfl
     expect(selected.skills).toEqual([{ label: "", value: "Ruby / GitHub Actions workflows" }]);
     expect(JSON.stringify(selected)).not.toContain("mira-dev");
     expect(scanTask.safeParse({ ...task, experience: [combined] }).success).toBe(false);
+  }
+});
+
+test("bare private fields stay out of every selected section across list separators", () => {
+  const block = "Pine | Engineer\n- Built tools.";
+  for (const label of ["Address 123 Main Street", "Phone confidential", "Email confidential",
+    "Contact confidential", "Name confidential", "Full name confidential", "Location confidential",
+    "Visa confidential", "References confidential", "Referee confidential", "**Address** confidential"]) {
+    for (const separator of [" / ", " + ", " & ", " ▪ ", " "]) {
+      const row = "Ruby" + separator + label;
+      const combined = block + "\n**Tools:** " + row;
+      const text = ["Experience", combined, "Summary", row, "Education", row, "Skills",
+        "CAD", row, "Projects", row].join("\n");
+      const selected = prepare(text, scanDestination).approval!.input.task;
+      expect(selected.experience).toEqual([block]);
+      expect(selected.skills).toEqual([{ label: "", value: "CAD" }]);
+      expect(JSON.stringify(selected)).not.toMatch(/confidential|123 Main Street/);
+      expect(scanTask.safeParse({ ...task, experience: [combined] }).success).toBe(false);
+    }
+  }
+  const prose = "Pine | Engineer\n- Updated the website to address accessibility issues.";
+  expect(prepare("Experience\n" + prose, scanDestination).approval?.input.task.experience).toEqual([prose]);
+});
+
+test("dated project headings cannot attach a slash-separated job to the parent role", () => {
+  const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
+  for (const title of ["Oak / Head of Operations", "Head of Operations ▪ Oak"]) {
+    const combined = block + "\n\n#### " + title + "\n2021 - 2022\n- Managed a team.";
+    const text = "## Experience\n" + combined;
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Built tools."]);
+  }
+  const project = block + "\n\n#### CI/CD\n2021 - 2022\n- Shipped releases.";
+  expect(prepare("## Experience\n" + project, scanDestination).approval?.input.task.experience).toEqual([project]);
+});
+
+test("Markdown around dates cannot supply missing role names", () => {
+  for (const marker of ["**", "__", "*", "~~", "`"]) {
+    const dates = "2020 - 2022";
+    const title = "Engineer (Contract)";
+    const formatted = marker + dates + marker;
+    for (const heading of [title + " | " + formatted, formatted + " | " + title]) {
+      const block = "### " + heading + "\n- Built tools.";
+      const text = "## Experience\n" + block;
+      expect(localCompanies(text)).toMatchObject([{ employer: "", roles: [{
+        title, dates, team: "", location: "", sourceBlock: block,
+      }] }]);
+      expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+      const row = { employer: "", title, dates, team: "", contribution: "Built tools." };
+      const input = { ...task, experience: [block] };
+      const scan = validateScan(input, { ...result, experience: [row] });
+      if (marker === "~~") expect(scan).toBeUndefined();
+      else expect(scan).toBeDefined();
+      expect(validateScan(input, { ...result, experience: [{ ...row, employer: marker }] })).toBeUndefined();
+    }
   }
 });
