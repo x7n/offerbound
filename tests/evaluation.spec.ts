@@ -394,6 +394,7 @@ test("monetary evidence keeps currency, bounds, signs and scale together", () =>
     ["− 2 million €", "2 million €"], ["≤ − 3 million €", "− 3 million €"],
     ["- 2 €", "2 €"], ["+ 2 €", "2 €"], ["－　２ ￥", "２ ￥"],
     ["- $2", "$2"], ["+ $2", "$2"], ["− 2 €–− 1 €", "− 1 €"],
+    ["20K€+", "20K€"], ["20K€＋", "20K€"], ["≥ 20K €+", "20K €+"],
     ["$2 - $5", "$2"], ["−€5–−€2", "−€2"], ["$20+", "20+"],
   ]) {
     const wording = "Saved " + amount + ".";
@@ -438,7 +439,10 @@ test("metric evidence distinguishes lower bounds from exact counts and addition"
     expect(backupConfirmation({ ...facts, wording, confirmation: { wording, answer: wording } }))
       .toEqual({ wording, metrics: [count, "5"] });
   }
-  for (const [qualified, exact] of [["20+", "20"], ["5K＋", "5K"], ["30%+", "30%"]]) {
+  for (const [qualified, exact] of [
+    ["20+", "20"], ["5K＋", "5K"], ["30%+", "30%"], ["20K€+", "20K€"],
+    ["≤ − 4%", "4%"], ["≤ − 4%", "− 4%"], ["− 4%", "4%"], ["＋ 4%", "4%"],
+  ]) {
     for (const [answer, wording] of [[qualified, exact], [exact, qualified]]) {
       expect(supportedNumbers({ ...facts, contribution: answer, wording })).toBe(false);
       expect(supportedNumbers({ ...facts, wording, confirmation: { wording, answer } })).toBe(false);
@@ -446,6 +450,7 @@ test("metric evidence distinguishes lower bounds from exact counts and addition"
     }
   }
   for (const [wording, metrics] of [
+    ["20% + 5%", ["20%", "5%"]], ["20K€ + 5K€", ["20K€", "5K€"]],
     ["20 + 5 €", ["20", "5 €"]], ["20 € + 5 €", ["20 €", "5 €"]],
     ["20 million + $5", ["20 million", "$5"]],
     ["20 + 5", ["20", "5"]], ["20+5", ["20", "+5"]], ["20＋.5", ["20", "＋.5"]],

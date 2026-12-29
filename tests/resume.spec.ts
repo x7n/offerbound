@@ -389,6 +389,26 @@ test("a role date cannot supply a contribution, context or outcome metric", () =
   }
 });
 
+test("a structural bullet cannot supply a signed imported fact", () => {
+  for (const marker of ["-", "+"]) {
+    for (const amount of ["$2 million", "4%", "20K€+"]) {
+      const line = marker + " " + amount + " saved.";
+      const text = first.replace("Built tests.", "- Built tests.") + "\n" + line;
+      const checks = sourceChecks({ text });
+      const item = { ...story, excerpt: text };
+      for (const field of ["context", "contribution", "outcome"]) {
+        const claim = { ...item, [field]: line, wording: marker + amount + " saved." };
+        expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+        const role = { ...story, sourceBlock: text };
+        const manual = { ...claim, approved: true, proposal: "" };
+        expect(checks.supports(manual, role)).toBe(false);
+        const saved = { ...manual, proposal: claim.wording, origin: { ...story, block: text } };
+        expect(checks.supports(saved, role)).toBe(false);
+      }
+    }
+  }
+});
+
 test("independent numeric bullets cannot supply a range", () => {
   for (const [separator, value] of [["\n- ", "10%"], ["\r\n  -\t", "-10%"], ["\n-\u00a0", "+10%"]]) {
     const contribution = "- Managed 5" + separator + value + " savings";
@@ -560,6 +580,7 @@ test("approved text checks each story and scopes repeated blocks to its original
 
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["≤ − 4%", "4%"], ["20K€+", "20K€"], ["20K€＋", "20K€"],
     ["− 2 million €", "2 million €"], ["≤ − 2 million €", "− 2 million €"],
     ["≥$2 million", "$2 million"], ["≥$2 million", "2 million"],
     ["<= € 5K", "€ 5K"], ["−£3M", "£3M"], ["$-2", "-2"],

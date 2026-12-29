@@ -3344,6 +3344,13 @@ test("monetary bullets remain eligible for approval and backup restore", async (
   await page.locator(".company-head").click();
   const approval = page.getByLabel(/verified the facts/);
   await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByRole("textbox", { name: "Contribution", exact: true }).fill("- " + contribution);
+  await page.getByLabel("Resume wording").fill("-" + contribution);
+  await expect(approval).toBeDisabled();
+  await page.getByRole("textbox", { name: "Contribution", exact: true }).fill(contribution);
+  await page.getByLabel("Resume wording").fill(contribution);
+  await page.getByText("Done editing", { exact: true }).click();
   await approval.check();
   await page.getByText("Save as a resume", { exact: true }).click();
   await expect(page.getByText("Open and edit", { exact: true })).toBeVisible();

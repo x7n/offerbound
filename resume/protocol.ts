@@ -95,13 +95,14 @@ const trailingPlus = String.raw`(?:[+＋](?![.,٫．，]?\p{Nd}))`;
 const comparison = String.raw`(?:[<>＜＞~～][=＝]?|[!！][=＝]|[=＝≤≥≦≧≠≈≃≅∼≲≳±])`;
 const sign = "[+＋−－-]";
 const currency = String.raw`\p{Sc}`;
-const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spacing}*)${sign}${spacing}+`;
-const moneyPrefix = String.raw`(?:(?:${spacedSign}|${sign})${currency}|${currency}(?:${spacing}*${sign})?)${metricGap}?`;
+const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spacing}*)${sign}(?<![\r\n]${spacing}*[-+])${spacing}+`;
+const signed = String.raw`(?:${spacedSign}|${sign})`;
+const moneyPrefix = String.raw`(?:${signed}${currency}|${currency}(?:${spacing}*${sign})?)${metricGap}?`;
 const amount = String.raw`[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*`;
 const magnitude = String.raw`(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)`;
-const moneySuffix = String.raw`(?:${spacing}*${currency}(?!${spacing}*[.,٫．，]?\p{Nd}))`;
+const moneySuffix = String.raw`(?:${spacing}*${currency}(?!${spacing}*[.,٫．，]?\p{Nd})${trailingPlus}?)`;
 const value = String.raw`${amount}${magnitude}?`;
-const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${spacedSign}${value}${moneySuffix}|(?:${moneyPrefix}|${sign}?)${value}${moneySuffix}?)`;
+const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${moneyPrefix}|${signed})?${value}${moneySuffix}?`;
 const metric = new RegExp(
   String.raw`${quantity}(?:${rangeSeparator}${quantity})*`,
   "giu",
@@ -241,10 +242,10 @@ function termBoundary(source: string, index: number) {
   return !wordAfter || !/[\p{L}\p{M}\p{N}\p{Pc}+#][&’'\p{Pd}]$/u.test(left);
 }
 
-export function containsTerm(source: string, quote: string, unique = false) {
+export function containsTerm(source: string, quote: string, unique = false, metrics = source) {
   if (!/[\p{L}\p{N}]/u.test(quote)) return false;
-  const first = factIndex(source, quote, source, termBoundary);
-  return first >= 0 && (!unique || factIndex(source, quote, source, termBoundary, first + 1) < 0);
+  const first = factIndex(source, quote, metrics, termBoundary);
+  return first >= 0 && (!unique || factIndex(source, quote, metrics, termBoundary, first + 1) < 0);
 }
 
 export function containsStoryTerm(story: Evidence & Wording, quote: string) {
@@ -254,6 +255,15 @@ export function containsStoryTerm(story: Evidence & Wording, quote: string) {
 
 export function roleMetrics(block: string, header: string) {
   return header + "|" + sourceMetrics(block.slice(header.length + 1));
+}
+
+function citedFact(source: string, fact: string, metrics: string) {
+  const offset = factIndex(source, fact, metrics);
+  if (offset < 0) return false;
+  if (metrics.startsWith(fact, offset)) return true;
+  for (const match of fact.matchAll(metric))
+    if (!metrics.startsWith(match[0], offset + match.index)) return false;
+  return true;
 }
 
 export function citedEvidence(
@@ -266,9 +276,7 @@ export function citedEvidence(
   const start = factIndex(source, excerpt, metrics);
   if (start < 0) return false;
   const excerptMetrics = metrics.slice(start, start + excerpt.length);
-  return [item.context, item.contribution, item.outcome].every(
-    (fact) => factIndex(excerpt, fact.trim(), excerptMetrics) >= 0,
-  );
+  return storyFacts(item).every(fact => citedFact(excerpt, fact, excerptMetrics));
 }
 
 function matchesRole(
@@ -282,9 +290,9 @@ function matchesRole(
   return (
     citedEvidence(block.trim(), item, roleMetrics(block.trim(), header)) &&
     [employer, title, team, dates].every((value) => containsFact(header, value)) &&
-    containsFact(body, item.contribution.trim(), metrics) &&
+    citedFact(body, item.contribution.trim(), metrics) &&
     [item.context, item.outcome].every(
-      (fact) => !/\p{Nd}/u.test(fact) || containsFact(body, fact.trim(), metrics),
+      (fact) => !/\p{Nd}/u.test(fact) || citedFact(body, fact.trim(), metrics),
     )
   );
 }

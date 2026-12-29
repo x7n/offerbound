@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
-import { containsTerm } from "./protocol.ts";
+import { containsTerm, sourceMetrics } from "./protocol.ts";
 
 export const fitFieldLimit = 8000;
 const text = z.string().max(fitFieldLimit);
@@ -51,6 +51,7 @@ export const fitEvent = z.strictObject({
 
 export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
   const seen = new Set<string>();
+  const metrics = sourceMetrics(task.posting);
   for (const [i, row] of rows.entries()) {
     if (!row.requirement || row.requirement.length > 800) return false;
     const key = row.requirement
@@ -61,7 +62,7 @@ export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
     if (
       !key ||
       seen.has(key) ||
-      !containsTerm(task.posting, row.requirement) ||
+      !containsTerm(task.posting, row.requirement, false, metrics) ||
       (i < rows.length - 1 && !check.safeParse(row).success) ||
       (row.status !== undefined &&
         row.resume !== undefined &&

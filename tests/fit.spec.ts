@@ -68,10 +68,12 @@ test("streamed and scored requirements preserve complete quantities and skills",
   const task: FitTask = {
     kind: "fit",
     posting: [
+      "- $6 million annual budget. Account for - $9 million in losses.\n",
       "Require 12 years of experience. Maintain 99.5% uptime. Manage 20＋ teams. Achieve ≥ 98% coverage. Oversee ≥$2 million. Limit variance to ≥ − 4 million €.",
       "JavaScript development, C++/C#, .NET, Node.js and Objective-C.",
       "TypeScript and Type. Préparation. 2 years of experiences.",
       "R&D experience, AT&T and Q&A.",
+      "Requirements\n- $8 million budget management experience\n+ 12K€+ in savings",
     ].join(" "),
     evidence: [{ wording, contribution, context: "", outcome: "" }],
   };
@@ -79,6 +81,9 @@ test("streamed and scored requirements preserve complete quantities and skills",
   for (const requirement of [
     "2 years of experience",
     "Require 1",
+    "$9 million in losses",
+    "8 million budget management experience",
+    "12K€",
     "4 million €",
     "$2 million",
     "98% coverage",
@@ -113,6 +118,10 @@ test("streamed and scored requirements preserve complete quantities and skills",
   }
   for (const requirement of [
     "12 years of experience",
+    "$6 million annual budget",
+    "- $9 million in losses",
+    "$8 million budget management experience",
+    "12K€+ in savings",
     "≥ − 4 million €",
     "≥$2 million",
     "≥ 98% coverage",
@@ -134,6 +143,18 @@ test("streamed and scored requirements preserve complete quantities and skills",
     expect(show(result)).toEqual([{ type: "fit", ...result }]);
     expect(validateFit(task, result)).toEqual(result);
   }
+});
+
+test("long posting whitespace keeps arithmetic separate from a signed requirement", () => {
+  const requirement = "≤ − 4% variance";
+  const task: FitTask = {
+    kind: "fit",
+    posting: "20%" + " ".repeat(39000) + "+ 5% margin.\n- " + requirement,
+    evidence: [{ wording, contribution, context: "", outcome: "" }],
+  };
+  const result = { checks: [requirement, "5% margin"].map(requirement => ({ ...checks[2], requirement })) };
+  expect(validateFit(task, result)).toEqual(result);
+  expect(validateFit(task, { checks: [{ ...checks[2], requirement: "4% variance" }] })).toBeUndefined();
 });
 
 test("sentence and list separators cannot inflate fit coverage or change displayed skills", () => {
@@ -905,7 +926,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
   await setup(page);
   const plan = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2")!);
   const id = await page.getByLabel("Saved resume version").inputValue();
-  const verified = "Updated release notes. Received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+. Maintained ≥99.9% uptime. Saved ≥$2 million. Net change was ≤ − 3 million €.";
+  const verified = "Updated release notes. Received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+. Maintained ≥99.9% uptime. Saved ≥$2 million. Net change was ≤ − 3 million €. Variance was ≤ − 4%. Managed 20K€+.";
   await page.evaluate(async ({ id, verified }) => {
     const db = await new Promise<IDBDatabase>(resolve => {
       const request = indexedDB.open("offerbound-resumes");
@@ -920,7 +941,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
       const story = version.companies[0].roles[0].stories[1];
       Object.assign(story, {
         detected: false, wording: verified, approved: true,
-        confirmation: { wording: verified, answer: "Private explanation: received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+ for 55 clients. Maintained ≥ 99.9% uptime. Saved ≥ $2 million. Net change was ≤−3 million €." },
+        confirmation: { wording: verified, answer: "Private explanation: received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+ for 55 clients. Maintained ≥ 99.9% uptime. Saved ≥ $2 million. Net change was ≤−3 million €. Variance was ≤ − 4%. Managed 20K€+." },
       });
       versions.put(version, key);
     };
@@ -961,7 +982,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
   const snapshot = JSON.parse(raw);
   const tailored = snapshot.versions.find((row: { tailoredFrom?: unknown }) => row.tailoredFrom);
   const evidence = tailored.companies[0].roles[0].stories[1].confirmation;
-  const expectedMetrics = ["20+", "5", "5K＋", "20%+", "≥99.9%", "≥$2 million", "≤ − 3 million €"];
+  const expectedMetrics = ["20+", "5", "5K＋", "20%+", "≥99.9%", "≥$2 million", "≤ − 3 million €", "≤ − 4%", "20K€+"];
   expect(evidence).toEqual({ wording: verified, metrics: expectedMetrics });
   const fresh = await browser.newPage();
   try {
@@ -970,7 +991,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
     await fresh.evaluate(plan => localStorage.setItem("offerbound.plan.v2", plan), plan);
     await fresh.reload();
     const metrics = evidence.metrics;
-    for (const [index, value] of [[0, "20"], [0, "21%"], [0, "Private explanation: 20+"], [4, "99.9%"], [5, "$2 million"], [5, "2 million"], [6, "3 million €"]] as const) {
+    for (const [index, value] of [[0, "20"], [0, "21%"], [0, "Private explanation: 20+"], [4, "99.9%"], [5, "$2 million"], [5, "2 million"], [6, "3 million €"], [7, "4%"], [8, "20K€"]] as const) {
       evidence.metrics = metrics.with(index, value);
       await fresh.getByLabel("Backup file").setInputFiles({
         name: "invalid.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(snapshot)),
