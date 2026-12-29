@@ -111,7 +111,8 @@ evidence, approve wording in **Experience** and
 Open **Preview exact evidence** before choosing **Approve and send**.
 One call shares the job description and every verified story's approved
 wording, context, contribution and outcome. Profile and working edits stay
-local. Check for personal details embedded in the shared text.
+local. Check the shared text for personal details and any rewrite answers
+included in the wording before sending.
 **Cancel check** stops the review. After cancellation or failure, check the
 preview before choosing **Retry**, which sends a new request. Switching
 versions, connections or models clears feedback and unsaved wording edits.
@@ -599,9 +600,9 @@ when versions differ. **Restore as draft** replaces the
 working draft after confirmation and leaves every saved version intact.
 **Duplicate for a role** copies the selected version and original to a
 new draft with its own name, optional company and role. The duplicate
-keeps the wording but omits separate rewrite confirmations. If a number
-depends on a confirmed answer, the copied story needs supporting facts
-and new approval. Delete duplicates separately.
+keeps the wording but omits separate rewrite answers and restored metrics.
+If a number depends on that evidence, the copied story needs supporting
+facts and new approval. Delete duplicates separately.
 
 ### Shared Profile and Work Experience
 
@@ -768,11 +769,16 @@ story facts and current wording, quote, answer, role, level and versioned
 criteria. Profile fields and other stories stay local.
 
 Before rewriting or sharing any imported story, open **Show original resume**
-to review the full import locally. Confirm that the facts stand on their own.
-If a qualification is missing, correct the story before sharing or include
-the qualification in your rewrite answer. Backups omit the full original.
-After restore, check your own original for missing qualifications before
-sharing or approving an imported story. Approve it again for approved text
+to review the full import locally. Correct missing qualifications before
+sharing and confirm that the facts stand on their own. For a rewrite,
+the facts must match complete, consecutive passages from the cited role.
+Keep context, contribution and outcome in source order. If you correct a
+fragment, rerun evaluation. Include any additional qualifications in your
+answer.
+
+Backups omit the full original. After restore, check your own document for
+missing qualifications before sharing or approving an imported story.
+Approve it again for approved text
 and save a new version for fit and tailoring. To rewrite it, add a new story
 with complete facts you can verify.
 
