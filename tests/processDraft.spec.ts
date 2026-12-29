@@ -286,6 +286,9 @@ test("a combined time cannot become an individual round duration", () => {
     ["Combined time:\nCoding (60 min)\nDesign", "Coding (60 min)", "Design"],
     ["60 min Coding and Design in total", "60 min Coding", "Design"],
     ["60 min Coding and Design, split evenly", "60 min Coding", "Design"],
+    ["60 min Coding and Design. Split evenly.", "60 min Coding", "Design"],
+    ["Coding and Design 60 min\nSplit evenly.", "Coding", "Design 60 min"],
+    ["Shared budget. Coding (60 min) and Design", "Coding (60 min)", "Design"],
     ["60 min Coding and Design, divided equally", "60 min Coding", "Design"],
     ["Shared time:\nCoding (60 min)\nDesign", "Coding (60 min)", "Design"],
     ["60 min Coding and Design, distributed evenly", "60 min Coding", "Design"],
@@ -314,6 +317,8 @@ test("a combined time cannot become an individual round duration", () => {
   for (const description of [
     "60 min Coding and Design combined",
     "60 min Coding and Design, split evenly",
+    "60 min Coding and Design. Split evenly.",
+    "Coding and Design 60 min\nSplit evenly.",
     "60 min Coding and Design, 30 minutes each",
   ]) {
     for (const stages of [

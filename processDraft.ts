@@ -53,8 +53,10 @@ const lowerBound = new RegExp(
   duration + "\\)?\\s*\\+|(?:^|\\s)\\+\\s*" + duration,
   "i",
 );
+const sharedBudget =
+  /\b(?:combined|total|altogether|split|divided|shared|distributed|across|jointly|in\s+all)\b/i;
 const uncertain =
-  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|combined|total|altogether|split|divided|shared|distributed|across|jointly|in\s+all|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
+  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
   if (!singleLine.test(source)) return { name: source };
   const match = source.match(prefix) ?? source.match(suffix);
@@ -64,6 +66,7 @@ export function parseRound(source: string) {
     if (
       name &&
       !hasTime.test(name) &&
+      !sharedBudget.test(source) &&
       !uncertain.test(source) &&
       !lowerBound.test(source) &&
       !partialNumber.test(name) &&
@@ -135,6 +138,7 @@ export function validateProcess(description: string, value: unknown) {
   const hasQuotedTime = draft.stages.some(({ rounds }) =>
     rounds.some(({ source }) => hasTime.test(source)),
   );
+  if (hasQuotedTime && sharedBudget.test(description)) return;
   let offset = 0;
   for (const [index, stage] of draft.stages.entries()) {
     const first = stage.rounds[0].source;
