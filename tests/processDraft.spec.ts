@@ -1038,3 +1038,49 @@ test("embedded times stay with counted rounds across omitted and shortened quote
     if (rounds.length === 1) expect(result?.notes.join(" ")).toContain("missing");
   }
 });
+
+test("shared times skip every copy of a round with an unresolved range", () => {
+  const coding = "two 45 to 60-minute coding rounds";
+  const design = "two design rounds";
+  for (const source of [coding, "coding rounds"]) {
+    const rounds = [
+      { source, type: "Coding" },
+      { source: design, type: "System design" },
+    ];
+    const text = "Onsite: " + coding + " and " + design + ", each ninety minutes";
+    for (const partial of [true, false]) {
+      const final = resolveProcess(text, { stages: [{ name: "Onsite", rounds }] }, partial);
+      expect(final?.stages[0].interviews.map(row => row.minutes))
+        .toEqual([undefined, undefined, 90, 90]);
+      expect(final?.notes.join(" ")).toContain("Check the duration");
+      const longer = resolveProcess(text + ", and Leadership, 30 minutes each", {
+        stages: [{ name: "Onsite", rounds: [...rounds, { source: "Leadership", type: "Other" }] }],
+      }, partial);
+      expect(longer?.stages[0].interviews.map(row => row.minutes))
+        .toEqual([undefined, undefined, 90, 90, 30]);
+      expect(longer?.notes.join(" ")).toContain("Check the duration");
+    }
+  }
+});
+
+test("omitted named interviews are flagged at every position without reordering rows", () => {
+  const text = "Onsite: Coding, Design and Leadership, each sixty minutes";
+  const names = ["Coding", "Design", "Leadership"];
+  const draft = (sources: string[]) => ({
+    stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+  });
+  for (const missing of names) {
+    const kept = names.filter(name => name !== missing);
+    const partial = resolveProcess(text, draft(kept), true);
+    expect(partial?.stages[0].interviews.map(row => row.name)).toEqual(kept);
+    expect(partial?.notes).toEqual([]);
+    const result = resolveProcess(text, draft(kept));
+    expect(result?.stages[0].interviews.map(row => [row.name, row.minutes]))
+      .toEqual(kept.map(name => [name, 60]));
+    expect(result?.notes.join(" ")).toContain("missing");
+    expect(resolveProcess(text, draft([...kept].reverse()))).toBeUndefined();
+  }
+  expect(resolveProcess(text, draft(names))?.notes).toEqual([]);
+  expect(resolveProcess("Onsite: Coding, then Design and Leadership", draft(["Design", "Leadership"])))
+    .toBeUndefined();
+});

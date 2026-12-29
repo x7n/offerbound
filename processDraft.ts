@@ -279,20 +279,28 @@ function roundParts(text: string) {
     .filter(Boolean);
 }
 
+function namesInterview(text: string) {
+  return /\b(?:on-?site|recruiter|hiring manager|screen|interviews?|coding|leadership|design|deep dive)\b/i.test(
+    text.replace(roundTotal, ""),
+  );
+}
+
 function omissions(text: string) {
   const phrases = roundParts(text);
   const parts = phrases.map(parseRound);
-  const counted = parts.map((part) => countedRound(part.name));
+  const rounds = parts.map(
+    ({ name }) => !!countedRound(name) || namesInterview(name),
+  );
   return {
-    first: counted[0],
-    missed: counted.some(Boolean),
+    first: rounds[0],
+    missed: rounds.some(Boolean),
     otherHeading: parts.some(part =>
       interviewParts(part.name).some(label => label.includes(":")),
     ),
     unverified: parts.some((part, i) => {
-      if (counted[i - 1] && phrases[i].match(sharedTime)?.[0] === phrases[i])
+      if (rounds[i - 1] && phrases[i].match(sharedTime)?.[0] === phrases[i])
         return false;
-      return hasTime.test(part.name) || (part.minutes !== undefined && !counted[i]);
+      return hasTime.test(part.name) || (part.minutes !== undefined && !rounds[i]);
     }),
   };
 }
@@ -368,8 +376,9 @@ export function resolveProcess(
       minutes?: number;
     }[] = [];
     let hasDuration = false;
-    let sharedFrom = 0;
+    const timeCandidates: typeof interviews = [];
     function applyTime(match: RegExpMatchArray, estimated: boolean) {
+      if (!timeCandidates.length) return;
       const amount = (match[1] ?? match[2]).toLowerCase();
       const value = minutes.safeParse(
         /^\d+$/.test(amount) ? Number(amount) : words[amount],
@@ -386,7 +395,7 @@ export function resolveProcess(
           notes.push(
             `${stage.name} is about ${value} minutes per round. Confirm the estimate.`,
           );
-        for (const row of interviews.slice(sharedFrom)) {
+        for (const row of timeCandidates) {
           if (row.minutes !== undefined && row.minutes !== value)
             notes.push(
               `Check ${row.name}. Its ${row.minutes} minutes differ from the group’s ${value} minutes per round.`,
@@ -394,7 +403,7 @@ export function resolveProcess(
           if (grouped) row.minutes ??= value;
         }
       }
-      sharedFrom = interviews.length;
+      timeCandidates.length = 0;
     }
     for (const [i, { source, type }] of stage.rounds.entries()) {
       const at = i === 0 ? start : description.indexOf(source, offset);
@@ -454,16 +463,19 @@ export function resolveProcess(
       if (approx) {
         const amount = approx[1].toLowerCase();
         const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
-        if (value) {
-          offset += approx[0].length;
+        if (value) offset += approx[0].length;
+        if (value && !parsed.unresolved) {
           duration = value;
           notes.push(
             `${name} is about ${value} minutes. Confirm the estimate.`,
           );
         }
       }
-      for (let n = 0; n < copies; n++)
-        interviews.push({ name, type, minutes: duration });
+      for (let n = 0; n < copies; n++) {
+        const row = { name, type, minutes: duration };
+        interviews.push(row);
+        if (!parsed.unresolved) timeCandidates.push(row);
+      }
       if (grouped && i + 1 < stage.rounds.length) {
         const local = description.slice(offset).match(sharedTime);
         if (local?.index === 0) {
@@ -542,7 +554,7 @@ export function resolveProcess(
           !omitted.otherHeading))
     ) {
       offset += (shared.index ?? 0) + shared[0].length;
-      applyTime(shared, uncertainTime);
+      if (!partial || !skipped || next) applyTime(shared, uncertainTime);
       missed ||= omitted.missed;
     }
     const rest = firstClause(description.slice(offset, end));
@@ -574,14 +586,7 @@ export function resolveProcess(
   const tail = description.slice(offset);
   if (!partial && hasQuotedTime && hasTime.test(tail)) return;
   unquoted.push(tail);
-  if (
-    !partial &&
-    unquoted.some((text) =>
-      /\b(?:on-?site|recruiter|hiring manager|screen|interviews?|coding|leadership|design|deep dive)\b/i.test(
-        text.replace(roundTotal, ""),
-      ),
-    )
-  )
+  if (!partial && unquoted.some(namesInterview))
     notes.push(
       "Some interviews may be missing. Compare the stages with your description.",
     );
