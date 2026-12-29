@@ -589,7 +589,7 @@ function Studio({
             >
               {records.map((r, i) => (
                 <option key={r.id} value={i}>
-                  {i + 1} · {r.source.name}
+                  {i + 1} · {resumeName(r)}
                 </option>
               ))}
             </select>

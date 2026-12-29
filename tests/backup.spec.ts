@@ -944,6 +944,12 @@ test("legacy library ID stays navigable and shared version IDs select the right 
   await legacy.getByText("Restore resume").click();
   await legacy.getByText("Open and edit").click();
   await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Legacy resume");
+  const switcher = page.getByLabel("Resume library");
+  for (const name of ["Other resume", "Legacy resume"]) {
+    const option = switcher.getByRole("option", { name: new RegExp(" · " + name + "$") });
+    await switcher.selectOption({ label: await option.innerText() });
+    await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue(name);
+  }
   await page.getByRole("button", { name: "Saved resumes", exact: true }).click();
   await expect(legacy).toBeVisible();
   await page.goto("/openings");
@@ -1865,6 +1871,26 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   await inspect(page, history);
   await expect(page.getByText("Practice sessions (1)")).toBeVisible();
   const failedRewrite = { ...canceled, receipt: { ...canceled.receipt, outcome: "Failed" } };
+  const expanded = { ...question, criteria: ["Judgment", "Collaboration"] };
+  const complete = { ...evaluation, findings: [...evaluation.findings, {
+    ...behavioralAnchors(expanded)[1], feedback: evaluation.findings[0].feedback,
+    receipt: { ...receipt, id: crypto.randomUUID() },
+  }] };
+  const partial = { ...retry, complete: false };
+  for (const change of [first, unused, failedRewrite, canceled]) {
+    const attributed = { ...change, evaluation: partial.id };
+    for (const [evaluations, valid] of [
+      [[complete, partial], false],
+      [change.applied ? [partial] : [partial, complete], true],
+      [[complete, { ...partial, runbook: 2 }], true],
+    ] as const) {
+      const saved = { ...s, question: expanded, evaluations, changes: [attributed],
+        ...(change.applied ? { revision: 2, answer: first.proposal, rewritten: true } : {}) };
+      await inspect(page, { ...backup, companies: [{ ...company, questions: [expanded], runbookVersion: 2,
+        signals: [signal], sessions: [saved] }] });
+      await expect(page.getByText(valid ? "Practice sessions (1)" : "Duplicate ID or broken reference")).toBeVisible();
+    }
+  }
   for (const changes of [
     [next, first], [first, next, canceled], [first, next, unused],
     ...[canceled, failedRewrite, unused].flatMap(change => [

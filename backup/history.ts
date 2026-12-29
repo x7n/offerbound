@@ -206,13 +206,17 @@ function ordered(history: { revision: number; runbook: number }[]) {
 export function consistentBehavior(s: Session, checkSignals: CheckSignals, question: string) {
   if (!ordered(s.evaluations)) return false;
   const revisions = new Map<number, string>();
-  const evaluations = new Map(s.evaluations.map((e, i) => [e.id, i]));
   for (const { revision, answer, story, origin } of [s, ...s.evaluations]) {
     const value = JSON.stringify([answer, story, origin]);
     if (revision > s.revision || (revisions.has(revision) && revisions.get(revision) !== value)) return false;
     revisions.set(revision, value);
   }
-  for (const e of s.evaluations) {
+  const rewriteSources = new Map<string, number>();
+  let completed: Session["evaluations"][number] | undefined;
+  for (const [index, e] of s.evaluations.entries()) {
+    if (e.complete || completed?.revision !== e.revision || completed.runbook !== e.runbook)
+      rewriteSources.set(e.id, index);
+    if (e.complete) completed = e;
     const role = s.role ? historicalRole(s.role, e.target) : undefined;
     if (s.role ? !role : e.target !== noRoleTarget) return false;
     const core = behavioralChecks(s.question, role);
@@ -240,7 +244,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
   const applied = new Set<number>();
   let previous = -1;
   for (const change of s.changes) {
-    const index = evaluations.get(change.evaluation);
+    const index = rewriteSources.get(change.evaluation);
     if (index === undefined || index < previous) return false;
     previous = index;
     const e = s.evaluations[index];
