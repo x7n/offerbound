@@ -49,7 +49,7 @@ const lowerBound = new RegExp(
   "i",
 );
 const uncertain =
-  /[~≈<>≤≥]|\bmin(?=\s*:?\s*\d)|\b(?:estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
+  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
   const match = source.match(prefix) ?? source.match(suffix);
   if (match) {
@@ -70,15 +70,21 @@ export function parseRound(source: string) {
 
 const exclusion =
   /\b(?:either|or|no|not|without|skip(?:ped)?|exclud(?:e|ed)|omit(?:ted)?|cancel(?:led|ed)?|removed|\w+n['’]t)\b/i;
-const ordinal =
-  /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|\d+(?:st|nd|rd|th))\b/i;
+const positions = [
+  "first", "second", "third", "fourth", "fifth",
+  "sixth", "seventh", "eighth", "ninth", "tenth",
+];
+const ordinal = new RegExp(
+  String.raw`\b(?:${positions.join("|")}|last|\d+(?:st|nd|rd|th))\b`,
+  "i",
+);
 const sequence =
   /\b(?:then|next|followed by|before|after|afterwards|finally|sequentially|in sequence)\b|->|→/i;
 const reverseOrder =
   /\b(?:after|preceded by|follows|in reverse order)\b|^\s*before\b|←|<-/i;
 const sequentialGroup =
   /\b(?:in sequence|in (?:that |this )?order|one at a time|sequential(?:ly)?|consecutively|one by one)\b/i;
-const sentenceEnd = /[!?\r\n]|\.(?!\d)/;
+const sentenceEnd = /[!\r\n]|(?<=\?)|\.(?!\d)/;
 function continuesTime(text: string) {
   const following = text.split(sentenceEnd, 1)[0].trimStart();
   return (
@@ -96,6 +102,14 @@ function sentence(text: string, start: number, end: number) {
     text.slice(end).split(sentenceEnd, 1)[0]
   );
 }
+function listHeading(text: string) {
+  const lines = text.split(/\r\n?|\n/);
+  for (let i = lines.length - 2; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (!line || line.endsWith(":")) return line;
+  }
+  return "";
+}
 function wholePhrase(text: string, start: number, end: number) {
   return (
     !sequence.test(text.slice(start, end)) &&
@@ -108,7 +122,7 @@ export function validateProcess(description: string, value: unknown) {
   if (!draft) return;
   let offset = 0;
   let previousTimed = false;
-  for (const stage of draft.stages) {
+  for (const [index, stage] of draft.stages.entries()) {
     const first = stage.rounds[0].source;
     const start = description.indexOf(first, offset);
     if (start < 0 || hasTime.test(stage.name)) return;
@@ -150,6 +164,21 @@ export function validateProcess(description: string, value: unknown) {
       previousTimed = timed;
       hasDuration ||= timed;
     }
+    const before = description.slice(0, groupStart);
+    const adjacent = [
+      before.match(/\w+[ \t]*$/)?.[0],
+      description.slice(groupStart, offset),
+      description.slice(offset).match(/^[ \t]*\w+/)?.[0],
+    ];
+    for (const part of adjacent) {
+      const label = part?.match(ordinal)?.[0].toLowerCase();
+      if (!label) continue;
+      const position =
+        label === "last"
+          ? draft.stages.length
+          : parseInt(label, 10) || positions.indexOf(label) + 1;
+      if (position !== index + 1) return;
+    }
     const context = sentence(description, groupStart, offset);
     if (
       exclusion.test(context) ||
@@ -157,7 +186,10 @@ export function validateProcess(description: string, value: unknown) {
       (stage.rounds.length > 1 &&
         (sequentialGroup.test(context) ||
           ordinal.test(description.slice(start, offset)))) ||
-      (hasDuration && (uncertain.test(context) || lowerBound.test(context)))
+      (hasDuration &&
+        (uncertain.test(context) ||
+          uncertain.test(listHeading(before)) ||
+          lowerBound.test(context)))
     )
       return;
   }

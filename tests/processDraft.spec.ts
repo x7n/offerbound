@@ -24,6 +24,12 @@ test("only complete, ordered source phrases can become a proposal", () => {
     ["Coding 1 hour and a half", "Coding 1 hour"],
     ["Coding: 30 min preparation, interview duration TBD", "Coding: 30 min"],
     ["Coding 45 min maximum", "Coding 45 min"],
+    ["Coding 30 min?", "Coding 30 min"],
+    ["Coding (30 min)?", "Coding (30 min)"],
+    ["30 min Coding?", "30 min Coding"],
+    ["Coding 30 min? Then Design", "Coding 30 min"],
+    [">30 min Coding", "30 min Coding"],
+    ["<30 min Coding", "30 min Coding"],
     ["Max 30 min Coding", "30 min Coding"],
     ["Min 30 min Coding", "30 min Coding"],
     ["Coding max 30 min", "Coding max 30 min"],
@@ -98,6 +104,10 @@ test("only complete, ordered source phrases can become a proposal", () => {
     expect(validateCoach(task(description), separate)).toEqual(separate);
   }
   for (const description of [
+    "Coding second, System design first",
+    "Second Coding, first System design",
+    "Coding 2nd, System design 1st",
+    "Coding last, System design first",
     "Coding after System design",
     "Coding preceded by System design",
     "Before Coding, System design",
@@ -139,7 +149,20 @@ test("only complete, ordered source phrases can become a proposal", () => {
       { name: "Coding", rounds: [{ ...coding, source: a }] },
       { name: "Design", rounds: [{ ...design, source: b }] },
     ];
-    for (const separator of ["\n", "\r\n", " first, "]) {
+    for (const newline of ["\n", "\r\n"]) {
+      const estimated = task(["Estimated durations:", a, b].join(newline));
+      expect(validateCoach(estimated, { stages })).toBeUndefined();
+      const later = task(["Estimated durations:", "Coding", b].join(newline));
+      expect(
+        validateCoach(later, { stages: [first, stages[1]] }),
+      ).toBeUndefined();
+      const exact = task(["Durations:", a, b].join(newline));
+      expect(validateCoach(exact, { stages })).toEqual({ stages });
+    }
+    expect(
+      validateCoach(task(a + " second, " + b + " first"), { stages }),
+    ).toBeUndefined();
+    for (const separator of ["\n", "\r\n", " first, ", " -> ", " → "]) {
       const description = a + separator + b;
       expect(validateCoach(task(description), { stages })).toEqual({ stages });
       expect(
