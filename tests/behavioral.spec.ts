@@ -22,7 +22,7 @@ const round = () => ({
   name: "Leadership",
   type: "Behavioral",
 });
-async function seed(page: Page, named = false) {
+async function seed(page: Page, named = false, debrief?: string) {
   const stages = [
     {
       id: crypto.randomUUID(),
@@ -42,6 +42,14 @@ async function seed(page: Page, named = false) {
     id: crypto.randomUUID(),
     name: "Harbor Labs",
     roles,
+    applications: debrief ? [{
+      id: crypto.randomUUID(), role: roles[0].id, title: "Platform",
+      status: "Interviewing", next: "", notes: "",
+      schedule: [{
+        id: crypto.randomUUID(), expected: stages[0].interviews[0].id,
+        date: "2025-01-02", completed: true, debrief,
+      }],
+    }] : undefined,
     questions: [
       question,
       {
@@ -191,7 +199,8 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
 }, info) => {
   test.setTimeout(live ? 300000 : 45000);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const { click, state, roles, alternate } = await seed(page, true);
+  const debrief = "Private panel feedback";
+  const { click, state, roles, alternate } = await seed(page, true, debrief);
   const requests: unknown[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/local-assessment")) requests.push(r.postDataJSON());
@@ -272,6 +281,7 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
       path: info.outputPath("proposal.png"),
       fullPage: true,
     });
+  expect(JSON.stringify(requests)).not.toContain(debrief);
   await click("Apply rewrite");
   await expect(page.getByLabel("Your response")).toHaveValue(
     new RegExp("error rate"),

@@ -382,7 +382,7 @@ export function useUploadScan(
         const rubric = initial.draft.runbooks?.at(-1);
         const version = (rubric ?? runbook).version;
         const before = initial.draft.revision;
-        const savedRevision = await currentRevision(initial.id, before).catch(() => false);
+        const savedRevision = await currentRevision(initial).catch(() => false);
         if (!mounted) return;
         if (!savedRevision) {
           setStatus("Draft changed in another tab. Reload before scanning.");
@@ -479,7 +479,7 @@ export function useUploadScan(
         const unchanged =
           saved &&
           !edited.current &&
-          (await currentRevision(initial.id, before + 1).catch(() => false));
+          (await currentRevision(initial, before + 1).catch(() => false));
         if (!unchanged || edited.current || signal.aborted || !current()) {
           if (!mounted) return;
           setStatus(
@@ -553,7 +553,7 @@ export function useUploadScan(
         check();
         const final = validateOutput(evaluation.task, answer);
         if (evaluation.task.kind !== "review" || !final || !("finding" in final) ||
-            !await currentRevision(initial.id, before + 1) || edited.current) throw Error();
+            !await currentRevision(initial, before + 1) || edited.current) throw Error();
         check();
         const baseline = {
           requestId: running.id,

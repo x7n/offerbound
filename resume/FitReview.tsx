@@ -66,15 +66,19 @@ function Picker({ opening }: { opening: Opening }) {
       .catch(() => setMessage("Cannot read resumes. Close and retry."));
     return () => channel.close();
   }, []);
-  const record = records?.find((r) =>
-    r.draft.versions?.some((v) => v.versionId === selected),
+  const versions = records?.flatMap(record =>
+    record.draft.versions?.map((header, i) => ({
+      key: JSON.stringify([record.id, header.versionId]), record, header, number: i + 1,
+    })) ?? [],
   );
+  const selectedVersion = versions?.find(v => v.key === selected);
+  const record = selectedVersion?.record;
+  const versionId = selectedVersion?.header.versionId;
+  const number = selectedVersion?.number;
   useEffect(() => {
     let active = true;
-    if (record) {
-      const number =
-        record.draft.versions!.findIndex((v) => v.versionId === selected) + 1;
-      readVersion(record.id, selected)
+    if (record && versionId && number) {
+      readVersion(record.id, versionId)
         .then((version) => {
           if (!active) return;
           if (!version) throw Error();
@@ -87,23 +91,20 @@ function Picker({ opening }: { opening: Opening }) {
     return () => {
       active = false;
     };
-  }, [record, selected]);
+  }, [record, versionId, number]);
   if (typeof workspace === "string") return <p>Waiting for your local plan.</p>;
   const models = testedModels(workspace.plan);
   const agent = models.find((t) => evaluationKey(t) === model) ?? models[0];
   if (model !== evaluationKey(agent)) setModel(evaluationKey(agent));
-  const options = records?.flatMap(
-    (record) =>
-      record.draft.versions?.map((v, i) => (
-        <option key={v.versionId} value={v.versionId}>
-          {v.name ??
-            (choice?.version.versionId === v.versionId
-              ? choice.version.name
-              : record.latestVersion?.name + " history")}{" "}
-          · Version {i + 1} · {v.versionId.slice(0, 8)}
-        </option>
-      )) ?? [],
-  );
+  const options = versions?.map(({ key, record, header, number }) => (
+    <option key={key} value={key}>
+      {header.name ??
+        (choice?.record === record && choice.version.versionId === header.versionId
+          ? choice.version.name
+          : record.latestVersion?.name + " history")}{" "}
+      · Version {number} · {header.versionId.slice(0, 8)}
+    </option>
+  ));
   return (
     <section className="studio fit">
       <span className="cap">Resume fit · {opening.title}</span>
@@ -146,7 +147,7 @@ function Picker({ opening }: { opening: Opening }) {
           <Link href="/agents">Connect and test an agent</Link> to check fit.
         </p>
       )}
-      {agent && choice && choice.version.versionId === selected && (
+      {agent && choice && choice.record === record && choice.version.versionId === versionId && (
         <Review
           key={JSON.stringify([selected, modelConsentKey(workspace.plan, agent), opening])}
           choice={choice}
@@ -166,7 +167,7 @@ function Picker({ opening }: { opening: Opening }) {
               records: [copy, ...(state.records ?? [])],
             }));
             if (!current) return;
-            select(copy.latestVersion.versionId);
+            select(JSON.stringify([copy.id, copy.latestVersion.versionId]));
             setMessage(
               "Tailored version saved in Experience. Review its evidence and approve a fresh check.",
             );
@@ -448,6 +449,7 @@ function Review({
                 versionId: version.versionId,
                 label,
               },
+              record.draft.lifetime,
               opening.title + " (tailored)",
               edits,
               retainEvidence,

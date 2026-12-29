@@ -317,8 +317,8 @@ test("review a saved version, confirm an edit and recheck only the separate copy
     );
   const openingId = await setup(page);
   const before = await snapshots(page);
-  const versionId = await page.getByLabel("Saved resume version").inputValue();
-  const original = before.versions.find((v) => v.versionId === versionId);
+  const original = before.versions.find((v) => v.name === "Pasted resume");
+  const versionId = original.versionId;
   const second = before.versions.find((v) => v.name === "Second snapshot");
   expect(second.companies[0].roles[0].stories[0]).toMatchObject({
     approved: true,
@@ -368,12 +368,12 @@ test("review a saved version, confirm an edit and recheck only the separate copy
     "(tailored) · Version 1",
   );
   await expect(score).toHaveCount(0);
-  const copyId = await page.getByLabel("Saved resume version").inputValue();
   const after = await snapshots(page);
   expect(after.versions).toHaveLength(3);
   expect(after.versions).toEqual(expect.arrayContaining(before.versions));
   expect(after.drafts).toEqual(expect.arrayContaining(before.drafts));
-  const copy = after.versions.find((v) => v.versionId === copyId);
+  const copy = after.versions.find((v) => v.resumeId !== original.resumeId);
+  const copyId = copy.versionId;
   expect(copy.tailoredFrom).toMatchObject({
     openingId,
     resumeId: original.resumeId,
@@ -633,7 +633,7 @@ test("fit usage stays with each attempt until the picker closes", async ({ page 
     if (r.url().endsWith("/local-resume")) requests.push(r.postDataJSON());
   });
   const before = await snapshots(page);
-  const version = await page.getByLabel("Saved resume version").inputValue();
+  const version = before.versions.find(v => v.name === "Pasted resume").versionId;
   const events = [
     { type: "failed", usage: { input: 42, cacheRead: 0, cost: 0.01 } },
     {
@@ -702,6 +702,7 @@ test("deleting a resume discards its existing and late fit receipts only", async
   await page.getByText("Save tailored version").click();
   await expect(page.locator(".fit h3").first()).toContainText("(tailored)");
   const copy = await picker.inputValue();
+  const tailored = (await snapshots(page)).versions.find(v => v.tailoredFrom);
   await page.getByText("Approve and send").click();
   const receipts = page.locator(".fit .receipt");
   await expect(receipts).toHaveCount(2);
@@ -729,7 +730,7 @@ test("deleting a resume discards its existing and late fit receipts only", async
   await picker.selectOption(copy);
   await expect(page.locator(".fit h3").first()).toContainText("(tailored)");
   await expect(receipts).toHaveCount(1);
-  await expect(receipts).toContainText(copy.slice(0, 8) + " · Completed");
+  await expect(receipts).toContainText(tailored.versionId.slice(0, 8) + " · Completed");
   await expect(page.locator(".fit")).not.toContainText("Pasted resume");
 });
 

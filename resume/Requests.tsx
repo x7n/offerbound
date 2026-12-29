@@ -156,7 +156,7 @@ export function Requests({
     async function checkRevision() {
       if (
         !importing &&
-        !(await currentRevision(record.id, preview!.revision + completed))
+        !(await currentRevision(record, preview!.revision + completed))
       )
         throw Error("Stale review");
       controller.signal.throwIfAborted();

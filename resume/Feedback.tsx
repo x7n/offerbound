@@ -228,7 +228,7 @@ function Interview({
     }
     async function check(revision = record.draft.revision) {
       if (
-        !(await currentRevision(record.id, revision)) ||
+        !(await currentRevision(record, revision)) ||
         !workspace.isCurrent()
       )
         throw Error();

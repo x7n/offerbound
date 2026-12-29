@@ -93,6 +93,15 @@ export const session = z.object({
 });
 export type Session = z.infer<typeof session>;
 export type Evaluation = z.infer<typeof evaluation>;
+export function evaluationStatus(evaluated?: boolean) {
+  return evaluated ? "Evaluated" : "Unassessed";
+}
+export function practiceAssistance(s: Pick<Session, "evaluated" | "rewritten">) {
+  return evaluationStatus(s.evaluated) + (s.rewritten ? " · Agent rewrite applied" : "");
+}
+export function findingLabel(card: Evaluation["findings"][number], index: number) {
+  return `${card.signal ? "Company signal" : "Core"} · ${index + 1} · ${card.name}`;
+}
 export const opening = z.object({
   id: z.uuid(),
   title: name,
@@ -108,6 +117,7 @@ const scheduled = z
     expected: z.uuid().optional(),
     cancelled: z.boolean().optional(),
     completed: z.boolean().optional(),
+    debrief: z.string().optional(),
     time: z.iso.time({ precision: -1 }).optional(),
     previous: z.array(z.object({
       date: z.iso.date(),

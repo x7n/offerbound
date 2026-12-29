@@ -1,3 +1,4 @@
+import { defaults } from "./preferences";
 import { followedRole, identity, preferences, projection, syncBody } from "./watches";
 import { useState, useSyncExternalStore } from "react";
 import { assessment, profile, provider, providers, receipt, type Profile } from "./agents";
@@ -58,7 +59,7 @@ export const questions = [
   },
 ];
 
-function newestFirst(a: { date: string }, b: { date: string }) {
+export function newestFirst(a: { date: string }, b: { date: string }) {
   return Date.parse(b.date) - Date.parse(a.date);
 }
 
@@ -77,6 +78,7 @@ const role = z.object({
 });
 const company = z.object({
   monitor: preferences.optional(),
+  restoredWatch: preferences.optional(),
   id: z.uuid(),
   name: z.string(),
   logo: z
@@ -114,6 +116,8 @@ const attempt = z.object({
 const schema = z
   .object({
     monitor: identity.optional(),
+    restoreId: z.uuid().optional(),
+    defaults: defaults.extend({ generation: z.uuid() }).optional(),
     companies: z.array(company),
     pendingLinks: z.array(z.string()).optional(),
     standaloneRoles: z.array(role).optional(),
@@ -257,9 +261,45 @@ export function ownsWatch(token: string) {
 
 const legacyKey = "offerbound.plan.v1";
 const key = "offerbound.plan.v2";
-function read() {
+const generationKey = key + ".generation";
+const pendingKey = key + ".pending";
+
+function generationPlan(id: string | null) {
+  return id === null ? key : key + "." + id;
+}
+
+export function activeGeneration() {
+  const id = localStorage.getItem(generationKey);
+  return id === null ? null : z.uuid().parse(id);
+}
+
+const writerLock = "offerbound-plan-writers";
+
+export function publishRestore(id: string, commit: () => void) {
+  localStorage.setItem(pendingKey, id);
+  return navigator.locks.request(writerLock, commit);
+}
+
+export function writeWorkspace(isCurrent: () => boolean, storageKey: string, value: string) {
+  void navigator.locks.request(writerLock, { mode: "shared" }, () => undefined);
+  if (localStorage.getItem(pendingKey) !== null || !isCurrent()) return false;
+  localStorage.setItem(storageKey, value);
+  return true;
+}
+
+export function settlePlan(id: string, previous?: string | null) {
+  const committed = activeGeneration() === id;
+  if (!committed) localStorage.removeItem(generationPlan(id));
+  else if (previous !== undefined) localStorage.removeItem(generationPlan(previous));
+  if (localStorage.getItem(pendingKey) === id) localStorage.removeItem(pendingKey);
+  return committed;
+}
+
+export function readPlanStorage() {
   try {
-    return localStorage.getItem(key) ?? localStorage.getItem(legacyKey);
+    const active = generationPlan(activeGeneration());
+    const raw = localStorage.getItem(active);
+    return raw ?? (active === key ? localStorage.getItem(legacyKey) : false);
   } catch {
     return false;
   }
@@ -269,7 +309,7 @@ export function subscribeExternalPlan(refresh: () => void) {
   function changed(event: StorageEvent) {
     if (
       event.storageArea === localStorage &&
-      (event.key === key || event.key === legacyKey || event.key === null)
+      (event.key?.startsWith(key) || event.key === legacyKey || event.key === null)
     )
       refresh();
   }
@@ -291,7 +331,7 @@ export function subscribePlan(refresh: () => void) {
 }
 
 export function readWorkspace(
-  raw: ReturnType<typeof read> = read(),
+  raw: ReturnType<typeof readPlanStorage> = readPlanStorage(),
 ): Workspace | undefined {
   if (raw === false) return;
   try {
@@ -303,7 +343,7 @@ export function readWorkspace(
     const tenant = localStorage.getItem(tenantKey);
     if (tenant && !plan.monitor)
       plan.monitor = identity.parse({ token: tenant, revision: 1, dismissed: [] });
-    const isCurrent = () => read() === raw;
+    const isCurrent = () => readPlanStorage() === raw;
     return {
       plan,
       isCurrent,
@@ -326,8 +366,14 @@ export function readWorkspace(
             };
           }
           const serialized = JSON.stringify(parsed.data);
-          if (!isCurrent()) return false;
-          localStorage.setItem(key, serialized);
+          const previous = activeGeneration();
+          const id = parsed.data.restoreId;
+          if (id !== plan.restoreId) {
+            if (!id || localStorage.getItem(pendingKey) !== id || !isCurrent()) return false;
+            localStorage.setItem(generationPlan(id), serialized);
+            if (!isCurrent()) return false;
+            localStorage.setItem(generationKey, id);
+          } else if (!writeWorkspace(isCurrent, generationPlan(previous), serialized)) return false;
           notifyPlanChange();
           return true;
         } catch {
@@ -341,7 +387,7 @@ export function readWorkspace(
 }
 
 export function usePlan(): Workspace | "loading" | "unavailable" {
-  const raw = useSyncExternalStore(subscribePlan, read, () => undefined);
+  const raw = useSyncExternalStore(subscribePlan, readPlanStorage, () => undefined);
   const [loaded, setLoaded] = useState<{
     raw: string | null;
     workspace: Workspace;

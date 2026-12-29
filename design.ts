@@ -44,6 +44,26 @@ export const focus = z.object({
   Staff: z.string(),
 });
 export type Focus = z.infer<typeof focus>;
+export function designTarget(company: string, title: string, level: string, label: string) {
+  return [company, title || "No role", level && "Role level: " + level, label].filter(Boolean).join(" · ");
+}
+
+export function designBrief(topics: Focus[] | undefined, level: keyof typeof anchors) {
+  return (topics ?? []).flatMap((f) =>
+    f.priority === "Out of scope"
+      ? []
+      : [
+          {
+            topic: f.topic,
+            priority: f.priority,
+            check: f.check,
+            anchor:
+              (level !== "General" && f[level].trim()) ||
+              anchors[level],
+          },
+        ],
+  );
+}
 const text = z.string().trim().min(1).max(3000);
 const excerpt = z.strictObject({ field: text, value: z.string().regex(/\S/) });
 export const designTask = z.strictObject({
@@ -72,6 +92,10 @@ export const designTask = z.strictObject({
   context: z.array(excerpt).optional(),
 });
 export type DesignTask = z.infer<typeof designTask>;
+export const designRequestLimit = 65536;
+export function designRequestSize({ provider, engine }: { provider: string; engine: string }, coach: DesignTask) {
+  return new TextEncoder().encode(JSON.stringify({ provider, engine, coach })).length;
+}
 export const scores = [
   "Below bar",
   "Needs detail",

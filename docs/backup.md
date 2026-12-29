@@ -1,24 +1,33 @@
-# Local backup and inspection
+# Local backup and restore
 
 In [Settings](../README.md#settings) under **Backup & Restore**, review the
 coverage and exclusions before choosing **Download backup**. Save the
 unencrypted JSON privately. It may contain contact details, private answers,
 source excerpts and anything pasted into free text, including sensitive links.
 Offerbound does not scan your writing for secrets. No agent, server, upload,
-watch enrollment or authorization is involved in either action.
+watch enrollment or authorization is needed to read or restore a file.
 
-Choose **Inspect backup** and select the file. The preview counts records in
-the file by type, including IDs absent here, identical records and conflicting
-content under the same ID. Records found only in this browser are omitted.
-Only exported fields count, including list order within a record. Reinspect
-after editing or switching tabs to refresh the comparison. A matching ID
-does not verify ownership or authenticity. No restore, replacement or
-automatic migration is available.
+Choose **Inspect backup** and select the file. The preview reports counts by
+record type, including IDs absent here, identical records and conflicting
+content under the same ID. Only exported fields count. Comparison ignores
+object key order but preserves list order. The preview reflects this browser
+at inspection time. Reinspect after editing or switching tabs.
+A matching ID does not verify ownership or
+authenticity. Inspect only files you trust.
+
+A conflict blocks the entire restore. If the preview is correct, confirm the
+changes and choose **Restore backup**. Identical records are skipped. The
+restore keeps local agent settings and history. Authorize connections
+separately on a new device. Start each restored watch explicitly in Openings.
+Its board and frequency are prefilled. Restoring does not send role titles
+to the watch service. Preview blocks additions that would change an active
+subscription.
 
 ## Version 1 contract
 
 Downloads and inspections support UTF-8 JSON up to 16 MiB and 10,000 array
-entries in total, including nested lists. An empty snapshot looks like this.
+entries in total. Nested lists count too, including points and coordinates
+inside each diagram in an answer or report. An empty version 1 file looks like this.
 
 ```json
 {
@@ -35,8 +44,8 @@ entries in total, including nested lists. An empty snapshot looks like this.
 The [record schema](../backup/format.ts) and [resume adapter](../backup/resumes.ts)
 define the allowed fields. All five arrays are required. Unknown fields,
 unsupported versions, duplicate record identities and broken references fail
-inspection. If the error identifies the file, choose an intact version 1
-export. Do not edit its version number.
+inspection. If the error identifies the file, choose an intact export.
+Do not edit its version number.
 
 Both actions also check the records in this browser. If the error names
 local records, review those records before retrying. For example, deleting
@@ -45,21 +54,28 @@ download and comparison, even with a valid file. Keep the original resume
 and its saved versions while those links exist.
 
 - Companies and roles retain IDs, goals, stages and expected interviews.
+  Preview checks the combined workspace for duplicate company names and
+  standalone role titles, ignoring case and extra whitespace. Roles within
+  one company must differ in title, level or location.
   Goals require a date or weekly budget.
   Board, cadence and pause preferences belong to the company. Follow flags
   belong to roles. Openings keep ID, role, title, location and date.
   Applications include scheduling history, the applied date, follow-up date
-  and completion status, and the submitted resume link when recorded. The
-  submitted version ID must match the immutable version at the recorded
+  and completion status, and the submitted resume link when recorded.
+  The [stored schedule](../interviews.ts) preserves private debriefs exactly,
+  including line breaks. Older schedules can omit the note. Unknown schedule
+  fields fail inspection. A different note for the same application ID
+  counts as a conflict.
+  The submitted version ID must match the immutable version at the recorded
   one-based position in that resume's history. Opening and interview links
   must stay within the same role.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
   across sessions. Behavioral sessions can include pasted or linked stories.
-  For System Design, the backup includes only saved answer text and private
+  For System Design, version 1 includes only saved answer text and private
   question focus areas. Topics, checks, priorities and guidance for Junior,
   Senior and Staff must match in order across snapshots of the same question
-  version. Older questions and sessions may omit focus. The backup omits
+  version. Older questions and sessions may omit focus. Version 1 omits
   diagrams, structured design fields, and feedback reports. Coding questions can
   have independent practice logs but no sessions. Role selections must be
   unique. Only Behavioral questions can select criteria, each once from
@@ -94,34 +110,154 @@ and its saved versions while those links exist.
   tailored copies and linked stories against the referenced version.
   Full story labels must also match the employer, role and optional story
   title saved in that version. Older unnumbered labels remain valid.
-  Only an existing version 2 resume database is read. A missing database is
-  empty. An older database requires opening Experience separately first.
+  Inspection reads existing version 2 and 3 resume databases. A missing
+  database is empty. An older database requires opening Experience separately first.
   Older drafts keep their original resume IDs. For drafts without a template,
   the backup places a single email address in the email field and other
   contact text in a custom Contact details field. This conversion leaves
   the stored draft unchanged. Records without stable IDs cannot be exported.
 
+## Version 2 and compatibility
+
+Downloads use version 2. It extends the five required version 1 arrays.
+
+- The optional `shared` object holds one revision of the shared Profile
+  and Work Experience library. A different revision or content under that
+  single identity blocks restore. Shared records retain profile fields, roles
+  and story wording. The editor's empty template and story defaults are valid.
+  Resume summaries, skills, education, source citations, proposals and approvals
+  cannot be added through shared records.
+- Companies can include runbook signals and revision, and links to reused
+  practice. Sessions include behavioral evaluations, original answers and
+  story references, rewrite history, structured design answers, vector
+  diagrams and feedback reports. History travels with the owning record.
+  Behavioral evaluations interrupted between requests can retain successful
+  findings when more checks remained. Inspection checks reconstructible
+  requests against the editor's input limits, including remaining known
+  signals. These limits do not restrict unevaluated drafts.
+  A different history under the same session ID is a conflict.
+- Starter assessments retain the candidate's submitted answer and feedback.
+  Public prompt and rubric text come from the exact catalog version. Historical
+  receipts record the provider, engine, usage, outcome, time and ID. They
+  cannot authorize a connection or enable a model.
+- [Diagram and evidence validation](../backup/history.ts) projects vector
+  geometry, labels and bindings from each answer and report. It checks
+  paths, arrowheads, elbow bindings, pen pressure and text layout in both
+  copies. Report tasks and evidence must agree with the saved answer and
+  historical target. Later company, role and round renames remain valid.
+  Completed reports require all applicable sections. Interrupted reports keep
+  a partial history ending in a failed or canceled request. Behavioral rewrites
+  must follow evaluation order, reference a finding and preserve both input
+  passages. For the same answer and runbook revision, a completed evaluation
+  stays active through interrupted retries. Multiple rewrite requests can
+  precede application. Only the last active evaluation for an answer revision
+  can supply an applied rewrite. Applying it ends requests for that revision.
+  Feedback must match the receipt outcome. Checks use the saved criteria,
+  signals, focus and level anchors. Finished status and linked assistance
+  must agree with the recorded history.
+  Version 1 omitted assessment status and history,
+  so its original log labels are preserved. Later runbook changes do not
+  invalidate a previously completed assessment. A session marked evaluated
+  needs a completed evaluation or full score for its final answer at the
+  latest runbook revision in its history. Within each company and
+  runbook revision, full design reports and behavioral evaluations must agree
+  on the ordered signals they record. Interrupted runs can stop at any prefix.
+  Answer and runbook revisions can repeat within a session but cannot go
+  backward. Each diagram edit, changed field or level change between saved
+  snapshots requires its own answer revision. Initial structured fields and
+  diagram edits count toward the first revision. Inherited Design notes and
+  a role-derived level can predate those edits. Without a role, changing
+  the initial General level also counts as an edit.
+  Replay ignores empty optional histories and
+  compares starter assessments newest first. Only completed practice from
+  another round and starter answers can be reused.
+  Embedded files, custom data, links and editor state are excluded. Unsupported
+  elements such as images block export instead of losing part of a drawing.
+
+Checking **Include General defaults** adds an optional `defaults` object.
+For example, a device using dark mode, UTC and weekly checks can export
+these settings.
+
+```json
+{
+  "appearance": "dark",
+  "timeZone": "UTC",
+  "cadence": "Weekly"
+}
+```
+
+Appearance accepts system, light or dark. The time zone must be empty
+(device), UTC or a supported zone. Frequency accepts Daily, Weekly or
+Every 6 hours. Applying defaults requires a second opt-in during preview.
+The version 1 reader migrates records in memory with no defaults, keeping the
+receiving device's preferences. Version 1 save times are normalized to
+milliseconds. A timestamp requiring finer precision fails before restore.
+The source file stays unchanged. Unknown
+versions and extensions fail before any write.
+
+## Commit and recovery
+
+[Restore](../backup/restore.ts) checks the combined references and previews
+additions before confirmation. The browser plan and resume snapshot are
+checked again under the resume library's Web Lock. A changed preview must
+be inspected again. An existing application, answer or resume never gets
+replaced. The restored resume keeps only validated role and proposal blocks
+from the draft and its versions for citation checks. Clearing draft wording
+does not discard its source block or grant approval. Blocks and excerpts share
+the overall backup size limit. An approved citation without a matching block,
+including an inherited employer that needs the missing original, blocks restore.
+Manual approvals also need a contribution and wording with supported numbers.
+An unnamed draft matching its latest version keeps that version's display name.
+Each restored draft gets a fresh browser-local ID alongside its portable ID
+and revision. This prevents stale edits, retries and deletion confirmations
+from affecting a restored resume. The local ID stays out of backup files.
+The file cannot establish the authenticity of the original document.
+Source labels for
+openings and practice are marked as restored.
+
+The [library](../resume/store.ts) upgrades to IndexedDB version 3 on use.
+One transaction adds new drafts, originals, immutable versions and a journal
+of their keys. Every restore journals both plan generations, including
+changes limited to plan records or General defaults. A second transaction
+adds shared Experience and its restore ID to the separate Experience
+database when needed. Only absent keys can
+be added. Plan and General saves queue a shared Web Lock before checking
+for pending publication. This relies on request ordering for the same
+lock name and JavaScript running each synchronous save to completion.
+An earlier save finishes before its shared lock callback can release the
+lock. Restore sets the pending marker before requesting exclusive access,
+so later saves see the marker and stop. Once earlier requests drain, restore
+compares the preview again while holding the exclusive lock. It stages the
+plan and selected defaults under a fresh localStorage key and publishes
+its generation ID in one write. Recovery removes the inactive plan
+and clears the pending marker under the library lock.
+Storage must temporarily accommodate both plans. Later edits in
+General use the separate preferences key and the selected defaults' ID.
+They never rewrite the plan. A failed restore write
+rolls back just the journaled additions. After interruption, the next library
+open checks that ID before showing any records. It keeps committed additions
+or removes uncommitted ones. Inspection stays read-only and stops if recovery
+is pending. Open Experience to finish recovery, then inspect again.
+
 ## Coverage limits
 
-Shared Profile and Work Experience records stored separately from resumes
-are excluded. Only content saved in a resume draft or version is included
-from those records. The snapshot also omits original documents, full source text,
-copy history, review and assessment evidence, scans, evaluation and rewrite
-history, runbook signals, practice reuse links, logos, opening sources and
-descriptions, practice source labels, pending links, watch dismissals and
-runtime reports. No public catalog content, agent profiles, connection
-receipts, credentials, tenant tokens, device preferences, paths, local service
-files or authorization state are read into the format.
+The snapshot omits original documents, full source text, copy history,
+resume scans and fit reviews, logos, opening sources and descriptions,
+practice source labels, pending links, watch dismissals and service reports.
+The service's watch database remains on the device. Agent profiles, connection
+tests, credentials, tenant tokens, device paths and authorization are excluded.
+User-written text may itself contain sensitive data.
 
-The remaining work in [#30](https://github.com/x7n/offerbound/issues/30)
-includes portable defaults, explicit migrations, conflict resolution, atomic
-restore and rollback. This first slice
-([#42](https://github.com/x7n/offerbound/issues/42)) cannot recover a workspace.
+A local plan that would lose fields on save blocks restore.
 
 ## Synthetic walkthrough
 
-[Browser fixtures](../tests/backup.spec.ts) download two saved versions and
-an answer linked to a story in only one version. Inspection reports both
-versions identical. Changing a company name gives a conflict and changing a
-starter answer ID gives an addition. Pointing the story at the other version
-rejects the file. Neither success nor failure writes to the workspace.
+[Browser fixtures](../tests/backup.spec.ts) restore two versions, reopen both
+in Experience and verify a linked story still points to the first version.
+Reimporting the file yields no additions. A different company name under
+the same ID blocks restore. A broken story link or future schema fails
+inspection. Other cases exercise a quota failure, interrupted recovery
+before and after commit, an aborted version write, a stale preview and the
+separate version 2 defaults choice. The [design walkthrough](../tests/design.spec.ts)
+draws a shape, checks and scores the answer with synthetic feedback, then
+opens the restored diagram and scores in a fresh browser context.

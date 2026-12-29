@@ -6,6 +6,10 @@ import { profileLabel, type Receipt } from "./agents";
 import { coaching } from "./coaching";
 import {
   anchors,
+  designBrief,
+  designRequestLimit,
+  designRequestSize,
+  designTarget,
   evidence,
   expectations,
   level,
@@ -165,6 +169,7 @@ export type PracticeProps = {
   plan: Plan;
   label: string;
   save: (s: Session) => boolean;
+  retry: () => void;
   close: () => void;
   conflict: boolean;
   unsaved: boolean;
@@ -176,6 +181,7 @@ export function DesignPractice({
   plan,
   label,
   save,
+  retry,
   close,
   conflict,
   unsaved,
@@ -183,14 +189,7 @@ export function DesignPractice({
   role,
 }: PracticeProps) {
   const q = s.question;
-  const target = [
-    company.name,
-    role?.title || "No role",
-    role?.level && "Role level: " + role.level,
-    label,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const target = designTarget(company.name, role?.title ?? "", role?.level ?? "", label);
   const answer: Answer = s.design?.answer ?? {
     fields: { "Design notes": s.answer },
     scene: "",
@@ -215,20 +214,7 @@ export function DesignPractice({
   useEffect(() => () => control.current?.abort(), []);
   const locked = !!running || conflict;
   const disabled = locked || unsaved;
-  const brief = (q.focus ?? []).flatMap((f) =>
-    f.priority === "Out of scope"
-      ? []
-      : [
-          {
-            topic: f.topic,
-            priority: f.priority,
-            check: f.check,
-            anchor:
-              (answer.level !== "General" && f[answer.level].trim()) ||
-              anchors[answer.level],
-          },
-        ],
-  );
+  const brief = designBrief(q.focus, answer.level);
   const shared = {
     kind: "design" as const,
     question: q.text,
@@ -426,7 +412,7 @@ export function DesignPractice({
         const body = { provider: agent.provider, engine: agent.engine, coach };
         return (
           coaching.safeParse(body).success &&
-          new TextEncoder().encode(JSON.stringify(body)).length <= 65536
+          designRequestSize(agent, coach) <= designRequestLimit
         );
       });
     const active = pending && review?.check === check;
@@ -502,7 +488,7 @@ export function DesignPractice({
         </p>
       )}
       {unsaved && !conflict && (
-        <button onClick={() => save(s)}>Retry saving</button>
+        <button onClick={retry}>Retry saving</button>
       )}
       <div className="bank-filters">
         <label>

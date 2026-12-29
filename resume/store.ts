@@ -1,7 +1,7 @@
 import { revisions, sameRunbook } from "./rubric";
 import { reviewLink } from "./evaluation";
-import { readWorkspace, type Plan } from "../plan";
-import { openDB, type DBSchema } from "idb";
+import { settlePlan, readWorkspace, type Plan } from "../plan";
+import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
 import { bullet, describe, readPeriod } from "./roles";
@@ -91,6 +91,7 @@ const baseline = z.object({
     changed: z.boolean().optional(),
 });
 const draft = z.object({
+  lifetime: z.uuid().optional(),
   archived: z.boolean().optional(),
   targetCompany: z.string().optional(),
   targetRole: z.string().optional(),
@@ -121,6 +122,7 @@ const original = z.object({
   text: z.string(),
   blank: z.boolean().optional(),
   file: z.instanceof(File).optional(),
+  blocks: z.array(z.string()).optional(),
 });
 
 export type Story = z.infer<typeof story>;
@@ -202,12 +204,12 @@ export function supported(source: Original, item: Story, role: StoryRole) {
     if (
       block &&
       block.includes(item.excerpt) &&
-      containsFact(source.text, block) &&
+      (source.blocks ? source.blocks.includes(block) : containsFact(source.text, block)) &&
       describe(block.split("\n")).title &&
       clearRole(block)
     )
       return citedEvidence(block, item, roleLines(block)[0]);
-    return citedEvidence(source.text, item);
+    return !source.blocks && citedEvidence(source.text, item);
   }
 
   const { origin } = item;
@@ -225,7 +227,7 @@ export function supported(source: Original, item: Story, role: StoryRole) {
     role.title === origin.title &&
     role.team === origin.team &&
     role.dates === origin.dates &&
-    containsFact(source.text, origin.block) &&
+    (source.blocks ? source.blocks.includes(origin.block) : containsFact(source.text, origin.block)) &&
     savedRoleMatches(origin.block, item, origin)
   );
 }
@@ -265,7 +267,7 @@ export function hasResumeContent({ template, companies }: Recognition) {
 }
 
 export function resumeName({ draft, source }: Resume) {
-  return draft.name?.trim() || (source.blank ? "Untitled resume" : source.name);
+  return draft.name?.trim() || (source.blank && !source.blocks ? "Untitled resume" : source.name);
 }
 
 function versionCompanies(companies: Company[]) {
@@ -320,6 +322,7 @@ export function matchesVersion(record: Resume) {
 }
 
 interface Library extends DBSchema {
+  restore: { key: string; value: { id: string; previous?: string | null; shared: boolean; drafts: string[]; versions: [string, string][] } };
   versions: { key: [string, string]; value: ResumeVersion };
   originals: { key: string; value: Original };
   drafts: { key: string; value: Draft };
@@ -331,8 +334,10 @@ interface Library extends DBSchema {
 }
 
 function connect() {
-  return openDB<Library>("offerbound-resumes", 2, {
+  return openDB<Library>("offerbound-resumes", 3, {
     upgrade(db, oldVersion) {
+      db.createObjectStore("restore");
+      if (oldVersion >= 2) return;
       db.createObjectStore("versions");
       if (oldVersion >= 1) return;
       db.createObjectStore("originals");
@@ -345,9 +350,53 @@ function connect() {
   });
 }
 
+// Keep provisional additions invisible to all library operations. A tab
+// closing releases the lock, so the next opener can finish recovery.
+export const libraryLock = "offerbound-resumes";
+type Database = IDBPDatabase<Library>;
+
+export async function settleRestore(db: Database) {
+  const pending = await db.get("restore", "pending");
+  if (!pending) return;
+  const committed = settlePlan(pending.id, pending.previous);
+  if (pending.shared) {
+    const experience = await openExperience();
+    try {
+      const tx = experience.transaction("records", "readwrite", { durability: "strict" });
+      if (await tx.store.get("restore") === pending.id) {
+        if (!committed) await tx.store.delete("shared");
+        await tx.store.delete("restore");
+      }
+      await tx.done;
+    } finally {
+      experience.close();
+    }
+  }
+  const tx = db.transaction(["restore", "drafts", "originals", "versions"], "readwrite");
+  const deletes = committed ? [] : [
+    ...pending.drafts.flatMap(id => [
+      tx.objectStore("drafts").delete(id), tx.objectStore("originals").delete(id),
+    ]),
+    ...pending.versions.map(key => tx.objectStore("versions").delete(key)),
+  ];
+  await Promise.all([...deletes, tx.objectStore("restore").delete("pending"), tx.done]);
+}
+
+export function withLibrary<T>(run: (db: Database) => Promise<T>, mode: LockMode = "shared") {
+  return navigator.locks.request(libraryLock, { mode }, async () => {
+    const db = await connect();
+    try {
+      if (await db.get("restore", "pending"))
+        await navigator.locks.request("offerbound-restore-recovery", () => settleRestore(db));
+      return await run(db);
+    } finally {
+      db.close();
+    }
+  });
+}
+
 export async function library() {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "versions"]);
     const ids = await tx.objectStore("originals").getAllKeys();
     const records = await Promise.all(
@@ -363,9 +412,7 @@ export async function library() {
     );
     await tx.done;
     return records.sort((a, b) => b.id.localeCompare(a.id));
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export function localCompanies(text: string) {
@@ -435,10 +482,11 @@ export function createBlank() {
 }
 
 export async function create(source: Original, detected?: Recognition,
-  duplicate?: Pick<Draft, "name" | "targetRole" | "targetCompany">) {
+  duplicate?: { from: Resume; fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }) {
   const id = Date.now() + "-" + crypto.randomUUID();
   const initial: Draft = {
-    ...duplicate,
+    ...duplicate?.fields,
+    lifetime: crypto.randomUUID(),
     // A duplicate may already differ from its preserved original.
     revision: duplicate ? 1 : 0,
     companies: duplicate && detected
@@ -448,27 +496,29 @@ export async function create(source: Original, detected?: Recognition,
     receipts: [],
     findings: [],
   };
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts"], "readwrite");
+    if (duplicate && !sameLifetime(await tx.objectStore("drafts").get(duplicate.from.id), duplicate.from.draft.lifetime))
+      throw Error("Draft changed");
     await Promise.all([
       tx.objectStore("originals").add(source, id),
       tx.objectStore("drafts").add(initial, id),
       tx.done,
     ]);
     return { id, source, draft: initial };
-  } finally {
-    db.close();
-  }
+  });
 }
 
-export async function currentRevision(id: string, revision: number) {
-  const db = await connect();
-  try {
-    return (await db.get("drafts", id))?.revision === revision;
-  } finally {
-    db.close();
-  }
+function sameLifetime(stored: Draft | undefined, lifetime: Draft["lifetime"]): stored is Draft {
+  return !!stored && stored.lifetime === lifetime;
+}
+
+function sameRevision(stored: Draft | undefined, draft: Draft, revision = draft.revision): stored is Draft {
+  return sameLifetime(stored, draft.lifetime) && stored.revision === revision;
+}
+
+export async function currentRevision({ id, draft }: Resume, revision = draft.revision) {
+  return withLibrary(async db => sameRevision(await db.get("drafts", id), draft, revision));
 }
 
 export class DraftConflict extends Error {
@@ -486,32 +536,28 @@ export async function save(
   expected: number,
   beforeWrite?: () => void,
 ) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
     const previous = stored && restoreDraft(stored);
-    if (!previous || previous.revision !== expected) throw new DraftConflict(previous);
+    if (!sameRevision(previous, next, expected)) throw new DraftConflict(previous);
     beforeWrite?.();
     const normalized = restoreDraft(next);
     const reviewChanged = !sameReviewInputs(previous, normalized);
     await Promise.all([tx.store.put(normalized, id), tx.done]);
     return reviewChanged;
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // A new version and its history entry always commit together. Advancing the
 // draft revision also invalidates stale saves and delete confirmations.
 export async function saveVersion(record: Resume): Promise<Resume> {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const { id, draft } = record;
     const tx = db.transaction(["drafts", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
     const stored = await drafts.get(id);
-    if (!stored || stored.revision !== draft.revision) throw Error("Draft changed");
+    if (!sameRevision(stored, draft)) throw Error("Draft changed");
     if (matchesVersion(record))
       throw Error("Version already saved");
     const revision = draft.revision + 1;
@@ -536,26 +582,20 @@ export async function saveVersion(record: Resume): Promise<Resume> {
       tx.done,
     ]);
     return { ...record, draft: next, latestVersion };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function readVersion(resumeId: string, versionId: string) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     return await db.get("versions", [resumeId, versionId]);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function preserve(record: Resume) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["drafts", "copies"], "readwrite");
     const stored = await tx.objectStore("drafts").get(record.id);
-    if (stored?.revision !== record.draft.revision)
+    if (!sameRevision(stored, record.draft))
       throw new Error("Draft changed");
     const copy = {
       id: record.id,
@@ -564,18 +604,13 @@ export async function preserve(record: Resume) {
     };
     await Promise.all([tx.objectStore("copies").add(copy), tx.done]);
     return copy;
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function historyFor(id: string) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     return await db.getAllFromIndex("copies", "resume", id);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // Append only. Never replace an existing proposal, even if the agent repeats it.
@@ -652,20 +687,19 @@ export type Change = (edit: (draft: Draft) => void) => void;
 
 export async function recordSubmission(
   { resumeId, versionId }: { resumeId: string; versionId: string },
+  lifetime: Draft["lifetime"],
   persist: () => boolean,
 ) {
-  const db = await connect();
-  try {
-    const tx = db.transaction("versions", "readwrite");
-    const exists = await tx.store.getKey([resumeId, versionId]);
+  return withLibrary(async db => {
+    const tx = db.transaction(["drafts", "versions"], "readwrite");
+    const exists = sameLifetime(await tx.objectStore("drafts").get(resumeId), lifetime) &&
+      await tx.objectStore("versions").getKey([resumeId, versionId]);
     const result = exists
       ? persist()
       : "This resume version is no longer available. Review your selection.";
     await tx.done;
     return result;
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export function submissions(plan: Plan, id: string) {
@@ -678,47 +712,45 @@ export function submissions(plan: Plan, id: string) {
 
 // Delete only this revision. Concurrent writes either win before this transaction
 // (and force a fresh confirmation) or fail because the draft no longer exists.
-export async function deleteResume(id: string, expected: number) {
-  const db = await connect();
-  try {
+export async function deleteResume({ id, draft }: Resume) {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "copies", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
     const copies = tx.objectStore("copies");
     const saved = await drafts.get(id);
-    if (saved && saved.revision !== expected) throw Error("Draft changed");
+    if (!sameRevision(saved, draft)) throw Error("Draft changed");
     const keys = await copies.index("resume").getAllKeys(id);
     const current = readWorkspace();
     if (!current || submissions(current.plan, id).size)
       throw Error("Check submitted versions before deleting");
     await Promise.all([
       ...keys.map((key) => copies.delete(key)),
-      ...(saved?.versions ?? []).map(({ versionId }) =>
+      ...(saved.versions ?? []).map(({ versionId }) =>
         tx.objectStore("versions").delete([id, versionId]),
       ),
       tx.objectStore("originals").delete(id),
       drafts.delete(id),
       tx.done,
     ]);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function saveTailored(
   from: z.infer<typeof lineage>,
+  lifetime: Draft["lifetime"],
   name: string,
   edits: Map<number, string>,
   retainEvidence: number[],
 ) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "versions"], "readwrite");
     const originals = tx.objectStore("originals");
     const versions = tx.objectStore("versions");
     const base = await versions.get([from.resumeId, from.versionId]);
     const original = await originals.get(from.resumeId);
-    if (!base || !original || !edits.size) throw Error();
-    const source = { name, text: original.text, blank: original.blank };
+    if (!base || !original || !edits.size ||
+        !sameLifetime(await tx.objectStore("drafts").get(from.resumeId), lifetime)) throw Error();
+    const source = { name, text: original.text, blank: original.blank, blocks: original.blocks };
     const stories = confirmedStories(base.companies, source);
     const retain = new Set<Story>();
     for (const [index, story] of stories.entries()) {
@@ -736,8 +768,8 @@ export async function saveTailored(
     const versionId = crypto.randomUUID();
     const savedAt = new Date();
     const draft = restoreDraft({
-      name, tailoredFrom: from, revision: 1,
       companies: copyCompanies(base.companies, retain), template: base.template,
+      lifetime: crypto.randomUUID(), name, tailoredFrom: from, revision: 1,
       versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
     });
     const version: ResumeVersion = {
@@ -751,27 +783,31 @@ export async function saveTailored(
       tx.done,
     ]);
     return { id: resumeId, draft, source, latestVersion: version };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // Shared records are independent of the resume library. A stale tab must never
 // overwrite another tab's changes, including a newly contributed role.
 export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0): Promise<Draft> {
-  const db = await openDB("offerbound-experience", 1, {
+  return withLibrary(async () => {
+    const db = await openExperience();
+    try {
+      const tx = db.transaction("records", "readwrite");
+      const current = restoreDraft((await tx.store.get("shared")) ?? {
+        revision: 0, companies: [], receipts: [], findings: [],
+      });
+      if (!next) return current;
+      if (expected !== current.revision || next.revision <= expected) throw Error("Shared records changed");
+      await Promise.all([tx.store.put(next, "shared"), tx.done]);
+      return next;
+    } finally {
+      db.close();
+    }
+  });
+}
+
+export function openExperience() {
+  return openDB("offerbound-experience", 1, {
     upgrade(db) { db.createObjectStore("records"); },
   });
-  try {
-    const tx = db.transaction("records", "readwrite");
-    const current = restoreDraft((await tx.store.get("shared")) ?? {
-      revision: 0, companies: [], receipts: [], findings: [],
-    });
-    if (!next) return current;
-    if (expected !== current.revision || next.revision <= expected) throw Error("Shared records changed");
-    await Promise.all([tx.store.put(next, "shared"), tx.done]);
-    return next;
-  } finally {
-    db.close();
-  }
 }
