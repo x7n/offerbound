@@ -288,6 +288,44 @@ test("legacy Forward and multi-entry Back keep their direction after cancellatio
   await expect(page.getByText("Start a blank resume")).toBeVisible();
 });
 
+test("legacy Back and Forward count native fragment entries", async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "navigation", { value: undefined }),
+  );
+  await page.goto("/experience");
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
+  await targets(page);
+  const target = page.getByRole("heading", { name: "Where would you like to work?" });
+  await expect(target).toBeVisible();
+  await page.evaluate(() => { location.hash = "main"; });
+  await expect(page).toHaveURL(/\/targets#main$/);
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  const today = page.getByRole("heading", { name: "Today" });
+  await expect(today).toBeVisible();
+  await page.getByRole("link", { name: "Experience" }).click();
+
+  for (const distance of [-3, 3]) {
+    await start(page);
+    const name = page.getByLabel("Resume name");
+    await name.fill("Synthetic draft");
+    const dialog = page.getByRole("dialog");
+    await page.evaluate((delta) => history.go(delta), distance);
+    await dialog.getByText("Keep editing").click();
+    await expect(page).toHaveURL(/\/experience$/);
+    await expect(name).toHaveValue("Synthetic draft");
+    await page.evaluate((delta) => history.go(delta), distance);
+    await dialog.getByText("Leave without saving").click();
+    if (distance < 0) {
+      await expect(target).toBeVisible();
+      await expect(page).toHaveURL(/\/targets$/);
+      await page.goBack();
+    } else {
+      await expect(today).toBeVisible();
+    }
+  }
+  expect(await counts(page)).toEqual([0, 0, 0]);
+});
+
 test("legacy history branches from a repeated Experience entry after untouched Back", async ({
   page,
 }) => {

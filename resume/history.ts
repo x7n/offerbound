@@ -23,6 +23,11 @@ export function useHistoryIndex() {
     if (navigationIndex() !== undefined) return;
     let index = -1;
     function traverse(event: PopStateEvent) {
+      if (event.state === null && history.state?.key) {
+        history.replaceState({ ...history.state, key: crypto.randomUUID() }, "");
+        remember();
+        return;
+      }
       index = positions.get(event.state?.key) ?? index;
     }
     function remember() {
