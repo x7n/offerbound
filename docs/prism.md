@@ -1,8 +1,8 @@
 # Prism theme contract
 
 Use the shared properties in [styles.css](../styles.css) for all seven
-destinations and their detail views. Settings at `/agents` controls
-`color-scheme` on the root. Light is the default. System follows the device. Use
+destinations and their detail views. The [appearance preference](../README.md#settings)
+controls `color-scheme` on the root. Use
 `light-dark()` at the token definition so a saved preference wins over the
 device setting, including inside forms and Resume Studio.
 

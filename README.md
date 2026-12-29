@@ -353,8 +353,8 @@ port's watch database. Existing browser preferences can sync again on return.
 ## Settings
 
 Open **Settings** at `/agents`. Preferences are saved in this browser
-at this origin. Appearance starts in Light. Choose Dark or System to change
-it. Resume Studio follows this choice. The Today hero
+at this origin. Appearance starts in Light. Choose Dark for a dark theme
+or System to follow your device. Resume Studio follows this choice. The Today hero
 keeps its dark background in both themes. See the [Prism theme contract](docs/prism.md).
 The device clock
 sets today for goal dates, interview priority, new round practice entries
@@ -549,10 +549,10 @@ Drop or choose a text PDF (up to 50 pages), Word DOCX,
 UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
 Check the agent, model and sharing notice **before** choosing a file,
 dropping it or pasting into the empty resume field. Each action saves a
-local original and starts a scan immediately if an
-[eligible default](#scan-a-resume-with-a-connected-agent) is
-selected and the recognized text fits the scan limits. For a private
-import, choose **Keep everything local** first.
+local original. Without a [tested default](#scan-a-resume-with-a-connected-agent)
+or with **Keep everything local** checked, the import stays private.
+Otherwise, the same action authorizes an immediate scan if the recognized
+text fits the scan limits.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
 legacy .doc files. A local worker reads files. Use **Show original resume**
 to inspect reading order. If extraction fails, paste readable text to
@@ -659,8 +659,10 @@ before choosing **Save story**. Leaving the form discards unsaved wording.
 Scans show the [tested Settings default](#optional-local-agents).
 Check the model and scope before choosing, dropping or pasting a resume.
 
-If no model qualifies or another tab invalidates your selection, the
-scan stays local and **Include Profile** resets. To scan a saved original,
+If the default changes, is retested or becomes unavailable while the
+form is open, sharing turns off and **Include Profile** resets. Review the
+new destination before clearing **Keep everything local**.
+To scan a saved original,
 open **Scan saved original** or **Connect or resume scan**. Test a
 connection in Settings if needed, set the default and return with Back.
 Clear **Keep everything local** if checked, review the scope and choose
