@@ -88,7 +88,7 @@ test("a cancelled navigation releases the blank start only after settling", asyn
   await start(page);
   await page.getByLabel("Resume name").fill("Synthetic draft");
   await page.evaluate(() => {
-    const { router } = (window as Window & {
+    const { router } = (window as unknown as {
       next: { router: { push: () => Promise<boolean> } };
     }).next;
     const push = router.push;
@@ -129,7 +129,7 @@ for (const direction of ["back", "forward"] as const) {
     const initial = await name.inputValue();
     await name.focus();
     await page.evaluate((direction) => new Promise<void>((started) => {
-      const { router } = (window as Window & {
+      const { router } = (window as unknown as {
         next: { router: { getRouteInfo: (...args: unknown[]) => Promise<unknown> } };
       }).next;
       const load = router.getRouteInfo;
@@ -175,7 +175,7 @@ test("saving a blank restores ordinary skill editing", async ({ page }) => {
   await expect(skill).toHaveValue("Synthetic skill");
   await skill.fill("Changed");
   await page.getByText("Edit skills").click();
-  await expect(page.getByLabel("Skill", { exact: true })).toHaveValue("Synthetic skill");
+  await expect(skill).toHaveValue("Synthetic skill");
 });
 
 test("browser history protects unfinished skill text", async ({ page }) => {
