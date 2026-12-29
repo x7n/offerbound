@@ -563,6 +563,32 @@ test("shared durations after skipped list items respect the original list bounda
   }
 });
 
+test("both requires adjacent source rounds while each spans omissions", () => {
+  const draft = (...sources: string[]) => ({
+    stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+  });
+  for (const [group, next] of [
+    ["Onsite: Coding, Design and Leadership", ", Debugging"],
+    ["Onsite:\n- Coding\n- Design\n- Leadership", "\n- Debugging"],
+  ]) {
+    for (const partial of [true, false]) {
+      for (const tail of ["", next]) {
+        const sources = tail ? ["Coding", "Leadership", "Debugging"] : ["Coding", "Leadership"];
+        const result = resolveProcess(group + ", both last sixty minutes" + tail, draft(...sources), partial);
+        expect(result?.stages[0].interviews.map(row => row.minutes))
+          .toEqual(tail ? [undefined, undefined, undefined] : [undefined, undefined]);
+        expect(result?.notes.join(" ")).toContain("Check the duration");
+        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
+      }
+      const intact = resolveProcess(group + next + ", both last sixty minutes",
+        draft("Coding", "Leadership", "Debugging"), partial);
+      expect(intact?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, 60, 60]);
+      const each = resolveProcess(group + ", each sixty minutes", draft("Coding", "Leadership"), partial);
+      expect(each?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
+    }
+  }
+});
+
 test("a heading cannot supply the first round of its own group", () => {
   const group = {
     name: "Coding interviews",
@@ -936,12 +962,14 @@ test("round totals preserve individual times and missing onsite rounds keep thei
       "five different rounds of interview in total",
       "5 different rounds of interviews total",
     ]) {
-      const description = recruiter + ", then Onsite with " + heading + ", including " + onsite + ", each sixty minutes";
-      for (const partial of [true, false]) {
-        const result = resolveProcess(description, draft(groups), partial);
-        expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes)))
-          .toEqual([30, 60, 60, 60, 60, 60, 60]);
-        if (!partial) expect(result?.notes.join(" ")).toContain("Check the count");
+      for (const intro of ["Onsite with ", "Onsite: "]) {
+        const description = recruiter + ", then " + intro + heading + ", including " + onsite + ", each sixty minutes";
+        for (const partial of [true, false]) {
+          const result = resolveProcess(description, draft(groups), partial);
+          expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes)))
+            .toEqual([30, 60, 60, 60, 60, 60, 60]);
+          if (!partial) expect(result?.notes.join(" ")).toContain("Check the count");
+        }
       }
     }
     for (const total of [

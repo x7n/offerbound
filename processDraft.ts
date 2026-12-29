@@ -240,7 +240,7 @@ function numberOf(word: string) {
   return /^\d+$/.test(word) ? Number(word) : counts.indexOf(word.toLowerCase());
 }
 const groupIntro = new RegExp(
-  String.raw`^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+(?:(?:(?:a|the)\s+)?${totalPrefix})?${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:including\b)?\s*:?)\s*`,
+  String.raw`^\s*(?::|(?:with|including|includes|comprising)\b)\s*(?:(?:(?:(?:a|the)\s+)?${totalPrefix})?${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:including\b)?\s*:?\s*`,
   "i",
 );
 const estimate = new RegExp(
@@ -446,6 +446,7 @@ export function resolveProcess(
     }[] = [];
     let hasDuration = false;
     const timeCandidates: typeof interviews = [];
+    let pairStart = 0;
     const unclearTime = `The original description was unclear about timing for ${stage.name}. Check the duration.`;
     function clearAmbiguousTime() {
       if (timeCandidates.some(row => row.minutes === undefined))
@@ -456,7 +457,10 @@ export function resolveProcess(
       if (!timeCandidates.length) return;
       const both = /\bboth\b/i.test(match[0]);
       const rows = both ? interviews.slice(-2) : timeCandidates;
-      if (both && (skipped || rows.length < 2 || rows.some(row => !timeCandidates.includes(row))))
+      if (
+        both &&
+        (skipped || interviews.length - pairStart < 2 || rows.some(row => !timeCandidates.includes(row)))
+      )
         return clearAmbiguousTime();
       const amount = (match[1] ?? match[2]).toLowerCase();
       const value = minutes.safeParse(
@@ -517,7 +521,10 @@ export function resolveProcess(
         if (!sameItem(item, firstItem)) return;
         const siblings = skippedItems(gap.slice(0, item.index), firstItem);
         if (siblings.length !== item.index) return;
-        if (siblings.length) missed = true;
+        if (siblings.length) {
+          missed = true;
+          pairStart = interviews.length;
+        }
         if (siblings.timed) clearAmbiguousTime();
         gap = "";
       }
@@ -549,7 +556,10 @@ export function resolveProcess(
         return;
       offset = at + source.length;
       hasDuration ||= timed;
-      if (omitted?.missed) missed = true;
+      if (omitted?.missed) {
+        missed = true;
+        pairStart = interviews.length;
+      }
       if (omittedPrefix) timeCandidates.length = 0;
       else if (omitted?.timed) clearAmbiguousTime();
       const copies = counted?.count ?? 1;
