@@ -1,3 +1,4 @@
+import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 const key = "offerbound.plan.v2";
 async function seed(page: Page) {
@@ -979,6 +980,17 @@ test.describe("UTC device", () => {
   });
 });
 
+function processSiblings(page: Page) {
+  return page.locator("main").evaluate((el) => {
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelector(".process > .panel")?.remove();
+    clone
+      .querySelectorAll('[style=""]')
+      .forEach((node) => node.removeAttribute("style"));
+    return clone.innerHTML;
+    });
+}
+
 test("a typed description needs approval, review and a separate save", async ({
   page,
 }) => {
@@ -1017,34 +1029,32 @@ test("a typed description needs approval, review and a separate save", async ({
   await click("Draft with AI");
   await expect(page.getByText(/Choose a tested default model/)).toBeVisible();
   await expect(description).toHaveValue(text);
-  const popup = page.waitForEvent("popup");
-  await page.getByRole("alert").getByRole("link", { name: /Settings/ }).click();
-  const settings = await popup;
-  await expect(settings.getByRole("heading", { name: "Settings" })).toBeVisible();
-  expect(await settings.evaluate(() => window.opener)).toBeNull();
-  await settings.evaluate((k) => {
-    const plan = JSON.parse(localStorage.getItem(k)!);
-    const model = { provider: "codex", engine: "gpt-6.2-sol" };
-    plan.connections = ["codex"];
-    plan.defaultProfile = "codex";
-    plan.profiles = [{ ...model, name: "Preferred", id: "codex" }];
-    plan.tests = [
-      {
-        ...model,
-        profileId: "codex",
-        id: crypto.randomUUID(),
-        date: new Date().toISOString(),
-        outcome: "Completed",
-        usage: {},
-      },
-    ];
-    localStorage.setItem(k, JSON.stringify(plan));
-  }, key);
-  await settings.close();
+  const roleUrl = page.url();
+  const original = await state();
+  const siblings = await processSiblings(page);
+  await page.getByRole("alert").getByRole("link", { name: "Settings" }).press("Enter");
+  await expect(page).toHaveURL(/\/agents$/);
+  expect(page.context().pages()).toHaveLength(1);
+  const setupRequests: unknown[] = [];
+  await page.route("**/local-assessment", (route) => {
+    setupRequests.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+    });
+  }, { times: 1 });
+  await click("Connect Codex");
+  await expect(page.getByText("Codex test passed.")).toBeVisible();
+  expect(setupRequests).toEqual([{ provider: "codex", engine: "gpt-6.2-sol" }]);
+  await setDefault(page, "Codex");
+  await page.goBack();
+  await expect(page).toHaveURL(roleUrl);
+  expect(await state()).toEqual(original);
+  await expect(page.getByText(/Choose a tested default model/)).toHaveCount(0);
+  expect(await processSiblings(page)).toBe(siblings);
   await expect(description).toHaveValue(text);
   await expect(page.getByRole("alert").getByRole("link")).toHaveCount(0);
   await click("Draft with AI");
-  await expect(page.getByText(/Preferred · Codex/)).toBeVisible();
+  await expect(page.getByText(/Codex · gpt-6.2-sol · One request/)).toBeVisible();
   await expect(page.getByText("Approve and send")).not.toBeFocused();
   await click("Cancel sharing");
   expect(requests).toEqual([]);
@@ -1119,16 +1129,7 @@ test("manual paste, scoped undo, drag and accessible movement preserve the role"
   const { click, state } = controls(page);
   const before = await state();
   const panel = page.locator(".process > .panel");
-  const siblings = () =>
-    page.locator("main").evaluate((el) => {
-      const clone = el.cloneNode(true) as HTMLElement;
-      clone.querySelector(".process > .panel")?.remove();
-      clone
-        .querySelectorAll('[style=""]')
-        .forEach((node) => node.removeAttribute("style"));
-      return clone.innerHTML;
-    });
-  const original = await siblings();
+  const original = await processSiblings(page);
   await panel.screenshot({ path: info.outputPath("intake.png") });
   await click("Build manually");
   const stages = page.getByLabel("Stage name");
@@ -1171,7 +1172,7 @@ test("manual paste, scoped undo, drag and accessible movement preserve the role"
   await click("Remove stage Screen");
   await click("Undo");
   await expect(stages.first()).toHaveValue("Screen");
-  expect(await siblings()).toBe(original);
+  expect(await processSiblings(page)).toBe(original);
   expect(await state()).toEqual(before);
   await panel.screenshot({ path: info.outputPath("manual.png") });
   expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
