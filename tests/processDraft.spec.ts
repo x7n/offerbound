@@ -292,6 +292,9 @@ test("a combined time cannot become an individual round duration", () => {
     ["Across both rounds: Coding (60 min) and Design", "Coding (60 min)", "Design"],
     ["Coding and Design (60 min), jointly", "Coding", "Design (60 min)"],
     ["60 min Coding and Design in all", "60 min Coding", "Design"],
+    ["60 min Coding and Design, 30 minutes each", "60 min Coding", "Design"],
+    ["60 min Coding and Design. 30 minutes each", "60 min Coding", "Design"],
+    ["30 minutes each: Coding and Design 60 min", "Coding", "Design 60 min"],
   ]) {
     const coding = { source: a, type: "Coding" };
     const design = { source: b, type: "System design" };
@@ -311,6 +314,7 @@ test("a combined time cannot become an individual round duration", () => {
   for (const description of [
     "60 min Coding and Design combined",
     "60 min Coding and Design, split evenly",
+    "60 min Coding and Design, 30 minutes each",
   ]) {
     for (const stages of [
       [{ name: "Coding", rounds }],
@@ -322,6 +326,16 @@ test("a combined time cannot become an individual round duration", () => {
       expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
     }
   }
+});
+
+test("an untimed pair cannot hide an allocation between round quotes", () => {
+  const description = "60 min Coding and Design, 30 minutes each, then Recruiter";
+  const stages = [
+    { name: "Coding", rounds: [{ source: "60 min Coding", type: "Coding" }] },
+    { name: "Design", rounds: [{ source: "Design", type: "System design" }] },
+    { name: "Recruiter", rounds: [{ source: "Recruiter", type: "Recruiter" }] },
+  ];
+  expect(validateCoach({ kind: "process", description }, { stages })).toBeUndefined();
 });
 
 test("an onsite list ends when the next parent stage begins", () => {

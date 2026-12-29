@@ -132,8 +132,10 @@ function wholePhrase(text: string, start: number, end: number) {
 export function validateProcess(description: string, value: unknown) {
   const draft = processOutput.safeParse(value).data;
   if (!draft) return;
+  const hasQuotedTime = draft.stages.some(({ rounds }) =>
+    rounds.some(({ source }) => hasTime.test(source)),
+  );
   let offset = 0;
-  let previousTimed = false;
   for (const [index, stage] of draft.stages.entries()) {
     const first = stage.rounds[0].source;
     const explicit = stage.name !== parseRound(first).name;
@@ -176,7 +178,7 @@ export function validateProcess(description: string, value: unknown) {
       )
         return;
       if (
-        ((timed || previousTimed) && hasTime.test(gap)) ||
+        (hasQuotedTime && hasTime.test(gap)) ||
         (timed &&
           prefix.test(source) &&
           (gap.endsWith(".") || partialNumber.test(gap)) &&
@@ -187,7 +189,6 @@ export function validateProcess(description: string, value: unknown) {
       )
         return;
       offset = at + source.length;
-      previousTimed = timed;
       hasDuration ||= timed;
     }
     const before = description.slice(0, groupStart);
@@ -220,10 +221,6 @@ export function validateProcess(description: string, value: unknown) {
     )
       return;
   }
-  if (
-    previousTimed &&
-    hasTime.test(description.slice(offset).split(sentenceEnd, 1)[0])
-  )
-    return;
+  if (hasQuotedTime && hasTime.test(description.slice(offset))) return;
   return draft;
 }
