@@ -430,16 +430,14 @@ export function safeLine(line: string) {
     const before = plain.slice(0, match.index);
     const after = plain.slice(match.index + match[0].length);
     const predicate = before.replace(/^(?:i|we) /i, "");
-    if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before) ||
-        knownHeading(plain.slice(match.index).replace(/[.!?]$/, "")) === "contact") return false;
-    const explicitAction = actionVerb.test(predicate) || /^used\b/i.test(predicate);
-    if (/^(?:github|linkedin)$/i.test(match[0])) {
-      if (!explicitAction || !/^ (?:and|or|for|to|with) \p{L}/iu.test(after)) return false;
-      continue;
-    }
-    if (!explicitAction && !(/[.!?]$/.test(plain) && isAction(plain))) return false;
+    if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
+    if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&
+        (actionVerb.test(predicate) || /^used\b/i.test(predicate))) continue;
+    if (!isAction(plain)) return false;
+    if (/^(?:email campaigns?|social media|phone support|contact cent(?:er|re))\b/.test(plain.slice(match.index))) continue;
     if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
-    if (!/^\p{Ll}+$/u.test(match[0]) || !/^ \p{Ll}/u.test(after)) return false;
+    if (/\bto $/i.test(before) && match[0] === "address" && /^ \p{Ll}/u.test(after)) continue;
+    return false;
   }
   return !privateLine.test(normalized) &&
     !privateLabel.test(plain) && !qualifiedLabel.test(plain) &&
@@ -504,12 +502,11 @@ export function possibleJob(label: string) {
   const fields = parts(value).flatMap(field =>
     field.split(/[▪●◦◆‣►▸○■✓✔]|\s+\/|\/\s+/).map(clean).filter(Boolean));
   const fragments = fields.flatMap(field => field.split(/[,，()（）/]/).map(clean).filter(Boolean));
-  const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using)\b/i;
+  const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using|not|never)\b/i;
   if (fragments.some((part, index) => {
     const subject = part.split(prose, 1)[0].trim();
     const role = subject.split(/\s+of\s+/i, 1)[0];
     if (!leadershipTitle.test(subject) && !title.test(role) && !title.test(subject)) return false;
-    if (subject !== part && role === subject && /\s\p{Ll}/u.test(subject)) return false;
     if (fragments.length > 1) return fragments.some((other, i) => i !== index && isName(other));
     if (/[.!?]$/.test(part)) return false;
     if (!action) return true;

@@ -3924,7 +3924,7 @@ test("nested job titles stay out of the preceding role regardless of case", () =
   for (const title of [
     "Managed Services Engineer:", "**Managed Services Engineer**:", "**Managed Services Engineer:**",
     "Managed Services Engineer", "**Managed Services Engineer**", "Managed Services Director of Operations",
-    "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
+    "Senior engineer for Oak", "senior engineer for Oak", "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "**Head of Operations**", "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
@@ -4358,7 +4358,7 @@ test("bare private fields stay out of every selected section across list separat
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
   for (const title of ["Managed Services Engineer:", "managed services engineer：", "Managed Services Engineer", "Managed Services Director of Operations",
-    "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
+    "Senior engineer for Oak", "senior engineer for Oak", "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
     "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
@@ -4456,6 +4456,8 @@ test("flat private skill values stay with empty labels after indentation is lost
 
 test("private lists and qualified values stay local before independent skills", () => {
   for (const group of [
+    "Preferred contact method.\n Signal: mira-dev",
+    "**Preferred contact method.**\nSignal: mira-dev",
     "Work authorization:\nUS citizen\nNo sponsorship required",
     "**Personal GitHub**\nmira-dev\nmira-team",
     "- **Personal GitHub**\n- mira-dev\nPersonal: mira-team",
@@ -4522,7 +4524,7 @@ test("contact conjunctions need action prose to qualify for sharing", () => {
 
 test("qualified private headings need more than an -ed suffix to count as prose", () => {
   for (const label of ["Updated contact information", "**Updated contact information**",
-    "Preferred contact method", "Preferred github for work",
+    "Preferred contact method", "Preferred contact method.", "Preferred github for work",
     "Preferred LinkedIn for work.", "**Preferred work authorization status**", "Registered email account"]) {
     const block = "Pine | Engineer\n- Built tools.";
     const text = ["Experience", block, "- " + label, "Summary", label, "Education", label,
