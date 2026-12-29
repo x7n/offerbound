@@ -286,6 +286,8 @@ test("a combined time cannot become an individual round duration", () => {
     ["60 min Coding / Design", "60 min Coding", "Design"],
     ["60 min Coding, Design", "60 min Coding", "Design"],
     ["Coding and Design (60 min). Time distributed 50/50.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 60:40.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10:90.", "Coding", "Design (60 min)"],
     ["Coding and Design (60 min). Time allocation: 60:40.", "Coding", "Design (60 min)"],
     ["60 min Coding and Design, both rounds together", "60 min Coding", "Design"],
     ["60 min Coding and Design", "60 min Coding", "Design"],
@@ -371,6 +373,7 @@ test("a prefix needs distinct times for coordinated interviews", () => {
 
 test("clock times and interview names preserve explicit round durations", () => {
   for (const [description, name, source] of [
+    ["Start time: 23:59. Coding (45 min)", "Coding", "Coding (45 min)"],
     ["Start time: 10:30. Coding (45 min)", "Coding", "Coding (45 min)"],
     ["Distributed computing (45 min)", "Distributed computing", "Distributed computing (45 min)"],
     ["45 min Distributed computing", "Distributed computing", "45 min Distributed computing"],

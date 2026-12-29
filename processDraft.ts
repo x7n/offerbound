@@ -55,6 +55,15 @@ const lowerBound = new RegExp(
 );
 const sharedBudget =
   /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all|(?:distributed|allocation|ratio)\s*:?\s*\d+%?\s*[/:]\s*\d+|time\s*:?\s*\d+%?\s*\/\s*\d+)\b/i;
+// "Time: 60:40" can qualify an allocation, but "Start time: 10:30"
+// is an ordinary clock time and should not invalidate the interview.
+function hasSharedBudget(text: string) {
+  if (sharedBudget.test(text)) return true;
+  for (const [, hours, minutes] of text.matchAll(/\btime\s*:?\s*(\d+)\s*:\s*(\d+)\b/gi)) {
+    if (Number(hours) > 23 || Number(minutes) > 59 || minutes.length !== 2) return true;
+  }
+  return false;
+}
 const uncertain =
   /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
@@ -66,7 +75,7 @@ export function parseRound(source: string) {
     if (
       name &&
       !hasTime.test(name) &&
-      !sharedBudget.test(source) &&
+      !hasSharedBudget(source) &&
       !uncertain.test(source) &&
       !lowerBound.test(source) &&
       !partialNumber.test(name) &&
@@ -144,7 +153,7 @@ export function validateProcess(description: string, value: unknown) {
   const hasQuotedTime = draft.stages.some(({ rounds }) =>
     rounds.some(({ source }) => hasTime.test(source)),
   );
-  if (hasQuotedTime && sharedBudget.test(description)) return;
+  if (hasQuotedTime && hasSharedBudget(description)) return;
   let offset = 0;
   for (const [index, stage] of draft.stages.entries()) {
     const first = stage.rounds[0].source;
