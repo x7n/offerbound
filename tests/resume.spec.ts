@@ -1760,6 +1760,14 @@ for (const mode of ["locally", "in another tab", "after navigating away"]) {
   });
 }
 
+test("source review attributes exact bullet and Markdown rows to saved skills", async ({ page }) => {
+  const rows = "- Python\n**Tools:** CAD\n1. **Languages:** SQL";
+  await start(page, false, "## Skills\n" + rows);
+  await page.getByText("Review source matches and unassigned text").click();
+  const skills = page.locator("article").filter({ hasText: "Skills · Line 2" });
+  await expect(skills.locator(".response")).toHaveJSProperty("textContent", rows);
+});
+
 test("source review retains unassigned lines without a story action", async ({ page }) => {
   await start(page, false, "Sam Rivera\nSenior Engineer\nSeattle, WA\nsam@example.test");
   await page.getByText("Review source matches and unassigned text").click();

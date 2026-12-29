@@ -51,6 +51,7 @@ const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address
 const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
+export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
 const privateToken = new RegExp(
   String.raw`\b(?!${technologyReference})(?:${privateLabels})\b`,
   "giu",
@@ -494,7 +495,7 @@ const leadershipTitle = /\b(?:head|chief)\s+of\s+\p{L}/iu;
 
 // A nested label can start a different job. Check each heading fragment
 // without interpreting the title or company as a new structured field.
-export function possibleJob(label: string) {
+export function possibleJob(label: string, nested = false) {
   const text = clean(label);
   const value = text.replace(/[:：]+$/, "").replace(/^([*_~`]{1,3})([^*_~`]+)\1$/, "$2").replace(/[:：]+$/, "").trim();
   const heading = value !== text || /^#{1,6}\s|^\*\*.+\*\*$/u.test(label.trim());
@@ -511,7 +512,7 @@ export function possibleJob(label: string) {
     if (/[.!?]$/.test(part)) return false;
     if (!action) return true;
     return !/\b(?:as|to)\b/i.test(part) &&
-      (heading || part.split(/\s+/).every(word => word === "of" || /^\p{Lu}/u.test(word)));
+      (heading || nested);
   })) return true;
   if (action || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
   if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;
@@ -522,7 +523,12 @@ export function possibleJob(label: string) {
     (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment)));
 }
 
-export function roleInList(line: string) {
+export function roleInList(lines: string[], index: number) {
+  const line = lines[index];
   if (!bullet.test(line)) return false;
-  return possibleJob(line.split("\n")[0].replace(bullet, ""));
+  let next = index + 1;
+  while (lines[next]?.trim() === "") next++;
+  const child = lines[next];
+  return possibleJob(line.split("\n")[0].replace(bullet, ""),
+    !!child && bullet.test(child) && child.search(/\S/) > line.search(/\S/));
 }

@@ -388,7 +388,7 @@ export function clearRole(block: string) {
   const rows = storyRows(body);
   return !competingPeriods(header, body[0] ?? "") && header.split("\n").every(safeRoleLine) &&
     block.trim().slice(header.length).split("\n").every(safeLine) &&
-    rows.every(line => !sectionBoundary(line) && safeLine(line) && !hasRole(line) && !roleInList(line)) &&
+    rows.every((line, i) => !sectionBoundary(line) && safeLine(line) && !hasRole(line) && !roleInList(rows, i)) &&
     roleStructure(header, rows);
 }
 

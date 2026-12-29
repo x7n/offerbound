@@ -3924,7 +3924,8 @@ test("nested job titles stay out of the preceding role regardless of case", () =
   for (const title of [
     "Managed Services Engineer:", "**Managed Services Engineer**:", "**Managed Services Engineer:**",
     "Managed Services Engineer", "**Managed Services Engineer**", "Managed Services Director of Operations",
-    "Senior engineer for Oak", "senior engineer for Oak", "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
+    "Managed services engineer for Oak", "Senior engineer for Oak", "senior engineer for Oak",
+    "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "**Head of Operations**", "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
@@ -4237,7 +4238,7 @@ test("saved competing periods retain authentic approvals without admitting new r
 test("action statements with role separators keep surrounding contributions together", () => {
   for (const gap of ["\n", "\n\n"]) {
     for (const contribution of ["Worked with the Managed Services Engineer", "Managed a team of engineers.",
-      "Mentored junior engineer", "Hired senior designer", "Mentored a new engineer", "Worked as Product Manager", "Reported to Senior Engineer",
+      "Mentored junior engineer", "Hired senior designer", "Hired Senior Designer", "Mentored a new engineer", "Worked as Product Manager", "Reported to Senior Engineer",
       "Did not lead the migration", "Worked with the Chief of Staff",
       "Worked with the Head of Product for Europe", "Reported to Director of Engineering for Europe",
       "Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
@@ -4358,7 +4359,8 @@ test("bare private fields stay out of every selected section across list separat
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
   for (const title of ["Managed Services Engineer:", "managed services engineer：", "Managed Services Engineer", "Managed Services Director of Operations",
-    "Senior engineer for Oak", "senior engineer for Oak", "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
+    "Managed services engineer for Oak", "Senior engineer for Oak", "senior engineer for Oak",
+    "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
     "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
@@ -4458,6 +4460,8 @@ test("private lists and qualified values stay local before independent skills", 
   for (const group of [
     "Preferred contact method.\n Signal: mira-dev",
     "**Preferred contact method.**\nSignal: mira-dev",
+    "Work authorization: US citizen\nNo sponsorship required",
+    "**Work authorization:** US citizen\n- No sponsorship required",
     "Work authorization:\nUS citizen\nNo sponsorship required",
     "**Personal GitHub**\nmira-dev\nmira-team",
     "- **Personal GitHub**\n- mira-dev\nPersonal: mira-team",

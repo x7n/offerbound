@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, emptyPrivateLabel, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -166,6 +166,14 @@ function readContact(result: Template, line: string, first: boolean) {
 
 const skillLabel = /\b(?:skills|technical|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
 
+const formattedSkill = /^\*\*([^:*]+):\*\*\s+(.+)$/;
+
+export function skillPair(row: string) {
+  const value = row.replace(bullet, "").trim();
+  const match = value.match(formattedSkill) ?? value.match(/^([^:]{1,60}):\s*(.+)$/);
+  return { label: match?.[1] ?? "", value: match?.[2] ?? value };
+}
+
 // Only copy explicit values. Unrecognized text stays in the immutable source.
 export function readTemplate(text: string) {
   const result = emptyTemplate();
@@ -182,14 +190,8 @@ export function readTemplate(text: string) {
     else if (/^education$/i.test(section) && !result.education)
       result.education = value;
     else if (/^(technical )?skills$/i.test(section)) {
-      for (const row of value.split("\n").filter((s) => s.trim())) {
-        const value = row.replace(bullet, "").trim();
-        const match = value.match(/^([^:]{1,60}):\s*(.+)$/);
-        result.skills.push({
-          label: match?.[1] ?? "",
-          value: match?.[2] ?? value,
-        });
-      }
+      for (const row of value.split("\n"))
+        if (row.trim()) result.skills.push(skillPair(row));
     } else result.sections.push({ label: section, value });
   }
   const lines = text.split(/\r?\n/);
@@ -217,7 +219,8 @@ export function readTemplate(text: string) {
         if (knownHeading(child) || markdownHeading(child) || work.has(next)) break;
         const depth = child.search(/\S/);
         if (depth <= indent) {
-          if (!empty || (end !== index && depth < lines[end].search(/\S/)) ||
+          if ((!empty && technologySkill.test(clean(child.replace(bullet, "")))) ||
+              (end !== index && depth < lines[end].search(/\S/)) ||
               (!safeLine(child) && emptyPrivateLabel(child))) break;
           const field = child.replace(bullet, "").match(/^([^:：=＝]+)[:：=＝]/);
           if (field && skillLabel.test(field[1])) break;
@@ -234,9 +237,8 @@ export function readTemplate(text: string) {
         continue;
       }
     }
-    const skill = line.replace(bullet, "").match(/^\*\*([^:*]+):\*\*\s+(.+)$/);
-    if (skill && (skills || (summary && skillLabel.test(skill[1])))) {
-      if (skills) flush();
+    const skill = summary && line.replace(bullet, "").match(formattedSkill);
+    if (skill && skillLabel.test(skill[1])) {
       result.skills.push({ label: skill[1], value: skill[2] });
       continue;
     }
@@ -293,7 +295,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       continue;
     }
     if (bullet.test(row)) {
-      if (roleInList(row)) break;
+      if (roleInList(lines, i)) break;
       if (i > end) structured = true;
       body.push(row);
     } else if (i === end && body.at(-1) === lines[i - 1] && continuesBullet(lines[i - 1], row)) {
@@ -415,7 +417,7 @@ export function segmentExperience(source: string, section = "") {
       flush(i, !!line);
       continue;
     }
-    if (roleInList(line)) {
+    if (roleInList(lines, i)) {
       flush(i);
       partial = true;
       continue;
