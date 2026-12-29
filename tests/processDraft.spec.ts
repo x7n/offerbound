@@ -1,6 +1,7 @@
+import { project } from "../local/progress";
 import { test, expect } from "@playwright/test";
 import { coaching, validateCoach } from "../coaching";
-import { parseRound } from "../processDraft";
+import { parseRound, resolveProcess } from "../processDraft";
 
 test("only complete, ordered source phrases can become a proposal", () => {
   const task = (description: string) =>
@@ -595,4 +596,62 @@ test("literal times work for custom names and the seven-round process", () => {
       stage.rounds.map(({ source }) => parseRound(source).minutes),
     ),
   ).toEqual([[30], [45], [60, 45, 45, 30, 30]]);
+});
+
+test("process progress requires grounded, ordered rounds and never emits raw provider text", () => {
+  const events: unknown[] = [];
+  const emit = project({ kind: "process", description: "Onsite: Coding, Design" }, event => events.push(event));
+  const first = { source: "Coding", type: "Coding" };
+  const second = { source: "Design", type: "System design" };
+  const draft = (rounds: typeof first[]) => ({ stages: [{ name: "Onsite", rounds }] });
+  const partial = JSON.stringify(draft([first])).slice(0, -4);
+  emit(partial.slice(0, -3));
+  emit(JSON.stringify(draft([{ ...first, source: "Private" }])));
+  emit(JSON.stringify(draft([second, first])));
+  expect(events).toEqual([]);
+  emit(partial);
+  emit(partial + ",");
+  expect(events).toEqual([{ type: "process", draft: draft([first]) }]);
+  emit(JSON.stringify(draft([first, second])));
+  expect(events.at(-1)).toEqual({ type: "process", draft: draft([first, second]) });
+  expect(events).toHaveLength(2);
+});
+
+test("round counts, participants, missing groups and per-round time stay distinct", () => {
+  const group = (...sources: string[]) => ({
+    stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+  });
+  const panel = "three engineers on one panel";
+  expect(resolveProcess("Onsite: " + panel, group(panel))?.stages[0].interviews).toEqual([
+    { name: panel, type: "Other" },
+  ]);
+  const questions = "two coding questions in one interview";
+  expect(resolveProcess("Onsite: " + questions, group(questions))?.stages[0].interviews).toHaveLength(1);
+  const conflict = resolveProcess("Onsite: Coding 45 min and Design. Each round is 60 minutes.", group("Coding 45 min", "Design"));
+  expect(conflict?.notes.join(" ")).toContain("45 minutes differ");
+  for (const suffix of [". Each round is 60 minutes.", ", 60 minutes each.", ", sixty minutes each."]) {
+    const resolved = resolveProcess("Onsite: Coding and Design" + suffix, group("Coding", "Design"));
+    expect(resolved?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
+  }
+  const description = "Onsite with five rounds: two system designs, two leadership interviews, one business partner and one project deep dive.";
+  const result = resolveProcess(description, group("two system designs", "two leadership interviews", "one project deep dive"));
+  expect(result?.notes.join(" ")).toContain("missing");
+});
+
+test("stage gaps, adjacent count words and conflicting individual durations are checked", () => {
+  const stage = (name: string, ...sources: string[]) => ({
+    name, rounds: sources.map(source => ({ source, type: "Other" })),
+  });
+  const omitted = resolveProcess("Recruiter screen, then Hiring manager, then Onsite: Coding", {
+    stages: [stage("Recruiter screen", "Recruiter screen"), stage("Onsite", "Coding")],
+  });
+  expect(omitted?.notes.join(" ")).toContain("missing");
+  const counted = resolveProcess("Onsite: Coding, two system designs", {
+    stages: [stage("Onsite", "Coding", "system designs")],
+  });
+  expect(counted?.stages[0].interviews).toHaveLength(3);
+  const conflict = resolveProcess("Coding 45 min. Each round is 60 minutes.", {
+    stages: [stage("Coding", "Coding 45 min")],
+  });
+  expect(conflict?.notes.join(" ")).toContain("45 minutes differ");
 });

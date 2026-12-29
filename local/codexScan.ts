@@ -1,3 +1,4 @@
+import { processInstructions, type ProcessTask } from "../processDraft.ts";
 import { designInstructions, type DesignTask } from "../design.ts";
 import { spawn } from "node:child_process";
 import { mkdir, symlink } from "node:fs/promises";
@@ -29,7 +30,7 @@ export const disabledTools = [
 export async function codexScan(
   root: string,
   model: string,
-  task: ScanTask | FitTask | DesignTask,
+  task: ScanTask | FitTask | DesignTask | ProcessTask,
   format: string,
   signal: AbortSignal,
   send: Send,
@@ -135,7 +136,7 @@ export async function codexScan(
               sandbox: "read-only",
               cwd,
               baseInstructions:
-                task.kind === "design"
+                task.kind === "process" ? processInstructions : task.kind === "design"
                   ? designInstructions
                   : task.kind === "fit"
                     ? fitInstructions

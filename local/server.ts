@@ -94,7 +94,7 @@ const server = createServer(async (req, res) => {
   const controller = new AbortController();
   res.once("close", () => controller.abort());
   const streaming =
-    (resume || ("coach" in input && input.coach.kind === "design")) &&
+    (resume || ("coach" in input && (input.coach.kind === "design" || input.coach.kind === "process"))) &&
     headers.accept === "application/x-ndjson";
   if (streaming) res.writeHead(200, { "Content-Type": "application/x-ndjson" });
   function emit(event: unknown) {

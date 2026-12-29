@@ -156,3 +156,28 @@
     max-width: 40%;
   }
 }
+
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 6px;
+  background: var(--panel);
+}
+
+.editor .stage[inert] button,
+.editor .stage[inert] .add,
+.editor :global(.actions)[hidden] {
+  display: none;
+}
+.stage[inert] .row:has(+ .add) {
+  border-bottom: 0;
+}
+.stage input:not(:focus) {
+  text-overflow: ellipsis;
+}
+@container (max-width:550px) {
+  .stage[inert] .row input:not([type]) {
+    flex-basis: 100%;
+  }
+}

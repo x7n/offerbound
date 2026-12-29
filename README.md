@@ -150,11 +150,14 @@ In **Overview**, choose a role and find **Interview process**. Choose
 **Edit process** to change a saved process. For a new process, choose
 **Build manually** or type a description and choose **Draft with AI**.
 Drafting requires a tested default model in
-[local agent settings](#optional-local-agents). Check the destination
-and description before choosing **Approve and send**. Include each known
-duration next to its round name. A shared time budget or split ratio
-can prevent a timed draft. Compare the proposal with
-**Original description**, then choose **Use draft** to edit it.
+[local agent settings](#optional-local-agents). Check the displayed agent and model
+before clicking. **Draft with AI** sends only the description immediately.
+The editor shows verified rounds as they arrive. Some agents return everything
+at once. Scroll to pause following, choose **Follow draft** to resume or
+**Stop** to return to the description. Stopping cannot recall sent text.
+Check estimated minutes and conflicting counts before saving. Use **Back to
+description** to revise the text. **Build manually** reopens manual edits,
+and **Resume AI draft** reopens the previous generated draft.
 
 Name each stage and add rounds individually or choose **Paste rounds**
 to enter one name per line. Pasted times stay in the name. To add an

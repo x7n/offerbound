@@ -38,6 +38,21 @@ export async function readResult(
   res: Response,
   show: (event: StreamEvent) => void,
 ) {
+  let result:
+    Extract<z.infer<typeof update>, { type: "complete" }>["data"] | undefined;
+  for await (const value of readEvents(res)) {
+    if (result) throw Error();
+    const event = update.parse(value);
+    if (event.type === "failed")
+      return { usage: event.usage, feedback: undefined };
+    if (event.type === "complete") result = event.data;
+    else show(event);
+  }
+  if (!result) throw Error();
+  return result;
+}
+
+export async function* readEvents(res: Response): AsyncGenerator<unknown> {
   const type = res.headers
     .get("content-type")
     ?.split(";")[0]
@@ -46,8 +61,6 @@ export async function readResult(
   if (type !== "application/x-ndjson") throw Error();
   const stream = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
-  let result:
-    Extract<z.infer<typeof update>, { type: "complete" }>["data"] | undefined;
   try {
     while (true) {
       const { done, value } = await stream.read();
@@ -56,17 +69,9 @@ export async function readResult(
       if (buffer.length > 1024 * 1024) throw Error();
       const lines = buffer.split("\n");
       buffer = lines.pop()!;
-      for (const line of lines) {
-        if (result) throw Error();
-        const event = update.parse(JSON.parse(line));
-        if (event.type === "failed")
-          return { usage: event.usage, feedback: undefined };
-        if (event.type === "complete") result = event.data;
-        else show(event);
-      }
+      for (const line of lines) yield JSON.parse(line);
     }
-    if (!result || buffer) throw Error();
-    return result;
+    if (buffer) throw Error();
   } finally {
     await stream.cancel().catch(() => undefined);
   }

@@ -1,4 +1,8 @@
+import { z } from "zod";
+import { FollowProgress } from "./resume/ScanFlow";
+import { readEvents } from "./resume/events";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { GripVertical } from "lucide-react";
 import {
   useEffect,
@@ -8,21 +12,20 @@ import {
   type DragEvent,
   type ReactNode,
 } from "react";
-import { profileLabel } from "./agents";
+import { profileLabel, usage } from "./agents";
 import { put, type Context } from "./CompanyEditor";
 import { hasRoundHistory, stage, type Stage, type Round } from "./interviews";
 import {
   defaultModel,
   modelConsentKey,
   readWorkspace,
-  type Plan,
   type Role,
 } from "./plan";
 import {
   kinds,
-  parseRound,
+  processOutput,
   specialties,
-  validateProcess,
+  resolveProcess,
 } from "./processDraft";
 import styles from "./ProcessEditor.module.css";
 
@@ -42,194 +45,60 @@ function blank(): Stage {
     order: "Single",
   };
 }
-const missingModel = "Choose a tested default model in Settings to draft with AI.";
+const missingModel =
+  "Choose a tested default model in Settings to draft with AI.";
 
-function Intake({
-  plan,
-  start,
-}: {
-  plan: Plan;
-  start: (stages?: Stage[]) => void;
-}) {
-  const [description, setDescription] = useState("");
-  const [approval, setApproval] = useState<string>();
-  const [error, setError] = useState("");
-  const [proposal, setProposal] = useState<Stage[]>();
-  const [running, setRunning] = useState(false);
-  const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
-  const agent = defaultModel(plan);
-  const consent = modelConsentKey(plan, agent);
-  if (agent && error === missingModel) setError("");
-  if (approval && approval !== consent) setApproval(undefined);
-  const coach = { kind: "process", description: description.trim() };
-  async function send() {
-    if (active.current || !agent || !consent || consent !== approval) return;
-    const current = readWorkspace()?.plan;
-    if (
-      !current ||
-      modelConsentKey(current, defaultModel(current)) !== consent
-    ) {
-      setError("Your model changed. Review the request again.");
-      setApproval(undefined);
-      return;
-    }
-    const controller = new AbortController();
-    active.current = controller;
-    setRunning(true);
-    setError("");
-    const { provider, engine } = agent;
-    try {
-      if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
-        throw Error();
-      const response = await fetch("/local-assessment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "omit",
-        redirect: "error",
-        signal: controller.signal,
-        body: JSON.stringify({ provider, engine, coach }),
-      });
-      if (!response.ok) throw Error();
-      const draft = validateProcess(
-        coach.description,
-        (await response.json()).feedback,
+const result = z.strictObject({ feedback: processOutput, usage });
+const draftEvent = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("started") }),
+  z.strictObject({ type: z.literal("process"), draft: processOutput }),
+  z.strictObject({ type: z.literal("complete"), data: result }),
+]);
+type Draft = { stages: Stage[]; notes: string[]; generated?: boolean };
+
+function materialize(
+  description: string,
+  value: unknown,
+  previous?: Draft,
+  partial = false,
+): Draft {
+  const resolved = resolveProcess(description, value, partial);
+  if (!resolved) throw Error();
+  const stages = resolved.stages.map(({ name, interviews }, i): Stage => {
+    const prior = previous?.stages[i];
+    return {
+      name,
+      id: prior?.id ?? crypto.randomUUID(),
+      order: interviews.length === 1 ? "Single" : "Parallel",
+      interviews: interviews.map(({ name, minutes, type }, j) => ({
+        id: prior?.interviews[j]?.id ?? crypto.randomUUID(),
+        name,
+        minutes,
+        ...format(type),
+      })),
+    };
+  });
+  if (
+    previous?.stages.some((prior, i) => {
+      const next = stages[i];
+      return (
+        next?.name !== prior.name ||
+        (i < previous.stages.length - 1 &&
+          next.interviews.length !== prior.interviews.length) ||
+        prior.interviews.some((row, j) => {
+          const updated = next.interviews[j];
+          return (
+            updated?.name !== row.name ||
+            updated.type !== row.type ||
+            updated.specialty !== row.specialty ||
+            (row.minutes !== undefined && updated.minutes !== row.minutes)
+          );
+        })
       );
-      controller.signal.throwIfAborted();
-      if (!draft) throw Error();
-      setProposal(
-        draft.stages.map(({ name, rounds }) => ({
-          id: crypto.randomUUID(),
-          name,
-          order: rounds.length === 1 ? "Single" : "Parallel",
-          interviews: rounds.map((r) => ({
-            id: crypto.randomUUID(),
-            ...parseRound(r.source),
-            ...format(r.type),
-          })),
-        })),
-      );
-    } catch {
-      setError(
-        controller.signal.aborted
-          ? "Canceled. Already sent text cannot be recalled."
-          : "Could not verify a draft. Check the local agent, revise the description or build manually.",
-      );
-    } finally {
-      active.current = null;
-      setRunning(false);
-      setApproval(undefined);
-    }
-  }
-  if (proposal)
-    return (
-      <>
-        <h3>Review the draft</h3>
-        <details>
-          <summary>Original description</summary>
-          <p className="response">{description}</p>
-        </details>
-        <ol>
-          {proposal.map((s) => (
-            <li key={s.id}>
-              <strong>{s.name}</strong> · {s.order}
-              <ul>
-                {s.interviews.map((r) => (
-                  <li key={r.id}>
-                    {r.name} · {r.specialty ?? r.type}
-                    {r.minutes && " · " + r.minutes + " min"}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ol>
-        <div className="actions">
-          <button
-            onClick={() => {
-              start(proposal);
-              setProposal(undefined);
-            }}
-          >
-            Use draft
-          </button>
-          <button className="quiet" onClick={() => setProposal(undefined)}>
-            Edit description
-          </button>
-        </div>
-      </>
-    );
-  return (
-    <>
-      <label>
-        Describe the interview process
-        <textarea
-          rows={3}
-          maxLength={8000}
-          readOnly={running}
-          placeholder="For example: recruiter call, then hiring manager screen, then an onsite with five interviews."
-          value={description}
-          onChange={(e) => {
-            setDescription(e.target.value);
-            setApproval(undefined);
-            setError("");
-          }}
-        />
-      </label>
-      {running ? (
-        <button onClick={() => active.current?.abort()}>Cancel drafting</button>
-      ) : agent && consent && approval === consent ? (
-        <div>
-          <h3>Review before sharing</h3>
-          <p>
-            {profileLabel(agent.provider, agent.profileName)} · {agent.engine} ·
-            One request. Provider charges may apply. Only the following data is
-            shared.
-          </p>
-          <pre className="response">{JSON.stringify(coach, null, 2)}</pre>
-          <div className="actions">
-            <button onClick={send}>Approve and send</button>
-            <button
-              autoFocus
-              className="quiet"
-              onClick={() => setApproval(undefined)}
-            >
-              Cancel sharing
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="actions">
-          <button
-            onClick={() => {
-              if (!coach.description)
-                return setError("Describe at least one interview stage.");
-              if (!agent) return setError(missingModel);
-              setError("");
-              setApproval(consent);
-            }}
-          >
-            Draft with AI
-          </button>
-          <button
-            className={styles.secondary}
-            onClick={() => {
-              setError("");
-              start();
-            }}
-          >
-            Build manually
-          </button>
-        </div>
-      )}
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          {!agent && <Link href="/agents">Settings</Link>}
-        </p>
-      )}
-    </>
-  );
+    })
+  )
+    throw Error();
+  return { stages, notes: resolved.notes, generated: true };
 }
 
 const presets = [15, 20, 30, 45, 60, 75, 90, 120];
@@ -296,12 +165,17 @@ function Builder({
   company,
   update,
   initial,
+  live,
+  notes,
   close,
 }: {
   initial: Stage[];
+  live?: () => void;
+  notes: string[];
   close: (saved: boolean, stages?: Stage[]) => void;
 } & Props) {
-  const [stages, setStages] = useState(initial);
+  const [editedStages, setStages] = useState(initial);
+  const stages = live ? initial : editedStages;
   const [original] = useState(() => role.stages ?? []);
   const pendingFocus = useRef<string | null>(null);
   function focus(id: string) {
@@ -465,7 +339,11 @@ function Builder({
       close(true);
     else setError("Could not save. Check your browser storage and try again.");
   }
-  const total = stages.reduce((n, s) => n + s.interviews.length, 0);
+  const waiting = live && !stages[0].name;
+  const count = waiting ? 0 : stages.length;
+  const total = waiting
+    ? 0
+    : stages.reduce((n, s) => n + s.interviews.length, 0);
   const source = move && stages[move.stage];
   const index = move?.round ?? move?.stage ?? 0;
   const size =
@@ -478,26 +356,46 @@ function Builder({
         aria-label="Edit interview process"
         onSubmit={(e) => {
           e.preventDefault();
-          save();
+          if (!live) save();
         }}
       >
-        <div className="actions spread">
+        <div className={"actions spread " + (live ? styles.toolbar : "")}>
           <h2>Interview process</h2>
-          <div className="actions">
-            <button
-              type="button"
-              className="quiet"
-              onClick={() => close(false, stages)}
-            >
-              {role.stages?.length ? "Cancel" : "Back to description"}
-            </button>
-            <button>Save process</button>
-          </div>
+          {live ? (
+            <div className="actions">
+              <FollowProgress
+                label="draft"
+                progress={initial}
+                target={"process-" + stages.at(-1)?.interviews.at(-1)?.id}
+              />
+              <button type="button" className="quiet" onClick={live}>
+                Stop
+              </button>
+            </div>
+          ) : (
+            <div className="actions">
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => close(false, stages)}
+              >
+                {role.stages?.length ? "Cancel" : "Back to description"}
+              </button>
+              <button>Save process</button>
+            </div>
+          )}
         </div>
+        {notes.length > 0 && <p role="status">{notes.join(" ")}</p>}
         <div className={"actions spread " + styles.hint}>
-          <span>Drag the grips to reorder. Click a grip for move options.</span>
+          <span role={live ? "status" : undefined}>
+            {live
+              ? total
+                ? "Drafting from your description…"
+                : "Waiting for the agent. Results may arrive all at once."
+              : "Drag the grips to reorder. Click a grip for move options."}
+          </span>
           <span>
-            {stages.length} {stages.length === 1 ? "stage" : "stages"} · {total}{" "}
+            {count} {count === 1 ? "stage" : "stages"} · {total}{" "}
             {total === 1 ? "round" : "rounds"}
           </span>
         </div>
@@ -518,8 +416,12 @@ function Builder({
           }
           return (
             <section
+              inert={!!live}
               key={s.id}
-              className={styles.stage}
+              className={
+                styles.stage +
+                (live && i === stages.length - 1 ? " scan-active" : "")
+              }
               aria-label={"Stage " + (i + 1)}
               {...drop({ stage: i })}
             >
@@ -527,7 +429,7 @@ function Builder({
                 {grip({ stage: i }, "stage " + (i + 1))}
                 <input
                   id={"process-" + s.id}
-                  autoFocus={i === 0}
+                  autoFocus={!live && i === 0}
                   aria-label="Stage name"
                   placeholder="Stage name"
                   required
@@ -544,7 +446,7 @@ function Builder({
                   value={s.name}
                   onChange={(e) => edit({ name: e.target.value })}
                 />
-                <small>
+                <small hidden={!!waiting}>
                   {s.interviews.length}{" "}
                   {s.interviews.length === 1 ? "round" : "rounds"}
                 </small>
@@ -647,7 +549,7 @@ function Builder({
             </section>
           );
         })}
-        <div className="actions">
+        <div className="actions" hidden={!!live} inert={!!live}>
           <button
             type="button"
             className={styles.secondary}
@@ -768,38 +670,202 @@ export function ProcessEditor({
   children,
   ...props
 }: Props & { children: ReactNode }) {
+  const { events } = useRouter();
   const saved = props.role.stages;
-  const [draft, setDraft] = useState<Stage[]>();
-  const [manual, setManual] = useState<Stage[]>();
-  const [version, setVersion] = useState(0);
+  const [draft, setDraft] = useState<Draft>();
+  const [generated, setGenerated] = useState<Draft>();
+  const [manual, setManual] = useState<Draft>();
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState("");
+  const [running, setRunning] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const agent = defaultModel(props.plan);
+  const consent = modelConsentKey(props.plan, agent);
+  useEffect(() => () => active.current?.abort(), []);
+  function stop() {
+    active.current?.abort();
+    active.current = null;
+    setDraft(undefined);
+    setRunning(false);
+    setError("Stopped. Already sent text cannot be recalled.");
+  }
+  async function send() {
+    if (active.current) return;
+    const coach = { kind: "process", description: description.trim() };
+    if (!coach.description)
+      return setError("Describe at least one interview stage.");
+    if (!agent || !consent) return setError(missingModel);
+    const workspace = readWorkspace();
+    if (
+      !workspace ||
+      modelConsentKey(workspace.plan, defaultModel(workspace.plan)) !== consent
+    )
+      return setError("Your model changed. Check Settings and try again.");
+    const currentRole = workspace.plan.companies
+      .find((company) => company.id === props.company.id)
+      ?.roles.find((role) => role.id === props.role.id);
+    if (!currentRole || currentRole.stages?.length)
+      return setError("This process changed. Reopen it before drafting.");
+    const controller = new AbortController();
+    active.current = controller;
+    setRunning(true);
+    setDraft({ stages: [blank()], notes: [] });
+    setError("");
+    const { provider, engine } = agent;
+    function cancelOnNavigation() {
+      if (active.current === controller) stop();
+    }
+    events.on("routeChangeStart", cancelOnNavigation);
+    const url = location.href;
+    function check() {
+      controller.signal.throwIfAborted();
+      if (!workspace?.isCurrent() || location.href !== url) throw Error();
+    }
+    try {
+      if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
+        throw Error();
+      const response = await fetch("/local-assessment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson",
+        },
+        credentials: "omit",
+        redirect: "error",
+        signal: controller.signal,
+        body: JSON.stringify({ provider, engine, coach }),
+      });
+      if (!response.ok) throw Error();
+      let feedback;
+      let previous: Draft | undefined;
+      if (
+        response.headers.get("content-type")?.split(";")[0] ===
+        "application/json"
+      ) {
+        feedback = result.parse(await response.json()).feedback;
+      } else {
+        for await (const value of readEvents(response)) {
+          check();
+          if (feedback) throw Error();
+          const event = draftEvent.parse(value);
+          if (event.type === "complete") feedback = event.data.feedback;
+          if (event.type === "process") {
+            previous = materialize(
+              coach.description,
+              event.draft,
+              previous,
+              true,
+            );
+            setDraft(previous);
+          }
+        }
+      }
+      check();
+      setDraft(materialize(coach.description, feedback, previous));
+    } catch {
+      if (controller.signal.aborted) return;
+      setDraft(undefined);
+      setError(
+        !workspace.isCurrent() || location.href !== url
+          ? "Your workspace changed. Check the description and try again."
+          : "Could not verify a draft. Check the local agent, revise the description or build manually.",
+      );
+    } finally {
+      events.off("routeChangeStart", cancelOnNavigation);
+      if (active.current === controller) {
+        active.current = null;
+        setRunning(false);
+      }
+    }
+  }
   return (
     <>
       <div className={styles.editor}>
-        <div hidden={!!draft} key={version}>
-          <div className="actions spread">
-            <h2>Interview process</h2>
-            {!!saved?.length && (
-              <button className="quiet" onClick={() => setDraft(saved)}>
-                Edit process
-              </button>
+        {!draft && (
+          <>
+            <div className="actions spread">
+              <h2>Interview process</h2>
+              {!!saved?.length && (
+                <button
+                  className="quiet"
+                  onClick={() => setDraft({ stages: saved, notes: [] })}
+                >
+                  Edit process
+                </button>
+              )}
+            </div>
+            {!saved?.length && (
+              <>
+                <label>
+                  Describe the interview process
+                  <textarea
+                    rows={3}
+                    maxLength={8000}
+                    placeholder="For example: recruiter call, then hiring manager screen, then an onsite with five interviews."
+                    value={description}
+                    onChange={(e) => {
+                      setDescription(e.target.value);
+                      setError("");
+                    }}
+                  />
+                </label>
+                {agent && (
+                  <p className={styles.hint} id="process-scope">
+                    Sends only this description to{" "}
+                    {profileLabel(agent.provider, agent.profileName)} ·{" "}
+                    {agent.engine}. Provider charges may apply.
+                  </p>
+                )}
+                <div className="actions">
+                  <button
+                    aria-describedby={agent ? "process-scope" : undefined}
+                    onClick={send}
+                  >
+                    Draft with AI
+                  </button>
+                  <button
+                    className={styles.secondary}
+                    onClick={() => {
+                      setError("");
+                      setDraft(manual ?? { stages: [blank()], notes: [] });
+                    }}
+                  >
+                    Build manually
+                  </button>
+                  {generated && (
+                    <button
+                      className="quiet"
+                      onClick={() => setDraft(generated)}
+                    >
+                      Resume AI draft
+                    </button>
+                  )}
+                </div>
+                {error && !(agent && error === missingModel) && (
+                  <p role="alert">
+                    {error} {!agent && <Link href="/agents">Settings</Link>}
+                  </p>
+                )}
+              </>
             )}
-          </div>
-          {!saved?.length && (
-            <Intake
-              plan={props.plan}
-              start={(proposal) => setDraft(proposal ?? manual ?? [blank()])}
-            />
-          )}
-        </div>
+          </>
+        )}
         {draft && (
           <Builder
+            key={running ? "live" : "edit"}
             {...props}
-            initial={draft}
+            initial={draft.stages}
+            notes={draft.notes}
+            live={running ? stop : undefined}
             close={(success, current) => {
-              if (!saved?.length && !success) setManual(current);
+              if (!saved?.length && current) {
+                const preserve = draft.generated ? setGenerated : setManual;
+                preserve({ ...draft, stages: current });
+              }
               if (success) {
-                setVersion(version + 1);
                 setManual(undefined);
+                setGenerated(undefined);
+                setDescription("");
               }
               setDraft(undefined);
             }}

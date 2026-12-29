@@ -1,3 +1,4 @@
+import { resolveProcess, type ProcessTask, type ProcessOutput } from "../processDraft.ts";
 import type { DesignTask } from "../design.ts";
 import type { RewriteTask } from "../resume/rewrite.ts";
 import { fieldProjection, type ScanTask } from "../resume/scan.ts";
@@ -10,8 +11,27 @@ export const scanOutputLimit = 1024 * 1024;
 
 // Expose only public fields projected from structured output. Keep raw provider
 // messages, reasoning, tool activity and diagnostics out of the browser.
-export type Send = (event: StreamEvent) => void;
-export function project(task: ScanTask | FitTask | DesignTask, send: Send) {
+export type Send = (event: StreamEvent | { type: "process"; draft: ProcessOutput }) => void;
+export function project(task: ScanTask | FitTask | ProcessTask | DesignTask, send: Send) {
+  if (task.kind === "process") {
+    let previous = "";
+    return (fragment: string) => {
+      if (fragment.length > scanOutputLimit) throw Error();
+      // Never project a partial string (including a prefix of a longer quote).
+      let value;
+      try {
+        value = parse(fragment, Allow.ARR | Allow.OBJ);
+      } catch {
+        return;
+      }
+      const draft = resolveProcess(task.description, value, true)?.draft;
+      if (!draft) return;
+      const next = JSON.stringify(draft);
+      if (next === previous) return;
+      previous = next;
+      send({ type: "process", draft });
+    };
+  }
   if (task.kind === "design") {
     let previous = "";
     return (fragment: string) => {
@@ -49,7 +69,7 @@ export function project(task: ScanTask | FitTask | DesignTask, send: Send) {
 export function observe(
   input: {
     provider: string;
-    task: Task | ScanTask | FitTask | DesignTask | RewriteTask;
+    task: Task | ScanTask | FitTask | ProcessTask | DesignTask | RewriteTask;
   },
   send: Send,
 ) {
@@ -119,6 +139,7 @@ export function observe(
       ) {
         block = event.index;
         if (
+          input.task.kind === "process" ||
           input.task.kind === "design" ||
           input.task.kind === "scan" ||
           input.task.kind === "fit"
