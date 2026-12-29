@@ -44,12 +44,13 @@ const duration = String.raw`(\d+(?:\.\d+)?)\s*[- ]?\s*(minutes?|mins?|m|hours?|h
 const prefix = new RegExp("^" + duration + "\\s+", "i");
 const suffix = new RegExp("(?:\\s+|:\\s*|\\s*\\()" + duration + "\\)?$", "i");
 const hasTime = new RegExp(duration, "i");
+const partialNumber = /\d[ \t]*(?:[.,:–/+\u2014-]|to)[ \t]*$/i;
 const lowerBound = new RegExp(
   duration + "\\)?\\s*\\+|(?:^|\\s)\\+\\s*" + duration,
   "i",
 );
 const uncertain =
-  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
+  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
   const match = source.match(prefix) ?? source.match(suffix);
   if (match) {
@@ -60,7 +61,7 @@ export function parseRound(source: string) {
       !hasTime.test(name) &&
       !uncertain.test(source) &&
       !lowerBound.test(source) &&
-      !/\d\s*(?:[-–/+]|\bto)\s*$/i.test(name) &&
+      !partialNumber.test(name) &&
       minutes.safeParse(value).success
     )
       return { name, minutes: value };
@@ -84,7 +85,7 @@ const reverseOrder =
   /\b(?:after|preceded by|follows|in reverse order)\b|^\s*before\b|←|<-/i;
 const sequentialGroup =
   /\b(?:in sequence|in (?:that |this )?order|one at a time|sequential(?:ly)?|consecutively|one by one)\b/i;
-const sentenceEnd = /[!\r\n]|(?<=\?)|\.(?!\d)/;
+const sentenceEnd = /[!\r\n]|(?<=\?)|(?<!\bapprox)(?<!\best)\.(?!\d)/i;
 function continuesTime(text: string) {
   const following = text.split(sentenceEnd, 1)[0].trimStart();
   return (
@@ -154,7 +155,9 @@ export function validateProcess(description: string, value: unknown) {
         return;
       if (
         ((timed || previousTimed) && hasTime.test(gap)) ||
-        (timed && prefix.test(source) && /\d\s*(?:[.,:–/+-]|to)\s*$/i.test(gap)) ||
+        (timed &&
+          prefix.test(source) &&
+          (gap.endsWith(".") || partialNumber.test(gap))) ||
         (timed &&
           suffix.test(source) &&
           continuesTime(description.slice(at + source.length)))
@@ -166,6 +169,7 @@ export function validateProcess(description: string, value: unknown) {
     }
     const before = description.slice(0, groupStart);
     const adjacent = [
+      before.match(/(?:^|[.,;:!?\r\n])\s*(\w+)[ \t]*[,:.)-][ \t]*$/)?.[1],
       before.match(/\w+[ \t]*$/)?.[0],
       description.slice(groupStart, offset),
       description.slice(offset).match(/^[ \t]*\w+/)?.[0],
@@ -180,16 +184,16 @@ export function validateProcess(description: string, value: unknown) {
       if (position !== index + 1) return;
     }
     const context = sentence(description, groupStart, offset);
+    const heading = listHeading(before);
     if (
       exclusion.test(context) ||
+      exclusion.test(heading) ||
       reverseOrder.test(context) ||
       (stage.rounds.length > 1 &&
         (sequentialGroup.test(context) ||
           ordinal.test(description.slice(start, offset)))) ||
       (hasDuration &&
-        (uncertain.test(context) ||
-          uncertain.test(listHeading(before)) ||
-          lowerBound.test(context)))
+        (uncertain.test(context) || uncertain.test(heading) || lowerBound.test(context)))
     )
       return;
   }
