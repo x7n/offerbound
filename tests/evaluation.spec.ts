@@ -8,7 +8,7 @@ import {
   reviewStories,
 } from "../resume/evaluation";
 import { runbook, nextRevision, revisions, sameRunbook } from "../resume/rubric";
-import { backupConfirmation, confirmedAnswers, task, supportedNumbers, validateOutput } from "../resume/protocol";
+import { backupConfirmation, confirmedAnswers, containsFact, task, supportedNumbers, validateOutput } from "../resume/protocol";
 import { compose, rewriteTask } from "../resume/rewrite";
 import { appendSection, newStory, type Draft } from "../resume/store";
 import { emptyTemplate } from "../resume/template";
@@ -387,6 +387,16 @@ test("a trailing quantity cannot hide the next employer or role in automatic evi
 
 test("metric evidence distinguishes lower bounds from exact counts and addition", () => {
   const facts = { context: "", contribution: "Supported teams.", outcome: "" };
+  for (const count of ["20+", "20＋"]) {
+    const wording = `Received ${count} 5-star reviews.`;
+    const exact = "Received 20 5-star reviews.";
+    expect(containsFact(wording, "Received 20")).toBe(false);
+    expect(containsFact(wording, "Received " + count)).toBe(true);
+    expect(supportedNumbers({ ...facts, contribution: wording, wording: exact })).toBe(false);
+    expect(supportedNumbers({ ...facts, wording, confirmation: { wording, answer: exact } })).toBe(false);
+    expect(backupConfirmation({ ...facts, wording, confirmation: { wording, answer: wording } }))
+      .toEqual({ wording, metrics: [count, "5"] });
+  }
   for (const [qualified, exact] of [["20+", "20"], ["5K＋", "5K"], ["30%+", "30%"]]) {
     for (const [answer, wording] of [[qualified, exact], [exact, qualified]]) {
       expect(supportedNumbers({ ...facts, contribution: answer, wording })).toBe(false);
@@ -396,6 +406,7 @@ test("metric evidence distinguishes lower bounds from exact counts and addition"
   }
   for (const [wording, metrics] of [
     ["20 + 5", ["20", "5"]], ["20+5", ["20", "+5"]], ["20＋.5", ["20", "＋.5"]],
+    ["20 ＋ 5", ["20", "5"]], ["20＋5", ["20", "＋5"]],
   ] as const) {
     expect(backupConfirmation({ ...facts, wording, confirmation: { wording, answer: wording } }))
       .toEqual({ wording, metrics });

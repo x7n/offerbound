@@ -899,7 +899,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
   await setup(page);
   const plan = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2")!);
   const id = await page.getByLabel("Saved resume version").inputValue();
-  const verified = "Updated release notes. Supported 20+ teams, handled 5K＋ requests and reduced delays by 20%+.";
+  const verified = "Updated release notes. Received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+.";
   await page.evaluate(async ({ id, verified }) => {
     const db = await new Promise<IDBDatabase>(resolve => {
       const request = indexedDB.open("offerbound-resumes");
@@ -914,7 +914,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
       const story = version.companies[0].roles[0].stories[1];
       Object.assign(story, {
         detected: false, wording: verified, approved: true,
-        confirmation: { wording: verified, answer: "Private explanation: supported 20+ teams, handled 5K＋ requests and reduced delays by 20%+ for 55 clients." },
+        confirmation: { wording: verified, answer: "Private explanation: received 20+ 5-star reviews, handled 5K＋ requests and reduced delays by 20%+ for 55 clients." },
       });
       versions.put(version, key);
     };
@@ -955,7 +955,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
   const snapshot = JSON.parse(raw);
   const tailored = snapshot.versions.find((row: { tailoredFrom?: unknown }) => row.tailoredFrom);
   const evidence = tailored.companies[0].roles[0].stories[1].confirmation;
-  expect(evidence).toEqual({ wording: verified, metrics: ["20+", "5K＋", "20%+"] });
+  expect(evidence).toEqual({ wording: verified, metrics: ["20+", "5", "5K＋", "20%+"] });
   const fresh = await browser.newPage();
   try {
     await mockFit(fresh);
@@ -963,7 +963,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
     await fresh.evaluate(plan => localStorage.setItem("offerbound.plan.v2", plan), plan);
     await fresh.reload();
     for (const metric of ["20", "21%", "Private explanation: 20+"]) {
-      evidence.metrics = [metric, "5K＋", "20%+"];
+      evidence.metrics = [metric, "5", "5K＋", "20%+"];
       await fresh.getByLabel("Backup file").setInputFiles({
         name: "invalid.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(snapshot)),
       });
@@ -1021,7 +1021,7 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
     const [changed, unchanged] = copy.companies[0].roles[0].stories;
     expect(changed.wording).toBe(edited);
     expect(unchanged.approved).toBe(true);
-    expect(unchanged.confirmation).toEqual({ wording: verified, metrics: ["20+", "5K＋", "20%+"] });
+    expect(unchanged.confirmation).toEqual({ wording: verified, metrics: ["20+", "5", "5K＋", "20%+"] });
     await fresh.goto("/experience");
     await fresh.getByRole("article").filter({ hasText: /Tailored from Engineer/ }).getByText("Open and edit").click();
     await expect(approved).toContainText(verified);

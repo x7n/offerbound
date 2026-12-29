@@ -91,7 +91,7 @@ const metricGap = String.raw`(?:${spacing}+|${wrap})`;
 const dash = "[-‐‑–−－]";
 const rangeSeparator = String.raw`(?:${wrap}(?!-${spacing})${dash}${spacing}*|${spacing}*${dash}${metricGap}?)`;
 const unit = String.raw`(?:${metricGap}?[%٪％×]|[-‐‑]?${metricGap}?(?:percentage(?:[-‐‑]${metricGap}?|${metricGap})points?|per${metricGap}?cent|thousand|million|billion|trillion|[kmbtx])\b)`;
-const trailingPlus = String.raw`(?:[+＋](?!${spacing}*[.,٫．，]?\p{Nd}))`;
+const trailingPlus = String.raw`(?:[+＋](?![.,٫．，]?\p{Nd}))`;
 const quantity = String.raw`[+＋−－-]?[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)?`;
 const metric = new RegExp(
   String.raw`${quantity}(?:${rangeSeparator}${quantity})*`,
