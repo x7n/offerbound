@@ -369,6 +369,18 @@ test("a prefix needs distinct times for coordinated interviews", () => {
   }
 });
 
+test("clock times and interview names preserve explicit round durations", () => {
+  for (const [description, name, source] of [
+    ["Start time: 10:30. Coding (45 min)", "Coding", "Coding (45 min)"],
+    ["Distributed computing (45 min)", "Distributed computing", "Distributed computing (45 min)"],
+    ["45 min Distributed computing", "Distributed computing", "45 min Distributed computing"],
+  ]) {
+    const stages = [{ name, rounds: [{ source, type: "Other" }] }];
+    expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+    expect(parseRound(source)).toEqual({ name, minutes: 45 });
+  }
+});
+
 test("Distributed systems is a round name with or without minutes", () => {
   const name = "Distributed systems";
   for (const source of [name, "Distributed systems (60 min)", "60 min Distributed systems"]) {

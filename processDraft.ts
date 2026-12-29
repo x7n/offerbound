@@ -54,7 +54,7 @@ const lowerBound = new RegExp(
   "i",
 );
 const sharedBudget =
-  /\b(?:combined|total|altogether|split|divided|shared|distributed(?![\s-]+systems?\b)|across|jointly|in\s+all|(?:time|allocation|ratio)\s*:?\s*\d+%?\s*[/:]\s*\d+)\b/i;
+  /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all|(?:distributed|allocation|ratio)\s*:?\s*\d+%?\s*[/:]\s*\d+|time\s*:?\s*\d+%?\s*\/\s*\d+)\b/i;
 const uncertain =
   /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
