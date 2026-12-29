@@ -222,6 +222,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
     if (index === undefined || index < previous) return false;
     previous = index;
     const e = s.evaluations[index];
+    if (applied.has(e.revision)) return false;
     const f = e.findings.find((item, i) => findingLabel(item, i) === change.criterion);
     if (!f?.feedback || change.context.length > evidenceLimit(e.answer)) return false;
     const task = { kind: "rewrite" as const, question, answer: e.answer, expectation: f.expectation,
@@ -230,7 +231,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
       if (!change.proposal || ![[0, 1], [1, 0]].some(order => rewrite(task, { order }) === change.proposal)) return false;
     } else if (change.proposal !== undefined || change.applied) return false;
     if (change.applied) {
-      if (e.revision >= s.revision || applied.has(e.revision)) return false;
+      if (e.revision >= s.revision) return false;
       applied.add(e.revision);
       const next = revisions.get(e.revision + 1);
       if (next && next !== JSON.stringify([change.proposal, e.story, e.origin])) return false;

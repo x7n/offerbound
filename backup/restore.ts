@@ -87,7 +87,7 @@ function materialize({ drafts, versions }: Pick<Snapshot, "drafts" | "versions">
         ...content, lifetime: crypto.randomUUID(), receipts: [], findings: [],
         versions: history.map(({ versionId, name, savedAt }) => ({ versionId, name, savedAt })),
       };
-      if (draft.name === undefined && latestVersion && matchesVersion({
+      if (!draft.name?.trim() && latestVersion && matchesVersion({
         id: resumeId, draft, source: { ...original, name: latestVersion.name }, latestVersion,
       })) original.name = latestVersion.name;
       return { resumeId, original, draft };

@@ -636,7 +636,7 @@ test("inspection checks historical question scope and completed round logs", asy
   const standalone = { id: id(), question: { ...question, version: 1 }, label: "Draft", answer: "", revision: 0 };
   const target = { id: other, title: "Engineer", level: "", location: "" };
   const company = {
-    id: id(), name: "Cedar", roles: [target, { ...target, id: role, stages: [{
+    id: id(), name: "Cedar", roles: [{ ...target, level: "Senior" }, { ...target, id: role, stages: [{
       id: id(), name: "Panel", order: "Parallel", interviews: [
         { id: round, type: "Other", name: "Panel" }, { id: coding, type: "Coding", name: "Code" },
       ],
@@ -962,29 +962,32 @@ test("manual approvals require supported wording in drafts and immutable version
   await expect(page.getByLabel("I confirm the changes")).toBeVisible();
 });
 
-test("unnamed matching drafts keep the saved name without a duplicate version", async ({ page }) => {
-  const data = legacyBackup();
-  const draft = data.drafts[0];
-  Reflect.deleteProperty(draft, "name");
-  const latest = data.versions[1];
-  latest.companies = draft.companies;
-  latest.template = draft.template;
-  latest.name = "Pasted resume";
-  await page.goto("/agents");
-  await inspect(page, data);
-  await confirmRestore(page);
-  await expect(page.getByText(/Restore complete/)).toBeVisible();
-  await page.goto("/experience");
-  await expect(page.getByRole("heading", { name: latest.name })).toBeVisible();
-  await expect(page.getByText(/Draft edited/)).toHaveCount(0);
-  await page.getByText("Open and edit").click();
-  await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue(latest.name);
-  await expect(page.getByText("Draft matches version 2")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save version" })).toBeDisabled();
-  await page.goto("/agents");
-  await inspect(page, data);
-  await expect(page.getByText("No changes selected.")).toBeVisible();
-});
+for (const [kind, name] of [["omitted", undefined], ["empty", ""], ["whitespace", "   "]] as const) {
+  test(`matching drafts with ${kind} names keep the saved name without a duplicate version`, async ({ page }) => {
+    const data = legacyBackup();
+    const draft = data.drafts[0];
+    if (name === undefined) Reflect.deleteProperty(draft, "name");
+    else draft.name = name;
+    const latest = data.versions[1];
+    latest.companies = draft.companies;
+    latest.template = draft.template;
+    latest.name = "Pasted resume";
+    await page.goto("/agents");
+    await inspect(page, data);
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    await page.goto("/experience");
+    await expect(page.getByRole("heading", { name: latest.name })).toBeVisible();
+    await expect(page.getByText(/Draft edited/)).toHaveCount(0);
+    await page.getByText("Open and edit").click();
+    await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue(name ?? latest.name);
+    await expect(page.getByText("Draft matches version 2")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save version" })).toBeDisabled();
+    await page.goto("/agents");
+    await inspect(page, data);
+    await expect(page.getByText("No changes selected.")).toBeVisible();
+  });
+}
 
 test("a pending retry cannot overwrite a restored resume with the same ID and revision", async ({ page, context }) => {
   const data = { ...legacyBackup(), companies: [], standaloneRoles: [], attempts: [] };
@@ -1159,6 +1162,8 @@ test("failed plan commit rolls back only newly staged resume rows", async ({ pag
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   const before = await download(page);
   const record = legacyBackup();
+  record.companies[0].name = "Pine";
+  record.standaloneRoles[0].title = "Analyst";
   const incoming = { ...record, schemaVersion: 2,
     shared: { template: record.drafts[0].template, companies: [], revision: 1 } };
   await inspect(page, incoming);
@@ -1348,7 +1353,7 @@ for (const published of [false, true]) {
     await expect(page.getByText(/Restore complete/)).toBeVisible();
     const previous = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2.generation"));
     await inspect(page, published ? { ...empty, defaults: { appearance: "dark", timeZone: "UTC", cadence: "Weekly" } }
-      : { ...empty, standaloneRoles: legacyBackup().standaloneRoles });
+      : { ...empty, standaloneRoles: [{ ...data.standaloneRoles[0], id: crypto.randomUUID(), title: "Analyst" }] });
     if (published) await page.getByLabel("Replace General defaults").check();
     await page.evaluate(published => {
       const write = Storage.prototype.setItem;
@@ -1534,7 +1539,20 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   draft.changes = [canceled, unused, first, next];
   await inspect(page, history);
   await expect(page.getByText("Practice sessions (1)")).toBeVisible();
-  for (const changes of [[next, first], [first, next, canceled], [first, next, unused]]) {
+  const retry = structuredClone(evaluation);
+  retry.id = crypto.randomUUID();
+  retry.findings[0].receipt.id = crypto.randomUUID();
+  draft.evaluations.splice(1, 0, retry);
+  draft.changes = [unused, { ...first, evaluation: retry.id }, next];
+  await inspect(page, history);
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  const failedRewrite = { ...canceled, receipt: { ...canceled.receipt, outcome: "Failed" } };
+  for (const changes of [
+    [next, first], [first, next, canceled], [first, next, unused],
+    ...[canceled, failedRewrite, unused].flatMap(change => [
+      [first, change, next], [first, { ...change, evaluation: retry.id }, next],
+    ]),
+  ]) {
     draft.changes = changes;
     await inspect(page, history);
     await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
