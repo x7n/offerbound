@@ -403,7 +403,9 @@ export function segmentExperience(source: string, section = "") {
       if (list) {
         start = i;
         i = list.end - 1;
-        if (listContext(lines[i])) flush(list.end);
+        const following = lines[list.end];
+        if (listContext(lines[i]) || (following?.trim() && safeRoleLine(following) &&
+            !startsRole(lines, start, list.end))) flush(list.end);
         continue;
       }
     }

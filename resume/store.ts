@@ -5,7 +5,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
 import { bullet, describe, readPeriod } from "./roles";
-import { clearRole, savedRole, storyRows } from "./protocol";
+import { clearRole, savedCitation, storyRows } from "./protocol";
 import {
   template,
   emptyTemplate,
@@ -245,8 +245,8 @@ export function sourceChecks({ text, blocks }: Source) {
       if (block) {
         if (!contains(block)) return false;
         if (!roleMasks.has(block)) {
-          const valid = describe(block.split("\n"), "saved").title && savedRole(block);
-          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block, "saved")[0]) : undefined);
+          const { valid, structured, header } = savedCitation(block);
+          roleMasks.set(block, valid && structured ? roleMetrics(block, header) : undefined);
         }
         const mask = roleMasks.get(block);
         return !!mask && citedEvidence(block, item, mask);
@@ -719,7 +719,7 @@ export function appendSection(
         !role.location &&
         sameRole(role) &&
         role.stories.every(
-          (s) => !s.origin || roleLines(s.origin.block, "saved")[0] === heading,
+          (s) => !s.origin || savedCitation(s.origin.block).header === heading,
         ),
     );
     if (!job) {

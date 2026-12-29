@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { containsStoryTerm, sourceFacts, containsTerm, reviewText, roleLines, savedRole, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
+import { containsStoryTerm, sourceFacts, containsTerm, reviewText, savedCitation, savedRoleMatches, storyFacts, type Task } from "./protocol";
 import { bullet, continuesBullet, sectionBoundary } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
 
-function passageBoundary(previous: string, next: string) {
+function passageBoundary(previous: string, next: string, legacy: boolean) {
   return bullet.test(next) ||
-    (/[.!?]\s*$/.test(previous) && !continuesBullet(previous, next));
+    (/[.!?]\s*$/.test(previous) && !continuesBullet(previous, next, legacy));
 }
 
 export function requiresCitation(story: Story) {
@@ -35,15 +35,15 @@ export function completeRewriteFacts(
   } else if (story.proposal) return false;
   if (!block || !facts.length) return false;
   const normalized = block.trim().replace(/\r\n/g, "\n");
-  const [heading, ...body] = roleLines(normalized, "saved");
+  const { header: heading, rows: body, valid } = savedCitation(normalized);
   const exact = blocks.filter(({ text }) => text === block);
   const matches: { scanText: string; offset: number }[] = exact.length || !origin ? exact : blocks.filter(({ text }) => {
     const role = text.replace(/\r\n/g, "\n");
-    const [original] = roleLines(role, "saved");
+    const { header: original } = savedCitation(role);
     return original.endsWith(heading) &&
       role.startsWith(normalized, original.length - heading.length);
   });
-  if (!matches.length && savedRole(block)) {
+  if (!matches.length && valid) {
     const offset = source.indexOf(block);
     const end = offset + block.length;
     const next = source.slice(end).split("\n", 2);
@@ -53,7 +53,7 @@ export function completeRewriteFacts(
       matches.push({ scanText: block, offset });
   }
   let position = heading.length + 1;
-  const selected = storyRows(body).map(row => {
+  const selected = body.map(row => {
     const content = row.replace(bullet, "").trimStart();
     const text = content.trimEnd();
     // A list may have intervening project headings or blank lines.
@@ -65,10 +65,11 @@ export function completeRewriteFacts(
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
   return matches.length > 0 && matches.every(({ scanText, offset }) => {
     if (!factAt(scanText, offset)) return false;
-    const passages = storyRows(roleLines(scanText, "saved").slice(1)).map((row, i, rows) => {
+    const { rows: sourceRows, legacy } = savedCitation(scanText);
+    const passages = sourceRows.map((row, i, rows) => {
       if (
-        (i > 0 && !passageBoundary(rows[i - 1], row)) ||
-        (i + 1 < rows.length && !passageBoundary(row, rows[i + 1]))
+        (i > 0 && !passageBoundary(rows[i - 1], row, legacy)) ||
+        (i + 1 < rows.length && !passageBoundary(row, rows[i + 1], legacy))
       ) return;
       return row.replace(bullet, "").trim();
     });

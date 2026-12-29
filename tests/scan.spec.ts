@@ -3799,6 +3799,8 @@ test("embedded private labels stay out of every selected section", () => {
     "GitHub username:", "**GitHub handle:**", "Portfolio website:", "Social account ID:",
     "GitHub profile URL -", "LinkedIn user name:", "GitHub (username):", "Portfolio [personal]:",
     "**GitHub (public account):**", "Social （personal）:", "Website for contact:",
+    "Full name (legal):", "**Full name [preferred]:**", "__Name (legal)__", "Location （home）:",
+    "Phone [personal]:", "Email (primary):", "Address {home}:", "Referee (former manager):",
   ]) {
     const row = "Ruby, " + label + " confidential";
     const combined = block + "\n**Tools:** " + row;
@@ -3924,6 +3926,8 @@ test("nested job titles stay out of the preceding role regardless of case", () =
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
     "Oak | Director of Engineering", "Director of Engineering at Oak", "Oak · VP of Product",
     "Oak, Director of Engineering",
+    "Managed Services Engineer | Oak", "Managed Services Engineer at Oak",
+    "Managed Services Director of Operations · Oak", "Oak | Managed Services Engineer",
     ...[" | ", " · ", " • ", "\t", "  ", " - ", " – ", " at "].flatMap(separator =>
       ["Oak" + separator + "Head of Operations", "Head of Operations" + separator + "Oak"]),
   ]) {
@@ -4222,7 +4226,7 @@ test("saved competing periods retain authentic approvals without admitting new r
 test("action statements with role separators keep surrounding contributions together", () => {
   for (const gap of ["\n", "\n\n"]) {
     for (const contribution of ["Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
-      "Worked with the product manager at Pine", "Hired an analyst at Oak."]) {
+      "Worked with the product manager at Pine", "Hired an analyst at Oak.", "Hired an analyst at Oak"]) {
       const claims = ["Built tools.", contribution, "Shipped the release."];
       const block = ["Pine | Engineer", ...claims.map(claim => "- " + claim)].join(gap);
       const text = "Experience\n" + block;
@@ -4230,5 +4234,53 @@ test("action statements with role separators keep surrounding contributions toge
       expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
       expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
     }
+  }
+});
+
+test("qualified profile labels never become skill values", () => {
+  for (const label of ["Full name (legal)", "Name [preferred]", "**Full name (legal)**", "Location (home)"]) {
+    const text = "## Skills\nCAD\n" + label + ": Mira Vale";
+    expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([{ label: "", value: "CAD" }]);
+  }
+});
+
+test("legacy wrapped titles retain exact approved passages for export, backup and rewrite", () => {
+  for (const tail of ["Product Manager (contract)", "Senior Engineer II (part time)"]) {
+    const contribution = "Mentored a new\n " + tail;
+    const block = "Pine | Engineer\n- " + contribution;
+    const source = { name: "Synthetic", text: "Experience\n" + block };
+    for (const proposal of [false, true]) {
+      const companies = localCompanies("Experience\nPine | Engineer\n- Built tools.");
+      const role = companies[0].roles[0];
+      role.sourceBlock = block;
+      const story = Object.assign(role.stories[0], {
+        contribution, wording: contribution, excerpt: "- " + contribution, approved: true,
+        detected: !proposal, proposal: proposal ? contribution : "",
+        origin: proposal ? { block, employer: "Pine", title: "Engineer", team: "", dates: "" } : undefined,
+      });
+      const draft = { revision: 0, companies, template: readTemplate(source.text), receipts: [], findings: [] };
+      expect(approvedText({ id: "synthetic", draft, source })).toBe(contribution);
+      expect(restoredOriginal([draft], source).blocks).toEqual([block]);
+      expect(completeRewriteFacts(story, source.text, block)).toBe(true);
+      expect(confirmedStories(companies, { ...source, text: source.text.replace(tail, "Assistant") })).toEqual([]);
+      story.wording = "Mentored 12 people.";
+      expect(confirmedStories(companies, source)).toEqual([]);
+      story.wording = contribution;
+      story.excerpt = "Mentored a new";
+      expect(confirmedStories(companies, source)).toEqual([]);
+      expect(completeRewriteFacts(story, source.text, block)).toBe(false);
+    }
+  }
+});
+
+test("mixed prose leaves the complete preceding list available for recognition", () => {
+  for (const gap of ["\n\n", "\n**Tools:** CAD\n"]) {
+    const block = "Pine | Engineer\n- Built tools." + gap + "- Made desks.";
+    const next = "Oak | Designer\n- Drew plans.";
+    const text = ["Experience", block, "Shipped fixtures.", next].join("\n");
+    expect(localCompanies(text).flatMap(c => c.roles.map(role => role.sourceBlock))).toEqual([block, next]);
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Built tools.", "Made desks."]);
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block, next]);
+    expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
   }
 });

@@ -1,5 +1,5 @@
 import { listedRole, segmentExperience } from "./template.ts";
-import { competingPeriods, sectionBoundary, safeLine, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
+import { legacyHeader, legacySafe, legacyRole, competingPeriods, sectionBoundary, safeLine, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -315,7 +315,8 @@ export function savedRoleMatches(
   item: Evidence & { excerpt: string },
   role: Association,
 ) {
-  return savedRole(block) && matchesRole(block, roleLines(block, "saved"), item, role);
+  const { valid, header, rows } = savedCitation(block);
+  return valid && matchesRole(block, [header, ...rows], item, role);
 }
 
 export function matchingBlock(
@@ -360,9 +361,9 @@ export function roleBlocks(text: string) {
   });
 }
 
-export function roleLines(block: string, mode: "intake" | "saved" = "intake") {
+export function roleLines(block: string) {
   const rows = block.trim().split("\n");
-  const { count } = describe(rows, mode);
+  const { count } = describe(rows);
   const header = rows.slice(0, count).join("\n").replace(/\r$/, "");
   const list = listedRole(rows);
   const body = list?.end === rows.length ? list.body : rows.slice(count);
@@ -371,11 +372,11 @@ export function roleLines(block: string, mode: "intake" | "saved" = "intake") {
 
 // Keep physical line breaks for exact evidence checks, including the
 // indentation in a wrapped bullet. Never join across a new heading or list item.
-export function storyRows(body: string[]) {
+export function storyRows(body: string[], legacy = false) {
   const rows: string[] = [];
   for (const line of body) {
     const previous = rows.at(-1);
-    if (previous && bullet.test(previous) && continuesBullet(previous, line))
+    if (previous && bullet.test(previous) && continuesBullet(previous, line, legacy))
       rows[rows.length - 1] += "\n" + line;
     else rows.push(line);
   }
@@ -391,9 +392,29 @@ export function clearRole(block: string) {
     roleStructure(header, rows);
 }
 
+export function savedCitation(block: string) {
+  const lines = block.trim().split("\n");
+  const count = legacyHeader(lines);
+  const headings = lines.slice(0, count);
+  const header = headings.join("\n").replace(/\r$/, "");
+  const body = lines.slice(count).map(line => line.replace(/\r$/, ""));
+  const rows = storyRows(body, true);
+  const structured = headings.some(legacyRole);
+  if (header.trim() && body[0]?.trim() && headings.every(legacySafe) &&
+      !bullet.test(header) && !hasInlineClaim(header) &&
+      rows.every(line => legacySafe(line) && !metadataOnly(line.split("\n")[0]) &&
+        !legacyRole(line) && (body.length === 1 || bullet.test(line) || (structured && narrative(line))) &&
+        !/[:：]|\s[-–]\s/.test(line.replace(bullet, ""))))
+    return { header, rows, structured, valid: true, legacy: true };
+
+  const [heading, ...content] = roleLines(block);
+  const passages = storyRows(content);
+  return { header: heading, rows: passages, structured: !!describe(lines).title,
+    valid: roleStructure(heading, passages), legacy: false };
+}
+
 export function savedRole(block: string) {
-  const [header, ...body] = roleLines(block, "saved");
-  return roleStructure(header, storyRows(body));
+  return savedCitation(block).valid;
 }
 
 function roleStructure(header: string, body: string[]) {
