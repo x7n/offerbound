@@ -98,14 +98,16 @@ const spacedSign = String.raw`(?=${sign})(?<!(?:\p{Nd}${unit}?|${currency})${spa
 const signed = String.raw`(?:${spacedSign}|${sign})`;
 const moneyPrefix = String.raw`(?:${signed}${currency}|${currency}(?:(?:${spacing}*|${wrap}(?![-+]${spacing}))${sign})?)${metricGap}?`;
 const numberStart = String.raw`[.,٫．，]?\p{Nd}`;
-const moneyStart = String.raw`${moneyPrefix}${numberStart}`;
-const monetaryOperand = String.raw`${metricGap}?${moneyStart}`;
-const trailingPlus = String.raw`(?:(?:[+＋](?!${numberStart})|${wrap}(?!\+${spacing})[+＋](?!${spacing}*${numberStart}))(?!${monetaryOperand}))`;
-const addition = new RegExp(String.raw`^[+＋]${monetaryOperand}`, "u");
 const amount = String.raw`[.,٫．，]?(?:\p{Nd}{1,3}(?:(?:['’]|${metricGap})\p{Nd}{3})+(?!\p{Nd})|\p{Nd}+)(?:[.,٫٬．，]\p{Nd}+)*`;
-const magnitude = String.raw`(?:${trailingPlus}${unit}?|${unit}${trailingPlus}?)`;
-const moneySuffix = String.raw`(?:${metricGap}?${currency}(?!${metricGap}?${numberStart})${trailingPlus}?)`;
-const value = String.raw`${amount}${magnitude}?`;
+const currencyEnd = String.raw`${metricGap}?${currency}(?!${metricGap}?${numberStart})`;
+const plusMark = String.raw`(?:[+＋](?!${numberStart})|${wrap}(?!\+${spacing})[+＋](?!${spacing}*${numberStart}))`;
+const magnitude = (plus: string) => String.raw`(?:${plus}${unit}?|${unit}${plus}?)`;
+const moneyStart = String.raw`(?:${moneyPrefix}${numberStart}|${signed}?${amount}${magnitude(plusMark)}?${currencyEnd})`;
+const monetaryOperand = String.raw`${metricGap}?${moneyStart}`;
+const trailingPlus = String.raw`(?:${plusMark}(?!${monetaryOperand}))`;
+const addition = new RegExp(String.raw`^[+＋]${monetaryOperand}`, "iu");
+const moneySuffix = String.raw`(?:${currencyEnd}${trailingPlus}?)`;
+const value = String.raw`${amount}${magnitude(trailingPlus)}?`;
 const countWithDescriptor = String.raw`${amount}[+＋](?=${metricGap}${moneyStart})`;
 const quantity = String.raw`(?:${comparison}${metricGap}?)?(?:${countWithDescriptor}|(?:${moneyPrefix}|${signed})?${value}${moneySuffix}?)`;
 const metric = new RegExp(

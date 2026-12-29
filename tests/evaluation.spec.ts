@@ -483,6 +483,7 @@ test("metric evidence distinguishes lower bounds from exact counts and addition"
     ["20% + 5%", ["20%", "5%"]], ["20K€ + 5K€", ["20K€", "5K€"]],
     ["20 + 5 €", ["20", "5 €"]], ["20 € + 5 €", ["20 €", "5 €"]],
     ["20 million + $5", ["20 million", "$5"]],
+    ["20K€+ 5K€", ["20K€", "5K€"]], ["$20K＋\n5K€", ["$20K", "5K€"]],
     ["$20K+$5K", ["$20K", "+$5K"]], ["$20K\n+$5K", ["$20K", "+$5K"]],
     ["20K€＋￥５", ["20K€", "＋￥５"]], ["20K€\r\n  ＋£ .5M", ["20K€", "＋£ .5M"]],
     ["20 + 5", ["20", "5"]], ["20+5", ["20", "+5"]], ["20＋.5", ["20", "＋.5"]],
@@ -494,20 +495,22 @@ test("metric evidence distinguishes lower bounds from exact counts and addition"
 });
 
 test("a monetary descriptor keeps the preceding count qualified", () => {
-  for (const count of ["20+", "20＋"]) {
-    for (const gap of [" ", "\u00a0", "\n", "\r\n  "]) {
-      const wording = "Closed " + count + gap + "$1M deals.";
-      const exact = "Closed 20 $1M deals.";
-      const facts = { contribution: "Closed deals.", context: "", outcome: "" };
-      const confirmation = { wording, answer: wording + " Private 55." };
-      const saved = { wording, metrics: [count, "$1M"] };
-      expect(backupConfirmation({ ...facts, wording, confirmation })).toEqual(saved);
-      expect(backupConfirmation({ ...facts, wording, confirmation: saved })).toEqual(saved);
-      expect(containsFact(wording, "Closed " + count)).toBe(true);
-      expect(containsFact(wording, "Closed 20")).toBe(false);
-      expect(supportedNumbers({ ...facts, contribution: wording, wording: exact })).toBe(false);
-      expect(supportedNumbers({ ...facts, contribution: exact, wording })).toBe(false);
-      expect(supportedNumbers({ ...facts, wording: exact, confirmation: { wording: exact, answer: wording } })).toBe(false);
+  for (const price of ["$1M", "1M€", "1 million\n€"]) {
+    for (const count of ["20+", "20＋"]) {
+      for (const gap of [" ", "\u00a0", "\n", "\r\n  "]) {
+        const wording = "Closed " + count + gap + price + " deals.";
+        const exact = "Closed 20 " + price + " deals.";
+        const facts = { contribution: "Closed deals.", context: "", outcome: "" };
+        const confirmation = { wording, answer: wording + " Private 55." };
+        const saved = { wording, metrics: [count, price] };
+        expect(backupConfirmation({ ...facts, wording, confirmation })).toEqual(saved);
+        expect(backupConfirmation({ ...facts, wording, confirmation: saved })).toEqual(saved);
+        expect(containsFact(wording, "Closed " + count)).toBe(true);
+        expect(containsFact(wording, "Closed 20")).toBe(false);
+        expect(supportedNumbers({ ...facts, contribution: wording, wording: exact })).toBe(false);
+        expect(supportedNumbers({ ...facts, contribution: exact, wording })).toBe(false);
+        expect(supportedNumbers({ ...facts, wording: exact, confirmation: { wording: exact, answer: wording } })).toBe(false);
+      }
     }
   }
 });
@@ -516,16 +519,18 @@ test("monetary addition supplies no lower bound in facts or confirmations", () =
   for (const first of ["$20K", "20K€", "20"]) {
     const operators = ["+", "＋", "\n+", "\r\n  ＋"];
     if (first !== "20") operators.push("+ ", "+\n");
-    for (const operator of operators) {
-      const contribution = first + operator + "$5K";
-      const wording = first + "+";
-      const item = { context: "", contribution, outcome: "", wording };
-      expect(containsFact(contribution, first), contribution).toBe(true);
-      expect(containsFact(contribution, first + operator.trimEnd())).toBe(false);
-      expect(supportedNumbers(item)).toBe(false);
-      const confirmed = { ...item, contribution: "Managed budgets.", confirmation: { wording, answer: contribution } };
-      expect(supportedNumbers(confirmed)).toBe(false);
-      expect(backupConfirmation(confirmed)).toBeUndefined();
+    for (const second of ["$5K", "5K€", "5 million €", "5K\n€", "5K+€", "5K€+"]) {
+      for (const operator of operators) {
+        const contribution = first + operator + second;
+        const wording = first + "+";
+        const item = { context: "", contribution, outcome: "", wording };
+        expect(containsFact(contribution, first), contribution).toBe(true);
+        expect(containsFact(contribution, first + operator.trimEnd())).toBe(false);
+        expect(supportedNumbers(item)).toBe(false);
+        const confirmed = { ...item, contribution: "Managed budgets.", confirmation: { wording, answer: contribution } };
+        expect(supportedNumbers(confirmed)).toBe(false);
+        expect(backupConfirmation(confirmed)).toBeUndefined();
+      }
     }
   }
 });
