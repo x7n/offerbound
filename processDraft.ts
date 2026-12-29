@@ -237,8 +237,10 @@ function numberOf(word: string) {
 }
 const groupIntro =
   /^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+(\w+)\s+(?:different\s+)?(?:interviews|rounds)(?: of interviews?)?)?\s*,?\s*(?:including\b)?\s*:?)\s*/i;
-const estimate =
-  /\b(?:for\s+)?(?:about|around|roughly|approximately)\s+(\d+|fifteen|twenty|thirty|forty-five|sixty|ninety)\s*(?:minutes?|mins?)\s*(?=$|[.]|,?\s*(?:then|followed by)\b)/i;
+const estimate = new RegExp(
+  String.raw`\b(?:for\s+)?(?:about|around|roughly|approximately)\s+(\d+|fifteen|twenty|thirty|forty-five|sixty|ninety)\s*(?:minutes?|mins?)[ \t]*(?=$|(?:,\s*)?(?:${durationBoundary.source}))`,
+  "i",
+);
 const attachedEstimate = new RegExp(String.raw`^\s*,?\s*${estimate.source}`, "i");
 const words: Record<string, number> = {
   fifteen: 15,
@@ -308,7 +310,9 @@ const interviewName = new RegExp(
 );
 
 function namesInterview(text: string) {
-  return interviewName.test(text.replace(roundTotal, "").trim());
+  return interviewName.test(
+    text.replace(roundTotal, "").trim().replace(/^an interview starts with a\b\s*/i, ""),
+  );
 }
 
 const omissionTime = new RegExp(perRoundTime, "i");

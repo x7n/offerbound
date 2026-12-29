@@ -896,6 +896,31 @@ test("group estimates never supply individual interview durations", () => {
   }
 });
 
+test("line breaks and interview introductions preserve scoped estimates", () => {
+  const screen = "Recruiter screen";
+  const stages = [
+    { name: screen, rounds: [{ source: screen, type: "Recruiter" }] },
+    { name: "Virtual onsite", rounds: [{ source: "two system design rounds", type: "System design" }] },
+  ];
+  for (const [intro, estimate, separator] of [
+    ["", "thirty", "\n"],
+    ["", "30", "\r\n"],
+    ["An interview starts with a ", "thirty", ", then "],
+  ]) {
+    const text = intro + screen + " about " + estimate + " minutes" + separator +
+      "Virtual onsite: two system design rounds, each sixty minutes";
+    for (const partial of [true, false]) {
+      const result = resolveProcess(text, { stages }, partial);
+      expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes))).toEqual([30, 60, 60]);
+      expect(result?.notes).toEqual([expect.stringContaining("Confirm the estimate")]);
+    }
+  }
+  const missing = resolveProcess("An interview starts with a Coding interview, then " + screen, {
+    stages: [stages[0]],
+  });
+  expect(missing?.notes.join(" ")).toContain("missing");
+});
+
 test("ordering labels and introductory text preserve individual recruiter estimates", () => {
   const screen = { name: "Recruiter screen", rounds: [{ source: "Recruiter screen", type: "Recruiter" }] };
   const onsite = { name: "virtual onsite", rounds: [{ source: "two system design rounds", type: "System design" }] };
