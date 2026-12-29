@@ -45,13 +45,18 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const contactLink = String.raw`(?:${[...linkLabels].join("|")})(?:[\s-]+(?:user[\s-]*name|handle|profile|account|id|url|link|website|address|page))*`;
-const privateLabels = [...profileKeys.keys(), contactLink, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
+const linkNames = [...linkLabels].join("|");
+const privateLabels = [...profileKeys.keys(), linkNames, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
+const technology = /\bgithub\s+(?:actions|copilot|enterprise|pages)\b/gi;
+const contactPrefix = new RegExp(
+  String.raw`\b(?:${linkNames})\b(?:\s*[(\[{（]|[\s-]+(?:user[\s-]*name|handle|profile|account|id|url|link|website|address|page)\b|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
+  "iu",
+);
 const privateLabel = new RegExp(
   String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
   "iu",
 );
-const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels})\s*[*_~\x60\]]`, "i");
+const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?:${linkNames})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "i");
 const privateLine =
   /@|https?:|!\[[^\]]*\]\(|\bwork authori[sz]ation\b|(?:^|[,，|·•▪●◦;:：>(]|\s[-–])\s*(?:\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:email|contact|phone|address|visa|references?|linkedin(?!\s+(?:and|or)\s+))\b)/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
@@ -273,6 +278,11 @@ function datedMetadata(line: string) {
     safeLine(suffix) && !isAction(suffix) && !hasRole(suffix);
 }
 
+export function competingPeriods(header: string, first: string) {
+  return period.test(header.replace(period, "")) ||
+    (period.test(header) && metadataRow(first) && period.test(first));
+}
+
 function metadataRow(line: string) {
   return !!line.trim() && !bullet.test(line) && (metadataOnly(line) || datedMetadata(line));
 }
@@ -319,22 +329,24 @@ export function describe(lines: string[]) {
     !sectionBoundary(lines[2] ?? "") && metadataRow(lines[2] ?? "")
   )
     count++;
+  let dates = lines.slice(0, count).map(row => row.match(period)?.[0]).find(Boolean) ?? "";
   while (count < lines.length && count < 5) {
     let index = count;
     while (index < 5 && lines[index]?.trim() === "") index++;
     const row = lines[index];
     if (!row || index >= 5 || sectionBoundary(row) || !metadataRow(row) || hasRole(row) || !safeRoleLine(row)) break;
+    const range = row.match(period)?.[0];
+    if (range && dates) break;
+    if (range) dates = range;
     count = index + 1;
   }
   let canInherit = true;
   let employer = "",
     job = "",
-    dates = "",
     location = "",
     team = "";
   for (const row of lines.slice(0, count)) {
     const date = row.match(period)?.[0];
-    if (date) dates = date;
     for (const part of parts(date ? clean(row).replace(date, "") : row)) {
       const label = part.match(metadataLabel);
       const key = label?.[1].toLowerCase();
@@ -353,10 +365,10 @@ export function describe(lines: string[]) {
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  const plain = text.replace(/[*_~`]/g, "");
+  const plain = text.replace(/[*_~`]/g, "").replace(technology, "");
   const normalized = plain.replace(/\s+/g, " ");
-  return !privateLine.test(normalized) && !privateLabel.test(plain) &&
-    !formattedLabel.test(text.replace(/\s+/g, " ")) &&
+  return !privateLine.test(normalized) && !privateLabel.test(plain) && !contactPrefix.test(plain) &&
+    !formattedLabel.test(text.replace(technology, "").replace(/\s+/g, " ")) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }
 
@@ -410,8 +422,7 @@ export const companySuffix =
 export function possibleJob(label: string) {
   const value = clean(label);
   const fields = parts(value);
-  if (fields.length > 1 && (fields.some(field => occupation.test(field)) ||
-      (value.includes("|") && fields.every(isName)))) return true;
+  if (fields.length > 1 && (fields.some(field => occupation.test(field)) || fields.every(isName))) return true;
   if (isAction(value)) return false;
   return value.split(/[|,()·•▪●◦]|\s+[-–]\s+/).some(part => {
     const fragment = clean(part);

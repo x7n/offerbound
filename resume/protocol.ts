@@ -1,5 +1,5 @@
 import { listedRole, segmentExperience } from "./template.ts";
-import { sectionBoundary, safeLine, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
+import { competingPeriods, sectionBoundary, safeLine, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -315,29 +315,16 @@ export function savedRoleMatches(
   item: Evidence & { excerpt: string },
   role: Association,
 ) {
-  const rows = block.trim().split(/\r?\n/);
-  const [header, ...body] = rows;
-  const marker = /^\s*[-*•]\s+/;
-  if (
-    header && body[0]?.trim() &&
-    !marker.test(header) && !/[:：]\s*\S/.test(header) &&
-    body.every((line) =>
-      (body.length === 1 || marker.test(line)) &&
-      !/[:：]|\s[-–]\s|\|/.test(line.replace(marker, "")),
-    )
-  )
-    return matchesRole(block, rows, item, role);
-  return !!matchingBlock(block, item, role, savedRole);
+  return savedRole(block) && matchesRole(block, roleLines(block), item, role);
 }
 
 export function matchingBlock(
   source: string,
   item: Evidence & { excerpt: string },
   role: Association,
-  valid = clearRole,
 ) {
   const matches = checkedRoleBlocks(source).filter(({ block }) =>
-    valid(block) && matchesRole(block, roleLines(block), item, role),
+    clearRole(block) && matchesRole(block, roleLines(block), item, role),
   );
   if (matches.some(match => !match.complete)) return;
   const headings = new Set(matches.map(({ block }) => roleLines(block)[0]));
@@ -398,7 +385,7 @@ export function storyRows(body: string[]) {
 export function clearRole(block: string) {
   const [header, ...body] = roleLines(block);
   const rows = storyRows(body);
-  return header.split("\n").every(safeRoleLine) &&
+  return !competingPeriods(header, body[0] ?? "") && header.split("\n").every(safeRoleLine) &&
     block.trim().slice(header.length).split("\n").every(safeLine) &&
     rows.every(line => !sectionBoundary(line) && safeLine(line) && !hasRole(line) && !roleInList(line)) &&
     roleStructure(header, rows);

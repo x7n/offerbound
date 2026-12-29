@@ -3797,7 +3797,8 @@ test("embedded private labels stay out of every selected section", () => {
     "**GitHub:**", "Portfolio:", "LinkedIn:", "Website:", "Social:", "Link:",
     "GitHub -", "Full name -", "Full   name\t", "Name –", "Portfolio =", "Social |",
     "GitHub username:", "**GitHub handle:**", "Portfolio website:", "Social account ID:",
-    "GitHub profile URL -", "LinkedIn user name:",
+    "GitHub profile URL -", "LinkedIn user name:", "GitHub (username):", "Portfolio [personal]:",
+    "**GitHub (public account):**", "Social （personal）:", "Website for contact:",
   ]) {
     const row = "Ruby, " + label + " confidential";
     const combined = block + "\n**Tools:** " + row;
@@ -3922,7 +3923,9 @@ test("nested job titles stay out of the preceding role regardless of case", () =
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
     "Oak | Director of Engineering", "Director of Engineering at Oak", "Oak · VP of Product",
-    "Oak | Head of Operations", "Oak, Director of Engineering",
+    "Oak, Director of Engineering",
+    ...[" | ", " · ", " • ", "\t", "  ", " - ", " – ", " at "].flatMap(separator =>
+      ["Oak" + separator + "Head of Operations", "Head of Operations" + separator + "Oak"]),
   ]) {
     const combined = block + "\n\n- " + title + "\n  - Managed a team.";
     const text = "Experience\n" + combined;
@@ -3965,7 +3968,7 @@ test("shortened and repeated originals retain saved roles and exact citations on
 });
 
 test("explicit contact separators keep handles out of skill extraction", () => {
-  for (const separator of [" - ", " – ", " = ", " | ", "\t", "  "]) {
+  for (const separator of [" - ", " – ", " = ", " | ", "\t", "  ", " (username): ", " [account]: ", " public profile: "]) {
     const text = "## Skills\nGitHub Actions\nGitHub" + separator + "mira-dev";
     expect(prepare(text, scanDestination).approval?.input.task.skills)
       .toEqual([{ label: "", value: "GitHub Actions" }]);
@@ -4125,5 +4128,51 @@ test("rescans map only unchanged one-to-one proposals without mutating the draft
     const mapped = applyScan(draft, initial, input, resolved, text);
     expect([...mapped]).toEqual(state === "unchanged" ? [current[0]] : []);
     expect(draft).toEqual(before);
+  }
+});
+
+test("intact saved multiline citations preserve approved prose through backup and rewrite", () => {
+  const contribution = "Collaboration with the product manager (contract)";
+  for (const newline of ["\n", "\r\n"]) {
+    const block = ["Pine | Engineer", "2020 - 2022", contribution].join(newline);
+    const source = { name: "Synthetic", text: "Experience" + newline + block };
+    for (const proposal of [false, true]) {
+      const companies = localCompanies(source.text.replace(contribution, "Built tools."));
+      const role = companies[0].roles[0];
+      role.sourceBlock = block;
+      const story = Object.assign(role.stories[0], {
+        contribution, wording: contribution, excerpt: contribution, approved: true,
+        proposal: proposal ? contribution : "", detected: !proposal,
+        origin: proposal ? { block, employer: "Pine", title: "Engineer", team: "", dates: "2020 - 2022" } : undefined,
+      });
+      expect(confirmedStories(companies, source)).toEqual([story]);
+      expect(restoredOriginal([{ companies }], source).blocks).toEqual([block]);
+      expect(completeRewriteFacts(story, source.text, block)).toBe(true);
+      expect(completeRewriteFacts(story, source.text + newline + " only in simulations", block)).toBe(false);
+      if (story.origin) {
+        story.origin.dates = role.dates = "2019 - 2022";
+        expect(confirmedStories(companies, source)).toEqual([]);
+        story.origin.dates = role.dates = "2020 - 2022";
+      }
+      story.wording = "Consulted 12 managers.";
+      expect(confirmedStories(companies, source)).toEqual([]);
+      story.wording = contribution;
+      story.excerpt = "Unrelated text";
+      expect(confirmedStories(companies, source)).toEqual([]);
+    }
+  }
+});
+
+test("competing periods cannot replace the cited role dates or claim ambiguous work", () => {
+  const other = "Oak | Designer\n- Made desks.";
+  for (const header of ["Pine | Engineer\n2020 - 2024", "Pine | Engineer | 2020 - 2024"]) {
+    for (const gap of ["\n", "\n\n"]) {
+      const block = header + gap + "2022 - 2023\n- Built tools.";
+      const text = ["Experience", block, other].join("\n\n");
+      expect(roleLines(block)[0]).toBe(header);
+      expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(false);
+      expect(localCompanies(text).map(c => c.employer)).toEqual(["Oak"]);
+      expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([other]);
+    }
   }
 });

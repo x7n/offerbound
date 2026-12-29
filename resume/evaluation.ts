@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { containsStoryTerm, sourceFacts, containsTerm, reviewText, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
-import { bullet, continuesBullet } from "./roles";
+import { containsStoryTerm, sourceFacts, containsTerm, reviewText, roleLines, savedRole, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
+import { bullet, continuesBullet, sectionBoundary } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
 
@@ -37,12 +37,21 @@ export function completeRewriteFacts(
   const normalized = block.trim().replace(/\r\n/g, "\n");
   const [heading, ...body] = roleLines(normalized);
   const exact = blocks.filter(({ text }) => text === block);
-  const matches = exact.length || !origin ? exact : blocks.filter(({ text }) => {
+  const matches: { scanText: string; offset: number }[] = exact.length || !origin ? exact : blocks.filter(({ text }) => {
     const role = text.replace(/\r\n/g, "\n");
     const [original] = roleLines(role);
     return original.endsWith(heading) &&
       role.startsWith(normalized, original.length - heading.length);
   });
+  if (!matches.length && savedRole(block)) {
+    const offset = source.indexOf(block);
+    const end = offset + block.length;
+    const next = source.slice(end).split("\n", 2);
+    if (offset >= 0 && offset === source.lastIndexOf(block) &&
+        !source.slice(source.lastIndexOf("\n", offset - 1) + 1, offset).trim() &&
+        !next[0].trim() && (!next[1]?.trim() || sectionBoundary(next[1])))
+      matches.push({ scanText: block, offset });
+  }
   let position = heading.length + 1;
   const selected = storyRows(body).map(row => {
     const content = row.replace(bullet, "").trimStart();
