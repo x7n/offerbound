@@ -664,7 +664,9 @@ export function appendSection(
   selection: string,
   checks: ReturnType<typeof sourceChecks>,
 ) {
-  for (const { employer, title, team, dates, ...item } of output.stories) {
+  const applied: Story[] = [];
+  for (const row of output.stories) {
+    const { employer, title, team, dates, ...item } = row;
     const association = { employer, title, team, dates };
     const block = matchingBlock(selection, item, association);
     if (!block || !checks.contains(block)) throw new Error("Missing source role");
@@ -714,17 +716,27 @@ export function appendSection(
           (item.excerpt.includes(s.contribution) &&
             s.contribution.includes(item.contribution))),
     );
-    const proposal = {
-      ...item,
-      id: crypto.randomUUID(),
-      origin: { block, ...association },
-      proposal: item.wording,
-      approved: false,
-    };
-    if (detected)
-      Object.assign(detected, proposal, { id: detected.id, detected: false });
-    else job.stories.push(proposal);
+    applied.push(applyProposal(job, block, row, detected));
   }
+  return applied;
+}
+
+export function applyProposal(
+  job: Role,
+  block: string,
+  { employer, title, team, dates, ...item }: Extract<Output, { stories: unknown }>["stories"][number],
+  detected?: Story,
+) {
+  const proposal = {
+    ...item,
+    id: detected?.id ?? crypto.randomUUID(),
+    origin: { block, employer, title, team, dates },
+    proposal: item.wording,
+    approved: false,
+  };
+  if (detected) return Object.assign(detected, proposal, { detected: false });
+  job.stories.push(proposal);
+  return proposal;
 }
 
 export type Change = (edit: (draft: Draft) => void) => void;

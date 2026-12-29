@@ -28,10 +28,11 @@ import {
 import { labels, type Entry } from "./Sharing";
 import {
   appendSection,
+  applyProposal,
   currentRevision,
   sourceChecks,
   type Change,
-  type Company,
+  type Story,
   type Draft,
   type Resume,
 } from "./store";
@@ -150,58 +151,68 @@ export function applyScan(
     }
   }
   const checks = sourceChecks({ text: source });
-  const accepted: ((typeof stories)[number] & { bind?: Company })[] = [];
-  for (const story of stories) {
-    const { block, item } = story;
-    if (!item.employer && !checks.unique(block)) continue;
-    const matches = initial.companies.flatMap((company) =>
+  const accepted: (() => void)[] = [];
+  const applied = new Set<Story>();
+  const completed = initial.receipts.some(
+    (r) => r.task === "Resume scan" && r.outcome === "Completed",
+  );
+  for (const { block, item, index } of stories) {
+    if (!checks.contains(block) || (!item.employer && !checks.unique(block))) continue;
+    const candidates = initial.companies.flatMap((company) =>
       company.roles
-        .filter((role) => role.sourceBlock === block)
+        .filter(({ sourceBlock }) => sourceBlock && (sourceBlock === block ||
+          (block.startsWith(sourceBlock) && /^\r?\n/.test(block.slice(sourceBlock.length)))))
         .map((role) => ({ company, role })),
     );
+    const exact = candidates.filter(({ role }) => role.sourceBlock === block);
+    const matches = exact.length ? exact : candidates;
     if (!matches.length) {
-      if (
-        initial.receipts.some(
-          (r) => r.task === "Resume scan" && r.outcome === "Completed",
-        )
-      )
-        continue;
-      accepted.push(story);
+      if (!completed)
+        accepted.push(() => applied.add(appendSection(d, { stories: [item] }, block, checks)[0]));
       continue;
     }
     if (matches.length !== 1) continue;
     const { company, role } = matches[0];
     const current = d.companies.find((c) => c.id === company.id);
     const job = current?.roles.find((r) => r.id === role.id);
-    if (!job || current?.employer !== company.employer) continue;
+    if (!job || !current || current.employer !== company.employer ||
+        role.title !== item.title || role.dates !== item.dates || role.team !== item.team) continue;
     const { stories: before, ...originalRole } = role;
-    const prior = before.find((s) => s.contribution === item.contribution);
-    if (!prior?.detected || !prior.excerpt || prior.approved) continue;
-    if (item.employer && !company.employer) {
-      if (
-        company.roles.length === 1 &&
-        job.title === item.title &&
-        !job.stories.some((s) => s.approved) &&
-        JSON.stringify(current) === JSON.stringify(company)
-      )
-        accepted.push({ ...story, bind: current });
-      continue;
-    }
     const { stories: after, ...currentRole } = job;
     if (JSON.stringify(originalRole) !== JSON.stringify(currentRole)) continue;
-    if (
-      JSON.stringify(prior) ===
-        JSON.stringify(after.find((s) => s.id === prior.id))
-    )
-      accepted.push(story);
-  }
-  for (const { item, block, bind } of accepted) {
-    if (bind) {
-      bind.employer = item.employer;
-      bind.roles[0].sourceEmployer = item.employer;
+    const original = role.sourceBlock!;
+    if (original !== block) {
+      if (completed || !checks.unique(block) ||
+          source.indexOf(original) !== source.lastIndexOf(original) ||
+          index < contributionsFor(original).length ||
+          current.employer !== (item.employer || role.sourceEmployer || "") ||
+          before.some(s => s.origin && !s.origin.employer && role.sourceEmployer)) continue;
+      accepted.push(() => {
+        job.sourceBlock = block;
+        applied.add(applyProposal(job, block, item));
+      });
+      continue;
     }
-    appendSection(d, { stories: [item] }, block, checks);
+    const prior = before[index];
+    if (!prior?.detected || !prior.excerpt || prior.approved ||
+        prior.contribution !== item.contribution || prior.wording !== item.contribution) continue;
+    const target = after.find(s => s.id === prior.id);
+    if (!target || JSON.stringify(prior) !== JSON.stringify(target)) continue;
+    const bind = item.employer && !company.employer;
+    if (bind) {
+      if (company.roles.length !== 1 || job.stories.some(s => s.approved) ||
+          JSON.stringify(current) !== JSON.stringify(company)) continue;
+    } else if (current.employer !== (item.employer || role.sourceEmployer || "")) continue;
+    accepted.push(() => {
+      if (bind) {
+        current.employer = item.employer;
+        job.sourceEmployer = item.employer;
+      }
+      applied.add(applyProposal(job, block, item, target));
+    });
   }
+  for (const apply of accepted) apply();
+  return applied;
 }
 
 export type Review = {
@@ -449,25 +460,19 @@ export function useUploadScan(
         let reviewed: ReturnType<typeof reviewStories> = [];
         const saved = await commit((d) => {
           if (canScanOriginal(initial.draft)) {
-            const stories = result.stories.map(({ block, item }) => ({
+            const stories = result.stories.map(({ block, item, index }) => ({
               block: localBlocks.get(block) ?? block,
-              item,
+              item, index,
             }));
-            applyScan(
+            const applied = applyScan(
               d,
               initial.draft,
               task,
               { ...result, stories },
               initial.source.text,
             );
-            const rows = reviewStories(d.companies);
-            const mapped = new Set(stories.map(({ block, item }) => {
-              const matches = rows.filter(({ story }) =>
-                story.origin?.block === block && story.contribution === item.contribution);
-              return matches.length === 1 ? matches[0] : undefined;
-            }));
-            if (!mapped.has(undefined) && mapped.size === stories.length)
-              reviewed = rows.filter(row => mapped.has(row));
+            if (applied.size === stories.length)
+              reviewed = reviewStories(d.companies).filter(row => applied.has(row.story));
           }
           d.receipts.push({
             ...running,

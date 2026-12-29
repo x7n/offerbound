@@ -202,16 +202,15 @@ export function continuesBullet(previous: string, line: string) {
   );
 }
 
-// A date range can be followed by a city or country without a region.
-function datedLocation(line: string) {
-  const [range, location, extra] = clean(line).split(/\s*\|\s*/);
+function datedMetadata(line: string) {
+  const [range, suffix, extra] = clean(line).split(/\s*\|\s*/);
   return extra === undefined && dateRange(range) &&
-    location && /^[\p{Lu}][\p{L} .'’-]{0,60}$/u.test(location) &&
-    safeLine(location) && !isAction(location) && !hasRole(location) ? location : "";
+    !!suffix && /^[\p{Lu}][\p{L} .'’-]{0,60}$/u.test(suffix) &&
+    safeLine(suffix) && !isAction(suffix) && !hasRole(suffix);
 }
 
 function metadataRow(line: string) {
-  return !!line.trim() && !bullet.test(line) && (metadataOnly(line) || !!datedLocation(line));
+  return !!line.trim() && !bullet.test(line) && (metadataOnly(line) || datedMetadata(line));
 }
 
 export function startsRole(lines: string[], start: number, index: number) {
@@ -272,11 +271,6 @@ export function describe(lines: string[]) {
   for (const row of lines.slice(0, count)) {
     const date = row.match(period)?.[0];
     if (date) dates = date;
-    const city = datedLocation(row);
-    if (city) {
-      location = city;
-      continue;
-    }
     for (const part of parts(date ? clean(row).replace(date, "") : row)) {
       const label = part.match(metadataLabel);
       const key = label?.[1].toLowerCase();
@@ -296,7 +290,10 @@ export function describe(lines: string[]) {
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
   const plain = text.replace(/[*_~`]/g, "").replace(/\s+/g, " ");
-  return plain.split(/[|·•▪●◦;]|\s+[-–]\s+/).every(part => !privateLine.test(part.trim())) &&
+  const fragments = text.split(/[,，|·•▪●◦;:：>[\]()]|\s+[-–]\s+|[*_~`]+/);
+  return !privateLine.test(plain) &&
+    !/\b(?:work authori[sz]ation|(?:email|contact|phone|address|visa|references?|linkedin|github|portfolio)\s*[:：])/i.test(plain) &&
+    fragments.every(part => !privateLine.test(part.trim())) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }
 export function narrative(value: string) {
@@ -352,5 +349,6 @@ export function possibleJob(label: string) {
 export function roleInList(line: string) {
   if (!bullet.test(line)) return false;
   const value = clean(line.split("\n")[0].replace(bullet, ""));
-  return !isAction(value) && possibleJob(value);
+  return !isAction(value) && possibleJob(value) &&
+    (parts(value).length > 1 || /[,()▪●◦]/.test(value) || !/\b\p{Ll}/u.test(value));
 }

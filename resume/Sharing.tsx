@@ -172,7 +172,12 @@ export function prepare(
   }
   for (const part of ["education", "summary"] as const) {
     if (eligible(t[part])) task[part] = t[part];
-    else omitted = true;
+    else if (part === "summary" && safeValue(t.summary)) {
+      for (const value of t.summary.split("\n").filter(line => line.trim())) {
+        if (eligible(value)) task.sections.push({ label: "Summary", value });
+        else omitted = true;
+      }
+    } else omitted = true;
   }
   for (const part of ["skills", "sections"] as const)
     for (const pair of t[part]) {

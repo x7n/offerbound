@@ -300,9 +300,9 @@ export function resolveScan(task: ScanTask, raw: unknown) {
   const roles = task.experience.map((block) => ({
     block,
     matches: roleEvidence(block),
+    remaining: contributionsFor(block),
   }));
   const stories = [];
-  const seen = new Set<string>();
   for (const row of experience) {
     if (!row.contribution.trim()) return;
     const fields = Object.entries(row);
@@ -310,20 +310,19 @@ export function resolveScan(task: ScanTask, raw: unknown) {
       fields.every(([field, value]) => matches(field, value, false)),
     );
     if (candidates.length !== 1) return;
-    const { block } = candidates[0];
+    const { block, remaining } = candidates[0];
     const item = asStory(row);
     if (matchingBlock(block, item, item) !== block) return;
-    const key = JSON.stringify([block, row.contribution]);
-    if (seen.has(key)) return;
-    seen.add(key);
-    stories.push({ block, item });
+    const index = remaining.indexOf(row.contribution);
+    if (index < 0) return;
+    remaining[index] = "";
+    stories.push({ block, item, index });
   }
   if (!fieldsFor(task, data).length) return;
   stories.sort((a, b) => {
     if (a.block !== b.block)
       return task.experience.indexOf(a.block) - task.experience.indexOf(b.block);
-    const rows = contributionsFor(a.block);
-    return rows.indexOf(a.item.contribution) - rows.indexOf(b.item.contribution);
+    return a.index - b.index;
   });
   return { data, stories };
 }

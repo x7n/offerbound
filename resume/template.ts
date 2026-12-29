@@ -257,7 +257,7 @@ export function readTemplate(text: string) {
     if (skill && (/^(technical )?skills$/i.test(section) ||
         (/^(professional )?summary$/i.test(section) &&
           /\b(?:skills|technical|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i.test(skill[1])))) {
-      flush();
+      if (/^(technical )?skills$/i.test(section)) flush();
       result.skills.push({ label: skill[1], value: skill[2] });
       continue;
     }
@@ -281,6 +281,12 @@ export function readTemplate(text: string) {
 // intact, but never turn a project heading, date or tool list into a claim.
 const contextLabel = /^(?:products?|domains?|projects?|tools|technologies|tech(?:nology)? stack)(?:\s*\/\s*(?:products?|domains?|projects?|tools|technologies))*$/i;
 
+function listContext(row: string) {
+  const value = row.replace(bullet, "").trim();
+  const label = value.match(/^(?:\*\*)?([^:*]+)(?:\*\*)?:(?:\*\*)?\s+\S/);
+  return !!label && contextLabel.test(label[1]);
+}
+
 export function listedRole(lines: string[], start = 0) {
   const { title, dates, count } = describe(lines.slice(start, start + 5));
   if (!title) return;
@@ -302,9 +308,7 @@ export function listedRole(lines: string[], start = 0) {
       i = date;
       continue;
     }
-    const value = row.replace(bullet, "").trim();
-    const label = value.match(/^(?:\*\*)?([^:*]+)(?:\*\*)?:(?:\*\*)?\s+\S/);
-    if (label && contextLabel.test(label[1])) {
+    if (listContext(row)) {
       structured = true;
       end = i + 1;
       continue;
@@ -378,7 +382,7 @@ export function segmentExperience(source: string, section = "") {
         if (employer && (hasWorkHeading || (!dates && !companySuffix.test(employer))))
           headlineNames.push(employer);
         scanText = "";
-      } else if (unsafe && !bullet.test(lines[end])) {
+      } else if (unsafe && !bullet.test(lines[end]) && !listContext(lines[end])) {
         const last = body.findLastIndex((line) => bullet.test(line));
         scanText = last > 0 ? rows.slice(0, count + last).join("\n").trimEnd() : "";
       }

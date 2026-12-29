@@ -13,7 +13,7 @@ import { prepare } from "../resume/Sharing";
 import { validateOutput } from "../resume/protocol";
 import { applyScan } from "../resume/Scanning";
 import { completeRewriteFacts, isImportedStory } from "../resume/evaluation";
-import { appendSection, sourceChecks, confirmedStories, localCompanies, type Draft } from "../resume/store";
+import { approvedText, appendSection, sourceChecks, confirmedStories, localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
 
@@ -3730,7 +3730,7 @@ test("a long structured resume keeps every role in a single bounded scan", () =>
     Array.from({ length: 7 }, (_, j) => "- Built tool " + j + ".").join("\n\n"));
   const text = "## Employment\n" + blocks.join("\n\n");
   expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual(blocks);
-  expect(localCompanies(text).map(group => group.roles[0].location)).toEqual(Array(8).fill("Dublin"));
+  expect(localCompanies(text).map(group => group.roles[0].location)).toEqual(Array(8).fill(""));
 });
 
 test("formatted private labels and list-item roles never become prior employer evidence", () => {
@@ -3765,7 +3765,7 @@ test("spaced dates and trailing tools stay with the heading and outside the stor
   const source = "## Experience\n" + block;
   expect(prepare(source, scanDestination).approval?.input.task.experience).toEqual([block]);
   expect(localCompanies(source)[0].roles[0]).toMatchObject({
-    dates: "2020 - 2022", location: "Dublin", stories: [{ contribution: "Built tools." }],
+    dates: "2020 - 2022", location: "", stories: [{ contribution: "Built tools." }],
   });
 });
 
@@ -3786,4 +3786,109 @@ test("lowercase nouns in a list do not turn a contribution into an employer", ()
   const source = "Experience\n" + block;
   expect(prepare(source, scanDestination).approval?.input.task.experience).toEqual([block]);
   expect(localCompanies(source)[0].roles[0].stories).toHaveLength(2);
+});
+
+test("embedded private labels stay out of every selected section", () => {
+  const block = "### Pine | Engineer\n\n- Built tools.";
+  for (const label of ["**Work authorization:**", "__Work   authorisation__", "~~Visa~~", "[Phone]:", "`References`"]) {
+    const row = "Ruby, " + label + " confidential";
+    const combined = block + "\n**Tools:** " + row;
+    const text = ["## Experience", combined, "## Education", row, "## Summary", row,
+      "## Skills", "CAD", row, "## Projects", row].join("\n");
+    const selected = prepare(text, scanDestination).approval!.input.task;
+    expect(selected.experience).toEqual([block]);
+    expect(JSON.stringify(selected)).not.toContain("confidential");
+    expect(scanTask.safeParse({ ...task, experience: [combined] }).success).toBe(false);
+  }
+});
+
+test("dated employment qualifiers remain verbatim without inventing a location", () => {
+  for (const suffix of ["Full Time", "Platform Team", "Dublin", "Location: Dublin", "Remote"]) {
+    const block = "Pine | Engineer\n2020 - 2022 | " + suffix + "\n- Built tools.";
+    const text = "Experience\n" + block;
+    expect(localCompanies(text)[0].roles[0]).toMatchObject({
+      sourceBlock: block, dates: "2020 - 2022",
+      location: suffix === "Remote" ? "Remote" : suffix === "Location: Dublin" ? "Dublin" : "",
+    });
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+  }
+});
+
+test("collaborator bullets survive recognition and confirmed legacy exports", () => {
+  for (const contribution of ["Collaboration with the product manager", "Collaboration with the\n  Product Manager"]) {
+    const block = "Pine | Engineer\n- " + contribution;
+    const text = "Experience\n" + block;
+    const companies = localCompanies("Experience\nPine | Engineer\n- Built tools.");
+    const role = companies[0].roles[0];
+    role.sourceBlock = block;
+    Object.assign(role.stories[0], { contribution, excerpt: "- " + contribution, wording: contribution, approved: true });
+    const draft = { revision: 0, companies, template: readTemplate(text), receipts: [], findings: [] };
+    expect(approvedText({ id: "synthetic", draft, source: { name: "Synthetic", text } })).toBe(contribution);
+    expect(localCompanies(text)[0].roles[0].stories[0].contribution).toBe(contribution);
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+  }
+});
+
+test("saved-original scans extend legacy blocks without replacing approved or edited stories", () => {
+  const old = "Pine | Engineer\n- Built tools.";
+  const block = old + "\n\n- Made desks.";
+  const text = "Experience\n" + block;
+  const input = { ...task, experience: [block] };
+  const experience = ["Built tools.", "Made desks."].map(contribution =>
+    ({ employer: "Pine", title: "Engineer", dates: "", team: "", contribution }));
+  const resolved = resolveScan(input, { ...result, experience })!;
+  for (const state of ["approved", "edited", "removed", "untouched"]) {
+    const companies = localCompanies("Experience\n" + old);
+    const stories = companies[0].roles[0].stories;
+    if (state === "approved") stories[0].approved = true;
+    if (state === "edited") stories[0].wording = "My saved edit";
+    if (state === "removed") stories.pop();
+    const initial = { revision: 0, companies, template: readTemplate(text), receipts: [], findings: [] };
+    const draft = structuredClone(initial);
+    applyScan(draft, initial, input, resolved, text);
+    expect(draft.companies).toHaveLength(1);
+    expect(draft.companies[0].roles).toHaveLength(1);
+    const role = draft.companies[0].roles[0];
+    expect(role.stories.slice(0, -1)).toEqual(stories);
+    expect(role.stories.at(-1)?.proposal).toBe("Made desks.");
+    expect(confirmedStories(draft.companies, { name: "Synthetic", text }))
+      .toEqual(state === "approved" ? stories : []);
+  }
+});
+
+test("dated projects consume identical bullets once per occurrence in source order", () => {
+  const block = ["### Pine | Engineer", "2020 - 2022", "#### Gallery", "2020 - 2021",
+    "- Maintained dashboards.", "- Built tools.", "#### Workshop", "2021 - 2022",
+    "- Maintained dashboards."].join("\n");
+  const repeated = { employer: "Pine", title: "Engineer", team: "", dates: "2020 - 2022", contribution: "Maintained dashboards." };
+  const rows = [repeated, repeated, { ...repeated, contribution: "Built tools." }];
+  const input = { ...task, experience: [block] };
+  expect(validateScan(input, { ...result, experience: [...rows, repeated] })).toBeUndefined();
+  expect(resolveScan(input, { ...result, experience: rows })?.stories.map(s => s.item.contribution))
+    .toEqual(["Maintained dashboards.", "Built tools.", "Maintained dashboards."]);
+  for (const protect of [true, false]) {
+    const { draft, apply } = scanDraft([block], rows);
+    const stories = draft.companies[0].roles[0].stories;
+    const ids = stories.map(s => s.id);
+    stories[0].approved = protect;
+    apply();
+    expect(stories.map(s => s.id)).toEqual(ids);
+    expect(stories.map(s => s.proposal)).toEqual([protect ? "" : repeated.contribution, "Built tools.", repeated.contribution]);
+    expect(stories[0].approved).toBe(protect);
+  }
+});
+
+test("inline skills preserve summary prose as separate exact scan excerpts", () => {
+  const text = "## Summary\nBuilds displays.\n**Technical skills:** CAD\nDesigns furniture.";
+  const template = readTemplate(text);
+  expect(template.summary).toBe("Builds displays.\nDesigns furniture.");
+  for (const detected of [template, undefined]) {
+    const selected = prepare(text, scanDestination, detected).approval!.input.task;
+    expect(selected.skills).toEqual([{ label: "Technical skills", value: "CAD" }]);
+    expect(selected.summary).toBe("");
+    expect(selected.sections).toEqual([
+      { label: "Summary", value: "Builds displays." },
+      { label: "Summary", value: "Designs furniture." },
+    ]);
+  }
 });
