@@ -18,6 +18,9 @@ test("only complete, ordered source phrases can become a proposal", () => {
     ["Skip Recruiter, Coding, and System design. Only Behavioral remains", "Coding"],
     ["Recruiter, Coding, and System design are excluded.", "Coding"],
     ["1.5 hours Coding", "5 hours Coding"],
+    ["1.30 min Coding", "30 min Coding"],
+    ["Duration 1. 30 min Coding", "30 min Coding"],
+    ["1. 15-30 min Coding", "30 min Coding"],
     [".5 hours Coding", "5 hours Coding"],
     ["30–45 min Coding", "45 min Coding"],
     ["30\u201445 min Coding", "45 min Coding"],
@@ -77,6 +80,30 @@ test("only complete, ordered source phrases can become a proposal", () => {
   };
   const separate = { stages: [first, second] };
   for (const newline of ["\n", "\r\n"]) {
+    const crossed = "30 min" + newline + "Design";
+    expect(
+      validateCoach(task("Coding " + crossed), {
+        stages: [first, { name: "Design", rounds: [{ source: crossed, type: "Other" }] }],
+      }),
+    ).toBeUndefined();
+    for (const source of [
+      crossed,
+      "Coding" + newline + "30 min",
+      "Coding (" + newline + "30 min)",
+      "Coding 30" + newline + "min",
+      "Coding" + newline + "Design",
+    ]) {
+      expect(parseRound(source)).toEqual({ name: source });
+      expect(validateCoach(task(source), output(source, source))).toBeUndefined();
+    }
+    const label = "Final" + newline + "Onsite";
+    expect(
+      validateCoach(task(label + ": Coding"), output("Coding", label)),
+    ).toBeUndefined();
+    const nested = task(["Excluded:", " Onsite:", " Coding", "Required:", " System design"].join(newline));
+    expect(validateCoach(nested, output("Coding"))).toBeUndefined();
+    expect(validateCoach(nested, output("Coding", "Onsite"))).toBeUndefined();
+    expect(validateCoach(nested, { stages: [second] })).toEqual({ stages: [second] });
     const list = task(["Excluded:", "Coding", "", "Required:", "System design"].join(newline));
     expect(validateCoach(list, separate)).toBeUndefined();
     expect(validateCoach(list, { stages: [second] })).toEqual({ stages: [second] });
@@ -172,6 +199,10 @@ test("only complete, ordered source phrases can become a proposal", () => {
       { name: "Design", rounds: [{ ...design, source: b }] },
     ];
     for (const newline of ["\n", "\r\n"]) {
+      const numbered = task(["1. " + a, "2. " + b].join(newline));
+      expect(validateCoach(numbered, { stages })).toEqual({ stages });
+      const nested = task(["Estimated durations:", " Onsite:", " " + a].join(newline));
+      expect(validateCoach(nested, { stages: [stages[0]] })).toBeUndefined();
       const estimated = task(["Estimated durations:", a, b].join(newline));
       expect(validateCoach(estimated, { stages })).toBeUndefined();
       const later = task(["Estimated durations:", "Coding", b].join(newline));
