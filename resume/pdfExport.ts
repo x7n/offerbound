@@ -27,6 +27,7 @@ export async function pdf(lines: Paragraphs) {
   ]);
   const doc = new PDFDocument({ size: "LETTER", margin, font: "" });
   const blob = toBlob(doc);
+  const width = doc.page.width - 2 * margin;
   const rows = lines.flatMap(line => line.text.split("\n").map((text, index) => ({
     ...line, text: text || " ", before: index === 0 ? line.before : 0,
   }))).map(({ text, size, bold, before, color }) => {
@@ -62,9 +63,15 @@ export async function pdf(lines: Paragraphs) {
       doc.addPage();
     if (doc.y > margin) doc.y += before;
     doc.fontSize(size).fillColor("#" + color);
-    runs.forEach(({ bytes, text }, i) =>
-      doc.font(bytes).text(text, { continued: i < runs.length - 1 }),
-    );
+    runs.forEach(({ bytes, text }, i) => {
+      // PDFKit can count the previous font's advance twice when deciding
+      // whether to split an oversized word. Give such runs a fresh line.
+      const next = runs[i + 1];
+      const continued = !!next && !next.text.split(/\s+/u).some(word =>
+        doc.font(next.bytes).widthOfString(word) > width,
+      );
+      doc.font(bytes).text(text, { continued });
+    });
   }
   doc.end();
   return blob;

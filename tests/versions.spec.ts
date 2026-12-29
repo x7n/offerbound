@@ -601,8 +601,9 @@ test("formatted downloads use only the selected saved wording, including submitt
   await page.getByText("Save version", { exact: true }).click();
   await expect(page.getByText("Open and edit")).toBeVisible();
   const { resumeId, versionId } = app.submitted;
+  const identifier = "中".repeat(40) + "Ł" + "a".repeat(150) + "END";
   const heading = "Staff Engineer, " + "International Infrastructure & Developer Experience ".repeat(4);
-  await page.evaluate(({ resumeId, versionId, heading }) => new Promise<void>((resolve, reject) => {
+  await page.evaluate(({ resumeId, versionId, heading, identifier }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("offerbound-resumes");
     request.onsuccess = () => {
       const db = request.result;
@@ -613,7 +614,7 @@ test("formatted downloads use only the selected saved wording, including submitt
       read.onsuccess = () => {
         const version = read.result;
         Object.assign(version.template, {
-          name: "Zoë Łukasz 张三", summary: "東京\nŁódź", custom: [{ label: "Availability", value: "München & 京都" }],
+          name: "Zoë Łukasz 张三", summary: "東京\nŁódź\n" + identifier, custom: [{ label: "Availability", value: "München & 京都" }],
           skills: [{ label: "Languages", value: "C++, Go <3" }],
           schools: [{ school: "Université", degree: "BS", subject: "Math", dates: "2012", location: "Paris", details: "Honors" }],
           sections: [{ label: "Awards", value: "Best in class" + "\n \t".repeat(50) }],
@@ -629,7 +630,7 @@ test("formatted downloads use only the selected saved wording, including submitt
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onabort = () => reject(tx.error);
     };
-  }), { resumeId, versionId, heading });
+  }), { resumeId, versionId, heading, identifier });
   await page.getByText("Open and edit").click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const preview = page.locator(".snapshot");
@@ -687,6 +688,10 @@ test("formatted downloads use only the selected saved wording, including submitt
   for (let i = 1; i <= parsed.numPages; i++) {
     const sheet = await parsed.getPage(i);
     const { items } = await sheet.getTextContent();
+    for (const item of items) {
+      if ("str" in item && item.str.trim())
+        expect(item.transform[4] + item.width).toBeLessThanOrEqual(sheet.view[2] - 47);
+    }
     if (i === 1) {
       const text = items.filter(item => "str" in item);
       const tokyo = text.find(item => item.str === "東京");
@@ -710,7 +715,7 @@ test("formatted downloads use only the selected saved wording, including submitt
   const wording = "Reduced latency by 25% – “fast” isn’t enough.";
   const expected = [
     "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 京都",
-    "", "Summary", "東京", "Łódź", "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
+    "", "Summary", "東京", "Łódź", identifier, "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
     heading + " · Platform · 2020–2025 · Zürich", "Reliability", wording,
     "Engineer · 2012–2020 · Oslo",
     ...Array.from({ length: 72 }, (_, i) => "Project " + i + ". " + wording),
@@ -721,7 +726,9 @@ test("formatted downloads use only the selected saved wording, including submitt
   await preview.getByText("Download full resume (.txt)").click();
   expect(await readFile(await (await txt).path(), "utf8")).toBe(expected.join("\n") + "\n \t".repeat(50));
   const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
-  for (const text of [pages.join(" "), wordText])
+  // Only the long identifier can wrap in the middle of a word.
+  const pdfText = pages.join(" ").replace(/中[\s中Ła]*END/u, token => token.replace(/\s/g, ""));
+  for (const text of [pdfText, wordText])
     expect(normalize(text)).toBe(normalize(expected.slice(1).join(" ")));
   expect(unexpected).toEqual([]);
   expect(await state()).toEqual(before);
