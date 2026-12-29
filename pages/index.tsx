@@ -14,7 +14,8 @@ import {
   Target,
   BookOpen,
 } from "lucide-react";
-import Intake, { type IntakePageProps } from "../Intake";
+import type { TargetNavigation } from "../readiness";
+import Intake from "../Intake";
 import { questions } from "../plan";
 import {
   readiness,
@@ -23,7 +24,7 @@ import {
   roleName,
 } from "../readiness";
 
-export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
+export default function Today(props: TargetNavigation) {
   const { plan } = props;
   const today = useLocalDate();
   const now = useLocalTime();
@@ -79,7 +80,7 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
       )}
       {results}
       {showIntake && (
-        <Intake navigation={props} setHasDraft={props.setHasDraft} />
+        <Intake navigation={props} />
       )}
       {!priority && <section className="hero">
         <span className="caption">
@@ -150,13 +151,7 @@ export default function Today(props: IntakePageProps & { hasDraft: boolean }) {
           </Link>
         </div>
         {firstVisit && (
-          <Link
-            className="connect"
-            href="/agents"
-            target={props.hasDraft ? "_blank" : undefined}
-            rel={props.hasDraft ? "noopener" : undefined}
-            aria-label={props.hasDraft ? "Connect a personal agent (opens in a new tab)" : undefined}
-          >
+          <Link className="connect" href="/agents">
             Connect a personal agent
           </Link>
         )}

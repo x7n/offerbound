@@ -442,7 +442,7 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
   }
 });
 
-test("Settings opens separately from editors and preserves unsaved work", async ({
+test("Settings opens in place and Back preserves unsaved work", async ({
   page,
   context,
 }) => {
@@ -450,14 +450,15 @@ test("Settings opens separately from editors and preserves unsaved work", async 
   async function visitAgents(label: string, draft: string, name = "Settings") {
     const field = page.getByLabel(label);
     await field.fill(draft);
-    const link = page.getByRole("link", { name: name + " (opens in a new tab)" });
-    if (name === "Settings") await expect(link.locator("svg")).toBeVisible();
-    const opened = context.waitForEvent("page");
-    await link.click();
-    const agents = await opened;
-    await expect(agents.getByRole("heading", { name: "Personal agents" })).toBeVisible();
-    expect(await agents.evaluate(() => window.opener === null)).toBe(true);
-    await agents.close();
+    const url = page.url();
+    const link = page.getByRole("link", { name, exact: true });
+    if (name === "Settings") await link.press("Enter");
+    else await link.click();
+    await expect(page).toHaveURL(/\/agents$/);
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeFocused();
+    expect(context.pages()).toHaveLength(1);
+    await page.goBack();
+    await expect(page).toHaveURL(url);
     await expect(field).toHaveValue(draft);
   }
   const posting = "Paste a job URL";
