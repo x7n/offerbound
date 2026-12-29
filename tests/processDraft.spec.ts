@@ -1,0 +1,598 @@
+import { test, expect } from "@playwright/test";
+import { coaching, validateCoach } from "../coaching";
+import { parseRound } from "../processDraft";
+
+test("only complete, ordered source phrases can become a proposal", () => {
+  const task = (description: string) =>
+    coaching.parse({
+      provider: "codex",
+      engine: "gpt-6.2-sol",
+      coach: { kind: "process", description },
+    }).coach;
+  const output = (source: string, name = "Coding") => ({
+    stages: [{ name, rounds: [{ source, type: "Coding" }] }],
+  });
+  for (const [description, source] of [
+    ["30-45 min Coding", "45 min Coding"],
+    ["30 to 45 min Coding", "45 min Coding"],
+    ["Skip Recruiter, Coding, and System design. Only Behavioral remains", "Coding"],
+    ["Recruiter, Coding, and System design are excluded.", "Coding"],
+    ["1.5 hours Coding", "5 hours Coding"],
+    ["1.30 min Coding", "30 min Coding"],
+    ["Duration 1. 30 min Coding", "30 min Coding"],
+    ["Start time: 10:30. 1. 45 min Coding", "45 min Coding"],
+    ["Start time: 10:30, 30-45 min Coding", "45 min Coding"],
+    ["Time ratio: 10:30. 45 min Coding", "45 min Coding"],
+    ["Time: 60:40, 45 min Coding", "45 min Coding"],
+    ["1. 15-30 min Coding", "30 min Coding"],
+    [".5 hours Coding", "5 hours Coding"],
+    ["30–45 min Coding", "45 min Coding"],
+    ["30\u201445 min Coding", "45 min Coding"],
+    ["Approx. 30 min Coding", "30 min Coding"],
+    ["Approx. Coding (30 min)", "Coding (30 min)"],
+    ["Est. Coding 30 min", "Coding 30 min"],
+    ["Coding 1 hour 30 minutes", "Coding 1 hour"],
+    ["1 hour and 30 minutes Coding", "30 minutes Coding"],
+    ["Coding 1 hour, 30 minutes", "Coding 1 hour"],
+    ["Coding 1 hour and a half", "Coding 1 hour"],
+    ["Coding: 30 min preparation, interview duration TBD", "Coding: 30 min"],
+    ["Coding 45 min maximum", "Coding 45 min"],
+    ["Coding 30 min?", "Coding 30 min"],
+    ["Coding (30 min)?", "Coding (30 min)"],
+    ["30 min Coding?", "30 min Coding"],
+    ["Coding 30 min? Then Design", "Coding 30 min"],
+    [">30 min Coding", "30 min Coding"],
+    ["<30 min Coding", "30 min Coding"],
+    ["Max 30 min Coding", "30 min Coding"],
+    ["Min 30 min Coding", "30 min Coding"],
+    ["Coding max 30 min", "Coding max 30 min"],
+    ["Coding 30 min+", "Coding 30 min"],
+    ["Coding (30 min)+", "Coding (30 min)"],
+    ["30 min Coding max", "30 min Coding"],
+    ["Coding 30 min, possibly 45 min", "Coding 30 min"],
+    ["30 min Coding, possibly 45 min", "30 min Coding"],
+    ["Probably 30 min Coding", "30 min Coding"],
+    ["Coding is not part of the process. Only System design", "Coding"],
+    ["Coding was excluded", "Coding"],
+    ["At most 45 min Coding", "45 min Coding"],
+    ["No Coding, only System design", "Coding"],
+    ["Skip 30 min Coding", "30 min Coding"],
+    ["Coding", "Coding 60 min"],
+    ["Coding", "Cod"],
+  ])
+    expect(validateCoach(task(description), output(source))).toBeUndefined();
+  expect(
+    validateCoach(task("Coding then Onsite"), output("Coding", "site")),
+  ).toBeUndefined();
+  expect(
+    validateCoach(task("No onsite, only Coding"), output("Coding", "onsite")),
+  ).toBeUndefined();
+  expect(validateCoach(task("Coding"), output("Coding"))).toEqual(
+    output("Coding"),
+  );
+  for (const source of ["Coding 45 min", "45 min Coding"]) {
+    expect(validateCoach(task(source), output(source, source))).toBeUndefined();
+    expect(validateCoach(task(source), output(source))).toEqual(output(source));
+  }
+  const first = output("Coding").stages[0];
+  const second = {
+    name: "System design",
+    rounds: [{ source: "System design", type: "System design" }],
+  };
+  const grouped = {
+    stages: [{ name: "Coding", rounds: [...first.rounds, ...second.rounds] }],
+  };
+  const separate = { stages: [first, second] };
+  for (const newline of ["\n", "\r\n"]) {
+    for (const marker of ["", "1. "]) {
+      const excluded = task(
+        ["Excluded:", "", marker + "Coding", "Required:", "", marker + "System design"].join(newline),
+      );
+      expect(validateCoach(excluded, separate)).toBeUndefined();
+      expect(validateCoach(excluded, { stages: [second] })).toEqual({ stages: [second] });
+      const timed = output("Coding 30 min");
+      for (const heading of ["Estimated durations:", "Excluded:"]) {
+        const list = task([heading, "", marker + "Coding 30 min"].join(newline));
+        expect(validateCoach(list, timed)).toBeUndefined();
+        const nested = task([heading, "", " Onsite:", "", "  " + marker + "Coding 30 min"].join(newline));
+        expect(validateCoach(nested, timed)).toBeUndefined();
+      }
+      const confirmed = task(
+        ["Estimated durations:", "", "Confirmed:", "", marker + "Coding 30 min"].join(newline),
+      );
+      expect(validateCoach(confirmed, timed)).toEqual(timed);
+    }
+    const crossed = "30 min" + newline + "Design";
+    expect(
+      validateCoach(task("Coding " + crossed), {
+        stages: [first, { name: "Design", rounds: [{ source: crossed, type: "Other" }] }],
+      }),
+    ).toBeUndefined();
+    for (const source of [
+      crossed,
+      "Coding" + newline + "30 min",
+      "Coding (" + newline + "30 min)",
+      "Coding 30" + newline + "min",
+      "Coding" + newline + "Design",
+    ]) {
+      expect(parseRound(source)).toEqual({ name: source });
+      expect(validateCoach(task(source), output(source, source))).toBeUndefined();
+    }
+    const label = "Final" + newline + "Onsite";
+    expect(
+      validateCoach(task(label + ": Coding"), output("Coding", label)),
+    ).toBeUndefined();
+    const nested = task(["Excluded:", " Onsite:", " Coding", "Required:", " System design"].join(newline));
+    expect(validateCoach(nested, output("Coding"))).toBeUndefined();
+    expect(validateCoach(nested, output("Coding", "Onsite"))).toBeUndefined();
+    expect(validateCoach(nested, { stages: [second] })).toEqual({ stages: [second] });
+    const list = task(["Excluded:", "Coding", "", "Required:", "System design"].join(newline));
+    expect(validateCoach(list, separate)).toBeUndefined();
+    expect(validateCoach(list, { stages: [second] })).toEqual({ stages: [second] });
+    expect(
+      validateCoach(task(["Excluded:", "Intro", "Coding"].join(newline)), output("Coding")),
+    ).toBeUndefined();
+    expect(
+      validateCoach(task(["Excluded:", "Onsite: Coding"].join(newline)), output("Coding", "Onsite")),
+    ).toBeUndefined();
+  }
+  for (const description of [
+    "Either Coding or System design",
+    "Coding or System design",
+  ]) {
+    expect(validateCoach(task(description), grouped)).toBeUndefined();
+    expect(validateCoach(task(description), separate)).toBeUndefined();
+  }
+  for (const separator of [" then ", ", followed by ", " → "]) {
+    const sequence = task("Coding" + separator + "System design");
+    expect(validateCoach(sequence, grouped)).toBeUndefined();
+    expect(validateCoach(sequence, separate)).toEqual(separate);
+    expect(
+      validateCoach(task("Onsite: Intro" + separator + "Coding"), output("Coding", "Onsite")),
+    ).toBeUndefined();
+  }
+  expect(
+    validateCoach(task("Coding, System design is not included"), grouped),
+  ).toBeUndefined();
+  expect(
+    validateCoach(task("Onsite: Coding is excluded"), output("Coding", "Onsite")),
+  ).toBeUndefined();
+  for (const description of [
+    "Coding and System design in sequence",
+    "In sequence: Coding and System design",
+    "Coding and System design sequentially",
+    "Coding first, System design second",
+    "First Coding, second System design",
+    "First, Coding. Second, System design.",
+    "1st: Coding. 2nd: System design.",
+    "Coding 1st, System design 2nd",
+    "Coding and System design, in that order",
+  ]) {
+    expect(validateCoach(task(description), grouped)).toBeUndefined();
+    expect(validateCoach(task(description), separate)).toEqual(separate);
+  }
+  for (const description of [
+    "Coding second, System design first",
+    "Second Coding, first System design",
+    "Second, Coding. First, System design.",
+    "2nd: Coding. 1st: System design.",
+    "First, Coding. First, System design.",
+    "Coding 2nd, System design 1st",
+    "Coding last, System design first",
+    "Coding after System design",
+    "Coding preceded by System design",
+    "Before Coding, System design",
+  ]) {
+    expect(validateCoach(task(description), grouped)).toBeUndefined();
+    expect(validateCoach(task(description), separate)).toBeUndefined();
+  }
+  expect(
+    validateCoach(
+      task("Estimated durations: Coding 30 min"),
+      output("Coding 30 min", "Estimated durations"),
+    ),
+  ).toBeUndefined();
+  expect(
+    validateCoach(
+      task("Skip Recruiter, onsite: Coding, and System design"),
+      output("Coding", "onsite"),
+    ),
+  ).toBeUndefined();
+  const coding = { source: "Coding 30 min", type: "Coding" };
+  const design = { source: "45 min Design", type: "System design" };
+  const untimed = { source: "Design", type: "System design" };
+  for (const stages of [
+    [{ name: "Coding", rounds: [coding, untimed] }],
+    [
+      { name: "Coding", rounds: [coding] },
+      { name: "Design", rounds: [untimed] },
+    ],
+  ])
+    expect(
+      validateCoach(task("Coding 30 min and Design, all times approximate"), { stages }),
+    ).toBeUndefined();
+  for (const [a, b] of [
+    ["Coding 30 min", "Design 45 min"],
+    ["Coding (30 min)", "Design (45 min)"],
+    ["30 min Coding", "45 min Design"],
+  ]) {
+    const stages = [
+      { name: "Coding", rounds: [{ ...coding, source: a }] },
+      { name: "Design", rounds: [{ ...design, source: b }] },
+    ];
+    for (const newline of ["\n", "\r\n"]) {
+      const numbered = task(["1. " + a, "2. " + b].join(newline));
+      expect(validateCoach(numbered, { stages })).toEqual({ stages });
+      const nested = task(["Estimated durations:", " Onsite:", " " + a].join(newline));
+      expect(validateCoach(nested, { stages: [stages[0]] })).toBeUndefined();
+      const estimated = task(["Estimated durations:", a, b].join(newline));
+      expect(validateCoach(estimated, { stages })).toBeUndefined();
+      const later = task(["Estimated durations:", "Coding", b].join(newline));
+      expect(
+        validateCoach(later, { stages: [first, stages[1]] }),
+      ).toBeUndefined();
+      const excluded = task(["Excluded:", a, b].join(newline));
+      expect(validateCoach(excluded, { stages })).toBeUndefined();
+      const exact = task(["Durations:", a, b].join(newline));
+      expect(validateCoach(exact, { stages })).toEqual({ stages });
+    }
+    expect(
+      validateCoach(task(a + " second, " + b + " first"), { stages }),
+    ).toBeUndefined();
+    for (const separator of ["\n", "\r\n", " first, ", " -> ", " → "]) {
+      const description = a + separator + b;
+      expect(validateCoach(task(description), { stages })).toEqual({ stages });
+      expect(
+        validateCoach(task(description), {
+          stages: [{ name: "Coding", rounds: stages.flatMap((s) => s.rounds) }],
+        }),
+      ).toBeUndefined();
+    }
+  }
+  const adjacent = task("Coding 30 min, 45 min Design");
+  for (const stages of [
+    [{ name: "Coding", rounds: [coding, design] }],
+    [
+      { name: "Coding", rounds: [coding] },
+      { name: "Design", rounds: [design] },
+    ],
+  ]) {
+    expect(validateCoach(adjacent, { stages })).toEqual({ stages });
+    expect(
+      validateCoach(task("Either Coding 30 min or 45 min Design"), { stages }),
+    ).toBeUndefined();
+    expect(
+      validateCoach(task("Coding 30 min, skip 45 min Design"), { stages }),
+    ).toBeUndefined();
+  }
+  expect(parseRound(coding.source)).toEqual({ name: "Coding", minutes: 30 });
+  expect(parseRound(design.source)).toEqual({ name: "Design", minutes: 45 });
+  for (const name of [
+    "Coding probably 45 min",
+    "Coding at most 45 min",
+    "Coding at least 45 min",
+    "30 min Coding preparation",
+    "Coding: 30 min preparation, interview duration TBD",
+  ])
+    expect(parseRound(name)).toEqual({ name });
+  expect(parseRound("Coding 1 hour 30 minutes").minutes).toBeUndefined();
+  expect(parseRound("Coding 30-45 min").minutes).toBeUndefined();
+  expect(parseRound("Coding (1.5 hours)")).toEqual({
+    name: "Coding",
+    minutes: 90,
+  });
+});
+
+test("a combined time cannot become an individual round duration", () => {
+  for (const [description, a, b] of [
+    ["60 min Coding & Design", "60 min Coding", "Design"],
+    ["60 min Coding + Design", "60 min Coding", "Design"],
+    ["60 min Coding / Design", "60 min Coding", "Design"],
+    ["60 min Coding, Design", "60 min Coding", "Design"],
+    ["Coding and Design (60 min). Time distributed 50/50.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 60:40.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 60%:40%.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10 % : 30.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10:30 %.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10.5:30.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10:30.5.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 010:30.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10:3.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10 % / 30 %.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time ratio: 10:30.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10:90.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time allocation: 60:40.", "Coding", "Design (60 min)"],
+    ["60 min Coding and Design, both rounds together", "60 min Coding", "Design"],
+    ["60 min Coding and Design", "60 min Coding", "Design"],
+    ["Coding and Design 60 min, distributed evenly", "Coding", "Design 60 min"],
+    ["60 min Coding and Design combined", "60 min Coding", "Design"],
+    ["Coding and Design 60 min combined", "Coding", "Design 60 min"],
+    ["Combined time:\nCoding (60 min)\nDesign", "Coding (60 min)", "Design"],
+    ["60 min Coding and Design in total", "60 min Coding", "Design"],
+    ["60 min Coding and Design, split evenly", "60 min Coding", "Design"],
+    ["60 min Coding and Design. Split evenly.", "60 min Coding", "Design"],
+    ["Coding and Design 60 min\nSplit evenly.", "Coding", "Design 60 min"],
+    ["Shared budget. Coding (60 min) and Design", "Coding (60 min)", "Design"],
+    ["60 min Coding and Design, divided equally", "60 min Coding", "Design"],
+    ["Shared time:\nCoding (60 min)\nDesign", "Coding (60 min)", "Design"],
+    ["60 min Coding and Design, distributed evenly", "60 min Coding", "Design"],
+    ["Across both rounds: Coding (60 min) and Design", "Coding (60 min)", "Design"],
+    ["Coding and Design (60 min), jointly", "Coding", "Design (60 min)"],
+    ["60 min Coding and Design in all", "60 min Coding", "Design"],
+    ["60 min Coding and Design, 30 minutes each", "60 min Coding", "Design"],
+    ["60 min Coding and Design. 30 minutes each", "60 min Coding", "Design"],
+    ["30 minutes each: Coding and Design 60 min", "Coding", "Design 60 min"],
+  ]) {
+    const coding = { source: a, type: "Coding" };
+    const design = { source: b, type: "System design" };
+    for (const stages of [
+      [{ name: "Coding", rounds: [coding, design] }],
+      [
+        { name: "Coding", rounds: [coding] },
+        { name: "Design", rounds: [design] },
+      ],
+    ])
+      expect(validateCoach({ kind: "process", description }, { stages })).toBeUndefined();
+  }
+  const rounds = [
+    { source: "Coding", type: "Coding" },
+    { source: "Design", type: "System design" },
+  ];
+  for (const description of [
+    "60 min Coding & Design",
+    "Coding and Design (60 min). Time: 60%:40%.",
+    "Coding and Design (60 min). Time distributed 50/50.",
+    "60 min Coding and Design, both rounds together",
+    "60 min Coding and Design combined",
+    "60 min Coding and Design, split evenly",
+    "60 min Coding and Design. Split evenly.",
+    "Coding and Design 60 min\nSplit evenly.",
+    "60 min Coding and Design, 30 minutes each",
+  ]) {
+    for (const stages of [
+      [{ name: "Coding", rounds }],
+      [
+        { name: "Coding", rounds: [rounds[0]] },
+        { name: "Design", rounds: [rounds[1]] },
+      ],
+    ]) {
+      expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+    }
+  }
+});
+
+test("a clock-like prefix cannot hide a multi-round allocation", () => {
+  const names = ["Coding", "Design", "Behavioral"];
+  for (const time of ["10:20:70", "10:20 / 70", "10:20:30:40"]) {
+    const description = "Coding, Design and Behavioral (60 min). Time: " + time + ".";
+    for (const timed of [true, false]) {
+      const rounds = names.map((name) => ({
+        source: timed && name === "Behavioral" ? "Behavioral (60 min)" : name,
+        type: "Other",
+      }));
+      for (const stages of [
+        [{ name: "Coding", rounds }],
+        names.map((name, i) => ({ name, rounds: [rounds[i]] })),
+      ]) {
+        const result = validateCoach({ kind: "process", description }, { stages });
+        expect(result).toEqual(timed ? undefined : { stages });
+      }
+    }
+  }
+});
+
+test("a quoted allocation cannot supply individual minutes", () => {
+  for (const source of [
+    "60 min Coding Time: 10:20:70",
+    "Coding Time: 10:20:70 (60 min)",
+    "60 min Coding Time: 60%:40%",
+    "Coding Time: 10:30 % (60 min)",
+    "Coding Time distributed .6/.4 (60 min)",
+  ])
+    expect(parseRound(source)).toEqual({ name: source });
+});
+
+test("a prefix needs distinct times for coordinated interviews", () => {
+  for (const pair of ["Coding and Design", "Coding & Design", "Coding plus Design", "Coding | Design"]) {
+    const description = "60 min " + pair;
+    for (const name of ["Coding", pair]) {
+      const stages = [{ name, rounds: [{ source: "60 min " + name, type: "Coding" }] }];
+      expect(validateCoach({ kind: "process", description }, { stages })).toBeUndefined();
+    }
+  }
+  for (const [a, b] of [
+    ["60 min Coding", "45 min Design"],
+    ["60 min Coding", "Design (45 min)"],
+    ["Coding (60 min)", "Design"],
+  ]) {
+    const stages = [
+      { name: "Coding", rounds: [{ source: a, type: "Coding" }] },
+      { name: "Design", rounds: [{ source: b, type: "System design" }] },
+    ];
+    for (const separator of [" and ", " & ", " / "]) {
+      const description = a + separator + b;
+      expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+    }
+  }
+});
+
+test("a clock annotation between interviews leaves each duration independent", () => {
+  const coding = { source: "45 min Coding", type: "Coding" };
+  for (const source of ["Design", "30 min Design"]) {
+    const description = "45 min Coding, start time: 10:30, " + source;
+    const design = { source, type: "System design" };
+    for (const stages of [
+      [{ name: "Coding", rounds: [coding, design] }],
+      [{ name: "Coding", rounds: [coding] }, { name: "Design", rounds: [design] }],
+    ]) {
+      const result = validateCoach({ kind: "process", description }, { stages });
+      expect(result).toEqual(source === "Design" ? undefined : { stages });
+    }
+  }
+});
+
+test("clock times and interview names preserve explicit round durations", () => {
+  for (const [description, name, source] of [
+    ["45 min Coding, start time: 10:30", "Coding", "45 min Coding"],
+    ["45 min Coding, Time: 9:05.", "Coding", "45 min Coding"],
+    ["Coding (45 min), start time: 10:30", "Coding", "Coding (45 min)"],
+    ["Start time: 0:00. Coding (45 min)", "Coding", "Coding (45 min)"],
+    ["Start time: 23:59. Coding (45 min)", "Coding", "Coding (45 min)"],
+    ["Start time: 10:30. Coding (45 min)", "Coding", "Coding (45 min)"],
+    ["Start time: 10:30. 45 min Coding", "Coding", "45 min Coding"],
+    ["Start time: 10:30, 45 min Coding", "Coding", "45 min Coding"],
+    ["Start time: 9:05, 45 min Coding", "Coding", "45 min Coding"],
+    ["Distributed computing (45 min)", "Distributed computing", "Distributed computing (45 min)"],
+    ["45 min Distributed computing", "Distributed computing", "45 min Distributed computing"],
+  ]) {
+    const stages = [{ name, rounds: [{ source, type: "Other" }] }];
+    expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+    expect(parseRound(source)).toEqual({ name, minutes: 45 });
+  }
+});
+
+test("Distributed systems is a round name with or without minutes", () => {
+  const name = "Distributed systems";
+  for (const source of [name, "Distributed systems (60 min)", "60 min Distributed systems"]) {
+    const stages = [
+      { name: "Recruiter", rounds: [{ source: "Recruiter (30 min)", type: "Recruiter" }] },
+      { name, rounds: [{ source, type: "System design" }] },
+    ];
+    const description = "Recruiter (30 min). Then " + source;
+    expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+    expect(parseRound(source)).toEqual(source === name ? { name } : { name, minutes: 60 });
+  }
+});
+
+test("an untimed pair cannot hide an allocation between round quotes", () => {
+  const description = "60 min Coding and Design, 30 minutes each, then Recruiter";
+  const stages = [
+    { name: "Coding", rounds: [{ source: "60 min Coding", type: "Coding" }] },
+    { name: "Design", rounds: [{ source: "Design", type: "System design" }] },
+    { name: "Recruiter", rounds: [{ source: "Recruiter", type: "Recruiter" }] },
+  ];
+  expect(validateCoach({ kind: "process", description }, { stages })).toBeUndefined();
+});
+
+test("an onsite list ends when the next parent stage begins", () => {
+  const coding = { source: "Coding", type: "Coding" };
+  const design = { source: "Design", type: "System design" };
+  const call = { source: "Recruiter call", type: "Recruiter" };
+  const stages = [
+    { name: "Onsite", rounds: [coding, design] },
+    { name: "Recruiter call", rounds: [call] },
+  ];
+  for (const description of [
+    "1. Onsite:\n - Coding\n - Design\n2. Recruiter call",
+    "1. Onsite:\n  1. Coding\n  2. Design\n2. Recruiter call",
+    "- Onsite:\r\n  - Coding\r\n  - Design\r\n- Recruiter call",
+    "Onsite:\n  Coding\n  Design\nRecruiter call",
+    "1. Onsite:\n- Coding\n- Design\n2. Recruiter call",
+  ]) {
+    const task = { kind: "process" as const, description };
+    expect(validateCoach(task, { stages })).toEqual({ stages });
+    expect(validateCoach(task, {
+      stages: [{ name: "Onsite", rounds: [coding, design, call] }],
+    })).toBeUndefined();
+  }
+});
+
+test("a heading cannot supply the first round of its own group", () => {
+  const group = {
+    name: "Coding interviews",
+    rounds: [
+      { source: "Coding", type: "Coding" },
+      { source: "Debugging", type: "Coding" },
+    ],
+  };
+  const intro = { name: "Intro", rounds: [{ source: "Intro", type: "Other" }] };
+  for (const [description, stages] of [
+    ["Coding interviews:\n- Coding\n- Debugging", [group]],
+    ["Intro. Coding interviews: Coding, Debugging", [intro, group]],
+  ] as const) {
+    expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
+  }
+  expect(
+    validateCoach(
+      { kind: "process", description: "Coding interviews:\n- Debugging" },
+      { stages: [group] },
+    ),
+  ).toBeUndefined();
+});
+
+test("only an explicit group can span a multiline list of rounds", () => {
+  for (const [a, b] of [
+    ["Coding", "System design"],
+    ["Coding (30 min)", "45 min System design"],
+  ]) {
+    const rounds = [
+      { source: a, type: "Coding" },
+      { source: b, type: "System design" },
+    ];
+    const onsite = { stages: [{ name: "Onsite", rounds }] };
+    const unlabelled = { stages: [{ name: "Coding", rounds }] };
+    for (const newline of ["\n", "\r\n"]) {
+      for (const [first, next] of [
+        ["", ""],
+        ["- ", "- "],
+        ["  * ", "  * "],
+        ["• ", "• "],
+        ["1. ", "2. "],
+      ]) {
+        const list = first + a + newline + next + b;
+        for (const heading of ["Onsite:", "Onsite with two interviews:"]) {
+          const description = heading + newline + list;
+          expect(validateCoach({ kind: "process", description }, onsite)).toEqual(onsite);
+        }
+        expect(
+          validateCoach({ kind: "process", description: list }, unlabelled),
+        ).toBeUndefined();
+      }
+    }
+    for (const gap of ["\n- Then ", "\nNext stage:\n- ", ".\n", "\nOther\n"]) {
+      const description = "Onsite:\n- " + a + gap + b;
+      expect(validateCoach({ kind: "process", description }, onsite)).toBeUndefined();
+    }
+  }
+});
+
+test("literal times work for custom names and the seven-round process", () => {
+  for (const source of ["Architecture 45 min", "45 min Architecture"]) {
+    const proposal = {
+      stages: [{ name: "Architecture", rounds: [{ source, type: "Other" }] }],
+    };
+    expect(validateCoach({ kind: "process", description: source }, proposal)).toEqual(proposal);
+    expect(parseRound(source)).toEqual({ name: "Architecture", minutes: 45 });
+  }
+
+  const description =
+    "First, recruiter call (30 min). Then, hiring manager screen (45 min). Finally, onsite with five interviews: systems design (60 min), technical deep dive (45 min), people management (45 min), cross-functional partnership (30 min), and leadership values (30 min).";
+  const proposal = {
+    stages: [
+      {
+        name: "recruiter call",
+        rounds: [{ source: "recruiter call (30 min)", type: "Recruiter" }],
+      },
+      {
+        name: "hiring manager screen",
+        rounds: [{ source: "hiring manager screen (45 min)", type: "Hiring manager" }],
+      },
+      {
+        name: "onsite",
+        rounds: [
+          { source: "systems design (60 min)", type: "System design" },
+          { source: "technical deep dive (45 min)", type: "Technical" },
+          { source: "people management (45 min)", type: "Behavioral" },
+          { source: "cross-functional partnership (30 min)", type: "Cross-functional" },
+          { source: "leadership values (30 min)", type: "Behavioral" },
+        ],
+      },
+    ],
+  };
+  expect(validateCoach({ kind: "process", description }, proposal)).toEqual(proposal);
+  expect(
+    proposal.stages.map((stage) =>
+      stage.rounds.map(({ source }) => parseRound(source).minutes),
+    ),
+  ).toEqual([[30], [45], [60, 45, 45, 30, 30]]);
+});

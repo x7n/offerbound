@@ -908,7 +908,8 @@ test("PH: reordered interviews use their position at finish", async ({ page }) =
   const reorder = async () => {
     await page.goto(url);
     await click("Edit process");
-    await click("Move interview 1 down");
+    await click("Move round 1 in stage 1");
+    await click("Move down");
     await click("Save process");
   };
   await page.goto(url);

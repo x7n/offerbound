@@ -144,20 +144,23 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await field("Constraints").fill("Bound latency");
   await click("Save question");
   await view("Overview");
-  await click("Edit process");
-  await click("Add round");
-  await field("Interview name").fill("Intro");
-  await click("Add group");
-  await field("Group name").fill("Onsite");
-  await field("Group order").selectOption("Flexible");
-  await field("Interview name").nth(1).fill("Architecture");
-  await field("Interview format").nth(1).selectOption("System design");
-  await field("Interview name").nth(2).fill("Pairing");
+  await click("Build manually");
+  await page.getByLabel("Stage name").fill("Intro");
+  await page.getByLabel("Round name").fill("Intro");
+  await click("+ Add stage");
+  await page.getByText("+ Add round").last().click();
+  await page.getByLabel("Stage name").last().fill("Onsite");
+  await page.getByLabel("Group order").selectOption("Flexible");
+  await page.getByLabel("Round name").nth(1).fill("Architecture");
+  await page.getByLabel("Round type").nth(1).selectOption("System design");
+  await page.getByLabel("Round name").nth(2).fill("Pairing");
   await click("Save process");
   const id = (await state()).roles[0].stages[1].interviews[0].id;
   await click("Edit process");
-  await click("Move stage 2 up");
-  await click("Move interview 1 down");
+  await click("Move stage 2");
+  await click("Move up");
+  await click("Move round 1 in stage 1");
+  await click("Move down");
   await click("Save process");
   expect((await state()).roles[0].stages[0].interviews[1].id).toBe(id);
   const round = (name: string) =>
@@ -193,8 +196,8 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   ).toBe("Checked backlog");
   expect((await state()).practice[0].question).toBeUndefined();
   await click("Edit process");
-  await expect(field("Interview format").first()).toBeDisabled();
-  await dialog.press("Escape");
+  await expect(page.getByLabel("Round type").first()).toBeDisabled();
+  await click("Cancel");
   await view("Applications");
   await click("Record application");
   await field("Application title").fill("Payments");
@@ -213,6 +216,17 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await expect(page.getByText("2035-10-11 · Architecture")).toBeVisible();
   await view("Overview");
   await page.reload();
+  const prior = await state();
+  await click("Edit process");
+  await page.getByLabel("Round duration").nth(1).selectOption("45");
+  await click("Save process");
+  await page.reload();
+  const after = await state();
+  expect(after.applications).toEqual(prior.applications);
+  expect(after.practice).toEqual(prior.practice);
+  expect(after.roles[0].stages[0].interviews[1]).toEqual({
+    ...prior.roles[0].stages[0].interviews[1], minutes: 45,
+  });
   const next = page.locator(".process .next-up");
   await expect(next).toContainText("Architecture");
   await expect(round("Architecture")).toContainText(
@@ -288,7 +302,7 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
     ),
   ).toBe(true);
   await click("Edit process");
-  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(
+  expect(await page.getByRole("form", { name: "Edit interview process" }).evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(
     true,
   );
 });
@@ -305,11 +319,11 @@ test("partial goals, parallel interviews and draft-safe outside practice", async
   await click("Save goal");
   await expect(page.getByText(/Flexible date/)).toBeVisible();
   await expect(page.getByRole("status")).toHaveText("Preparation goal saved.");
-  await click("Edit process");
-  await click("Add group");
-  await field("Group name").fill("Final");
-  await field("Interview name").first().fill("Coding");
-  await field("Interview name").last().fill("Review");
+  await click("Build manually");
+  await click("+ Add round");
+  await page.getByLabel("Stage name").fill("Final");
+  await page.getByLabel("Round name").first().fill("Coding");
+  await page.getByLabel("Round name").last().fill("Review");
   await click("Save process");
   await expect(page.getByText(/Stage 1 · Parallel/)).toBeVisible();
   await click("Start practice");
@@ -349,9 +363,9 @@ test("dialog edits stay with their activity and exercise", async ({ page }) => {
     await click("Save question");
   }
   await view("Overview");
-  await click("Edit process");
-  await click("Add round");
-  await field("Interview name").fill("Intro");
+  await click("Build manually");
+  await page.getByLabel("Stage name").fill("Intro");
+  await page.getByLabel("Round name").fill("Intro");
   await click("Save process");
   await click("Start practice");
   const activity = field("Activity");
@@ -455,9 +469,9 @@ test("shared question history identifies the role of each attempt", async ({
   await view("Overview");
   for (const role of ["Platform", "Backend"]) {
     if (role === "Backend") await view("Role: Backend");
-    await click("Edit process");
-    await click("Add round");
-    await field("Interview name").fill("Intro");
+    await click("Build manually");
+    await page.getByLabel("Stage name").fill("Intro");
+    await page.getByLabel("Round name").fill("Intro");
     await click("Save process");
     await click("Start practice");
     await field("Practice date").fill("2025-01-02");
@@ -485,12 +499,13 @@ test("repeated interviews retain their stage and position when reused", async ({
   await field("Prompt").fill("Explain the solution");
   await click("Save question");
   await view("Overview");
-  await click("Edit process");
+  await click("Build manually");
   for (const group of ["Screening", "Onsite"]) {
-    await click("Add group");
-    await field("Group name").last().fill(group);
+    if (group === "Onsite") await click("+ Add stage");
+    await page.getByText("+ Add round").last().click();
+    await page.getByLabel("Stage name").last().fill(group);
   }
-  for (const input of await field("Interview name").all())
+  for (const input of await page.getByLabel("Round name").all())
     await input.fill("Coding");
   await click("Save process");
   const rounds = page.locator(".process article");
@@ -637,10 +652,10 @@ test("coding prompts, examples and responses preserve whitespace through resume"
   await expect(field("Format, examples")).toHaveValue(detail);
   await click("Cancel");
   await view("Overview");
-  await click("Edit process");
-  await click("Add round");
-  await field("Interview name").fill("Pairing");
-  await field("Interview format").selectOption("Coding");
+  await click("Build manually");
+  await page.getByLabel("Stage name").fill("Pairing");
+  await page.getByLabel("Round name").fill("Pairing");
+  await page.getByLabel("Round type").selectOption("Coding");
   await click("Save process");
   await click("Start practice");
   await field("Response").fill("  \n");
@@ -733,11 +748,11 @@ test("a saved draft explains priority over an unpracticed round", async ({
 }) => {
   await seed(page);
   const { click, view, field } = controls(page);
-  await click("Edit process");
-  await click("Add group");
-  await field("Group name").fill("Onsite");
-  await field("Interview name").first().fill("Design");
-  await field("Interview name").last().fill("Coding");
+  await click("Build manually");
+  await click("+ Add round");
+  await page.getByLabel("Stage name").fill("Onsite");
+  await page.getByLabel("Round name").first().fill("Design");
+  await page.getByLabel("Round name").last().fill("Coding");
   await click("Save process");
   for (const action of ["Log practice", "Log practice", "Save draft"]) {
     await page
@@ -761,9 +776,9 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
 }) => {
   const roles = await seed(page);
   const { click, view, field, dialog } = controls(page);
-  await click("Edit process");
-  await click("Add round");
-  await field("Interview name").fill("Coding");
+  await click("Build manually");
+  await page.getByLabel("Stage name").fill("Coding");
+  await page.getByLabel("Round name").fill("Coding");
   await click("Save process");
   await view("Applications");
   await click("Record application");
@@ -837,9 +852,9 @@ test.describe("local day changes", () => {
     await page.clock.install({ time: new Date("2035-10-10T23:55:00-07:00") });
     const roles = await seed(page);
     const { click, view, field, state } = controls(page);
-    await click("Edit process");
-    await click("Add round");
-    await field("Interview name").fill("Intro");
+    await click("Build manually");
+    await page.getByLabel("Stage name").fill("Intro");
+    await page.getByLabel("Round name").fill("Intro");
     await click("Save process");
     await click("Start practice");
     await field("Response").fill("My answer");
@@ -941,9 +956,9 @@ test.describe("UTC device", () => {
     await seed(page);
     const target = page.url();
     const { click, field, state } = controls(page);
-    await click("Edit process");
-    await click("Add round");
-    await field("Interview name").fill("Intro");
+    await click("Build manually");
+    await page.getByLabel("Stage name").fill("Intro");
+    await page.getByLabel("Round name").fill("Intro");
     await click("Save process");
     await click("Start practice");
     await field("Response").fill("My answer");
@@ -963,4 +978,238 @@ test.describe("UTC device", () => {
     expect((await state()).practice[0].date).toBe("2035-10-11");
     expect((await state()).practice[0].paused).toBeFalsy();
   });
+});
+
+test("a typed description needs approval, review and a separate save", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, state } = controls(page);
+  const text =
+    "Recruiter call (30 min), then onsite: Coding, System design (60 min)";
+  const description = page.getByLabel("Describe the interview process");
+  const requests: unknown[] = [];
+  await page.route("**/local-assessment", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({
+      json: {
+        feedback: {
+          stages: [
+            {
+              name: "Recruiter call",
+              rounds: [
+                { source: "Recruiter call (30 min)", type: "Recruiter" },
+              ],
+            },
+            {
+              name: "onsite",
+              rounds: [
+                { source: "Coding", type: "Coding" },
+                { source: "System design (60 min)", type: "System design" },
+              ],
+            },
+          ],
+        },
+        usage: {},
+      },
+    });
+  });
+  await description.fill(text);
+  await click("Draft with AI");
+  await expect(page.getByText(/Choose a tested default model/)).toBeVisible();
+  await expect(description).toHaveValue(text);
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("alert").getByRole("link", { name: /Settings/ }).click();
+  const settings = await popup;
+  await expect(settings.getByRole("heading", { name: "Settings" })).toBeVisible();
+  expect(await settings.evaluate(() => window.opener)).toBeNull();
+  await settings.evaluate((k) => {
+    const plan = JSON.parse(localStorage.getItem(k)!);
+    const model = { provider: "codex", engine: "gpt-6.2-sol" };
+    plan.connections = ["codex"];
+    plan.defaultProfile = "codex";
+    plan.profiles = [{ ...model, name: "Preferred", id: "codex" }];
+    plan.tests = [
+      {
+        ...model,
+        profileId: "codex",
+        id: crypto.randomUUID(),
+        date: new Date().toISOString(),
+        outcome: "Completed",
+        usage: {},
+      },
+    ];
+    localStorage.setItem(k, JSON.stringify(plan));
+  }, key);
+  await settings.close();
+  await expect(description).toHaveValue(text);
+  await expect(page.getByRole("alert").getByRole("link")).toHaveCount(0);
+  await click("Draft with AI");
+  await expect(page.getByText(/Preferred · Codex/)).toBeVisible();
+  await expect(page.getByText("Approve and send")).not.toBeFocused();
+  await click("Cancel sharing");
+  expect(requests).toEqual([]);
+  await click("Draft with AI");
+  await click("Approve and send");
+  await expect(page.getByText("Review the draft")).toBeVisible();
+  await page.getByText("Original description", { exact: true }).click();
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
+  const review = page.locator(".process ol > li");
+  await expect(review.nth(0)).toContainText("Recruiter call · Single");
+  await expect(review.nth(1)).toContainText("onsite · Parallel");
+  expect(requests).toEqual([
+    {
+      provider: "codex",
+      engine: "gpt-6.2-sol",
+      coach: { kind: "process", description: text },
+    },
+  ]);
+  await expect(page.getByLabel("Stage name")).toHaveCount(0);
+  await click("Use draft");
+  await page.getByLabel("Round name").first().fill("Intro");
+  expect((await state()).roles[0].stages).toBeUndefined();
+  await click("Save process");
+  await page.reload();
+  const [intro, onsite] = (await state()).roles[0].stages;
+  expect(intro.interviews[0]).toMatchObject({
+    name: "Intro",
+    specialty: "Recruiter",
+    minutes: 30,
+  });
+  expect(onsite.order).toBe("Parallel");
+  expect(onsite.interviews[0].minutes).toBeUndefined();
+  expect(onsite.interviews[1].minutes).toBe(60);
+});
+
+test("pasting into a cleared saved round preserves its ID after reload", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, state } = controls(page);
+  const stage = async () => (await state()).roles[0].stages[0];
+  const names = page.getByLabel("Round name");
+  await click("Build manually");
+  await page.getByLabel("Stage name").fill("Screen");
+  await names.fill("Intro");
+  await click("Save process");
+  const original = await stage();
+  for (const pasted of [["Meet"], ["Call", "Design"]]) {
+    await click("Edit process");
+    await names.fill("");
+    await click("Paste rounds");
+    await page.getByLabel("Enter one interview per line").fill(pasted.join("\n"));
+    await click("Add rounds");
+    await expect(names.first()).toBeFocused();
+    await click("Save process");
+    await page.reload();
+    const saved = await stage();
+    expect(saved.id).toBe(original.id);
+    expect(saved.interviews[0]).toEqual({
+      ...original.interviews[0],
+      name: pasted[0],
+    });
+    expect(saved.interviews.map((r: { name: string }) => r.name)).toEqual(pasted);
+    expect(new Set(saved.interviews.map((r: { id: string }) => r.id)).size).toBe(pasted.length);
+  }
+});
+
+test("manual paste, scoped undo, drag and accessible movement preserve the role", async ({
+  page,
+}, info) => {
+  await seed(page);
+  const { click, state } = controls(page);
+  const before = await state();
+  const panel = page.locator(".process > .panel");
+  const siblings = () =>
+    page.locator("main").evaluate((el) => {
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelector(".process > .panel")?.remove();
+      clone
+        .querySelectorAll('[style=""]')
+        .forEach((node) => node.removeAttribute("style"));
+      return clone.innerHTML;
+    });
+  const original = await siblings();
+  await panel.screenshot({ path: info.outputPath("intake.png") });
+  await click("Build manually");
+  const stages = page.getByLabel("Stage name");
+  const names = page.getByLabel("Round name");
+  await stages.fill("Onsite");
+  await click("Paste rounds");
+  await page
+    .getByLabel("Enter one interview per line")
+    .fill("Design\nCoding\nCoding probably 45 min");
+  await click("Add rounds");
+  await expect(names.last()).toHaveValue("Coding probably 45 min");
+  await expect(page.getByLabel("Round duration").last()).toHaveValue("");
+  await page.getByLabel("Round duration").first().selectOption("custom");
+  await page.getByLabel("Custom round duration in minutes").fill("37");
+  await click("Remove round Coding");
+  await names.last().fill("Leadership");
+  await click("Undo");
+  await expect(names.nth(1)).toBeFocused();
+  await expect(names.last()).toHaveValue("Leadership");
+  await click("+ Add stage");
+  await stages.last().fill("Screen");
+  await names.last().fill("Intro");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  if (info.project.name === "desktop") {
+    await button("Move stage 2").dragTo(button("Move round 1 in stage 1"));
+    await expect(stages.first()).toHaveValue("Screen");
+    await button("Move round 2 in stage 2").dragTo(
+      button("Move round 1 in stage 1"),
+    );
+  } else {
+    await button("Move stage 2").tap();
+    await button("Move up").tap();
+    await button("Move round 2 in stage 2").press("Enter");
+    await button("Move to stage 1 · Screen").press("Enter");
+    await button("Move round 2 in stage 1").tap();
+    await button("Move up").tap();
+  }
+  await expect(names.first()).toHaveValue("Coding");
+  await click("Remove stage Screen");
+  await click("Undo");
+  await expect(stages.first()).toHaveValue("Screen");
+  expect(await siblings()).toBe(original);
+  expect(await state()).toEqual(before);
+  await panel.screenshot({ path: info.outputPath("manual.png") });
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await click("Save process");
+  const saved = await state();
+  expect(saved.roles[1]).toEqual(before.roles[1]);
+  expect(saved.roles[0].stages[1].interviews[0].minutes).toBe(37);
+  await page.reload();
+  await click("Edit process");
+  await expect(names.first()).toHaveValue("Coding");
+  await expect(page.getByLabel("Custom round duration in minutes")).toHaveValue(
+    "37",
+  );
+});
+
+test("a new practice link protects a round already removed from an open draft", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, state, field } = controls(page);
+  await click("Build manually");
+  await page.getByLabel("Stage name").fill("Screen");
+  await page.getByLabel("Round name").fill("Intro");
+  await click("Save process");
+  const prior = await state();
+  await click("Edit process");
+  await click("Remove stage Screen");
+  await click("Start practice");
+  await field("Response").fill("A new practice answer");
+  await click("Save draft");
+  await click("Save process");
+  await expect(page.getByText(/linked interviews changed/)).toBeVisible();
+  const current = await state();
+  expect(current.roles).toEqual(prior.roles);
+  expect(current.practice[0].round).toBe(
+    prior.roles[0].stages[0].interviews[0].id,
+  );
 });
