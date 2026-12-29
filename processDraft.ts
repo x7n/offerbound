@@ -71,7 +71,7 @@ const rangeStart = String.raw`${countToken}(?: +to +| *[-–] *)`;
 const countRange = new RegExp(String.raw`^${rangeStart}(?=${countToken} +)`, "i");
 const perRoundTime = String.raw`(?:(?:about|around|roughly|approximately|up to|at least)\s+)?(\d+(?:[ \t]+\w+[ \t]+|[ \t]*[-–][ \t]*)\d+|[\w-]+?)(?:\s*-)?\s*(?:minutes?|mins?|hours?|hrs?)\b`;
 const embeddedTime = new RegExp(
-  String.raw`^${countToken} +${perRoundTime} +`,
+  String.raw`^((?:${rangeStart})?${countToken}) +${perRoundTime} +`,
   "i",
 );
 const countBefore = new RegExp(
@@ -263,7 +263,7 @@ function singleCount(source: string) {
   const count = numberOf(match[1]);
   const name = match[2];
   if (count < 1) return;
-  const label = name.split(",", 1)[0];
+  const label = name.split(",", 1)[0].replace(/\b(rounds|interviews)\s+with\s+.+$/i, "$1");
   if (count === 1 && /^(?:business partner|[\w-]+ interview)\b/i.test(label))
     return { count, name };
   if (
@@ -462,9 +462,10 @@ export function resolveProcess(
       if (parsed.unresolved || omittedPrefix) notes.push(unclearTime);
       if (!parsed.unresolved && !timed && hasTime.test(phrase)) return;
       const counted = countedRound(parsed.name);
+      const name = counted?.ambiguous ? phrase : counted?.name ?? parsed.name;
       if (counted?.ambiguous)
         notes.push(
-          `The initial draft kept “${parsed.name}” in one row. Check the count for ${stage.name}.`,
+          `The initial draft kept “${name}” in one row. Check the count for ${stage.name}.`,
         );
       const unresolved = parsed.unresolved || !!omittedPrefix || counted?.ambiguous;
       grouped ||= !!counted;
@@ -509,7 +510,6 @@ export function resolveProcess(
       else if (omitted?.timed) clearAmbiguousTime();
       const copies = counted?.count ?? 1;
       if (copies + interviews.length > 50) return;
-      const name = counted?.name ?? parsed.name;
       const approx =
         !timed && !budget && description.slice(offset).match(attachedEstimate);
       const groupEstimate =

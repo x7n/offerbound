@@ -659,12 +659,35 @@ test("count ranges remain editable without selecting either endpoint", () => {
   }
 });
 
+test("embedded durations keep count ranges editable alongside a recruiter estimate", () => {
+  const screen = "Recruiter screen";
+  const phrase = "two to three 45-minute coding rounds";
+  const text = screen + " about thirty minutes, then Onsite: " + phrase;
+  const draft = (source: string) => ({
+    stages: [
+      { name: screen, rounds: [{ source: screen, type: "Recruiter" }] },
+      { name: "Onsite", rounds: [{ source, type: "Coding" }] },
+    ],
+  });
+  for (const source of [phrase, "three 45-minute coding rounds", "45-minute coding rounds", "coding rounds"]) {
+    for (const partial of [true, false]) {
+      const result = resolveProcess(text, draft(source), partial);
+      expect(result?.stages[0].interviews[0].minutes).toBe(30);
+      expect(result?.stages[1].interviews).toEqual([{ name: phrase, type: "Coding" }]);
+      expect(result?.notes.join(" ")).toContain("Check the count");
+    }
+  }
+  const omitted = resolveProcess(text + ", Algorithms", draft("Algorithms"));
+  expect(omitted?.notes.join(" ")).toContain("missing");
+});
+
 test("combined counted quotes cannot conceal the five-round conflict", () => {
   const first = ["two system designs", "two leadership interviews"];
   for (const combined of [
     "one business partner and one project deep dive",
     "one business partner, one project deep dive",
     "two coding rounds, one project deep dive",
+    "two system design rounds with the architecture team and one project deep dive",
   ]) {
     const text = "Onsite with five rounds: " + [...first, combined].join(", ") + ", each sixty minutes";
     for (const source of [combined, combined.slice(4)]) {
@@ -757,6 +780,24 @@ test("stage gaps, adjacent count words and conflicting individual durations are 
   expect(conflict?.notes.join(" ")).toContain(
     "The initial draft used 45 minutes for Coding, but the description specified 60 minutes per round.",
   );
+});
+
+test("team details preserve explicit round counts and the five-round conflict", () => {
+  for (const label of ["system design rounds with the architecture team", "system design interviews with the architecture team"]) {
+    const first = "two " + label;
+    const rest = ["two leadership rounds", "one business partner round", "one project deep dive"];
+    const text = "Onsite with five rounds: " + [first, ...rest].join(", ") + ", each sixty minutes";
+    for (const source of [first, label]) {
+      const rounds = [source, ...rest].map(source => ({ source, type: "Other" }));
+      for (const partial of [true, false]) {
+        const result = resolveProcess(text, { stages: [{ name: "Onsite", rounds }] }, partial);
+        const rows = result?.stages[0].interviews;
+        expect(rows?.slice(0, 2).map(row => row.name)).toEqual([label, label]);
+        expect(rows?.map(row => row.minutes)).toEqual([60, 60, 60, 60, 60, 60]);
+        if (!partial) expect(result?.notes.join(" ")).toContain("Check the count");
+      }
+    }
+  }
 });
 
 test("counted groups keep topic details, scoped estimates and explicit total conflicts", () => {
