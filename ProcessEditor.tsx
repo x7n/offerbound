@@ -737,7 +737,9 @@ function Builder({
                 existing[0].type === "Other" &&
                 !existing[0].specialty &&
                 !existing[0].minutes;
-              const added = names.map((n) => round(n));
+              const added = names.map((name, i) =>
+                replace && i === 0 ? { ...existing[0], name } : round(name),
+              );
               change(
                 put(stages, {
                   ...s,

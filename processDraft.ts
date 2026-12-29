@@ -112,7 +112,6 @@ function listHeadings(text: string) {
   let indent = Infinity;
   for (let i = lines.length - 2; i >= 0 && indent > 0; i--) {
     const line = lines[i].trim();
-    if (!line) break;
     const depth = lines[i].search(/\S/);
     if (line.endsWith(":") && depth < indent) {
       headings.push(line);

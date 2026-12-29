@@ -1081,6 +1081,38 @@ test("a typed description needs approval, review and a separate save", async ({
   expect(onsite.interviews[1].minutes).toBe(60);
 });
 
+test("pasting into a cleared saved round preserves its ID after reload", async ({
+  page,
+}) => {
+  await seed(page);
+  const { click, state } = controls(page);
+  const stage = async () => (await state()).roles[0].stages[0];
+  const names = page.getByLabel("Round name");
+  await click("Build manually");
+  await page.getByLabel("Stage name").fill("Screen");
+  await names.fill("Intro");
+  await click("Save process");
+  const original = await stage();
+  for (const pasted of [["Meet"], ["Call", "Design"]]) {
+    await click("Edit process");
+    await names.fill("");
+    await click("Paste rounds");
+    await page.getByLabel("Enter one interview per line").fill(pasted.join("\n"));
+    await click("Add rounds");
+    await expect(names.first()).toBeFocused();
+    await click("Save process");
+    await page.reload();
+    const saved = await stage();
+    expect(saved.id).toBe(original.id);
+    expect(saved.interviews[0]).toEqual({
+      ...original.interviews[0],
+      name: pasted[0],
+    });
+    expect(saved.interviews.map((r: { name: string }) => r.name)).toEqual(pasted);
+    expect(new Set(saved.interviews.map((r: { id: string }) => r.id)).size).toBe(pasted.length);
+  }
+});
+
 test("manual paste, scoped undo, drag and accessible movement preserve the role", async ({
   page,
 }, info) => {
