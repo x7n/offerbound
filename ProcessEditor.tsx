@@ -12,10 +12,9 @@ import { profileLabel } from "./agents";
 import { put, type Context } from "./CompanyEditor";
 import { hasRoundHistory, stage, type Stage, type Round } from "./interviews";
 import {
-  matchesProfile,
+  defaultModel,
   modelConsentKey,
   readWorkspace,
-  testedModels,
   type Plan,
   type Role,
 } from "./plan";
@@ -43,14 +42,6 @@ function blank(): Stage {
     order: "Single",
   };
 }
-function defaultAgent(plan: Plan) {
-  const profiles = plan.profiles?.filter((p) => p.id === plan.defaultProfile);
-  if (profiles?.length !== 1) return;
-  const profile = profiles[0];
-  const receipt = testedModels(plan).find((t) => matchesProfile(t, profile));
-  if (receipt) return { ...receipt, profileName: profile.name };
-}
-
 function Intake({
   plan,
   start,
@@ -65,7 +56,7 @@ function Intake({
   const [running, setRunning] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  const agent = defaultAgent(plan);
+  const agent = defaultModel(plan);
   const consent = modelConsentKey(plan, agent);
   const coach = { kind: "process", description: description.trim() };
   async function send() {
@@ -73,7 +64,7 @@ function Intake({
     const current = readWorkspace()?.plan;
     if (
       !current ||
-      modelConsentKey(current, defaultAgent(current)) !== consent
+      modelConsentKey(current, defaultModel(current)) !== consent
     ) {
       setError("Your model changed. Review the request again.");
       setApproval(undefined);

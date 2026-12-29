@@ -215,6 +215,15 @@ export function testedModels(
   }
   return eligible;
 }
+// A connection or a successful test alone is never a sharing destination.
+export function defaultModel(plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">) {
+  const profiles = plan.profiles?.filter((p) => p.id === plan.defaultProfile);
+  if (profiles?.length !== 1) return;
+  const [profile] = profiles;
+  const test = testedModels(plan).find((receipt) => matchesProfile(receipt, profile));
+  if (test) return { ...test, profileId: profile.id, profileName: profile.name };
+}
+
 export type Workspace = {
   plan: Plan;
   isCurrent: () => boolean;

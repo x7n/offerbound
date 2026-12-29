@@ -18,6 +18,13 @@
   border-color: var(--line);
   min-height: 74px;
 }
+.editor textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.editor :global(.actions) {
+  gap: 7px;
+}
 .editor pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
