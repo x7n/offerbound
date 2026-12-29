@@ -5,7 +5,7 @@ export function DefaultModel({ model }: { model?: Receipt }) {
   return (
     <p>
       {model ? (
-        <>Default model · {profileLabel(model.provider, model.profileName)} · {model.engine}.{" "}
+        <>Default model · {profileLabel(model.provider, model.profileName === model.engine ? undefined : model.profileName)} · {model.engine}.{" "}
           <Link href="/agents">Change in Settings</Link>
         </>
       ) : (

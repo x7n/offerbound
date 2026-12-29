@@ -18,6 +18,7 @@ async function readFile(file: File) {
 
 export function Backup(workspace: Workspace) {
   const { plan, isCurrent } = workspace;
+  const upload = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -75,39 +76,16 @@ export function Backup(workspace: Workspace) {
   }
 
   return (
-    <section className="panel" aria-labelledby="backup-title">
-      <h2 id="backup-title">Backup &amp; Restore</h2>
+    <section className="panel backup" aria-labelledby="backup-title">
+      <h2 id="backup-title">Backup and restore</h2>
       <p>
-        Download a partial snapshot or inspect a file before restoring it here. The JSON file is unencrypted and may contain personal information.
+        Preview before restoring. Keep this partial, unencrypted backup private.
       </p>
-      <p>
-        Includes resume drafts and saved versions, targets, watch preferences,
-        private questions, practice answers, opening details, applications and interviews.
-        Saved resume wording can include full rewrite answers.
-        Includes shared Profile and Work Experience, company runbooks, assessment history,
-        System Design fields, vector diagrams and feedback reports.
-      </p>
-      <details>
-        <summary>What stays out of the backup?</summary>
-        <p>
-          Original files, source documents, copy history, resume scans and reviews,
-          resume evaluation runbooks,
-          diagram files and links, logos, opening descriptions and source links,
-          watch results and dismissals, public questions, connections, credentials and authorization. Authorize agents separately on a new device.
-          Check your own notes and resume text for sensitive information before downloading.
-        </p>
-      </details>
-      <p><small>Downloads version 2 · Reads versions 1 and 2 · Up to 16 MiB and 10,000 array entries across all lists, including nested lists</small></p>
-      <label className="check">
-        <input type="checkbox" checked={exportDefaults} disabled={busy}
-          onChange={e => setExportDefaults(e.target.checked)} />
-        Include General defaults in the download
-      </label>
       <div className="actions">
         <button disabled={busy} onClick={() => run()}>Download backup</button>
-        <button className="quiet" disabled={busy}
+        <button ref={upload} className="quiet" disabled={busy}
           onClick={() => picker.current?.click()}>
-          Inspect backup
+          Upload backup
         </button>
         <input hidden style={{ display: "none" }} ref={picker} type="file" accept=".json,application/json"
           aria-label="Backup file" onChange={event => {
@@ -116,9 +94,32 @@ export function Backup(workspace: Workspace) {
             if (file) void run(file);
           }} />
       </div>
+      <label className="check">
+        <input type="checkbox" checked={exportDefaults} disabled={busy}
+          onChange={e => setExportDefaults(e.target.checked)} />
+        Include General defaults in the download
+      </label>
+      <details>
+        <summary>What’s in a backup?</summary>
+        <p>
+          Includes resume drafts and saved versions, targets, watch preferences,
+          private questions, practice answers, opening details, applications and interviews.
+          Includes shared Profile and Work Experience, runbooks, assessment history,
+          System Design fields, vector diagrams and feedback reports.
+        </p>
+        <p>
+          Excludes original files, source documents, copy history, resume scans and reviews,
+          diagram files and links, logos, opening descriptions and source links,
+          watch results and dismissals, public questions, connections, credentials and authorization.
+          Authorize agents separately on a new device. Check your notes and resume text for
+          sensitive information before downloading.
+        </p>
+        <small>Downloads version 2 · Reads versions 1 and 2 · Up to 16 MiB and 10,000 array entries across all lists, including nested lists</small>
+      </details>
       <div role="status">
         {message && <p>{message}</p>}
         {review && <>
+          <h3>Restore preview</h3>
           {review.incoming.data.drafts.length > 0 && <p>Resume evidence is limited to cited role and proposal blocks.
             Original documents are excluded. Unsupported citations cannot be approved.</p>}
           {review.rows.length ? <ul className="backup-summary">
@@ -156,6 +157,11 @@ export function Backup(workspace: Workspace) {
           </> : <p>No changes selected.</p>}
         </fieldset>
       )}
+      {review && <button className="quiet" disabled={busy} onClick={() => {
+        setReview(undefined);
+        setMessage("");
+        upload.current?.focus();
+      }}>Cancel preview</button>}
     </section>
   );
 }

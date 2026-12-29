@@ -9,7 +9,7 @@ async function inspect(page: Page, data: unknown, keyboard = false) {
     name: "fixture.json", mimeType: "application/json",
     buffer: Buffer.from(typeof data === "string" ? data : JSON.stringify(data)),
   };
-  const button = page.getByRole("button", { name: "Inspect backup" });
+  const button = page.getByRole("button", { name: "Upload backup" });
   await expect(button).toBeEnabled();
   if (!keyboard) {
     await page.getByLabel("Backup file").setInputFiles(file);
@@ -32,6 +32,7 @@ async function download(page: Page) {
 
 test("empty workspace stays empty through inspection and invalid files", async ({ page }) => {
   await page.goto("/agents");
+  await page.getByText("What’s in a backup?").click();
   await expect(page.getByText("10,000 array entries across all lists")).toBeVisible();
   const empty = {
     format: "offerbound.local-backup", schemaVersion: 1, companies: [],
@@ -39,6 +40,9 @@ test("empty workspace stays empty through inspection and invalid files", async (
   };
   await inspect(page, empty, true);
   await expect(page.getByText("No records in this backup.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel preview" }).click();
+  await expect(page.getByRole("button", { name: "Upload backup" })).toBeFocused();
+  await expect(page.getByText("Restore preview")).toHaveCount(0);
   const raw = await download(page);
   expect(JSON.parse(raw)).toEqual({ ...empty, schemaVersion: 2 });
   await inspect(page, raw);
@@ -126,7 +130,7 @@ test("missing local story sources block download and comparison without blaming 
     selected: c.id, attempts: [], companies: [{ ...c, sessions: [{ ...c.sessions[0], evaluations: [], changes: [] }] }],
   })), company);
   await page.reload();
-  const status = page.getByRole("region", { name: "Backup & Restore" }).getByRole("status");
+  const status = page.getByRole("region", { name: "Backup and restore" }).getByRole("status");
   const downloads: string[] = [];
   page.on("download", file => downloads.push(file.suggestedFilename()));
   await page.getByRole("button", { name: "Download backup" }).click();
@@ -217,7 +221,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
     });
   }, { plan, resumeId, earlier, versionId, storyId, school });
   await page.reload();
-  await expect(page.getByRole("button", { name: "Inspect backup" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Upload backup" })).toBeVisible();
   const writes: string[] = [];
   page.on("console", msg => { if (msg.text() === "unexpected write") writes.push(msg.text()); });
   await page.evaluate(() => {
@@ -242,14 +246,14 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   expect(data.attempts[0].catalogVersion).toBe(questions[0].version);
   expect(data.companies[0].applications[0]).toMatchObject({ opening, applied: "2026-01-02", followUp, submitted });
   await inspect(page, raw);
-  const panel = page.getByRole("region", { name: "Backup & Restore" });
+  const panel = page.getByRole("region", { name: "Backup and restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 identical");
   await expect(panel.getByText("Watches (1)")).toBeVisible();
   expect(data.shared.template.name).toBe("Shared Riley");
   await expect(panel.getByText("Shared Profile and Work Experience (1)")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.screenshot({ path: info.outputPath("preview.png") });
-  await panel.getByText("What stays out of the backup?").click();
+  await panel.getByText("What’s in a backup?").click();
   await expect(panel.getByText(/diagram files and links/)).toBeVisible();
   for (const change of [
     { applied: "2026-01-03" },
@@ -1016,7 +1020,7 @@ test("v1 restores exact history and inactive watch preferences once", async ({ p
   const legacy = { ...data, versions: data.versions.map(v => ({ ...v, savedAt: "2026-01-01T00:00:00Z" })) };
   await page.goto("/agents");
   await inspect(page, legacy);
-  const panel = page.getByRole("region", { name: "Backup & Restore" });
+  const panel = page.getByRole("region", { name: "Backup and restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 to add");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.screenshot({ path: info.outputPath("restore.png") });
@@ -1446,7 +1450,7 @@ for (const schemaVersion of [1, 2]) {
     await expect(page.getByText("No changes selected.")).toBeVisible();
     restored[1].debrief = "Another answer";
     await inspect(page, saved);
-    await expect(page.getByRole("region", { name: "Backup & Restore" }).getByRole("alert")).toContainText("conflicts");
+    await expect(page.getByRole("region", { name: "Backup and restore" }).getByRole("alert")).toContainText("conflicts");
     await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
     expect(JSON.parse(await download(page)).companies[0].applications[0].schedule).toEqual(schedule);
   });

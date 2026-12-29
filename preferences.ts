@@ -21,7 +21,7 @@ export function storedPreferences(raw: string | null): Record<string, unknown> {
 export function preferencesFrom(raw: string | null): Defaults {
   const value = storedPreferences(raw);
   return {
-    appearance: defaults.shape.appearance.catch("system").parse(value?.appearance),
+    appearance: defaults.shape.appearance.catch("light").parse(value?.appearance),
     timeZone: defaults.shape.timeZone.catch("").parse(value?.timeZone),
     cadence: defaults.shape.cadence.catch("Daily").parse(value?.cadence),
   };

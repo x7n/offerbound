@@ -76,35 +76,32 @@ export function General() {
     }
   }
   return (
-    <section className="panel">
-      <h2>General</h2>
-      <p>
-        Changes save automatically in this browser. The Today banner stays dark.
-      </p>
-      <div className="grid">
-        <label>
-          Appearance
-          <select
-            value={preferences.appearance}
-            onChange={(e) => save({ appearance: e.target.value as Defaults["appearance"] })}
-          >
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
-        <label>
-          Default frequency for new watches
-          <select value={preferences.cadence}
-            onChange={e => save({ cadence: e.target.value as Defaults["cadence"] })}>
-            {Object.keys(frequencies).map(f => <option key={f}>{f}</option>)}
-          </select>
-        </label>
+    <section className="panel preferences">
+      <div className="setting-row">
+        <div>
+          <h2 id="appearance-label">Appearance</h2>
+          <p>Choose how Offerbound looks.</p>
+        </div>
+        <select
+          aria-labelledby="appearance-label"
+          value={preferences.appearance}
+          onChange={(e) => save({ appearance: e.target.value as Defaults["appearance"] })}
+        >
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
       </div>
-      <small>
-        Today is {useLocalDate()} in this browser. Saved dates and interview
-        times stay fixed.
-      </small>
+      <div className="setting-row">
+        <div>
+          <label htmlFor="watch-frequency">Default frequency for new watches</label>
+          <small>Today is {useLocalDate()} in this browser.</small>
+        </div>
+        <select id="watch-frequency" value={preferences.cadence}
+          onChange={e => save({ cadence: e.target.value as Defaults["cadence"] })}>
+          {Object.keys(frequencies).map(f => <option key={f}>{f}</option>)}
+        </select>
+      </div>
       {error && (
         <p role="alert">
           Could not save defaults. Check browser storage and try again.

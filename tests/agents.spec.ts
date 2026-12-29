@@ -1,14 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function setDefault(page: Page, name: string) {
-  const region = page.getByRole("region", { name, exact: true });
-  await region.getByText("Set as default").click();
-  await expect(region.getByText("Clear default")).toBeVisible();
-}
+import { manageConnections, setDefault } from "./profiles";
 
 async function settings(page: Page) {
   await page.getByRole("navigation", { name: "Sections" }).getByText("Settings").click();
   await expect(page).toHaveURL(/\/agents$/);
+  await manageConnections(page);
 }
 
 const liveOrigin = `http://127.0.0.1:${Number(process.env.OFFERBOUND_TEST_PORT ?? 3921)}`;
@@ -230,10 +227,11 @@ test("Settings tests exclude assessments and reconnect clears the destination", 
   await text("Save attempt").click();
   await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await text("Assess this attempt").click();
+  await expect(page.getByLabel("Answer for assessment")).toBeVisible();
   await settings(page);
   await page.getByLabel("Codex test model").selectOption(model);
-  await text("Connect Codex").click();
-  await setDefault(page, "Codex");
+  await text("Test and connect Codex").click();
+  await setDefault(page, "Codex", "gpt-6.2-astra");
   await page.goBack();
   const draft = page.getByLabel("Answer for assessment");
   await draft.fill("Check pending orders.");
@@ -244,7 +242,7 @@ test("Settings tests exclude assessments and reconnect clears the destination", 
   retest = true;
   await settings(page);
   await text("Test Codex").click();
-  await expect(text("Clear default")).toBeDisabled();
+  await expect(page.getByLabel("Default agent and model")).toBeDisabled();
   await expect(text("Remove Codex")).toBeDisabled();
   release();
   await expect(text("Last test · " + model + " · Failed")).toBeVisible();
@@ -255,6 +253,8 @@ test("Settings tests exclude assessments and reconnect clears the destination", 
   await settings(page);
   await text("Test Codex").click();
   await expect(text("Codex test passed.")).toBeVisible();
+  await expect(page.getByLabel("Default agent and model")).toHaveValue("");
+  await setDefault(page, "Codex", "gpt-6.2-astra");
   await page.goBack();
   for (const action of ["Connect Claude Code", "Remove Claude Code"]) {
     await review.click();
@@ -273,8 +273,9 @@ test("Settings tests exclude assessments and reconnect clears the destination", 
   await settings(page);
   await text("Remove Codex").click();
   await page.getByLabel("Codex test model").selectOption(model);
-  await text("Connect Codex").click();
-  await expect(text("Set as default")).toBeVisible();
+  await text("Test and connect Codex").click();
+  await expect(text("Test Codex")).toBeVisible();
+  await expect(page.getByLabel("Default agent and model")).toHaveValue("");
   await page.goBack();
   await expect(review).toBeDisabled();
   await expect(text("Assessment · Completed")).toBeVisible();
@@ -309,6 +310,7 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await text("Save attempt").click();
   await page.locator("summary").filter({ hasText: "A stalled rollout" }).click();
   await text("Assess this attempt").click();
+  await expect(page.getByLabel("Answer for assessment")).toBeVisible();
   const blockStorage = () =>
     page.evaluateHandle(() => {
       const original = Storage.prototype.setItem;
@@ -335,13 +337,14 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
     }),
   );
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByLabel("Codex test model").selectOption("gpt-6.2-astra");
-  await other.getByText("Connect Codex", { exact: true }).click();
+  await other.getByText("Test and connect Codex", { exact: true }).click();
   const latest = "Last test · gpt-6.2-astra · Completed";
   await expect(other.getByText(latest)).toBeVisible();
   await restoreTest.evaluate((restore) => restore());
   await retry.click();
-  await setDefault(page, "Codex");
+  await setDefault(page, "Codex", "gpt-6.2-astra");
   await page.goBack();
   await page.getByLabel("Answer for assessment").fill("Check the queue.");
   await text("Select answer and review sharing").click();
@@ -363,6 +366,7 @@ test("storage retries keep receipts, feedback and concurrent disconnections with
   await text("Test Codex").click();
   await expect.poll(() => requests).toBe(3);
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Remove Codex", { exact: true }).click();
   await expect(text("Connect Codex")).toBeVisible();
   release();
@@ -401,6 +405,7 @@ test("disconnecting in another tab invalidates sharing without losing the draft"
   const button = (name: string) =>
     other.getByRole("button", { name, exact: true });
   await other.goto("/agents");
+  await manageConnections(other);
   await button("Connect Claude Code").click();
   await button("Connect Codex").click();
   await expect(button("Remove Codex")).toBeVisible();
@@ -546,7 +551,9 @@ test("recovering a successful connection ignores a busy probe but respects remov
       : route.fulfill({ json: success }),
   );
   await page.goto("/agents");
+  await manageConnections(page);
   await other.goto("/agents");
+  await manageConnections(other);
   for (const name of ["Codex", "Claude Code"]) {
     const connect = "Connect " + name;
     await page.getByText(connect, { exact: true }).click();
@@ -568,6 +575,7 @@ test("recovering a successful connection ignores a busy probe but respects remov
     }
   }
   await page.reload();
+  await manageConnections(page);
   await expect(page.getByText("Remove Codex")).toBeVisible();
   await expect(page.getByText("Connect Claude Code", { exact: true })).toBeVisible();
   await page.getByText("Connection test receipts").click();
@@ -590,6 +598,7 @@ test("approval checks storage before delayed notifications and keeps the draft",
   });
   const other = await context.newPage();
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Connect Codex", { exact: true }).click();
   await expect(other.getByText("Remove Codex")).toBeVisible();
   await other.getByText("Connect Claude Code", { exact: true }).click();
@@ -676,6 +685,7 @@ test("navigation keeps cancellation and private receipt recovery reachable", asy
   const other = await context.newPage();
   await other.route("**/local-assessment", (route) => route.fulfill({ json: reply }));
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Connect Codex", { exact: true }).click();
   await expect(other.getByText("Remove Codex")).toBeVisible();
   await setDefault(other, "Codex");
@@ -778,6 +788,7 @@ test("read failures keep drafts and allow saving completed results without reloa
   await expect(page.getByText(/Could not read the plan/)).toBeVisible();
   const other = await context.newPage();
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Remove Codex").click();
   await expect(other.getByText("Connect Codex", { exact: true })).toBeVisible();
   await restoreAssessment.evaluate((restore) => restore());

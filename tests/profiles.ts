@@ -1,5 +1,22 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+export async function manageConnections(page: Page) {
+  const setup = page.getByText("Setup and connection settings", { exact: true });
+  await setup.waitFor();
+  if (!(await setup.locator("..").evaluate((node) => (node as HTMLDetailsElement).open)))
+    await setup.click();
+}
+
+export async function setDefault(page: Page, name: string, engine?: string) {
+  const picker = page.getByLabel("Default agent and model");
+  const provider = name === "Claude Code" ? "Claude Code" : "Codex";
+  const model = engine ?? (provider === "Codex" ? "gpt-6.2-sol" : "claude-sonnet-5-6");
+  const label = [name, ...(name === provider ? [] : [provider]), model].join(" · ");
+  await picker.selectOption({ label });
+  await expect(picker.locator("option:checked")).toHaveText(label);
+  await expect(page.getByText("Test and set default")).toHaveCount(0);
+}
+
 export async function namedProfiles(page: Page) {
   return page.evaluate(() => {
     const key = "offerbound.plan.v2";
@@ -26,7 +43,7 @@ export async function namedProfiles(page: Page) {
 export async function changeDefault(page: Page) {
   await expect(page.getByText(/Default model · Preferred · Codex · gpt-6.2-sol/)).toBeVisible();
   await page.getByRole("link", { name: "Change in Settings" }).click();
-  await page.getByRole("region", { name: "Alternate" }).getByText("Set as default").click();
+  await setDefault(page, "Alternate");
   await page.goBack();
   await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
 }

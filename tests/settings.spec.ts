@@ -1,3 +1,4 @@
+import { manageConnections, setDefault } from "./profiles";
 import { expect, test } from "@playwright/test";
 
 test("legacy connections, named defaults and assessment history survive reload and removal", async ({
@@ -47,7 +48,8 @@ test("legacy connections, named defaults and assessment history survive reload a
   );
   await page.reload();
   const text = (name: string) => page.getByText(name, { exact: true });
-  await expect(text("Codex · gpt-6.2-astra")).toBeVisible();
+  await manageConnections(page);
+  await expect(page.locator(".connection").getByText("Codex · gpt-6.2-astra")).toBeVisible();
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Failed shortcut");
   await page.route(
@@ -62,18 +64,17 @@ test("legacy connections, named defaults and assessment history survive reload a
     page.getByLabel("Scan agent and model").locator("option:checked"),
   ).toHaveText("Codex · gpt-6.2-astra");
   await page.goto("/agents");
+  await manageConnections(page);
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Brief review");
   await page.getByLabel("Codex test model").selectOption("gpt-6.2-sol");
   await text("Connect Codex").click();
   await text("Test Brief review").click();
-  await page
-    .getByRole("region", { name: "Brief review" })
-    .getByText("Set as default")
-    .click();
+  await setDefault(page, "Brief review");
   await text("Connect Claude Code").click();
   await expect(text("Test Claude Code")).toBeVisible();
   await page.reload();
+  await manageConnections(page);
   await expect(text("Remove Brief review")).toBeVisible();
   await page.screenshot({
     path: info.outputPath("settings.png"),
@@ -105,6 +106,7 @@ test("legacy connections, named defaults and assessment history survive reload a
   await page.reload();
   await expect(model).toBeVisible();
   await text("Change in Settings").click();
+  await manageConnections(page);
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Same engine");
   await text("Connect Codex").click();
@@ -117,13 +119,17 @@ test("legacy connections, named defaults and assessment history survive reload a
     await page.goBack();
     await expect(review).toBeDisabled();
     await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
+    await manageConnections(page);
     if (name === "Same engine") {
       await text("Test Same engine").click();
       await expect(text("Same engine test passed.")).toBeVisible();
+      await expect(page.getByLabel("Default agent and model")).toHaveValue("");
+      await setDefault(page, "Brief review");
       await page.goBack();
       await expect(model).toBeVisible();
       await expect(review).toBeEnabled();
       await text("Change in Settings").click();
+      await manageConnections(page);
       await text("Remove Same engine").click();
     }
   }
@@ -133,8 +139,8 @@ test("legacy connections, named defaults and assessment history survive reload a
   await expect(model).toHaveCount(0);
   await expect(text("Select answer and review sharing")).toBeDisabled();
   await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
-  await brief.getByText("Clear default").click();
-  await expect(brief.getByText("Set as default")).toBeDisabled();
+  await manageConnections(page);
+  await expect(page.getByLabel("Default agent and model")).toHaveValue("");
   await text("Remove Brief review").click();
   await text("Remove Claude Code").click();
   await page.reload();
@@ -318,7 +324,7 @@ test("a malformed default leaves a tested connection available only through Sett
   const draft = page.getByLabel("Answer for assessment");
   await draft.fill("Verify the queue.");
   await page.getByRole("main").getByRole("link", { name: "Settings" }).press("Enter");
-  await page.getByText("Set as default").click();
+  await setDefault(page, "Codex");
   await page.goBack();
   await expect(draft).toHaveValue("Verify the queue.");
   await expect(review).toBeEnabled();
@@ -367,6 +373,7 @@ test("a retired default requires a supported engine before review", async ({
   await expect(page.getByRole("combobox", { name: "Engine" })).toHaveCount(0);
   await page.getByLabel("Answer for assessment").fill("Keep this draft.");
   await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
+  await manageConnections(page);
   await expect(page.getByText(/Engine unavailable/)).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel("Answer for assessment")).toHaveValue("Keep this draft.");
@@ -386,6 +393,7 @@ test("shortcut names collapse whitespace before testing and when retrying a conc
     await route.fulfill({ json });
   });
   await page.goto("/agents");
+  await manageConnections(page);
   const text = (name: string) => page.getByText(name, { exact: true });
   await text("Connect Codex").click();
   await text("Add another Codex").click();
@@ -395,6 +403,7 @@ test("shortcut names collapse whitespace before testing and when retrying a conc
   await expect(page.getByText(/Cancel test/)).toBeVisible();
   const other = await context.newPage();
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Add another Codex").click();
   await other.getByLabel("Codex name").fill("  Brief   review  ");
   await other.getByText("Connect Codex", { exact: true }).click();
@@ -425,10 +434,12 @@ test("a concurrent retest does not discard a distinct new shortcut", async ({
     route.fulfill({ json: result }),
   );
   await page.goto("/agents");
+  await manageConnections(page);
   await page.getByText("Connect Codex", { exact: true }).click();
   await expect(page.getByText("Test Codex", { exact: true })).toBeVisible();
   const other = await context.newPage();
   await other.goto("/agents");
+  await manageConnections(other);
   const pending = Promise.withResolvers<void>();
   await page.route("**/local-assessment", async (route) => {
     await pending.promise;
@@ -449,6 +460,7 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
   page,
 }) => {
   await page.goto("/agents");
+  await manageConnections(page);
   await page.evaluate(() =>
     localStorage.setItem(
       "offerbound.plan.v1",
@@ -469,6 +481,7 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
     ),
   );
   await page.reload();
+  await manageConnections(page);
   await expect(page.getByText(/Engine unavailable/)).toBeVisible();
   const text = (name: string) => page.getByText(name, { exact: true });
   await text("Remove Codex").click();
@@ -483,7 +496,6 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
           },
         }),
   );
-  await page.getByLabel("Codex test model").selectOption("gpt-6.2-sol");
   await text("Connect Codex").click();
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Duplicate");
@@ -496,6 +508,7 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
     "Codex · gpt-6.2-sol",
   );
   await page.goto("/agents");
+  await manageConnections(page);
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Duplicate");
   await text("Connect Codex").click();
@@ -509,12 +522,14 @@ test("reconnecting leaves legacy engines behind and removing a duplicate preserv
   await expect(scan.locator("option")).toHaveCount(1);
   await expect(scan).toHaveValue("");
   await page.goto("/agents");
+  await manageConnections(page);
   fail = false;
   await text("Test Codex").click();
   await expect(text("Codex test passed.")).toBeVisible();
   await page.goto("/experience");
   await expect(scan.locator("option")).toHaveCount(2);
   await page.goto("/agents");
+  await manageConnections(page);
   fail = true;
   await text("Test Codex").click();
   await expect(text("Last test · gpt-6.2-sol · Failed")).toBeVisible();
@@ -526,6 +541,7 @@ test("a legacy retest without prior receipts blocks the model until a surviving 
   page,
 }) => {
   await page.goto("/agents");
+  await manageConnections(page);
   await page.evaluate(() =>
     localStorage.setItem(
       "offerbound.plan.v1",
@@ -533,33 +549,34 @@ test("a legacy retest without prior receipts blocks the model until a surviving 
     ),
   );
   await page.reload();
+  await manageConnections(page);
   await page.route("**/local-assessment", (route) =>
     route.fulfill({
       json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
     }),
   );
   const text = (name: string) => page.getByText(name, { exact: true });
-  const named = page.getByRole("region", { name: "Named" });
-  const setDefault = named.getByText("Set as default");
+  const picker = page.getByLabel("Default agent and model");
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Named");
   await text("Connect Codex").click();
-  await setDefault.click();
+  await setDefault(page, "Named");
   await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }), { times: 1 });
   await text("Test Codex").click();
   await expect(text("Last test · gpt-6.2-sol · Failed")).toBeVisible();
-  await text("Clear default").click();
-  await expect(setDefault).toBeDisabled();
+  await expect(picker).toHaveValue("");
   await text("Remove Codex").click();
   await expect(text("Test Codex")).toHaveCount(0);
-  await expect(setDefault).toBeDisabled();
+  await expect(picker).toHaveValue("");
   await page.goto("/experience");
   const scan = page.getByLabel("Scan agent and model");
   await expect(scan.locator("option")).toHaveCount(1);
   await expect(scan).toHaveValue("");
   await page.goto("/agents");
+  await manageConnections(page);
   await text("Test Named").click();
-  await expect(setDefault).toBeEnabled();
+  await expect(text("Named test passed.")).toBeVisible();
+  await setDefault(page, "Named");
   await page.goto("/experience");
   await expect(scan.locator("option:checked")).toHaveText("Codex · gpt-6.2-sol");
 });
@@ -573,28 +590,32 @@ test("removing the only passing shortcut restores the retest block for defaults 
     }),
   );
   await page.goto("/agents");
+  await manageConnections(page);
   const text = (name: string) => page.getByText(name, { exact: true });
   const original = page.getByRole("region", { name: "Codex", exact: true });
-  const setDefault = original.getByText("Set as default");
+  const picker = page.getByLabel("Default agent and model");
   await text("Connect Codex").click();
-  await expect(setDefault).toBeEnabled();
+  await setDefault(page, "Codex");
   await page.route("**/local-assessment", (route) => route.fulfill({ status: 502 }), { times: 1 });
   await text("Test Codex").click();
   await expect(original).toContainText("Last test · gpt-6.2-sol · Failed");
-  await expect(setDefault).toBeDisabled();
+  await expect(picker).toHaveValue("");
   await text("Add another Codex").click();
   await page.getByLabel("Codex name").fill("Temporary");
   await text("Connect Codex").click();
-  await expect(setDefault).toBeEnabled();
+  await expect(text("Test Temporary")).toBeVisible();
+  await setDefault(page, "Codex");
   await text("Remove Temporary").click();
-  await expect(setDefault).toBeDisabled();
+  await expect(picker).toHaveValue("");
   await page.goto("/experience");
   const scan = page.getByLabel("Scan agent and model");
   await expect(scan).toHaveValue("");
   await expect(scan.locator("option")).toHaveCount(1);
   await page.goto("/agents");
+  await manageConnections(page);
   await text("Test Codex").click();
-  await expect(setDefault).toBeEnabled();
+  await expect(text("Codex test passed.")).toBeVisible();
+  await setDefault(page, "Codex");
   await page.goto("/experience");
   await expect(scan.locator("option:checked")).toHaveText("Codex · gpt-6.2-sol");
 });
@@ -609,6 +630,7 @@ test("removing a duplicate cannot reactivate a scan or its Profile consent in an
     }),
   );
   await page.goto("/agents");
+  await manageConnections(page);
   const text = (name: string) => page.getByText(name, { exact: true });
   await text("Connect Codex").click();
   await expect(text("Test Codex")).toBeVisible();
@@ -641,6 +663,7 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await page.route("**/local-assessment", (route) => route.fulfill({ json }));
   const text = (name: string) => page.getByText(name, { exact: true });
   await page.goto("/agents");
+  await manageConnections(page);
   await text("Connect Codex").click();
   await expect(text("Test Codex")).toBeVisible();
   const other = await context.newPage();
@@ -672,6 +695,7 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
     await route.fulfill({ json });
   });
   await retry.goto("/agents");
+  await manageConnections(retry);
   await retry.getByText("Add another Codex").click();
   await retry.getByLabel("Codex name").fill("Delayed");
   await retry.getByText("Connect Codex", { exact: true }).click();
@@ -723,6 +747,7 @@ test("editing another shortcut preserves the pending name and engine", async ({
     }),
   );
   await page.goto("/agents");
+  await manageConnections(page);
   const text = (name: string) => page.getByText(name, { exact: true });
   await text("Connect Codex").click();
   await text("Add another Codex").click();
@@ -736,6 +761,7 @@ test("editing another shortcut preserves the pending name and engine", async ({
   await engine.selectOption("gpt-6.2-astra");
   const other = await context.newPage();
   await other.goto("/agents");
+  await manageConnections(other);
   await other.getByText("Remove Brief review").click();
   await expect(text("Test Brief review")).toHaveCount(0);
   await expect(name).toHaveValue("Second opinion");
@@ -744,7 +770,88 @@ test("editing another shortcut preserves the pending name and engine", async ({
   await expect(text("Add another Codex")).toHaveCount(0);
   await expect(name).toHaveValue("Second opinion");
   await expect(engine).toHaveValue("gpt-6.2-astra");
-  await text("Connect Codex").click();
+  await text("Test and connect Codex").click();
   await expect(text("Test Second opinion")).toBeVisible();
   await expect(name).toHaveValue("");
+});
+
+test("the grouped default includes only connected agents and never sends on selection", async ({ page }, info) => {
+  const requests: unknown[] = [];
+  let fail = false;
+  await page.route("**/local-assessment", (route) => {
+    requests.push(route.request().postDataJSON());
+    return fail ? route.fulfill({ status: 502 }) : route.fulfill({
+      json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+    });
+  });
+  await page.goto("/agents");
+  const picker = page.getByRole("combobox", { name: "Default agent and model" });
+  await expect(picker).toBeDisabled();
+  await expect(picker.locator("optgroup")).toHaveCount(0);
+  for (const name of [
+    "Claude Agent Teams", "OpenClaude", "Antigravity", "Grok", "GitHub Copilot",
+    "OpenCode", "OpenCode Go", "Pi", "Kimi Code", "OpenRouter", "Amazon Bedrock", "Custom API",
+  ]) {
+    const item = page.getByRole("button", { name: name + " · Not supported", exact: true });
+    await expect(item).toBeVisible();
+    await expect(item).toBeDisabled();
+  }
+  for (const name of ["Download backup", "Upload backup"])
+    await expect(page.getByRole("button", { name })).toBeVisible();
+  const logos = page.locator(".agent-mark");
+  await expect(logos).toHaveCount(12);
+  await logos.evaluateAll((elements) => Promise.all(elements.map((element) => {
+    const image = new Image();
+    image.src = getComputedStyle(element).backgroundImage.slice(5, -2);
+    return image.decode();
+  })));
+  await page.screenshot({ path: info.outputPath("fresh.png"), fullPage: true });
+  await page.getByRole("button", { name: "Connect Codex", exact: true }).press("Enter");
+  await expect(picker).toHaveValue("");
+  await expect(picker.locator("optgroup")).toHaveCount(1);
+  await expect(picker.locator("optgroup")).toHaveAttribute("label", "Codex");
+  await expect(picker.locator("optgroup option")).toHaveText(["Codex · gpt-6.2-sol", "Codex · gpt-6.2-astra"]);
+  await page.getByRole("button", { name: "Connect Claude Code", exact: true }).click();
+  await expect(picker.locator("optgroup")).toHaveCount(2);
+  await expect(picker.locator("optgroup").nth(1)).toHaveAttribute("label", "Claude Code");
+  await expect(picker.locator("optgroup").nth(1).locator("option")).toHaveText([
+    "Claude Code · claude-sonnet-5-6", "Claude Code · claude-haiku-5-5",
+  ]);
+  await setDefault(page, "Codex");
+  const initial = await picker.inputValue();
+  const target = "Claude Code · claude-haiku-5-5";
+  await picker.selectOption({ label: target });
+  await expect(page.getByText(/current default is Codex/)).toBeVisible();
+  expect(requests).toHaveLength(2);
+  const approve = page.getByRole("button", { name: "Test and set default" });
+  fail = true;
+  await approve.click();
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(picker).toHaveValue(initial);
+  await picker.selectOption({ label: target });
+  fail = false;
+  await approve.click();
+  await expect(approve).toHaveCount(0);
+  await page.reload();
+  await expect(picker.locator("option:checked")).toHaveText(target);
+  expect(requests).toEqual([
+    { provider: "codex", engine: "gpt-6.2-sol" },
+    { provider: "claude", engine: "claude-sonnet-5-6" },
+    { provider: "claude", engine: "claude-haiku-5-5" },
+    { provider: "claude", engine: "claude-haiku-5-5" },
+  ]);
+  const selected = await page.evaluate(() => {
+    const plan = JSON.parse(localStorage.getItem("offerbound.plan.v2")!);
+    return plan.profiles.find((p: { id: string }) => p.id === plan.defaultProfile);
+  });
+  expect(selected).toMatchObject({ provider: "claude", engine: "claude-haiku-5-5" });
+  await page.getByLabel("Appearance").selectOption("dark");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("connected.png"), fullPage: true });
+  await manageConnections(page);
+  await page.getByRole("button", { name: "Remove claude-haiku-5-5" }).click();
+  await expect(picker).toHaveValue("");
+  await page.getByRole("button", { name: "Remove Claude Code" }).click();
+  await expect(picker.locator("optgroup")).toHaveCount(1);
+  await expect(picker).toHaveValue("");
 });
