@@ -1,5 +1,8 @@
+import { requiresCitation } from "./evaluation";
+import { Feedback, Evaluation } from "./Feedback";
+import { confirmedAnswers } from "./protocol";
 import { readPeriod } from "./roles";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { type Scan } from "./Live";
 import { active, PartialCard, type Preview } from "./Scanning";
 import { AddStory } from "./AddStory";
@@ -9,53 +12,58 @@ import { Details } from "./Details";
 import { Folder, Sheet } from "./Folder";
 import {
   localCompanies,
+  needsQualificationReview,
   newRole,
   type Draft,
-  supported,
+  sourceChecks,
   type Change,
   type Resume,
   type Role,
   type Story,
-  type StoryRole,
 } from "./store";
+
+const evidenceFields = [
+  "context",
+  "contribution",
+  "outcome",
+  "excerpt",
+  "wording",
+] as const;
+
+function reopenApproval(story: Story) {
+  story.approved = false;
+}
 
 function StoryCard({
   shared,
-  association,
+  eligible,
+  review,
   story,
-  source,
   update,
   index,
   remove,
 }: {
   shared: boolean;
-  association: StoryRole;
+  eligible: boolean;
+  review: boolean;
   story: Story;
-  source: Resume["source"];
   update: (patch: Partial<Story>) => void;
   index: number;
   remove: () => void;
 }) {
-  const fields = [
-    "context",
-    "contribution",
-    "outcome",
-    "excerpt",
-    "wording",
-  ] as const;
   const labels = {
     context: "Context",
     contribution: "Contribution",
     outcome: "Outcome",
-    excerpt: story.proposal ? "Source excerpt" : "Source excerpt (optional)",
+    excerpt: requiresCitation(story) ? "Source excerpt" : "Source excerpt (optional)",
     wording: "Resume wording",
   };
-  const eligible = supported(source, story, association);
+  const approved = story.approved && eligible && !review;
   return (
     <Sheet>
       <span className="cap">
         Story {index + 1} ·{" "}
-        {story.approved && eligible
+        {approved
           ? "Approved"
           : story.detected
             ? "From original"
@@ -76,7 +84,7 @@ function StoryCard({
                     "Story details"}
                 </span>
               </summary>
-              {fields.slice(0, 3).map((k) => (
+              {evidenceFields.slice(0, 3).map((k) => (
                 <p key={k}>
                   <strong>{labels[k]}</strong> · {story[k].trim() || "Unknown"}
                 </p>
@@ -107,7 +115,7 @@ function StoryCard({
             onChange={(e) => update({ title: e.target.value, approved: false })}
           />
         </label>
-        {fields
+        {evidenceFields
           .filter((k) => !shared || k !== "excerpt")
           .map((k) => (
             <label key={k}>
@@ -123,6 +131,15 @@ function StoryCard({
           ))}
         <button onClick={remove}>Remove story</button>
       </Edit>
+      {!shared && <Feedback story={story} />}
+      {!shared && story.confirmation && (
+        <details>
+          <summary>Confirmed evidence</summary>
+          {"metrics" in story.confirmation ? (
+            <p>Restored metrics: {story.confirmation.metrics.join(", ")}. Review the full wording before rewriting. Separate answers were omitted, but the wording can include them.</p>
+          ) : confirmedAnswers(story).map((text, index) => <p key={index} className="response">{text}</p>)}
+        </details>
+      )}
       {!shared && !eligible && story.wording && (
         <p role="alert">
           Include a contribution and support every number with a fact. A source
@@ -136,9 +153,13 @@ function StoryCard({
           <input
             type="checkbox"
             disabled={!eligible}
-            checked={story.approved && eligible}
-            onChange={(e) => update({ approved: e.target.checked })}
+            checked={approved}
+            onChange={(e) => update({
+              approved: e.target.checked,
+              reviewedAfterRestore: review && e.target.checked ? true : undefined,
+            })}
           />
+          {review && "Check your original document for missing qualifications before approving this restored story. "}
           I verified the facts and approve this wording
         </label>
       )}
@@ -210,6 +231,8 @@ export function Work({
   preview?: Preview;
   shared?: boolean;
 }) {
+  const { supports } = sourceChecks(source);
+  const evaluation = useContext(Evaluation);
   const picker = useSharedPicker(draft.companies);
   const empty = !draft.companies.length;
   const suggestions = useMemo(
@@ -267,6 +290,12 @@ export function Work({
         {draft.companies.map(({ id, employer, roles }, i) => (
           <Folder
             key={id}
+            activity={roles.some(role => role.stories.some(story =>
+              story.id && evaluation?.pending?.ids.includes(story.id)))
+              ? evaluation?.pending?.label
+              : roles.some(role => role.stories.some(story =>
+                  evaluation?.findings.some(item => item.link.storyId === story.id)))
+                ? "Review feedback" : undefined}
             name={employer}
             description={[roles[0]?.title, roles[0]?.dates]
               .filter(Boolean)
@@ -281,7 +310,7 @@ export function Work({
               return (
                 <RoleSheets
                   key={role.id}
-                  {...{ role, source, updateRole, shared }}
+                  {...{ role, source, supports, updateRole, shared }}
                   picker={picker}
                   number={j + 1}
                   remove={() => {
@@ -304,7 +333,7 @@ export function Work({
                       const group = d.companies[i];
                       group.employer = name;
                       group.roles.forEach((r) =>
-                        r.stories.forEach((s) => (s.approved = false)),
+                        r.stories.forEach(reopenApproval),
                       );
                     })
                   }
@@ -335,6 +364,7 @@ function RoleSheets({
   role,
   number,
   source,
+  supports,
   updateRole,
   employer,
   rename,
@@ -346,17 +376,24 @@ function RoleSheets({
   picker: ReturnType<typeof useSharedPicker>;
   number: number;
   source: Resume["source"];
+  supports: ReturnType<typeof sourceChecks>["supports"];
   updateRole: (edit: (r: Role) => void) => void;
   employer: string;
   rename: (value: string) => void;
   remove: () => void;
   only: boolean;
 }) {
+  const association = { employer, ...role };
+  const stories = role.stories.map(story => ({
+    story,
+    eligible: supports(story, association),
+    review: needsQualificationReview(source, story, role.sourceBlock),
+  }));
   const period = role.period ?? readPeriod(role.dates);
   function editDetails(edit: (r: Role) => void) {
     updateRole((r) => {
       edit(r);
-      r.stories.forEach((s) => (s.approved = false));
+      r.stories.forEach(reopenApproval);
     });
   }
   function setPeriod(patch: Partial<typeof period>) {
@@ -464,7 +501,7 @@ function RoleSheets({
           </button>
         </Edit>
       </Sheet>
-      {role.stories.map((story, k) => (
+      {stories.map(({ story, eligible, review }, k) => (
         <StoryCard
           shared={shared}
           key={story.id}
@@ -473,38 +510,39 @@ function RoleSheets({
             if (confirm("Remove this story?"))
               updateRole((r) => r.stories.splice(k, 1));
           }}
-          association={{
-            employer,
-            title: role.title,
-            team: role.team,
-            dates: role.dates,
-            sourceBlock: role.sourceBlock,
-            sourceEmployer: role.sourceEmployer,
-          }}
-          story={story}
-          source={source}
+          {...{ story, eligible, review }}
           update={(patch) =>
-            updateRole((r) =>
-              Object.assign(r.stories[k], patch, { detected: false }),
-            )
+            updateRole((r) => {
+              const story = r.stories[k];
+              if (evidenceFields.some(key => key in patch && patch[key] !== story[key]))
+                delete story.confirmation;
+              if (story.detected) story.detected = !(patch.excerpt ?? story.excerpt);
+              else if (story.detected === false && r.sourceBlock && !story.proposal && !story.origin) {
+                if (!story.excerpt && patch.excerpt) story.legacyAuthored = true;
+                if (story.excerpt && patch.excerpt === "") {
+                  story.detected = !story.legacyAuthored;
+                  delete story.legacyAuthored;
+                }
+              }
+              Object.assign(story, patch);
+            })
           }
         />
       ))}
       <Sheet>
         <AddStory save={(story) => updateRole((r) => r.stories.push(story))} />
         {!shared &&
-          (role.stories.some(
-            (story) =>
-              (story.proposal && !story.approved) ||
-              ((story.excerpt || story.proposal) &&
-                !supported(source, story, { employer, ...role })),
+          (stories.some(
+            ({ story, eligible, review }) =>
+              (story.proposal && (!story.approved || review)) ||
+              (requiresCitation(story) && !eligible),
           ) ? (
             <small>
               Verify imported stories and approve agent wording before sharing
               this role.
             </small>
           ) : (
-            <ShareRole {...{ role, employer, picker }} />
+            <ShareRole {...{ role, employer, picker }} source={source.text} />
           ))}
       </Sheet>
     </>

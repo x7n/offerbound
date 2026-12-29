@@ -1,7 +1,7 @@
-import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
+import { setDefault, manageConnections, namedProfiles, changeDefault, recoverModel } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 import { session } from "../interviews";
-import { testedModels } from "../plan";
+import { defaultModel, testedModels, type Plan } from "../plan";
 import { anchors } from "../runbook";
 import { coaching, rewrite, validateCoach } from "../coaching";
 
@@ -22,7 +22,7 @@ const round = () => ({
   name: "Leadership",
   type: "Behavioral",
 });
-async function seed(page: Page, named = false) {
+async function seed(page: Page, named = false, debrief?: string) {
   const stages = [
     {
       id: crypto.randomUUID(),
@@ -42,6 +42,14 @@ async function seed(page: Page, named = false) {
     id: crypto.randomUUID(),
     name: "Harbor Labs",
     roles,
+    applications: debrief ? [{
+      id: crypto.randomUUID(), role: roles[0].id, title: "Platform",
+      status: "Interviewing", next: "", notes: "",
+      schedule: [{
+        id: crypto.randomUUID(), expected: stages[0].interviews[0].id,
+        date: "2025-01-02", completed: true, debrief,
+      }],
+    }] : undefined,
     questions: [
       question,
       {
@@ -71,6 +79,8 @@ async function seed(page: Page, named = false) {
     selectedRole: roles[0].id,
     attempts: [],
     connections: ["codex"],
+    defaultProfile: "codex",
+    profiles: [{ id: "codex", name: "Codex", provider: "codex", engine: "gpt-6.2-sol" }],
     tests: [
       {
         id: crypto.randomUUID(),
@@ -186,12 +196,37 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
     notes: "First round",
   });
 });
+test("practice keeps the response but revokes approval when a default disappears", async ({ page }) => {
+  const { roles, click } = await seed(page, true);
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  await page.getByLabel("Filter by role").selectOption(roles[0].id);
+  await click("Practice question");
+  const draft = page.getByLabel("Your response");
+  await draft.fill(answer);
+  await click("Evaluate response");
+  await expect(page.getByText("Approve and send")).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto("/agents");
+  await other.getByLabel("Default agent and model").selectOption("");
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Evaluate response" })).toBeDisabled();
+  await other.close();
+  await page.getByRole("main").getByRole("link", { name: "Settings" }).press("Enter");
+  await setDefault(page, "Preferred");
+  await page.goBack();
+  await expect(draft).toHaveValue(answer);
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await click("Evaluate response");
+  await expect(page.getByText(/request\(s\) to Preferred · Codex/)).toBeVisible();
+});
+
 test("BP: private story, consent, retry and evidence-only rewrite approval", async ({
   page,
 }, info) => {
   test.setTimeout(live ? 300000 : 45000);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const { click, state, roles, alternate } = await seed(page, true);
+  const debrief = "Private panel feedback";
+  const { click, state, roles, alternate } = await seed(page, true, debrief);
   const requests: unknown[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/local-assessment")) requests.push(r.postDataJSON());
@@ -223,7 +258,7 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await page.getByLabel("Paste a Work Experience story").fill(answer);
   await click("Use this story");
   await expect(page.getByText(/No documented company signal/)).toBeVisible();
-  await overrideDefault(page.getByLabel("Agent and model"));
+  await changeDefault(page);
   await click("Evaluate response");
   await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
   const settings = await page.context().newPage();
@@ -234,14 +269,13 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await recoverModel(settings);
   await settings.reload();
   await expect(page.getByText("Approve and send")).toHaveCount(0);
-  await expect(page.getByLabel("Agent and model").locator("option:checked"))
-    .toHaveText("Alternate · Codex · gpt-6.2-sol");
+  await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
   await click("Evaluate response");
   await expect(page.getByText("Approve and send")).toBeVisible();
+  await manageConnections(settings);
   await settings.getByText("Test Alternate", { exact: true }).click();
   await expect(page.getByText("Approve and send")).toHaveCount(0);
-  await expect(page.getByLabel("Agent and model").locator("option:checked"))
-    .toHaveText("Alternate · Codex · gpt-6.2-sol");
+  await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
   await settings.close();
   await click("Evaluate response");
   await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
@@ -272,6 +306,7 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
       path: info.outputPath("proposal.png"),
       fullPage: true,
     });
+  expect(JSON.stringify(requests)).not.toContain(debrief);
   await click("Apply rewrite");
   await expect(page.getByLabel("Your response")).toHaveValue(
     new RegExp("error rate"),
@@ -750,13 +785,19 @@ test("BP: only the latest successful test for a connected model qualifies", () =
     provider: "claude" as const,
     engine: "claude-sonnet-5-6",
   };
-  expect(testedModels({
+  const connected: Pick<Plan, "connections" | "profiles" | "tests" | "defaultProfile"> = {
     connections: ["codex", "claude"],
     profiles: [
       { id: "codex", name: "Codex", provider: "codex", engine: receipt.engine },
       { id: "claude", name: "Claude", provider: "claude", engine: claude.engine },
     ],
     defaultProfile: "codex",
+    tests: [claude, receipt],
+  };
+  expect(testedModels(connected)).toEqual([claude, receipt]);
+  expect(defaultModel(connected)?.id).toBe(receipt.id);
+  expect(testedModels({
+    ...connected,
     tests: [
       { ...receipt, id: crypto.randomUUID(), outcome: "Failed" },
       claude,
@@ -898,7 +939,8 @@ test("PH: reordered interviews use their position at finish", async ({ page }) =
   const reorder = async () => {
     await page.goto(url);
     await click("Edit process");
-    await click("Move interview 1 down");
+    await click("Move round 1 in stage 1");
+    await click("Move down");
     await click("Save process");
   };
   await page.goto(url);

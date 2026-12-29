@@ -1,5 +1,7 @@
-import { readWorkspace, type Plan } from "../plan";
-import { openDB, type DBSchema } from "idb";
+import { revisions, sameRunbook } from "./rubric";
+import { isImportedStory, requiresCitation, reviewLink } from "./evaluation";
+import { settlePlan, readWorkspace, type Plan } from "../plan";
+import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
 import { bullet, describe, readPeriod } from "./roles";
@@ -8,16 +10,18 @@ import {
   template,
   emptyTemplate,
   readTemplate,
-  experienceBlocks,
   experienceRanges,
 } from "./template";
 import { receipt } from "../agents";
 import {
   citedEvidence,
+  confirmation,
+  sourceFacts,
   containsFact,
   finding,
   matchingBlock,
   roleLines,
+  roleMetrics,
   savedRoleMatches,
   supportedNumbers,
   type Association,
@@ -25,6 +29,7 @@ import {
 } from "./protocol";
 
 const story = z.object({
+  confirmation: confirmation.optional(),
   id: z.string().optional(),
   title: z.string().optional(),
   context: z.string(),
@@ -33,7 +38,9 @@ const story = z.object({
   excerpt: z.string(),
   wording: z.string(),
   approved: z.boolean(),
+  reviewedAfterRestore: z.literal(true).optional(),
   detected: z.boolean().optional(),
+  legacyAuthored: z.literal(true).optional(),
   proposal: z.string(),
   origin: z
     .object({
@@ -74,15 +81,10 @@ const lineage = z.object({
   versionId: z.string(),
   label: z.string(),
 });
-const draft = z.object({
-  archived: z.boolean().optional(),
-  targetCompany: z.string().optional(),
-  targetRole: z.string().optional(),
-  tailoredFrom: lineage.optional(),
-  name: z.string().optional(),
-  versions: z.array(versionHeader).optional(),
-  metadataWrites: z.number().int().nonnegative().optional(),
-  baseline: z.object({
+const baseline = z.object({
+    link: reviewLink.optional(),
+    selection: z.string().optional(),
+    requestId: z.string().optional(),
     version: z.string(),
     finding: z.string(),
     excerpt: z.string(),
@@ -90,7 +92,19 @@ const draft = z.object({
     partial: z.boolean(),
     preliminary: z.string().optional(),
     changed: z.boolean().optional(),
-  }).optional(),
+});
+const draft = z.object({
+  lifetime: z.uuid().optional(),
+  archived: z.boolean().optional(),
+  targetCompany: z.string().optional(),
+  targetRole: z.string().optional(),
+  tailoredFrom: lineage.optional(),
+  name: z.string().optional(),
+  versions: z.array(versionHeader).optional(),
+  metadataWrites: z.number().int().nonnegative().optional(),
+  runbooks: revisions.optional(),
+  previousBaselines: z.array(baseline).optional(),
+  baseline: baseline.optional(),
   revision: z.number().int().nonnegative(),
   companies: z.array(company),
   contact: z.string().optional(),
@@ -98,6 +112,7 @@ const draft = z.object({
   receipts: z.array(receipt.extend({ task: z.string() })),
   findings: z.array(
     finding.extend({
+      link: reviewLink.optional(),
       criterion: z.string(),
       target: z.string(),
       selection: z.string(),
@@ -110,6 +125,7 @@ const original = z.object({
   text: z.string(),
   blank: z.boolean().optional(),
   file: z.instanceof(File).optional(),
+  blocks: z.array(z.string()).optional(),
 });
 
 export type Story = z.infer<typeof story>;
@@ -167,63 +183,90 @@ export function newRole(): Role {
   };
 }
 
-export type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
+type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
-export function uniqueBlock(source: string, block: string) {
-  const index = source.indexOf(block);
-  return (
-    index >= 0 &&
-    index === source.lastIndexOf(block) &&
-    experienceBlocks(source).includes(block)
-  );
-}
+type Source = Pick<Original, "text" | "blocks">;
 
-export function supported(source: Original, item: Story, role: StoryRole) {
-  if (
-    !item.contribution.trim() ||
-    !item.wording.trim() ||
-    !supportedNumbers(item)
-  )
-    return false;
-  if (!item.proposal) {
-    if (!item.excerpt) return true;
-    const block = role.sourceBlock;
-    if (
-      block &&
-      block.includes(item.excerpt) &&
-      containsFact(source.text, block) &&
-      describe(block.split("\n")).title &&
-      clearRole(block)
-    )
-      return citedEvidence(block, item, roleLines(block)[0]);
-    return citedEvidence(source.text, item);
+export function sourceChecks({ text, blocks }: Source) {
+  const complete = new Map<string, boolean>();
+  const distinct = new Map<string, boolean>();
+  const roleMasks = new Map<string, ReturnType<typeof roleMetrics> | undefined>();
+  const employers = new Map<string, boolean>();
+  let parsed: ReturnType<typeof sourceFacts> | undefined;
+  const segment = () => parsed ??= sourceFacts(text);
+
+  function contains(block: string) {
+    if (!complete.has(block))
+      complete.set(block, blocks ? blocks.includes(block) : segment().completeBlock(block));
+    return complete.get(block)!;
   }
 
-  const { origin } = item;
-  if (!origin) return false;
-  const inherited = !origin.employer && role.sourceEmployer;
-  if (
-    inherited &&
-    (role.sourceBlock !== origin.block ||
-      !uniqueBlock(source.text, origin.block) ||
-      !containsFact(source.text, inherited))
-  )
-    return false;
-  return (
-    role.employer === (inherited || origin.employer) &&
-    role.title === origin.title &&
-    role.team === origin.team &&
-    role.dates === origin.dates &&
-    containsFact(source.text, origin.block) &&
-    savedRoleMatches(origin.block, item, origin)
-  );
+  function unique(block: string) {
+    if (!distinct.has(block)) {
+      const index = text.indexOf(block);
+      distinct.set(block, index >= 0 && index === text.lastIndexOf(block) &&
+        segment().blocks.some(row => row.text === block));
+    }
+    return distinct.get(block)!;
+  }
+
+  function supports(item: Story, role: StoryRole) {
+    if (
+      !item.contribution.trim() ||
+      !item.wording.trim() ||
+      !supportedNumbers(item)
+    )
+      return false;
+    if (!item.proposal) {
+      const block = role.sourceBlock;
+      if (!item.excerpt)
+        return !requiresCitation(item) && (!block || item.detected !== false || contains(block));
+      if (block) {
+        if (!contains(block)) return false;
+        if (!roleMasks.has(block)) {
+          const valid = describe(block.split("\n")).title && clearRole(block);
+          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block)[0]) : undefined);
+        }
+        const mask = roleMasks.get(block);
+        return !!mask && citedEvidence(block, item, mask);
+      }
+      return !blocks && citedEvidence(text, item, segment().metrics);
+    }
+
+    const { origin } = item;
+    if (!origin) return false;
+    const inherited = !origin.employer && role.sourceEmployer;
+    if (inherited) {
+      if (role.sourceBlock !== origin.block || !unique(origin.block)) return false;
+      if (!employers.has(inherited))
+        employers.set(inherited, containsFact(text, inherited, segment().metrics));
+      if (!employers.get(inherited)) return false;
+    }
+    return (
+      role.employer === (inherited || origin.employer) &&
+      role.title === origin.title &&
+      role.team === origin.team &&
+      role.dates === origin.dates &&
+      contains(origin.block) &&
+      savedRoleMatches(origin.block, item, origin)
+    );
+  }
+
+  return { contains, unique, supports };
+}
+
+export function needsQualificationReview(source: Original, story: Story, sourceBlock?: string) {
+  return !!source.blocks && isImportedStory(story, sourceBlock) &&
+    !(story.approved && story.reviewedAfterRestore);
 }
 
 export function confirmedStories(companies: Company[], source: Original) {
+  const { supports } = sourceChecks(source);
   return companies.flatMap(({ employer, roles }) =>
     roles.flatMap((role) =>
       role.stories.filter((story) =>
-        story.approved && supported(source, story, { employer, ...role }),
+        story.approved && !needsQualificationReview(source, story, role.sourceBlock) &&
+        supports(story, { employer, ...role }),
       ),
     ),
   );
@@ -254,7 +297,7 @@ export function hasResumeContent({ template, companies }: Recognition) {
 }
 
 export function resumeName({ draft, source }: Resume) {
-  return draft.name?.trim() || (source.blank ? "Untitled resume" : source.name);
+  return draft.name?.trim() || (source.blank && !source.blocks ? "Untitled resume" : source.name);
 }
 
 function versionCompanies(companies: Company[]) {
@@ -275,8 +318,11 @@ function versionCompanies(companies: Company[]) {
           contribution: story.contribution,
           outcome: story.outcome,
           excerpt: story.excerpt,
+          legacyAuthored: story.legacyAuthored,
           wording: story.wording,
+          confirmation: story.confirmation,
           approved: story.approved,
+          reviewedAfterRestore: story.reviewedAfterRestore,
           proposal: story.proposal,
           origin: story.origin,
         })),
@@ -289,17 +335,26 @@ export function sameTemplate(a: Draft["template"], b: Draft["template"]) {
   return JSON.stringify(template.parse(a)) === JSON.stringify(template.parse(b));
 }
 
+function sameContent(a: Recognition, b: Recognition) {
+  return sameTemplate(a.template, b.template) &&
+    versionCompanies(a.companies) === versionCompanies(b.companies);
+}
+
+export function sameReviewInputs(a: Draft, b: Draft) {
+  return sameContent(a, b) && sameRunbook(a.runbooks?.at(-1), b.runbooks?.at(-1));
+}
+
 // Receipts, review findings and revision bookkeeping are not versioned content.
 export function matchesVersion(record: Resume) {
   const { latestVersion, draft } = record;
   return !!latestVersion && resumeName(record) === latestVersion.name &&
     draft.targetCompany === latestVersion.targetCompany &&
     draft.targetRole === latestVersion.targetRole &&
-    sameTemplate(draft.template, latestVersion.template) &&
-    versionCompanies(draft.companies) === versionCompanies(latestVersion.companies);
+    sameContent(draft, latestVersion);
 }
 
 interface Library extends DBSchema {
+  restore: { key: string; value: { id: string; previous?: string | null; shared: boolean; drafts: string[]; versions: [string, string][] } };
   versions: { key: [string, string]; value: ResumeVersion };
   originals: { key: string; value: Original };
   drafts: { key: string; value: Draft };
@@ -311,8 +366,10 @@ interface Library extends DBSchema {
 }
 
 function connect() {
-  return openDB<Library>("offerbound-resumes", 2, {
+  return openDB<Library>("offerbound-resumes", 3, {
     upgrade(db, oldVersion) {
+      db.createObjectStore("restore");
+      if (oldVersion >= 2) return;
       db.createObjectStore("versions");
       if (oldVersion >= 1) return;
       db.createObjectStore("originals");
@@ -325,9 +382,53 @@ function connect() {
   });
 }
 
+// Keep provisional additions invisible to all library operations. A tab
+// closing releases the lock, so the next opener can finish recovery.
+export const libraryLock = "offerbound-resumes";
+type Database = IDBPDatabase<Library>;
+
+export async function settleRestore(db: Database) {
+  const pending = await db.get("restore", "pending");
+  if (!pending) return;
+  const committed = settlePlan(pending.id, pending.previous);
+  if (pending.shared) {
+    const experience = await openExperience();
+    try {
+      const tx = experience.transaction("records", "readwrite", { durability: "strict" });
+      if (await tx.store.get("restore") === pending.id) {
+        if (!committed) await tx.store.delete("shared");
+        await tx.store.delete("restore");
+      }
+      await tx.done;
+    } finally {
+      experience.close();
+    }
+  }
+  const tx = db.transaction(["restore", "drafts", "originals", "versions"], "readwrite");
+  const deletes = committed ? [] : [
+    ...pending.drafts.flatMap(id => [
+      tx.objectStore("drafts").delete(id), tx.objectStore("originals").delete(id),
+    ]),
+    ...pending.versions.map(key => tx.objectStore("versions").delete(key)),
+  ];
+  await Promise.all([...deletes, tx.objectStore("restore").delete("pending"), tx.done]);
+}
+
+export function withLibrary<T>(run: (db: Database) => Promise<T>, mode: LockMode = "shared") {
+  return navigator.locks.request(libraryLock, { mode }, async () => {
+    const db = await connect();
+    try {
+      if (await db.get("restore", "pending"))
+        await navigator.locks.request("offerbound-restore-recovery", () => settleRestore(db));
+      return await run(db);
+    } finally {
+      db.close();
+    }
+  });
+}
+
 export async function library() {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "versions"]);
     const ids = await tx.objectStore("originals").getAllKeys();
     const records = await Promise.all(
@@ -343,9 +444,7 @@ export async function library() {
     );
     await tx.done;
     return records.sort((a, b) => b.id.localeCompare(a.id));
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export function localCompanies(text: string) {
@@ -396,67 +495,112 @@ export function localCompanies(text: string) {
 
 export type Recognition = Pick<Draft, "companies" | "template">;
 
+function copyCompanies(companies: Company[], retain = new Set<Story>()) {
+  const copy = structuredClone({ companies, retain });
+  for (const company of copy.companies) {
+    for (const role of company.roles) {
+      for (const story of role.stories) {
+        if (!story.confirmation || copy.retain.has(story)) continue;
+        delete story.confirmation;
+        if (!supportedNumbers(story)) story.approved = false;
+      }
+    }
+  }
+  return copy.companies;
+}
+
 export function createBlank() {
-  return create({ blank: true, name: "Blank draft", text: "" });
+  return newRecord({ blank: true, name: "Blank draft", text: "" });
 }
 
 export async function create(source: Original, detected?: Recognition,
-  duplicate?: Pick<Draft, "name" | "targetRole" | "targetCompany">) {
+  duplicate?: { from: Resume; fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }) {
+  return insertResume(newRecord(source, detected, duplicate), duplicate?.from);
+}
+
+function newRecord(source: Original, detected?: Recognition,
+  duplicate?: { fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }): Resume {
   const id = Date.now() + "-" + crypto.randomUUID();
   const initial: Draft = {
-    ...duplicate,
+    ...duplicate?.fields,
+    lifetime: crypto.randomUUID(),
     // A duplicate may already differ from its preserved original.
     revision: duplicate ? 1 : 0,
-    companies: detected?.companies ?? localCompanies(source.text),
+    companies: duplicate && detected
+      ? copyCompanies(detected.companies)
+      : detected?.companies ?? localCompanies(source.text),
     template: detected?.template ?? readTemplate(source.text),
     receipts: [],
     findings: [],
   };
-  const db = await connect();
-  try {
+  return { id, source, draft: initial };
+}
+
+export function insertResume(record: Resume, from?: Resume) {
+  const { id, source, draft } = record;
+  const normalized = restoreDraft(draft);
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts"], "readwrite");
+    if (from && !sameLifetime(await tx.objectStore("drafts").get(from.id), from.draft.lifetime))
+      throw Error("Draft changed");
     await Promise.all([
       tx.objectStore("originals").add(source, id),
-      tx.objectStore("drafts").add(initial, id),
+      tx.objectStore("drafts").add(normalized, id),
       tx.done,
     ]);
-    return { id, source, draft: initial };
-  } finally {
-    db.close();
+    return record;
+  });
+}
+
+function sameLifetime(stored: Draft | undefined, lifetime: Draft["lifetime"]): stored is Draft {
+  return !!stored && stored.lifetime === lifetime;
+}
+
+function sameRevision(stored: Draft | undefined, draft: Draft, revision = draft.revision): stored is Draft {
+  return sameLifetime(stored, draft.lifetime) && stored.revision === revision;
+}
+
+export async function currentRevision({ id, draft }: Resume, revision = draft.revision) {
+  return withLibrary(async db => sameRevision(await db.get("drafts", id), draft, revision));
+}
+
+export class DraftConflict extends Error {
+  stored?: Draft;
+
+  constructor(stored?: Draft) {
+    super("Draft changed");
+    this.stored = stored;
   }
 }
 
-export async function currentRevision(id: string, revision: number) {
-  const db = await connect();
-  try {
-    return (await db.get("drafts", id))?.revision === revision;
-  } finally {
-    db.close();
-  }
-}
-
-export async function save(id: string, next: Draft, expected: number) {
-  const db = await connect();
-  try {
+export async function save(
+  id: string,
+  next: Draft,
+  expected: number,
+  beforeWrite?: () => void,
+) {
+  return withLibrary(async db => {
     const tx = db.transaction("drafts", "readwrite");
     const stored = await tx.store.get(id);
-    if (stored?.revision !== expected) throw new Error("Draft changed");
-    await Promise.all([tx.store.put(restoreDraft(next), id), tx.done]);
-  } finally {
-    db.close();
-  }
+    const previous = stored && restoreDraft(stored);
+    if (!sameRevision(previous, next, expected)) throw new DraftConflict(previous);
+    beforeWrite?.();
+    const normalized = restoreDraft(next);
+    const reviewChanged = !sameReviewInputs(previous, normalized);
+    await Promise.all([tx.store.put(normalized, id), tx.done]);
+    return reviewChanged;
+  });
 }
 
 // A new version and its history entry always commit together. Advancing the
 // draft revision also invalidates stale saves and delete confirmations.
-export async function saveVersion(record: Resume): Promise<Resume> {
-  const db = await connect();
-  try {
+export async function saveVersion(record: Resume, mode: "existing" | "new" = "existing"): Promise<Resume> {
+  return withLibrary(async db => {
     const { id, draft } = record;
-    const tx = db.transaction(["drafts", "versions"], "readwrite");
+    const tx = db.transaction(["originals", "drafts", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
-    const stored = await drafts.get(id);
-    if (!stored || stored.revision !== draft.revision) throw Error("Draft changed");
+    const stored = mode === "new" ? draft : await drafts.get(id);
+    if (!sameRevision(stored, draft)) throw Error("Draft changed");
     if (matchesVersion(record))
       throw Error("Version already saved");
     const revision = draft.revision + 1;
@@ -477,30 +621,25 @@ export async function saveVersion(record: Resume): Promise<Resume> {
     };
     await Promise.all([
       tx.objectStore("versions").add(latestVersion, [id, versionId]),
-      drafts.put(next, id),
+      mode === "new" ? tx.objectStore("originals").add(record.source, id) : undefined,
+      mode === "new" ? drafts.add(next, id) : drafts.put(next, id),
       tx.done,
     ]);
     return { ...record, draft: next, latestVersion };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function readVersion(resumeId: string, versionId: string) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     return await db.get("versions", [resumeId, versionId]);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function preserve(record: Resume) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["drafts", "copies"], "readwrite");
     const stored = await tx.objectStore("drafts").get(record.id);
-    if (stored?.revision !== record.draft.revision)
+    if (!sameRevision(stored, record.draft))
       throw new Error("Draft changed");
     const copy = {
       id: record.id,
@@ -509,18 +648,13 @@ export async function preserve(record: Resume) {
     };
     await Promise.all([tx.objectStore("copies").add(copy), tx.done]);
     return copy;
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function historyFor(id: string) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     return await db.getAllFromIndex("copies", "resume", id);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // Append only. Never replace an existing proposal, even if the agent repeats it.
@@ -528,12 +662,12 @@ export function appendSection(
   draft: Draft,
   output: Extract<Output, { stories: unknown }>,
   selection: string,
-  original: string,
+  checks: ReturnType<typeof sourceChecks>,
 ) {
   for (const { employer, title, team, dates, ...item } of output.stories) {
     const association = { employer, title, team, dates };
     const block = matchingBlock(selection, item, association);
-    if (!block) throw new Error("Missing source role");
+    if (!block || !checks.contains(block)) throw new Error("Missing source role");
     const matches = draft.companies.flatMap((company) =>
       company.roles
         .filter((role) => role.sourceBlock === block)
@@ -543,7 +677,7 @@ export function appendSection(
       role.title === title && role.dates === dates && role.team === team;
     const local =
       matches.length === 1 &&
-      (employer || uniqueBlock(original, block)) &&
+      (employer || checks.unique(block)) &&
       sameRole(matches[0].role) &&
       matches[0].company.employer === (employer || matches[0].role.sourceEmployer || "")
         ? matches[0]
@@ -575,7 +709,7 @@ export function appendSection(
     }
     const detected = job.stories.find(
       (s) =>
-        s.detected &&
+        s.detected && s.excerpt &&
         (s.contribution === item.contribution ||
           (item.excerpt.includes(s.contribution) &&
             s.contribution.includes(item.contribution))),
@@ -597,20 +731,19 @@ export type Change = (edit: (draft: Draft) => void) => void;
 
 export async function recordSubmission(
   { resumeId, versionId }: { resumeId: string; versionId: string },
+  lifetime: Draft["lifetime"],
   persist: () => boolean,
 ) {
-  const db = await connect();
-  try {
-    const tx = db.transaction("versions", "readwrite");
-    const exists = await tx.store.getKey([resumeId, versionId]);
+  return withLibrary(async db => {
+    const tx = db.transaction(["drafts", "versions"], "readwrite");
+    const exists = sameLifetime(await tx.objectStore("drafts").get(resumeId), lifetime) &&
+      await tx.objectStore("versions").getKey([resumeId, versionId]);
     const result = exists
       ? persist()
       : "This resume version is no longer available. Review your selection.";
     await tx.done;
     return result;
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export function submissions(plan: Plan, id: string) {
@@ -623,47 +756,52 @@ export function submissions(plan: Plan, id: string) {
 
 // Delete only this revision. Concurrent writes either win before this transaction
 // (and force a fresh confirmation) or fail because the draft no longer exists.
-export async function deleteResume(id: string, expected: number) {
-  const db = await connect();
-  try {
+export async function deleteResume({ id, draft }: Resume) {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "copies", "versions"], "readwrite");
     const drafts = tx.objectStore("drafts");
     const copies = tx.objectStore("copies");
     const saved = await drafts.get(id);
-    if (saved && saved.revision !== expected) throw Error("Draft changed");
+    if (!sameRevision(saved, draft)) throw Error("Draft changed");
     const keys = await copies.index("resume").getAllKeys(id);
     const current = readWorkspace();
     if (!current || submissions(current.plan, id).size)
       throw Error("Check submitted versions before deleting");
     await Promise.all([
       ...keys.map((key) => copies.delete(key)),
-      ...(saved?.versions ?? []).map(({ versionId }) =>
+      ...(saved.versions ?? []).map(({ versionId }) =>
         tx.objectStore("versions").delete([id, versionId]),
       ),
       tx.objectStore("originals").delete(id),
       drafts.delete(id),
       tx.done,
     ]);
-  } finally {
-    db.close();
-  }
+  });
 }
 
 export async function saveTailored(
   from: z.infer<typeof lineage>,
+  lifetime: Draft["lifetime"],
   name: string,
   edits: Map<number, string>,
+  retainEvidence: number[],
 ) {
-  const db = await connect();
-  try {
+  return withLibrary(async db => {
     const tx = db.transaction(["originals", "drafts", "versions"], "readwrite");
     const originals = tx.objectStore("originals");
     const versions = tx.objectStore("versions");
     const base = await versions.get([from.resumeId, from.versionId]);
     const original = await originals.get(from.resumeId);
-    if (!base || !original || !edits.size) throw Error();
-    const source = { name, text: original.text, blank: original.blank };
+    if (!base || !original || !edits.size ||
+        !sameLifetime(await tx.objectStore("drafts").get(from.resumeId), lifetime)) throw Error();
+    const source = { name, text: original.text, blank: original.blank, blocks: original.blocks };
     const stories = confirmedStories(base.companies, source);
+    const retain = new Set<Story>();
+    for (const [index, story] of stories.entries()) {
+      if (edits.has(index) || supportedNumbers({ ...story, confirmation: undefined })) continue;
+      if (!retainEvidence.includes(index)) throw Error();
+      retain.add(story);
+    }
     for (const [index, wording] of edits) {
       const story = stories[index];
       if (!story || !wording.trim() || wording.trim() === story.wording.trim() ||
@@ -674,8 +812,8 @@ export async function saveTailored(
     const versionId = crypto.randomUUID();
     const savedAt = new Date();
     const draft = restoreDraft({
-      name, tailoredFrom: from, revision: 1,
-      companies: base.companies, template: base.template,
+      companies: copyCompanies(base.companies, retain), template: base.template,
+      lifetime: crypto.randomUUID(), name, tailoredFrom: from, revision: 1,
       versions: [{ versionId, savedAt, name }], receipts: [], findings: [],
     });
     const version: ResumeVersion = {
@@ -689,27 +827,33 @@ export async function saveTailored(
       tx.done,
     ]);
     return { id: resumeId, draft, source, latestVersion: version };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // Shared records are independent of the resume library. A stale tab must never
 // overwrite another tab's changes, including a newly contributed role.
-export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0): Promise<Draft> {
-  const db = await openDB("offerbound-experience", 1, {
+export async function sharedRecords(next?: Draft, expected = next ? next.revision - 1 : 0, source?: Resume | null): Promise<Draft> {
+  return withLibrary(async library => {
+    if (source && !sameRevision(await library.get("drafts", source.id), source.draft))
+      throw Error("Source draft changed");
+    const db = await openExperience();
+    try {
+      const tx = db.transaction("records", "readwrite");
+      const current = restoreDraft((await tx.store.get("shared")) ?? {
+        revision: 0, companies: [], receipts: [], findings: [],
+      });
+      if (!next) return current;
+      if (expected !== current.revision || next.revision <= expected) throw Error("Shared records changed");
+      await Promise.all([tx.store.put(next, "shared"), tx.done]);
+      return next;
+    } finally {
+      db.close();
+    }
+  }, source ? "exclusive" : "shared");
+}
+
+export function openExperience() {
+  return openDB("offerbound-experience", 1, {
     upgrade(db) { db.createObjectStore("records"); },
   });
-  try {
-    const tx = db.transaction("records", "readwrite");
-    const current = restoreDraft((await tx.store.get("shared")) ?? {
-      revision: 0, companies: [], receipts: [], findings: [],
-    });
-    if (!next) return current;
-    if (expected !== current.revision || next.revision <= expected) throw Error("Shared records changed");
-    await Promise.all([tx.store.put(next, "shared"), tx.done]);
-    return next;
-  } finally {
-    db.close();
-  }
 }

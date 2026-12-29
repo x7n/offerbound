@@ -1,6 +1,7 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { type DesignTask, evidence, validateDesign } from "../design";
-import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
+import { namedProfiles, changeDefault, recoverModel } from "./profiles";
 const key = "offerbound.plan.v2";
 async function seed(page: Page, withSignal = false) {
   const id = () => crypto.randomUUID();
@@ -336,6 +337,58 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
     page.getByRole("link", { name: "Capacity · Skipped" }),
   ).toBeVisible();
   const { revision, design } = (await state()).sessions[0];
+  // Open the actual canvas and scored history on a fresh, unauthorized device.
+  const settings = await page.context().newPage();
+  await settings.goto("/agents");
+  const download = settings.waitForEvent("download", { timeout: 6000 });
+  await settings.getByRole("button", { name: "Download backup" }).click();
+  const bytes = await readFile(await (await download).path());
+  await settings.close();
+  const backup = JSON.parse(bytes.toString());
+  expect(backup.companies[0].sessions[0].design.reports).toHaveLength(2);
+  expect(bytes.toString()).not.toContain("Preferred");
+  const fresh = await page.context().browser()!.newPage({
+    baseURL: new URL(page.url()).origin, viewport: page.viewportSize(),
+  });
+  try {
+    await fresh.goto("/agents");
+    const invalid = structuredClone(backup);
+    const scores = invalid.companies[0].sessions[0].design.reports[1].cards;
+    for (const cards of [[{ ...scores[0], task: { ...scores[0].task, context: undefined } }],
+      [...scores, { ...scores[0], receipt: { ...scores[0].receipt, id: crypto.randomUUID() } }]]) {
+      invalid.companies[0].sessions[0].design.reports[1].cards = cards;
+      await fresh.getByLabel("Backup file").setInputFiles({
+        name: "invalid.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(invalid)),
+      });
+      await expect(fresh.getByText("Duplicate ID or broken reference")).toBeVisible();
+    }
+    await fresh.getByLabel("Backup file").setInputFiles({
+      name: "design.json", mimeType: "application/json", buffer: bytes,
+    });
+    await fresh.getByLabel("I confirm the changes").check();
+    await fresh.getByRole("button", { name: "Restore backup" }).click();
+    await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+    const restoredPlan = await fresh.evaluate(k =>
+      JSON.parse(localStorage.getItem(k + "." + localStorage.getItem(k + ".generation"))!), key);
+    expect(restoredPlan.connections).toEqual([]);
+    expect(restoredPlan.tests).toEqual([]);
+    await fresh.goto(url + "&view=Questions");
+    await fresh.getByRole("button", { name: "Resume practice" }).click();
+    const restoredCanvas = fresh.locator(".drawing canvas.excalidraw__canvas.interactive");
+    await expect(restoredCanvas).toBeVisible();
+    await expect(fresh.getByText("1 of 7 sections scored")).toBeVisible();
+    await expect(fresh.getByLabel("Design notes")).toHaveValue("Delayed queue");
+    await restoredCanvas.click();
+    await fresh.keyboard.press("ControlOrMeta+a");
+    await fresh.keyboard.press("ArrowRight");
+    await expect.poll(() => fresh.evaluate(({ key, id }) => {
+      const saved = JSON.parse(localStorage.getItem(key + "." + localStorage.getItem(key + ".generation"))!);
+      const drawing = JSON.parse(saved.companies[0].sessions[0].design.answer.scene);
+      return drawing.elements.find((e: { id: string }) => e.id === id)?.x;
+    }, { key, id: rect.id })).toBeGreaterThan(rect.x);
+  } finally {
+    await fresh.close();
+  }
   expect(rect.width).toBeGreaterThan(30);
   expect((await state()).practice).toBeFalsy();
   await page.reload();
@@ -467,7 +520,7 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   }
   await page.getByLabel("Filter by role").selectOption(role.id);
   await click("Practice question");
-  await overrideDefault(page.getByLabel("Agent and model"));
+  await changeDefault(page);
   const input = page.getByRole("textbox", {
     name: "Functional requirements",
     exact: true,
@@ -621,4 +674,19 @@ test("QB-2: focus presets preserve edits, preview exclusions and version the bri
   expect(q.focus).toContainEqual(
     expect.objectContaining({ topic: "Retention/purge" }),
   );
+});
+
+test("SD: Back from Settings keeps practice open after a section link", async ({ page }) => {
+  const { click } = await seed(page);
+  await click("Practice question");
+  const notes = page.getByLabel("Design notes");
+  await notes.fill("Bound retries during failover.");
+  await page.getByRole("link", { name: "Architecture", exact: true }).click();
+  await expect(page).toHaveURL(/#design-Architecture$/);
+  const section = page.url();
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await page.goBack();
+  await expect(page).toHaveURL(section);
+  await expect(notes).toHaveValue("Bound retries during failover.");
 });

@@ -1,6 +1,7 @@
 node_modules/
 .next/
 next-env.d.ts
+/AGENTS.md
 *.tsbuildinfo
 .env*
 test-results/

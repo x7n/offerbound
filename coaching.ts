@@ -1,3 +1,4 @@
+import { processInstructions, processTask, validateProcess } from "./processDraft.ts";
 import { designTask, designInstructions, validateDesign } from "./design.ts";
 import { z } from "zod";
 import { provider, providers } from "./agents.ts";
@@ -17,7 +18,7 @@ const common = {
   answer: z.string().max(answerLimit).regex(/\S/),
   expectation: text,
 };
-const check = z.strictObject({
+export const criterion = z.strictObject({
   kind: z.literal("criterion"),
   ...common,
 });
@@ -33,11 +34,11 @@ export const coaching = z
   .strictObject({
     provider,
     engine: z.string(),
-    coach: z.discriminatedUnion("kind", [check, revision, designTask]),
+    coach: z.discriminatedUnion("kind", [criterion, revision, designTask, processTask]),
   })
   .refine((r) => providers[r.provider].engines.includes(r.engine));
 export type Coaching = z.infer<typeof coaching>;
-export type Coach = Coaching["coach"];
+export type Coach = Exclude<Coaching["coach"], { kind: "process" }>;
 const verdictFor = {
   demonstrates: "Meets bar",
   contradicts: "Below bar",
@@ -66,7 +67,8 @@ export function rewrite(
   const result = parsed.order.map((i) => inputs[i]).join(separator);
   if (result.length <= answerLimit) return result;
 }
-export function validateCoach(task: Coach, value: unknown) {
+export function validateCoach(task: Coaching["coach"], value: unknown) {
+  if (task.kind === "process") return validateProcess(task.description, value);
   if (task.kind === "design") return validateDesign(task, value);
   if (task.kind === "rewrite")
     return rewrite(task, value) ? proposal.parse(value) : undefined;
@@ -78,7 +80,9 @@ export function validateCoach(task: Coach, value: unknown) {
   if (!statements.includes(card.evidence)) return;
   return card;
 }
-export function coachPrompt(task: Coach) {
+export function coachPrompt(task: Coaching["coach"]) {
+  if (task.kind === "process")
+    return processInstructions + "\n" + JSON.stringify(task);
   if (task.kind === "design")
     return designInstructions + "\n" + JSON.stringify(task);
   const safety =

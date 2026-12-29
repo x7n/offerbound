@@ -114,6 +114,8 @@ test("local and broadcast deletion open the latest surviving version", async ({
   await page.getByText("Open and edit").click();
   await page.getByText("Import another resume").click();
   await page.getByText("Start a blank resume").click();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Delete resume")).toBeVisible();
   await expect(page.getByText("Blank draft", { exact: true })).toBeVisible();
 
   const observer = await context.newPage();

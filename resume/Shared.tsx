@@ -6,7 +6,11 @@ import { Work } from "./Editor";
 
 type Tab = "Saved resumes" | "Work Experience" | "Profile";
 
-export function ExperienceTabs({ children, busy }: { children: React.ReactNode; busy: boolean }) {
+export function ExperienceTabs({ children, busy, restoreId }: {
+  children: React.ReactNode;
+  busy: boolean;
+  restoreId?: string;
+}) {
   const [tab, setTab] = useState<Tab>("Saved resumes");
   return (
     <>
@@ -30,7 +34,7 @@ export function ExperienceTabs({ children, busy }: { children: React.ReactNode; 
         )}
       </div>
       <div hidden={tab !== "Saved resumes"}>{children}</div>
-      {tab !== "Saved resumes" && <Shared profile={tab === "Profile"} />}
+      {tab !== "Saved resumes" && <Shared restoreId={restoreId} profile={tab === "Profile"} />}
     </>
   );
 }
@@ -74,7 +78,7 @@ async function flush() {
   }
 }
 
-function Shared({ profile }: { profile: boolean }) {
+function Shared({ profile, restoreId }: { profile: boolean; restoreId?: string }) {
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState(false);
   const saving = useSyncExternalStore(
@@ -82,14 +86,18 @@ function Shared({ profile }: { profile: boolean }) {
     () => sharedWrites.pending,
     () => undefined,
   );
+  const hasRecords = !!draft?.revision;
   useEffect(() => {
+    if (hasRecords) return;
     let active = true;
     (sharedWrites.pending
       ? Promise.resolve(sharedWrites.pending.draft)
       : sharedRecords()
     )
       .then((value) => {
-        if (active) setDraft(value);
+        if (!active) return;
+        setError(false);
+        setDraft((current) => current?.revision ? current : value);
       })
       .catch(() => {
         if (active) setError(true);
@@ -97,7 +105,7 @@ function Shared({ profile }: { profile: boolean }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasRecords, restoreId]);
   const change: Change = (edit) => {
     const previous = sharedWrites.pending?.draft ?? draft!;
     const next = structuredClone(previous);

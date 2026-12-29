@@ -4,8 +4,8 @@ import { judgment } from "./coaching";
 import { z } from "zod";
 import type { Company, Plan, Role } from "./plan";
 
-export const formats = ["Behavioral", "System design", "Coding"] as const;
-export const roundTypes = ["Other", ...formats] as const;
+import { formats, roundTypes, specialties, minutes } from "./processDraft";
+export { formats, roundTypes };
 export const statuses = [
   "Applied",
   "Recruiter screen",
@@ -16,7 +16,11 @@ export const statuses = [
 ] as const;
 const name = z.string().trim().min(1);
 const nonblank = z.string().regex(/\S/);
-const round = z.object({ id: z.uuid(), name, type: z.enum(roundTypes) });
+const round = z.object({
+  id: z.uuid(), name, type: z.enum(roundTypes),
+  specialty: z.enum(specialties).optional(),
+  minutes: minutes.optional(),
+});
 export const stage = z
   .object({
     id: z.uuid(),
@@ -93,6 +97,15 @@ export const session = z.object({
 });
 export type Session = z.infer<typeof session>;
 export type Evaluation = z.infer<typeof evaluation>;
+export function evaluationStatus(evaluated?: boolean) {
+  return evaluated ? "Evaluated" : "Unassessed";
+}
+export function practiceAssistance(s: Pick<Session, "evaluated" | "rewritten">) {
+  return evaluationStatus(s.evaluated) + (s.rewritten ? " · Agent rewrite applied" : "");
+}
+export function findingLabel(card: Evaluation["findings"][number], index: number) {
+  return `${card.signal ? "Company signal" : "Core"} · ${index + 1} · ${card.name}`;
+}
 export const opening = z.object({
   id: z.uuid(),
   title: name,
@@ -108,6 +121,7 @@ const scheduled = z
     expected: z.uuid().optional(),
     cancelled: z.boolean().optional(),
     completed: z.boolean().optional(),
+    debrief: z.string().optional(),
     time: z.iso.time({ precision: -1 }).optional(),
     previous: z.array(z.object({
       date: z.iso.date(),

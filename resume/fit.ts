@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
-import { containsFact } from "./protocol.ts";
+import { containsTerm, sourceMetrics } from "./protocol.ts";
 
 export const fitFieldLimit = 8000;
 const text = z.string().max(fitFieldLimit);
@@ -49,19 +49,9 @@ export const fitEvent = z.strictObject({
   checks: z.array(check.partial()).max(12),
 });
 
-function termBoundary(source: string, index: number) {
-  const left = source.slice(0, index);
-  const right = source.slice(index);
-  const wordBefore = /[\p{L}\p{M}\p{N}\p{Pc}+#]$/u.test(left);
-  const wordAfter = /^[\p{L}\p{M}\p{N}\p{Pc}+#]/u.test(right);
-  if (wordAfter && (wordBefore || left.endsWith("."))) return false;
-  if (wordBefore && /^[.&’'\p{Pd}][\p{L}\p{M}\p{N}\p{Pc}+#]/u.test(right))
-    return false;
-  return !wordAfter || !/[\p{L}\p{M}\p{N}\p{Pc}+#][&’'\p{Pd}]$/u.test(left);
-}
-
 export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
   const seen = new Set<string>();
+  const metrics = sourceMetrics(task.posting);
   for (const [i, row] of rows.entries()) {
     if (!row.requirement || row.requirement.length > 800) return false;
     const key = row.requirement
@@ -72,7 +62,7 @@ export function validFitRows(task: FitTask, rows: Partial<Check>[]) {
     if (
       !key ||
       seen.has(key) ||
-      !containsFact(task.posting, row.requirement, termBoundary) ||
+      !containsTerm(task.posting, row.requirement, false, metrics) ||
       (i < rows.length - 1 && !check.safeParse(row).success) ||
       (row.status !== undefined &&
         row.resume !== undefined &&

@@ -1,6 +1,8 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { hasResumeContent, type Draft, type ResumeVersion } from "../resume/store";
+import { sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { requiresCitation } from "../resume/evaluation";
+import { backupConfirmation, clearRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
@@ -10,11 +12,21 @@ const story = z.object({
   detected: z.boolean().optional(), proposal: text,
   origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
 });
+// inspect() rejects any input changed by projection, including extra answer text.
+const savedStory = story.extend({
+  confirmation: confirmation.optional(),
+  legacyAuthored: z.literal(true).optional(),
+}).transform(item => {
+  const evidence = backupConfirmation(item);
+  if (evidence) return { ...item, confirmation: evidence };
+  delete item.confirmation;
+  return item;
+});
 const job = z.object({
   id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
   sourceBlock: text.optional(), sourceEmployer: text.optional(),
   period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
-  stories: z.array(story),
+  stories: z.array(savedStory),
 });
 const resumeId = text.min(1).refine(id => id === id.trim());
 const content = z.object({
@@ -27,12 +39,59 @@ const content = z.object({
   companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
 });
+const sharedStory = story.omit({ origin: true }).extend({
+  excerpt: z.literal(""), proposal: z.literal(""), approved: z.literal(false), detected: z.literal(false).optional(),
+});
+const sharedRole = job.omit({ sourceBlock: true, sourceEmployer: true }).extend({
+  stories: z.array(sharedStory),
+});
+export const shared = z.object({
+  template: template.extend({
+    summary: z.literal(""), education: z.literal(""), skills: z.tuple([]), sections: z.tuple([]),
+    schools: z.tuple([]).optional(),
+  }),
+  companies: z.array(content.shape.companies.element.extend({ roles: z.array(sharedRole) })),
+  revision: z.int().positive(),
+});
 export const draft = content.extend({
   archived: z.boolean().optional(), revision: z.int().nonnegative(), versions: z.array(z.uuid()),
 }).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
 export const version = content.extend({
   name: text.min(1), versionId: z.uuid(), savedAt: z.iso.datetime(),
 }).refine(hasResumeContent);
+
+export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], original?: Original): Original {
+  const checks = original && sourceChecks(original);
+  const blocks = new Set<string>();
+  const retained = new Map<string | undefined, ReturnType<typeof sourceChecks>["supports"]>();
+  function retain(block?: string) {
+    if (!block || blocks.has(block) || !clearRole(block)) return;
+    if (checks && !checks.contains(block))
+      throw new Error("Missing source block");
+    blocks.add(block);
+  }
+  for (const { companies } of records) {
+    for (const { employer, roles } of companies) {
+      for (const role of roles) {
+        retain(role.sourceBlock);
+        for (const item of role.stories) {
+          retain(item.origin?.block);
+          if (!item.approved) continue;
+          const cited = requiresCitation(item);
+          const block = item.proposal ? item.origin?.block : role.sourceBlock;
+          if (!retained.has(block))
+            retained.set(block, sourceChecks({ text: "", blocks: block ? [block] : [] }).supports);
+          const supports = retained.get(block)!;
+          if ((cited && (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
+              !supports(item, { employer, ...role }) ||
+              (checks && !checks.supports(item, { employer, ...role })))
+            throw new Error("Unverified resume citation");
+        }
+      }
+    }
+  }
+  return { name: "Untitled resume", blank: true, text: "", blocks: [...blocks] };
+}
 
 function legacyTemplate(value: unknown) {
   const contact = text.optional().parse(value);
@@ -46,24 +105,52 @@ function legacyTemplate(value: unknown) {
 
 // library() can initialize or upgrade storage and normalizes missing IDs.
 // A snapshot must do neither, including when the DB disappears during open.
-export async function readResumes() {
-  const info = (await indexedDB.databases()).find(db => db.name === "offerbound-resumes");
-  if (!info) return { drafts: [], versions: [] };
-  if (info.version !== 2) throw Error();
+export function readResumes() {
+  return navigator.locks.request(libraryLock, { mode: "shared" }, readUnlocked);
+}
+
+export async function readUnlocked() {
+  const databases = await indexedDB.databases();
+  const info = databases.find(db => db.name === "offerbound-resumes");
+  const experience = databases.find(db => db.name === "offerbound-experience");
+  let records: z.infer<typeof shared> | undefined;
+  if (experience) {
+    if (experience.version !== 1) throw Error();
+    const db = await openDB("offerbound-experience", undefined, {
+      upgrade(_db, _old, _next, tx) { tx.abort(); },
+    });
+    try {
+      if (db.version !== 1 || await db.get("records", "restore")) throw Error();
+      const row = await db.get("records", "shared");
+      if (row !== undefined) records = shared.parse(row);
+    } finally { db.close(); }
+  }
+  if (!info) return { drafts: [], versions: [], shared: records };
+  if (info.version !== 2 && info.version !== 3) throw Error();
   const db = await openDB("offerbound-resumes", undefined, {
     upgrade(_db, _old, _next, tx) { tx.abort(); },
   });
   try {
-    if (db.version !== 2) throw Error();
+    if (db.version !== info.version) throw Error();
+    // Inspection cannot settle an interrupted transaction or expose staged rows.
+    if (db.version === 3 && await db.get("restore", "pending")) throw Error();
     const tx = db.transaction(["drafts", "versions", "originals"], "readonly");
     const drafts = tx.objectStore("drafts");
     const versions = tx.objectStore("versions");
-    const [ids, originals, rows, keys, saved] = await Promise.all([
+    const [ids, originals, rows, keys, saved, sources] = await Promise.all([
       drafts.getAllKeys(), tx.objectStore("originals").getAllKeys(), drafts.getAll(),
-      versions.getAllKeys(), versions.getAll(), tx.done,
+      versions.getAllKeys(), versions.getAll(), tx.objectStore("originals").getAll(), tx.done,
     ]);
     if (JSON.stringify(ids) !== JSON.stringify(originals)) throw Error();
+    const history = new Map<IDBValidKey, Pick<ResumeVersion, "companies">[]>(ids.map((id, i) => [id, [rows[i]]]));
+    for (const row of saved) {
+      const records = history.get(row.resumeId);
+      if (!records) throw Error();
+      records.push(row);
+    }
+    for (const [i, id] of ids.entries()) restoredOriginal(history.get(id)!, sources[i]);
     return {
+      shared: records,
       drafts: rows.map((row: Partial<Draft>, index) => ({
         resumeId: ids[index], name: row.name, companies: row.companies,
         template: row.template === undefined ? legacyTemplate(row.contact) : row.template,

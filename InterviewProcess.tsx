@@ -2,18 +2,15 @@ import { useRouter } from "next/router";
 import { useLocalDate, useLocalTime } from "./LocalDate";
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp } from "lucide-react";
-import { Editor, put, type Context } from "./CompanyEditor";
+import { ProcessEditor } from "./ProcessEditor";
+import { Editor, type Context } from "./CompanyEditor";
 import {
-  hasRoundHistory,
   interviewStatus,
   scheduleLabels,
   slot,
-  roundTypes,
   preparation,
   recommendation,
   provenance,
-  type Stage,
   type Round,
   type Practice,
 } from "./interviews";
@@ -24,211 +21,6 @@ type Props = Context & { role: Role };
 type Prep = ReturnType<typeof preparation>;
 type Interview = Prep["rounds"][number];
 
-function blank(): Round {
-  return { id: crypto.randomUUID(), type: "Other", name: "" };
-}
-function Move({
-  index,
-  size,
-  name,
-  move,
-}: {
-  index: number;
-  size: number;
-  name: string;
-  move: (delta: number) => void;
-}) {
-  return (
-    <div className="actions">
-      <button
-        type="button"
-        className="quiet"
-        aria-label={"Move " + name + " up"}
-        disabled={!index}
-        onClick={() => move(-1)}
-      >
-        <ArrowUp />
-      </button>
-      <button
-        type="button"
-        className="quiet"
-        aria-label={"Move " + name + " down"}
-        disabled={index === size - 1}
-        onClick={() => move(1)}
-      >
-        <ArrowDown />
-      </button>
-    </div>
-  );
-}
-function moved<T>(items: T[], i: number, delta: number) {
-  const result = items.slice();
-  result.splice(i + delta, 0, ...result.splice(i, 1));
-  return result;
-}
-function ProcessForm({ role, company }: Props) {
-  const [stages, setStages] = useState(role.stages ?? []);
-  const locked = (id: string) =>
-    hasRoundHistory(company, id) ||
-    company.applications?.some((a) =>
-      a.schedule.some((s) => s.expected === id),
-    );
-  function add(order: Stage["order"]) {
-    setStages([
-      ...stages,
-      {
-        id: crypto.randomUUID(),
-        order,
-        name: "",
-        interviews: order === "Single" ? [blank()] : [blank(), blank()],
-      },
-    ]);
-  }
-  return (
-    <>
-      <input type="hidden" name="stages" value={JSON.stringify(stages)} />
-      <p>
-        {roleName(role)} · Stages run in order. Interviews inside a group can
-        run in parallel or in any order. Linked interviews keep their name and
-        format. Add a new round for a different exercise.
-      </p>
-      {stages.map((stage, i) => {
-        const group = stage.order !== "Single";
-        function change(patch: Partial<Stage>) {
-          setStages(put(stages, { ...stage, ...patch }));
-        }
-        return (
-          <div className="record" key={stage.id}>
-            <div className="actions spread">
-              <strong>Stage {i + 1}</strong>
-              <Move
-                index={i}
-                size={stages.length}
-                name={"stage " + (i + 1)}
-                move={(d) => setStages(moved(stages, i, d))}
-              />
-            </div>
-            {group && (
-              <>
-                <label>
-                  Group name
-                  <input
-                    required
-                    value={stage.name}
-                    onChange={(e) => change({ name: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Group order
-                  <select
-                    value={stage.order}
-                    onChange={(e) =>
-                      change({ order: e.target.value as Stage["order"] })
-                    }
-                  >
-                    <option>Parallel</option>
-                    <option>Flexible</option>
-                  </select>
-                </label>
-              </>
-            )}
-            {stage.interviews.map((r, j) => {
-              function edit(patch: Partial<Round>) {
-                change({
-                  interviews: put(stage.interviews, { ...r, ...patch }),
-                });
-              }
-              return (
-                <div key={r.id} className={group ? "share" : ""}>
-                  {group && (
-                    <Move
-                      index={j}
-                      size={stage.interviews.length}
-                      name={"interview " + (j + 1)}
-                      move={(d) =>
-                        change({ interviews: moved(stage.interviews, j, d) })
-                      }
-                    />
-                  )}
-                  <label>
-                    Interview name
-                    <input
-                      required
-                      readOnly={locked(r.id)}
-                      value={r.name}
-                      onChange={(e) => edit({ name: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Interview format
-                    <select
-                      disabled={locked(r.id)}
-                      value={r.type}
-                      onChange={(e) =>
-                        edit({ type: e.target.value as Round["type"] })
-                      }
-                    >
-                      {roundTypes.map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
-                  {group && stage.interviews.length > 1 && !locked(r.id) && (
-                    <button
-                      className="quiet"
-                      type="button"
-                      onClick={() =>
-                        change({
-                          interviews: stage.interviews.filter(
-                            (x) => x.id !== r.id,
-                          ),
-                        })
-                      }
-                    >
-                      Remove interview
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-            <div className="actions">
-              {group && (
-                <button
-                  className="quiet"
-                  type="button"
-                  onClick={() =>
-                    change({ interviews: [...stage.interviews, blank()] })
-                  }
-                >
-                  Add interview
-                </button>
-              )}
-              {!stage.interviews.some((r) => locked(r.id)) && (
-                <button
-                  className="quiet"
-                  type="button"
-                  onClick={() =>
-                    setStages(stages.filter((s) => s.id !== stage.id))
-                  }
-                >
-                  Remove stage
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-      <div className="actions">
-        <button type="button" className="quiet" onClick={() => add("Single")}>
-          Add round
-        </button>
-        <button type="button" className="quiet" onClick={() => add("Parallel")}>
-          Add group
-        </button>
-      </div>
-    </>
-  );
-}
 function origin(plan: Context["plan"], record: Prep["records"][number]) {
   const company = plan.companies.find((c) => c.id === record.company);
   const role = company?.roles.find((r) => r.id === record.role);
@@ -482,7 +274,7 @@ export default function InterviewProcess(
       </Editor>
     );
   }
-  function interview(r: Interview) {
+  function interview(r: Interview, template?: Round) {
     const focused =
       application && selected &&
       (selected.expected === r.id || selected.id === r.id)
@@ -496,7 +288,7 @@ export default function InterviewProcess(
           <div>
             <strong>{r.label}</strong>
             <small>
-              {r.type} · {r.attempts.length ? "Practiced" : "No attempts"}
+              {template?.specialty ?? r.type}{template?.minutes && " · " + template.minutes + " min"} · {r.attempts.length ? "Practiced" : "No attempts"}
             </small>
           </div>
           <div className="actions">
@@ -521,6 +313,12 @@ export default function InterviewProcess(
             {schedule.name} ·{" "}
             {schedule.status}
           </p>
+        )}
+        {focused && selected?.debrief && (
+          <details>
+            <summary>Private debrief</summary>
+            <p className="response">{selected.debrief}</p>
+          </details>
         )}
         {!!r.attempts.length && (
           <details>
@@ -600,63 +398,31 @@ export default function InterviewProcess(
         </div>
       )}
       <section className="panel">
-        <div className="actions spread">
-          <h2>Expected interview process</h2>
-          <Editor
-            title="Edit process"
-            quiet={!!expectedCount}
-            action="Save process"
-            submit={(get) => {
-              const stages = (JSON.parse(get("stages")) as Stage[]).map(
-                (s) => ({
-                  ...s,
-                  name: s.order === "Single" ? s.interviews[0].name : s.name,
-                }),
-              );
-              if (
-                stages.some(
-                  (s) =>
-                    !s.name.trim() || s.interviews.some((r) => !r.name.trim()),
-                )
-              )
-                return "Name each stage and interview.";
-              return update({
-                ...company,
-                roles: put(company.roles, { ...role, stages }),
-              });
-            }}
-          >
-            <ProcessForm {...props} />
-          </Editor>
-        </div>
-        {planned.length ? (
-          <p>
-            {planned.filter((r) => r.attempts.length).length} of{" "}
-            {planned.length} expected interviews practiced · Proficiency
-            unassessed · Retention unknown
-          </p>
-        ) : (
-          <p>
-            Add expected rounds for this role. You can practice before an
-            opening or application.
-          </p>
-        )}
-        {role.stages?.map((s, i) => (
-          <div className="stage" key={s.id}>
-            <span className="caption">
-              Stage {i + 1}
-              {s.order !== "Single" && " · " + s.order}
-            </span>
-            {s.order !== "Single" && <h3>{s.name}</h3>}
-            {s.interviews.map((r) =>
-              interview(rounds.find((x) => x.id === r.id)!),
-            )}
-          </div>
-        ))}
+        <ProcessEditor {...props}>
+          {planned.length > 0 && (
+            <p>
+              {planned.filter((r) => r.attempts.length).length} of{" "}
+              {planned.length} expected interviews practiced · Proficiency
+              unassessed · Retention unknown
+            </p>
+          )}
+          {role.stages?.map((s, i) => (
+            <div className="stage" key={s.id}>
+              <span className="caption">
+                Stage {i + 1}
+                {s.order !== "Single" && " · " + s.order}
+              </span>
+              {(s.order !== "Single" || s.name !== s.interviews[0].name) && <h3>{s.name}</h3>}
+              {s.interviews.map((r) =>
+                interview(rounds.find((x) => x.id === r.id)!, r),
+              )}
+            </div>
+          ))}
+        </ProcessEditor>
         {rounds.length > expectedCount && (
           <>
             <h3>Different application rounds</h3>
-            {rounds.slice(expectedCount).map(interview)}
+            {rounds.slice(expectedCount).map(r => interview(r))}
           </>
         )}
       </section>

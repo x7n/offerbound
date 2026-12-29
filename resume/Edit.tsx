@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 export function Edit({
   label,
+  beforeEdit,
   children,
   view,
 }: {
   label: string;
+  beforeEdit?: () => boolean;
   children: ReactNode;
   view: ReactNode;
 }) {
@@ -19,7 +21,10 @@ export function Edit({
   return (
     <>
       {editing ? <div ref={form}>{children}</div> : view}
-      <button onClick={() => setEditing(!editing)}>
+      <button onClick={() => {
+        if (!editing && beforeEdit && !beforeEdit()) return;
+        setEditing(!editing);
+      }}>
         {editing ? "Done editing" : "Edit " + label}
       </button>
     </>

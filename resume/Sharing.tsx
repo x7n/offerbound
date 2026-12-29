@@ -1,8 +1,10 @@
-import Link from "next/link";
+import { DefaultModel } from "../DefaultModel";
+import type { Rubric } from "./rubric";
 import { useState } from "react";
 import { providers, type Provider } from "../agents";
-import { modelConsentKey, testedModels, type Workspace } from "../plan";
-import { segmentExperience, readTemplate } from "./template";
+import { defaultModel, modelConsentKey, type Workspace } from "../plan";
+import { readTemplate } from "./template";
+import { sourceFacts } from "./protocol";
 import { safeLine } from "./roles";
 import {
   scanFieldLimit,
@@ -38,16 +40,16 @@ export type Entry = { approval?: Approval; message: string };
 
 export function useScope(workspace: Workspace) {
   const { plan } = workspace;
-  const verified = testedModels(plan, "scan");
-  const [selection, setSelection] = useState(() => modelConsentKey(plan, verified[0]));
+  const model = defaultModel(plan);
+  const key = modelConsentKey(plan, model);
+  const [selection, setSelection] = useState(key);
   const [profile, setProfile] = useState(false);
-  const selected = verified.find((t) => modelConsentKey(plan, t) === selection);
-  // Once the UI falls back to local, a later change in another tab must
-  // never silently restore sharing or the previous Profile opt-in.
-  if (selection && !selected) {
+  // A changed destination must not inherit the previous sharing scope.
+  if (selection && selection !== key) {
     setSelection(undefined);
     setProfile(false);
   }
+  const selected = selection && selection === key ? model : undefined;
   const destination: Destination | undefined = selected && {
     provider: selected.provider,
     engine: selected.engine,
@@ -56,23 +58,16 @@ export function useScope(workspace: Workspace) {
   };
   const controls = (
     <div className="scope">
-      <label>
-        Scan agent and model
-        <select
-          value={selected?.id ?? ""}
-          onChange={(e) => {
-            setSelection(modelConsentKey(plan, verified.find((t) => t.id === e.target.value)));
+      <DefaultModel model={model} compact />
+      {model && (
+        <label className="choice">
+          <input type="checkbox" checked={!selected} onChange={(event) => {
+            setSelection(event.target.checked ? undefined : key);
             setProfile(false);
-          }}
-        >
-          {verified.map((t) => (
-            <option key={t.id} value={t.id}>
-              {providers[t.provider].name} · {t.engine}
-            </option>
-          ))}
-          <option value="">Keep everything local</option>
-        </select>
-      </label>
+          }} />
+          Keep everything local
+        </label>
+      )}
       {selected ? (
         <>
           <label className="choice">
@@ -85,36 +80,20 @@ export function useScope(workspace: Workspace) {
             work authorization and links)
           </label>
           <p>
-            Choosing, dropping or pasting a resume, or starting a saved scan,
-            sends recognized skills, experience, education, summary and
+            Choosing, dropping, pasting or starting a scan sends recognized
+            skills, experience, education, summary,
             projects, awards, certifications and languages
             {profile ? " plus Profile" : ""} to{" "}
             {providers[selected.provider].name}.{" "}
-            {profile ? "" : "Profile stays local. "}Personal details within
-            these sections may also be sent.
+            {profile ? "" : "Profile stays local. "}These sections may contain personal details.
           </p>
           <small>
-            Baseline · Local scope and impact checks, then one overall agent
-            review of validated experience only. Unrecognized experience may
-            be omitted. Up to two calls may use your allowance.
-            Original file stays here.
+            Local scope and impact checks precede one overall review of validated
+            experience only. Unrecognized experience may be omitted. Up to two
+            calls may use your allowance. The file stays here.
           </small>
         </>
-      ) : (
-        <p>
-          Nothing is sent.{" "}
-          {verified.length ? (
-            "Choose a tested model to scan."
-          ) : (
-            <>
-              <Link href="/agents" target="_blank" rel="noopener">
-                Connect or test an agent
-              </Link>{" "}
-              to scan now or later.
-            </>
-          )}
-        </p>
-      )}
+      ) : model && <p>Nothing is sent. Clear “Keep everything local” to scan.</p>}
     </div>
   );
   return { destination, controls };
@@ -143,7 +122,7 @@ export function prepare(
     education: "",
     summary: "",
   };
-  const { blocks, partial, headlineNames } = segmentExperience(text);
+  const { blocks, partial, headlineNames, factAt } = sourceFacts(text);
   let omitted = partial;
   const privateValues = [
     ...headlineNames,
@@ -162,14 +141,14 @@ export function prepare(
       "iu",
     ),
   );
-  function eligible(value: string) {
+  function safeValue(value: string) {
     return (
       value.length <= scanFieldLimit &&
-      text.includes(value) &&
       value.split("\n").every(safeLine) &&
       !privateValues.some((pattern) => pattern.test(value))
     );
   }
+  const eligible = (value: string) => safeValue(value) && text.includes(value);
   if (dest.profile) {
     for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
       const value = t[field];
@@ -184,10 +163,14 @@ export function prepare(
       else omitted = true;
   }
   const localBlocks = new Map<string, string>();
-  for (const { text, scanText } of blocks) {
-    if (eligible(text) && scanRole(text) && (scanText === text || scanRole(scanText))) {
+  const incomplete = new Set(blocks
+    .filter(row => !factAt(row.text, row.offset))
+    .map(row => row.text));
+  for (const { text: block, scanText, offset } of blocks) {
+    if (safeValue(block) && scanRole(block) && !incomplete.has(block) &&
+        (scanText === block || (scanRole(scanText) && factAt(scanText, offset)))) {
       task.experience.push(scanText);
-      if (scanText !== text) localBlocks.set(scanText, text);
+      if (scanText !== block) localBlocks.set(scanText, block);
     } else omitted = true;
   }
   for (const part of ["education", "summary"] as const) {
@@ -239,10 +222,12 @@ export function prepare(
 export function ResumeScan({
   workspace,
   source,
+  book,
   start,
 }: {
   workspace: Workspace;
   source: string;
+  book: Rubric;
   start: (entry: Entry) => void;
 }) {
   const { destination, controls } = useScope(workspace);
@@ -253,6 +238,14 @@ export function ResumeScan({
         Scanning uses the original text. Existing approved stories stay intact.
       </small>
       {controls}
+      {destination && (
+        <div>
+          <strong>Overall review · {book.version}</strong>
+          {Object.entries(book.criteria).map(([name, rule]) => (
+            <p key={name}>{name} · {rule}</p>
+          ))}
+        </div>
+      )}
       <button
         className="main"
         disabled={!destination}

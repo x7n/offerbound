@@ -1,3 +1,4 @@
+import { isImportedStory } from "./evaluation";
 import { sharedWrites } from "./sharedWrites";
 import {
   createContext,
@@ -13,26 +14,34 @@ import {
   newStory,
   type Change,
   type Draft,
+  type Resume,
   type Role,
 } from "./store";
 
-export const PendingDraftCopies =
-  createContext<Dispatch<SetStateAction<number>> | null>(null);
+export const DraftSharing = createContext<{
+  setPendingCopies: Dispatch<SetStateAction<number>>;
+  record: Resume | null;
+  canShare: boolean;
+} | null>(null);
 
 type Operation = "load" | "copy" | "share";
 
 export function useSharedPicker(companies?: Draft["companies"]) {
+  const sharing = useContext(DraftSharing);
+  const currentSharing = useRef(sharing);
   const currentCompanies = useRef(companies);
   useLayoutEffect(() => {
     currentCompanies.current = companies;
-  }, [companies]);
+    currentSharing.current = sharing;
+  }, [companies, sharing]);
 
   const [shared, setShared] = useState<Draft>();
   const [status, setStatus] = useState("");
 
   const request = useRef<symbol | null>(null);
   const [operation, setOperation] = useState<Operation>();
-  const setPendingCopies = useContext(PendingDraftCopies);
+  const setPendingCopies = sharing?.setPendingCopies;
+  const canShare = !!sharing?.canShare && !operation;
   useLayoutEffect(() => {
     if (operation !== "copy" || !setPendingCopies) return;
     setPendingCopies((count) => count + 1);
@@ -80,6 +89,7 @@ export function useSharedPicker(companies?: Draft["companies"]) {
     shared,
     status,
     busy: !!operation,
+    canShare,
     sharing: operation === "share",
     share(
       confirmation: string,
@@ -88,6 +98,7 @@ export function useSharedPicker(companies?: Draft["companies"]) {
       failure: string,
       source?: { employer: string; role: Role; report: typeof setStatus },
     ) {
+      if (!sharing || !canShare) return;
       const report = source?.report ?? setStatus;
       if (source) setStatus("");
       return run("share", async (draft) => {
@@ -107,11 +118,15 @@ export function useSharedPicker(companies?: Draft["companies"]) {
             return;
           }
         }
+        if (!currentSharing.current?.canShare || currentSharing.current.record !== sharing.record) {
+          report(failure);
+          return;
+        }
         if (!confirm(confirmation)) return;
         edit(draft);
         draft.revision++;
         try {
-          const saved = await sharedRecords(draft);
+          const saved = await sharedRecords(draft, undefined, sharing.record);
           setShared((open) => open && saved);
           report(success);
         } catch {
@@ -204,7 +219,7 @@ function ProfileActions({
   change: Change;
   profile: ReturnType<typeof profileFields>;
 }) {
-  const { shared, status, busy, sharing, share, load, close } = useSharedPicker();
+  const { shared, status, busy, sharing, canShare, share, load, close } = useSharedPicker();
   return (
     <>
       <button disabled={busy} onClick={() => load()}>
@@ -242,7 +257,7 @@ function ProfileActions({
         </div>
       )}
       <button
-        disabled={busy}
+        disabled={!canShare}
         onClick={() =>
           share(
             "Replace shared Profile, including all links and custom fields, with this draft’s profile?",
@@ -260,10 +275,12 @@ function ProfileActions({
 }
 
 export function ShareRole({
+  source,
   picker,
   role,
   employer,
 }: {
+  source: string;
   role: Role;
   employer: string;
   picker: ReturnType<typeof useSharedPicker>;
@@ -272,16 +289,26 @@ export function ShareRole({
   return (
     <>
       <button
-        disabled={picker.busy || !employer.trim() || !(role.title.trim() || role.team.trim())}
-        onClick={() =>
+        disabled={!picker.canShare || !employer.trim() || !(role.title.trim() || role.team.trim())}
+        onClick={() => {
+          const facts = role.stories
+            .filter(story => isImportedStory(story, role.sourceBlock))
+            .map(story => [story.context, story.contribution, story.outcome].filter(Boolean).join("\n"));
+          const verify = facts.length
+            ? (source
+                ? "\n\nCheck the full import locally under Show original resume."
+                : "\n\nThe full original was not restored. Check your original document for missing qualifications.") +
+              " Confirm that each is complete and accurate on its own before sharing, or cancel to correct it.\n\n" +
+              facts.join("\n\n")
+            : "";
           picker.share(
-            "Add this role and its stories to shared Work Experience? Source excerpts and approvals stay with this resume.",
+            "Add this role and its stories to shared Work Experience? Source excerpts, confirmations and approvals stay with this resume." + verify,
             (draft) => addRole(draft, employer, role),
             "Role added to Work Experience.",
             "Could not add role. Check storage and retry.",
             { employer, role, report: setStatus },
-          )
-        }
+          );
+        }}
       >
         Save role to Work Experience
       </button>

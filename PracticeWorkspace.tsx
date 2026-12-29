@@ -1,7 +1,7 @@
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
 import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { DefaultModel } from "./DefaultModel";
 import { z } from "zod";
 import { failedResult, profileLabel, usage, type Receipt } from "./agents";
 import {
@@ -15,6 +15,9 @@ import {
 import { ReceiptView } from "./AgentControls";
 import { put, type Context } from "./CompanyEditor";
 import {
+  findingLabel,
+  practiceAssistance,
+  evaluationStatus,
   matchesDraft,
   session,
   type Evaluation,
@@ -22,14 +25,13 @@ import {
 } from "./interviews";
 import { useLocalDate } from "./LocalDate";
 import {
-  evaluationKey,
   modelConsentKey,
   readWorkspace,
-  testedModels,
+  defaultModel,
   type Company,
 } from "./plan";
 import { roleLabel } from "./readiness";
-import { anchors, documentedSignals, rubricVersion } from "./runbook";
+import { anchors, documentedSignals, noRoleTarget, rubricVersion, signalExpectation } from "./runbook";
 
 type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
@@ -44,14 +46,8 @@ function activeEvaluation(s: Session, company: Company) {
   );
   return matching.findLast((e) => e.complete) ?? matching.at(-1);
 }
-function status(evaluated?: boolean) {
-  return evaluated ? "Evaluated" : "Unassessed";
-}
 function target(company: Company, s: Session) {
-  return s.role ? roleLabel(company, s.role) : "No role · General baseline";
-}
-function findingLabel(card: Card, index: number) {
-  return `${card.signal ? "Company signal" : "Core"} · ${index + 1} · ${card.name}`;
+  return s.role ? roleLabel(company, s.role) : noRoleTarget;
 }
 function Evidence({ card, index }: { card: Card; index: number }) {
   const { feedback, receipt } = card;
@@ -130,7 +126,7 @@ export function SessionHistory({
   return (
     <div className={s.design ? "record design" : "record"}>
       <strong>
-        {s.finished} · {s.label} · {status(s.evaluated)}
+        {s.finished} · {s.label} · {evaluationStatus(s.evaluated)}
       </strong>
       <small>
         {s.design?.target ?? target(company, s)} ·{" "}
@@ -179,9 +175,8 @@ export function PracticeWorkspace({
     q.type === "System design"
       ? "System design"
       : (s.origin?.label ?? (s.story ? "Private story" : "Written response"));
-  function save(draft: Session) {
+  function save(next: Session) {
     if (conflict) return false;
-    const next = { ...draft, label };
     const discard =
       !next.finished &&
       !next.answer.trim() &&
@@ -208,12 +203,7 @@ export function PracticeWorkspace({
           date: next.finished,
           kind: "New practice",
           source,
-          assistance: [
-            status(next.evaluated),
-            next.rewritten ? "Agent rewrite applied" : "",
-          ]
-            .filter(Boolean)
-            .join(" · "),
+          assistance: practiceAssistance(next),
         },
         ...(company.practice ?? []),
       ];
@@ -232,7 +222,8 @@ export function PracticeWorkspace({
     plan,
     role,
     label,
-    save,
+    save: (draft: Session) => save({ ...draft, label }),
+    retry: () => save(s),
     close,
     conflict,
     unsaved,
@@ -252,6 +243,7 @@ function BehavioralPractice({
   role,
   label,
   save,
+  retry,
   close,
   conflict,
   unsaved,
@@ -301,14 +293,8 @@ function BehavioralPractice({
     return () => field.removeEventListener("beforeinput", beforeInput);
   }, []);
 
-  const verified = testedModels(plan);
-  const [selection, select] = useState(evaluationKey(verified[0]));
-  const agent = verified.find((t) => evaluationKey(t) === selection);
+  const agent = defaultModel(plan);
   const [review, setReview] = useState<string>();
-  if (selection && !agent) {
-    select("");
-    setReview(undefined);
-  }
   const [active, setActive] = useState<{ index: number; runbook: number }>();
   const [stream, setStream] = useState<Card[]>([]);
   const [message, setMessage] = useState("");
@@ -324,10 +310,7 @@ function BehavioralPractice({
     checks.push({
       signal,
       name: signal.name,
-      expectation: [
-        expectation,
-        "Connect only observed behavior to this signal. Missing evidence is insufficient.",
-      ].join("\n"),
+      expectation: signalExpectation(expectation),
     });
   }
   const runbook = company.runbookVersion ?? 1;
@@ -362,6 +345,7 @@ function BehavioralPractice({
     runbook,
     revision: s.revision,
   });
+  if (review && review !== consent) setReview(undefined);
   function reset() {
     setReview(undefined);
     setIndex(undefined);
@@ -616,7 +600,7 @@ function BehavioralPractice({
             : stored
               ? "Draft saved locally"
               : "Saved locally as you type"}{" "}
-          · {status(current?.complete)}
+          · {evaluationStatus(current?.complete)}
         </small>
         {conflict && (
           <p role="alert">
@@ -625,7 +609,7 @@ function BehavioralPractice({
           </p>
         )}
         {unsaved && !conflict && (
-          <button onClick={() => save(s)}>Retry saving</button>
+          <button onClick={retry}>Retry saving</button>
         )}
         <div className="actions">
           <button
@@ -652,30 +636,7 @@ function BehavioralPractice({
             Core rubric v{rubricVersion} · Runbook v{runbook} · Response{" "}
             {s.revision}
           </small>
-          {!verified.length ? (
-            <Link href="/agents" target="_blank" rel="noopener">
-              Connect and test a personal agent
-            </Link>
-          ) : (
-            <label>
-              Agent and model
-              <select
-                value={selection}
-                disabled={busy}
-                onChange={(e) => {
-                  select(e.target.value);
-                  setReview(undefined);
-                }}
-              >
-                <option value="">Choose a tested model</option>
-                {verified.map((t) => (
-                  <option key={t.id} value={evaluationKey(t)}>
-                    {profileLabel(t.provider, t.profileName)} · {t.engine}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <DefaultModel model={agent} />
           {stale && (
             <p role="status">Runbook changed. Feedback is out of date.</p>
           )}

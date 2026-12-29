@@ -1,6 +1,6 @@
 import { useFit } from "./resume/FitReview";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { readWorkspace } from "./plan";
 import { targetLink, targetUrl, type TargetNavigation } from "./readiness";
 import {
@@ -81,29 +81,17 @@ function OpeningCard({
 
 const storageError = "Could not save. Check browser storage and try again.";
 
-export type IntakePageProps = TargetNavigation & {
-  setHasDraft: (present: boolean) => void;
-};
-
 export default function Intake({
   navigation,
-  setHasDraft,
   inbox = false,
   companyId,
 }: {
   navigation: TargetNavigation;
-  setHasDraft?: IntakePageProps["setHasDraft"];
   inbox?: boolean;
   companyId?: string;
 }) {
   const { plan, save } = navigation;
   const [value, setValue] = useState("");
-  const hasDraft = !!value;
-  useEffect(() => {
-    if (!hasDraft || !setHasDraft) return;
-    setHasDraft(true);
-    return () => setHasDraft(false);
-  }, [hasDraft, setHasDraft]);
   const [reading, setReading] = useState("");
   const [feedback, setFeedback] = useState<
     string | { source: string; saved?: boolean }

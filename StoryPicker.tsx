@@ -63,12 +63,15 @@ export function StoryPicker({
       <summary>Start from a private story</summary>
       <button
         onClick={async () => {
+          const removed = new Set<string>();
+          deleted.current = removed;
           setError(false);
           try {
             const rows = await savedStories();
-            setChoices(rows.filter(({ origin }) => !deleted.current.has(origin.resumeId)));
+            if (deleted.current === removed)
+              setChoices(rows.filter(({ origin }) => !removed.has(origin.resumeId)));
           } catch {
-            setError(true);
+            if (deleted.current === removed) setError(true);
           }
         }}
       >
@@ -85,7 +88,7 @@ export function StoryPicker({
         </p>
       )}
       {choices?.map(({ text, origin }) => (
-        <div className="record" key={origin.versionId + origin.storyId}>
+        <div className="record" key={JSON.stringify([origin.resumeId, origin.versionId, origin.storyId])}>
           <small>{origin.label}</small>
           <p className="response">{text}</p>
           <button onClick={() => {

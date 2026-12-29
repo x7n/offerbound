@@ -1,4 +1,6 @@
+import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
+import { compose, rewriteInstructions, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
 import {
   fitInstructions,
   fitOutput,
@@ -11,7 +13,6 @@ import {
   judgment,
   proposal,
   validateCoach,
-  type Coach,
   type Coaching,
 } from "../coaching.ts";
 import { observe, scanOutputLimit, type Send } from "./progress.ts";
@@ -61,7 +62,7 @@ const probe = {
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
-  task?: Task | ScanTask | FitTask | Coach,
+  task?: Task | ScanTask | FitTask | RewriteTask | Coaching["coach"],
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -72,6 +73,7 @@ function validated(
   };
   if (task) {
     const output =
+      task.kind === "process" ||
       task.kind === "design" ||
       task.kind === "criterion" ||
       task.kind === "rewrite"
@@ -80,7 +82,9 @@ function validated(
           ? validateScan(task, value)
           : task.kind === "fit"
             ? validateFit(task, value)
-            : validateOutput(task, value);
+            : task.kind === "resumeRewrite"
+              ? compose(task, value)?.result
+              : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }
   const parsed = feedback.safeParse(value);
@@ -94,7 +98,7 @@ interface Adapter {
   parse(
     stdout: string,
     engine: string,
-    task?: Task | ScanTask | FitTask | Coach,
+    task?: Task | ScanTask | FitTask | RewriteTask | Coaching["coach"],
   ): ReturnType<typeof validated>;
 }
 
@@ -239,26 +243,28 @@ export async function run(
     | AgentRequest
     | Coaching
     | ResumeRequest
+    | RewriteRequest
     | ScanRequest
     | z.infer<typeof fitRequest>,
   signal: AbortSignal,
   send?: Send,
 ) {
   const { provider, engine } = input;
-  const coach = "coach" in input ? input.coach : undefined;
-  const task = "task" in input ? input.task : coach;
+  const task = "task" in input ? input.task : "coach" in input ? input.coach : undefined;
   const message =
     "task" in input
       ? input.task.kind === "scan" || input.task.kind === "fit"
         ? JSON.stringify(input.task)
-        : prompt(input.task)
+        : input.task.kind === "resumeRewrite"
+          ? rewriteInstructions + "\n" + JSON.stringify(input.task)
+          : prompt(input.task)
       : "coach" in input
         ? coachPrompt(input.coach)
         : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
   const format = task
     ? JSON.stringify(
         z.toJSONSchema(
-          task.kind === "design"
+          task.kind === "process" ? processOutput : task.kind === "design"
             ? designFinding
             : task.kind === "criterion"
               ? judgment
@@ -270,7 +276,9 @@ export async function run(
                     ? fitOutput
                     : task.kind === "import"
                       ? section
-                      : finding,
+                      : task.kind === "resumeRewrite"
+                        ? rewriteOutput
+                        : finding,
           {
             target: "draft-7",
           },
@@ -299,14 +307,17 @@ export async function run(
     await writeFile(join(cwd, "schema.json"), format);
     signal.throwIfAborted();
     const notify =
-      send && coach?.kind === "design"
-        ? observe({ provider, task: coach }, send)
-        : send && "task" in input
-          ? observe(input, send)
-          : undefined;
+      send &&
+      task &&
+      task.kind !== "process" &&
+      task.kind !== "criterion" &&
+      task.kind !== "rewrite"
+        ? observe({ provider, task }, send)
+        : undefined;
     const args = adapter.args(
       engine,
-      task?.kind === "design" ||
+      task?.kind === "process" ||
+        task?.kind === "design" ||
         task?.kind === "criterion" ||
         task?.kind === "rewrite"
         ? coachPrompt(task).split("\n")[0]
@@ -314,9 +325,11 @@ export async function run(
           ? scanInstructions
           : task?.kind === "fit"
             ? fitInstructions
-            : task
-              ? instructionsFor(task)
-              : instructions,
+            : task?.kind === "resumeRewrite"
+              ? rewriteInstructions
+              : task
+                ? instructionsFor(task)
+                : instructions,
       format,
     );
     if (notify && provider === "claude") {

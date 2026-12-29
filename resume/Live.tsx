@@ -1,6 +1,7 @@
 import type { Progress } from "./events";
 export type Scan = {
   label: string;
+  storyIds?: string[];
   importing: boolean;
   started: boolean;
   streaming: boolean;

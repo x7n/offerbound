@@ -285,74 +285,77 @@ test("completion advances Applications, Today and Overview together", async ({
   await expect(page.locator(".process .next-up h2")).toHaveText("Panel");
 });
 
-test("Harbor Labs priorities follow the workspace clock and retain linked practice", async ({ page }, info) => {
-  await page.clock.setFixedTime(new Date("2035-01-02T01:00:00Z"));
-  const round = { id: id(), name: "Reliability", type: "Behavioral" };
-  const role = {
-    id: id(), title: "Platform", level: "", location: "",
-    stages: [{ id: id(), name: "Loop", order: "Single", interviews: [round] }],
-  };
-  const app = {
-    id: id(), role: role.id, title: "Payments", status: "Interviewing",
-    next: "Confirm the new time", notes: "Keep this",
-    schedule: [{ id: id(), expected: round.id, date: "2035-01-01", time: "18:00" }],
-  };
-  const practice = [true, false].map((paused) => ({
-    id: id(), round: round.id, role: role.id, name: round.name, paused,
-    prompt: "Describe an outage", kind: "New practice", source: "Self",
-    date: "2034-12-01", assistance: "", notes: paused ? "Draft answer" : "Earlier evidence",
-  }));
-  const harbor = { id: id(), name: "Harbor Labs", roles: [role], applications: [app], practice };
-  const other = { id: id(), name: "Cedar", roles: [] };
-  await page.goto("/");
-  await page.evaluate(({ harbor, other, key }) => {
-    localStorage.setItem("offerbound.preferences.v1", JSON.stringify({ timeZone: "America/Los_Angeles" }));
-    localStorage.setItem(key, JSON.stringify({ companies: [other, harbor], selected: other.id, attempts: [] }));
-  }, { harbor, other, key });
-  await page.reload();
-  const hero = page.locator(".hero");
-  const today = page.getByRole("link", { name: "Today", exact: true });
-  await expect(hero).toContainText("Harbor Labs");
-  await hero.getByText("Open interview").click();
-  await page.getByText("Edit application").click();
-  await page.getByLabel("Follow-up due").fill("2035-01-01");
-  await page.getByText("Save application").click();
-  await today.click();
-  await expect(hero).toContainText("18:00");
-  await hero.getByText("Open preparation").click();
-  await expect(page).toHaveURL(new RegExp("#round-" + round.id));
-  await page.reload();
-  const card = page.locator("#round-" + round.id);
-  await expect(card).toBeFocused();
-  await card.getByText(/Practice history/).click();
-  await expect(card).toContainText("Earlier evidence");
-  await today.click();
-  await hero.getByText("Open interview").click();
-  await page.getByRole("button", { name: "Reschedule" }).click();
-  await page.getByLabel("Scheduled date").fill("2035-01-04");
-  await page.getByText("Save interview").click();
-  await today.click();
-  await expect(hero).toContainText("Due today");
-  await expect(hero).toContainText("2035-01-04");
-  await expect(hero).toContainText(app.next);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: info.outputPath("follow.png") });
-  await page.clock.setFixedTime(new Date("2035-01-02T10:00:00Z"));
-  await page.reload();
-  await expect(hero).toContainText("Overdue");
-  await hero.getByText("Open application").click();
-  await page.getByText("Mark follow-up done").click();
-  await today.click();
-  await hero.getByText("Open interview").click();
-  await expect(page.getByText(/Previously/)).toContainText("2035-01-01");
-  await page.getByRole("button", { name: "Reschedule" }).click();
-  await page.getByLabel("Interview cancelled").check();
-  await page.getByText("Save interview").click();
-  await today.click();
-  await hero.getByRole("link", { name: "Resume practice" }).click();
-  await card.getByText("Resume practice").click();
-  await expect(page.getByLabel("Response")).toHaveValue("Draft answer");
-  expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).companies[1].practice, key)).toEqual(practice);
+test.describe("UTC browser", () => {
+  test.use({ timezoneId: "UTC" });
+
+  test("Harbor Labs priorities follow the browser clock and retain linked practice", async ({ page }, info) => {
+    await page.clock.setFixedTime(new Date("2035-01-01T17:00:00Z"));
+    const round = { id: id(), name: "Reliability", type: "Behavioral" };
+    const role = {
+      id: id(), title: "Platform", level: "", location: "",
+      stages: [{ id: id(), name: "Loop", order: "Single", interviews: [round] }],
+    };
+    const app = {
+      id: id(), role: role.id, title: "Payments", status: "Interviewing",
+      next: "Confirm the new time", notes: "Keep this",
+      schedule: [{ id: id(), expected: round.id, date: "2035-01-01", time: "18:00" }],
+    };
+    const practice = [true, false].map((paused) => ({
+      id: id(), round: round.id, role: role.id, name: round.name, paused,
+      prompt: "Describe an outage", kind: "New practice", source: "Self",
+      date: "2034-12-01", assistance: "", notes: paused ? "Draft answer" : "Earlier evidence",
+    }));
+    const harbor = { id: id(), name: "Harbor Labs", roles: [role], applications: [app], practice };
+    const other = { id: id(), name: "Cedar", roles: [] };
+    await page.goto("/");
+    await page.evaluate(({ harbor, other, key }) => {
+      localStorage.setItem(key, JSON.stringify({ companies: [other, harbor], selected: other.id, attempts: [] }));
+    }, { harbor, other, key });
+    await page.reload();
+    const hero = page.locator(".hero");
+    const today = page.getByRole("link", { name: "Today", exact: true });
+    await expect(hero).toContainText("Harbor Labs");
+    await hero.getByText("Open interview").click();
+    await page.getByText("Edit application").click();
+    await page.getByLabel("Follow-up due").fill("2035-01-01");
+    await page.getByText("Save application").click();
+    await today.click();
+    await expect(hero).toContainText("18:00");
+    await hero.getByText("Open preparation").click();
+    await expect(page).toHaveURL(new RegExp("#round-" + round.id));
+    await page.reload();
+    const card = page.locator("#round-" + round.id);
+    await expect(card).toBeFocused();
+    await card.getByText(/Practice history/).click();
+    await expect(card).toContainText("Earlier evidence");
+    await today.click();
+    await hero.getByText("Open interview").click();
+    await page.getByRole("button", { name: "Reschedule" }).click();
+    await page.getByLabel("Scheduled date").fill("2035-01-04");
+    await page.getByText("Save interview").click();
+    await today.click();
+    await expect(hero).toContainText("Due today");
+    await expect(hero).toContainText("2035-01-04");
+    await expect(hero).toContainText(app.next);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("follow.png") });
+    await page.clock.setFixedTime(new Date("2035-01-02T10:00:00Z"));
+    await page.reload();
+    await expect(hero).toContainText("Overdue");
+    await hero.getByText("Open application").click();
+    await page.getByText("Mark follow-up done").click();
+    await today.click();
+    await hero.getByText("Open interview").click();
+    await expect(page.getByText(/Previously/)).toContainText("2035-01-01");
+    await page.getByRole("button", { name: "Reschedule" }).click();
+    await page.getByLabel("Interview cancelled").check();
+    await page.getByText("Save interview").click();
+    await today.click();
+    await hero.getByRole("link", { name: "Resume practice" }).click();
+    await card.getByText("Resume practice").click();
+    await expect(page.getByLabel("Response")).toHaveValue("Draft answer");
+    expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).companies[1].practice, key)).toEqual(practice);
+  });
 });
 
 test("Overview follows the earliest appointment before a later draft", async ({ page }) => {
