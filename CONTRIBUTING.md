@@ -35,8 +35,12 @@ git diff --check "$empty_tree" HEAD -- '*.md' .github/workflows/docs.yml
 npx --yes --ignore-scripts markdownlint-cli2@0.24.2 '**/*.md'
 ```
 
-The [Documentation workflow](.github/workflows/docs.yml) runs on pull
-requests and branch pushes. It lints tracked files with the lowercase
+[Application](.github/workflows/app.yml) and
+[Documentation](.github/workflows/docs.yml) run on pull requests and pushes
+to `main`. Each workflow cancels superseded runs for the same PR. Each push
+to `main` runs independently. Batch local changes before publishing.
+
+Documentation lints tracked files with the lowercase
 `*.md` extension. It checks those files and the workflow itself for whitespace
 errors against an empty tree, even in a shallow checkout. The job has
 read-only access and pins actions to commit hashes. Keep the local lint
@@ -101,10 +105,10 @@ alone do not establish that the automated gate ran.
 ## After publication
 
 The author owns the PR until merge readiness. Check the published diff,
-conflicts and unresolved reviews. Confirm on GitHub that the Documentation
-and [Application](.github/workflows/app.yml) workflows passed for both the
-branch push and the PR at the latest revision.
-Treat a missing run as unverified, even if local checks passed.
+conflicts and unresolved reviews. Confirm that both PR checks, `app` and
+`Markdown and whitespace`, passed on the latest PR head SHA. Feature branch
+pushes have no separate checks. A missing check or a canceled run does
+not verify the head. For transient failures, rerun only the failed jobs.
 Investigate failures, review repairs and repeat relevant validation against the
 new head. Confirm the final head is mergeable with all required checks and
 reviews satisfied. Leave merging to the owner.
