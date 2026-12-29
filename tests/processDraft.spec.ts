@@ -969,8 +969,14 @@ test("an omitted round's shared time separates earlier rows from later durations
 
 test("timing inside omitted rounds blocks later allocations to earlier rows", () => {
   for (const partial of [true, false]) {
-    for (const time of ["last 60 minutes", "last sixty minutes", "(60 min)"]) {
-      const text = "Onsite: Coding and Design " + time;
+    for (const omitted of [
+      "Design last 60 minutes",
+      "Design last sixty minutes",
+      "Design (60 min)",
+      "Behavioral (60 min)",
+      "Behavioral last sixty minutes",
+    ]) {
+      const text = "Onsite: Coding and " + omitted;
       for (const [tail, sources, expected] of [
         ["", ["Coding"], [undefined]],
         [", and Leadership, 45 minutes each", ["Coding"], [undefined]],
@@ -980,7 +986,8 @@ test("timing inside omitted rounds blocks later allocations to earlier rows", ()
         const result = resolveProcess(text + tail, { stages: [{ name: "Onsite", rounds }] }, partial);
         expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual(expected);
         expect(result?.notes.join(" ")).toContain("Check the duration");
-        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
+        if (!partial && omitted.startsWith("Design"))
+          expect(result?.notes.join(" ")).toContain("missing");
       }
     }
   }

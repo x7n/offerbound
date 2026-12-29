@@ -293,11 +293,10 @@ function omissions(text: string) {
   const rounds = parts.map(
     ({ name }) => !!countedRound(name) || namesInterview(name),
   );
-  const missed = rounds.some(Boolean);
   return {
     first: rounds[0],
-    missed,
-    timed: missed && (hasTime.test(text) || omissionTime.test(text)),
+    missed: rounds.some(Boolean),
+    timed: hasTime.test(text) || omissionTime.test(text),
     otherHeading: parts.some(part =>
       interviewParts(part.name).some(label => label.includes(":")),
     ),
@@ -571,14 +570,10 @@ export function resolveProcess(
     }
     const rest = firstClause(description.slice(offset, end));
     const trailing = omissions(rest.replace(roundTotal, ""));
-    if (
-      grouped &&
-      trailing.timed &&
-      !trailing.otherHeading &&
-      !trailing.unverified
-    ) {
+    if (grouped && trailing.timed) {
       clearAmbiguousTime();
-      offset += rest.length;
+      if (trailing.missed && !trailing.otherHeading && !trailing.unverified)
+        offset += rest.length;
     }
     if (!partial && grouped && (missed || trailing.missed))
       notes.push(
