@@ -623,17 +623,18 @@ Open a saved version or follow a submitted resume link. Choose
 If the version contains only private story facts, the only download
 available is an empty TXT file.
 
-The formatted files use one single-column Offerbound template and a generic
-versioned filename. They use the selected snapshot, including private Profile
+All three downloads use the selected version, including private Profile
 fields and any unverified wording. Check the file before sharing it.
 **Story details** are separate from downloaded wording. Downloading does
 not approve stories or change the draft, original or submission.
 
-The browser generates both formats locally without an agent. PDF embeds
-subsets of locally packaged Noto Sans and Noto Sans SC (SIL Open Font
-License). If a character is unavailable, use Word or TXT. Word paragraphs
-are editable and use fonts available on the reader’s device. Line and page
-breaks can vary. Neither format reproduces the imported layout.
+The browser generates PDF and Word files locally without an agent.
+Both use a single-column Offerbound template and a generic versioned
+filename. PDF embeds subsets of locally packaged Noto Sans and Noto Sans SC
+(SIL Open Font License). If a character is unavailable, use Word or TXT.
+Word paragraphs are editable and use fonts available on the reader’s
+device. Line and page breaks can vary.
+Neither format reproduces the imported layout.
 
 **Compare versions** shows resume text and story facts side by side
 when versions differ. **Restore as draft** replaces the
