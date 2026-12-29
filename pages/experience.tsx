@@ -141,24 +141,28 @@ function ExperienceLibrary(workspace: Workspace) {
       if (typeof data !== "string") return;
       remoteDeletion(data);
     };
+    let active = true;
     library()
       .then((rows) => {
+        if (!active) return;
         rows.sort(
           (a, b) => Number(pending.has(b.id)) - Number(pending.has(a.id)),
         );
         setRecords(rows);
-        setSelected(
-          rows.length && pending.has(rows[0].id)
-            ? rows[0].id
-            : initialSelection(rows),
-        );
+        // Restores add records without replacing an open editor or intake.
+        setSelected((selection) => {
+          if (selection !== undefined) return selection;
+          if (!rows.length) return "";
+          return pending.has(rows[0].id) ? rows[0].id : initialSelection(rows);
+        });
       })
       .catch(() => setError(true));
     return () => {
+      active = false;
       deletions.current = null;
       channel.close();
     };
-  }, []);
+  }, [workspace.plan.restoreId]);
   async function open(id: string | null | undefined, message = "") {
     setNotice(message);
     if (id !== "") {

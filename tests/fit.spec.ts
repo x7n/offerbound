@@ -650,7 +650,7 @@ test("a late tailored save keeps the newer version selected", async ({ page }) =
   await expect(page.getByText(/Tailored version saved/)).toHaveCount(0);
 });
 
-test("fit keeps the Claude override but requires fresh approval after a successful retest", async ({ page, context }) => {
+test("fit uses the Claude default but requires fresh approval after a successful retest", async ({ page, context }) => {
   await setup(page, false, true);
   const settings = await context.newPage();
   await settings.route("**/local-assessment", (route) =>
@@ -870,6 +870,17 @@ test("capture prioritizes the matching result and preserves fit across model tes
   await expect(proposal).toHaveValue(edited);
   await expect(captured.getByText("50% evidence coverage")).toBeVisible();
   await expect(captured.locator(".receipt")).toHaveCount(1);
+  await captured.getByRole("link", { name: "Change in Settings" }).click();
+  await page.getByLabel("Default agent and model").selectOption("");
+  await page.goBack();
+  await expect(proposal).toHaveValue(edited);
+  await expect(captured.getByText("Approve and send")).toHaveCount(0);
+  await captured.getByRole("link", { name: "Settings" }).click();
+  await setDefault(page, "Codex");
+  await page.goBack();
+  await expect(proposal).toHaveValue(edited);
+  await expect(captured.getByText("Approve and send")).toBeVisible();
+  await expect(captured.locator(".receipt")).toHaveCount(1);
 
   const other = await page.context().newPage();
   await other.goto("/agents");
@@ -892,7 +903,8 @@ test("capture prioritizes the matching result and preserves fit across model tes
     plan.profiles[0].engine = "gpt-6.2-astra";
     localStorage.setItem(key, JSON.stringify(plan));
   });
-  await expect(proposal).toHaveCount(0);
+  await expect(proposal).toHaveValue(edited);
+  await expect(captured.getByText("50% evidence coverage")).toHaveCount(0);
   await expect(captured.getByText("Approve and send")).toBeVisible();
   await other.evaluate(() => {
     const key = "offerbound.plan.v2";
@@ -901,6 +913,7 @@ test("capture prioritizes the matching result and preserves fit across model tes
     localStorage.setItem(key, JSON.stringify(plan));
   });
   await expect(captured).toContainText("Choose a tested default");
+  await expect(proposal).toHaveValue(edited);
   await expect(captured.getByText("Approve and send")).toHaveCount(0);
 });
 

@@ -1592,7 +1592,7 @@ test("separate references and contact information from candidate fields and expe
   await start(page,true,"Sam Rivera\nVisa: Tourist\nProfessional References\nEmail: ref@example.test\nEXPERIENCE\nHarbor Labs\nBuilt tests.\n\nContact Information\n123 Main Street");
   await page.getByText("Edit profile").click();
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
-  await expect(page.getByLabel("Work authorization")).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "Work authorization" })).toHaveValue("");
   await expect(page.getByRole("textbox",{name:"Value",exact:true})).toHaveValue("Tourist");
   await page.getByText("Choose experience excerpts").click();
   await expect(page.locator(".requests .choice")).toHaveText(["Harbor Labs Built tests."]);

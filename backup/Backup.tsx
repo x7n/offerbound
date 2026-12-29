@@ -97,21 +97,21 @@ export function Backup(workspace: Workspace) {
       <label className="check">
         <input type="checkbox" checked={exportDefaults} disabled={busy}
           onChange={e => setExportDefaults(e.target.checked)} />
-        Include General defaults in the download
+        Include General defaults in the download (including any legacy time zone)
       </label>
       <details>
         <summary>What’s in a backup?</summary>
         <p>
           Includes resume drafts and saved versions, targets, watch preferences,
           private questions, practice answers, opening details, applications and interviews.
-          Saved resume wording can include full rewrite answers.
+          Resumes can include work authorization and full rewrite answers.
           Includes shared Profile and Work Experience, company runbooks, assessment history,
           System Design fields, vector diagrams and feedback reports.
         </p>
         <p>
           Excludes original files, source documents, copy history, resume scans and reviews,
           diagram files and links, logos, opening descriptions and source links,
-          watch results and dismissals, public questions, connections, credentials and authorization.
+          watch results and dismissals, public questions, connections, credentials and agent authorization.
           Authorize agents separately on a new device. Check your notes and resume text for
           sensitive information before downloading.
         </p>
@@ -146,6 +146,8 @@ export function Backup(workspace: Workspace) {
                 onChange={e => { setImportDefaults(e.target.checked); setConfirmed(false); }} />
               Replace General defaults with {review.incoming.data.defaults.appearance} appearance and
               {" "}{review.incoming.data.defaults.cadence} watches
+              {review.incoming.data.defaults.timeZone &&
+                " (also retains legacy time zone " + review.incoming.data.defaults.timeZone + ")"}
             </label>
           )}
           {review.rows.some(row => row.added) || importDefaults ? <>

@@ -2103,3 +2103,17 @@ test("General recovers unreadable legacy preferences and preserves future keys",
   await page.getByLabel("Appearance").selectOption("light");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.preferences.v1")!).future)).toBe("preserve");
 });
+
+test("same-tab restore refreshes Experience without replacing pasted text", async ({ page }) => {
+  await page.goto("/experience");
+  const paste = page.getByLabel("Paste resume");
+  await paste.fill("Draft still in progress");
+  await page.locator(".scope").getByRole("link", { name: "Settings" }).click();
+  await inspect(page, legacyBackup());
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goBack();
+  await expect(paste).toHaveValue("Draft still in progress");
+  await page.getByText("Back to library").click();
+  await expect(page.locator(".resume-row")).toContainText("Platform resume");
+});

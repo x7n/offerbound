@@ -58,7 +58,7 @@ export function useScope(workspace: Workspace) {
   };
   const controls = (
     <div className="scope">
-      <DefaultModel model={model} />
+      <DefaultModel model={model} compact />
       {model && (
         <label className="choice">
           <input type="checkbox" checked={!selected} onChange={(event) => {

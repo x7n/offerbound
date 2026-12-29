@@ -115,8 +115,9 @@ local. Check the shared text for personal details and any rewrite answers
 included in the wording before sending.
 **Cancel check** stops the review. After cancellation or failure, check the
 preview before choosing **Retry**, which sends a new request. Switching
-versions, connections or models clears feedback and unsaved wording edits.
-Retesting the selected model also clears them. Fit receipts remain visible
+versions clears feedback and unsaved wording edits. A changed or retested
+default clears feedback but keeps wording edits until the next successful
+check for that version. Fit receipts remain visible
 across checks until you close the panel or delete the resume.
 
 Feedback can arrive in stages. Once validated, each quoted requirement earns
