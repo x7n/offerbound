@@ -602,8 +602,9 @@ test("formatted downloads use only the selected saved wording, including submitt
   await expect(page.getByText("Open and edit")).toBeVisible();
   const { resumeId, versionId } = app.submitted;
   const identifier = "中".repeat(40) + "Ł" + "a".repeat(150) + "END";
+  const nonbreaking = "中".repeat(40) + "Ł" + "b".repeat(60) + "\u00a0" + "b".repeat(60) + "END";
   const heading = "Staff Engineer, " + "International Infrastructure & Developer Experience ".repeat(4);
-  await page.evaluate(({ resumeId, versionId, heading, identifier }) => new Promise<void>((resolve, reject) => {
+  await page.evaluate(({ resumeId, versionId, heading, identifier, nonbreaking }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("offerbound-resumes");
     request.onsuccess = () => {
       const db = request.result;
@@ -614,7 +615,7 @@ test("formatted downloads use only the selected saved wording, including submitt
       read.onsuccess = () => {
         const version = read.result;
         Object.assign(version.template, {
-          name: "Zoë Łukasz 张三", summary: "東京\nŁódź\n" + identifier, custom: [{ label: "Availability", value: "München & 京都" }],
+          name: "Zoë Łukasz 张三", summary: "東京\nŁódź\n" + identifier + "\n" + nonbreaking, custom: [{ label: "Availability", value: "München & 京都" }],
           skills: [{ label: "Languages", value: "C++, Go <3" }],
           schools: [{ school: "Université", degree: "BS", subject: "Math", dates: "2012", location: "Paris", details: "Honors" }],
           sections: [{ label: "Awards", value: "Best in class" + "\n \t".repeat(50) }],
@@ -630,7 +631,7 @@ test("formatted downloads use only the selected saved wording, including submitt
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onabort = () => reject(tx.error);
     };
-  }), { resumeId, versionId, heading, identifier });
+  }), { resumeId, versionId, heading, identifier, nonbreaking });
   await page.getByText("Open and edit").click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const preview = page.locator(".snapshot");
@@ -715,7 +716,7 @@ test("formatted downloads use only the selected saved wording, including submitt
   const wording = "Reduced latency by 25% – “fast” isn’t enough.";
   const expected = [
     "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 京都",
-    "", "Summary", "東京", "Łódź", identifier, "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
+    "", "Summary", "東京", "Łódź", identifier, nonbreaking, "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
     heading + " · Platform · 2020–2025 · Zürich", "Reliability", wording,
     "Engineer · 2012–2020 · Oslo",
     ...Array.from({ length: 72 }, (_, i) => "Project " + i + ". " + wording),
@@ -726,8 +727,12 @@ test("formatted downloads use only the selected saved wording, including submitt
   await preview.getByText("Download full resume (.txt)").click();
   expect(await readFile(await (await txt).path(), "utf8")).toBe(expected.join("\n") + "\n \t".repeat(50));
   const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
-  // Only the long identifier can wrap in the middle of a word.
-  const pdfText = pages.join(" ").replace(/中[\s中Ła]*END/u, token => token.replace(/\s/g, ""));
+  // PDF extraction inserts whitespace where these long identifiers wrap.
+  const pdfText = pages.join(" ").replace(/中[\s中Łab]*END/gu, token => {
+    const original = token.includes("b") ? nonbreaking : identifier;
+    expect(token.replace(/\s/g, "")).toBe(original.replace(/\s/g, ""));
+    return original;
+  });
   for (const text of [pdfText, wordText])
     expect(normalize(text)).toBe(normalize(expected.slice(1).join(" ")));
   expect(unexpected).toEqual([]);

@@ -1,3 +1,4 @@
+import { LineBreaker } from "linebreak";
 import PDFDocument from "pdfkit";
 import { toBlob } from "pdfkit/output";
 import { create } from "fontkit";
@@ -67,9 +68,16 @@ export async function pdf(lines: Paragraphs) {
       // PDFKit can count the previous font's advance twice when deciding
       // whether to split an oversized word. Give such runs a fresh line.
       const next = runs[i + 1];
-      const continued = !!next && !next.text.split(/\s+/u).some(word =>
-        doc.font(next.bytes).widthOfString(word) > width,
-      );
+      let continued = !!next;
+      if (next) {
+        doc.font(next.bytes);
+        for (const { substring } of new LineBreaker(next.text)) {
+          if (doc.widthOfString(substring) > width) {
+            continued = false;
+            break;
+          }
+        }
+      }
       doc.font(bytes).text(text, { continued });
     });
   }
