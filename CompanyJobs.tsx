@@ -286,6 +286,49 @@ export function Openings(ctx: Context & TargetNavigation) {
     </div>
   );
 }
+function Debrief({
+  company,
+  update,
+  app,
+  item,
+}: Context & { app: Application; item: Scheduled }) {
+  const { context, name } = scheduleLabels(company, app, item);
+  return (
+    <Editor
+      quiet
+      title="Private debrief"
+      label={item.debrief ? "Edit debrief" : "Add debrief"}
+      action="Save debrief"
+      submit={(get) =>
+        update({
+          ...company,
+          applications: put(company.applications, {
+            ...app,
+            schedule: put(app.schedule, {
+              ...item,
+              debrief: get("debrief").trim() || undefined,
+              completed: !!get("completed"),
+            }),
+          }),
+        })
+      }
+    >
+      <p>
+        {context} · {name}
+        <small>{slot(item)}</small>
+      </p>
+      <label>
+        What came up? What would you practice next?
+        <textarea name="debrief" rows={5} defaultValue={item.debrief} />
+      </label>
+      <label className="check">
+        <input type="checkbox" name="completed" defaultChecked={item.completed} />
+        Mark interview complete
+      </label>
+    </Editor>
+  );
+}
+
 function Schedule({
   company,
   update,
@@ -321,6 +364,7 @@ function Schedule({
           applications: put(company.applications, {
             ...app,
             schedule: put(app.schedule, {
+              ...item,
               id,
               expected,
               cancelled,
@@ -508,6 +552,15 @@ export function Applications(ctx: Context) {
                     <small>
                       {linked ? "Linked to " + linked : "Different round"}
                     </small>
+                    {s.debrief && (
+                      <details>
+                        <summary>Private debrief</summary>
+                        <p className="response">{s.debrief}</p>
+                      </details>
+                    )}
+                    {s.completed && (
+                      <div><Link href="/">See what’s next on Today</Link></div>
+                    )}
                     {focused && role && (
                       <>
                         <Link href={practice + (s.expected ?? s.id)}>
@@ -521,7 +574,10 @@ export function Applications(ctx: Context) {
                       </>
                     )}
                   </div>
-                  <Schedule {...ctx} app={a} item={s} />
+                  <div className="actions">
+                    <Schedule {...ctx} app={a} item={s} />
+                    {!s.cancelled && <Debrief {...ctx} app={a} item={s} />}
+                  </div>
                 </div>
               );
             })}

@@ -117,6 +117,7 @@ const scheduled = z
     expected: z.uuid().optional(),
     cancelled: z.boolean().optional(),
     completed: z.boolean().optional(),
+    debrief: z.string().optional(),
     time: z.iso.time({ precision: -1 }).optional(),
     previous: z.array(z.object({
       date: z.iso.date(),

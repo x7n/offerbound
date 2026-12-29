@@ -58,8 +58,10 @@ and its saved versions while those links exist.
   Board, cadence and pause preferences belong to the company. Follow flags
   belong to roles. Openings keep ID, role, title, location and date.
   Applications include scheduling history, the applied date, follow-up date
-  and completion status, and the submitted resume link when recorded. The
-  submitted version ID must match the immutable version at the recorded
+  and completion status, and the submitted resume link when recorded.
+  Each scheduled interview includes its private debrief if saved. Inspection
+  counts a difference in that note as a conflict for the same application ID.
+  The submitted version ID must match the immutable version at the recorded
   one-based position in that resume's history. Opening and interview links
   must stay within the same role.
 - Private questions, practice sessions with question snapshots and interview
