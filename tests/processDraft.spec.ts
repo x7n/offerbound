@@ -852,3 +852,61 @@ test("duration verbs preserve grouped rounds and estimated headings qualify thei
     }
   }
 });
+
+test("successive counted groups keep their own shared durations as quotes arrive", () => {
+  const recruiter = { name: "Recruiter", rounds: [{ source: "Recruiter 30 min", type: "Recruiter" }] };
+  const rounds = ["two coding rounds", "two design rounds"].map(source => ({ source, type: "Other" }));
+  for (const first of ["each 45 minutes", "forty-five minutes each"]) {
+    const description = "Recruiter 30 min, then Onsite: two coding rounds, " + first + ", and two design rounds, each 60 minutes";
+    for (const [count, partial] of [[1, true], [2, true], [2, false]] as const) {
+      const onsite = { name: "Onsite", rounds: rounds.slice(0, count) };
+      const result = resolveProcess(description, { stages: [recruiter, onsite] }, partial);
+      expect(result?.stages[1].interviews.map(row => row.minutes))
+        .toEqual(count === 1 ? [45, 45] : [45, 45, 60, 60]);
+      expect(result?.notes).toEqual([]);
+    }
+  }
+});
+
+test("duration verbs with uncertain times leave grounded rows editable", () => {
+  const rounds = ["Coding", "Design"].map(source => ({ source, type: "Other" }));
+  for (const partial of [true, false]) {
+    for (const time of ["both last about sixty minutes", "both last around 60 minutes"]) {
+      const result = resolveProcess("Onsite: Coding and Design, " + time, {
+        stages: [{ name: "Onsite", rounds }],
+      }, partial);
+      expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
+      expect(result?.notes.join(" ")).toContain("Check the duration");
+    }
+  }
+});
+
+test("omitted timed groups never lend their minutes to the returned interviews", () => {
+  const sources = ["two leadership rounds", "one project deep dive"];
+  const onsite = { name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) };
+  for (const screen of ["Recruiter screen about thirty minutes", "Recruiter screen 30 min"]) {
+    const source = screen.includes("about") ? "Recruiter screen" : screen;
+    const recruiter = { name: "Recruiter screen", rounds: [{ source, type: "Recruiter" }] };
+    for (const index of [0, 1, 2]) {
+      const items = [...sources];
+      items.splice(index, 0, "two system design rounds (45 min)");
+      const description = screen + ", then Onsite: " + items.slice(0, 2).join(", ") + " and " + items[2];
+      for (const partial of [true, false]) {
+        const result = resolveProcess(description, { stages: [recruiter, onsite] }, partial);
+        expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes)))
+          .toEqual([30, undefined, undefined, undefined]);
+        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
+      }
+    }
+  }
+});
+
+test("an interview total between stages is not a missing interview", () => {
+  const onsite = { name: "Onsite", rounds: ["Coding", "Design"].map(source => ({ source, type: "Other" })) };
+  const manager = { name: "Manager", rounds: [{ source: "Manager 45 min", type: "Other" }] };
+  const draft = { stages: [onsite, manager] };
+  for (const total of ["Two interviews in total.", "The total is two interviews."]) {
+    const text = "Onsite: Coding and Design. " + total + " Manager 45 min";
+    expect(resolveProcess(text, draft)?.notes).toEqual([]);
+  }
+});

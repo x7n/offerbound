@@ -1345,3 +1345,32 @@ test("stopped, invalid and stale interview drafts preserve the source and manual
   await expect(page.getByLabel("Stage name")).toHaveValue("Keep this");
   expect((await state()).roles[0].stages).toBeUndefined();
 });
+
+test("streamed custom minutes stay visible and editable", async ({ page }) => {
+  const stream = await startDraft(page);
+  await page.getByLabel("Describe the interview process").fill("Onsite: Coding and Design, each 50 minutes");
+  await controls(page).click("Draft with AI");
+  const rounds = ["Coding", "Design"].map(source => ({ source, type: "Other" }));
+  const stages = [{ name: "Onsite", rounds }];
+  await stream.evaluate((send, first) => send(0, {
+    type: "process", draft: { stages: [first] },
+  }), { name: "Onsite", rounds: rounds.slice(0, 1) });
+  await expect(page.getByLabel("Round name")).toHaveValue("Coding");
+  const select = page.getByLabel("Round duration", { exact: true }).first();
+  await expect(select).toHaveValue("");
+  await stream.evaluate((send, stages) => send(0, { type: "process", draft: { stages } }), stages);
+  const custom = page.getByLabel("Custom round duration in minutes");
+  await expect(select).toHaveValue("custom");
+  await expect(custom).toHaveCount(2);
+  await expect(custom.first()).toHaveValue("50");
+  await stream.evaluate((send, stages) => send(0, {
+    type: "complete", data: { feedback: { stages }, usage: {} },
+  }, true), stages);
+  await expect(page.getByRole("button", { name: "Save process" })).toBeVisible();
+  await select.selectOption("45");
+  await select.selectOption("custom");
+  await custom.first().fill("60");
+  await expect(select).toHaveValue("custom");
+  await custom.first().clear();
+  await expect(custom.first()).toHaveValue("");
+});

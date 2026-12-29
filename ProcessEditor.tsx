@@ -109,9 +109,8 @@ function Duration({
   value?: number;
   change: (n?: number) => void;
 }) {
-  const [custom, setCustom] = useState(
-    value !== undefined && !presets.includes(value),
-  );
+  const [manualCustom, setManualCustom] = useState(false);
+  const custom = manualCustom || (value !== undefined && !presets.includes(value));
   return (
     <>
       <select
@@ -119,7 +118,7 @@ function Duration({
         value={custom ? "custom" : (value ?? "")}
         onChange={(e) => {
           const next = e.target.value;
-          setCustom(next === "custom");
+          setManualCustom(next === "custom");
           change(next && next !== "custom" ? Number(next) : undefined);
         }}
       >
@@ -141,7 +140,10 @@ function Duration({
           min={1}
           max={480}
           value={value ?? ""}
-          onChange={(e) => change(e.target.valueAsNumber || undefined)}
+          onChange={(e) => {
+            setManualCustom(true);
+            change(e.target.valueAsNumber || undefined);
+          }}
         />
       )}
     </>
