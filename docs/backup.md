@@ -9,9 +9,10 @@ watch enrollment or authorization is needed to read or restore a file.
 
 Choose **Inspect backup** and select the file. The preview reports counts by
 record type, including IDs absent here, identical records and conflicting
-content under the same ID. Only exported fields count. Ordered lists retain
-their order. Comparisons describe this browser at inspection time. Reinspect
-after editing or switching tabs. A matching ID does not verify ownership or
+content under the same ID. Only exported fields count. Comparison ignores
+object key order but preserves list order. The preview reflects this browser
+at inspection time. Reinspect after editing or switching tabs.
+A matching ID does not verify ownership or
 authenticity. Inspect only files you trust.
 
 A conflict blocks the entire restore. If the preview is correct, confirm the
@@ -19,12 +20,14 @@ changes and choose **Restore backup**. Identical records are skipped. The
 restore keeps local agent settings and history. Authorize connections
 separately on a new device. Start each restored watch explicitly in Openings.
 Its board and frequency are prefilled. Restoring does not send role titles
-to the watch service or change active subscriptions.
+to the watch service. Preview blocks additions that would change an active
+subscription.
 
 ## Version 1 contract
 
 Downloads and inspections support UTF-8 JSON up to 16 MiB and 10,000 array
-entries in total, including nested lists. An empty snapshot looks like this.
+entries in total. Nested lists count too, including points and coordinates
+inside each diagram in an answer or report. An empty version 1 file looks like this.
 
 ```json
 {
@@ -59,8 +62,10 @@ and its saved versions while those links exist.
   belong to roles. Openings keep ID, role, title, location and date.
   Applications include scheduling history, the applied date, follow-up date
   and completion status, and the submitted resume link when recorded.
-  Each scheduled interview includes its private debrief if saved. Inspection
-  counts a difference in that note as a conflict for the same application ID.
+  The [stored schedule](../interviews.ts) preserves private debriefs exactly,
+  including line breaks. Older schedules can omit the note. Unknown schedule
+  fields fail inspection. A different note for the same application ID
+  counts as a conflict.
   The submitted version ID must match the immutable version at the recorded
   one-based position in that resume's history. Opening and interview links
   must stay within the same role.
@@ -125,8 +130,9 @@ Downloads use version 2. It extends the five required version 1 arrays.
   story references, rewrite history, structured design answers, vector
   diagrams and feedback reports. History travels with the owning record.
   Behavioral evaluations interrupted between requests can retain successful
-  findings when more checks remained. A saved incomplete design report ends
-  with a failed or canceled request.
+  findings when more checks remained. Inspection checks reconstructible
+  requests against the editor's input limits, including remaining known
+  signals. These limits do not restrict unevaluated drafts.
   A different history under the same session ID is a conflict.
 - Starter assessments retain the candidate's submitted answer and feedback.
   Public prompt and rubric text come from the exact catalog version. Historical
@@ -140,19 +146,26 @@ Downloads use version 2. It extends the five required version 1 arrays.
   Completed reports require all applicable sections. Interrupted reports keep
   a partial history ending in a failed or canceled request. Behavioral rewrites
   must follow evaluation order, reference a finding and preserve both input
-  passages. Multiple requests can refer to the same evaluation. Feedback must
-  match the receipt outcome. Checks use the saved criteria, signals, focus
-  and level anchors. Finished status and linked assistance must agree with
-  the recorded history. Version 1 omitted assessment status and history,
+  passages. For the same answer and runbook revision, a completed evaluation
+  stays active through interrupted retries. Multiple rewrite requests can
+  precede application. Only the last active evaluation for an answer revision
+  can supply an applied rewrite. Applying it ends requests for that revision.
+  Feedback must match the receipt outcome. Checks use the saved criteria,
+  signals, focus and level anchors. Finished status and linked assistance
+  must agree with the recorded history.
+  Version 1 omitted assessment status and history,
   so its original log labels are preserved. Later runbook changes do not
-  invalidate a previously completed assessment. Within each company and
+  invalidate a previously completed assessment. A session marked evaluated
+  needs a completed evaluation or full score for its final answer at the
+  latest runbook revision in its history. Within each company and
   runbook revision, full design reports and behavioral evaluations must agree
   on the ordered signals they record. Interrupted runs can stop at any prefix.
   Answer and runbook revisions can repeat within a session but cannot go
   backward. Each diagram edit, changed field or level change between saved
   snapshots requires its own answer revision. Initial structured fields and
   diagram edits count toward the first revision. Inherited Design notes and
-  the starting level can predate those edits.
+  a role-derived level can predate those edits. Without a role, changing
+  the initial General level also counts as an edit.
   Replay ignores empty optional histories and
   compares starter assessments newest first. Only completed practice from
   another round and starter answers can be reused.
@@ -233,10 +246,6 @@ The service's watch database remains on the device. Agent profiles, connection
 tests, credentials, tenant tokens, device paths and authorization are excluded.
 User-written text may itself contain sensitive data.
 
-The application schedule follows the [stored schema](../interviews.ts).
-Restore preserves each debrief exactly, including line breaks. Older
-schedules without a debrief keep that field absent. Unknown schedule
-fields block import.
 A local plan that would lose fields on save blocks restore.
 
 ## Synthetic walkthrough

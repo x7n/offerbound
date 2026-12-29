@@ -260,15 +260,15 @@ No agent or credentials are needed. In **Targets**, open a company's
 **Openings** tab. Select roles, paste its official hosted Greenhouse board
 URL (for example `https://job-boards.greenhouse.io/harbor`), choose a
 frequency for all selected roles and select **Start watch**. Existing
-checkboxes alone never opt in.
-The first watch requires browser support for Web Locks to coordinate tabs.
+checkboxes alone never opt in. See the [browser requirements](#storage-limits)
+before starting your first watch.
 Keep using manual capture for other sources.
 
 Wait for **Watch active** beside **Pause watch** before closing the browser.
 Leave `npm run local` running to keep checking while the browser is closed.
 The first check is due at activation.
 Each successful check schedules the next one from completion
-after six hours, one day (default) or one week. A failed or interrupted read
+after six hours, one day or one week. A failed or interrupted read
 keeps prior matches and schedules a retry after 15 minutes. The service owns
 one timer and processes one board at a time. Opening Today does not run a
 check. Sleep and service downtime suspend work. On wake or restart each
@@ -335,8 +335,9 @@ to compare interview times. URL imports use the workspace date when the
 posting arrives. Saved calendar dates stay fixed. You can edit weekly hours
 without changing a saved goal date even if it is now in the past.
 Activity timestamps and the browser tab icon follow device settings.
-Set the default frequency for new company watches in General. Existing
-watches keep their own frequency. Use **Backup & Restore** for a
+New company watches start with Daily unless you change the default frequency
+in General. Existing watches keep their own frequency.
+Use **Backup & Restore** for a
 [partial local export, preview and confirmed restore](docs/backup.md).
 General defaults are optional on both download and restore. Start restored
 watches separately and authorize agents on the receiving device.
@@ -440,6 +441,8 @@ records. First follow the [watch removal steps](#local-opening-watches)
 if you enabled monitoring.
 Changing host, port, device or profile opens separate storage.
 There is no login or cloud sync. Use one editing tab at a time.
+Saving the plan or General preferences and accessing the resume library
+require a browser with Web Locks to coordinate tabs during restore.
 Close older versions before upgrading. Writing from an older tab can erase
 named connections and defaults and make removed engines available for
 resume scans again. If you have a v1 plan and no v2
@@ -579,7 +582,7 @@ Never fall back to the latest draft. Storage errors reject the read.
 Treat all fields as private, including source excerpts and proposals.
 Reading a version grants no permission to share it or evaluate Profile.
 For submitted versions, see [Applications and Today](#applications-and-today).
-For backup coverage and limits, see [local backup and inspection](docs/backup.md).
+For backup coverage and limits, see [local backup and restore](docs/backup.md).
 
 Select a version to **Download full resume (.txt)**. Review the warning
 before sharing the file. It includes the selected version’s private Profile
