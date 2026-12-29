@@ -1,3 +1,4 @@
+import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
 import { compose, rewriteInstructions, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
 import {
@@ -12,7 +13,6 @@ import {
   judgment,
   proposal,
   validateCoach,
-  type Coach,
   type Coaching,
 } from "../coaching.ts";
 import { observe, scanOutputLimit, type Send } from "./progress.ts";
@@ -62,7 +62,7 @@ const probe = {
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
-  task?: Task | ScanTask | FitTask | RewriteTask | Coach,
+  task?: Task | ScanTask | FitTask | RewriteTask | Coaching["coach"],
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -73,6 +73,7 @@ function validated(
   };
   if (task) {
     const output =
+      task.kind === "process" ||
       task.kind === "design" ||
       task.kind === "criterion" ||
       task.kind === "rewrite"
@@ -97,7 +98,7 @@ interface Adapter {
   parse(
     stdout: string,
     engine: string,
-    task?: Task | ScanTask | FitTask | RewriteTask | Coach,
+    task?: Task | ScanTask | FitTask | RewriteTask | Coaching["coach"],
   ): ReturnType<typeof validated>;
 }
 
@@ -263,7 +264,7 @@ export async function run(
   const format = task
     ? JSON.stringify(
         z.toJSONSchema(
-          task.kind === "design"
+          task.kind === "process" ? processOutput : task.kind === "design"
             ? designFinding
             : task.kind === "criterion"
               ? judgment
@@ -311,7 +312,8 @@ export async function run(
         : undefined;
     const args = adapter.args(
       engine,
-      task?.kind === "design" ||
+      task?.kind === "process" ||
+        task?.kind === "design" ||
         task?.kind === "criterion" ||
         task?.kind === "rewrite"
         ? coachPrompt(task).split("\n")[0]

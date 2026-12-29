@@ -4,8 +4,8 @@ import { judgment } from "./coaching";
 import { z } from "zod";
 import type { Company, Plan, Role } from "./plan";
 
-export const formats = ["Behavioral", "System design", "Coding"] as const;
-export const roundTypes = ["Other", ...formats] as const;
+import { formats, roundTypes, specialties, minutes } from "./processDraft";
+export { formats, roundTypes };
 export const statuses = [
   "Applied",
   "Recruiter screen",
@@ -16,7 +16,11 @@ export const statuses = [
 ] as const;
 const name = z.string().trim().min(1);
 const nonblank = z.string().regex(/\S/);
-const round = z.object({ id: z.uuid(), name, type: z.enum(roundTypes) });
+const round = z.object({
+  id: z.uuid(), name, type: z.enum(roundTypes),
+  specialty: z.enum(specialties).optional(),
+  minutes: minutes.optional(),
+});
 export const stage = z
   .object({
     id: z.uuid(),
