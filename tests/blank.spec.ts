@@ -206,7 +206,7 @@ test("the first traversal can revisit a previous Experience entry", async ({
   await page.getByLabel("Resume name").fill("Synthetic draft");
   await page.evaluate(() => history.go(-2));
   await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByText("Keep editing").click();
+  await page.getByRole("button", { name: "Keep editing" }).click();
   await expect(page.getByLabel("Resume name")).toHaveValue("Synthetic draft");
   await page.evaluate(() => history.back());
   await page.getByText("Leave without saving").click();
