@@ -279,6 +279,57 @@ test("only complete, ordered source phrases can become a proposal", () => {
   });
 });
 
+test("a combined time cannot become an individual round duration", () => {
+  for (const [description, a, b] of [
+    ["60 min Coding and Design combined", "60 min Coding", "Design"],
+    ["Coding and Design 60 min combined", "Coding", "Design 60 min"],
+    ["Combined time:\nCoding (60 min)\nDesign", "Coding (60 min)", "Design"],
+    ["60 min Coding and Design in total", "60 min Coding", "Design"],
+  ]) {
+    const coding = { source: a, type: "Coding" };
+    const design = { source: b, type: "System design" };
+    for (const stages of [
+      [{ name: "Coding", rounds: [coding, design] }],
+      [
+        { name: "Coding", rounds: [coding] },
+        { name: "Design", rounds: [design] },
+      ],
+    ])
+      expect(validateCoach({ kind: "process", description }, { stages })).toBeUndefined();
+  }
+  const rounds = [
+    { source: "Coding", type: "Coding" },
+    { source: "Design", type: "System design" },
+  ];
+  const proposal = { stages: [{ name: "Coding", rounds }] };
+  expect(
+    validateCoach({ kind: "process", description: "60 min Coding and Design combined" }, proposal),
+  ).toEqual(proposal);
+});
+
+test("an onsite list ends when the next parent stage begins", () => {
+  const coding = { source: "Coding", type: "Coding" };
+  const design = { source: "Design", type: "System design" };
+  const call = { source: "Recruiter call", type: "Recruiter" };
+  const stages = [
+    { name: "Onsite", rounds: [coding, design] },
+    { name: "Recruiter call", rounds: [call] },
+  ];
+  for (const description of [
+    "1. Onsite:\n - Coding\n - Design\n2. Recruiter call",
+    "1. Onsite:\n  1. Coding\n  2. Design\n2. Recruiter call",
+    "- Onsite:\r\n  - Coding\r\n  - Design\r\n- Recruiter call",
+    "Onsite:\n  Coding\n  Design\nRecruiter call",
+    "1. Onsite:\n- Coding\n- Design\n2. Recruiter call",
+  ]) {
+    const task = { kind: "process" as const, description };
+    expect(validateCoach(task, { stages })).toEqual({ stages });
+    expect(validateCoach(task, {
+      stages: [{ name: "Onsite", rounds: [coding, design, call] }],
+    })).toBeUndefined();
+  }
+});
+
 test("a heading cannot supply the first round of its own group", () => {
   const group = {
     name: "Coding interviews",

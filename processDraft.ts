@@ -45,7 +45,8 @@ const duration = String.raw`(\d+(?:\.\d+)?)\s*[- ]?\s*(minutes?|mins?|m|hours?|h
 const prefix = new RegExp("^" + duration + "\\s+", "i");
 const suffix = new RegExp("(?:\\s+|:\\s*|\\s*\\()" + duration + "\\)?$", "i");
 const hasTime = new RegExp(duration, "i");
-const listBreak = /[ \t]*[\r\n]\s*(?:(?:[-*•]|\d+[.)])[ \t]+)?$/;
+const listBreak =
+  /[ \t]*[\r\n](?:[ \t]*[\r\n])*(?<indent>[ \t]*)(?:(?:\d+(?<number>[.)])|(?<bullet>[-*•]))[ \t]+)?$/;
 const listMarker = /(?:^|[\r\n])[ \t]*\d+\.[ \t]+$/;
 const partialNumber = /\d[ \t]*(?:[.,:–/+\u2014-]|to)[ \t]*$/i;
 const lowerBound = new RegExp(
@@ -53,7 +54,7 @@ const lowerBound = new RegExp(
   "i",
 );
 const uncertain =
-  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
+  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|combined|total|altogether|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
   if (!singleLine.test(source)) return { name: source };
   const match = source.match(prefix) ?? source.match(suffix);
@@ -139,13 +140,16 @@ export function validateProcess(description: string, value: unknown) {
     const groupStart = description.indexOf(explicit ? stage.name : first, offset);
     if (groupStart < 0 || hasTime.test(stage.name)) return;
     let start = groupStart;
+    let firstItem: RegExpMatchArray | null = null;
     if (explicit) {
       const end = groupStart + stage.name.length;
       start = description.indexOf(first, end);
+      if (start < 0) return;
+      const separator = description.slice(end, start);
+      firstItem = separator.match(listBreak);
       if (
-        start < 0 ||
         !/^\s*(?::|(?:with|including|includes|comprising)\b(?:\s+\w+\s+(?:interviews|rounds))?\s*:?)\s*$/i.test(
-          description.slice(end, start).replace(listBreak, ""),
+          separator.slice(0, firstItem?.index),
         ) ||
         !wholePhrase(description, groupStart, end)
       )
@@ -158,7 +162,13 @@ export function validateProcess(description: string, value: unknown) {
       const timed = parseRound(source).minutes !== undefined;
       if (!timed && hasTime.test(source)) return;
       const gap = description.slice(offset, i === 0 ? groupStart : at);
-      const groupedItem = explicit && gap.search(listBreak) === 0;
+      const item = firstItem && gap.match(listBreak);
+      const groupedItem =
+        firstItem &&
+        item?.index === 0 &&
+        item.groups?.indent === firstItem.groups?.indent &&
+        item.groups?.number === firstItem.groups?.number &&
+        item.groups?.bullet === firstItem.groups?.bullet;
       if (
         i > 0 &&
         !groupedItem &&
