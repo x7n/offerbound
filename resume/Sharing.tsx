@@ -4,6 +4,7 @@ import { useState } from "react";
 import { providers, type Provider } from "../agents";
 import { modelConsentKey, testedModels, type Workspace } from "../plan";
 import { segmentExperience, readTemplate } from "./template";
+import { factAt, sourceMetrics } from "./protocol";
 import { safeLine } from "./roles";
 import {
   scanFieldLimit,
@@ -144,7 +145,8 @@ export function prepare(
     education: "",
     summary: "",
   };
-  const { blocks, partial, headlineNames } = segmentExperience(text);
+  const { blocks, partial, headlineNames, roleBoundaries } = segmentExperience(text);
+  const metrics = sourceMetrics(text, roleBoundaries);
   let omitted = partial;
   const privateValues = [
     ...headlineNames,
@@ -185,10 +187,14 @@ export function prepare(
       else omitted = true;
   }
   const localBlocks = new Map<string, string>();
-  for (const { text, scanText } of blocks) {
-    if (eligible(text) && scanRole(text) && (scanText === text || scanRole(scanText))) {
+  const incomplete = new Set(blocks
+    .filter(row => !factAt(text, row.text, metrics, row.offset))
+    .map(row => row.text));
+  for (const { text: block, scanText, offset } of blocks) {
+    if (eligible(block) && scanRole(block) && !incomplete.has(block) &&
+        (scanText === block || (scanRole(scanText) && factAt(text, scanText, metrics, offset)))) {
       task.experience.push(scanText);
-      if (scanText !== text) localBlocks.set(scanText, text);
+      if (scanText !== block) localBlocks.set(scanText, block);
     } else omitted = true;
   }
   for (const part of ["education", "summary"] as const) {

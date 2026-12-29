@@ -116,6 +116,32 @@ test("only unambiguous evidence belongs to a story and the link pins its origina
   expect(duplicates[0].snapshot).not.toEqual(duplicates[1].snapshot);
 });
 
+test("rewrite proposals prefer exact repeated roles over longer numeric prefixes", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const block = "Acme | Engineer" + newline + "- Saved 3";
+    const longer = block + "0 hours.";
+    const item = {
+      employer: "Acme", title: "Engineer", team: "", dates: "",
+      context: "", contribution: "Saved 3", outcome: "", excerpt: "Saved 3", wording: "Saved 3",
+    };
+    const draft: Draft = {
+      companies: [], template: emptyTemplate(), revision: 0, findings: [], receipts: [],
+    };
+    const source = (...roles: string[]) => ["Experience", ...roles].join(newline);
+    appendSection(draft, { stories: [item] }, block, source(block, longer));
+    const proposal = draft.companies[0].roles[0].stories[0];
+    const narrow = block + newline + "- Built tools.";
+    const split = block + newline + "million | projected savings";
+    for (const reverse of [false, true]) {
+      const pair = (a: string, b: string) => reverse ? source(b, a) : source(a, b);
+      expect(completeRewriteFacts(proposal, pair(block, longer))).toBe(true);
+      expect(completeRewriteFacts(proposal, pair(narrow, block + " hours."))).toBe(false);
+      expect(completeRewriteFacts(proposal, pair(block, split))).toBe(false);
+    }
+    expect(completeRewriteFacts(proposal, source(longer))).toBe(false);
+  }
+});
+
 test("manual import fragments cannot discard negation or qualifications in rewrites", () => {
   const facts = {
     context: "Did not lead the migration.",
@@ -137,7 +163,7 @@ test("manual import fragments cannot discard negation or qualifications in rewri
     appendSection(draft, output, text, source);
     return draft.companies[0].roles[0].stories[0];
   }
-  expect(isImportedStory(imported({}), source)).toBe(true);
+  expect(isImportedStory(imported({}))).toBe(true);
   expect(completeRewriteFacts(imported({}), source)).toBe(true);
   const first = block.split("\n- Supported")[0];
   const narrow = imported({ excerpt: first, context: "", contribution: facts.context, outcome: "" }, first);

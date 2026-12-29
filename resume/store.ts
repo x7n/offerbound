@@ -1,5 +1,5 @@
 import { revisions, sameRunbook } from "./rubric";
-import { reviewLink } from "./evaluation";
+import { isImportedStory, reviewLink } from "./evaluation";
 import { settlePlan, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
@@ -17,7 +17,9 @@ import { receipt } from "../agents";
 import {
   citedEvidence,
   confirmation,
+  completeBlock,
   containsFact,
+  sourceMetrics,
   finding,
   matchingBlock,
   roleLines,
@@ -37,6 +39,7 @@ const story = z.object({
   excerpt: z.string(),
   wording: z.string(),
   approved: z.boolean(),
+  reviewedAfterRestore: z.literal(true).optional(),
   detected: z.boolean().optional(),
   proposal: z.string(),
   origin: z
@@ -191,6 +194,11 @@ export function uniqueBlock(source: string, block: string) {
   );
 }
 
+export function containsSourceFact(source: Pick<Original, "text" | "blocks">, quote: string) {
+  if (source.blocks) return source.blocks.includes(quote);
+  return completeBlock(source.text, quote);
+}
+
 export function supported(source: Original, item: Story, role: StoryRole) {
   if (
     !item.contribution.trim() ||
@@ -199,17 +207,14 @@ export function supported(source: Original, item: Story, role: StoryRole) {
   )
     return false;
   if (!item.proposal) {
-    if (!item.excerpt) return true;
     const block = role.sourceBlock;
-    if (
-      block &&
-      block.includes(item.excerpt) &&
-      (source.blocks ? source.blocks.includes(block) : containsFact(source.text, block)) &&
-      describe(block.split("\n")).title &&
-      clearRole(block)
-    )
-      return citedEvidence(block, item, roleLines(block)[0]);
-    return !source.blocks && citedEvidence(source.text, item);
+    if (!item.excerpt)
+      return !block || !isImportedStory(item, block) || containsSourceFact(source, block);
+    if (block)
+      return containsSourceFact(source, block) &&
+        !!describe(block.split("\n")).title && clearRole(block) &&
+        citedEvidence(block, item, roleLines(block)[0]);
+    return !source.blocks && citedEvidence(source.text, item, "", sourceMetrics(source.text));
   }
 
   const { origin } = item;
@@ -219,7 +224,7 @@ export function supported(source: Original, item: Story, role: StoryRole) {
     inherited &&
     (role.sourceBlock !== origin.block ||
       !uniqueBlock(source.text, origin.block) ||
-      !containsFact(source.text, inherited))
+      !containsFact(source.text, inherited, sourceMetrics(source.text)))
   )
     return false;
   return (
@@ -227,16 +232,22 @@ export function supported(source: Original, item: Story, role: StoryRole) {
     role.title === origin.title &&
     role.team === origin.team &&
     role.dates === origin.dates &&
-    (source.blocks ? source.blocks.includes(origin.block) : containsFact(source.text, origin.block)) &&
+    containsSourceFact(source, origin.block) &&
     savedRoleMatches(origin.block, item, origin)
   );
+}
+
+export function needsQualificationReview(source: Original, story: Story, sourceBlock?: string) {
+  return !!source.blocks && isImportedStory(story, sourceBlock) &&
+    !(story.approved && story.reviewedAfterRestore);
 }
 
 export function confirmedStories(companies: Company[], source: Original) {
   return companies.flatMap(({ employer, roles }) =>
     roles.flatMap((role) =>
       role.stories.filter((story) =>
-        story.approved && supported(source, story, { employer, ...role }),
+        story.approved && !needsQualificationReview(source, story, role.sourceBlock) &&
+        supported(source, story, { employer, ...role }),
       ),
     ),
   );
@@ -291,6 +302,7 @@ function versionCompanies(companies: Company[]) {
           wording: story.wording,
           confirmation: story.confirmation,
           approved: story.approved,
+          reviewedAfterRestore: story.reviewedAfterRestore,
           proposal: story.proposal,
           origin: story.origin,
         })),
@@ -623,7 +635,7 @@ export function appendSection(
   for (const { employer, title, team, dates, ...item } of output.stories) {
     const association = { employer, title, team, dates };
     const block = matchingBlock(selection, item, association);
-    if (!block) throw new Error("Missing source role");
+    if (!block || !containsSourceFact({ text: original }, block)) throw new Error("Missing source role");
     const matches = draft.companies.flatMap((company) =>
       company.roles
         .filter((role) => role.sourceBlock === block)

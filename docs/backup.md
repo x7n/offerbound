@@ -100,10 +100,9 @@ and its saved versions while those links exist.
   count. Working drafts may be blank. Saved versions require profile or
   experience content. Tailored drafts require a saved version. Immutable
   versions use the pair of resume and version IDs. Backups include
-  unapproved story wording and proposals. Rewrite answers can appear in
-  saved wording even though the snapshot omits separate confirmations
-  and resume evaluation runbooks. A linked practice story must
-  match both the story ID and text in that exact version.
+  unapproved story wording and proposals.
+  A linked practice story must match both the story ID and text in that exact
+  version.
   Tailored copies require the source version and saved opening. No
   latest-version substitution occurs.
   Download and inspection check generated version labels for submissions,
@@ -121,6 +120,12 @@ and its saved versions while those links exist.
 
 Downloads use version 2. It extends the five required version 1 arrays.
 
+- For each draft and saved version, the backup keeps a confirmed metric
+  as separate evidence only if it appears in the story's wording and the
+  story facts alone cannot support it. Restored metrics support number
+  checks only. Separate rewrite answers and resume evaluation runbooks
+  stay out of the snapshot, but saved wording can contain entire answers.
+  See [how to review and rewrite restored stories](../README.md#review-a-story-and-revise-its-wording).
 - The optional `shared` object holds one revision of the shared Profile
   and Work Experience library. A different revision or content under that
   single identity blocks restore. Shared records retain profile fields, roles
@@ -207,6 +212,10 @@ does not discard its source block or grant approval. Blocks and excerpts share
 the overall backup size limit. An approved citation without a matching block,
 including an inherited employer that needs the missing original, blocks restore.
 Manual approvals also need a contribution and wording with supported numbers.
+Restored imports keep their history. Check qualifications against the original
+document and approve each imported story again in the draft before using it
+as approved text. Save a new version to use it in fit or tailoring. This
+new qualification review stays local and does not transfer in backups.
 An unnamed draft matching its latest version keeps that version's display name.
 Each restored draft gets a fresh browser-local ID alongside its portable ID
 and revision. This prevents stale edits, retries and deletion confirmations

@@ -103,7 +103,8 @@ Capture does not monitor boards or submit applications.
 In the [local workspace](#optional-local-agents), choose **Check resume fit**
 on a saved opening with a job description. The check uses the saved text
 without fetching the posting again. Select a specific saved version and an
-eligible connection. If the version has no verified stories, confirm the
+eligible connection and model. Fit starts with no model selected, even
+when you have a default. If the version has no verified stories, confirm the
 evidence, approve wording in **Experience** and
 [save a new version](#save-and-reopen-a-resume).
 
@@ -128,16 +129,19 @@ the citations, starting with its confirmed contribution and outcome.
 The wording must differ from the current text and use only numbers from
 the story's verified facts. Review or edit the text and check
 **I verified this change. Include it.** for each change you want.
-Editing clears that confirmation. When an unchanged story needs a confirmed
-answer to support a number, review its wording and agree to keep the answer
-in the private tailored copy. **Save tailored version** creates a
+Editing clears that confirmation. When an unchanged story needs evidence to
+support a number, review its wording and agree to keep the listed confirmed
+answers or restored metrics in the private tailored copy. See
+[what backups retain](docs/backup.md#version-2-and-compatibility).
+**Save tailored version** creates a
 separate resume in **Experience** linked to the opening and base version.
-The base and its working draft stay unchanged. The copy retains the
-original text for evidence checks even if you delete the base.
-It excludes the uploaded file.
-If you stay in the same review while saving, the copy is selected for a
-fresh preview. Otherwise, select it under **Saved resume version**.
-Choose **Approve and send** again to recheck it.
+The base and its working draft stay unchanged. The copy retains available
+source text for evidence checks, even if you delete the base. Restored
+resumes have only saved source blocks. The uploaded file stays out.
+If you stay in the same review while saving, the copy is selected.
+Otherwise, select it under **Saved resume version**. Each version change
+clears the destination. Choose the fit agent and model again, review the
+exact evidence and select **Approve and send** to recheck it.
 
 ## Company workspace
 
@@ -373,7 +377,7 @@ that failed. A failed addition does not count as a retest.
    A successful connection saves the requested engine. **Add another**
    creates a separate named shortcut to the same CLI login. Account switching
    happens outside Offerbound. **Set as default** preselects a connection
-   and engine for new assessments, practice feedback and fit checks
+   and engine for new assessments and practice feedback
    while that model remains eligible. You can choose a different connection
    for one evaluation without changing the default. After a successful
    retest of your selected model, review sharing again before sending. See
@@ -733,6 +737,8 @@ preview, choose **Preview requests** again before sending.
    from the context, contribution or outcome. These checks cannot establish
    that every claim is true.
 4. Choose **Evaluate with runbook**, set role and level, and select stories.
+   Choose a destination for each manual transfer. Switching modes, canceling
+   sharing or sending clears the selection and destination.
    Check the preview for role details (including location) and draft wording.
    Stories with a contribution can be evaluated before export approval.
    Each review makes three calls over the same selection for scope, impact and
@@ -746,25 +752,38 @@ preview, choose **Preview requests** again before sending.
 Open **Resume evaluation runbook** to edit Scope, Impact and Overall for
 this draft. **Save new version** keeps the earlier rules and findings.
 **Rerun evaluation** prepares a general review when there is no target.
-Check the selected stories, model and exact prompts before sending.
+Each rerun starts with no stories selected. Select the stories to share,
+choose a model and check the exact prompts before sending.
 Edits during review stop outdated results. Earlier completed checks remain.
 If you scroll away during a manual review or rewrite, choose **Follow review**
 or **Follow rewrite** to resume following progress.
 
 Open a company to see feedback beside its story. If a quote cannot identify
-one story, it stays in the review summary. **Help me rewrite** asks about
-the missing evidence. Write one complete sentence, choose a tested model
-and check **Review exact request**. Confirm the facts before sending the
-story fields, quote, answer and versioned criteria. Profile fields and
-other stories stay local. Check any personal details inside the text.
+one story, it stays in the review summary. If you change the runbook or
+any reviewed story, rerun evaluation for fresh feedback.
+**Help me rewrite** asks about the missing evidence. Write one complete
+sentence and choose a tested model each time you open the rewrite.
+Check **Review exact request** for personal details. One call shares the
+story facts and current wording, quote, answer, role, level and versioned
+criteria. Profile fields and other stories stay local.
 
 Before rewriting or sharing any imported story, open **Show original resume**
 to review the full import locally. Confirm that the facts stand on their own.
 If a qualification is missing, correct the story before sharing or include
-the qualification in your rewrite answer.
+the qualification in your rewrite answer. Backups omit the full original.
+After restore, check your own original for missing qualifications before
+sharing or approving an imported story. Approve it again for approved text
+and save a new version for fit and tailoring. To rewrite it, add a new story
+with complete facts you can verify.
 
-Later rewrites show earlier confirmed answers before sending them with
-your new answer. The proposal keeps context, contribution and outcome
+When **Current wording** appears, include any qualifications that still
+apply in your answer and confirm you reviewed the text. This matters after
+a restore or duplication. The new wording replaces the old text, and
+restored metrics never count as earlier answers.
+
+When earlier confirmed answers are available, review them before sending
+them with your new answer. Confirm the facts and choose **Approve and draft
+rewrite**. The proposal keeps context, contribution and outcome
 together, followed by earlier answers and then your new answer. The agent
 checks the wording against all three criteria. **Dismiss proposal**
 leaves the draft alone. Until you apply a proposal, your answer stays
@@ -774,5 +793,6 @@ yourself before approving. Saved versions, application submissions and
 shared records remain unchanged.
 
 Open **Confirmed evidence** to see the answers supporting the wording,
-including any new numbers. Editing the context, contribution, outcome,
+including any new numbers. After restore, this shows only supporting metrics
+when available. Editing the context, contribution, outcome,
 source excerpt or wording clears that evidence from the draft.

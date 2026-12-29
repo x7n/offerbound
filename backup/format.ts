@@ -63,6 +63,12 @@ const v2 = schema.extend({
 export type Snapshot = z.infer<typeof schema>;
 function migrateV1(data: Snapshot) {
   // V1 had no settings. Never synthesize them from the receiving device.
+  for (const resume of [...data.drafts, ...data.versions]) {
+    for (const company of resume.companies) {
+      if (company.roles.some(role => role.stories.some(story => story.confirmation)))
+        throw new BackupError("Invalid or unknown records. Choose an unedited export.");
+    }
+  }
   const versions = data.versions.map(row => {
     if (/\.\d{3}\d*[1-9]\d*Z$/.test(row.savedAt))
       throw new BackupError("A saved timestamp exceeds browser millisecond precision.");

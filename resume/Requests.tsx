@@ -1,6 +1,6 @@
 import { FollowProgress } from "./ScanFlow";
 import { Runbook } from "./Runbook";
-import { linkFinding, reviewStories } from "./evaluation";
+import { isImportedStory, linkFinding, reviewStories } from "./evaluation";
 import { readResult, type StreamEvent } from "./events";
 import { Live, type Scan } from "./Live";
 import { useEffect, useRef, type RefObject, useState, useMemo } from "react";
@@ -15,10 +15,9 @@ import { profilesFor } from "../AgentControls";
 import type { Workspace } from "../plan";
 import {
   clearRole,
-  containsFact,
   criteria,
   prompt,
-  roleBlocks,
+  checkedRoleBlocks,
   resumeRequest,
   runbook,
   validateOutput,
@@ -27,6 +26,7 @@ import {
 } from "./protocol";
 import { experienceBlocks } from "./template";
 import {
+  containsSourceFact,
   currentRevision,
   appendSection,
   type Resume,
@@ -81,7 +81,10 @@ export function Requests({
   const excerpts = useMemo(() => experienceBlocks(source.text), [source.text]);
   const history = draft.runbooks ?? [];
   const book = history.at(-1) ?? runbook;
-  const rows = reviewStories(draft.companies);
+  const rows = reviewStories(draft.companies).filter(({ story, sourceBlock }) => {
+    const block = story.origin?.block ?? sourceBlock;
+    return !block || !isImportedStory(story, sourceBlock) || containsSourceFact(source, block);
+  });
   const choices = importing ? excerpts : rows.map((row) => row.text);
   const keys = choices.map((text, i) =>
     importing ? JSON.stringify([i, text]) : rows[i].snapshot,
@@ -130,8 +133,9 @@ export function Requests({
   function validTask(task: Task) {
     return (
       task.kind === "review" ||
-      (containsFact(source.text, task.text) &&
-        roleBlocks(task.text).every(clearRole))
+      (containsSourceFact(source, task.text) &&
+        checkedRoleBlocks(task.text).every(({ block, complete }) =>
+          complete && clearRole(block) && containsSourceFact(source, block)))
     );
   }
   const confirmed =
@@ -141,6 +145,7 @@ export function Requests({
   function reset() {
     setPreview(undefined);
     setSelection([]);
+    setDestination("");
     setCustom("");
     setStatus("");
   }
@@ -311,7 +316,6 @@ export function Requests({
           setMode("review");
           setRole(role.trim() || "General resume");
           setLevel(level.trim() || "Unspecified");
-          setSelection(rows.map((row) => row.snapshot));
           panel.current?.scrollIntoView({ block: "start" });
         }}
       />

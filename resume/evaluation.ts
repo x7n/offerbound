@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { containsStoryTerm, containsTerm, reviewText, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
+import { completeBlock, factAt, containsStoryTerm, sourceMetrics, containsTerm, reviewText, roleLines, savedRoleMatches, storyFacts, storyRows, type Task } from "./protocol";
 import { bullet, continuesBullet } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
 import type { Company, Story } from "./store";
@@ -10,9 +10,9 @@ function passageBoundary(previous: string, next: string) {
     (/[.!?]\s*$/.test(previous) && !continuesBullet(previous, next));
 }
 
-export function isImportedStory(story: Story, source: string, sourceBlock?: string) {
-  return !!story.origin || !!story.proposal || story.detected === true ||
-    (story.detected === false && !!sourceBlock && !!source);
+export function isImportedStory(story: Story, sourceBlock?: string) {
+  return !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true ||
+    (story.detected === false && !!sourceBlock);
 }
 
 export function completeRewriteFacts(
@@ -20,8 +20,13 @@ export function completeRewriteFacts(
   source: string,
   sourceBlock?: string,
 ) {
-  if (!isImportedStory(story, source, sourceBlock)) return true;
+  if (!isImportedStory(story, sourceBlock)) return true;
+  if (!source) return false;
   const { origin } = story;
+  const block = origin?.block ?? sourceBlock;
+  const { blocks, roleBoundaries } = segmentExperience(source);
+  const metrics = sourceMetrics(source, roleBoundaries);
+  if (block && !completeBlock(source, block)) return false;
   const facts = storyFacts(story);
   if (origin) {
     if (!savedRoleMatches(origin.block, story, origin)) return false;
@@ -29,13 +34,11 @@ export function completeRewriteFacts(
     if (story.proposal) return false;
     if (story.detected === false && !story.excerpt) return true;
   }
-  const block = origin?.block ?? sourceBlock;
   if (!block || !facts.length) return false;
   const normalized = block.trim().replace(/\r\n/g, "\n");
   const [heading, ...body] = roleLines(normalized);
-  const { blocks } = segmentExperience(source);
-  const matches = blocks.filter(({ text }) => {
-    if (!origin) return text === block;
+  const exact = blocks.filter(({ text }) => text === block);
+  const matches = exact.length || !origin ? exact : blocks.filter(({ text }) => {
     const role = text.replace(/\r\n/g, "\n");
     const [original] = roleLines(role);
     return original.endsWith(heading) &&
@@ -50,7 +53,8 @@ export function completeRewriteFacts(
     return { text, start, end: start + text.length };
   });
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
-  return matches.length > 0 && matches.every(({ scanText }) => {
+  return matches.length > 0 && matches.every(({ scanText, offset }) => {
+    if (!factAt(source, scanText, metrics, offset)) return false;
     const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
       if (
         (i > 0 && !passageBoundary(rows[i - 1], row)) ||

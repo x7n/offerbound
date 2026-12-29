@@ -1,4 +1,4 @@
-import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles";
+import { bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -275,16 +275,18 @@ export function experienceRanges(source: string) {
   return segmentExperience(source).blocks;
 }
 
-export function segmentExperience(source: string) {
+export function segmentExperience(source: string, section = "") {
   let partial = false;
   const headlineNames: string[] = [];
+  const roleBoundaries = new Set<number>();
   let inferred = false;
   const lines = source.split("\n");
   const hasWorkHeading = lines.some((line) => knownHeading(line) === "experience");
   const first = lines.findIndex((line) => line.trim());
-  let section = "";
   let start: number | undefined;
-  const blocks: { text: string; scanText: string; start: number; end: number }[] = [];
+  const offsets = [0];
+  for (const line of lines) offsets.push(offsets.at(-1)! + line.length + 1);
+  const blocks: { text: string; scanText: string; start: number; end: number; offset: number }[] = [];
   function flush(end: number, unsafe = false) {
     if (start === undefined) return;
     const text = lines.slice(start, end).join("\n").trim();
@@ -322,7 +324,8 @@ export function segmentExperience(source: string) {
         const last = body.findLastIndex((line) => bullet.test(line));
         scanText = last > 0 ? rows.slice(0, count + last).join("\n").trimEnd() : "";
       }
-      blocks.push({ text, scanText, start, end });
+      const offset = offsets[start] + lines[start].search(/\S/);
+      blocks.push({ text, scanText, start, end, offset });
     } else partial = true;
     start = undefined;
   }
@@ -364,9 +367,12 @@ export function segmentExperience(source: string) {
       flush(i, !!line);
       continue;
     }
-    if (start !== undefined && startsRole(lines, start, i)) flush(i);
+    if (start !== undefined && startsRole(lines, start, i)) {
+      if (job || employer) roleBoundaries.add(i);
+      flush(i);
+    }
     start ??= i;
   }
   flush(lines.length);
-  return { blocks, partial, headlineNames };
+  return { blocks, partial, headlineNames, roleBoundaries };
 }

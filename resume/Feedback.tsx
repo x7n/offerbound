@@ -161,9 +161,9 @@ function Interview({
     return (
       <div className="section">
         <p role="alert">
-          Check the original. Use complete source passages for the contribution,
-          context and outcome, then rerun evaluation. If the original is
-          incomplete, add a new story with facts you can verify.
+          {record.source.text
+            ? "Check the original. Use complete source passages for the contribution, context and outcome, then rerun evaluation. If the original is incomplete, add a new story with facts you can verify."
+            : "The full original is unavailable after restore. Check your original document and add a new story with complete facts you can verify."}
         </p>
         <button onClick={close}>Cancel</button>
       </div>
@@ -173,7 +173,7 @@ function Interview({
   const wording = story.wording.trim();
   const reviewWording = !previousAnswers.length && !!wording &&
     !facts.includes(wording) && wording !== facts.join(" ");
-  const imported = isImportedStory(story, record.source.text, row.sourceBlock);
+  const imported = isImportedStory(story, row.sourceBlock);
   const needsReview = reviewWording || imported;
   const confirmed = approved && (!needsReview || reviewed);
   const input =
@@ -199,6 +199,7 @@ function Interview({
     }).data;
   function close() {
     setOpen(false);
+    setChoice(undefined);
     setReviewed(false);
     setProposal(undefined);
     setApproved(false);
@@ -298,10 +299,7 @@ function Interview({
     return (
       <button
         disabled={busy}
-        onClick={() => {
-          setOpen(true);
-          setChoice(modelConsentKey(plan, models[0]));
-        }}
+        onClick={() => setOpen(true)}
       >
         Help me rewrite
       </button>

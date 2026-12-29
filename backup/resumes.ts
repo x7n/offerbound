@@ -1,7 +1,7 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { libraryLock, hasResumeContent, supported, type Original, type Draft, type ResumeVersion } from "../resume/store";
-import { clearRole, containsFact } from "../resume/protocol";
+import { containsSourceFact, libraryLock, hasResumeContent, supported, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { backupConfirmation, clearRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
@@ -11,11 +11,18 @@ const story = z.object({
   detected: z.boolean().optional(), proposal: text,
   origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
 });
+// inspect() rejects any input changed by projection, including extra answer text.
+const savedStory = story.extend({ confirmation: confirmation.optional() }).transform(item => {
+  const evidence = backupConfirmation(item);
+  if (evidence) return { ...item, confirmation: evidence };
+  delete item.confirmation;
+  return item;
+});
 const job = z.object({
   id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
   sourceBlock: text.optional(), sourceEmployer: text.optional(),
   period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
-  stories: z.array(story),
+  stories: z.array(savedStory),
 });
 const resumeId = text.min(1).refine(id => id === id.trim());
 const content = z.object({
@@ -53,7 +60,7 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
   const blocks = new Set<string>();
   function retain(block?: string) {
     if (!block || !clearRole(block)) return;
-    if (original && !(original.blocks ? original.blocks.includes(block) : containsFact(original.text, block)))
+    if (original && !containsSourceFact(original, block))
       throw new Error("Missing source block");
     blocks.add(block);
   }

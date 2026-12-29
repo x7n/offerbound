@@ -1,6 +1,6 @@
 import { emptyTemplate, experienceBlocks, profileMatcher, readTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
-import { appendSection, approvedText, localCompanies, supported, type Resume } from "../resume/store";
+import { appendSection, approvedText, containsSourceFact, localCompanies, supported, type Resume } from "../resume/store";
 import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
 import { readResult } from "../resume/events";
@@ -1139,6 +1139,8 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   await expect(page.getByLabel("Draft in progress")).toHaveCount(0);
   await expect(wording).toHaveValue("Built tests for releases.");
   await expect(head).toHaveAttribute("aria-expanded", "true");
+  await expect(dest).toHaveValue("");
+  await dest.selectOption("claude/claude-sonnet-5-6");
   await text("Choose experience excerpts").click();
   await checks.first().check();
   await preview(model, [selected]);
@@ -1148,7 +1150,15 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   expect(calls[2]).toEqual({ ...claude, task: selected });
   await expect(head).toContainText("1 story");
   await wording.fill("Built tests for releases.  \n");
+  await expect(dest).toHaveValue("");
+  await dest.selectOption("claude/claude-sonnet-5-6");
   await text("Evaluate with runbook").click();
+  await expect(dest).toHaveValue("");
+  await dest.selectOption("claude/claude-sonnet-5-6");
+  await text("Extract stories").click();
+  await expect(dest).toHaveValue("");
+  await text("Evaluate with runbook").click();
+  await dest.selectOption("claude/claude-sonnet-5-6");
   await checks.first().check();
   await expect(text("Preview requests")).toBeDisabled();
   await page.getByLabel("Target role").fill("Engineer");
@@ -1877,6 +1887,83 @@ const promotionStories = ["Led hiring.", "Ran reviews."].map((contribution) => (
   ...story, employer: "", title: "Manager", dates: "",
   contribution, excerpt: contribution, wording: contribution,
 }));
+
+test("manual imports separate an adjacent employer from a trailing quantity", async ({ page }) => {
+  const blocks = ["Acme | Engineer\n- Led a team of 3", "X | Manager\n- Built tools."];
+  await start(page, true, ["Experience", ...blocks].join("\n"));
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Choose experience excerpts").click();
+  const requests = page.locator(".requests");
+  for (const choice of await requests.getByRole("checkbox").all()) await choice.check();
+  await page.getByText("Preview requests").click();
+  await expect(requests.locator("pre")).toHaveCount(2);
+  for (const [index, block] of blocks.entries()) {
+    const prompt = await requests.locator("pre").nth(index).innerText();
+    expect(JSON.parse(prompt.split("\n").at(-1)!)).toEqual({ kind: "import", text: block });
+  }
+});
+
+test("a titleless pipe cannot separate a wrapped quantity for approval or manual import", async ({ page }) => {
+  const excerpt = "Acme | Engineer\n- Led a team of 3\nmillion | projected savings\n- Built tools.";
+  await start(page, true, "Experience\n" + excerpt);
+  await page.locator(".company-head").click();
+  await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+  await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+  await page.getByText("Choose experience excerpts").click();
+  await page.locator(".requests").getByRole("checkbox").first().check();
+  await expect(page.getByText("Preview requests")).toBeDisabled();
+  await page.getByLabel("Additional exact excerpt from original").fill(excerpt);
+  await page.locator(".requests").getByRole("checkbox").first().uncheck();
+  await expect(page.getByText("Preview requests")).toBeDisabled();
+  await page.getByText("Evaluate with runbook").click();
+  await expect(page.locator(".requests .choice")).toHaveCount(0);
+  await page.goto("/agents");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  await expect(page.getByText(/Cannot verify local records/)).toBeVisible();
+});
+
+test("only recognized role headings interrupt quantities regardless of body eligibility", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const first = "Acme | Engineer" + newline + "- Led a team of 3";
+    for (const body of ["", newline + "- Built tools: dashboards."]) {
+      const second = "X | Manager" + body;
+      const source = { name: "Synthetic", text: ["Experience", first, second].join(newline) };
+      expect(containsSourceFact(source, first)).toBe(true);
+      expect(containsSourceFact(source, second)).toBe(true);
+      const continuation = "million | projected savings" + body;
+      const wrapped = { ...source, text: ["Experience", first, continuation].join(newline) };
+      expect(containsSourceFact(wrapped, first)).toBe(false);
+      expect(containsSourceFact(wrapped, continuation)).toBe(false);
+    }
+  }
+});
+
+test("role boundaries protect citations and inherited employers without splitting wrapped metrics", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const first = "Acme | Engineer" + newline + "- Led a team of 3";
+    const second = "X | Engineer" + newline + "- Built tools.";
+    const promotion = "Manager" + newline + "Led hiring.";
+    const text = ["Experience", first, second, promotion].join(newline);
+    const companies = localCompanies(text);
+    const draft = { companies, template: emptyTemplate(), revision: 0, receipts: [], findings: [] };
+    const record = { id: "test", source: { name: "Synthetic", text }, draft };
+    for (const [block, employer, contribution] of [
+      [first, "Acme", "Led a team of 3"], [second, "X", "Built tools."],
+    ]) {
+      const item = { ...story, employer, dates: "", contribution, excerpt: contribution, wording: contribution };
+      appendSection(draft, { stories: [item] }, block, text);
+    }
+    appendSection(draft, { stories: [promotionStories[0]] }, promotion, text);
+    for (const company of companies)
+      for (const role of company.roles) role.stories[0].approved = true;
+    expect(approvedText(record)).toBe("Led a team of 3\n\nBuilt tools.\n\nLed hiring.");
+    const proposal = companies[0].roles[0].stories[0];
+    const wrapped = text.replace(first, first + newline + "  million users.");
+    expect(supported({ ...record.source, text: wrapped }, proposal, {
+      ...companies[0].roles[0], employer: "Acme",
+    })).toBe(false);
+  }
+});
 
 test("extraction keeps a promotion under its source employer through reload", async ({ page }) => {
   await start(page, true, promotionText);

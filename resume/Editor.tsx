@@ -11,6 +11,7 @@ import { Details } from "./Details";
 import { Folder, Sheet } from "./Folder";
 import {
   localCompanies,
+  needsQualificationReview,
   newRole,
   type Draft,
   supported,
@@ -58,11 +59,13 @@ function StoryCard({
     wording: "Resume wording",
   };
   const eligible = supported(source, story, association);
+  const review = needsQualificationReview(source, story, association.sourceBlock);
+  const approved = story.approved && eligible && !review;
   return (
     <Sheet>
       <span className="cap">
         Story {index + 1} ·{" "}
-        {story.approved && eligible
+        {approved
           ? "Approved"
           : story.detected
             ? "From original"
@@ -134,7 +137,9 @@ function StoryCard({
       {!shared && story.confirmation && (
         <details>
           <summary>Confirmed evidence</summary>
-          {confirmedAnswers(story).map((text, index) => <p key={index} className="response">{text}</p>)}
+          {"metrics" in story.confirmation ? (
+            <p>Restored metrics: {story.confirmation.metrics.join(", ")}. Review the full wording before rewriting. Separate answers were omitted, but the wording can include them.</p>
+          ) : confirmedAnswers(story).map((text, index) => <p key={index} className="response">{text}</p>)}
         </details>
       )}
       {!shared && !eligible && story.wording && (
@@ -150,9 +155,13 @@ function StoryCard({
           <input
             type="checkbox"
             disabled={!eligible}
-            checked={story.approved && eligible}
-            onChange={(e) => update({ approved: e.target.checked })}
+            checked={approved}
+            onChange={(e) => update({
+              approved: e.target.checked,
+              reviewedAfterRestore: review && e.target.checked ? true : undefined,
+            })}
           />
+          {review && "Check your original document for missing qualifications before approving this restored story. "}
           I verified the facts and approve this wording
         </label>
       )}
@@ -509,7 +518,7 @@ function RoleSheets({
               const story = r.stories[k];
               if (evidenceFields.some(key => key in patch && patch[key] !== story[key]))
                 delete story.confirmation;
-              if (story.detected) story.detected = false;
+              if (story.detected || (story.excerpt && patch.excerpt === "")) story.detected = false;
               Object.assign(story, patch);
             })
           }
@@ -520,7 +529,7 @@ function RoleSheets({
         {!shared &&
           (role.stories.some(
             (story) =>
-              (story.proposal && !story.approved) ||
+              (story.proposal && (!story.approved || needsQualificationReview(source, story, role.sourceBlock))) ||
               ((story.excerpt || story.proposal) &&
                 !supported(source, story, { employer, ...role })),
           ) ? (

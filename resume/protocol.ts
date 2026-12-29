@@ -1,3 +1,4 @@
+import { segmentExperience } from "./template.ts";
 import { bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
@@ -106,33 +107,49 @@ export type Association = Pick<
   "employer" | "title" | "team" | "dates"
 >;
 
-export const confirmation = z.object({
+const rewriteConfirmation = z.object({
   wording: z.string(),
   answer: z.string(),
   previousAnswers: z.array(z.string()).optional(),
 });
+const metricConfirmation = z.object({ wording: z.string(), metrics: z.array(z.string()).min(1) });
+export const confirmation = z.union([rewriteConfirmation, metricConfirmation]);
 export type Confirmation = z.infer<typeof confirmation>;
 type Wording = { wording: string; confirmation?: Confirmation };
 
 export function confirmedAnswers({ wording, confirmation }: Wording) {
-  if (!confirmation || confirmation.wording !== wording) return [];
+  if (!confirmation || confirmation.wording !== wording || !("answer" in confirmation)) return [];
   return [...(confirmation.previousAnswers ?? []), confirmation.answer];
 }
 
+function normalizeMetric(n: string) {
+  return n
+    .toLowerCase()
+    .replace(/[\s'’]/gu, "")
+    .replace(/(?<=\p{Nd})[-‐‑](?=[a-z])/gu, "")
+    .replace(/percentage[-‐‑]?points?\b/g, "percentagepoint")
+    .replace(/percent\b/g, "%");
+}
+
+function missingMetrics(item: Evidence & Wording) {
+  const facts = new Set(storyFacts(item).flatMap(text => text.match(metric) ?? []).map(normalizeMetric));
+  return (item.wording.match(metric) ?? []).filter(value => !facts.has(normalizeMetric(value)));
+}
+
 export function supportedNumbers(item: Evidence & Wording) {
-  const numbers = (text: string) =>
-    text.match(metric)?.map((n) =>
-      n
-        .toLowerCase()
-        .replace(/[\s'’]/gu, "")
-        .replace(/(?<=\p{Nd})[-‐‑](?=[a-z])/gu, "")
-        .replace(/percentage[-‐‑]?points?\b/g, "percentagepoint")
-        .replace(/percent\b/g, "%"),
-    ) ?? [];
-  const known = new Set(
-    [item.context, item.contribution, item.outcome, ...confirmedAnswers(item)].flatMap(numbers),
-  );
-  return numbers(item.wording).every((n) => known.has(n));
+  const evidence = item.confirmation;
+  const metrics = evidence && evidence.wording === item.wording && "metrics" in evidence
+    ? evidence.metrics
+    : confirmedAnswers(item).flatMap(text => text.match(metric) ?? []);
+  const supported = new Set(metrics.map(normalizeMetric));
+  return missingMetrics(item).every(value => supported.has(normalizeMetric(value)));
+}
+
+// Only copy tokens from the visible wording, never text from a private answer.
+export function backupConfirmation(item: Evidence & Wording) {
+  if (!item.confirmation || !supportedNumbers(item)) return;
+  const values = [...new Set(missingMetrics(item))];
+  if (values.length) return { wording: item.wording, metrics: values };
 }
 
 type Boundary = (source: string, index: number) => boolean;
@@ -171,8 +188,34 @@ function factIndex(source: string, quote: string, metrics = source, boundary?: B
   return start;
 }
 
-export function containsFact(source: string, quote: string) {
-  return factIndex(source, quote) >= 0;
+export function containsFact(source: string, quote: string, metrics = source) {
+  return factIndex(source, quote, metrics) >= 0;
+}
+
+export function sourceMetrics(text: string, roleBoundaries = segmentExperience(text).roleBoundaries) {
+  if (!roleBoundaries.size) return text;
+  let line = 0;
+  return text.replace(/\n/g, () => roleBoundaries.has(++line) ? "|" : "\n");
+}
+
+export function factAt(source: string, quote: string, metrics: string, offset: number) {
+  return offset >= 0 && factIndex(source, quote, metrics, undefined, offset) === offset;
+}
+
+export function completeBlock(source: string, block: string) {
+  const first = source.indexOf(block);
+  if (!block || first < 0) return false;
+  const repeated = first !== source.lastIndexOf(block);
+  if (!repeated && containsFact(source, block)) return true;
+  const { blocks, roleBoundaries } = segmentExperience(source);
+  const metrics = sourceMetrics(source, roleBoundaries);
+  if (repeated) {
+    const exact = blocks.filter(row => row.text === block);
+    if (exact.length) return exact.every(row => factAt(source, block, metrics, row.offset));
+  }
+  for (let at = first; at >= 0; at = source.indexOf(block, at + 1))
+    if (!factAt(source, block, metrics, at)) return false;
+  return true;
 }
 
 function termBoundary(source: string, index: number) {
@@ -201,12 +244,10 @@ export function citedEvidence(
   source: string,
   item: Evidence & { excerpt: string },
   header = "",
+  metrics = header ? header + "|" + source.slice(header.length + 1) : source,
 ) {
   const { excerpt } = item;
   if (!excerpt.trim()) return false;
-  const metrics = header
-    ? header + "|" + source.slice(header.length + 1)
-    : source;
   const start = factIndex(source, excerpt, metrics);
   if (start < 0) return false;
   const excerptMetrics = metrics.slice(start, start + excerpt.length);
@@ -257,11 +298,25 @@ export function matchingBlock(
   item: Evidence & { excerpt: string },
   role: Association,
 ) {
-  const matches = roleBlocks(source).filter((block) =>
+  const matches = checkedRoleBlocks(source).filter(({ block }) =>
     clearRole(block) && matchesRole(block, roleLines(block), item, role),
   );
-  const headings = new Set(matches.map((block) => roleLines(block)[0]));
-  return headings.size === 1 ? matches[0] : undefined;
+  if (matches.some(match => !match.complete)) return;
+  const headings = new Set(matches.map(({ block }) => roleLines(block)[0]));
+  return headings.size === 1 ? matches[0].block : undefined;
+}
+
+export function checkedRoleBlocks(source: string) {
+  const blocks = roleBlocks(source);
+  const metrics = blocks.length > 1
+    ? sourceMetrics(source, segmentExperience(source, "experience").roleBoundaries)
+    : source;
+  let from = 0;
+  return blocks.map(block => {
+    const offset = source.indexOf(block, from);
+    from = offset + block.length;
+    return { block, complete: factAt(source, block, metrics, offset) };
+  });
 }
 
 export function roleBlocks(text: string) {

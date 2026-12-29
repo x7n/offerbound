@@ -284,10 +284,13 @@ export function ShareRole({
         disabled={!picker.canShare || !employer.trim() || !(role.title.trim() || role.team.trim())}
         onClick={() => {
           const facts = role.stories
-            .filter(story => isImportedStory(story, source, role.sourceBlock))
+            .filter(story => isImportedStory(story, role.sourceBlock))
             .map(story => [story.context, story.contribution, story.outcome].filter(Boolean).join("\n"));
           const verify = facts.length
-            ? "\n\nCheck the full import locally under Show original resume. Confirm that each is complete and accurate on its own before sharing, or cancel to correct it.\n\n" +
+            ? (source
+                ? "\n\nCheck the full import locally under Show original resume."
+                : "\n\nThe full original was not restored. Check your original document for missing qualifications.") +
+              " Confirm that each is complete and accurate on its own before sharing, or cancel to correct it.\n\n" +
               facts.join("\n\n")
             : "";
           picker.share(
