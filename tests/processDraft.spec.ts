@@ -567,21 +567,25 @@ test("both requires adjacent source rounds while each spans omissions", () => {
   const draft = (...sources: string[]) => ({
     stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
   });
-  for (const [group, next] of [
-    ["Onsite: Coding, Design and Leadership", ", Debugging"],
-    ["Onsite:\n- Coding\n- Design\n- Leadership", "\n- Debugging"],
+  for (const [group, separator, last] of [
+    ["Onsite: Coding, Design and Leadership", ", ", "Debugging"],
+    ["Onsite:\n- Coding\n- Design\n- Leadership", "\n- ", "Debugging"],
+    ["Onsite: Coding, Debugging and Leadership", ", ", "Design"],
+    ["Onsite:\n- Coding\n- Debugging\n- Leadership", "\n- ", "Design"],
+    ["Onsite:\n1. Coding\n2. Debugging\n3. Leadership", "\n4. ", "Design"],
   ]) {
+    const next = separator + last;
     for (const partial of [true, false]) {
       for (const tail of ["", next]) {
-        const sources = tail ? ["Coding", "Leadership", "Debugging"] : ["Coding", "Leadership"];
+        const sources = tail ? ["Coding", "Leadership", last] : ["Coding", "Leadership"];
         const result = resolveProcess(group + ", both last sixty minutes" + tail, draft(...sources), partial);
         expect(result?.stages[0].interviews.map(row => row.minutes))
           .toEqual(tail ? [undefined, undefined, undefined] : [undefined, undefined]);
         expect(result?.notes.join(" ")).toContain("Check the duration");
-        if (!partial) expect(result?.notes.join(" ")).toContain("missing");
+        if (!partial && group.includes("Design")) expect(result?.notes.join(" ")).toContain("missing");
       }
       const intact = resolveProcess(group + next + ", both last sixty minutes",
-        draft("Coding", "Leadership", "Debugging"), partial);
+        draft("Coding", "Leadership", last), partial);
       expect(intact?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, 60, 60]);
       const each = resolveProcess(group + ", each sixty minutes", draft("Coding", "Leadership"), partial);
       expect(each?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);

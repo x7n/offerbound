@@ -350,7 +350,7 @@ function sameItem(item: RegExpMatchArray, first: RegExpMatchArray) {
     item.groups?.bullet === first.groups?.bullet;
 }
 
-function skippedItems(text: string, first: RegExpMatchArray) {
+function skippedItems(text: string, first: RegExpMatchArray, betweenRounds = false) {
   let length = 0;
   let timed = false;
   while (length < text.length) {
@@ -358,7 +358,9 @@ function skippedItems(text: string, first: RegExpMatchArray) {
     if (!item || item.index !== 0 || !sameItem(item, first)) break;
     const line = text.slice(length + item[0].length).split(/[\r\n]/, 1)[0];
     const omitted = omissions(line);
-    if (!omitted.first || omitted.unverified || omitted.otherHeading ||
+    const marked = betweenRounds && (item.groups?.bullet || item.groups?.number);
+    if ((!omitted.first && !(marked && !omitted.timed && /\p{L}/u.test(line))) ||
+        omitted.unverified || omitted.otherHeading ||
         sequence.test(line) || sentenceEnd.test(line)) break;
     timed ||= omitted.timed;
     length += item[0].length + line.length;
@@ -519,7 +521,7 @@ export function resolveProcess(
       const item = i > 0 && firstItem && gap.match(listEnd);
       if (firstItem && item) {
         if (!sameItem(item, firstItem)) return;
-        const siblings = skippedItems(gap.slice(0, item.index), firstItem);
+        const siblings = skippedItems(gap.slice(0, item.index), firstItem, true);
         if (siblings.length !== item.index) return;
         if (siblings.length) {
           missed = true;
@@ -556,10 +558,9 @@ export function resolveProcess(
         return;
       offset = at + source.length;
       hasDuration ||= timed;
-      if (omitted?.missed) {
-        missed = true;
+      if (omitted?.missed) missed = true;
+      if (i > 0 && !/^(?:[\s,;&+/|]|\b(?:and|plus)\b)*$/i.test(gap))
         pairStart = interviews.length;
-      }
       if (omittedPrefix) timeCandidates.length = 0;
       else if (omitted?.timed) clearAmbiguousTime();
       const copies = counted?.count ?? 1;
