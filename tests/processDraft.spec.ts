@@ -660,6 +660,24 @@ test("combined counted quotes cannot conceal the five-round conflict", () => {
   }
 });
 
+test("quoted prefixes distinguish shared durations from untimed interviews", () => {
+  const draft = (...sources: string[]) => ({
+    stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+  });
+  for (const partial of [true, false]) {
+    for (const suffix of ["each sixty minutes", "sixty minutes each", "each 60 minutes"]) {
+      const text = "Onsite: Coding and 60 min Design, " + suffix;
+      const pair = resolveProcess(text, draft("Coding", "60 min Design"), partial);
+      expect(pair?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
+      const longer = resolveProcess(text + ", and 45 min Leadership, each forty-five minutes",
+        draft("Coding", "60 min Design", "45 min Leadership"), partial);
+      expect(longer?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60, 45]);
+      expect(resolveProcess(text + ", and Leadership",
+        draft("Coding", "60 min Design", "Leadership"), partial)).toBeUndefined();
+    }
+  }
+});
+
 test("unquoted duration prefixes prevent conflicting shared allocations", () => {
   for (const partial of [true, false]) {
     for (const [text, sources, expected] of [

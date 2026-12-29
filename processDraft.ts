@@ -182,7 +182,8 @@ function firstClause(text: string) {
   return text.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
 }
 function ambiguousPrefix(text: string) {
-  return interviewParts(firstClause(text)).some((part) => !hasTime.test(part));
+  const clause = firstClause(text).replace(sharedTimes, "");
+  return interviewParts(clause).some((part) => !hasTime.test(part));
 }
 function continuesTime(text: string) {
   const following = text.split(sentenceEnd, 1)[0].trimStart();
@@ -248,6 +249,8 @@ const sharedTime = new RegExp(
   String.raw`(?:^|[.,;])\s*(?:(?:each\s+(?:(?:round|interview) (?:is |lasts )?)?|(?:both\s+)?last\s+)${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.,;!\r\n]|\band\b|${sequence.source}))`,
   "i",
 );
+
+const sharedTimes = new RegExp(sharedTime.source, "gi");
 
 // A leading number may describe panelists, days or a topic. Expand only
 // when it counts round names, never participants or a duration.
@@ -551,7 +554,7 @@ export function resolveProcess(
       uncertain.test(headings) ||
       uncertain.test(
         sentence(description, groupStart, offset, durationBoundary).replace(
-          new RegExp(sharedTime.source, "gi"),
+          sharedTimes,
           "",
         ),
       ) ||
