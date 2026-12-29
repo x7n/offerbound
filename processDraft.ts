@@ -54,13 +54,19 @@ const lowerBound = new RegExp(
   "i",
 );
 const sharedBudget =
-  /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all|(?:distributed|allocation|ratio)\s*:?\s*\d+%?\s*[/:]\s*\d+|time\s*:?\s*\d+%?\s*\/\s*\d+)\b/i;
+  /\b(?:combined|total|altogether|split|divided|shared|distributed\s+(?:evenly|equally|among|between|over|to)|across|jointly|in\s+all)\b/i;
+const operand = String.raw`(?:\d+(?:\.\d+)?|\.\d+)(?:\s*%)?`;
+const allocation = new RegExp(
+  String.raw`\b(time|distributed|allocation|ratio)\s*:?\s*(${operand}\s*[/:]\s*${operand})`,
+  "gi",
+);
+const clock = /^(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d$/;
 // "Time: 60:40" can qualify an allocation, but "Start time: 10:30"
 // is an ordinary clock time and should not invalidate the interview.
 function hasSharedBudget(text: string) {
   if (sharedBudget.test(text)) return true;
-  for (const [, hours, minutes] of text.matchAll(/\btime\s*:?\s*(\d+)\s*:\s*(\d+)\b/gi)) {
-    if (Number(hours) > 23 || Number(minutes) > 59 || minutes.length !== 2) return true;
+  for (const [, label, pair] of text.matchAll(allocation)) {
+    if (label.toLowerCase() !== "time" || !clock.test(pair)) return true;
   }
   return false;
 }

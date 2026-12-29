@@ -287,6 +287,15 @@ test("a combined time cannot become an individual round duration", () => {
     ["60 min Coding, Design", "60 min Coding", "Design"],
     ["Coding and Design (60 min). Time distributed 50/50.", "Coding", "Design (60 min)"],
     ["Coding and Design (60 min). Time: 60:40.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 60%:40%.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10 % : 30.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10:30 %.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10.5:30.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10:30.5.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 010:30.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10:3.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time: 10 % / 30 %.", "Coding", "Design (60 min)"],
+    ["Coding and Design (60 min). Time ratio: 10:30.", "Coding", "Design (60 min)"],
     ["Coding and Design (60 min). Time: 10:90.", "Coding", "Design (60 min)"],
     ["Coding and Design (60 min). Time allocation: 60:40.", "Coding", "Design (60 min)"],
     ["60 min Coding and Design, both rounds together", "60 min Coding", "Design"],
@@ -327,6 +336,7 @@ test("a combined time cannot become an individual round duration", () => {
   ];
   for (const description of [
     "60 min Coding & Design",
+    "Coding and Design (60 min). Time: 60%:40%.",
     "Coding and Design (60 min). Time distributed 50/50.",
     "60 min Coding and Design, both rounds together",
     "60 min Coding and Design combined",
@@ -345,6 +355,15 @@ test("a combined time cannot become an individual round duration", () => {
       expect(validateCoach({ kind: "process", description }, { stages })).toEqual({ stages });
     }
   }
+});
+
+test("a quoted allocation cannot supply individual minutes", () => {
+  for (const source of [
+    "60 min Coding Time: 60%:40%",
+    "Coding Time: 10:30 % (60 min)",
+    "Coding Time distributed .6/.4 (60 min)",
+  ])
+    expect(parseRound(source)).toEqual({ name: source });
 });
 
 test("a prefix needs distinct times for coordinated interviews", () => {
@@ -373,6 +392,7 @@ test("a prefix needs distinct times for coordinated interviews", () => {
 
 test("clock times and interview names preserve explicit round durations", () => {
   for (const [description, name, source] of [
+    ["Start time: 0:00. Coding (45 min)", "Coding", "Coding (45 min)"],
     ["Start time: 23:59. Coding (45 min)", "Coding", "Coding (45 min)"],
     ["Start time: 10:30. Coding (45 min)", "Coding", "Coding (45 min)"],
     ["Distributed computing (45 min)", "Distributed computing", "Distributed computing (45 min)"],
