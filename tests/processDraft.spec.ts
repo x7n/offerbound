@@ -543,9 +543,24 @@ test("shared durations after skipped list items respect the original list bounda
       expect(result?.notes.join(" ")).not.toContain("missing from the initial draft for Onsite");
     }
   }
-  const sibling = resolveProcess(list + " - " + last, draft);
-  expect(sibling?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
-  expect(sibling?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
+  for (const suffix of ["each sixty minutes", "both last sixty minutes"]) {
+    const text = list + " - two leadership rounds, " + suffix;
+    for (const partial of [true, false]) {
+      const omitted = resolveProcess(text, draft, partial);
+      expect(omitted?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
+      if (!partial) expect(omitted?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
+      for (const source of ["two leadership rounds", "leadership rounds"]) {
+        const rounds = [...draft.stages[0].rounds, { source, type: "Other" }];
+        const full = resolveProcess(text, { stages: [{ name: "Onsite", rounds }] }, partial);
+        expect(full?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined, 60, 60]);
+        const middle = resolveProcess(text + "\n - Coding", {
+          stages: [{ name: "Onsite", rounds: [...rounds, { source: "Coding", type: "Other" }] }],
+        }, partial);
+        expect(middle?.stages[0].interviews.map(row => row.minutes))
+          .toEqual([undefined, undefined, 60, 60, undefined]);
+      }
+    }
+  }
 });
 
 test("a heading cannot supply the first round of its own group", () => {
@@ -899,7 +914,12 @@ test("round totals preserve individual times and missing onsite rounds keep thei
         { name: "Onsite", rounds: items.map(source => ({ source, type: "Other" })) },
       ],
     });
-    for (const heading of ["five rounds total", "5 interviews in total"]) {
+    for (const heading of [
+      "five rounds total",
+      "5 interviews in total",
+      "five different rounds of interview in total",
+      "5 different rounds of interviews total",
+    ]) {
       const description = recruiter + ", then Onsite with " + heading + ", including " + onsite + ", each sixty minutes";
       for (const partial of [true, false]) {
         const result = resolveProcess(description, draft(groups), partial);
@@ -910,6 +930,7 @@ test("round totals preserve individual times and missing onsite rounds keep thei
     }
     for (const total of [
       "Five rounds in total.",
+      "Five different rounds of interview in total.",
       "Five rounds total.",
       "5 interviews total.",
       "The stated total of five.",
