@@ -1,5 +1,6 @@
 import { download } from "./download";
-import { useEffect, useState } from "react";
+import { paragraphs } from "./formatted";
+import { useEffect, useRef, useState } from "react";
 import { deletionChannel } from "./channels";
 import {
   create,
@@ -505,6 +506,44 @@ function VersionActions({
   );
 }
 
+function FormattedDownloads({ version, number }: { version: ResumeVersion; number: number }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  async function saveFile(format: "PDF" | "Word") {
+    setBusy(format);
+    setError("");
+    try {
+      const lines = paragraphs(version);
+      const file = format === "PDF"
+        ? await (await import("./pdfExport")).pdf(lines)
+        : await (await import("./word")).word(lines);
+      if (active.current)
+        download(file, `Offerbound-resume-v${number}.${format === "PDF" ? "pdf" : "docx"}`);
+    } catch {
+      setError(`Could not create ${format}. Retry or choose another format.`);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return <>
+    {(["PDF", "Word"] as const).map(format => (
+      <button key={format} type="button" aria-describedby="resume-download-warning"
+        aria-disabled={!!busy} onClick={() => !busy && void saveFile(format)}>
+        {format === "PDF" ? "Download PDF" : "Download Word (.docx)"}
+      </button>
+    ))}
+    {busy && <span role="status">Preparing {busy}…</span>}
+    {error && <span role="alert">{error}</span>}
+  </>;
+}
+
 export function Preview({
   resumeId,
   versionId,
@@ -522,21 +561,26 @@ export function Preview({
   if (version === null)
     return <p role="alert">Could not open this version. Close and retry.</p>;
   if (!version) return <p role="status">Opening version…</p>;
+  const sections = versionSections(version);
   return (
     <>
       <article aria-label={"Version " + number} className="card snapshot">
         <span className="cap">Version {number} · Read only</span>
         <h2>{version.name}</h2>
         <small>{targetText(version)}</small>
-        {versionSections(version).map(([title, body], i) => (
+        {sections.map(([title, body], i) => (
           <div key={i}>
             <h3>{title}</h3>
             <p>{body}</p>
           </div>
         ))}
         <StoryDetails facts={storyFacts(version)} />
+        {!sections.length && (
+          <p>This saved version has no resume wording to export as PDF or Word. The TXT file will be empty.</p>
+        )}
         <p id="resume-download-warning">
           This download may include private information and unverified wording.
+          Downloading does not approve stories.
         </p>
         <div className="actions">
           <button
@@ -552,6 +596,9 @@ export function Preview({
           >
             Download full resume (.txt)
           </button>
+          {sections.length > 0 && (
+            <FormattedDownloads version={version} number={number} />
+          )}
           <button onClick={close}>Close preview</button>
         </div>
       </article>

@@ -486,6 +486,29 @@ test("review a saved version, confirm an edit and recheck only the separate copy
   await expect(page.getByText("Newer draft")).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get("resume")).toBe(copy.resumeId);
   expect(new URL(page.url()).searchParams.get("version")).toBe(copyId);
+  if (!live) {
+    const snapshot = page.getByRole("article", { name: "Version 1" });
+    async function download(name: string) {
+      const file = page.waitForEvent("download");
+      await snapshot.getByRole("button", { name }).click();
+      return (await file).path();
+    }
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const pdf = await getDocument({
+      data: new Uint8Array(await readFile(await download("Download PDF"))),
+    }).promise;
+    expect(pdf.numPages).toBe(1);
+    const { items } = await (await pdf.getPage(1)).getTextContent();
+    const pdfText = items.map(item => "str" in item ? item.str : "").join(" ");
+    const mammoth = await import("mammoth");
+    const word = await mammoth.extractRawText({ path: await download("Download Word") });
+    for (const text of [pdfText, word.value]) {
+      expect(text).toContain(edited);
+      for (const excluded of [wording, secondWording, draftWording, contribution,
+        original.resumeId, versionId, openingId, copy.tailoredFrom.label, "Pasted resume"])
+        expect(text).not.toContain(excluded);
+    }
+  }
   await page.getByText("Back to application", { exact: true }).click();
   await expect(page).toHaveURL(detail);
   await expect(sent).toBeVisible();
