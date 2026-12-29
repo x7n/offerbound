@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, emptyPrivateLabel, explicitTechnology, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, emptyPrivateLabel, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -215,13 +215,12 @@ export function readTemplate(text: string) {
         const child = lines[next];
         if (!child.trim()) continue;
         if (knownHeading(child) || markdownHeading(child) || work.has(next)) break;
-        if (child.search(/\S/) <= indent) {
-          if (!empty || explicitTechnology(child) || (!safeLine(child) && emptyPrivateLabel(child))) break;
+        const depth = child.search(/\S/);
+        if (depth <= indent) {
+          if (!empty || (end !== index && depth < lines[end].search(/\S/)) ||
+              (!safeLine(child) && emptyPrivateLabel(child))) break;
           const field = child.replace(bullet, "").match(/^([^:：=＝]+)[:：=＝]/);
           if (field && skillLabel.test(field[1])) break;
-          const sameList = bullet.test(child) && bullet.test(lines[end]) && lines[end].search(/\S/) === indent;
-          if (skills && end !== index && !sameList && [content.at(-1), child].every(row =>
-            row && /^\p{Lu}+$/u.test(row.replace(bullet, "").trim()))) break;
         }
         end = next;
       }

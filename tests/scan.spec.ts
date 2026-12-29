@@ -4445,9 +4445,9 @@ test("flat private skill values stay with empty labels after indentation is lost
     "**GitHub username**", "GitHub user-name", "- __LinkedIn_profile_URL__", "1. GitHub (personal)",
     "**Full name [preferred]**", "Work_authorization（current）", "[GitHub handle]", "GitHub account ID ="]) {
     for (const value of ["US citizen", "- mira-dev", "1. **mira-dev**"]) {
-      const text = ["## Skills", "CAD", label, value, "SQL", "**Tools:** Ruby"].join("\n");
+      const text = ["## Skills", "CAD", label, value, "SQL", "**Languages:** SQL", "**Tools:** Ruby"].join("\n");
       expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
-        { label: "", value: "CAD" }, { label: "", value: "SQL" }, { label: "Tools", value: "Ruby" },
+        { label: "", value: "CAD" }, { label: "Languages", value: "SQL" }, { label: "Tools", value: "Ruby" },
       ]);
     }
   }
@@ -4475,11 +4475,46 @@ test("private lists and qualified values stay local before independent skills", 
 });
 
 test("private headings leave explicit technologies and separate skills eligible", () => {
-  for (const field of ["Work authorization status: US citizen", "GitHub public identity = mira-dev",
-    "**Work authorization status**"]) {
+  for (const field of ["Work authorization status: US citizen", "GitHub public identity = mira-dev"]) {
     const text = ["Skills", field, "GitHub Actions", "SQL", "**Tools:** Ruby"].join("\n");
     expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
       { label: "", value: "GitHub Actions" }, { label: "", value: "SQL" }, { label: "Tools", value: "Ruby" },
     ]);
+  }
+});
+
+test("flat private continuations require an independent skill boundary", () => {
+  for (const group of ["Work authorization:\nUS\nUK", "**Work authorization status**\nUS\nSQL\nGitHub Actions"]) {
+    const text = ["Skills", "CAD", group, "**Tools:** Python", "Education", "Design School"].join("\n");
+    const selected = prepare(text, scanDestination).approval!.input.task;
+    expect(selected.skills).toEqual([{ label: "", value: "CAD" }, { label: "Tools", value: "Python" }]);
+    expect(selected.education).toBe("Design School");
+  }
+});
+
+test("dedenting from private values resumes independent skill rows", () => {
+  for (const marker of ["", "- ", "1. "]) {
+    const text = ["## Skills", marker + "**GitHub:**", "  - mira-dev", "", "  - mira-team",
+      marker + "Python", marker + "SQL"].join("\n");
+    expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
+      { label: "", value: "Python" }, { label: "", value: "SQL" },
+    ]);
+  }
+});
+
+test("contact conjunctions need action prose to qualify for sharing", () => {
+  for (const site of ["GitHub", "LinkedIn"]) {
+    for (const join of ["for", "and", "or", "to", "with"]) {
+      const label = site + " " + join + " work";
+      const block = "Pine | Engineer\n- Built tools.";
+      const text = ["Experience", block, "- " + label, "Summary", label, "Education", label,
+        "Skills", label, "mira-dev", "**Tools:** CAD", "Projects", label].join("\n");
+      const selected = prepare(text, scanDestination).approval!.input.task;
+      expect(selected.experience).toEqual([block]);
+      expect(selected.skills).toEqual([{ label: "Tools", value: "CAD" }]);
+      expect(JSON.stringify(selected)).not.toContain(label);
+    }
+    const prose = "Pine | Engineer\n- Used " + site + " for recruiting.";
+    expect(prepare("Experience\n" + prose, scanDestination).approval?.input.task.experience).toEqual([prose]);
   }
 });

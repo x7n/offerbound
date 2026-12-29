@@ -51,10 +51,8 @@ const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address
 const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
-const technologySkill = new RegExp(String.raw`^${technologyReference}$`, "iu");
-const proseReference = String.raw`(?:github|linkedin)\s+(?:and|or|for|to|with)\s+|(?<=\b(?:a|an|the|our|their)\s)(?:link|website|portfolio|name|location|address|phone|email)\b|(?<=\bto\s)address\s+\p{L}`;
 const privateToken = new RegExp(
-  String.raw`\b(?!${technologyReference}|${proseReference})(?:${privateLabels})\b`,
+  String.raw`\b(?!${technologyReference})(?:${privateLabels})\b`,
   "giu",
 );
 const qualifiedLabel = new RegExp(
@@ -423,10 +421,6 @@ export function emptyPrivateLabel(line: string) {
   return start >= 0 && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label.slice(start));
 }
 
-export function explicitTechnology(line: string) {
-  return technologySkill.test(plainLabel(clean(line).replace(bullet, "")));
-}
-
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
   const plain = plainLabel(text);
@@ -434,8 +428,12 @@ export function safeLine(line: string) {
   for (const match of plain.matchAll(privateToken)) {
     const before = plain.slice(0, match.index);
     const after = plain.slice(match.index + match[0].length);
-    if (!isAction(plain) || !/^(?:[\p{L}\p{N}]+ )+$/u.test(before) ||
-        !/^\p{Ll}+$/u.test(match[0]) || !/^ \p{Ll}/u.test(after)) return false;
+    if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
+    if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&
+        (isAction(plain) || (/[.!?]$/.test(plain) && isAction(plain.toLowerCase())))) continue;
+    if (!isAction(plain)) return false;
+    if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
+    if (!/^\p{Ll}+$/u.test(match[0]) || !/^ \p{Ll}/u.test(after)) return false;
   }
   return !privateLine.test(normalized) &&
     !privateLabel.test(plain) && !qualifiedLabel.test(plain) &&
