@@ -359,6 +359,19 @@ test("scans separate list markers from signs on monetary contributions", () => {
   }
 });
 
+test("scans find a genuine signed occurrence after a matching bullet", () => {
+  const block = "Acme | Engineer\n- $2 million net.\n- - $2 million net.";
+  const rows = ["$2 million net.", "- $2 million net."].map(contribution => ({
+    employer: "Acme", title: "Engineer", team: "", dates: "", contribution,
+  }));
+  const { draft, apply } = scanDraft([block], rows);
+  apply();
+  const stories = draft.companies[0].roles[0].stories;
+  expect(stories.map(item => item.contribution)).toEqual(rows.map(item => item.contribution));
+  for (const item of stories) item.approved = true;
+  expect(confirmedStories(draft.companies, { name: "Synthetic", text: block })).toEqual(stories);
+});
+
 test("ambiguous promotions stay local without creating an unnamed company", () => {
   const block = "Senior Engineer\n- Led hiring.";
   const source = "Experience\nAcme | Engineer\n- Built dashboards.\n" + block;
@@ -3337,6 +3350,17 @@ for (const conflict of [true, false]) {
     await expect(page.getByText(/Review complete/)).toBeVisible();
   });
 }
+
+test("a numbered bullet cannot supply a dashboard count", async ({ page }) => {
+  await upload(page, "Experience\nAcme | Engineer\n2. Built dashboards.", false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  await page.getByRole("textbox", { name: "Contribution", exact: true }).fill("2. Built dashboards.");
+  await page.getByLabel("Resume wording").fill("Built 2 dashboards.");
+  await expect(approval).toBeDisabled();
+});
 
 test("monetary bullets remain eligible for approval and backup restore", async ({ page, browser }) => {
   const contribution = "$2 million saved.";

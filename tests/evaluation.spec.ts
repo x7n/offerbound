@@ -8,7 +8,7 @@ import {
   reviewStories,
 } from "../resume/evaluation";
 import { runbook, nextRevision, revisions, sameRunbook } from "../resume/rubric";
-import { backupConfirmation, confirmedAnswers, containsFact, task, supportedNumbers, validateOutput } from "../resume/protocol";
+import { backupConfirmation, confirmedAnswers, containsFact, sourceMetrics, task, supportedNumbers, validateOutput } from "../resume/protocol";
 import { compose, rewriteTask } from "../resume/rewrite";
 import { appendSection, sourceChecks, newStory, type Draft } from "../resume/store";
 import { emptyTemplate } from "../resume/template";
@@ -394,6 +394,7 @@ test("monetary evidence keeps currency, bounds, signs and scale together", () =>
     ["− 2 million €", "2 million €"], ["≤ − 3 million €", "− 3 million €"],
     ["- 2 €", "2 €"], ["+ 2 €", "2 €"], ["－　２ ￥", "２ ￥"],
     ["- $2", "$2"], ["+ $2", "$2"], ["− 2 €–− 1 €", "− 1 €"],
+    ["20K\n€+", "20K"], ["20K\r\n  €＋", "20K\r\n  €"],
     ["20K€+", "20K€"], ["20K€＋", "20K€"], ["≥ 20K €+", "20K €+"],
     ["$2 - $5", "$2"], ["−€5–−€2", "−€2"], ["$20+", "20+"],
   ]) {
@@ -406,6 +407,15 @@ test("monetary evidence keeps currency, bounds, signs and scale together", () =>
     expect(backupConfirmation({ ...facts, wording, confirmation: { wording, answer: wording + " Private 55." } }))
       .toEqual({ wording, metrics: [amount] });
   }
+});
+
+test("wrapped currency stops at separate bullets, paragraphs and roles", () => {
+  for (const separator of ["\n- ", "\n2. ", "\n\n"]) {
+    const text = "Managed 20K" + separator + "€+ in funding";
+    expect(containsFact(text, "20K", sourceMetrics(text))).toBe(true);
+  }
+  const roles = "Managed 20K\n€ Finance | Manager";
+  expect(containsFact(roles, "20K", sourceMetrics(roles, new Set([1])))).toBe(true);
 });
 
 test("comparison and approximation qualifiers stay with the visible metric", () => {

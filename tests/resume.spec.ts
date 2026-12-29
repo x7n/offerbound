@@ -409,6 +409,37 @@ test("a structural bullet cannot supply a signed imported fact", () => {
   }
 });
 
+test("numbered list markers cannot support imported quantities", () => {
+  for (const line of ["2. Built dashboards.", "  2)\tBuilt dashboards."]) {
+    const text = first + "\n" + line;
+    const checks = sourceChecks({ text });
+    for (const field of ["context", "contribution", "outcome"]) {
+      const claim = { ...story, [field]: line.trim(), excerpt: text, wording: "Built 2 dashboards." };
+      expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+      const role = { ...story, sourceBlock: text };
+      const saved = { ...claim, approved: true, proposal: claim.wording, origin: { ...story, block: text } };
+      expect(checks.supports(saved, role)).toBe(false);
+    }
+  }
+  for (const contribution of ["2.5 million users.", "2 dashboards built."]) {
+    const text = first.replace(story.excerpt, contribution);
+    const result = { stories: [{ ...story, contribution, excerpt: contribution, wording: contribution }] };
+    expect(validateOutput({ ...selected, text }, result)).toEqual(result);
+  }
+});
+
+test("manual citations accept only a genuine signed occurrence within the excerpt", () => {
+  const contribution = "- $2 million net.";
+  const text = first.replace(story.excerpt, contribution + "\n- " + contribution);
+  for (const excerpt of [contribution, text]) {
+    const result = { stories: [{ ...story, contribution, wording: contribution, excerpt }] };
+    expect(validateOutput({ ...selected, text }, result)).toEqual(result);
+  }
+  const excerpt = text.split("\n").slice(0, 2).join("\n");
+  const claim = { ...story, contribution, wording: contribution, excerpt };
+  expect(validateOutput({ ...selected, text }, { stories: [claim] })).toBeUndefined();
+});
+
 test("independent numeric bullets cannot supply a range", () => {
   for (const [separator, value] of [["\n- ", "10%"], ["\r\n  -\t", "-10%"], ["\n-\u00a0", "+10%"]]) {
     const contribution = "- Managed 5" + separator + value + " savings";
