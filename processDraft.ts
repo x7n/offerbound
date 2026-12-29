@@ -54,7 +54,7 @@ const lowerBound = new RegExp(
   "i",
 );
 const uncertain =
-  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|combined|total|altogether|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
+  /[?~≈<≤≥]|(?<!-)>|\bmin(?=\s*:?\s*\d)|\b(?:est|estimated?|estimates|approx(?:imate(?:ly)?)?|roughly|about|around|probably|possibly|maybe|tentative(?:ly)?|typically|usually|up to|at (?:most|least)|max(?:imum)?|minimum|under|over|between|combined|total|altogether|split|divided|shared|distributed|across|jointly|in\s+all|tbd|prep(?:aration)?|break|buffer|half|quarter)\b/i;
 export function parseRound(source: string) {
   if (!singleLine.test(source)) return { name: source };
   const match = source.match(prefix) ?? source.match(suffix);
