@@ -154,7 +154,7 @@ export function applyScan(
   const extendsBlock = (longer: string, shorter: string) =>
     longer.startsWith(shorter) && /^\r?\n/.test(longer.slice(shorter.length));
   const accepted: (() => void)[] = [];
-  const applied = new Set<Story>();
+  const mapped = new Set<Story>();
   const completed = initial.receipts.some(
     (r) => r.task === "Resume scan" && r.outcome === "Completed",
   );
@@ -162,15 +162,16 @@ export function applyScan(
     if (!checks.contains(block) || (!item.employer && !checks.unique(block))) continue;
     const candidates = initial.companies.flatMap((company) =>
       company.roles
-        .filter(({ sourceBlock }) => sourceBlock && (sourceBlock === block ||
-          extendsBlock(block, sourceBlock) || extendsBlock(sourceBlock, block)))
+        .filter(({ sourceBlock, stories }) => sourceBlock
+          ? sourceBlock === block || extendsBlock(block, sourceBlock) || extendsBlock(sourceBlock, block)
+          : stories.some(s => s.origin?.block === block))
         .map((role) => ({ company, role })),
     );
-    const exact = candidates.filter(({ role }) => role.sourceBlock === block);
+    const exact = candidates.filter(({ role }) => !role.sourceBlock || role.sourceBlock === block);
     const matches = exact.length ? exact : candidates;
     if (!matches.length) {
       if (!completed)
-        accepted.push(() => applied.add(appendSection(d, { stories: [item] }, block, checks)[0]));
+        accepted.push(() => mapped.add(appendSection(d, { stories: [item] }, block, checks)[0]));
       continue;
     }
     if (matches.length !== 1) continue;
@@ -182,8 +183,8 @@ export function applyScan(
     const { stories: before, ...originalRole } = role;
     const { stories: after, ...currentRole } = job;
     if (JSON.stringify(originalRole) !== JSON.stringify(currentRole)) continue;
-    const original = role.sourceBlock!;
-    if (original !== block) {
+    const original = role.sourceBlock;
+    if (original && original !== block) {
       if (original.length > block.length || completed || !checks.unique(block) ||
           source.indexOf(original) !== source.lastIndexOf(original) ||
           index < contributionsFor(original).length ||
@@ -191,12 +192,27 @@ export function applyScan(
           before.some(s => s.origin && !s.origin.employer && role.sourceEmployer)) continue;
       accepted.push(() => {
         job.sourceBlock = block;
-        applied.add(applyProposal(job, block, item));
+        mapped.add(applyProposal(job, block, item));
       });
       continue;
     }
+    const sameOrigin = (story: Story) =>
+      story.origin?.block === block && story.contribution === item.contribution;
+    const existing = before.filter(sameOrigin);
+    if (existing.length && !before[index]?.detected) {
+      const [prior] = existing;
+      const targets = after.filter(sameOrigin);
+      if (existing.length === 1 && targets.length === 1 &&
+          JSON.stringify(prior) === JSON.stringify(targets[0]) &&
+          prior.origin?.employer === item.employer &&
+          prior.proposal === item.wording && prior.wording === item.wording &&
+          prior.excerpt === item.excerpt && !prior.title && !prior.context && !prior.outcome &&
+          checks.supports(prior, { employer: current.employer, ...job }))
+        mapped.add(targets[0]);
+      continue;
+    }
     const prior = before[index];
-    if (!prior?.detected || !prior.excerpt || prior.approved ||
+    if (!original || !prior?.detected || !prior.excerpt || prior.approved ||
         prior.contribution !== item.contribution || prior.wording !== item.contribution) continue;
     const target = after.find(s => s.id === prior.id);
     if (!target || JSON.stringify(prior) !== JSON.stringify(target)) continue;
@@ -210,11 +226,11 @@ export function applyScan(
         current.employer = item.employer;
         job.sourceEmployer = item.employer;
       }
-      applied.add(applyProposal(job, block, item, target));
+      mapped.add(applyProposal(job, block, item, target));
     });
   }
   for (const apply of accepted) apply();
-  return applied;
+  return mapped;
 }
 
 export type Review = {
@@ -466,15 +482,15 @@ export function useUploadScan(
               block: localBlocks.get(block) ?? block,
               item, index,
             }));
-            const applied = applyScan(
+            const mapped = applyScan(
               d,
               initial.draft,
               task,
               { ...result, stories },
               initial.source.text,
             );
-            if (applied.size === stories.length)
-              reviewed = reviewStories(d.companies).filter(row => applied.has(row.story));
+            if (mapped.size === stories.length)
+              reviewed = reviewStories(d.companies).filter(row => mapped.has(row.story));
           }
           d.receipts.push({
             ...running,

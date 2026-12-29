@@ -400,7 +400,7 @@ export function clearRole(block: string) {
   const rows = storyRows(body);
   return header.split("\n").every(safeRoleLine) &&
     block.trim().slice(header.length).split("\n").every(safeLine) &&
-    rows.every(line => !sectionBoundary(line) && safeLine(line) && !roleInList(line)) &&
+    rows.every(line => !sectionBoundary(line) && safeLine(line) && !hasRole(line) && !roleInList(line)) &&
     roleStructure(header, rows);
 }
 
@@ -419,7 +419,6 @@ function roleStructure(header: string, body: string[]) {
     body.every(
       (line) =>
         !metadataOnly(line.split("\n")[0]) &&
-        !hasRole(line) &&
         (body.length === 1 ||
           bullet.test(line) ||
           (structured && narrative(line))) &&

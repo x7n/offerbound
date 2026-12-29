@@ -3796,6 +3796,8 @@ test("embedded private labels stay out of every selected section", () => {
     "**Full name:**", "Name:", "__Full   name__", "Email:", "Location:", "Address:",
     "**GitHub:**", "Portfolio:", "LinkedIn:", "Website:", "Social:", "Link:",
     "GitHub -", "Full name -", "Full   name\t", "Name –", "Portfolio =", "Social |",
+    "GitHub username:", "**GitHub handle:**", "Portfolio website:", "Social account ID:",
+    "GitHub profile URL -", "LinkedIn user name:",
   ]) {
     const row = "Ruby, " + label + " confidential";
     const combined = block + "\n**Tools:** " + row;
@@ -3919,6 +3921,8 @@ test("nested job titles stay out of the preceding role regardless of case", () =
     "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
+    "Oak | Director of Engineering", "Director of Engineering at Oak", "Oak · VP of Product",
+    "Oak | Head of Operations", "Oak, Director of Engineering",
   ]) {
     const combined = block + "\n\n- " + title + "\n  - Managed a team.";
     const text = "Experience\n" + combined;
@@ -4033,5 +4037,93 @@ test("context rows cannot splice nonadjacent text into a contribution", () => {
     const next = block + "\n- Made reports\n for sales";
     expect(localCompanies("Experience\n" + next)[0].roles[0].stories.map(s => s.contribution))
       .toEqual(["Built dashboards", "Made reports\n for sales"]);
+  }
+});
+
+test("subordinate Markdown titles stay attached to their employer through scan and backup", () => {
+  for (const gap of ["\n", "\n\n"]) {
+    const block = "### Pine\n#### Senior Engineer" + gap + "- Built tools.";
+    const text = "## Experience\n" + block;
+    const source = { name: "Synthetic", text };
+    const companies = localCompanies(text);
+    expect(companies).toMatchObject([{ employer: "Pine", roles: [{
+      title: "Senior Engineer", sourceBlock: block, stories: [{ contribution: "Built tools." }],
+    }] }]);
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(roleBlocks(block)).toEqual([block]);
+    expect(roleLines(block)[0]).toBe("### Pine\n#### Senior Engineer");
+    const item = companies[0].roles[0].stories[0];
+    item.approved = true;
+    expect(confirmedStories(companies, source)).toEqual([item]);
+    expect(restoredOriginal([{ companies }], source).blocks).toEqual([block]);
+  }
+  for (const heading of ["## Senior Engineer", "### Senior Engineer", "#### Education", "#### Skills"]) {
+    const text = "## Experience\n### Pine\n" + heading + "\n- Built tools.";
+    expect(localCompanies(text).some(c => c.employer === "Pine")).toBe(false);
+  }
+});
+
+test("saved promotion citations survive expanded grouping but reject duplicate or changed evidence", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const first = "Pine | Engineer" + newline + "- Built tools.";
+    const promotion = "Senior Engineer" + newline + "- Led hiring.";
+    const original = ["Experience", first, promotion].join(newline);
+    const text = original + newline + newline + "- Mentored staff.";
+    const row = { employer: "", title: "Senior Engineer", dates: "", team: "", contribution: "Led hiring." };
+    const { draft, apply } = scanDraft([promotion], [row], original);
+    apply();
+    const role = draft.companies[0].roles[1];
+    const item = role.stories[0];
+    item.approved = true;
+    const source = { name: "Synthetic", text };
+    const record = { id: "synthetic", draft, source };
+    expect(approvedText(record)).toBe("Led hiring.");
+    expect(restoredOriginal([draft], source).blocks).toEqual([first, promotion]);
+    const restored = restoredOriginal([draft]);
+    expect(sourceChecks(restored).supports(item, { employer: "Pine", ...role })).toBe(true);
+    expect(sourceChecks({ text: "", blocks: [promotion] }).supports(item, { employer: "Pine", ...role })).toBe(false);
+    for (const changed of [text + newline + promotion, text.replace("Pine", "Elm"),
+      text.replace("Led hiring.", "Led hiring. Only in simulations."), text.replace("Senior", "Other Senior")]) {
+      expect(confirmedStories(draft.companies, { ...source, text: changed })).toEqual([]);
+    }
+    expect(sourceChecks(source).supports(item, { employer: "Elm", ...role })).toBe(false);
+    item.wording = "Led hiring for 12 teams.";
+    expect(approvedText(record)).toBe("");
+    expect(() => restoredOriginal([draft], source)).toThrow();
+  }
+});
+
+test("legacy unbulleted prose stays exportable without becoming a new role", () => {
+  const contribution = "Collaboration with the product manager (contract)";
+  const block = "Pine | Engineer\n" + contribution;
+  const companies = localCompanies("Experience\nPine | Engineer\nBuilt tools.");
+  const role = companies[0].roles[0];
+  role.sourceBlock = block;
+  const story = Object.assign(role.stories[0], { contribution, wording: contribution, excerpt: contribution, approved: true });
+  const source = { name: "Synthetic", text: "Experience\n" + block };
+  expect(confirmedStories(companies, source)).toEqual([story]);
+  expect(restoredOriginal([{ companies }], source).blocks).toEqual([block]);
+  story.excerpt = "Unrelated text";
+  expect(confirmedStories(companies, source)).toEqual([]);
+});
+
+test("rescans map only unchanged one-to-one proposals without mutating the draft", () => {
+  const text = "Experience\n" + work;
+  const input = { ...task, experience: [work] };
+  const resolved = resolveScan(input, result)!;
+  for (const state of ["unchanged", "edited", "changed origin", "duplicate", "removed"]) {
+    const { draft: initial, apply } = scanDraft([work], result.experience, text);
+    apply();
+    const stories = initial.companies[0].roles[0].stories;
+    if (state === "duplicate") stories.push({ ...stories[0], id: crypto.randomUUID() });
+    if (state === "changed origin") stories[0].origin!.employer = "Other";
+    const draft = structuredClone(initial);
+    const current = draft.companies[0].roles[0].stories;
+    if (state === "edited") current[0].wording = "My saved wording";
+    if (state === "removed") current.pop();
+    const before = structuredClone(draft);
+    const mapped = applyScan(draft, initial, input, resolved, text);
+    expect([...mapped]).toEqual(state === "unchanged" ? [current[0]] : []);
+    expect(draft).toEqual(before);
   }
 });

@@ -63,7 +63,6 @@ export const version = content.extend({
 export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], original?: Original): Original {
   const checks = original && sourceChecks(original);
   const blocks = new Set<string>();
-  const retained = new Map<string | undefined, ReturnType<typeof sourceChecks>["supports"]>();
   function retain(block?: string) {
     if (!block || blocks.has(block) || !savedRole(block)) return;
     if (checks && !checks.contains(block))
@@ -71,6 +70,11 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
     blocks.add(block);
   }
   for (const { companies } of records) {
+    const citations = companies.flatMap(company => company.roles.flatMap(role => {
+      const sources = new Set([role.sourceBlock, ...role.stories.map(item => item.origin?.block)]);
+      return [...sources].filter((block): block is string => !!block && savedRole(block));
+    }));
+    const retained = sourceChecks({ text: "", blocks: citations });
     for (const { employer, roles } of companies) {
       for (const role of roles) {
         retain(role.sourceBlock);
@@ -79,11 +83,8 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
           if (!item.approved) continue;
           const cited = requiresCitation(item);
           const block = item.proposal ? item.origin?.block : role.sourceBlock;
-          if (!retained.has(block))
-            retained.set(block, sourceChecks({ text: "", blocks: block ? [block] : [] }).supports);
-          const supports = retained.get(block)!;
           if ((cited && (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
-              !supports(item, { employer, ...role }) ||
+              !retained.supports(item, { employer, ...role }) ||
               (checks && !checks.supports(item, { employer, ...role })))
             throw new Error("Unverified resume citation");
         }

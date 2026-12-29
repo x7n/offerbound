@@ -1,7 +1,8 @@
 // Keep offsets implicit by returning exact contiguous source blocks. Do not
 // synthesize a heading for a promotion or borrow facts from another role.
-const title =
-  /\b(?:engineer|developer|manager|product owner|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)(?:\s+(?:i{1,3}|iv|[1-5]))?(?:\s*\([^()\n]{1,40}\))?$/i;
+const occupation =
+  /\b(?:engineer|developer|manager|product owner|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)\b/i;
+const title = new RegExp(occupation.source + String.raw`(?:\s+(?:i{1,3}|iv|[1-5]))?(?:\s*\([^()\n]{1,40}\))?$`, "i");
 const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?`;
 const ongoing = ["present", "now", "current"];
 const period = new RegExp(
@@ -44,7 +45,8 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
+const contactLink = String.raw`(?:${[...linkLabels].join("|")})(?:[\s-]+(?:user[\s-]*name|handle|profile|account|id|url|link|website|address|page))*`;
+const privateLabels = [...profileKeys.keys(), contactLink, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
 const privateLabel = new RegExp(
   String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
   "iu",
@@ -187,8 +189,11 @@ function employerCandidate(value: string) {
 }
 
 export function employerBeforeTitle(line: string, next: string) {
+  const depth = line.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
+  const child = next.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
   return (
-    !/^#\s/.test(line.trim()) && !knownHeading(line) && !sectionBoundary(next) &&
+    depth !== 1 && !knownHeading(line) && !knownHeading(next) &&
+    (!child || (depth !== undefined && child > depth)) &&
     employerCandidate(clean(line)) &&
     !hasRole(line) &&
     !metadata(line) &&
@@ -302,13 +307,13 @@ export function startsRole(lines: string[], start: number, index: number) {
 
 export function describe(lines: string[]) {
   const head = lines[0] ?? "";
-  const second = lines[1] && !sectionBoundary(lines[1]) ? lines[1] : "";
+  const second = lines[1] ?? "";
   let count = 1;
   if (employerBeforeTitle(head, second)) count++;
   else if (
     hasRole(head) &&
     parts(head).length === 1 &&
-    employerCandidate(clean(second)) &&
+    !sectionBoundary(second) && employerCandidate(clean(second)) &&
     !hasRole(second) &&
     !metadata(second) &&
     !sectionBoundary(lines[2] ?? "") && metadataRow(lines[2] ?? "")
@@ -405,12 +410,13 @@ export const companySuffix =
 export function possibleJob(label: string) {
   const value = clean(label);
   const fields = parts(value);
-  if (fields.length > 1 && fields.some(hasRole)) return true;
+  if (fields.length > 1 && (fields.some(field => occupation.test(field)) ||
+      (value.includes("|") && fields.every(isName)))) return true;
   if (isAction(value)) return false;
   return value.split(/[|,()·•▪●◦]|\s+[-–]\s+/).some(part => {
     const fragment = clean(part);
     const prose = /\b(?:with|for|from|by|the|our|their|your|my|using)\b/i.test(fragment);
-    return (hasRole(fragment) && !prose) ||
+    return (occupation.test(fragment) && !prose && isName(fragment)) ||
       (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment));
   });
 }

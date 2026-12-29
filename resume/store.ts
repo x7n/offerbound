@@ -191,7 +191,6 @@ export function sourceChecks({ text, blocks }: Source) {
   const complete = new Map<string, boolean>();
   const distinct = new Map<string, boolean>();
   const roleMasks = new Map<string, ReturnType<typeof roleMetrics> | undefined>();
-  const employers = new Map<string, boolean>();
   let parsed: ReturnType<typeof sourceFacts> | undefined;
   const segment = () => parsed ??= sourceFacts(text);
 
@@ -208,6 +207,28 @@ export function sourceChecks({ text, blocks }: Source) {
         segment().blocks.some(row => row.text === block));
     }
     return distinct.get(block)!;
+  }
+
+  function inheritedCitation(block: string, employer: string) {
+    const promotion = describe(block.split("\n"));
+    if (!promotion.canInherit || promotion.employer || !promotion.title) return false;
+    if (blocks) {
+      const matches = blocks.filter(row => row.includes(block));
+      if (matches.length !== 1 || matches[0] !== block) return false;
+      for (let i = blocks.indexOf(block) - 1; i >= 0; i--) {
+        const heading = describe(blocks[i].split("\n"));
+        if (heading.employer) return heading.employer === employer;
+        if (!heading.canInherit) return false;
+      }
+      return false;
+    }
+    const start = text.indexOf(block);
+    if (start < 0 || start !== text.lastIndexOf(block)) return false;
+    const end = start + block.length;
+    const following = text.indexOf("\n", end);
+    return !text.slice(text.lastIndexOf("\n", start - 1) + 1, start).trim() &&
+      !text.slice(end, following < 0 ? text.length : following).trim() &&
+      containsFact(text.slice(0, start), employer, segment().metrics);
   }
 
   function supports(item: Story, role: StoryRole) {
@@ -236,12 +257,8 @@ export function sourceChecks({ text, blocks }: Source) {
     const { origin } = item;
     if (!origin) return false;
     const inherited = !origin.employer && role.sourceEmployer;
-    if (inherited) {
-      if (role.sourceBlock !== origin.block || !unique(origin.block)) return false;
-      if (!employers.has(inherited))
-        employers.set(inherited, containsFact(text, inherited, segment().metrics));
-      if (!employers.get(inherited)) return false;
-    }
+    if (inherited && (role.sourceBlock !== origin.block ||
+        !inheritedCitation(origin.block, inherited))) return false;
     return (
       role.employer === (inherited || origin.employer) &&
       role.title === origin.title &&
