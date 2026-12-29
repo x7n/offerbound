@@ -146,9 +146,24 @@ exact evidence and select **Approve and send** to recheck it.
 
 ## Company workspace
 
-In **Overview**, choose a role and **Edit process**. Add ordered rounds
-or a parallel or flexible group. Use the arrow buttons to reorder stages
-and interviews. A round with linked work or a schedule stays in the process.
+In **Overview**, choose a role and find **Interview process**. Choose
+**Edit process** to change a saved process. For a new process, choose
+**Build manually** or type a description and choose **Draft with AI**.
+Drafting requires a tested default model in
+[local agent settings](#optional-local-agents). Check the destination
+and description before choosing **Approve and send**. Include exact
+durations next to round names if you know them. Review the proposal
+against **Original description**, then choose **Use draft** to edit it.
+
+Name each stage and add rounds individually or choose **Paste rounds**
+to enter one name per line. For multiple rounds in a stage, choose
+**Parallel** or **Flexible**. Set each round’s type and optionally pick
+a duration or enter custom minutes. Drag a grip or activate it with
+the keyboard or by tapping to reorder stages or move rounds within or
+between stages. **Undo** restores the last removal in the draft.
+Scheduled rounds and rounds with linked work keep their names and types
+and cannot be removed. Choose **Save process** to apply your changes.
+
 The Overview role selection narrows preparation. Other company views
 include all roles unless you filter questions or browse from a round.
 Use **Runbook** for company-wide signals, sources, examples and private notes.
