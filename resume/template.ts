@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, employerBeforeTitle, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -26,10 +26,10 @@ function markdownHeading(line: string) {
 }
 
 export function heading(line: string, first = false) {
-  return classify(line, "", "", first).title;
+  return classify(line, false, "", first).title;
 }
 
-function classify(line: string, next: string, section: string, first: boolean) {
+function classify(line: string, employer: boolean, section: string, first: boolean) {
   const title = knownHeading(line);
   if (title) return { title, job: false, employer: false };
   if (first && markdownHeading(line)) {
@@ -40,7 +40,6 @@ function classify(line: string, next: string, section: string, first: boolean) {
       return { job: false, employer: false };
   }
   const job = hasRole(line);
-  const employer = employerBeforeTitle(line, next);
   const roleHeading =
     section === "experience" &&
     (job || (employer && /^#{2,6} /.test(line)));
@@ -203,7 +202,7 @@ export function readTemplate(text: string) {
       section = "experience";
       continue;
     }
-    const { title } = classify(line, lines[index + 1]?.trim() ?? "", section, index === first);
+    const { title } = classify(line, titleIndex(lines, index) !== undefined, section, index === first);
     const skill = line.replace(bullet, "").match(/^\*\*([^:*]+):\*\*\s+(.+)$/);
     if (skill && (/^(technical )?skills$/i.test(section) ||
         (/^(professional )?summary$/i.test(section) &&
@@ -239,7 +238,7 @@ function listContext(row: string) {
 }
 
 export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {
-  const { title, dates, count } = describe(lines.slice(start, start + 5));
+  const { title, dates, count } = describe(lines, start);
   if (!title) return;
   const level = lines[start].trim().match(/^#+(?=\s)/)?.[0].length;
   const body: string[] = [];
@@ -343,15 +342,15 @@ export function segmentExperience(source: string, section = "") {
     start = undefined;
   }
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim(),
-      next = lines[i + 1]?.trim() ?? "";
+    const line = lines[i].trim();
+    const hasTitle = titleIndex(lines, i) !== undefined;
     const depth = line.match(/^#+(?=\s)/)?.[0].length;
     if (roleDepth && depth && depth <= roleDepth) {
-      if (depth === roleDepth && (hasRole(line) || employerBeforeTitle(line, next)))
+      if (depth === roleDepth && (hasRole(line) || hasTitle))
         section = "experience";
       roleDepth = undefined;
     }
-    const { title: h, job, employer } = classify(line, next, section, i === first);
+    const { title: h, job, employer } = classify(line, hasTitle, section, i === first);
     if (h) {
       flush(i);
       inferred = false;
@@ -363,9 +362,8 @@ export function segmentExperience(source: string, section = "") {
     // An isolated title is often the candidate headline. Never reinterpret
     // an explicit profile, contact, summary or other named section as work.
     if (!section && (job || employer)) {
-      const rows = lines.slice(i, i + 6);
-      const { count, employer: company, dates } = describe(rows);
-      const body = rows[count] ?? "";
+      const { count, employer: company, dates } = describe(lines, i);
+      const body = lines[i + count] ?? "";
       const after = body.trim().replace(bullet, "").trim();
       if (!safeRoleLine(line) || !safeLine(after)) {
         if (bullet.test(body) || isAction(clean(after))) partial = true;

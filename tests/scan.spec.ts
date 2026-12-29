@@ -3927,6 +3927,9 @@ test("nested job titles stay out of the preceding role regardless of case", () =
     "Oak | Director of Engineering", "Director of Engineering at Oak", "Oak · VP of Product",
     "Oak, Director of Engineering",
     "Managed Services Engineer | Oak", "Managed Services Engineer at Oak",
+    "Managed Services Engineer, Oak Labs", "Managed Services Engineer (Oak Labs)",
+    "Oak Labs (Managed Services Engineer)", "Managed Services Engineer ▪ Oak Labs",
+    "Managed Services Engineer / Oak Labs", "Managed Services Engineer（Oak Labs）",
     "Managed Services Director of Operations · Oak", "Oak | Managed Services Engineer",
     ...[" | ", " · ", " • ", "\t", "  ", " - ", " – ", " at "].flatMap(separator =>
       ["Oak" + separator + "Head of Operations", "Head of Operations" + separator + "Oak"]),
@@ -4048,8 +4051,9 @@ test("context rows cannot splice nonadjacent text into a contribution", () => {
 });
 
 test("subordinate Markdown titles stay attached to their employer through scan and backup", () => {
-  for (const gap of ["\n", "\n\n"]) {
-    const block = "### Pine\n#### Senior Engineer" + gap + "- Built tools.";
+  for (const before of ["\n", "\n\n", "\r\n  \r\n", "\n\n\n\n\n"]) for (const gap of ["\n", "\n\n"]) {
+    const header = "### Pine" + before + "#### Senior Engineer";
+    const block = header + gap + "- Built tools.";
     const text = "## Experience\n" + block;
     const source = { name: "Synthetic", text };
     const companies = localCompanies(text);
@@ -4058,15 +4062,17 @@ test("subordinate Markdown titles stay attached to their employer through scan a
     }] }]);
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
     expect(roleBlocks(block)).toEqual([block]);
-    expect(roleLines(block)[0]).toBe("### Pine\n#### Senior Engineer");
+    expect(roleLines(block)[0]).toBe(header);
     const item = companies[0].roles[0].stories[0];
     item.approved = true;
     expect(confirmedStories(companies, source)).toEqual([item]);
     expect(restoredOriginal([{ companies }], source).blocks).toEqual([block]);
   }
   for (const heading of ["## Senior Engineer", "### Senior Engineer", "#### Education", "#### Skills"]) {
-    const text = "## Experience\n### Pine\n" + heading + "\n- Built tools.";
-    expect(localCompanies(text).some(c => c.employer === "Pine")).toBe(false);
+    for (const gap of ["\n", "\n\n"]) {
+      const text = "## Experience\n### Pine" + gap + heading + "\n- Built tools.";
+      expect(localCompanies(text).some(c => c.employer === "Pine")).toBe(false);
+    }
   }
 });
 
@@ -4282,5 +4288,39 @@ test("mixed prose leaves the complete preceding list available for recognition",
     expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Built tools.", "Made desks."]);
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block, next]);
     expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
+  }
+});
+
+test("current parenthesized titles remain approvable through export, backup and rewrite", () => {
+  for (const title of ["Designer (Contract)", "Engineer II (Part Time)"]) {
+    const block = "Pine | " + title + "\n- Painted signs.";
+    const source = { name: "Synthetic", text: "Experience\n" + block };
+    const companies = localCompanies(source.text);
+    const role = companies[0].roles[0];
+    expect(role.title).toBe(title);
+    const story = role.stories[0];
+    const draft = { revision: 0, companies, template: readTemplate(source.text), receipts: [], findings: [] };
+    expect(sourceChecks(source).supports(story, { employer: "Pine", ...role })).toBe(true);
+    story.approved = true;
+    expect(approvedText({ id: "synthetic", draft, source })).toBe("Painted signs.");
+    expect(restoredOriginal([draft], source).blocks).toEqual([block]);
+    expect(completeRewriteFacts(story, source.text, block)).toBe(true);
+    story.excerpt = "Unrelated text";
+    expect(confirmedStories(companies, source)).toEqual([]);
+  }
+});
+
+test("contact tokens stay private across list separators while technology workflows survive", () => {
+  const block = "Pine | Engineer\n- Built tools.";
+  for (const separator of [" / ", " + ", " & ", " • ", " ~ ", " :: ", " "]) {
+    const row = "Ruby" + separator + "GitHub mira-dev";
+    const combined = block + "\n**Tools:** " + row;
+    const text = ["Experience", combined, "Summary", row, "Education", row, "Skills",
+      "Ruby / GitHub Actions workflows", row, "Projects", row].join("\n");
+    const selected = prepare(text, scanDestination).approval!.input.task;
+    expect(selected.experience).toEqual([block]);
+    expect(selected.skills).toEqual([{ label: "", value: "Ruby / GitHub Actions workflows" }]);
+    expect(JSON.stringify(selected)).not.toContain("mira-dev");
+    expect(scanTask.safeParse({ ...task, experience: [combined] }).success).toBe(false);
   }
 });

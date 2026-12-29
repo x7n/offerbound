@@ -400,17 +400,19 @@ export function savedCitation(block: string) {
   const body = lines.slice(count).map(line => line.replace(/\r$/, ""));
   const rows = storyRows(body, true);
   const structured = headings.some(legacyRole);
-  if (header.trim() && body[0]?.trim() && headings.every(legacySafe) &&
+  const legacyValid = !!header.trim() && !!body[0]?.trim() && headings.every(legacySafe) &&
       !bullet.test(header) && !hasInlineClaim(header) &&
       rows.every(line => legacySafe(line) && !metadataOnly(line.split("\n")[0]) &&
         !legacyRole(line) && (body.length === 1 || bullet.test(line) || (structured && narrative(line))) &&
-        !/[:：]|\s[-–]\s/.test(line.replace(bullet, ""))))
-    return { header, rows, structured, valid: true, legacy: true };
+        !/[:：]|\s[-–]\s/.test(line.replace(bullet, "")));
+  const legacy = { header, rows, structured, valid: legacyValid, legacy: true };
+  if (legacyValid && structured) return legacy;
 
   const [heading, ...content] = roleLines(block);
   const passages = storyRows(content);
-  return { header: heading, rows: passages, structured: !!describe(lines).title,
+  const current = { header: heading, rows: passages, structured: !!describe(lines).title,
     valid: roleStructure(heading, passages), legacy: false };
+  return legacyValid && !(current.valid && current.structured) ? legacy : current;
 }
 
 export function savedRole(block: string) {
