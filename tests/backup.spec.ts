@@ -1877,13 +1877,24 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
     receipt: { ...receipt, id: crypto.randomUUID() },
   }] };
   const partial = { ...retry, complete: false };
+  const laterPartial = { ...partial, id: crypto.randomUUID(), findings: [
+    { ...partial.findings[0], receipt: { ...receipt, id: crypto.randomUUID() } },
+  ] };
+  const laterComplete = { ...complete, id: crypto.randomUUID(), findings: complete.findings.map(finding => ({
+    ...finding, receipt: { ...receipt, id: crypto.randomUUID() },
+  })) };
   for (const change of [first, unused, failedRewrite, canceled]) {
-    const attributed = { ...change, evaluation: partial.id };
-    for (const [evaluations, valid] of [
-      [[complete, partial], false],
-      [change.applied ? [partial] : [partial, complete], true],
-      [[complete, { ...partial, runbook: 2 }], true],
+    for (const [evaluations, source, valid] of [
+      [[partial], partial, true],
+      [[complete, partial], partial, false],
+      [[complete, partial], complete, true],
+      [[partial, complete], partial, !change.applied],
+      [[partial, laterPartial], partial, !change.applied],
+      [[complete, laterComplete], complete, !change.applied],
+      [[complete, { ...partial, runbook: 2 }], complete, !change.applied],
+      [[complete, { ...partial, runbook: 2 }], partial, true],
     ] as const) {
+      const attributed = { ...change, evaluation: source.id };
       const saved = { ...s, question: expanded, evaluations, changes: [attributed],
         ...(change.applied ? { revision: 2, answer: first.proposal, rewritten: true } : {}) };
       await inspect(page, { ...backup, companies: [{ ...company, questions: [expanded], runbookVersion: 2,

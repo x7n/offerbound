@@ -212,11 +212,13 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
     revisions.set(revision, value);
   }
   const rewriteSources = new Map<string, number>();
-  let completed: Session["evaluations"][number] | undefined;
+  const activeByRevision = new Map<number, Session["evaluations"][number]>();
   for (const [index, e] of s.evaluations.entries()) {
-    if (e.complete || completed?.revision !== e.revision || completed.runbook !== e.runbook)
+    const active = activeByRevision.get(e.revision);
+    if (e.complete || !active?.complete || active.runbook !== e.runbook) {
       rewriteSources.set(e.id, index);
-    if (e.complete) completed = e;
+      activeByRevision.set(e.revision, e);
+    }
     const role = s.role ? historicalRole(s.role, e.target) : undefined;
     if (s.role ? !role : e.target !== noRoleTarget) return false;
     const core = behavioralChecks(s.question, role);
@@ -257,7 +259,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
       if (!change.proposal || ![[0, 1], [1, 0]].some(order => rewrite(task, { order }) === change.proposal)) return false;
     } else if (change.proposal !== undefined || change.applied) return false;
     if (change.applied) {
-      if (e.revision >= s.revision) return false;
+      if (e.revision >= s.revision || activeByRevision.get(e.revision) !== e) return false;
       applied.add(e.revision);
       const next = revisions.get(e.revision + 1);
       if (next && next !== JSON.stringify([change.proposal, e.story, e.origin])) return false;
