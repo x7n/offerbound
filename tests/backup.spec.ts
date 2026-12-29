@@ -411,7 +411,7 @@ test("System Design preserves answer revisions and consistent focus without exte
     }], files: { private: "SECRET" } }),
     diagramRevision: 1, level: "Senior",
   };
-  const report = { revision: 2, answer, runbook: 1, rubric: 1, target: "Cedar · No role · Standalone", check: "API",
+  const report = { revision: 3, answer, runbook: 1, rubric: 1, target: "Cedar · No role · Standalone", check: "API",
     complete: true, cards: [{
       task: { kind: "design", mode: "Check", question: question.text, constraints: "", version: 2,
         rubric: 1, runbook: 1, company: "Cedar", role: "", level: "Senior", anchor: anchors.Senior,
@@ -424,7 +424,7 @@ test("System Design preserves answer revisions and consistent focus without exte
       feedback: { evidence: "POST /jobs", strength: "Concrete endpoint", judgment: "Supported", next: "Specify retries", score: 0 },
     }] };
   const written = "API: POST /jobs\n\n  Partition by tenant.\nKeep ordering.  ";
-  const session = { id: id(), question, label: "Standalone", answer: written, revision: 2,
+  const session = { id: id(), question, label: "Standalone", answer: written, revision: 3,
     evaluations: [], changes: [], design: { target: "Cedar · No role · Standalone", answer, reports: [report] } };
   const plan = { selected: company, attempts: [], monitor: { token, revision: 1, dismissed: [] },
     companies: [{ id: company, name: "Cedar", roles: [], questions: [question], sessions: [session] }] };
@@ -437,7 +437,7 @@ test("System Design preserves answer revisions and consistent focus without exte
   const data = JSON.parse(raw);
   const saved = data.companies[0];
   expect(saved.questions).toEqual([question]);
-  expect(saved.sessions[0]).toMatchObject({ id: session.id, question, label: "Standalone", answer: written, revision: 2,
+  expect(saved.sessions[0]).toMatchObject({ id: session.id, question, label: "Standalone", answer: written, revision: 3,
     design: { target: "Cedar · No role · Standalone", reports: [{ target: "Cedar · No role · Standalone" }] } });
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
@@ -472,10 +472,10 @@ test("System Design preserves answer revisions and consistent focus without exte
   for (const withReport of [false, true]) {
     const invalid = JSON.parse(raw);
     const draft = invalid.companies[0].sessions[0];
-    if (withReport) draft.design.reports[0].revision = 1;
+    if (withReport) draft.design.reports[0].revision = 2;
     else {
       draft.design.reports = [];
-      draft.revision = 1;
+      draft.revision = 2;
     }
     await inspect(page, invalid);
     await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
@@ -1514,13 +1514,13 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
     evidence: [{ field: "API", value: "POST /jobs" }] };
   const designFeedback = { evidence: "POST /jobs", strength: "Endpoint", judgment: "Supported", next: "Retries?" };
   const target = "Cedar · No role · Standalone";
-  const report = { answer, target, revision: 1, rubric: 1, runbook: 2, complete: true, cards: [
+  const report = { answer, target, revision: 2, rubric: 1, runbook: 2, complete: true, cards: [
     { task: { ...task, mode: "Score", section: "API", expectation: expectations.API, context: [] },
       receipt: receipt(), feedback: { ...designFeedback, score: 3 } },
     { task: { ...task, mode: "Company", section: "Company signals", expectation },
       receipt: receipt(), feedback: { ...designFeedback, score: 0 } },
   ] };
-  const design = { id: id(), question: designQuestion, revision: 1, label: "Standalone", answer: "API: POST /jobs",
+  const design = { id: id(), question: designQuestion, revision: 2, label: "Standalone", answer: "API: POST /jobs",
     design: { target, answer, reports: [report] } };
   const interrupted = evaluation();
   interrupted.complete = false;
@@ -1538,6 +1538,16 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
     sessions: [behavioral, design] }] });
   await page.goto("/agents");
   const finished = "2026-01-02";
+  for (const [role, level, valid] of [
+    [undefined, "Senior", false], [undefined, "General", true], [session.role, "Senior", true],
+  ] as const) {
+    const draft = { ...design, role, revision: 1, design: {
+      target: role ? "Cedar · Engineer · Role level: Senior · Standalone" : target, answer: { ...answer, level }, reports: [],
+    } };
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company,
+      roles: [{ ...company.roles[0], level: "Senior" }], questions: [designQuestion], sessions: [draft] }] });
+    await expect(page.getByText(valid ? "Practice sessions (1)" : "Duplicate ID or broken reference")).toBeVisible();
+  }
   const retry = { ...interrupted, runbook: 3 };
   const section = { ...report, runbook: 3, check: "API", cards: [{
     task: { ...task, runbook: 3, mode: "Check", section: "API", expectation: expectations.API },

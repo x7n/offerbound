@@ -262,7 +262,8 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals) {
     const fields = new Set([...Object.keys(prior?.fields ?? {}), ...Object.keys(answer.fields)]);
     if (!prior) fields.delete("Design notes");
     const changed = [...fields].filter(key => prior?.fields[key] !== answer.fields[key]).length;
-    const levelChanged = prior && prior.level !== answer.level ? 1 : 0;
+    const previousLevel = prior?.level ?? (s.role ? answer.level : "General");
+    const levelChanged = previousLevel !== answer.level ? 1 : 0;
     if (diagrams + changed + levelChanged > edits) return false;
     previous = snapshot;
   }
