@@ -134,7 +134,6 @@ function Intake({
         </ol>
         <div className="actions">
           <button
-            autoFocus
             onClick={() => {
               start(proposal);
               setProposal(undefined);
@@ -177,10 +176,12 @@ function Intake({
           </p>
           <pre className="response">{JSON.stringify(coach, null, 2)}</pre>
           <div className="actions">
-            <button autoFocus onClick={send}>
-              Approve and send
-            </button>
-            <button className="quiet" onClick={() => setApproval(undefined)}>
+            <button onClick={send}>Approve and send</button>
+            <button
+              autoFocus
+              className="quiet"
+              onClick={() => setApproval(undefined)}
+            >
               Cancel sharing
             </button>
           </div>
@@ -397,7 +398,8 @@ function Builder({
       },
       onDrop: (e: DragEvent) => {
         const from = accept(e);
-        if (from) transfer(from, pos);
+        if (!from) return;
+        transfer(from, pos);
         drag.current = undefined;
         setTarget(undefined);
       },

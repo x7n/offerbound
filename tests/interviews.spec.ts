@@ -1040,6 +1040,7 @@ test("a typed description needs approval, review and a separate save", async ({
   await description.fill(text);
   await click("Draft with AI");
   await expect(page.getByText(/Preferred · Codex/)).toBeVisible();
+  await expect(page.getByText("Approve and send")).not.toBeFocused();
   await click("Cancel sharing");
   expect(requests).toEqual([]);
   await click("Draft with AI");
@@ -1108,7 +1109,7 @@ test("manual paste, scoped undo, drag and accessible movement preserve the role"
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   if (info.project.name === "desktop") {
-    await button("Move stage 2").dragTo(button("Move stage 1"));
+    await button("Move stage 2").dragTo(button("Move round 1 in stage 1"));
     await expect(stages.first()).toHaveValue("Screen");
     await button("Move round 2 in stage 2").dragTo(
       button("Move round 1 in stage 1"),
