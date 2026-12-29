@@ -1,3 +1,4 @@
+import { expectControlEdge } from "./controlEdge";
 import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 const key = "offerbound.plan.v2";
@@ -1148,8 +1149,8 @@ test("manual paste, scoped undo, drag and accessible movement preserve the role"
   await page.getByLabel("Round duration").first().selectOption("custom");
   const minutes = page.getByLabel("Custom round duration in minutes");
   await minutes.fill("480");
-  const divider = await panel.evaluate((el) => getComputedStyle(el).borderTopColor);
-  await expect(minutes).not.toHaveCSS("border-top-color", divider);
+  await expectControlEdge(minutes);
+  await expectControlEdge(names.first());
   await expect(page.getByLabel("Remove round Design", { exact: true })).toHaveCSS(
     "color", dark ? "rgb(217, 155, 170)" : "rgb(161, 39, 56)",
   );

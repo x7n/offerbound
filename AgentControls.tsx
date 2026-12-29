@@ -457,6 +457,7 @@ export function Connections({
               <div className="actions">
                 <button
                   type="button"
+                  aria-describedby="connect-disclosure"
                   disabled={busy || !supported}
                   onClick={() => test(profile, false)}
                 >
@@ -576,6 +577,7 @@ function AddConnection({
       </label>
       <button
         type="button"
+        aria-describedby="connect-disclosure"
         disabled={busy || !profileName}
         onClick={() => {
           const id = crypto.randomUUID();

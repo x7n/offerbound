@@ -1,3 +1,4 @@
+import { expectControlEdge } from "./controlEdge";
 import { connectSyntheticAgents, manageConnections, setDefault, switchToClaude } from "./profiles";
 import { emptyTemplate, experienceBlocks, profileMatcher, readTemplate } from "../resume/template";
 import { test, expect, type Page } from "@playwright/test";
@@ -755,11 +756,13 @@ test("both settings links keep Experience open", async ({ page }) => {
 test("unsupported and scanned imports fall back to paste, TXT survives reload byte for byte", async ({
   page,
 }) => {
+  await page.goto("/agents");
+  await page.getByLabel("Appearance").selectOption(test.info().project.name === "mobile" ? "dark" : "light");
   await page.goto("/experience");
   const paste = page.getByLabel("Paste resume");
   await expect(paste).toHaveAttribute("placeholder", "Paste resume text here");
   await expect(paste).toHaveCSS("text-align", "left");
-  await expect(paste).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+  await expectControlEdge(paste);
   await expect(page.getByText("PDF, Word (.docx), Markdown or TXT")).toBeVisible();
   const upload = page.locator("input[type=file]");
   await upload.setInputFiles({

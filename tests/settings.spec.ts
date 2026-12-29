@@ -1,3 +1,4 @@
+import { expectControlEdge } from "./controlEdge";
 import { defaultModel, modelConsentKey, type Plan } from "../plan";
 import { connectSyntheticAgents, manageConnections, setDefault } from "./profiles";
 import { expect, test, type Page } from "@playwright/test";
@@ -844,6 +845,9 @@ test("the grouped default includes only connected agents and never sends on sele
   await expect(setup).toBeVisible();
   await expect(catalog).toBeVisible();
   expect((await setup.boundingBox())!.y).toBeLessThan((await catalog.boundingBox())!.y);
+  await setup.click();
+  await expect(page.getByRole("button", { name: "Test and connect Codex" })).toHaveAccessibleDescription(/sample question/);
+  await setup.click();
   for (const name of [
     "Claude Agent Teams", "OpenClaude", "Antigravity", "Grok", "GitHub Copilot",
     "OpenCode", "OpenCode Go", "Pi", "Kimi Code", "OpenRouter", "Amazon Bedrock", "Custom API",
@@ -854,6 +858,7 @@ test("the grouped default includes only connected agents and never sends on sele
   }
   for (const name of ["Download backup", "Upload backup"])
     await expect(page.getByRole("button", { name })).toBeVisible();
+  await expectControlEdge(page.getByLabel("Appearance"));
   const mono = page.locator(".unsupported .agent-mark.mono").first();
   await expect(mono).toHaveCSS("opacity", "1");
   const logos = page.locator(".agent-mark");
@@ -904,12 +909,14 @@ test("the grouped default includes only connected agents and never sends on sele
   });
   expect(selected).toMatchObject({ provider: "claude", engine: "claude-haiku-5-5" });
   await page.getByLabel("Appearance").selectOption("dark");
+  await expectControlEdge(picker);
   await expect(mono).toHaveCSS("opacity", "0.65");
   await expect(page.locator(".agent-chip .agent-mark.mono")).toHaveCSS("opacity", "1");
   await expect(page.locator(".unsupported .agent-mark:not(.mono)").first()).toHaveCSS("opacity", "1");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("connected.png"), fullPage: true });
   await manageConnections(page);
+  await expect(page.getByRole("button", { name: "Test Codex", exact: true })).toHaveAccessibleDescription(/sample question/);
   await page.getByRole("button", { name: "Remove claude-haiku-5-5" }).click();
   await expect(picker).toHaveValue("");
   await page.getByRole("button", { name: "Remove Claude Code" }).click();
