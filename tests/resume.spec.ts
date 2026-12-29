@@ -545,6 +545,8 @@ test("a clipped word cannot create a new magnitude in a citation", () => {
 
 test("only complete source metrics support imports, approvals and exports", () => {
   for (const [metric, truncated] of [
+    ["20+", "20"], ["２０＋", "２０"], ["5K＋", "5K"], ["20%+", "20%"],
+    ["5 million+", "5 million"], ["5+ million", "5+"], ["10-20+", "10-20"],
     ["5-10%", "-10%"], ["5-10%", "5"], ["5-10%", "510%"],
     ["5%-10%", "-10%"], ["5–10%", "10%"], ["-5--1%", "-1%"],
     ["-10%", "10%"], ["−10%", "10%"],

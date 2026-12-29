@@ -2457,7 +2457,7 @@ async function answerManualReview(page: Page, agent: Awaited<ReturnType<typeof p
 }
 
 test("restored metrics require review of qualifiers before a subsequent rewrite", async ({ page, browser }) => {
-  const earlier = "Saved 20% in simulations only.";
+  const earlier = "Supported 20+ teams. Saved 20% in simulations only.";
   const action = "Launched a pilot.";
   const fragment = "Reduced latency by 40%";
   const text = "Experience\nCedar Labs | Engineer\n- " + fragment + "\n  in simulations only at https://example.test";
