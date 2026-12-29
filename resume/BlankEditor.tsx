@@ -1,3 +1,4 @@
+import { historyIndex } from "./history";
 import { useRouter } from "next/router";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Unfinished } from "./Unfinished";
@@ -123,8 +124,8 @@ export function BlankEditor({
         return;
       event.preventDefault();
       leave((saved) => {
-        if (link.href === location.href) exit(saved);
-        else void router.push(link.href);
+        exit(saved);
+        if (link.href !== location.href) void router.push(link.href);
       });
     }
     if (dirty || saving || copies)
@@ -132,24 +133,19 @@ export function BlankEditor({
     document.addEventListener("click", follow, true);
     // Pages Router handles history traversals without firing beforeunload.
     // Restore the editor URL while the user decides whether to leave.
-    const navigation = (
-      window as Window & {
-        navigation?: { currentEntry: { index: number } };
-      }
-    ).navigation;
-    const index = navigation?.currentEntry.index;
+    const index = historyIndex();
     const state = history.state;
     const url = location.href;
     if (dirty || saving || copies) {
       router.beforePopState(() => {
         if (location.href === url) return false;
+        const target = historyIndex();
         const delta =
-          navigation && index !== undefined
-            ? navigation.currentEntry.index - index
-            : 0;
+          target !== undefined && index !== undefined ? target - index : 0;
         if (delta) history.go(-delta);
         else history.pushState(state, "", url);
-        leave(() => {
+        leave((saved) => {
+          exit(saved);
           router.beforePopState(() => true);
           history.go(delta || -1);
         });

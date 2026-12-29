@@ -159,3 +159,35 @@ test("history without the Navigation API returns to the original entry", async (
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
 });
+
+test("legacy Forward and multi-entry Back keep their direction after cancellation", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "navigation", { value: undefined }),
+  );
+  await page.goto("/");
+  await targets(page);
+  const target = page.getByRole("heading", {
+    name: "Where would you like to work?",
+  });
+  await expect(target).toBeVisible();
+  await page.getByRole("link", { name: "Experience" }).click();
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
+  await targets(page);
+  await expect(target).toBeVisible();
+  await page.goBack();
+  await start(page);
+  await page.getByLabel("Resume name").fill("Synthetic draft");
+  for (const distance of [-2, 1]) {
+    await page.evaluate((delta) => history.go(delta), distance);
+    await page.getByRole("dialog").getByText("Keep editing").click();
+    await expect(page).toHaveURL(/\/experience$/);
+    await expect(page.getByLabel("Resume name")).toHaveValue("Synthetic draft");
+  }
+  await page.evaluate(() => history.forward());
+  await page.getByRole("dialog").getByText("Leave without saving").click();
+  await expect(target).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
+});
