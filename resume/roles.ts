@@ -477,6 +477,8 @@ export function withinPeriod(parent: string, child: string) {
 export const companySuffix =
   /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies|GmbH|PLC|LLP|AG)\.?$/i;
 
+const leadershipTitle = /\bhead\s+of\s+\p{L}/iu;
+
 // A nested label can start a different job. Check each heading fragment
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string) {
@@ -486,14 +488,14 @@ export function possibleJob(label: string) {
   const fragments = fields.flatMap(field => field.split(/[,，()（）/]/).map(clean).filter(Boolean));
   const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using)\b/i;
   if (fragments.length > 1 && fragments.some((part, index) =>
-    (title.test(part) || title.test(part.split(/\s+of\s+/i)[0]) || /\bhead\s+of\s+\p{L}/iu.test(part)) &&
+    (title.test(part) || title.test(part.split(/\s+of\s+/i)[0]) || leadershipTitle.test(part)) &&
     !prose.test(part) && fragments.some((other, i) => i !== index && isName(other)))) return true;
   if (isAction(value) || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
   if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;
   if (fragments.length > 1 && !prose.test(value) &&
       (fields.length > 1 || /[,，()（）]/.test(value)) && fragments.every(isName)) return true;
   return fragments.some(fragment =>
-    (occupation.test(fragment) && !prose.test(fragment) && isName(fragment)) ||
+    ((occupation.test(fragment) || leadershipTitle.test(fragment)) && !prose.test(fragment) && isName(fragment)) ||
     (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment)));
 }
 

@@ -164,6 +164,8 @@ function readContact(result: Template, line: string, first: boolean) {
   }
 }
 
+const skillLabel = /\b(?:skills|technical|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
+
 // Only copy explicit values. Unrecognized text stays in the immutable source.
 export function readTemplate(text: string) {
   const result = emptyTemplate();
@@ -209,12 +211,21 @@ export function readTemplate(text: string) {
       const indent = raw.search(/\S/);
       const empty = emptyPrivateLabel(line);
       let end = index;
+      let list = false;
+      let qualified = false;
       for (let next = index + 1; next < lines.length; next++) {
         const child = lines[next];
         if (!child.trim()) continue;
         if (knownHeading(child) || markdownHeading(child) || work.has(next)) break;
-        if (child.search(/\S/) <= indent &&
-            (!empty || end !== index || /[:：=＝]/.test(child) || !safeLine(child))) break;
+        if (child.search(/\S/) <= indent) {
+          if (!empty || (!safeLine(child) && emptyPrivateLabel(child))) break;
+          const field = child.replace(bullet, "").match(/^([^:：=＝]+)[:：=＝]/);
+          if (field && skillLabel.test(field[1])) break;
+          const item = bullet.test(child);
+          if (end !== index && !(list && item) && !(qualified && field)) break;
+          list = item;
+          qualified = !!field;
+        }
         end = next;
       }
       if (end > index) {
@@ -228,9 +239,7 @@ export function readTemplate(text: string) {
       }
     }
     const skill = line.replace(bullet, "").match(/^\*\*([^:*]+):\*\*\s+(.+)$/);
-    if (skill && (skills ||
-        (summary &&
-          /\b(?:skills|technical|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i.test(skill[1])))) {
+    if (skill && (skills || (summary && skillLabel.test(skill[1])))) {
       if (skills) flush();
       result.skills.push({ label: skill[1], value: skill[2] });
       continue;

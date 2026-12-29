@@ -3922,7 +3922,7 @@ test("technology names survive skills and list context without sharing profile l
 test("nested job titles stay out of the preceding role regardless of case", () => {
   const block = "Pine | Engineer\n\n- Built tools.";
   for (const title of [
-    "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
+    "Head of Operations", "**Head of Operations**", "Senior engineer", "senior engineer", "Senior Engineer", "**Product manager**", "Oak | senior engineer",
     "Oak | Research and Development Manager", "Research and Development Manager at Oak",
     "Oak · Director for Research and Development Manager", "Oak, Research and Development Manager",
     "Oak | Director of Engineering", "Director of Engineering at Oak", "Oak · VP of Product",
@@ -4350,7 +4350,7 @@ test("bare private fields stay out of every selected section across list separat
 
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
-  for (const title of ["Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
+  for (const title of ["Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
     "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
     const combined = block + "\n\n#### " + title + "\n2021 - 2022\n- Managed a team.";
@@ -4437,6 +4437,22 @@ test("flat private skill values stay with empty labels after indentation is lost
       expect(prepare(text, scanDestination).approval?.input.task.skills).toEqual([
         { label: "", value: "CAD" }, { label: "", value: "SQL" }, { label: "Tools", value: "Ruby" },
       ]);
+    }
+  }
+});
+
+test("private lists and qualified values stay local before independent skills", () => {
+  for (const group of [
+    "Work authorization:\n- US citizen\n- No sponsorship required",
+    "**Work authorization:**\n1. US citizen\n\n2. **No sponsorship required**",
+    "GitHub:\nPersonal: mira-dev\nWork: mira-team",
+    "- **GitHub:**\n- **Personal:** mira-dev\n- **Work:** mira-team",
+  ]) {
+    for (const section of ["Skills", "Summary"]) {
+      const text = ["## " + section, "**Languages:** SQL", group, "**Tools:** CAD"].join("\n");
+      const selected = prepare(text, scanDestination).approval!.input.task;
+      expect(selected.skills).toEqual([{ label: "Languages", value: "SQL" }, { label: "Tools", value: "CAD" }]);
+      expect(JSON.stringify(selected)).not.toMatch(/citizen|sponsorship|mira-/);
     }
   }
 });
