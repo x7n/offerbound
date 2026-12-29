@@ -131,36 +131,36 @@ export function BlankEditor({
     if (dirty || saving || copies)
       window.addEventListener("beforeunload", warn);
     document.addEventListener("click", follow, true);
-    // Pages Router handles history traversals without firing beforeunload.
-    // Restore the editor URL while the user decides whether to leave.
+    // The Pages Router can skip beforePopState on a first traversal to
+    // the same URL. Intercept before it runs and replay only after approval.
     const index = historyIndex();
     const state = history.state;
     const url = location.href;
-    if (dirty || saving || copies) {
-      router.beforePopState(() => {
-        const target = historyIndex();
-        if (
-          target !== undefined
-            ? target === index
-            : history.state?.key === state?.key
-        )
-          return false;
-        const delta =
-          target !== undefined && index !== undefined ? target - index : 0;
-        if (delta) history.go(-delta);
-        else history.pushState(state, "", url);
-        leave((saved) => {
-          exit(saved);
-          router.beforePopState(() => true);
-          history.go(delta || -1);
-        });
-        return false;
+    function traverse(event: PopStateEvent) {
+      event.stopImmediatePropagation();
+      const target = historyIndex();
+      if (
+        target !== undefined
+          ? target === index
+          : history.state?.key === state?.key
+      )
+        return;
+      const delta =
+        target !== undefined && index !== undefined ? target - index : 0;
+      if (delta) history.go(-delta);
+      else history.pushState(state, "", url);
+      leave((saved) => {
+        window.removeEventListener("popstate", traverse, true);
+        exit(saved);
+        history.go(delta || -1);
       });
     }
+    if (dirty || saving || copies)
+      window.addEventListener("popstate", traverse, true);
     return () => {
       window.removeEventListener("beforeunload", warn);
       document.removeEventListener("click", follow, true);
-      router.beforePopState(() => true);
+      window.removeEventListener("popstate", traverse, true);
     };
   });
 

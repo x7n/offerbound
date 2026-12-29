@@ -192,3 +192,25 @@ test("legacy Forward and multi-entry Back keep their direction after cancellatio
   await page.goBack();
   await expect(page.getByText("Start a blank resume")).toBeVisible();
 });
+
+test("the first traversal can revisit a previous Experience entry", async ({
+  page,
+}) => {
+  await page.goto("/experience");
+  await targets(page);
+  await expect(
+    page.getByRole("heading", { name: "Where would you like to work?" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Experience" }).click();
+  await start(page);
+  await page.getByLabel("Resume name").fill("Synthetic draft");
+  await page.evaluate(() => history.go(-2));
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByText("Keep editing").click();
+  await expect(page.getByLabel("Resume name")).toHaveValue("Synthetic draft");
+  await page.evaluate(() => history.back());
+  await page.getByText("Leave without saving").click();
+  await expect(
+    page.getByRole("heading", { name: "Where would you like to work?" }),
+  ).toBeVisible();
+});
