@@ -288,6 +288,46 @@ test("legacy Forward and multi-entry Back keep their direction after cancellatio
   await expect(page.getByText("Start a blank resume")).toBeVisible();
 });
 
+test("legacy history branches from a repeated Experience entry after untouched Back", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "navigation", { value: undefined }),
+  );
+  await page.goto("/targets");
+  const experience = page.getByRole("link", { name: "Experience" });
+  const target = page.getByRole("heading", { name: "Where would you like to work?" });
+  await experience.click();
+  await expect(page.getByText("Start a blank resume")).toBeVisible();
+  await targets(page);
+  await expect(target).toBeVisible();
+  await experience.click();
+  await start(page);
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    window.addEventListener("popstate", () => resolve(), { once: true });
+    history.go(-2);
+  }));
+  await targets(page);
+  await expect(target).toBeVisible();
+  await experience.click();
+  await start(page);
+  const name = page.getByLabel("Resume name");
+  await name.fill("Synthetic draft");
+  const entry = await page.evaluate(() => history.state.key);
+  await page.evaluate(() => history.go(-3));
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Keep editing").click();
+  await expect(page).toHaveURL(/\/experience$/);
+  await expect.poll(() => page.evaluate(() => history.state.key)).toBe(entry);
+  await expect(name).toHaveValue("Synthetic draft");
+  await page.evaluate(() => history.go(-3));
+  await dialog.getByText("Leave without saving").click();
+  await expect(target).toBeVisible();
+  await page.goForward();
+  await start(page);
+  expect(await counts(page)).toEqual([0, 0, 0]);
+});
+
 test("the first traversal can revisit a previous Experience entry", async ({
   page,
 }) => {

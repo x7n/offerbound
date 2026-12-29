@@ -22,6 +22,9 @@ export function useHistoryIndex() {
   useEffect(() => {
     if (navigationIndex() !== undefined) return;
     let index = -1;
+    function traverse(event: PopStateEvent) {
+      index = positions.get(event.state?.key) ?? index;
+    }
     function remember() {
       const key = history.state?.key;
       if (!key) return;
@@ -29,9 +32,11 @@ export function useHistoryIndex() {
       positions.set(key, index);
     }
     remember();
+    window.addEventListener("popstate", traverse);
     events.on("routeChangeComplete", remember);
     events.on("hashChangeComplete", remember);
     return () => {
+      window.removeEventListener("popstate", traverse);
       events.off("routeChangeComplete", remember);
       events.off("hashChangeComplete", remember);
       positions.clear();
