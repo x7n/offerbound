@@ -640,6 +640,60 @@ test("round counts, participants, missing groups and per-round time stay distinc
   expect(result?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
 });
 
+test("combined counted quotes cannot conceal the five-round conflict", () => {
+  const first = ["two system designs", "two leadership interviews"];
+  for (const combined of [
+    "one business partner and one project deep dive",
+    "one business partner, one project deep dive",
+    "two coding rounds, one project deep dive",
+  ]) {
+    const text = "Onsite with five rounds: " + [...first, combined].join(", ") + ", each sixty minutes";
+    for (const source of [combined, combined.slice(4)]) {
+      const rounds = [...first, source].map(source => ({ source, type: "Other" }));
+      for (const partial of [true, false]) {
+        const result = resolveProcess(text, { stages: [{ name: "Onsite", rounds }] }, partial);
+        expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60, 60, 60, undefined]);
+        expect(result?.stages[0].interviews.at(-1)?.name).toBe(combined);
+        expect(result?.notes.join(" ")).toContain("Check the count");
+      }
+    }
+  }
+});
+
+test("unquoted duration prefixes prevent conflicting shared allocations", () => {
+  for (const partial of [true, false]) {
+    for (const [text, sources, expected] of [
+      ["Coding and 45 min Design, each 60 minutes", ["Coding", "Design"], [undefined, undefined]],
+      ["45 min Design and Coding, each 60 minutes", ["Design", "Coding"], [undefined, 60]],
+      ["Coding and 45 min Design, each 60 minutes, and Leadership, each 30 minutes",
+        ["Coding", "Design", "Leadership"], [undefined, undefined, 30]],
+      ["Coding and 45 min two design rounds, each 60 minutes",
+        ["Coding", "two design rounds"], [undefined, undefined, undefined]],
+    ] as const) {
+      const rounds = sources.map(source => ({ source, type: "Other" }));
+      const result = resolveProcess("Onsite: " + text, { stages: [{ name: "Onsite", rounds }] }, partial);
+      expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual(expected);
+      expect(result?.notes.join(" ")).toContain("Check the duration");
+    }
+  }
+});
+
+test("product designs require an explicit interview label to expand", () => {
+  for (const [label, count] of [
+    ["product designs", 1], ["product design rounds", 2], ["product design interviews", 2],
+    ["system designs", 2], ["systems designs", 2],
+  ] as const) {
+    const text = "two " + label;
+    for (const shortened of [false, true]) {
+      const sources = shortened ? ["Coding", label] : [text];
+      const rounds = sources.map(source => ({ source, type: "Other" }));
+      const description = "Onsite: " + (shortened ? "Coding and " : "") + text;
+      const result = resolveProcess(description, { stages: [{ name: "Onsite", rounds }] });
+      expect(result?.stages[0].interviews).toHaveLength(shortened ? count + 1 : count);
+    }
+  }
+});
+
 test("stage gaps, adjacent count words and conflicting individual durations are checked", () => {
   const stage = (name: string, ...sources: string[]) => ({
     name, rounds: sources.map(source => ({ source, type: "Other" })),

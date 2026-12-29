@@ -76,6 +76,10 @@ const countBefore = new RegExp(
   String.raw`\b${countToken} +(?:${perRoundTime} +)?$`,
   "i",
 );
+const timeBefore = new RegExp(
+  String.raw`(?:^|[,;]|\band)\s*((?:${duration}|${perRoundTime})\s+)$`,
+  "i",
+);
 const roundTotal = new RegExp(
   String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${countToken}\s+(?:rounds?|interviews?)\s+in\s+total\b)(?:\s+conflicts?\s+with\s+(?:the\s+)?${countToken}\s+listed\b)?\.?`,
   "gi",
@@ -247,7 +251,7 @@ const sharedTime = new RegExp(
 
 // A leading number may describe panelists, days or a topic. Expand only
 // when it counts round names, never participants or a duration.
-function countedRound(source: string) {
+function singleCount(source: string) {
   const match = source.match(/^(\w+)\s+(.+)$/);
   if (!match) return;
   const count = numberOf(match[1]);
@@ -257,7 +261,7 @@ function countedRound(source: string) {
   if (count === 1 && /^(?:business partner|[\w-]+ interview)\b/i.test(label))
     return { count, name };
   if (
-    !/^(?:(?:system|systems|product) designs?|(?:[\w-]+ +){0,3}(?:interviews?|rounds?|screens?|calls?|deep dives?|panels?))$/i.test(
+    !/^(?:systems? designs?|(?:[\w-]+ +){0,3}(?:interviews?|rounds?|screens?|calls?|deep dives?|panels?))$/i.test(
       label,
     ) ||
     (count > 1 && !/s$/i.test(label)) ||
@@ -265,6 +269,14 @@ function countedRound(source: string) {
   )
     return;
   return { count, name };
+}
+
+function countedRound(source: string) {
+  const [first, ...rest] = roundParts(source);
+  if (first && singleCount(first) && rest.some(singleCount))
+    return { count: 1, name: source, combined: true };
+  const counted = singleCount(source);
+  return counted && { ...counted, combined: false };
 }
 
 function precedingCount(text: string, source: string) {
@@ -345,6 +357,7 @@ export function resolveProcess(
     let stated: number | undefined;
     let missed = false;
     let leadingCount = "";
+    let leadingTime = "";
     let firstItem: RegExpMatchArray | null = null;
     if (explicit) {
       const end = groupStart + stage.name.length;
@@ -356,7 +369,9 @@ export function resolveProcess(
       const heading = separator.slice(0, firstItem?.index);
       const intro = heading.match(groupIntro);
       if (!intro || !wholePhrase(description, groupStart, end)) return;
-      const skipped = heading.slice(intro[0].length);
+      const afterIntro = heading.slice(intro[0].length);
+      leadingTime = afterIntro.match(timeBefore)?.[1] ?? "";
+      const skipped = afterIntro.slice(0, afterIntro.length - leadingTime.length);
       if (skipped) {
         const omitted = omissions(skipped);
         if (
@@ -421,13 +436,26 @@ export function resolveProcess(
       const separator = description.slice(offset, i === 0 ? groupStart : at);
       const afterHeading = i === 0 && explicit;
       const preceding = afterHeading ? leadingCount : precedingCount(separator, source);
-      const gap = afterHeading ? separator : separator.slice(0, separator.length - preceding.length);
+      const beforeRound = afterHeading
+        ? separator
+        : separator.slice(0, separator.length - preceding.length);
+      const omittedPrefix = afterHeading
+        ? leadingTime
+        : beforeRound.match(timeBefore)?.[1];
+      const gap = i > 0 && omittedPrefix
+        ? beforeRound.slice(0, -omittedPrefix.length)
+        : beforeRound;
       const phrase = preceding + source;
       const parsed = parseRound(phrase);
       const timed = parsed.minutes !== undefined;
-      if (parsed.unresolved) notes.push(unclearTime);
-      else if (!timed && hasTime.test(phrase)) return;
+      if (parsed.unresolved || omittedPrefix) notes.push(unclearTime);
+      if (!parsed.unresolved && !timed && hasTime.test(phrase)) return;
       const counted = prefix.test(phrase) ? undefined : countedRound(parsed.name);
+      if (counted?.combined)
+        notes.push(
+          `The initial draft combined “${parsed.name}” into one row. Check the count for ${stage.name}.`,
+        );
+      const unresolved = parsed.unresolved || !!omittedPrefix || counted?.combined;
       grouped ||= !!counted;
       const omitted =
         grouped && !afterHeading
@@ -466,18 +494,19 @@ export function resolveProcess(
       offset = at + source.length;
       hasDuration ||= timed;
       if (omitted?.missed) missed = true;
-      if (omitted?.timed) clearAmbiguousTime();
+      if (omittedPrefix) timeCandidates.length = 0;
+      else if (omitted?.timed) clearAmbiguousTime();
       const copies = counted?.count ?? 1;
       if (copies + interviews.length > 50) return;
       const name = counted?.name ?? parsed.name;
       const approx =
         !timed && !budget && description.slice(offset).match(estimate);
-      let duration = parsed.minutes;
+      let duration = unresolved ? undefined : parsed.minutes;
       if (approx) {
         const amount = approx[1].toLowerCase();
         const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
         if (value) offset += approx[0].length;
-        if (value && !parsed.unresolved) {
+        if (value && !unresolved) {
           duration = value;
           notes.push(
             `The original estimate for ${name} was about ${value} minutes. Confirm the estimate.`,
@@ -487,7 +516,7 @@ export function resolveProcess(
       for (let n = 0; n < copies; n++) {
         const row = { name, type, minutes: duration };
         interviews.push(row);
-        if (!parsed.unresolved) timeCandidates.push(row);
+        if (!unresolved) timeCandidates.push(row);
       }
       if (grouped && i + 1 < stage.rounds.length) {
         const local = description.slice(offset).match(sharedTime);
