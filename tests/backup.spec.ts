@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { anchors, expectations } from "../design";
 import { questions } from "../plan";
+import { anchors as behavioralAnchors } from "../runbook";
 
 async function inspect(page: Page, data: unknown, keyboard = false) {
   const file = {
@@ -24,7 +26,7 @@ async function download(page: Page) {
   await page.getByRole("button", { name: "Download backup" }).focus();
   await page.keyboard.press("Enter");
   const file = await pending;
-  expect(file.suggestedFilename()).toBe("offerbound-backup-v1.json");
+  expect(file.suggestedFilename()).toBe("offerbound-backup-v2.json");
   return readFile(await file.path(), "utf8");
 }
 
@@ -38,13 +40,13 @@ test("empty workspace stays empty through inspection and invalid files", async (
   await inspect(page, empty, true);
   await expect(page.getByText("No records in this backup.")).toBeVisible();
   const raw = await download(page);
-  expect(JSON.parse(raw)).toEqual(empty);
+  expect(JSON.parse(raw)).toEqual({ ...empty, schemaVersion: 2 });
   await inspect(page, raw);
   await expect(page.getByText("No records in this backup.")).toBeVisible();
   for (const [input, error] of [
     ["{", "valid UTF-8"],
     [{ ...empty, format: "other" }, "Choose an Offerbound"],
-    [{ ...empty, schemaVersion: 2 }, "Unsupported schema"],
+    [{ ...empty, schemaVersion: 3 }, "Unsupported schema"],
     [{ ...empty, schemaVersion: 0 }, "Unsupported schema"],
     [{ ...empty, token: "secret" }, "Invalid or unknown"],
     [{ ...empty, companies: [{}] }, "Invalid or unknown"],
@@ -59,7 +61,7 @@ test("empty workspace stays empty through inspection and invalid files", async (
     { ...empty, drafts: [{ template: { links: excess } }] },
   ]) {
     await inspect(page, input);
-    await expect(page.getByText("Version 1 supports up to 10,000 array entries")).toBeVisible();
+    await expect(page.getByText("Backups support up to 10,000 array entries")).toBeVisible();
   }
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
@@ -173,7 +175,9 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
       req.onupgradeneeded = () => req.result.createObjectStore("records");
       req.onsuccess = () => {
         const tx = req.result.transaction("records", "readwrite");
-        tx.objectStore("records").put({ template: { name: "SECRET" }, companies: [], revision: 1 }, "shared");
+        tx.objectStore("records").put({ template: { name: "Shared Riley", email: "", phone: "", location: "", authorization: "",
+          links: [], custom: [], summary: "", skills: [], education: "", sections: [], token: "SECRET" },
+          companies: [], revision: 1, receipts: [], findings: [] }, "shared");
         tx.oncomplete = () => { req.result.close(); resolve(); };
         tx.onerror = () => reject(tx.error);
       };
@@ -192,7 +196,7 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
             schools: [{ ...school, token: "SECRET" }],
             links: [{ label: "Portfolio", value: "example.test", token: "SECRET" }], custom: [], summary: "", skills: [], education: "", sections: [] },
           companies: [{ id: crypto.randomUUID(), employer: "Cedar", roles: [{ id: crypto.randomUUID(),
-            title: "Engineer", team: "", dates: "", stories: [{ id: storyId, context: "", contribution: "",
+            title: "Engineer", team: "", dates: "", stories: [{ id: storyId, context: "", contribution: "Built a dashboard",
               outcome: "", excerpt: "", wording: "Built a dashboard", approved: true, proposal: "", token: "SECRET" }] }] }],
         };
         tx.objectStore("originals").put({ name: "SECRET", text: "SECRET" }, resumeId);
@@ -241,12 +245,12 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   const panel = page.getByRole("region", { name: "Backup & Restore" });
   await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 identical");
   await expect(panel.getByText("Watches (1)")).toBeVisible();
-  await expect(panel.getByText("saved answer text and private question focus areas with their checks, priorities and level-specific guidance")).toBeVisible();
-  await expect(panel.getByText("It omits diagrams, structured design fields, and feedback reports.")).toBeVisible();
+  expect(data.shared.template.name).toBe("Shared Riley");
+  await expect(panel.getByText("Shared Profile and Work Experience (1)")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.screenshot({ path: info.outputPath("preview.png") });
   await panel.getByText("What stays out of the backup?").click();
-  await expect(panel.getByText(/Shared Profile and Work Experience/)).toBeVisible();
+  await expect(panel.getByText(/diagram files and links/)).toBeVisible();
   for (const change of [
     { applied: "2026-01-03" },
     { submitted: { ...submitted, label: "Saved resume · Version 1" } },
@@ -374,7 +378,54 @@ test("round trip compares scoped IDs, checks exact story versions and never writ
   expect(writes).toEqual([]);
 });
 
-test("System Design backs up written answers and consistent private focus without scenes or reports", async ({ page }) => {
+test("retrying a design draft preserves its round label and target across a new duplicate round", async ({ page, context }) => {
+  const id = () => crypto.randomUUID();
+  const round = { id: id(), name: "Reliability", type: "System design" };
+  const stage = { id: id(), name: "Panel", order: "Single", interviews: [round] };
+  const role = { id: id(), title: "Engineer", level: "", location: "", stages: [stage] };
+  const company = { id: id(), name: "Cedar", roles: [role],
+    questions: [{ id: id(), type: round.type, text: "Design a queue", detail: "", roles: [] }] };
+  const plan = { selected: company.id, companies: [company], attempts: [] };
+  const other = await context.newPage();
+  await other.goto("/agents");
+  await other.evaluate(plan => localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan)), plan);
+  await page.goto(`/targets?company=${company.id}&role=${role.id}&view=Questions&round=${round.id}`);
+  await page.getByRole("button", { name: "Practice question" }).click();
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2") {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Full", "QuotaExceededError");
+      }
+      write.call(this, key, value);
+    };
+  });
+  const notes = page.getByLabel("Design notes");
+  await notes.fill("Bound retries");
+  const retry = page.getByRole("button", { name: "Retry saving" });
+  await expect(retry).toBeVisible();
+  role.stages.push({ ...stage, id: id(), interviews: [{ ...round, id: id() }] });
+  await other.evaluate(plan => localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan)), plan);
+  await expect(page.getByText(/Stage 1.*Unsaved/)).toBeVisible();
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await other.reload();
+  const raw = await download(other);
+  expect(JSON.parse(raw).companies[0].sessions[0]).toMatchObject({
+    label: "Reliability", answer: "Bound retries", design: { target: "Cedar · Engineer · Reliability" },
+  });
+  await inspect(other, raw);
+  await expect(other.getByText("No changes selected.")).toBeVisible();
+  await notes.fill("Bound retries with backoff");
+  await other.reload();
+  const label = "Reliability · Stage 1 · Panel · Interview 1";
+  expect(JSON.parse(await download(other)).companies[0].sessions[0]).toMatchObject({
+    label, design: { target: "Cedar · Engineer · " + label },
+  });
+});
+
+test("System Design preserves answer revisions and consistent focus without external scene data", async ({ page }) => {
   const id = () => crypto.randomUUID();
   const company = id(), token = id();
   const capacity = { topic: "Capacity", check: "Estimate peak load", priority: "Required",
@@ -382,29 +433,212 @@ test("System Design backs up written answers and consistent private focus withou
   const api = { ...capacity, topic: "API", check: "Handle retries", priority: "Deep dive" };
   const question = { id: id(), type: "System design", version: 2, text: "Design a queue",
     detail: "", roles: [], focus: [capacity, api] };
+  const shape = {
+    x: 0, y: 0, width: 100, height: 30, angle: 0, strokeColor: "#111111",
+    backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid",
+    roughness: 1, opacity: 100, groupIds: [], seed: 1, version: 1, versionNonce: 1,
+    isDeleted: false, updated: 1, locked: false,
+  };
+  const path = { ...shape, points: [[0, 0], [100, 30]], lastCommittedPoint: null };
+  const line = { ...path, startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null };
   const answer = {
     fields: { API: "POST /jobs", "Design notes": "  Partition by tenant.\nKeep ordering.  " },
-    scene: JSON.stringify({ elements: [{ type: "text", text: "PRIVATE_SCENE" }] }),
+    scene: JSON.stringify({ elements: [{
+      ...shape, id: "queue", type: "text", text: "PRIVATE_SCENE", originalText: "PRIVATE_SCENE",
+      fontFamily: 1, fontSize: 20, textAlign: "left",
+      verticalAlign: "top", lineHeight: 1.25, containerId: null, autoResize: true,
+      link: "https://example.test/?token=SECRET", customData: { token: "SECRET" },
+    }, { ...line, id: "line", type: "line" },
+    { ...path, id: "pen", type: "freedraw", simulatePressure: false, pressures: [0.3, 0.7] },
+    { ...shape, id: "box", type: "rectangle", boundElements: [{ id: "edge", type: "arrow" }] },
+    { ...line, id: "edge", type: "arrow", elbowed: true, endArrowhead: "arrow",
+      points: [[0, 0], [50, 0], [50, 30], [100, 30]],
+      startBinding: { elementId: "box", focus: 0, gap: 0, fixedPoint: [1.05, 0.5] },
+      fixedSegments: [{ index: 2, start: [50, 0], end: [50, 30] }], startIsSpecial: false, endIsSpecial: false,
+    }], files: { private: "SECRET" } }),
     diagramRevision: 1, level: "Senior",
   };
-  const report = { revision: 1, answer, runbook: 1, rubric: 1, target: "PRIVATE_REPORT", complete: false, cards: [] };
+  const report = { revision: 3, answer, runbook: 1, rubric: 1, target: "Cedar · No role · Standalone", check: "API",
+    complete: true, cards: [{
+      task: { kind: "design", mode: "Check", question: question.text, constraints: "", version: 2,
+        rubric: 1, runbook: 1, company: "Cedar", role: "", level: "Senior", anchor: anchors.Senior,
+        section: "API", expectation: expectations.API, brief: [
+          { topic: "Capacity", priority: "Required", check: "Estimate peak load", anchor: "Explain bursts" },
+          { topic: "API", priority: "Deep dive", check: "Handle retries", anchor: "Explain bursts" },
+        ], evidence: [{ field: "API", value: "POST /jobs" }] },
+      receipt: { id: id(), date: "2026-01-01T00:00:00Z", provider: "codex", engine: "gpt-6.2-sol",
+        outcome: "Completed", usage: {} },
+      feedback: { evidence: "POST /jobs", strength: "Concrete endpoint", judgment: "Supported", next: "Specify retries", score: 0 },
+    }] };
   const written = "API: POST /jobs\n\n  Partition by tenant.\nKeep ordering.  ";
-  const session = { id: id(), question, label: "Practice", answer: written, revision: 1,
-    evaluations: [], changes: [], design: { target: "PRIVATE_TARGET", answer, reports: [report] } };
+  const session = { id: id(), question, label: "Standalone", answer: written, revision: 3,
+    evaluations: [], changes: [], design: { target: "Cedar · No role · Standalone", answer, reports: [report] } };
   const plan = { selected: company, attempts: [], monitor: { token, revision: 1, dismissed: [] },
     companies: [{ id: company, name: "Cedar", roles: [], questions: [question], sessions: [session] }] };
   await page.goto("/agents");
   await page.evaluate(plan => localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan)), plan);
   await page.reload();
   const raw = await download(page);
-  for (const marker of [token, "PRIVATE_SCENE", "PRIVATE_REPORT", "PRIVATE_TARGET"])
+  for (const marker of [token, "SECRET", "customData", "https://example.test"])
     expect(raw).not.toContain(marker);
   const data = JSON.parse(raw);
   const saved = data.companies[0];
   expect(saved.questions).toEqual([question]);
-  expect(saved.sessions).toEqual([{ id: session.id, question, label: "Practice", answer: written, revision: 1 }]);
+  expect(saved.sessions[0]).toMatchObject({ id: session.id, question, label: "Standalone", answer: written, revision: 3,
+    design: { target: "Cedar · No role · Standalone", reports: [{ target: "Cedar · No role · Standalone" }] } });
+  expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  const reordered = JSON.parse(raw);
+  const design = reordered.companies[0].sessions[0].design;
+  for (const snapshot of [design.answer, design.reports[0].answer]) {
+    snapshot.fields = Object.fromEntries(Object.entries(snapshot.fields).reverse());
+  }
+  reordered.standaloneRoles.push({ id: id(), title: "Analyst", level: "", location: "" });
+  await inspect(page, reordered);
+  await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  await expect(page.getByLabel("I confirm the changes")).toBeVisible();
+  const reversed = JSON.parse(design.answer.scene);
+  reversed.elements.reverse();
+  design.answer.scene = design.reports[0].answer.scene = JSON.stringify(reversed);
+  await inspect(page, reordered);
+  await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 conflict");
+  for (const count of [1300, 10001]) {
+    const oversized = JSON.parse(raw);
+    const draft = oversized.companies[0].sessions[0].design;
+    const drawing = JSON.parse(draft.answer.scene);
+    const pen = drawing.elements[2];
+    pen.points = Array.from({ length: count }, (_, i) => [i, i]);
+    pen.pressures = Array(count).fill(0.5);
+    draft.answer.scene = JSON.stringify(drawing);
+    if (count === 1300) draft.reports[0].answer.scene = draft.answer.scene;
+    else draft.reports = [];
+    await inspect(page, oversized);
+    await expect(page.getByText("Backups support up to 10,000 array entries")).toBeVisible();
+  }
+  for (const withReport of [false, true]) {
+    const invalid = JSON.parse(raw);
+    const draft = invalid.companies[0].sessions[0];
+    if (withReport) draft.design.reports[0].revision = 2;
+    else {
+      draft.design.reports = [];
+      draft.revision = 2;
+    }
+    await inspect(page, invalid);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  const checkOnly = JSON.parse(raw);
+  Object.assign(checkOnly.companies[0].sessions[0], { evaluated: true, finished: "2026-01-02" });
+  await inspect(page, checkOnly);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const card = report.cards[0];
+  for (const cards of [[], [{ ...card, task: { ...card.task, company: "Pine" } }],
+    [{ ...card, task: { ...card.task, role: "Engineer" } }], [{ ...card, task: { ...card.task, brief: [] } }], [card, { ...card, receipt: { ...card.receipt, id: id() } }],
+    [{ ...card, feedback: undefined }], [{ ...card, task: { ...card.task, mode: "Score" } }],
+    [{ ...card, receipt: { ...card.receipt, outcome: "Failed" } }]]) {
+    const invalid = JSON.parse(raw);
+    invalid.companies[0].sessions[0].design.reports[0].cards = cards;
+    await inspect(page, invalid);
+    await expect(page.getByText(/Invalid or unknown|Duplicate ID or broken reference/)).toBeVisible();
+  }
+  for (const [first, second, current, valid] of [
+    [1, 0, 2, false], [0, 2, 2, false], [1, 1, 20, false], [1, 1, 2, true],
+  ] as const) {
+    const copy = JSON.parse(raw);
+    const session = copy.companies[0].sessions[0];
+    const { answer, reports } = session.design;
+    session.revision = 6;
+    answer.diagramRevision = current;
+    const later = structuredClone(reports[0]);
+    reports[0].revision = 4;
+    later.revision = 5;
+    later.cards[0].receipt.id = id();
+    reports.push(later);
+    reports[0].answer.diagramRevision = first;
+    later.answer.diagramRevision = second;
+    if (!first) reports[0].answer.scene = "";
+    if (!second) later.answer.scene = "";
+    if (valid) later.answer.fields["Design notes"] = answer.fields["Design notes"] = "Keep ordering.";
+    session.answer = "API: POST /jobs\n\n" + answer.fields["Design notes"];
+    await inspect(page, copy);
+    if (valid) await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+    else await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  for (const [edits, valid] of [[1, false], [2, false], [3, true]] as const) {
+    const copy = JSON.parse(raw);
+    const session = copy.companies[0].sessions[0];
+    const { answer, reports } = session.design;
+    reports[0].revision = 4;
+    reports[0].answer.scene = "";
+    reports[0].answer.diagramRevision = 0;
+    session.revision = 4 + edits;
+    answer.fields.API = "POST /tasks";
+    answer.level = "Staff";
+    session.answer = "API: POST /tasks\n\n" + answer.fields["Design notes"];
+    await inspect(page, copy);
+    if (valid) await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+    else await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  for (const change of ["field", "runbook", "revision"]) {
+    const copy = JSON.parse(raw);
+    const company = copy.companies[0];
+    company.runbookVersion = 3;
+    const session = company.sessions[0];
+    const { reports } = session.design;
+    session.revision = 6;
+    const earlier = structuredClone(reports[0]);
+    earlier.revision = change === "revision" ? 6 : 4;
+    earlier.cards[0].receipt.id = id();
+    earlier.complete = false;
+    earlier.cards[0].receipt.outcome = "Canceled";
+    delete earlier.cards[0].feedback;
+    if (change === "field") {
+      earlier.answer.scene = "";
+      earlier.answer.diagramRevision = 0;
+      earlier.answer.fields["Design notes"] = "Changed";
+    }
+    if (change === "runbook") earlier.runbook = earlier.cards[0].task.runbook = 2;
+    reports[0].revision = 5;
+    reports.unshift(earlier);
+    await inspect(page, copy);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  const conflicting = JSON.parse(raw);
+  conflicting.companies[0].sessions[0].revision++;
+  conflicting.companies[0].sessions[0].design.reports[0].answer.scene = "";
+  await inspect(page, conflicting);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  for (const [index, patch] of [
+    [0, { lineHeight: 0 }], [0, { fontFamily: 4 }], [0, { originalText: undefined }],
+    [0, { textAlign: undefined }], [0, { verticalAlign: undefined }], [0, { fontSize: -1 }],
+    [1, { points: [[0, 0]] }], [1, { startArrowhead: "unknown" }],
+    [2, { pressures: [0.1] }], [2, { simulatePressure: undefined }],
+    [4, { points: [[0, 0]] }], [4, { endArrowhead: "unknown" }],
+    [4, { fixedSegments: [{ index: 4, start: [50, 0], end: [50, 30] }] }],
+    ...["focus", "gap", "fixedPoint", "mode"].map(key => [4, { startBinding: {
+      elementId: "box", focus: 0, gap: 0, fixedPoint: [1.05, 0.5], [key]: key === "mode" ? "inside" : undefined,
+    } }] as const),
+  ] as const) {
+    const invalid = JSON.parse(raw);
+    const design = invalid.companies[0].sessions[0].design;
+    const scene = JSON.parse(design.answer.scene);
+    Object.assign(scene.elements[index], patch);
+    design.answer.scene = design.reports[0].answer.scene = JSON.stringify(scene);
+    await inspect(page, invalid);
+    await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  }
+  const badScene = JSON.parse(raw);
+  const value = badScene.companies[0].sessions[0].design.answer;
+  const drawing = JSON.parse(value.scene);
+  drawing.elements.push({ ...drawing.elements[0], id: "nested", containerId: "queue" });
+  value.scene = JSON.stringify(drawing);
+  await inspect(page, badScene);
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  drawing.elements[0] = { ...shape, type: "rectangle", id: "queue", boundElements: [{ id: "nested", type: "text" }] };
+  drawing.elements.at(-1).containerId = null;
+  value.scene = JSON.stringify(drawing);
+  await inspect(page, badScene);
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
   const snapshot = saved.sessions[0].question;
   for (const focus of [
     ...[{ topic: "Storage" }, { check: "Estimate writes" }, { priority: "Required" },
@@ -419,10 +653,12 @@ test("System Design backs up written answers and consistent private focus withou
   await inspect(page, data);
   await expect(page.getByText("Invalid or unknown")).toBeVisible();
   snapshot.version = 1;
+  saved.sessions[0].design.reports = [];
   snapshot.focus = [capacity];
   const historical = structuredClone(saved.sessions[0]);
   historical.id = id();
   historical.finished = "2026-01-01";
+  historical.evaluated = false;
   saved.sessions.push(historical);
   await inspect(page, data);
   await expect(page.getByText("Practice sessions (2)")).toBeVisible();
@@ -474,7 +710,7 @@ test("inspection checks historical question scope and completed round logs", asy
   const standalone = { id: id(), question: { ...question, version: 1 }, label: "Draft", answer: "", revision: 0 };
   const target = { id: other, title: "Engineer", level: "", location: "" };
   const company = {
-    id: id(), name: "Cedar", roles: [target, { ...target, id: role, stages: [{
+    id: id(), name: "Cedar", roles: [{ ...target, level: "Senior" }, { ...target, id: role, stages: [{
       id: id(), name: "Panel", order: "Parallel", interviews: [
         { id: round, type: "Other", name: "Panel" }, { id: coding, type: "Coding", name: "Code" },
       ],
@@ -489,6 +725,11 @@ test("inspection checks historical question scope and completed round logs", asy
     standaloneRoles: [], attempts: [], drafts: [], versions: [] };
   await inspect(page, data);
   await expect(page.getByText("Interview practice (2)")).toBeVisible();
+  for (const evaluated of [true, false]) {
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company,
+      sessions: [{ ...session, evaluated }], practice: [{ ...log, assistance: "Evaluated" }] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
   const starter = { id: id(), company: null, question: questions[0].id, catalogVersion: questions[0].version,
     date: "2026-01-01T00:00:00Z", response: "Check orders" };
   const independent = { ...log, id: id() };
@@ -590,4 +831,1206 @@ test("goals require a date or weekly hours in every target scope", async ({ page
     await inspect(page, { ...data, ...change });
     await expect(page.getByText("Invalid or unknown")).toBeVisible();
   }
+});
+
+function legacyBackup() {
+  const id = () => crypto.randomUUID();
+  const role = id(), company = id(), opening = id(), round = id();
+  const resumeId = "1780000000000-" + id(), storyId = id();
+  const versions = [id(), id()];
+  const template = { name: "Riley", email: "", phone: "", location: "", authorization: "",
+    links: [], custom: [], summary: "", skills: [], education: "", sections: [] };
+  const companies = [{ id: id(), employer: "Cedar", roles: [{ id: id(), title: "Engineer", team: "", dates: "",
+    stories: [{ id: storyId, context: "", contribution: "Built a dashboard", outcome: "", excerpt: "",
+      wording: "Built a dashboard", approved: true, proposal: "" }] }] }];
+  const content = { resumeId, name: "Platform resume", template, companies };
+  const question = { id: id(), type: "Behavioral", text: "A challenge?", roles: [role], detail: "" };
+  return {
+    format: "offerbound.local-backup", schemaVersion: 1,
+    companies: [{
+      id: company, name: "Cedar", roles: [{ id: role, title: "Engineer", level: "", location: "", watch: true,
+        stages: [{ id: id(), name: "Panel", order: "Single", interviews: [{ id: round, name: "Call", type: "Behavioral" }] }] }],
+      monitor: { board: "cedar", cadence: "Weekly", paused: false },
+      openings: [{ id: opening, role, title: "Engineer", date: "2026-01-01" }],
+      applications: [{ id: id(), title: "Engineer", role, opening, status: "Applied", next: "", notes: "",
+        schedule: [{ id: id(), expected: round, date: "2026-01-02" }] }],
+      questions: [question],
+      sessions: [{ id: id(), role, question, label: "Practice", answer: "Delivered",
+        revision: 1, story: "Built a dashboard", origin: { resumeId, versionId: versions[0], storyId, label: "Dashboard" } }],
+      practice: [{ id: id(), role, round, name: "Call", prompt: "Explain", kind: "New practice",
+        date: "2026-01-01", assistance: "", notes: "Check metrics" }],
+    }],
+    standaloneRoles: [{ id: id(), title: "Designer", level: "", location: "" }],
+    attempts: [{ id: id(), company, role, question: questions[0].id, catalogVersion: questions[0].version,
+      response: "Check orders", date: "2026-01-01T00:00:00Z" }],
+    drafts: [{ ...content, revision: 2, versions }],
+    versions: versions.map((versionId, index) => ({
+      ...content, versionId, savedAt: "2026-01-01T00:00:00.000Z",
+      companies: index ? [] : companies, template: { ...template, name: index ? "Taylor" : "Riley" },
+    })),
+  };
+}
+
+async function confirmRestore(page: Page) {
+  const apply = page.getByRole("button", { name: "Restore backup" });
+  await expect(apply).toBeDisabled();
+  await page.getByLabel("I confirm the changes").check();
+  await apply.click();
+}
+
+test("combined targets reject equivalent names and allow distinct levels and locations", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const company = { id: id(), name: "Cedar Labs" };
+  const role = { id: id(), title: "Platform Engineer", level: "Senior", location: "New York" };
+  const standalone = { id: id(), title: "Product Designer", level: "", location: "" };
+  const empty = { ...legacyBackup(), attempts: [], drafts: [], versions: [], companies: [], standaloneRoles: [] };
+  const saved = { ...empty, companies: [{ ...company, roles: [role] }], standaloneRoles: [standalone] };
+  const duplicate = { id: id(), title: "platform  engineer", level: "SENIOR", location: "New  York" };
+  await page.goto("/agents");
+  await inspect(page, saved);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const before = await page.evaluate(() => JSON.stringify(localStorage));
+  for (const change of [
+    { companies: [{ id: id(), name: "cedar  LABS", roles: [] }] },
+    { standaloneRoles: [{ ...standalone, id: id(), title: "Product  DESIGNER" }] },
+    { companies: [{ ...company, roles: [duplicate] }] },
+  ]) {
+    await inspect(page, { ...empty, ...change });
+    await expect(page.getByText(/duplicate (company names|target roles)/)).toBeVisible();
+    await expect(page.getByLabel("I confirm the changes")).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(before);
+  const roles = [{ ...duplicate, level: "Staff" }, { ...duplicate, id: id(), location: "Boston" }];
+  await inspect(page, { ...empty, companies: [{ ...company, roles }] });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page)).companies[0].roles).toEqual([role, ...roles]);
+});
+
+test("legacy library ID stays navigable and shared version IDs select the right resume", async ({ page }) => {
+  const data = legacyBackup();
+  const version = data.versions[0];
+  const rows = ["library", "z-other"].map((resumeId, i) => {
+    const name = i ? "Other resume" : "Legacy resume";
+    const companies = structuredClone(version.companies);
+    const story = companies[0].roles[0].stories[0];
+    story.wording = story.contribution = i ? "Designed a queue" : "Built a dashboard";
+    return {
+      draft: { ...data.drafts[0], name, resumeId, companies, versions: [version.versionId], archived: !i },
+      version: { ...version, name, resumeId, companies },
+    };
+  });
+  await page.goto("/agents");
+  await page.evaluate(() => {
+    const role = crypto.randomUUID();
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      selected: null, attempts: [], connections: ["codex"],
+      tests: [{ id: crypto.randomUUID(), provider: "codex", engine: "gpt-6.2-sol",
+        date: new Date().toISOString(), outcome: "Completed", usage: {} }],
+      companies: [{ id: crypto.randomUUID(), name: "Pine", roles: [{ id: role, title: "Engineer", level: "", location: "" }],
+        openings: [{ id: crypto.randomUUID(), role, title: "Engineer", date: "2026-01-01",
+          source: "Job board", description: "Build dashboards." }] }],
+    }));
+  });
+  await page.reload();
+  await inspect(page, { ...data, companies: [], attempts: [], standaloneRoles: [],
+    drafts: rows.map(row => row.draft), versions: rows.map(row => row.version) });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/experience");
+  await page.getByText("Archived resumes (1)").click();
+  const legacy = page.locator(".resume-row").filter({ hasText: "Legacy resume" });
+  await legacy.getByText("Restore resume").click();
+  await legacy.getByText("Open and edit").click();
+  await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Legacy resume");
+  const switcher = page.getByLabel("Resume library");
+  for (const name of ["Other resume", "Legacy resume"]) {
+    const option = switcher.getByRole("option", { name: new RegExp(" · " + name + "$") });
+    await switcher.selectOption({ label: await option.innerText() });
+    await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue(name);
+  }
+  await page.getByRole("button", { name: "Saved resumes", exact: true }).click();
+  await expect(legacy).toBeVisible();
+  await page.goto("/openings");
+  await page.getByText("Check resume fit").click();
+  const picker = page.getByLabel("Saved resume version");
+  for (const [name, wording] of [["Other resume", "Designed a queue"], ["Legacy resume", "Built a dashboard"]]) {
+    const option = picker.locator("option").filter({ hasText: name });
+    await picker.selectOption({ label: await option.innerText() });
+    await expect(page.locator(".fit h3").first()).toContainText(name);
+    await expect(page.locator(".fit pre.response")).toContainText(wording);
+  }
+});
+
+test("open watch forms follow General and restored defaults independently until edited", async ({ page, context }) => {
+  const company = { id: crypto.randomUUID(), name: "Cedar", roles: [] };
+  await page.goto("/agents");
+  await page.evaluate(company => localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+    selected: company.id, companies: [company], attempts: [],
+  })), company);
+  const url = "/targets?company=" + company.id + "&view=Openings";
+  const other = await context.newPage();
+  const settings = await context.newPage();
+  await page.goto(url);
+  await other.goto(url);
+  await settings.goto("/agents");
+  const frequency = page.getByLabel("Company frequency");
+  const board = other.getByLabel("Official Greenhouse board URL");
+  await expect(frequency).toHaveValue("Daily");
+  await other.getByLabel("Company frequency").selectOption("Every 6 hours");
+  const general = settings.getByLabel("Default frequency for new watches");
+  await general.selectOption("Weekly");
+  await expect(frequency).toHaveValue("Weekly");
+  await expect(other.getByLabel("Company frequency")).toHaveValue("Every 6 hours");
+  await page.getByLabel("Official Greenhouse board URL").fill("https://boards.greenhouse.io/pine");
+  await inspect(settings, { format: "offerbound.local-backup", schemaVersion: 2,
+    companies: [{ ...company, monitor: { board: "cedar", cadence: "Daily", paused: false } }],
+    standaloneRoles: [], attempts: [], drafts: [], versions: [] });
+  await confirmRestore(settings);
+  await expect(settings.getByText(/Restore complete/)).toBeVisible();
+  await expect(board).toHaveValue("https://boards.greenhouse.io/cedar");
+  await expect(frequency).toHaveValue("Daily");
+  await general.selectOption("Every 6 hours");
+  await expect(frequency).toHaveValue("Daily");
+  await expect(page.getByLabel("Official Greenhouse board URL")).toHaveValue("https://boards.greenhouse.io/pine");
+  await expect(other.getByLabel("Company frequency")).toHaveValue("Every 6 hours");
+});
+
+test("v1 restores exact history and inactive watch preferences once", async ({ page }, info) => {
+  const data = legacyBackup();
+  const legacy = { ...data, versions: data.versions.map(v => ({ ...v, savedAt: "2026-01-01T00:00:00Z" })) };
+  await page.goto("/agents");
+  await inspect(page, legacy);
+  const panel = page.getByRole("region", { name: "Backup & Restore" });
+  await expect(panel.getByText("Resume versions (2)").locator("..")).toContainText("2 to add");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await panel.screenshot({ path: info.outputPath("restore.png") });
+  await confirmRestore(page);
+  await expect(panel.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  const raw = await download(page);
+  const exported = JSON.parse(raw);
+  expect(exported).toEqual({ ...data, schemaVersion: 2, versions: [...data.versions].sort((a, b) => a.versionId.localeCompare(b.versionId)) });
+  const state = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(state).not.toContain("offerbound.watch.tenant");
+  await inspect(page, data);
+  await expect(panel.getByText("No changes selected.")).toBeVisible();
+  await expect(panel.getByText(/to add|\d+ conflict/)).toHaveCount(0);
+  await inspect(page, { ...data, companies: [{ ...data.companies[0], name: "Changed" }] });
+  await expect(panel.getByRole("alert")).toContainText("conflicts");
+  await expect(panel.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).toEqual(state);
+  await page.goto("/targets?company=" + data.companies[0].id + "&view=Openings");
+  await expect(page.getByLabel("Company frequency")).toHaveValue("Weekly");
+  await expect(page.getByLabel("Official Greenhouse board URL")).toHaveValue("https://boards.greenhouse.io/cedar");
+  await page.goto("/experience");
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+  await expect(page.getByRole("article", { name: "Version 1" })).toContainText("Riley");
+  await page.getByRole("button", { name: /^Version 2 ·/ }).click();
+  await expect(page.getByRole("article", { name: "Version 2" })).toContainText("Taylor");
+});
+
+test("replay normalizes optional histories and only reuses completed practice from another round", async ({ page }) => {
+  const data = legacyBackup();
+  const company = data.companies[0];
+  const log = company.practice[0];
+  const other = company.applications[0].schedule[0].id;
+  const assessment = { date: "2026-01-01T00:00:00Z", provider: "codex", engine: "gpt-6.2-sol",
+    version: "1", outcome: "Canceled", usage: {}, assistance: "", answer: "Earlier answer" };
+  const backup = { ...data, schemaVersion: 2, companies: [{ ...company,
+    sessions: [{ ...company.sessions[0], evaluations: [], changes: [] }],
+    reuse: [{ round: other, attempt: log.id }],
+  }], attempts: [{ ...data.attempts[0], assessments: [] },
+    { ...data.attempts[0], id: crypto.randomUUID(), assessments: [
+      { ...assessment, id: crypto.randomUUID() },
+      { ...assessment, date: "2026-01-02T00:00:00Z", id: crypto.randomUUID() },
+    ] }] };
+  await page.goto("/agents");
+  for (const [round, paused] of [[log.round, false], [other, true]] as const) {
+    await inspect(page, { ...backup, companies: [{ ...backup.companies[0],
+      practice: [{ ...log, paused }], reuse: [{ round, attempt: log.id }] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, backup);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  await inspect(page, backup);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
+});
+
+test("manual approvals require supported wording in drafts and immutable versions", async ({ page }) => {
+  await page.goto("/agents");
+  for (const collection of ["drafts", "versions"] as const) {
+    for (const patch of [{ contribution: "" }, { wording: "" }, { wording: "Built 30 dashboards" }]) {
+      const invalid = JSON.parse(JSON.stringify(legacyBackup()));
+      Object.assign(invalid[collection][0].companies[0].roles[0].stories[0], patch);
+      await inspect(page, invalid);
+      await expect(page.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+    }
+  }
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+  await inspect(page, legacyBackup());
+  await expect(page.getByLabel("I confirm the changes")).toBeVisible();
+});
+
+for (const [kind, name] of [["omitted", undefined], ["empty", ""], ["whitespace", "   "]] as const) {
+  test(`matching drafts with ${kind} names keep the saved name without a duplicate version`, async ({ page }) => {
+    const data = legacyBackup();
+    const draft = data.drafts[0];
+    if (name === undefined) Reflect.deleteProperty(draft, "name");
+    else draft.name = name;
+    const latest = data.versions[1];
+    latest.companies = draft.companies;
+    latest.template = draft.template;
+    latest.name = "Pasted resume";
+    await page.goto("/agents");
+    await inspect(page, data);
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    await page.goto("/experience");
+    await expect(page.getByRole("heading", { name: latest.name })).toBeVisible();
+    await expect(page.getByText(/Draft edited/)).toHaveCount(0);
+    await page.getByText("Open and edit").click();
+    await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue(name ?? latest.name);
+    await expect(page.getByText("Draft matches version 2")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save version" })).toBeDisabled();
+    await page.goto("/agents");
+    await inspect(page, data);
+    await expect(page.getByText("No changes selected.")).toBeVisible();
+  });
+}
+
+test("an open practice picker can confirm a restored story after cross-tab deletion", async ({ page, context }) => {
+  const data = legacyBackup();
+  const company = data.companies[0];
+  company.sessions = [];
+  data.versions.pop();
+  data.drafts[0].versions.pop();
+  const library = await context.newPage();
+  await library.goto("/agents");
+  await inspect(library, data);
+  await confirmRestore(library);
+  await expect(library.getByText(/Restore complete/)).toBeVisible();
+  await page.goto(`/targets?company=${company.id}&role=${company.roles[0].id}&view=Questions`);
+  await page.getByLabel("Filter by role").selectOption(company.roles[0].id);
+  await page.getByRole("button", { name: "Practice question" }).click();
+  await page.getByText("Start from a private story").click();
+  const browse = page.getByRole("button", { name: "Browse saved stories" });
+  const confirm = page.getByRole("button", { name: "Confirm and use story" });
+  await browse.click();
+  await expect(confirm).toBeVisible();
+  await library.goto("/experience");
+  await library.getByText("Delete resume").click();
+  await library.getByText("Delete permanently").click();
+  await expect(page.getByText("No stories in saved versions.")).toBeVisible();
+  await library.goto("/agents");
+  await inspect(library, { ...data, companies: [], standaloneRoles: [], attempts: [] });
+  await confirmRestore(library);
+  await expect(library.getByText(/Restore complete/)).toBeVisible();
+  await browse.click();
+  await confirm.click();
+  await expect(page.getByLabel("Your response")).toHaveValue("Built a dashboard");
+});
+
+test("a pending retry cannot overwrite a restored resume with the same ID and revision", async ({ page, context }) => {
+  const data = { ...legacyBackup(), companies: [], standaloneRoles: [], attempts: [] };
+  await page.goto("/agents");
+  await inspect(page, data);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/experience");
+  await page.getByText("Open and edit").click();
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === "drafts") {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException("Full", "QuotaExceededError");
+      }
+      return put.apply(this, args);
+    };
+  });
+  await page.getByLabel("Resume name", { exact: true }).fill("Stale edit");
+  await expect(page.getByText("Retry save")).toBeVisible();
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto("/experience");
+  await other.getByText("Delete resume").click();
+  await other.getByText("Delete permanently").click();
+  await expect(other.getByText("Resume deleted from this browser.")).toBeVisible();
+  data.drafts[0].name = "Restored draft";
+  data.drafts[0].versions[1] = data.versions[1].versionId = crypto.randomUUID();
+  await other.goto("/agents");
+  await inspect(other, data);
+  await confirmRestore(other);
+  await expect(other.getByText(/Restore complete/)).toBeVisible();
+  await page.getByRole("link", { name: "Experience", exact: true }).click();
+  await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Stale edit");
+  await page.getByText("Retry save").click();
+  await expect(page.getByText("Retry save")).toBeVisible();
+  const exported = JSON.parse(await download(other));
+  expect(exported.drafts).toEqual(data.drafts);
+  expect(exported.versions).toContainEqual(data.versions[1]);
+  await other.goto("/experience");
+  await other.getByText("Open and edit").click();
+  await other.getByLabel("Resume name", { exact: true }).fill("Fresh edit");
+  await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await other.reload();
+  await expect(other.getByRole("heading", { name: "Fresh edit" })).toBeVisible();
+});
+
+test("v1 long role and proposal evidence survives restore and v2 download", async ({ page }) => {
+  const data = legacyBackup();
+  const excerpt = "- Built a dashboard " + "for service monitoring ".repeat(360).trim();
+  const block = "Cedar | Engineer\n" + excerpt;
+  const role = data.drafts[0].companies[0].roles[0];
+  Object.assign(role, { sourceBlock: block });
+  Object.assign(role.stories[0], { approved: false, detected: true, excerpt });
+  const saved = structuredClone(role);
+  Object.assign(saved.stories[0], { detected: false, proposal: "Built a dashboard",
+    origin: { block, employer: "Cedar", title: "Engineer", team: "", dates: "" } });
+  data.versions[0].companies = [{ ...data.drafts[0].companies[0], roles: [saved] }];
+  await page.goto("/agents");
+  await inspect(page, data);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const exported = JSON.parse(await download(page));
+  expect(exported.drafts).toEqual(data.drafts);
+  expect(exported.versions).toContainEqual(data.versions[0]);
+  await inspect(page, exported);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
+});
+
+test("approved citations survive restore while unsupported version evidence blocks inspection", async ({ page }) => {
+  const data = legacyBackup();
+  const role = data.drafts[0].companies[0].roles[0];
+  const block = "Cedar | Engineer\n- Built a dashboard";
+  Object.assign(role, { sourceBlock: block });
+  Object.assign(role.stories[0], { contribution: "Built a dashboard", excerpt: "Built a dashboard" });
+  const backup = JSON.parse(JSON.stringify(data));
+  const version = backup.versions[0].companies[0].roles[0].stories[0];
+  version.proposal = version.wording;
+  version.origin = { block, employer: "Cedar", title: "Engineer", team: "", dates: "" };
+  await page.goto("/agents");
+  version.excerpt = "Unrelated claim";
+  await inspect(page, backup);
+  await expect(page.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+  version.excerpt = "Built a dashboard";
+  await inspect(page, backup);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page)).versions).toContainEqual(backup.versions[0]);
+  await page.goto("/experience");
+  await page.getByText("Open and edit").click();
+  await page.getByRole("button", { name: "Go to Experience" }).click();
+  await page.getByRole("button", { name: "Cedar Engineer 1 story" }).click();
+  const approval = page.getByRole("checkbox", { name: /verified the facts/ });
+  await expect(approval).toBeChecked();
+  await approval.uncheck();
+  await approval.check();
+  await expect(approval).toBeChecked();
+});
+
+for (const proposal of [false, true]) {
+  test("unfinished " + (proposal ? "proposal" : "role") + " keeps its citation when wording is restored", async ({ page }) => {
+    const data = legacyBackup();
+    data.drafts[0].companies = structuredClone(data.drafts[0].companies);
+    const role = data.drafts[0].companies[0].roles[0];
+    const block = "Cedar | Engineer\n- Built a dashboard";
+    const story = role.stories[0];
+    Object.assign(story, { contribution: story.wording, excerpt: story.wording, approved: false, wording: "" });
+    if (proposal) Object.assign(story, { proposal: story.contribution,
+      origin: { block, employer: "Cedar", title: "Engineer", team: "", dates: "" } });
+    else Object.assign(role, { sourceBlock: block });
+    await page.goto("/agents");
+    await inspect(page, data);
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    await page.goto("/experience");
+    await page.getByText("Open and edit").click();
+    await page.getByRole("button", { name: "Cedar Engineer 1 story" }).click();
+    const approval = page.getByRole("checkbox", { name: /verified the facts/ });
+    await expect(approval).toBeDisabled();
+    await page.getByRole("button", { name: "Edit story" }).click();
+    await page.getByRole("textbox", { name: "Resume wording" }).fill("Built a dashboard");
+    await page.getByRole("button", { name: "Done editing" }).click();
+    await approval.check();
+    await expect(approval).toBeChecked();
+  });
+}
+
+test("v2 defaults require a separate opt-in and never import authorization", async ({ page }) => {
+  await page.goto("/agents");
+  await page.getByLabel("Appearance").selectOption("dark");
+  await page.getByLabel("Default frequency").selectOption("Weekly");
+  await page.getByLabel("Include General defaults").check();
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe("offerbound-backup-v2.json");
+  const data = JSON.parse(await readFile(await file.path(), "utf8"));
+  expect(data.defaults).toEqual({ timeZone: "", appearance: "dark", cadence: "Weekly" });
+  await page.getByLabel("Appearance").selectOption("light");
+  await inspect(page, { ...data, defaults: { ...data.defaults, token: "secret" } });
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  await inspect(page, { ...legacyBackup(), schemaVersion: 2, defaults: data.defaults });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Appearance" })).toHaveValue("light");
+  await inspect(page, data);
+  await page.getByLabel("Replace General defaults").check();
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  const key = await page.evaluate(() => "offerbound.plan.v2." + localStorage.getItem("offerbound.plan.v2.generation"));
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...plan, future: "preserve",
+      defaults: { ...plan.defaults, future: "keep too" } }));
+  }, key);
+  await page.getByLabel("Appearance").selectOption("system");
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key))
+    .toMatchObject({ future: "preserve", defaults: { future: "keep too" } });
+  await expect(page.getByLabel("Appearance")).toHaveValue("system");
+});
+
+test("failed plan commit rolls back only newly staged resume rows", async ({ page }) => {
+  await page.goto("/agents");
+  const original = legacyBackup();
+  await inspect(page, original);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const before = await download(page);
+  const record = legacyBackup();
+  record.companies[0].name = "Pine";
+  record.standaloneRoles[0].title = "Analyst";
+  const incoming = { ...record, schemaVersion: 2,
+    shared: { template: record.drafts[0].template, companies: [], revision: 1 } };
+  await inspect(page, incoming);
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2.generation") throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Could not save the restore/)).toBeVisible();
+  await page.reload();
+  expect(await download(page)).toEqual(before);
+});
+
+test("closing between IndexedDB and plan commit recovers before the library is read", async ({ page }) => {
+  await page.goto("/agents");
+  await inspect(page, legacyBackup());
+  await page.evaluate(() => {
+    // Simulate termination after staging by preventing the plan and cleanup transaction.
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2.generation") {
+        IDBDatabase.prototype.transaction = () => { throw Error("Interrupted"); };
+        throw Error("Interrupted");
+      }
+      write.call(this, key, value);
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore failed/)).toBeVisible();
+  await page.goto("/experience");
+  await expect(page.getByLabel("Paste resume")).toBeVisible();
+  await page.goto("/agents");
+  expect(JSON.parse(await download(page))).toMatchObject({ drafts: [], versions: [], companies: [] });
+});
+
+test("a plan edit after preview cancels the confirmed restore", async ({ page }) => {
+  await page.goto("/agents");
+  await inspect(page, legacyBackup());
+  const newer = JSON.stringify({ companies: [], selected: null, attempts: [], connections: ["codex"] });
+  await page.evaluate(value => localStorage.setItem("offerbound.plan.v2", value), newer);
+  await confirmRestore(page);
+  await expect(page.getByText(/Workspace changed/)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toEqual(newer);
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+for (const schemaVersion of [1, 2]) {
+  test("v" + schemaVersion + " restores exact debriefs and legacy schedules", async ({ page }) => {
+    const data = legacyBackup();
+    const application = data.companies[0].applications[0];
+    const legacy = application.schedule[0];
+    const debrief = "  Discussed retries.\nFollow up on idempotency.  ";
+    const schedule = [legacy, { id: crypto.randomUUID(), date: "2026-01-03", name: "Panel", debrief }];
+    Object.assign(application, { schedule });
+    const incoming = { ...data, schemaVersion };
+    await page.goto("/agents");
+    await inspect(page, incoming);
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    await page.reload();
+    const saved = JSON.parse(await download(page));
+    const restored = saved.companies[0].applications[0].schedule;
+    expect(restored).toEqual(schedule);
+    expect(restored[0]).not.toHaveProperty("debrief");
+    await inspect(page, incoming);
+    await expect(page.getByText("No changes selected.")).toBeVisible();
+    restored[1].debrief = "Another answer";
+    await inspect(page, saved);
+    await expect(page.getByRole("region", { name: "Backup & Restore" }).getByRole("alert")).toContainText("conflicts");
+    await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
+    expect(JSON.parse(await download(page)).companies[0].applications[0].schedule).toEqual(schedule);
+  });
+}
+
+test("restore keeps the exact archived submission and refuses newer local schedule fields", async ({ page }) => {
+  const data = legacyBackup();
+  const company = data.companies[0];
+  const submitted = {
+    resumeId: data.drafts[0].resumeId, versionId: data.versions[0].versionId,
+    number: 1, label: "Platform resume · Version 1",
+  };
+  const extended = { ...company, applications: [{ ...company.applications[0], submitted }] };
+  const incoming = { ...data, companies: [extended], drafts: [{ ...data.drafts[0], archived: true }] };
+  await page.goto("/agents");
+  await inspect(page, incoming);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  const saved = JSON.parse(await download(page));
+  expect(saved.companies[0].applications[0].submitted).toEqual(submitted);
+  expect(saved.drafts[0].archived).toBe(true);
+  saved.companies[0].applications[0].submitted.versionId = data.versions[1].versionId;
+  await inspect(page, saved);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const key = await page.evaluate(() => "offerbound.plan.v2." + localStorage.getItem("offerbound.plan.v2.generation"));
+  const newer = await page.evaluate(key => {
+    const value = JSON.parse(localStorage.getItem(key)!);
+    value.companies[0].applications[0].schedule[0].futureField = "Keep me";
+    localStorage.setItem(key, JSON.stringify(value));
+    return JSON.stringify(value);
+  }, key);
+  await page.reload();
+  await inspect(page, legacyBackup());
+  await expect(page.getByText(/workspace contains unsupported data/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toEqual(newer);
+});
+
+test("a synchronous version write failure aborts staged originals and drafts", async ({ page }) => {
+  await page.goto("/agents");
+  await inspect(page, legacyBackup());
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function(value, key) {
+      if (this.name === "versions") throw Error("Version storage unavailable");
+      return add.call(this, value, key);
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore failed/)).toBeVisible();
+  await page.reload();
+  expect(JSON.parse(await download(page))).toMatchObject({ drafts: [], versions: [], companies: [] });
+});
+
+test("a save already writing when restore starts reports the retained edit", async ({ page }) => {
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2" || key === "offerbound.preferences.v1")
+        write.call(this, "offerbound.plan.v2.pending", crypto.randomUUID());
+      write.call(this, key, value);
+    };
+  });
+  await page.goto("/targets");
+  await page.getByRole("button", { name: "Add target" }).click();
+  await page.getByLabel("Company name").fill("First writer");
+  await page.getByText("Save target").click();
+  await expect(page.getByRole("heading", { name: "First writer", exact: true })).toBeVisible();
+  await page.evaluate(() => localStorage.removeItem("offerbound.plan.v2.pending"));
+  await page.goto("/agents");
+  await page.getByLabel("Appearance").selectOption("dark");
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  await expect(page.getByText(/Could not save defaults/)).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem("offerbound.plan.v2.pending"));
+  await page.reload();
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  expect(JSON.parse(await download(page)).companies).toMatchObject([{ name: "First writer" }]);
+});
+
+test("restore waits for a prior writer and rejects its outdated preview", async ({ page }) => {
+  await page.goto("/agents");
+  await inspect(page, legacyBackup());
+  await page.evaluate(() => new Promise<void>(ready => {
+    void navigator.locks.request("offerbound-plan-writers", { mode: "shared" }, () =>
+      new Promise<void>(release => {
+        window.addEventListener("finish-edit", () => {
+          localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+            companies: [{ id: crypto.randomUUID(), name: "Retained", roles: [] }], selected: null, attempts: [],
+          }));
+          release();
+        }, { once: true });
+        ready();
+      }));
+  }));
+  await confirmRestore(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("offerbound.plan.v2.pending"))).not.toBeNull();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-edit")));
+  await expect(page.getByText(/Workspace changed/)).toBeVisible();
+  await page.reload();
+  expect(JSON.parse(await download(page))).toMatchObject({ companies: [{ name: "Retained" }], drafts: [], versions: [] });
+});
+
+test("an ordinary target save cannot succeed inside restore publication", async ({ page }) => {
+  await page.goto("/agents");
+  await page.evaluate(() => {
+    const frame = document.createElement("iframe");
+    frame.src = "/targets";
+    frame.id = "writer";
+    document.body.append(frame);
+  });
+  const writer = page.frameLocator("#writer");
+  await writer.getByRole("button", { name: "Add target" }).click();
+  await writer.getByLabel("Company name").fill("Interleaved target");
+  const data = legacyBackup();
+  await inspect(page, data);
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "offerbound.plan.v2.generation") {
+        document.querySelector<HTMLIFrameElement>("#writer")!.contentDocument!
+          .querySelector<HTMLFormElement>("#add-company form")!.requestSubmit();
+      }
+      write.call(this, key, value);
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await expect(writer.getByText(/Could not save/)).toBeVisible();
+  await writer.getByText("Save target").click();
+  await expect(writer.getByRole("heading", { name: "Interleaved target", exact: true })).toBeVisible();
+  const exported = JSON.parse(await download(page));
+  expect(exported.companies.map((c: { name: string }) => c.name)).toEqual(["Cedar", "Interleaved target"]);
+});
+
+for (const published of [false, true]) {
+  test("recover " + (published ? "published defaults" : "staged plan") + " without inactive workspace copies", async ({ page }) => {
+    await page.goto("/agents");
+    const data = legacyBackup();
+    const empty = { ...data, schemaVersion: 2, companies: [], drafts: [], versions: [], attempts: [], standaloneRoles: [] };
+    await inspect(page, { ...empty, standaloneRoles: data.standaloneRoles });
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    const previous = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2.generation"));
+    await inspect(page, published ? { ...empty, defaults: { appearance: "dark", timeZone: "UTC", cadence: "Weekly" } }
+      : { ...empty, standaloneRoles: [{ ...data.standaloneRoles[0], id: crypto.randomUUID(), title: "Analyst" }] });
+    if (published) await page.getByLabel("Replace General defaults").check();
+    await page.evaluate(published => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === "offerbound.plan.v2.generation") {
+          IDBDatabase.prototype.transaction = () => { throw Error("Interrupted"); };
+          if (!published) throw Error("Interrupted");
+        }
+        write.call(this, key, value);
+      };
+    }, published);
+    await confirmRestore(page);
+    await expect(page.getByText(published ? /Restore complete/ : /Restore failed/)).toBeVisible();
+    await page.goto("/experience");
+    await expect(page.getByLabel("Paste resume")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("offerbound.plan.v2.pending"))).toBeNull();
+    const active = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2.generation"));
+    expect(active === previous).toBe(!published);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("offerbound.plan.v2")).sort()))
+      .toEqual(["offerbound.plan.v2.generation", "offerbound.plan.v2." + active].sort());
+    await page.goto("/agents");
+    expect(JSON.parse(await download(page)).standaloneRoles).toEqual(data.standaloneRoles);
+    if (published) await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  });
+}
+
+for (const interrupted of [false, true]) {
+  test(`a committed journal preserves v1 during ${interrupted ? "interrupted" : "immediate"} cleanup`, async ({ page }) => {
+    const data = legacyBackup();
+    const legacy = JSON.stringify({ companies: [{ id: crypto.randomUUID(), name: "Pine", roles: [] }],
+      selected: null, attempts: [] });
+    await page.goto("/agents");
+    await page.evaluate(legacy => {
+      localStorage.setItem("offerbound.plan.v1", legacy);
+      localStorage.setItem("offerbound.plan.v2", JSON.stringify({ companies: [], selected: null, attempts: [] }));
+    }, legacy);
+    await page.reload();
+    await inspect(page, data);
+    if (interrupted) await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        write.call(this, key, value);
+        if (key === "offerbound.plan.v2.generation")
+          IDBDatabase.prototype.transaction = () => { throw Error("Cleanup interrupted"); };
+      };
+    });
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+    await page.goto("/experience");
+    await expect(page.getByText("Open and edit")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v1"))).toBe(legacy);
+    expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
+    await page.goto("/agents");
+    await inspect(page, data);
+    await expect(page.getByText("No changes selected.")).toBeVisible();
+  });
+}
+
+test("behavioral history respects the editor's request limits without limiting drafts or historical engines", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const receipt = { date: "2026-01-01T00:00:00Z", provider: "codex", engine: "historical-engine",
+    outcome: "Completed", usage: {} };
+  const feedback = { evidence: "", relationship: "inconclusive", verdict: "Insufficient evidence",
+    reason: "Missing decision", followUp: "Why?" };
+  await page.goto("/agents");
+  for (const excess of ["none", "answer", "prompt", "expectation", "unsent", "draft"]) {
+    const answer = "A".repeat(excess === "answer" || excess === "draft" ? 8001 : 8000);
+    const question = { id: id(), type: "Behavioral" as const, text: "Why?", roles: [], criteria: ["Judgment"],
+      detail: "Q".repeat(excess === "prompt" || excess === "draft" ? 5996 : 5995) };
+    const start = "Company signal: Ownership\nSource: Interview\nCandidate notes: ";
+    const end = "\nExample in action: None recorded\nConnect only observed behavior to this signal. Missing evidence is insufficient.";
+    const signal = { id: id(), name: "Ownership", source: "Interview",
+      notes: "N".repeat((excess === "expectation" || excess === "unsent" ? 3001 : 3000) - start.length - end.length) };
+    const interrupted = excess === "expectation" || excess === "prompt";
+    const evaluation = { id: id(), answer, revision: 1, rubric: 1, runbook: 2,
+      target: "No role · General baseline", complete: !interrupted, findings: [
+        { ...behavioralAnchors(question)[0], receipt: { ...receipt, id: id() }, feedback },
+        { name: signal.name, signal, expectation: start + signal.notes + end,
+          receipt: { ...receipt, id: id(), outcome: interrupted ? "Canceled" : "Completed" },
+          feedback: interrupted ? undefined : feedback },
+      ] };
+    if (excess === "unsent") {
+      evaluation.complete = false;
+      evaluation.findings.pop();
+    }
+    const session = { id: id(), question, answer, revision: 1, label: "Standalone",
+      ...(excess === "none" || excess === "answer" ? { finished: "2026-01-02", evaluated: true } : {}),
+      evaluations: excess === "draft" ? [] : [evaluation] };
+    await inspect(page, { format: "offerbound.local-backup", schemaVersion: 2, companies: [
+      { id: id(), name: "Cedar", roles: [], questions: [question], signals: [signal], runbookVersion: 2, sessions: [session] },
+    ], standaloneRoles: [], attempts: [], drafts: [], versions: [] });
+    if (excess === "none" || excess === "draft") await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+    else await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+});
+
+test("historical runbooks agree across evaluations, interrupted prefixes and design scores", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const data = legacyBackup();
+  const company = data.companies[0];
+  const question = { ...company.questions[0], type: "Behavioral" as const, criteria: ["Judgment"] };
+  const signal = { id: id(), name: "Ownership", source: "Interview", notes: "Explain impact" };
+  const expectation = "Company signal: Ownership\nSource: Interview\nCandidate notes: Explain impact\nExample in action: None recorded";
+  const receipt = () => ({ id: id(), date: "2026-01-01T00:00:00Z", provider: "codex",
+    engine: "gpt-6.2-sol", outcome: "Completed", usage: {} });
+  const feedback = { evidence: "Delivered", relationship: "demonstrates", verdict: "Meets bar",
+    reason: "Concrete action", followUp: "Impact?" };
+  const session = { ...company.sessions[0], question };
+  const evaluation = () => ({
+    id: id(), revision: 1, answer: session.answer, story: session.story, origin: session.origin,
+    rubric: 1, runbook: 2, target: "Role: Engineer", complete: true,
+    findings: [{ ...behavioralAnchors(question)[0], receipt: receipt(), feedback },
+      { name: signal.name, signal, receipt: receipt(), feedback,
+        expectation: expectation + "\nConnect only observed behavior to this signal. Missing evidence is insufficient." }],
+  });
+  const designQuestion = { id: id(), type: "System design", text: "Design a queue", detail: "", roles: [] };
+  const answer = { fields: { API: "POST /jobs" }, scene: "", diagramRevision: 0, level: "Senior" };
+  const task = { kind: "design", question: designQuestion.text, constraints: "", version: 1, rubric: 1,
+    runbook: 2, company: "Cedar", role: "", level: "Senior", anchor: anchors.Senior, brief: [],
+    evidence: [{ field: "API", value: "POST /jobs" }] };
+  const designFeedback = { evidence: "POST /jobs", strength: "Endpoint", judgment: "Supported", next: "Retries?" };
+  const target = "Cedar · No role · Standalone";
+  const report = { answer, target, revision: 2, rubric: 1, runbook: 2, complete: true, cards: [
+    { task: { ...task, mode: "Score", section: "API", expectation: expectations.API, context: [] },
+      receipt: receipt(), feedback: { ...designFeedback, score: 3 } },
+    { task: { ...task, mode: "Company", section: "Company signals", expectation },
+      receipt: receipt(), feedback: { ...designFeedback, score: 0 } },
+  ] };
+  const design = { id: id(), question: designQuestion, revision: 2, label: "Standalone", answer: "API: POST /jobs",
+    design: { target, answer, reports: [report] } };
+  const interrupted = evaluation();
+  interrupted.complete = false;
+  interrupted.findings.pop();
+  interrupted.findings[0].receipt.outcome = "Canceled";
+  Reflect.deleteProperty(interrupted.findings[0], "feedback");
+  const canceled = evaluation();
+  canceled.complete = false;
+  canceled.findings[1].receipt.outcome = "Canceled";
+  Reflect.deleteProperty(canceled.findings[1], "feedback");
+  const repeated = evaluation();
+  const prefix = evaluation();
+  prefix.complete = false;
+  prefix.findings.pop();
+  const behavioral = { ...session, evaluations: [interrupted, prefix, evaluation(), canceled, repeated] };
+  const snapshot = () => ({ ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 3,
+    signals: [{ ...signal, notes: "Revised guidance" }], questions: [question, designQuestion],
+    sessions: [behavioral, design] }] });
+  await page.goto("/agents");
+  const finished = "2026-01-02";
+  for (const [role, level, valid] of [
+    [undefined, "Senior", false], [undefined, "General", true], [session.role, "Senior", true],
+  ] as const) {
+    const draft = { ...design, role, revision: 1, design: {
+      target: role ? "Cedar · Engineer · Role level: Senior · Standalone" : target, answer: { ...answer, level }, reports: [],
+    } };
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company,
+      roles: [{ ...company.roles[0], level: "Senior" }], questions: [designQuestion], sessions: [draft] }] });
+    await expect(page.getByText(valid ? "Practice sessions (1)" : "Duplicate ID or broken reference")).toBeVisible();
+  }
+  const retry = { ...interrupted, runbook: 3 };
+  const section = { ...report, runbook: 3, check: "API", cards: [{
+    task: { ...task, runbook: 3, mode: "Check", section: "API", expectation: expectations.API },
+    receipt: receipt(), feedback: { ...designFeedback, score: 0 },
+  }] };
+  const partial = { ...report, runbook: 3, complete: false, cards: [{
+    task: { ...report.cards[0].task, runbook: 3 }, receipt: { ...receipt(), outcome: "Canceled" },
+  }] };
+  const longSignal = structuredClone(design);
+  longSignal.design.reports[0].cards[1].task.expectation = expectation.replace(signal.notes, "N".repeat(3000));
+  const stopped = { ...session, evaluations: [prefix] };
+  for (const sessions of [[longSignal], [stopped, longSignal], [longSignal, stopped]]) {
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0], sessions }] });
+    await expect(page.getByText(sessions.length === 1 ? "Practice sessions (1)" : "Duplicate ID or broken reference")).toBeVisible();
+  }
+  for (const mode of ["Check", "Score", "Company", "Unsent company"]) {
+    const check = mode === "Check";
+    const withSignal = mode === "Company" || mode === "Unsent company";
+    const base = check ? section : mode === "Unsent company" ? partial : report;
+    const coach = check ? section.cards[0].task : report.cards[withSignal ? 1 : 0].task;
+    const { provider, engine } = receipt();
+    const room = 65536 - Buffer.byteLength(JSON.stringify({ provider, engine, coach }));
+    for (const extra of [0, 1]) {
+      const padding = "界".repeat(Math.floor(room / 3)) + "x".repeat(room % 3 + extra);
+      const value = "POST /jobs" + (withSignal ? "" : padding);
+      const notes = signal.notes + (withSignal ? padding : "");
+      const snapshotAnswer = { ...answer, fields: { API: value } };
+      const cards = base.cards.slice(0, mode === "Company" ? 2 : 1).map(card => ({
+        ...card, task: { ...card.task, expectation: card.task.expectation.replace(signal.notes, notes),
+          evidence: [{ field: "API", value }] },
+      }));
+      const saved = { ...design, answer: "API: " + value, design: { target, answer: snapshotAnswer,
+        reports: [{ ...base, answer: snapshotAnswer, cards }] } };
+      await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: base.runbook,
+        signals: withSignal ? [{ ...signal, notes }] : [], questions: [designQuestion], sessions: [saved] }] });
+      await expect(page.getByText(extra ? "Duplicate ID or broken reference" : "Practice sessions (1)")).toBeVisible();
+    }
+  }
+  for (const attempt of [
+    { ...session, evaluations: [evaluation(), retry] },
+    ...[partial, section].map(last => ({ ...design, design: { ...design.design, reports: [report, last] } })),
+  ]) {
+    for (const evaluated of [true, false]) {
+      await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0],
+        sessions: [{ ...attempt, finished, evaluated }] }] });
+      await expect(page.getByText(evaluated ? "Duplicate ID or broken reference" : "Practice sessions (1)")).toBeVisible();
+    }
+  }
+  await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0], sessions: [
+    { ...session, finished, evaluated: true, evaluations: [evaluation(), interrupted] },
+    { ...design, finished, evaluated: true },
+  ] }] });
+  await expect(page.getByText("Practice sessions (2)")).toBeVisible();
+  for (const sessions of [[behavioral, design], [design, behavioral]]) {
+    const backup = snapshot();
+    backup.companies[0].sessions = sessions;
+    await inspect(page, backup);
+    await expect(page.getByText("Practice sessions (2)")).toBeVisible();
+  }
+  const exhausted = evaluation();
+  exhausted.complete = false;
+  for (const evaluations of [[exhausted, evaluation()], [evaluation(), exhausted]]) {
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0],
+      sessions: [{ ...session, evaluations }] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0],
+    sessions: [{ ...design, design: { ...design.design, reports: [{ ...report, complete: false, cards: report.cards.slice(0, 1) }] } }] }] });
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  for (const field of ["revision", "runbook"] as const) {
+    const later = structuredClone(interrupted);
+    later[field] = field === "revision" ? 2 : 3;
+    const history = { ...behavioral, revision: 2, evaluations: [later, evaluation()] };
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 3,
+      questions: [question], sessions: [history] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+    history.evaluations.reverse();
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 3,
+      questions: [question], sessions: [history] }] });
+    await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  }
+  design.design.target = " · No role · Standalone";
+  await inspect(page, snapshot());
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  design.design.target = target;
+  for (const entry of [repeated.findings[1], report.cards[1]]) {
+    entry.receipt.engine = "another-engine";
+    await inspect(page, snapshot());
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+    entry.receipt.engine = "gpt-6.2-sol";
+  }
+  const companyTask = report.cards[1].task;
+  companyTask.expectation = expectation.replace("Explain impact", "Changed");
+  await inspect(page, snapshot());
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  companyTask.expectation = expectation;
+  const finding = repeated.findings[1];
+  Object.assign(finding, { signal: { ...signal, id: id() } });
+  await inspect(page, snapshot());
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  Object.assign(finding, { signal: { ...signal, notes: "Changed" },
+    expectation: finding.expectation.replace("Explain impact", "Changed") });
+  await inspect(page, snapshot());
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  repeated.findings.pop();
+  await inspect(page, snapshot());
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const pending = { ...session, evaluations: [prefix] };
+  const moreCriteria = { ...question, criteria: ["Judgment", "Collaboration"] };
+  await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 2,
+    questions: [moreCriteria], sessions: [{ ...pending, question: moreCriteria }] }] });
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  const backup = { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 2,
+    signals: [signal], questions: [question], sessions: [pending] }] };
+  await inspect(page, backup);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const raw = await download(page);
+  expect(JSON.parse(raw).companies[0].sessions[0].evaluations).toEqual([prefix]);
+  await inspect(page, raw);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
+});
+
+test("shared Experience, runbooks and historical assessment evidence round-trip privately", async ({ page }) => {
+  const data = legacyBackup();
+  const company = data.companies[0], s = company.sessions[0];
+  const receipt = {
+    id: crypto.randomUUID(), date: "2026-01-01T00:00:00.000Z", provider: "codex",
+    engine: "gpt-6.2-sol", outcome: "Completed", usage: {},
+  };
+  const signal = { id: crypto.randomUUID(), name: "Ownership", notes: "Check impact", source: "Interview" };
+  const question = { ...s.question, type: "Behavioral" as const, criteria: ["Judgment"] };
+  const sharedCompanies = structuredClone(data.drafts[0].companies);
+  sharedCompanies[0].roles[0].stories[0].approved = false;
+  const evaluation = {
+    id: crypto.randomUUID(), revision: 1, answer: s.answer, story: s.story, origin: s.origin,
+    rubric: 1, runbook: 1, target: 'Role: "Former · Engineer" · Location: West', complete: true,
+    findings: [{ name: "Judgment", expectation: behavioralAnchors(question)[0].expectation, receipt, feedback: {
+      evidence: s.answer, relationship: "demonstrates", verdict: "Meets bar", reason: "Good", followUp: "Impact?",
+    } }],
+  };
+  const backup = {
+    ...data, schemaVersion: 2,
+    shared: { template: data.drafts[0].template, companies: sharedCompanies, revision: 3 },
+    companies: [{ ...company, questions: [question], signals: [signal], runbookVersion: 2,
+      reuse: [{ round: company.practice[0].round, attempt: data.attempts[0].id }],
+      sessions: [{ ...s, question, answer: "Newer answer", revision: 3, evaluations: [evaluation], changes: [{
+        evaluation: evaluation.id, criterion: "Core · 1 · Judgment", context: "Checked metrics",
+        receipt: { ...receipt, id: crypto.randomUUID() }, proposal: "Delivered\n\nChecked metrics", applied: true,
+      }] }] }],
+    attempts: [{ ...data.attempts[0], assessments: [{
+      ...receipt, id: crypto.randomUUID(), version: "1", assistance: "", answer: "Earlier answer",
+      feedback: { finding: "Check capacity", exercise: "Size a queue" },
+    }] }],
+  };
+  await page.goto("/agents");
+  const history = structuredClone(backup);
+  const draft = history.companies[0].sessions[0];
+  const first = draft.changes[0];
+  const second = structuredClone(evaluation);
+  second.id = crypto.randomUUID();
+  second.revision = 2;
+  second.answer = first.proposal;
+  second.findings[0].receipt.id = crypto.randomUUID();
+  second.findings[0].feedback.evidence = second.answer;
+  draft.evaluations.push(second);
+  const next = { ...first, evaluation: second.id, context: "Verified impact",
+    proposal: second.answer + "\n\nVerified impact", receipt: { ...receipt, id: crypto.randomUUID() } };
+  draft.answer = next.proposal;
+  Object.assign(draft, { rewritten: true });
+  const canceled = { ...first, applied: false, receipt: { ...receipt, id: crypto.randomUUID(), outcome: "Canceled" } };
+  Reflect.deleteProperty(canceled, "proposal");
+  const unused = { ...first, applied: false, receipt: { ...receipt, id: crypto.randomUUID() } };
+  draft.changes = [canceled, unused, first, next];
+  await inspect(page, history);
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  const retry = structuredClone(evaluation);
+  retry.id = crypto.randomUUID();
+  retry.findings[0].receipt.id = crypto.randomUUID();
+  draft.evaluations.splice(1, 0, retry);
+  draft.changes = [unused, { ...first, evaluation: retry.id }, next];
+  await inspect(page, history);
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  const failedRewrite = { ...canceled, receipt: { ...canceled.receipt, outcome: "Failed" } };
+  const expanded = { ...question, criteria: ["Judgment", "Collaboration"] };
+  const complete = { ...evaluation, findings: [...evaluation.findings, {
+    ...behavioralAnchors(expanded)[1], feedback: evaluation.findings[0].feedback,
+    receipt: { ...receipt, id: crypto.randomUUID() },
+  }] };
+  const partial = { ...retry, complete: false };
+  const laterPartial = { ...partial, id: crypto.randomUUID(), findings: [
+    { ...partial.findings[0], receipt: { ...receipt, id: crypto.randomUUID() } },
+  ] };
+  const laterComplete = { ...complete, id: crypto.randomUUID(), findings: complete.findings.map(finding => ({
+    ...finding, receipt: { ...receipt, id: crypto.randomUUID() },
+  })) };
+  for (const change of [first, unused, failedRewrite, canceled]) {
+    for (const [evaluations, source, valid] of [
+      [[partial], partial, true],
+      [[complete, partial], partial, false],
+      [[complete, partial], complete, true],
+      [[partial, complete], partial, !change.applied],
+      [[partial, laterPartial], partial, !change.applied],
+      [[complete, laterComplete], complete, !change.applied],
+      [[complete, { ...partial, runbook: 2 }], complete, !change.applied],
+      [[complete, { ...partial, runbook: 2 }], partial, true],
+    ] as const) {
+      const attributed = { ...change, evaluation: source.id };
+      const saved = { ...s, question: expanded, evaluations, changes: [attributed],
+        ...(change.applied ? { revision: 2, answer: first.proposal, rewritten: true } : {}) };
+      await inspect(page, { ...backup, companies: [{ ...company, questions: [expanded], runbookVersion: 2,
+        signals: [signal], sessions: [saved] }] });
+      await expect(page.getByText(valid ? "Practice sessions (1)" : "Duplicate ID or broken reference")).toBeVisible();
+    }
+  }
+  for (const changes of [
+    [next, first], [first, next, canceled], [first, next, unused],
+    ...[canceled, failedRewrite, unused].flatMap(change => [
+      [first, change, next], [first, { ...change, evaluation: retry.id }, next],
+    ]),
+  ]) {
+    draft.changes = changes;
+    await inspect(page, history);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, { ...backup, shared: { ...backup.shared, revision: 0 } });
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  for (const patch of [{ approved: true }, { excerpt: "Hidden source" }, { proposal: "Hidden wording" }]) {
+    const invalid = structuredClone(backup);
+    Object.assign(invalid.shared.companies[0].roles[0].stories[0], patch);
+    await inspect(page, invalid);
+    await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  }
+  await inspect(page, { ...backup, shared: { ...backup.shared,
+    template: { ...backup.shared.template, summary: "Private resume summary" } } });
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  const signalFinding = { ...evaluation.findings[0], name: signal.name, signal,
+    expectation: "Unrelated signal", receipt: { ...receipt, id: crypto.randomUUID() } };
+  const wrongSignal = structuredClone(backup);
+  wrongSignal.companies[0].sessions[0].evaluations[0].findings.push(signalFinding);
+  await inspect(page, wrongSignal);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  for (const target of ["Cedar", "No role · General baseline", "Role: Engineer · Level: Senior"]) {
+    const invalid = structuredClone(backup);
+    invalid.companies[0].sessions[0].evaluations[0].target = target;
+    await inspect(page, invalid);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  const unscoped = structuredClone(backup);
+  Reflect.deleteProperty(unscoped.companies[0].sessions[0], "role");
+  await inspect(page, unscoped);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  unscoped.companies[0].sessions[0].evaluations[0].target = "No role · General baseline";
+  await inspect(page, unscoped);
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  const wrongCriterion = structuredClone(backup);
+  wrongCriterion.companies[0].sessions[0].evaluations[0].findings[0].expectation = "Explain the impact";
+  await inspect(page, wrongCriterion);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const finished = { ...s, question, finished: "2026-01-02", evaluated: false, evaluations: [evaluation] };
+  await inspect(page, { ...backup, companies: [{ ...company, questions: [question], sessions: [finished] }] });
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  await inspect(page, { ...backup, companies: [{ ...company, questions: [question], runbookVersion: 2,
+    sessions: [{ ...finished, evaluated: true }] }] });
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  for (const patch of [{ criterion: "Unknown" }, { proposal: undefined }, { proposal: "Unrelated" },
+    { context: "Changed" }, { receipt: { ...receipt, id: crypto.randomUUID(), outcome: "Failed" } }]) {
+    const invalid = structuredClone(backup);
+    Object.assign(invalid.companies[0].sessions[0].changes[0], patch);
+    await inspect(page, invalid);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  const repeated = structuredClone(backup);
+  repeated.companies[0].sessions[0].evaluations.push({
+    ...evaluation, id: crypto.randomUUID(), answer: "Different answer",
+    findings: [{ ...evaluation.findings[0], receipt: { ...receipt, id: crypto.randomUUID() },
+      feedback: { ...evaluation.findings[0].feedback, evidence: "Different answer" } }],
+  });
+  await inspect(page, repeated);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const failed = structuredClone(backup);
+  failed.attempts[0].assessments[0].outcome = "Failed";
+  await inspect(page, failed);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const incorrect = structuredClone(backup);
+  incorrect.companies[0].sessions[0].evaluations[0].findings[0].feedback.evidence = "Deliver";
+  await inspect(page, incorrect);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  await inspect(page, backup);
+  await expect(page.getByText("Shared Profile and Work Experience (1)")).toBeVisible();
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/experience");
+  await page.getByRole("button", { name: "Profile", exact: true }).click();
+  await expect(page.getByText("Riley", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Work Experience", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cedar Engineer 1 story" })).toBeVisible();
+  await page.goto("/agents");
+  const raw = await download(page);
+  expect(raw).not.toContain(questions[0].prompt);
+  expect(JSON.parse(raw)).toMatchObject({ shared: backup.shared, attempts: backup.attempts, companies: backup.companies });
+  await inspect(page, raw);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
+  const conflict = JSON.parse(raw);
+  conflict.shared.template.name = "Riley Stone";
+  await inspect(page, conflict);
+  await expect(page.getByText("Shared Profile and Work Experience (1)").locator("..")).toContainText("1 conflict");
+  const broken = JSON.parse(raw);
+  broken.companies[0].sessions[0].evaluations[0].origin.versionId = data.versions[1].versionId;
+  await inspect(page, broken);
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  expect(await download(page)).toEqual(raw);
+});
+
+test("a shared store failure rolls back resumes and leaves the plan untouched", async ({ page }) => {
+  const data = legacyBackup();
+  await page.goto("/agents");
+  await inspect(page, { ...data, schemaVersion: 2,
+    shared: { template: data.drafts[0].template, companies: [], revision: 1 } });
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function(value, key) {
+      const request = add.call(this, value, key);
+      if (this.name === "records" && key === "shared") this.transaction.abort();
+      return request;
+    };
+  });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore failed/)).toBeVisible();
+  await page.reload();
+  expect(await page.evaluate(() => localStorage.getItem("offerbound.plan.v2"))).toBeNull();
+  expect(JSON.parse(await download(page))).toEqual({
+    format: data.format, schemaVersion: 2, companies: [], drafts: [], versions: [], attempts: [], standaloneRoles: [],
+  });
+});
+
+test("General recovers unreadable legacy preferences and preserves future keys", async ({ page }) => {
+  await page.goto("/agents");
+  await page.evaluate(() => localStorage.setItem("offerbound.preferences.v1", "{"));
+  await page.getByLabel("Appearance").selectOption("dark");
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  await page.evaluate(() => localStorage.setItem("offerbound.preferences.v1",
+    JSON.stringify({ appearance: "dark", future: "preserve" })));
+  await page.getByLabel("Appearance").selectOption("light");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.preferences.v1")!).future)).toBe("preserve");
 });

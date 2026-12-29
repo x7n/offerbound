@@ -17,7 +17,7 @@ const common = {
   answer: z.string().max(answerLimit).regex(/\S/),
   expectation: text,
 };
-const check = z.strictObject({
+export const criterion = z.strictObject({
   kind: z.literal("criterion"),
   ...common,
 });
@@ -33,7 +33,7 @@ export const coaching = z
   .strictObject({
     provider,
     engine: z.string(),
-    coach: z.discriminatedUnion("kind", [check, revision, designTask]),
+    coach: z.discriminatedUnion("kind", [criterion, revision, designTask]),
   })
   .refine((r) => providers[r.provider].engines.includes(r.engine));
 export type Coaching = z.infer<typeof coaching>;

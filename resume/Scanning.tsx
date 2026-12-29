@@ -375,7 +375,7 @@ export function useUploadScan(
         let checkedOnce = false;
         const initial = snapshot();
         const before = initial.draft.revision;
-        const savedRevision = await currentRevision(initial.id, before).catch(() => false);
+        const savedRevision = await currentRevision(initial).catch(() => false);
         if (!mounted) return;
         if (!savedRevision) {
           setStatus("Draft changed in another tab. Reload before scanning.");
@@ -463,7 +463,7 @@ export function useUploadScan(
         const unchanged =
           saved &&
           !edited.current &&
-          (await currentRevision(initial.id, before + 1).catch(() => false));
+          (await currentRevision(initial, before + 1).catch(() => false));
         if (!unchanged || edited.current || signal.aborted || !current()) {
           if (!mounted) return;
           setStatus(

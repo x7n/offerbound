@@ -1,3 +1,6 @@
+import { readPlanStorage, readWorkspace, writeWorkspace } from "./plan";
+import { preferencesFrom, storedPreferences, zones, type Defaults } from "./preferences";
+import { frequencies } from "./watches";
 import {
   createContext,
   useContext,
@@ -8,7 +11,7 @@ import {
 } from "react";
 
 const key = "offerbound.preferences.v1";
-const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
+
 const LocalDate = createContext("");
 
 const LocalTime = createContext("");
@@ -23,7 +26,13 @@ export function useLocalDate() {
 
 function read() {
   try {
-    return localStorage.getItem(key);
+    const plan = JSON.parse(readPlanStorage() || "null");
+    const raw = localStorage.getItem(key);
+    // A restore publishes a new generation in the same write as the plan.
+    // Later General edits stay in preferences and can never overwrite records.
+    if (plan?.defaults && storedPreferences(raw).generation !== plan.defaults.generation)
+      return JSON.stringify(plan.defaults);
+    return raw;
   } catch {
     return null;
   }
@@ -31,30 +40,21 @@ function read() {
 
 function subscribe(refresh: () => void) {
   window.addEventListener("storage", refresh);
+  window.addEventListener("planchange", refresh);
   window.addEventListener("preferenceschange", refresh);
   return () => {
     window.removeEventListener("storage", refresh);
+    window.removeEventListener("planchange", refresh);
     window.removeEventListener("preferenceschange", refresh);
   };
 }
 
-function usePreferences() {
+export function usePreferences() {
   return preferencesFrom(useSyncExternalStore(subscribe, read, () => null));
 }
 
-function preferencesFrom(raw: string | null) {
-  try {
-    const value = JSON.parse(raw ?? "null");
-    return {
-      appearance:
-        value?.appearance === "light" || value?.appearance === "dark"
-          ? String(value.appearance)
-          : "system",
-      timeZone: zones.includes(value?.timeZone) ? String(value.timeZone) : "",
-    };
-  } catch {
-    return { appearance: "system", timeZone: "" };
-  }
+export function currentDefaults() {
+  return preferencesFrom(read());
 }
 
 export function General() {
@@ -62,8 +62,13 @@ export function General() {
   const [error, setError] = useState(false);
   function save(change: Partial<typeof preferences>) {
     try {
-      const latest = preferencesFrom(localStorage.getItem(key));
-      localStorage.setItem(key, JSON.stringify({ ...latest, ...change }));
+      const workspace = readWorkspace();
+      if (!workspace) throw Error();
+      const defaults = { ...currentDefaults(), ...change };
+      const existing = storedPreferences(localStorage.getItem(key));
+      if (!writeWorkspace(workspace.isCurrent, key, JSON.stringify({
+        ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
+      }))) throw Error();
       window.dispatchEvent(new Event("preferenceschange"));
       setError(false);
     } catch {
@@ -81,7 +86,7 @@ export function General() {
           Appearance
           <select
             value={preferences.appearance}
-            onChange={(e) => save({ appearance: e.target.value })}
+            onChange={(e) => save({ appearance: e.target.value as Defaults["appearance"] })}
           >
             <option value="system">System</option>
             <option value="light">Light</option>
@@ -98,6 +103,13 @@ export function General() {
             {zones.map((zone) => (
               <option key={zone}>{zone}</option>
             ))}
+          </select>
+        </label>
+        <label>
+          Default frequency for new watches
+          <select value={preferences.cadence}
+            onChange={e => save({ cadence: e.target.value as Defaults["cadence"] })}>
+            {Object.keys(frequencies).map(f => <option key={f}>{f}</option>)}
           </select>
         </label>
       </div>

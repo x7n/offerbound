@@ -29,7 +29,7 @@ export default function Settings({
           <Connections plan={plan} save={save} agent={agent} />
           <AgentStatus agent={agent} />
         </section>
-        <Backup plan={plan} isCurrent={isCurrent} />
+        <Backup plan={plan} save={save} isCurrent={isCurrent} />
         <General />
       </div>
       <Link href="/practice">Explore practice without sharing</Link>

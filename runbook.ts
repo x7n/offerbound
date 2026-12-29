@@ -2,6 +2,7 @@ import type { Company, Role } from "./plan";
 import type { Prompt } from "./interviews";
 
 export const rubricVersion = 1;
+export const noRoleTarget = "No role · General baseline";
 export const criteria = {
   "Context and stakes": [
     "Identify who was affected and the risk",
@@ -32,6 +33,8 @@ const levels = {
   staff:
     "Resolve ambiguity across teams, align decisions and verify lasting impact.",
 };
+const general = "General baseline · Describe a concrete decision, your contribution and its effect.";
+
 export function anchors(question: Prompt, role?: Role) {
   const level = role?.level.trim().toLowerCase();
   const engineering = /\b(engineer|developer|sre)$/i.test(role?.title.trim() ?? "");
@@ -39,7 +42,8 @@ export function anchors(question: Prompt, role?: Role) {
     engineering &&
     (level === "junior" || level === "senior" || level === "staff")
       ? "Engineering · " + levels[level]
-      : "General baseline · Describe a concrete decision, your contribution and its effect.";
+      : general;
+
   return Object.entries(criteria)
     .filter(
       ([name]) =>
@@ -56,7 +60,7 @@ export function anchors(question: Prompt, role?: Role) {
     }));
 }
 
-export function documentedSignals(company: Company) {
+export function documentedSignals(company: Pick<Company, "signals">) {
   return (company.signals ?? [])
     .filter((signal) => signal.source.trim() || signal.notes.trim())
     .map((signal) => ({
@@ -68,4 +72,8 @@ export function documentedSignals(company: Company) {
         "Example in action: " + (signal.example || "None recorded"),
       ].join("\n"),
     }));
+}
+
+export function signalExpectation(expectation: string) {
+  return expectation + "\nConnect only observed behavior to this signal. Missing evidence is insufficient.";
 }

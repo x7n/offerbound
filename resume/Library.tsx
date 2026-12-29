@@ -29,17 +29,17 @@ export function DeleteResume({
   remove: () => void;
 }) {
   const [confirm, setConfirm] = useState<{
-    revision: number;
+    draft: Resume["draft"];
     status: "unavailable" | "linked" | "clear";
   }>();
-  if (confirm?.revision !== record.draft.revision)
+  if (confirm?.draft !== record.draft)
     return (
       <button
         disabled={disabled}
         onClick={() => {
           const current = readWorkspace();
           setConfirm({
-            revision: record.draft.revision,
+            draft: record.draft,
             status: !current
               ? "unavailable"
               : submissions(current.plan, record.id).size ? "linked" : "clear",
@@ -82,7 +82,7 @@ export function Library({
   records: Resume[];
   busy: boolean;
   setBusy: (busy: boolean) => void;
-  open: (id: string, message?: string) => void;
+  open: (id: string | null, message?: string) => void;
   plan: Plan;
   removed: (id: string) => void;
 }) {
@@ -158,7 +158,7 @@ export function Library({
                   draft.revision,
                 );
                 open(
-                  "library",
+                  null,
                   draft.archived ? "Resume restored." : "Resume archived.",
                 );
               })
@@ -171,7 +171,7 @@ export function Library({
             linked={!!linked.size}
             remove={() =>
               run(async () => {
-                await deleteResume(id, draft.revision);
+                await deleteResume(record);
                 removed(id);
               })
             }
@@ -457,9 +457,12 @@ function VersionActions({
             setBusy(true);
             try {
               const copy = await create(record.source, version, {
-                name: get("name"),
-                targetCompany: get("company") || undefined,
-                targetRole: get("role") || undefined,
+                from: record,
+                fields: {
+                  name: get("name"),
+                  targetCompany: get("company") || undefined,
+                  targetRole: get("role") || undefined,
+                },
               });
               duplicate(copy, form.isConnected);
               setMode("");
