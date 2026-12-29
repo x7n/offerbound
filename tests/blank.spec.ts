@@ -43,7 +43,9 @@ test("untouched blank resumes leave no records or prompts", async ({
   await expect(page.getByText("File limits and privacy")).toHaveCount(0);
   await start(page);
   await targets(page);
-  await expect(page).toHaveURL(/\/targets$/);
+  await expect(
+    page.getByRole("heading", { name: "Where would you like to work?" }),
+  ).toBeVisible();
   await page.goBack();
   await start(page);
   await page.reload();
@@ -88,6 +90,9 @@ test("browser history protects unfinished skill text", async ({ page }) => {
   await page.getByRole("button", { name: "Add skill" }).click();
   const skill = page.getByRole("textbox", { name: "Skill", exact: true });
   await skill.fill("Synthetic skill");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByText("Edit skills").click();
+  await expect(skill).toHaveValue("Synthetic skill");
   await page.evaluate(() => history.back());
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Save draft")).toBeDisabled();
@@ -130,4 +135,27 @@ test("failed first version is atomic and library Start blank is transient", asyn
   await back(page);
   await expect(page.getByText("Open and edit")).toHaveCount(1);
   expect(await counts(page)).toEqual([1, 1, 1]);
+});
+
+test("history without the Navigation API returns to the original entry", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "navigation", { value: undefined }),
+  );
+  await page.goto("/");
+  await targets(page);
+  await expect(
+    page.getByRole("heading", { name: "Where would you like to work?" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Experience" }).click();
+  await start(page);
+  await page.getByLabel("Resume name").fill("Synthetic draft");
+  await page.evaluate(() => history.back());
+  await page.getByRole("dialog").getByText("Leave without saving").click();
+  await expect(
+    page.getByRole("heading", { name: "Where would you like to work?" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
 });

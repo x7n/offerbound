@@ -67,7 +67,7 @@ export function BlankEditor({
   exit,
 }: {
   close: (saved: Resume) => void;
-  exit: () => void;
+  exit: (saved?: boolean) => void;
 }) {
   const router = useRouter();
   const [record, setRecord] = useState(createBlank);
@@ -76,7 +76,7 @@ export function BlankEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
-  const destination = useRef<() => void>(() => {});
+  const destination = useRef<(saved?: boolean) => void>(() => {});
   const dirty = record.draft.revision > 0 || unfinished > 0;
   const blocked = saving || copies > 0 || unfinished > 0;
 
@@ -89,7 +89,7 @@ export function BlankEditor({
     });
   };
 
-  function leave(next: () => void) {
+  function leave(next: (saved?: boolean) => void) {
     if (saving || copies) return;
     if (!dirty) return next();
     destination.current = next;
@@ -122,8 +122,8 @@ export function BlankEditor({
       )
         return;
       event.preventDefault();
-      leave(() => {
-        if (link.href === location.href) exit();
+      leave((saved) => {
+        if (link.href === location.href) exit(saved);
         else void router.push(link.href);
       });
     }
@@ -141,7 +141,7 @@ export function BlankEditor({
     const state = history.state;
     const url = location.href;
     if (dirty || saving || copies) {
-      router.beforePopState(({ as }) => {
+      router.beforePopState(() => {
         if (location.href === url) return false;
         const delta =
           navigation && index !== undefined
@@ -151,8 +151,7 @@ export function BlankEditor({
         else history.pushState(state, "", url);
         leave(() => {
           router.beforePopState(() => true);
-          if (delta) history.go(delta);
-          else void router.replace(as);
+          history.go(delta || -1);
         });
         return false;
       });
@@ -174,7 +173,7 @@ export function BlankEditor({
         : await insertResume(record);
       if (navigate) {
         dialog.current?.close();
-        destination.current();
+        destination.current(true);
       } else close(saved);
     } catch {
       setSaving(false);
@@ -189,7 +188,7 @@ export function BlankEditor({
     : "";
   return (
     <div className="studio">
-      <div className="columns" inert={saving}>
+      <div className="blank-editor" inert={saving}>
         <div className="intro">
           <span className="cap">Blank draft</span>
           <h1 tabIndex={-1}>

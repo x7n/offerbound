@@ -181,58 +181,63 @@ function ExperienceLibrary(workspace: Workspace) {
     setNotice("");
     window.scrollTo(0, 0);
   }
-  if (blank)
-    return (
-      <BlankEditor
-        exit={() => {
-          setBlank(false);
-          void open(null);
-        }}
-        close={(record) => {
-          setBlank(false);
-          if (record.latestVersion)
-            void open(null, "Version 1 saved in this browser.");
-          else {
-            setRecords([record, ...records]);
-            setSelected(record.id);
-          }
-          window.scrollTo(0, 0);
-        }}
-      />
-    );
   if (!current)
     return (
-      <ExperienceTabs busy={libraryBusy || !!importStatus}>
-        {notice && <p role="status">{notice}</p>}
-        {records.length && selected !== "" ? (
-          <Library
-            onBlank={startBlank}
-            busy={libraryBusy}
-            setBusy={setLibraryBusy}
-            records={records}
-            open={open}
-            plan={workspace.plan}
-            removed={deleted}
-          />
-        ) : (
-          <Import
-            onBlank={startBlank}
-            status={importStatus}
-            setStatus={setImportStatus}
-            onCancel={
-              records.length ? () => open(initialSelection(records)) : undefined
-            }
-            workspace={workspace}
-            onCreate={(r, approval) => {
-              setImportStatus("");
-              setApprovedScan(approval ? { id: r.id, approval } : undefined);
-              setRecords((rows) => [r, ...(rows ?? [])]);
-              setSelected(r.id);
-              setNotice("");
+      <>
+        {blank && (
+          <BlankEditor
+            exit={(saved) => {
+              setBlank(false);
+              if (saved) void open(null);
+              else window.scrollTo(0, 0);
+            }}
+            close={(record) => {
+              setBlank(false);
+              if (record.latestVersion)
+                void open(null, "Version 1 saved in this browser.");
+              else {
+                setRecords([record, ...records]);
+                setSelected(record.id);
+              }
+              window.scrollTo(0, 0);
             }}
           />
         )}
-      </ExperienceTabs>
+        {/* Keep the intake mounted so Back preserves the chosen transfer scope. */}
+        <div hidden={blank}>
+          <ExperienceTabs busy={libraryBusy || !!importStatus}>
+            {notice && <p role="status">{notice}</p>}
+            {records.length && selected !== "" ? (
+              <Library
+                onBlank={startBlank}
+                busy={libraryBusy}
+                setBusy={setLibraryBusy}
+                records={records}
+                open={open}
+                plan={workspace.plan}
+                removed={deleted}
+              />
+            ) : (
+              <Import
+                onBlank={startBlank}
+                status={importStatus}
+                setStatus={setImportStatus}
+                onCancel={
+                  records.length ? () => open(initialSelection(records)) : undefined
+                }
+                workspace={workspace}
+                onCreate={(r, approval) => {
+                  setImportStatus("");
+                  setApprovedScan(approval ? { id: r.id, approval } : undefined);
+                  setRecords((rows) => [r, ...(rows ?? [])]);
+                  setSelected(r.id);
+                  setNotice("");
+                }}
+              />
+            )}
+          </ExperienceTabs>
+        </div>
+      </>
     );
   return (
     <Studio
