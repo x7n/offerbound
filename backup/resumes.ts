@@ -13,7 +13,10 @@ const story = z.object({
   origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
 });
 // inspect() rejects any input changed by projection, including extra answer text.
-const savedStory = story.extend({ confirmation: confirmation.optional() }).transform(item => {
+const savedStory = story.extend({
+  confirmation: confirmation.optional(),
+  legacyAuthored: z.literal(true).optional(),
+}).transform(item => {
   const evidence = backupConfirmation(item);
   if (evidence) return { ...item, confirmation: evidence };
   delete item.confirmation;

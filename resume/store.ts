@@ -40,6 +40,7 @@ const story = z.object({
   approved: z.boolean(),
   reviewedAfterRestore: z.literal(true).optional(),
   detected: z.boolean().optional(),
+  legacyAuthored: z.literal(true).optional(),
   proposal: z.string(),
   origin: z
     .object({
@@ -317,6 +318,7 @@ function versionCompanies(companies: Company[]) {
           contribution: story.contribution,
           outcome: story.outcome,
           excerpt: story.excerpt,
+          legacyAuthored: story.legacyAuthored,
           wording: story.wording,
           confirmation: story.confirmation,
           approved: story.approved,

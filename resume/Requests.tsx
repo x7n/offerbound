@@ -39,6 +39,7 @@ export function Requests({
   stale,
   ready,
   record,
+  savedRecord,
   change,
   workspace,
   busy,
@@ -53,6 +54,7 @@ export function Requests({
   setScan: (scan?: Scan) => void;
   activeRef: RefObject<AbortController | null>;
   record: Resume;
+  savedRecord: () => Resume | undefined;
   change: (edit: Parameters<Change>[0]) => Promise<boolean>;
   workspace: Workspace;
   busy: boolean;
@@ -107,7 +109,7 @@ export function Requests({
     .join("/");
   if (
     preview &&
-    ((!importing && preview.revision !== draft.revision) ||
+    (preview.revision !== draft.revision ||
       preview.testIds !== testIds ||
       !profileIds.some((id) => preview.profileIds.includes(id)))
   ) {
@@ -163,15 +165,6 @@ export function Requests({
     reset();
     let completed = 0;
     let stories = 0;
-    async function checkRevision() {
-      if (
-        !importing &&
-        !(await currentRevision(record, preview!.revision + completed))
-      )
-        throw Error("Stale review");
-      controller.signal.throwIfAborted();
-      if (!workspace.isCurrent()) throw Error();
-    }
     try {
       for (const input of preview.requests) {
         const { task, provider, engine } = input;
@@ -232,7 +225,14 @@ export function Requests({
             location.protocol !== "http:"
           )
             throw Error();
-          await checkRevision();
+          const current = savedRecord();
+          if (!current || (!importing && current.draft.revision !== preview.revision + completed) ||
+              !await currentRevision(current).catch(() => false) || current !== savedRecord()) {
+            setStatus("Stopped before sending. Check saved changes and reopen the draft.");
+            return;
+          }
+          controller.signal.throwIfAborted();
+          if (!workspace.isCurrent()) throw Error();
           const res = await fetch("/local-resume", {
             method: "POST",
             headers: {
@@ -249,7 +249,10 @@ export function Requests({
           if (!res.ok) throw Error();
           const data = await readResult(res, show);
           receipt.usage = data.usage;
-          await checkRevision();
+          if (!importing && !await currentRevision(record, preview.revision + completed))
+            throw Error("Stale review");
+          controller.signal.throwIfAborted();
+          if (!workspace.isCurrent()) throw Error();
           const output = validateOutput(task, data.feedback);
           if (!output) throw Error();
           receipt.outcome = "Completed";

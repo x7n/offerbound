@@ -1964,6 +1964,65 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await expect(baseline).toHaveCount(0);
 });
 
+for (const edit of ["rename", "version"]) {
+  test("manual extraction stops after a cross-tab " + edit, async ({ page, context }) => {
+    const { stream } = await upload(page, source, false, "local");
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Choose experience excerpts").click();
+    await page.locator(".requests").getByRole("checkbox").check();
+    await page.getByText("Preview requests").click();
+    const other = await context.newPage();
+    await other.goto("/experience");
+    if (edit === "rename") {
+      await other.getByLabel("Resume name").fill("Changed elsewhere");
+      await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    } else {
+      await other.getByText("Save as a resume", { exact: true }).click();
+      await expect(other.getByText("Open and edit", { exact: true })).toBeVisible();
+    }
+    await page.getByText("Approve and send").click();
+    await expect(page.locator(".requests [role=status]")).toContainText("Stopped before");
+    expect(await stream.evaluate(s => s.calls)).toEqual([]);
+    await expect(page.getByText(/Agent receipts/)).toHaveCount(0);
+  });
+}
+
+for (const replaced of [false, true]) {
+  test("manual extraction after a local edit " + (replaced ? "stops at a replaced lifetime" : "continues with the saved edit"), async ({ page }) => {
+    const text = "Experience\n" + work + "\n\nMaple Labs | Manager\n- Led hiring.";
+    const { stream, emit } = await upload(page, text, false, "local");
+    await page.getByLabel("Destination").selectOption("codex/gpt-6.2-sol");
+    await page.getByText("Choose experience excerpts").click();
+    const choices = page.locator(".requests").getByRole("checkbox");
+    await expect(choices).toHaveCount(2);
+    await choices.first().check();
+    await choices.last().check();
+    await page.getByText("Preview requests").click();
+    await page.getByText("Approve and send").click();
+    const calls = () => stream.evaluate(s => s.calls.length);
+    await expect.poll(calls).toBe(1);
+    await page.getByLabel("Resume name").fill("My local edit");
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    if (replaced) await competingMetadataSave(page, "replace after save");
+    const item = result.experience[0];
+    const feedback = { stories: [{ ...item, context: "", outcome: "", excerpt: item.contribution, wording: item.contribution }] };
+    await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+    if (replaced) {
+      await expect(page.locator(".requests [role=status]")).toContainText("Stopped before");
+      expect(await calls()).toBe(1);
+    } else {
+      await expect.poll(calls).toBe(2);
+      await emit([{ type: "complete", data: { feedback: { stories: [] }, usage: {} } }], true);
+      await expect(page.getByText(/Import complete/)).toBeVisible();
+    }
+    await page.reload();
+    await expect(page.getByLabel("Resume name")).toHaveValue("My local edit");
+    await expect(page.getByText(replaced ? "Agent receipts (1)" : "Agent receipts (2)")).toBeVisible();
+    await page.locator(".company-head").first().click();
+    await expect(page.getByText(/Story 1 · Proposal/)).toBeVisible();
+  });
+}
+
 for (const mode of ["automatic", "manual"]) {
   test(mode + " extraction and a pending profile edit recover together", async ({ page }) => {
     const { stream, emit } = await upload(page, source, false, mode === "manual" ? "local" : "file");
@@ -2300,17 +2359,23 @@ test("editing source facts aborts a pending rewrite and retains the edit", async
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 });
 
-async function competingMetadataSave(page: Page, updateRunbook = false) {
-  await page.evaluate((updateRunbook) => {
+async function competingMetadataSave(page: Page, edit: "rename" | "runbook" | "replace after save" = "rename") {
+  await page.evaluate((edit) => {
     const transaction = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (...args) {
       if (args[0] === "drafts" && args[1] === "readwrite") {
         IDBDatabase.prototype.transaction = transaction;
+        const first = edit === "replace after save" ? transaction.apply(this, args) : undefined;
         const competing = transaction.call(this, "drafts", "readwrite");
         const cursor = competing.objectStore("drafts").openCursor();
         cursor.onsuccess = () => {
           const draft = cursor.result!.value;
-          if (updateRunbook) draft.runbooks = [{
+          if (edit === "replace after save") {
+            draft.lifetime = crypto.randomUUID();
+            cursor.result!.update(draft);
+            return;
+          }
+          if (edit === "runbook") draft.runbooks = [{
             version: "Resume review v2",
             criteria: { Scope: "Check ownership.", Impact: "Check metrics.", Overall: "Check clarity." },
           }];
@@ -2319,10 +2384,11 @@ async function competingMetadataSave(page: Page, updateRunbook = false) {
           draft.metadataWrites = (draft.metadataWrites ?? 0) + 1;
           cursor.result!.update(draft);
         };
+        if (first) return first;
       }
       return transaction.apply(this, args);
     };
-  }, updateRunbook);
+  }, edit);
 }
 
 async function failDraftWrite(page: Page) {
@@ -2369,7 +2435,7 @@ async function proposedRewrite(page: Page) {
 
 test("a conflicting runbook save retires a published rewrite on Apply", async ({ page }) => {
   await proposedRewrite(page);
-  await competingMetadataSave(page, true);
+  await competingMetadataSave(page, "runbook");
   await page.getByText("Apply to working draft").click();
   await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
   await expect(page.getByText("Apply to working draft")).toHaveCount(0);
@@ -2383,7 +2449,7 @@ test("a conflicting runbook save retires a published rewrite on Apply", async ({
 for (const failure of ["conflict", "storage failure"]) {
   test("rewrite receipt preserves the answer without publishing a proposal on " + failure, async ({ page }) => {
     const { complete } = await pendingRewrite(page);
-    if (failure === "conflict") await competingMetadataSave(page, true);
+    if (failure === "conflict") await competingMetadataSave(page, "runbook");
     else await failDraftWrite(page);
     await complete({
       safe: true, order: ["contribution", "answer"],
@@ -3289,6 +3355,20 @@ for (const blank of [true, false]) {
       db.close();
     }, blank);
     await page.reload();
+    await page.locator(".company-head").click();
+    await page.getByText("Edit story", { exact: true }).click();
+    const citation = page.getByRole("textbox", { name: /Source excerpt/ });
+    await citation.fill("Built tools.");
+    await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    await page.reload();
+    await page.locator(".company-head").click();
+    await page.getByText("Edit story", { exact: true }).click();
+    await citation.clear();
+    await expect(page.getByLabel(/verified the facts/)).toBeEnabled();
+    await page.getByLabel(/verified the facts/).check();
+    await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    await page.reload();
     const { stream, emit } = await mockAgent(page);
     await page.locator(".company-head").click();
     const consent = page.waitForEvent("dialog");
@@ -3345,7 +3425,7 @@ for (const conflict of [true, false]) {
     const rule = "Ask about deployment frequency.";
     const impact = page.getByRole("textbox", { name: "Impact", exact: true });
     await impact.fill(rule);
-    if (conflict) await competingMetadataSave(page, true);
+    if (conflict) await competingMetadataSave(page, "runbook");
     else await failDraftWrite(page);
     await page.getByText("Save new version").click();
     await expect(page.getByText(/Save failed/)).toBeVisible();

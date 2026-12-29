@@ -516,9 +516,14 @@ function RoleSheets({
               const story = r.stories[k];
               if (evidenceFields.some(key => key in patch && patch[key] !== story[key]))
                 delete story.confirmation;
-              if (story.detected || (story.detected === false && r.sourceBlock &&
-                story.excerpt && patch.excerpt === "" && !story.proposal))
-                story.detected = !(patch.excerpt ?? story.excerpt);
+              if (story.detected) story.detected = !(patch.excerpt ?? story.excerpt);
+              else if (story.detected === false && r.sourceBlock && !story.proposal && !story.origin) {
+                if (!story.excerpt && patch.excerpt) story.legacyAuthored = true;
+                if (story.excerpt && patch.excerpt === "") {
+                  story.detected = !story.legacyAuthored;
+                  delete story.legacyAuthored;
+                }
+              }
               Object.assign(story, patch);
             })
           }

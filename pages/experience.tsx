@@ -782,6 +782,7 @@ function Studio({
           </ScanFlow>
           <div hidden={upload.running}>
             <Requests
+              savedRecord={() => latest.current.draft.revision === saved.current ? latest.current : undefined}
               stale={upload.stale}
               ready={ready}
               {...{
