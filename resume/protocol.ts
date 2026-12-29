@@ -178,7 +178,9 @@ function endsInMetric(quote: string, following = "") {
   );
 }
 
-function clippedMetric(quote: string, metrics: string, end: number) {
+function clippedMetric(excerpt: string, metrics: string, start: number) {
+  const quote = excerpt.trimEnd();
+  const end = start + quote.length;
   if (/[+＋]$/u.test(quote)) {
     const sum = addition.exec(metrics.slice(end - 1));
     return !!sum && endsInMetric(quote) && !endsInMetric(quote, sum[0].slice(1));
@@ -192,7 +194,7 @@ function factIndex(source: string, quote: string, metrics = source, accept?: (at
     let at = source.indexOf(quote, from);
     while (
       at >= 0 &&
-      (clippedMetric(quote, metrics, at + quote.length) ||
+      (clippedMetric(quote, metrics, at) ||
         (accept && !accept(at)))
     )
       at = source.indexOf(quote, at + 1);
@@ -233,7 +235,7 @@ function factOffsets(source: string, metrics: string) {
   return (quote: string, offset: number) => {
     const end = offset + quote.length;
     return offset >= 0 && source.startsWith(quote, offset) &&
-      !inside[offset] && !inside[end] && !clippedMetric(quote, metrics, end);
+      !inside[offset] && !inside[end] && !clippedMetric(quote, metrics, offset);
   };
 }
 

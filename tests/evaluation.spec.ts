@@ -506,11 +506,25 @@ test("a monetary descriptor keeps the preceding count qualified", () => {
         expect(backupConfirmation({ ...facts, wording, confirmation })).toEqual(saved);
         expect(backupConfirmation({ ...facts, wording, confirmation: saved })).toEqual(saved);
         expect(containsFact(wording, "Closed " + count)).toBe(true);
+        expect(containsFact(wording, "Closed " + count + gap)).toBe(true);
         expect(containsFact(wording, "Closed 20")).toBe(false);
         expect(supportedNumbers({ ...facts, contribution: wording, wording: exact })).toBe(false);
         expect(supportedNumbers({ ...facts, contribution: exact, wording })).toBe(false);
         expect(supportedNumbers({ ...facts, wording: exact, confirmation: { wording: exact, answer: wording } })).toBe(false);
       }
+    }
+  }
+});
+
+test("monetary citations keep their source boundary through trailing whitespace", () => {
+  for (const gap of [" ", "\t", "\u00a0", "\n", "\r\n  "]) {
+    for (const operand of ["$5K", "5K€"]) {
+      const excerpt = "Managed $20K+" + gap;
+      const text = "Acme | Engineer\n- " + excerpt + operand;
+      expect(containsFact(text, excerpt)).toBe(false);
+      expect(sourceChecks({ text }).contains(excerpt)).toBe(false);
+      expect(containsFact(text, excerpt + operand)).toBe(true);
+      expect(containsFact(text + "\n- " + excerpt + "in funding.", excerpt)).toBe(true);
     }
   }
 });

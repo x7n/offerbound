@@ -3371,6 +3371,27 @@ test("a monetary descriptor preserves the count qualifier during approval", asyn
   await expect(approval).toBeEnabled();
 });
 
+test("trailing whitespace cannot turn a monetary sum into approved evidence", async ({ page }) => {
+  const claim = "Managed $20K+";
+  const original = claim + " 5K€.";
+  await upload(page, "Experience\nAcme | Engineer\n- " + original, false, "local");
+  await page.locator(".company-head").click();
+  const approval = page.getByLabel(/verified the facts/);
+  await expect(approval).toBeEnabled();
+  await page.getByText("Edit story", { exact: true }).click();
+  const excerpt = page.getByLabel("Source excerpt (optional)");
+  const contribution = page.getByRole("textbox", { name: "Contribution", exact: true });
+  const wording = page.getByLabel("Resume wording");
+  await excerpt.fill(claim + " ");
+  await contribution.fill(claim);
+  await wording.fill(claim);
+  await expect(approval).toBeDisabled();
+  await excerpt.fill(original);
+  await contribution.fill(original);
+  await wording.fill("Managed $20K.");
+  await expect(approval).toBeEnabled();
+});
+
 for (const [sum, first] of [["$20K+$5K", "$20K"], ["20K€+ 5K€", "20K€"]]) {
   test("monetary addition cannot justify a lower bound during approval for " + sum, async ({ page }) => {
     await upload(page, "Experience\nAcme | Engineer\n- Managed " + sum + ".", false, "local");
