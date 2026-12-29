@@ -960,3 +960,81 @@ test("counted phrases supply their own stage and scoped time without a heading",
     }
   }
 });
+
+test("unlabelled groups apply each time only to the rounds in its scope", () => {
+  const rounds = ["Coding", "Design", "Leadership"].map(source => ({ source, type: "Other" }));
+  for (const partial of [true, false]) {
+    const pair = { stages: [{ name: "Coding", rounds: rounds.slice(0, 2) }] };
+    const text = "Coding and Design, each sixty minutes";
+    expect(resolveProcess(text, pair, partial)?.stages[0].interviews.map(row => row.minutes))
+      .toEqual([60, 60]);
+    const all = resolveProcess(text + ", and Leadership, 45 minutes each", {
+      stages: [{ name: "Coding", rounds }],
+    }, partial);
+    expect(all?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60, 45]);
+  }
+});
+
+test("unresolved per-round ranges keep verified rows and unrelated literal times", () => {
+  const recruiter = { name: "Recruiter", rounds: [{ source: "Recruiter 30 min", type: "Recruiter" }] };
+  const rounds = ["Coding", "Design"].map(source => ({ source, type: "Other" }));
+  const onsite = { name: "Onsite", rounds };
+  for (const partial of [true, false]) {
+    for (const suffix of ["each 45 to 60 minutes", "45 to 60 minutes each", "each 45–60 minutes"]) {
+      const text = "Onsite: Coding and Design, " + suffix;
+      for (const withScreen of [true, false]) {
+        const result = resolveProcess(withScreen ? "Recruiter 30 min, then " + text : text, {
+          stages: withScreen ? [recruiter, onsite] : [onsite],
+        }, partial);
+        expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes)))
+          .toEqual(withScreen ? [30, undefined, undefined] : [undefined, undefined]);
+        expect(result?.notes.join(" ")).toContain("Check the duration");
+      }
+      const longer = resolveProcess("Recruiter 30 min, then " + text + ", and Leadership, each 30 minutes", {
+        stages: [recruiter, { ...onsite, rounds: [...rounds, { source: "Leadership", type: "Other" }] }],
+      }, partial);
+      expect(longer?.stages[1].interviews.map(row => row.minutes)).toEqual([undefined, undefined, 30]);
+    }
+  }
+  expect(resolveProcess("Recruiter 30 min, then Onsite: Coding and Design, 45 minutes", {
+    stages: [recruiter, onsite],
+  })).toBeUndefined();
+});
+
+test("a count before a duration expands the same full and shortened quotes", () => {
+  for (const partial of [true, false]) {
+    for (const time of ["45-minute", "45 to 60-minute"]) {
+      const phrase = "two " + time + " coding rounds";
+      for (const source of [phrase, time + " coding rounds", "coding rounds"]) {
+        const round = { source, type: "Coding" };
+        const result = resolveProcess("Onsite: " + phrase, {
+          stages: [{ name: "Onsite", rounds: [round] }],
+        }, partial);
+        const rows = result?.stages[0].interviews;
+        expect(rows?.map(row => row.name)).toEqual(["coding rounds", "coding rounds"]);
+        if (time === "45-minute") {
+          expect(rows?.map(row => row.minutes)).toEqual([45, 45]);
+        } else {
+          expect(rows?.map(row => row.minutes)).toEqual([undefined, undefined]);
+          expect(result?.notes.join(" ")).toContain("Check the duration");
+        }
+      }
+    }
+  }
+});
+
+test("embedded times stay with counted rounds across omitted and shortened quotes", () => {
+  const text = "Recruiter 30 min, then Onsite: two 45-minute coding rounds and two 60-minute design rounds";
+  const recruiter = { name: "Recruiter", rounds: [{ source: "Recruiter 30 min", type: "Recruiter" }] };
+  const coding = { source: "coding rounds", type: "Coding" };
+  const design = { source: "design rounds", type: "Other" };
+  for (const [rounds, times] of [
+    [[coding], [45, 45]],
+    [[design], [60, 60]],
+    [[coding, design], [45, 45, 60, 60]],
+  ] as const) {
+    const result = resolveProcess(text, { stages: [recruiter, { name: "Onsite", rounds }] });
+    expect(result?.stages[1].interviews.map(row => row.minutes)).toEqual(times);
+    if (rounds.length === 1) expect(result?.notes.join(" ")).toContain("missing");
+  }
+});
