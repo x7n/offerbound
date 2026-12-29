@@ -60,7 +60,11 @@ const allocation = new RegExp(
   String.raw`\b(time|distributed|allocation|ratio)\s*:?\s*(${operand}\s*[/:]\s*${operand})`,
   "gi",
 );
-const clock = /^(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d$/;
+const clockTime = /(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d/;
+const clock = new RegExp("^" + clockTime.source + "$");
+const precedingClock = new RegExp(
+  "(?:^|\\s|:)" + clockTime.source + "[ \\t]*[.,][ \\t]+$",
+);
 // "Time: 60:40" can qualify an allocation, but "Start time: 10:30"
 // is an ordinary clock time and should not invalidate the interview.
 function hasSharedBudget(text: string) {
@@ -208,6 +212,7 @@ export function validateProcess(description: string, value: unknown) {
           prefix.test(source) &&
           (ambiguousPrefix(description.slice(at)) ||
             ((gap.endsWith(".") || partialNumber.test(gap)) &&
+              !precedingClock.test(gap) &&
               !listMarker.test(description.slice(0, at))))) ||
         (timed &&
           suffix.test(source) &&
