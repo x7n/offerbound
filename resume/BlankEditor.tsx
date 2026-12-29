@@ -64,9 +64,13 @@ export function ResumeFields({
 }
 
 export function BlankEditor({
+  navigationPending,
+  onTraverse,
   close,
   exit,
 }: {
+  navigationPending: boolean;
+  onTraverse: () => void;
   close: (saved: Resume) => void;
   exit: (saved?: boolean, destination?: string | number) => void;
 }) {
@@ -91,7 +95,7 @@ export function BlankEditor({
   };
 
   function leave(next: (saved?: boolean) => void) {
-    if (saving || copies) return;
+    if (navigationPending || saving || copies) return;
     if (!dirty) return next();
     destination.current = next;
     dialog.current?.showModal();
@@ -156,6 +160,11 @@ export function BlankEditor({
     if (dirty || saving || copies) {
       router.beforePopState(() => false);
       window.addEventListener("popstate", traverse);
+    } else {
+      router.beforePopState(() => {
+        onTraverse();
+        return true;
+      });
     }
     return () => {
       window.removeEventListener("beforeunload", warn);
@@ -190,7 +199,7 @@ export function BlankEditor({
     : "";
   return (
     <div className="studio">
-      <div className="blank-editor" inert={saving}>
+      <div className="blank-editor" inert={saving || navigationPending}>
         <div className="intro">
           <span className="cap">Blank draft</span>
           <h1 tabIndex={-1}>

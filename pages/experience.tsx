@@ -199,12 +199,15 @@ function ExperienceLibrary(workspace: Workspace) {
     setNotice("");
     window.scrollTo(0, 0);
   }
-  const onBlank = pushing || navigating ? undefined : startBlank;
+  const navigationPending = pushing || navigating;
+  const onBlank = navigationPending ? undefined : startBlank;
   if (!current)
     return (
       <>
         {blank && (
           <BlankEditor
+            navigationPending={navigationPending}
+            onTraverse={() => setNavigating(true)}
             exit={(saved, destination) => {
               setBlank(false);
               if (saved) void open(null);

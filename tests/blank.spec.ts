@@ -108,6 +108,51 @@ test("a cancelled navigation releases the blank start only after settling", asyn
   await expect(page.getByText("Not saved yet")).toBeVisible();
 });
 
+for (const direction of ["back", "forward"] as const) {
+  test(`an untouched blank cannot accept edits during browser ${direction}`, async ({ page }) => {
+    await page.goto("/targets");
+    await page.getByRole("link", { name: "Experience" }).click();
+    await expect(page.getByText("Start a blank resume")).toBeVisible();
+    if (direction === "forward") {
+      await targets(page);
+      await expect(page.getByRole("heading", { name: "Where would you like to work?" })).toBeVisible();
+      await page.goBack();
+      await start(page);
+      await page.getByText("Edit profile").click();
+      await page.getByLabel("Full name").fill("Synthetic example");
+      await page.getByText("Save version").click();
+      await page.getByText("Start blank").click();
+    } else {
+      await start(page);
+    }
+    const name = page.getByLabel("Resume name");
+    const initial = await name.inputValue();
+    await name.focus();
+    await page.evaluate((direction) => new Promise<void>((started) => {
+      const { router } = (window as Window & {
+        next: { router: { getRouteInfo: (...args: unknown[]) => Promise<unknown> } };
+      }).next;
+      const load = router.getRouteInfo;
+      router.getRouteInfo = async (...args) => {
+        router.getRouteInfo = load;
+        started();
+        await new Promise<void>((resolve) => {
+          window.addEventListener("continue-navigation", () => resolve(), { once: true });
+        });
+        return load.apply(router, args);
+      };
+      history[direction]();
+    }), direction);
+    await expect(name).not.toBeFocused();
+    await name.evaluate((input) => input.focus());
+    await page.keyboard.type("Late edit");
+    await expect(name).toHaveValue(initial);
+    await page.evaluate(() => window.dispatchEvent(new Event("continue-navigation")));
+    await expect(page.getByRole("heading", { name: "Where would you like to work?" })).toBeVisible();
+    expect(await counts(page)).toEqual(direction === "back" ? [0, 0, 0] : [1, 1, 1]);
+  });
+}
+
 test("saving a blank restores ordinary skill editing", async ({ page }) => {
   await page.goto("/experience");
   await start(page);
