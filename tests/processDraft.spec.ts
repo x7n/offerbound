@@ -802,3 +802,53 @@ test("sentence-wide uncertainty applies across stage transitions", () => {
     }
   }
 });
+
+test("count sentences and shared times belong to the same grounded stage", () => {
+  const phone = { name: "Phone", rounds: [{ source: "Recruiter", type: "Recruiter" }] };
+  const recruiter = { name: "Recruiter screen", rounds: [{ source: "Recruiter screen 30 min", type: "Recruiter" }] };
+  const onsite = {
+    name: "Onsite",
+    rounds: ["Coding", "Design"].map(source => ({ source, type: "Other" })),
+  };
+  const manager = { name: "Manager", rounds: [{ source: "Manager 45 min", type: "Other" }] };
+  for (const separator of [". ", "\n", ", then "]) {
+    const text = "Phone: Recruiter" + separator + "Onsite: Coding and Design. ";
+    const stages = [phone, onsite];
+    expect(resolveProcess(text + "Two rounds in total.", { stages })?.notes).toEqual([]);
+    const conflict = resolveProcess(text + "Three rounds in total.", { stages });
+    expect(conflict?.notes).toEqual([expect.stringContaining("3 rounds for Onsite")]);
+  }
+  for (const duration of ["Each round is 60 minutes", "Sixty minutes each"]) {
+    const group = "Recruiter screen 30 min, then Onsite: Coding and Design. ";
+    const text = group + "Two rounds in total. " + duration;
+    const conflict = resolveProcess(group + "The stated total of three conflicts with the two listed. " + duration, {
+      stages: [recruiter, onsite],
+    });
+    expect(conflict?.stages[1].interviews.map(row => row.minutes)).toEqual([60, 60]);
+    expect(conflict?.notes.join(" ")).toContain("Check the count");
+    for (const partial of [true, false]) {
+      const last = resolveProcess(text + ".", { stages: [recruiter, onsite] }, partial);
+      expect(last?.stages.flatMap(stage => stage.interviews.map(row => row.minutes))).toEqual([30, 60, 60]);
+      const middle = resolveProcess(text + ", then Manager 45 min", { stages: [recruiter, onsite, manager] }, partial);
+      expect(middle?.stages.flatMap(stage => stage.interviews.map(row => row.minutes))).toEqual([30, 60, 60, 45]);
+    }
+  }
+});
+
+test("duration verbs preserve grouped rounds and estimated headings qualify their times", () => {
+  for (const sources of [["Coding", "Design"], ["two coding rounds"], ["coding rounds"]]) {
+    const draft = { stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }] };
+    const group = sources.length === 2 ? "Onsite: Coding and Design" : "Onsite: two coding rounds";
+    for (const partial of [true, false]) {
+      for (const time of [", both last sixty minutes", " last 60 minutes", ", each 60 minutes"]) {
+        const exact = resolveProcess(group + time, draft, partial);
+        expect(exact?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
+        expect(exact?.notes).toEqual([]);
+        const estimate = resolveProcess("Estimated durations:\n" + group + time, draft, partial);
+        expect(estimate?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60]);
+        expect(estimate?.notes.join(" ")).toContain("Confirm the estimate");
+      }
+      expect(resolveProcess(group + ", first technical, last behavioral", draft, partial)).toBeUndefined();
+    }
+  }
+});

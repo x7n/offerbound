@@ -68,7 +68,7 @@ const counts = [
 ];
 const countToken = `(\\d+|${counts.join("|")})`;
 const roundTotal = new RegExp(
-  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${countToken}\s+(?:rounds?|interviews?)\s+in\s+total\b)\.?`,
+  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${countToken}\s+(?:rounds?|interviews?)\s+in\s+total\b)(?:\s+conflicts?\s+with\s+(?:the\s+)?${countToken}\s+listed\b)?\.?`,
   "gi",
 );
 const sharedBudget =
@@ -133,9 +133,10 @@ const positions = [
   "tenth",
 ];
 const ordinal = new RegExp(
-  String.raw`\b(?:${positions.join("|")}|last|\d+(?:st|nd|rd|th))\b`,
+  String.raw`\b(?:${positions.join("|")}|last(?!\s+[\w-]+\s*(?:minutes?|mins?|hours?|hrs?)\b)|\d+(?:st|nd|rd|th))\b`,
   "i",
 );
+const leadingOrdinal = new RegExp("^[ \\t]*" + ordinal.source, "i");
 const sequence =
   /\b(?:then|next|followed by|before|after|afterwards|finally|sequentially|in sequence)\b|->|→/i;
 const reverseOrder =
@@ -164,7 +165,7 @@ function continuesTime(text: string) {
     !/^(?:and|then|next|before|followed by|in sequence|in (?:that |this )?order)\b/i.test(
       following,
     ) &&
-    !ordinal.test(following.split(/\s+/, 1)[0])
+    !leadingOrdinal.test(following)
   );
 }
 function sentence(
@@ -219,7 +220,7 @@ const words: Record<string, number> = {
 };
 const perRoundTime = String.raw`(\d+|sixty|thirty|forty-five|ninety)\s*(?:minutes?|mins?)`;
 const sharedTime = new RegExp(
-  String.raw`(?:^|[.,;])\s*(?:each\s+(?:(?:round|interview) (?:is |lasts )?)?${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.!\r\n]|[,;]?\s*(?:${sequence.source})))`,
+  String.raw`(?:^|[.,;])\s*(?:(?:each\s+(?:(?:round|interview) (?:is |lasts )?)?|(?:both\s+)?last\s+)${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.!\r\n]|[,;]?\s*(?:${sequence.source})))`,
   "i",
 );
 
@@ -256,6 +257,11 @@ function missedRounds(text: string) {
   return roundParts(text).some(countedRound);
 }
 
+function stageAnchor(stage: ProcessOutput["stages"][number]) {
+  const first = stage.rounds[0].source;
+  return stage.name === parseRound(first).name ? first : stage.name;
+}
+
 // Both the runtime and editor check source order. Only the editor needs the
 // expanded rows. Counts and minutes never come from model-supplied numbers.
 export function resolveProcess(
@@ -274,13 +280,12 @@ export function resolveProcess(
   const stages = [];
   let offset = 0;
   const unquoted: string[] = [];
+  const anchors = draft.stages.map(stageAnchor);
   for (const [index, stage] of draft.stages.entries()) {
     const first = stage.rounds[0].source;
-    const explicit = stage.name !== parseRound(first).name;
-    const groupStart = description.indexOf(
-      explicit ? stage.name : first,
-      offset,
-    );
+    const anchor = anchors[index];
+    const explicit = anchor !== first;
+    const groupStart = description.indexOf(anchor, offset);
     if (groupStart < 0 || hasTime.test(stage.name)) return;
     unquoted.push(description.slice(offset, groupStart));
     let start = groupStart;
@@ -385,11 +390,15 @@ export function resolveProcess(
         interviews.push({ name, type, minutes: duration });
     }
     const before = description.slice(0, groupStart);
+    const next = anchors[index + 1];
+    const end = next ? description.indexOf(next, offset) : description.length;
+    if (end < 0) return;
+    const remainder = description.slice(offset, end);
     const adjacent = [
       before.match(/(?:^|[.,;:!?\r\n])\s*(\w+)[ \t]*[,:.)-][ \t]*$/)?.[1],
       before.match(/\w+[ \t]*$/)?.[0],
       description.slice(groupStart, offset),
-      description.slice(offset).match(/^[ \t]*\w+/)?.[0],
+      remainder.match(leadingOrdinal)?.[0],
     ];
     for (const part of adjacent) {
       const label = part?.match(ordinal)?.[0].toLowerCase();
@@ -402,12 +411,15 @@ export function resolveProcess(
     }
     const context = sentence(description, groupStart, offset);
     const headings = listHeadings(before);
-    const remainder = description.slice(offset);
     const clause = remainder.split(sentenceEnd, 1)[0].split(sequence, 1)[0];
-    const allTimesUncertain = context.split(/[,;]/).some(
-      (part) =>
-        /\b(?:all|both)\s+(?:times|durations)\b/i.test(part) && uncertain.test(part),
-    );
+    const uncertainTime =
+      uncertain.test(headings) ||
+      uncertain.test(sentence(description, groupStart, offset, durationBoundary)) ||
+      context.split(/[,;]/).some(
+        (part) =>
+          /\b(?:all|both)\s+(?:times|durations)\b/i.test(part) &&
+          uncertain.test(part),
+      );
     if (
       exclusion.test(context) ||
       exclusion.test(headings) ||
@@ -415,21 +427,22 @@ export function resolveProcess(
       (interviews.length > 1 &&
         (sequentialGroup.test(context) ||
           ordinal.test(description.slice(start, offset) + clause))) ||
-      (hasDuration &&
-        (allTimesUncertain ||
-          uncertain.test(
-            sentence(description, groupStart, offset, durationBoundary),
-          ) ||
-          uncertain.test(headings) ||
-          lowerBound.test(context)))
+      (hasDuration && (uncertainTime || lowerBound.test(context)))
     )
       return;
     if (explicit && stated === undefined) {
-      const total = remainder.split(sequence, 1)[0].matchAll(roundTotal).next().value;
+      const total = remainder
+        .split(sequence, 1)[0]
+        .matchAll(roundTotal)
+        .next().value;
       if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
     }
     const shared = remainder.match(sharedTime);
-    const skipped = remainder.slice(0, shared?.index).trim();
+    const skipped = remainder
+      .slice(0, shared?.index)
+      .replace(roundTotal, "")
+      .replace(/[.,;]\s*$/, "")
+      .trim();
     if (
       shared &&
       (explicit || index === draft.stages.length - 1) &&
@@ -444,7 +457,11 @@ export function resolveProcess(
       offset += (shared.index ?? 0) + shared[0].length;
       const amount = (shared[1] ?? shared[2]).toLowerCase();
       const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
-      if (value && !budget && !allTimesUncertain) {
+      if (value && !budget) {
+        if (explicit && uncertainTime)
+          notes.push(
+            `${stage.name} is about ${value} minutes per round. Confirm the estimate.`,
+          );
         for (const row of interviews) {
           if (row.minutes !== undefined && row.minutes !== value)
             notes.push(
