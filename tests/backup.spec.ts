@@ -910,6 +910,40 @@ test("legacy library ID stays navigable and shared version IDs select the right 
   }
 });
 
+test("open watch forms follow General and restored defaults independently until edited", async ({ page, context }) => {
+  const company = { id: crypto.randomUUID(), name: "Cedar", roles: [] };
+  await page.goto("/agents");
+  await page.evaluate(company => localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+    selected: company.id, companies: [company], attempts: [],
+  })), company);
+  const url = "/targets?company=" + company.id + "&view=Openings";
+  const other = await context.newPage();
+  const settings = await context.newPage();
+  await page.goto(url);
+  await other.goto(url);
+  await settings.goto("/agents");
+  const frequency = page.getByLabel("Company frequency");
+  const board = other.getByLabel("Official Greenhouse board URL");
+  await expect(frequency).toHaveValue("Daily");
+  await other.getByLabel("Company frequency").selectOption("Every 6 hours");
+  const general = settings.getByLabel("Default frequency for new watches");
+  await general.selectOption("Weekly");
+  await expect(frequency).toHaveValue("Weekly");
+  await expect(other.getByLabel("Company frequency")).toHaveValue("Every 6 hours");
+  await page.getByLabel("Official Greenhouse board URL").fill("https://boards.greenhouse.io/pine");
+  await inspect(settings, { format: "offerbound.local-backup", schemaVersion: 2,
+    companies: [{ ...company, monitor: { board: "cedar", cadence: "Daily", paused: false } }],
+    standaloneRoles: [], attempts: [], drafts: [], versions: [] });
+  await confirmRestore(settings);
+  await expect(settings.getByText(/Restore complete/)).toBeVisible();
+  await expect(board).toHaveValue("https://boards.greenhouse.io/cedar");
+  await expect(frequency).toHaveValue("Daily");
+  await general.selectOption("Every 6 hours");
+  await expect(frequency).toHaveValue("Daily");
+  await expect(page.getByLabel("Official Greenhouse board URL")).toHaveValue("https://boards.greenhouse.io/pine");
+  await expect(other.getByLabel("Company frequency")).toHaveValue("Every 6 hours");
+});
+
 test("v1 restores exact history and inactive watch preferences once", async ({ page }, info) => {
   const data = legacyBackup();
   const legacy = { ...data, versions: data.versions.map(v => ({ ...v, savedAt: "2026-01-01T00:00:00Z" })) };
@@ -1532,7 +1566,10 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
   canceled.findings[1].receipt.outcome = "Canceled";
   Reflect.deleteProperty(canceled.findings[1], "feedback");
   const repeated = evaluation();
-  const behavioral = { ...session, evaluations: [interrupted, evaluation(), canceled, repeated] };
+  const prefix = evaluation();
+  prefix.complete = false;
+  prefix.findings.pop();
+  const behavioral = { ...session, evaluations: [interrupted, prefix, evaluation(), canceled, repeated] };
   const snapshot = () => ({ ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 3,
     signals: [{ ...signal, notes: "Revised guidance" }], questions: [question, designQuestion],
     sessions: [behavioral, design] }] });
@@ -1577,6 +1614,16 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
     await inspect(page, backup);
     await expect(page.getByText("Practice sessions (2)")).toBeVisible();
   }
+  const exhausted = evaluation();
+  exhausted.complete = false;
+  for (const evaluations of [[exhausted, evaluation()], [evaluation(), exhausted]]) {
+    await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0],
+      sessions: [{ ...session, evaluations }] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...snapshot().companies[0],
+    sessions: [{ ...design, design: { ...design.design, reports: [{ ...report, complete: false, cards: report.cards.slice(0, 1) }] } }] }] });
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
   for (const field of ["revision", "runbook"] as const) {
     const later = structuredClone(interrupted);
     later[field] = field === "revision" ? 2 : 3;
@@ -1615,6 +1662,20 @@ test("historical runbooks agree across evaluations, interrupted prefixes and des
   repeated.findings.pop();
   await inspect(page, snapshot());
   await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  const pending = { ...session, evaluations: [prefix] };
+  const moreCriteria = { ...question, criteria: ["Judgment", "Collaboration"] };
+  await inspect(page, { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 2,
+    questions: [moreCriteria], sessions: [{ ...pending, question: moreCriteria }] }] });
+  await expect(page.getByText("Practice sessions (1)")).toBeVisible();
+  const backup = { ...data, schemaVersion: 2, companies: [{ ...company, runbookVersion: 2,
+    signals: [signal], questions: [question], sessions: [pending] }] };
+  await inspect(page, backup);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const raw = await download(page);
+  expect(JSON.parse(raw).companies[0].sessions[0].evaluations).toEqual([prefix]);
+  await inspect(page, raw);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
 });
 
 test("shared Experience, runbooks and historical assessment evidence round-trip privately", async ({ page }) => {

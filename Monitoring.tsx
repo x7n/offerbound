@@ -232,6 +232,8 @@ export function Controls({ company, update, plan }: Context) {
   const reports = useContext(Reports);
   const settings = company.monitor;
   const defaults = usePreferences();
+  const [draftCadence, setDraftCadence] = useState<Config["cadence"]>();
+  const [draftBoard, setDraftBoard] = useState<string>();
   const [error, setError] = useState("");
   const roles = company.roles.filter((r) => r.watch);
   const followed = roles.length > 0;
@@ -251,18 +253,12 @@ export function Controls({ company, update, plan }: Context) {
       Company frequency
       <select
         name="cadence"
-        value={settings?.cadence}
-        defaultValue={settings ? undefined : company.restoredWatch?.cadence ?? defaults.cadence}
-        onChange={(e) =>
-          settings &&
-          update({
-            ...company,
-            monitor: {
-              ...settings,
-              cadence: e.target.value as Config["cadence"],
-            },
-          })
-        }
+        value={settings?.cadence ?? draftCadence ?? company.restoredWatch?.cadence ?? defaults.cadence}
+        onChange={(e) => {
+          const cadence = e.target.value as Config["cadence"];
+          if (settings) update({ ...company, monitor: { ...settings, cadence } });
+          else setDraftCadence(cadence);
+        }}
       >
         {Object.keys(frequencies).map((f) => (
           <option key={f}>{f}</option>
@@ -382,7 +378,8 @@ export function Controls({ company, update, plan }: Context) {
             Official Greenhouse board URL
             <input
               name="board"
-              defaultValue={company.restoredWatch && "https://boards.greenhouse.io/" + company.restoredWatch.board}
+              value={draftBoard ?? (company.restoredWatch ? "https://boards.greenhouse.io/" + company.restoredWatch.board : "")}
+              onChange={e => setDraftBoard(e.target.value)}
               type="url"
               required
               placeholder="https://job-boards.greenhouse.io/harbor"

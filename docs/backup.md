@@ -124,6 +124,9 @@ Downloads use version 2. It extends the five required version 1 arrays.
   practice. Sessions include behavioral evaluations, original answers and
   story references, rewrite history, structured design answers, vector
   diagrams and feedback reports. History travels with the owning record.
+  Behavioral evaluations interrupted between requests can retain successful
+  findings when more checks remained. A saved incomplete design report ends
+  with a failed or canceled request.
   A different history under the same session ID is a conflict.
 - Starter assessments retain the candidate's submitted answer and feedback.
   Public prompt and rubric text come from the exact catalog version. Historical

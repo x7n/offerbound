@@ -131,10 +131,10 @@ export const assessments = z.array(assessment.omit({ profileId: true, profileNam
 type Session = z.infer<typeof session>;
 type Runbook = Pick<Company, "signals" | "runbookVersion">;
 
-function outcomes(cards: { receipt: { outcome: string; provider: string; engine: string }; feedback?: unknown }[], complete: boolean) {
+function outcomes(cards: { receipt: { outcome: string; provider: string; engine: string }; feedback?: unknown }[], endsInSuccess: boolean) {
   return cards.every(({ receipt, feedback }, i) =>
     receipt.provider === cards[0].receipt.provider && receipt.engine === cards[0].receipt.engine &&
-    (receipt.outcome === "Completed") === !!feedback && !!feedback === (complete || i < cards.length - 1));
+    (receipt.outcome === "Completed") === !!feedback && !!feedback === (endsInSuccess || i < cards.length - 1));
 }
 
 const rolePart = String.raw`("(?:[^"\\]|\\.)*"|[^·]+)`;
@@ -158,13 +158,15 @@ type SignalEvidence = { expectation: string; signal?: NonNullable<Company["signa
 
 export function runbookHistory(company: Runbook) {
   const current = company.runbookVersion ?? 1;
-  const revisions = new Map<number, { rows: SignalEvidence[]; complete: boolean }>();
-  revisions.set(current, { rows: documentedSignals(company), complete: true });
-  return (revision: number, rows: SignalEvidence[], complete: boolean) => {
+  const revisions = new Map<number, { rows: SignalEvidence[]; complete: boolean; minimum: number }>();
+  const signals = documentedSignals(company);
+  revisions.set(current, { rows: signals, complete: true, minimum: signals.length });
+  return (revision: number, rows: SignalEvidence[], complete: boolean, moreSignals = false) => {
     if (revision > current) return false;
-    const known = revisions.get(revision) ?? { rows: [], complete: false };
-    if ((known.complete && rows.length > known.rows.length) ||
-        (complete && rows.length < known.rows.length)) return false;
+    const known = revisions.get(revision) ?? { rows: [], complete: false, minimum: 0 };
+    known.minimum = Math.max(known.minimum, rows.length + Number(moreSignals));
+    if ((known.complete && known.minimum > known.rows.length) ||
+        (complete && rows.length < known.minimum)) return false;
     for (const [i, row] of rows.entries()) {
       const prior = known.rows[i];
       if (prior && (prior.expectation !== row.expectation ||
@@ -197,7 +199,8 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
     const role = s.role ? historicalRole(s.role, e.target) : undefined;
     if (s.role ? !role : e.target !== noRoleTarget) return false;
     const core = behavioralChecks(s.question, role);
-    if (!outcomes(e.findings, e.complete) || (e.complete && e.findings.length < core.length)) return false;
+    const betweenRequests = !e.complete && !!e.findings.at(-1)?.feedback;
+    if (!outcomes(e.findings, e.complete || betweenRequests) || (e.complete && e.findings.length < core.length)) return false;
     const signals: SignalEvidence[] = [];
     const seen = new Set<string>();
     for (const [i, f] of e.findings.entries()) {
@@ -214,7 +217,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
         kind: "criterion", question, answer: e.answer, expectation: f.expectation,
       }, f.feedback)) return false;
     }
-    if (!checkSignals(e.runbook, signals, e.complete)) return false;
+    if (!checkSignals(e.runbook, signals, e.complete, betweenRequests && e.findings.length >= core.length)) return false;
   }
   const applied = new Set<number>();
   let previous = -1;

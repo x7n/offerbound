@@ -200,7 +200,7 @@ export function Openings(ctx: Context & TargetNavigation) {
             {roleName(r)}
           </label>
         ))}
-        <Controls key={company.id} {...ctx} />
+        <Controls key={company.id + ":" + !!company.monitor} {...ctx} />
       </section>
       {results}
       <section className="panel">
