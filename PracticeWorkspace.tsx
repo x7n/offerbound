@@ -1,7 +1,7 @@
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
 import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { DefaultModel } from "./DefaultModel";
 import { z } from "zod";
 import { failedResult, profileLabel, usage, type Receipt } from "./agents";
 import {
@@ -25,10 +25,9 @@ import {
 } from "./interviews";
 import { useLocalDate } from "./LocalDate";
 import {
-  evaluationKey,
   modelConsentKey,
   readWorkspace,
-  testedModels,
+  defaultModel,
   type Company,
 } from "./plan";
 import { roleLabel } from "./readiness";
@@ -294,14 +293,8 @@ function BehavioralPractice({
     return () => field.removeEventListener("beforeinput", beforeInput);
   }, []);
 
-  const verified = testedModels(plan);
-  const [selection, select] = useState(evaluationKey(verified[0]));
-  const agent = verified.find((t) => evaluationKey(t) === selection);
+  const agent = defaultModel(plan);
   const [review, setReview] = useState<string>();
-  if (selection && !agent) {
-    select("");
-    setReview(undefined);
-  }
   const [active, setActive] = useState<{ index: number; runbook: number }>();
   const [stream, setStream] = useState<Card[]>([]);
   const [message, setMessage] = useState("");
@@ -352,6 +345,7 @@ function BehavioralPractice({
     runbook,
     revision: s.revision,
   });
+  if (review && review !== consent) setReview(undefined);
   function reset() {
     setReview(undefined);
     setIndex(undefined);
@@ -642,30 +636,7 @@ function BehavioralPractice({
             Core rubric v{rubricVersion} · Runbook v{runbook} · Response{" "}
             {s.revision}
           </small>
-          {!verified.length ? (
-            <Link href="/agents" target="_blank" rel="noopener">
-              Connect and test a personal agent
-            </Link>
-          ) : (
-            <label>
-              Agent and model
-              <select
-                value={selection}
-                disabled={busy}
-                onChange={(e) => {
-                  select(e.target.value);
-                  setReview(undefined);
-                }}
-              >
-                <option value="">Choose a tested model</option>
-                {verified.map((t) => (
-                  <option key={t.id} value={evaluationKey(t)}>
-                    {profileLabel(t.provider, t.profileName)} · {t.engine}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <DefaultModel model={agent} />
           {stale && (
             <p role="status">Runbook changed. Feedback is out of date.</p>
           )}

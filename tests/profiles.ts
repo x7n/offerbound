@@ -23,6 +23,14 @@ export async function namedProfiles(page: Page) {
   });
 }
 
+export async function changeDefault(page: Page) {
+  await expect(page.getByText(/Default model · Preferred · Codex · gpt-6.2-sol/)).toBeVisible();
+  await page.getByRole("link", { name: "Change in Settings" }).click();
+  await page.getByRole("region", { name: "Alternate" }).getByText("Set as default").click();
+  await page.goBack();
+  await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
+}
+
 export async function overrideDefault(picker: Locator) {
   await expect(picker.locator("option:checked")).toHaveText("Preferred · Codex · gpt-6.2-sol");
   await picker.selectOption({ label: "Alternate · Codex · gpt-6.2-sol" });

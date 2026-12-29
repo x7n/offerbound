@@ -1,4 +1,4 @@
-import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
+import { namedProfiles, changeDefault, recoverModel } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 import { session } from "../interviews";
 import { testedModels } from "../plan";
@@ -79,6 +79,8 @@ async function seed(page: Page, named = false, debrief?: string) {
     selectedRole: roles[0].id,
     attempts: [],
     connections: ["codex"],
+    defaultProfile: "codex",
+    profiles: [{ id: "codex", name: "Codex", provider: "codex", engine: "gpt-6.2-sol" }],
     tests: [
       {
         id: crypto.randomUUID(),
@@ -194,6 +196,30 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
     notes: "First round",
   });
 });
+test("practice keeps the response but revokes approval when a default disappears", async ({ page }) => {
+  const { roles, click } = await seed(page, true);
+  await page.getByLabel("Filter by type").selectOption("Behavioral");
+  await page.getByLabel("Filter by role").selectOption(roles[0].id);
+  await click("Practice question");
+  const draft = page.getByLabel("Your response");
+  await draft.fill(answer);
+  await click("Evaluate response");
+  await expect(page.getByText("Approve and send")).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto("/agents");
+  await other.getByText("Clear default").click();
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Evaluate response" })).toBeDisabled();
+  await other.close();
+  await page.getByRole("main").getByRole("link", { name: "Settings" }).press("Enter");
+  await page.getByRole("region", { name: "Preferred" }).getByText("Set as default").click();
+  await page.goBack();
+  await expect(draft).toHaveValue(answer);
+  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await click("Evaluate response");
+  await expect(page.getByText(/request\(s\) to Preferred · Codex/)).toBeVisible();
+});
+
 test("BP: private story, consent, retry and evidence-only rewrite approval", async ({
   page,
 }, info) => {
@@ -232,7 +258,7 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await page.getByLabel("Paste a Work Experience story").fill(answer);
   await click("Use this story");
   await expect(page.getByText(/No documented company signal/)).toBeVisible();
-  await overrideDefault(page.getByLabel("Agent and model"));
+  await changeDefault(page);
   await click("Evaluate response");
   await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
   const settings = await page.context().newPage();
@@ -243,14 +269,12 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await recoverModel(settings);
   await settings.reload();
   await expect(page.getByText("Approve and send")).toHaveCount(0);
-  await expect(page.getByLabel("Agent and model").locator("option:checked"))
-    .toHaveText("Alternate · Codex · gpt-6.2-sol");
+  await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
   await click("Evaluate response");
   await expect(page.getByText("Approve and send")).toBeVisible();
   await settings.getByText("Test Alternate", { exact: true }).click();
   await expect(page.getByText("Approve and send")).toHaveCount(0);
-  await expect(page.getByLabel("Agent and model").locator("option:checked"))
-    .toHaveText("Alternate · Codex · gpt-6.2-sol");
+  await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
   await settings.close();
   await click("Evaluate response");
   await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();

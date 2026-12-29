@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { type DesignTask, evidence, validateDesign } from "../design";
-import { namedProfiles, overrideDefault, recoverModel } from "./profiles";
+import { namedProfiles, changeDefault, recoverModel } from "./profiles";
 const key = "offerbound.plan.v2";
 async function seed(page: Page, withSignal = false) {
   const id = () => crypto.randomUUID();
@@ -520,7 +520,7 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   }
   await page.getByLabel("Filter by role").selectOption(role.id);
   await click("Practice question");
-  await overrideDefault(page.getByLabel("Agent and model"));
+  await changeDefault(page);
   const input = page.getByRole("textbox", {
     name: "Functional requirements",
     exact: true,
