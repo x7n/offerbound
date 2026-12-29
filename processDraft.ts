@@ -46,7 +46,8 @@ const prefix = new RegExp("^" + duration + "\\s+", "i");
 const suffix = new RegExp("(?:\\s+|:\\s*|\\s*\\()" + duration + "\\)?$", "i");
 const hasTime = new RegExp(duration, "i");
 const listBreak =
-  /[ \t]*[\r\n](?:[ \t]*[\r\n])*(?<indent>[ \t]*)(?:(?:\d+(?<number>[.)])|(?<bullet>[-*•]))[ \t]+)?$/;
+  /[ \t]*[\r\n](?:[ \t]*[\r\n])*(?<indent>[ \t]*)(?:(?:\d+(?<number>[.)])|(?<bullet>[-*•]))[ \t]+)?/;
+const listEnd = new RegExp(listBreak.source + "$");
 const listMarker = /(?:^|[\r\n])[ \t]*\d+\.[ \t]+$/;
 const partialNumber = /\d[ \t]*(?:[.,:–/+\u2014-]|to)[ \t]*$/i;
 const lowerBound = new RegExp(
@@ -83,7 +84,7 @@ const timeBefore = new RegExp(
   "i",
 );
 const roundTotal = new RegExp(
-  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${countToken}\s+(?:rounds?|interviews?)\s+in\s+total\b)(?:\s+conflicts?\s+with\s+(?:the\s+)?${countToken}\s+listed\b)?\.?`,
+  String.raw`\b(?:the\s+)?(?:(?:stated\s+)?total\s*(?:is\s+|of\s+|:\s*)?${countToken}\s+(?:rounds?|interviews?)\b|stated\s+total\s+of\s+${countToken}(?=\s*(?:$|[.,;!](?!\d)|conflicts?\s+with\b))|${countToken}\s+(?:rounds?|interviews?)\s+(?:in\s+)?total\b)(?:\s+conflicts?\s+with\s+(?:the\s+)?${countToken}\s+listed\b)?\.?`,
   "gi",
 );
 const sharedBudget =
@@ -311,7 +312,7 @@ const interviewName = new RegExp(
 
 function namesInterview(text: string) {
   return interviewName.test(
-    text.replace(roundTotal, "").trim().replace(/^an interview starts with a\b\s*/i, ""),
+    text.replace(roundTotal, "").trim().replace(/^an interview starts? with a\b\s*/i, ""),
   );
 }
 
@@ -336,6 +337,28 @@ function omissions(text: string) {
       return hasTime.test(part.name) || (part.minutes !== undefined && !rounds[i]);
     }),
   };
+}
+
+function sameItem(item: RegExpMatchArray, first: RegExpMatchArray) {
+  return item.groups?.indent === first.groups?.indent &&
+    item.groups?.number === first.groups?.number &&
+    item.groups?.bullet === first.groups?.bullet;
+}
+
+function skippedItems(text: string, first: RegExpMatchArray) {
+  let length = 0;
+  let timed = false;
+  while (length < text.length) {
+    const item = text.slice(length).match(listBreak);
+    if (!item || item.index !== 0 || !sameItem(item, first)) break;
+    const line = text.slice(length + item[0].length).split(/[\r\n]/, 1)[0];
+    const omitted = omissions(line);
+    if (!omitted.first || omitted.unverified || omitted.otherHeading ||
+        sequence.test(line) || sentenceEnd.test(line)) break;
+    timed ||= omitted.timed;
+    length += item[0].length + line.length;
+  }
+  return { length, timed };
 }
 
 function stageAnchor(stage: ProcessOutput["stages"][number]) {
@@ -380,8 +403,15 @@ export function resolveProcess(
       if (start < 0) return;
       leadingCount = precedingCount(description.slice(end, start), first);
       const separator = description.slice(end, start - leadingCount.length);
-      firstItem = separator.match(listBreak);
-      const heading = separator.slice(0, firstItem?.index);
+      firstItem = separator.match(listEnd);
+      let heading = separator.slice(0, firstItem?.index);
+      const listStart = firstItem && heading.match(listBreak);
+      if (firstItem && listStart) {
+        const skipped = heading.slice(listStart.index);
+        if (skippedItems(skipped, firstItem).length !== skipped.length) return;
+        missed = true;
+        heading = heading.slice(0, listStart.index);
+      }
       const intro = heading.match(groupIntro);
       if (!intro || !wholePhrase(description, groupStart, end)) return;
       const afterIntro = heading.slice(intro[0].length);
@@ -457,7 +487,7 @@ export function resolveProcess(
       const omittedPrefix = afterHeading
         ? leadingTime
         : beforeRound.match(timeBefore)?.[1];
-      const gap = i > 0 && omittedPrefix
+      let gap = i > 0 && omittedPrefix
         ? beforeRound.slice(0, -omittedPrefix.length)
         : beforeRound;
       const phrase = preceding + source;
@@ -473,20 +503,21 @@ export function resolveProcess(
         );
       const unresolved = parsed.unresolved || !!omittedPrefix || counted?.ambiguous;
       grouped ||= !!counted;
+      const item = i > 0 && firstItem && gap.match(listEnd);
+      if (firstItem && item) {
+        if (!sameItem(item, firstItem)) return;
+        const siblings = skippedItems(gap.slice(0, item.index), firstItem);
+        if (siblings.length !== item.index) return;
+        if (siblings.length) missed = true;
+        if (siblings.timed) clearAmbiguousTime();
+        gap = "";
+      }
       const omitted =
         grouped && !afterHeading
           ? omissions(i === 0 ? gap.replace(stageTransition, "") : gap)
           : undefined;
-      const item = firstItem && gap.match(listBreak);
-      const groupedItem =
-        firstItem &&
-        item?.index === 0 &&
-        item.groups?.indent === firstItem.groups?.indent &&
-        item.groups?.number === firstItem.groups?.number &&
-        item.groups?.bullet === firstItem.groups?.bullet;
       if (
         i > 0 &&
-        !groupedItem &&
         (sequence.test(gap) ||
           sentenceEnd.test(gap) ||
           (omitted?.otherHeading ?? interviewParts(gap).some((part) => part.includes(":"))))
@@ -627,6 +658,14 @@ export function resolveProcess(
       if (omitted.timed) clearAmbiguousTime();
       else if (!partial || !skipped || next) applyTime(shared, uncertainTime);
       missed ||= omitted.missed;
+    }
+    if (firstItem) {
+      const siblings = skippedItems(description.slice(offset, end), firstItem);
+      if (siblings.length) {
+        missed = true;
+        offset += siblings.length;
+        if (siblings.timed) clearAmbiguousTime();
+      }
     }
     const rest = firstClause(description.slice(offset, end));
     const trailing = omissions(rest.replace(roundTotal, ""));

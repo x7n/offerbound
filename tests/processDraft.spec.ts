@@ -498,6 +498,38 @@ test("an onsite list ends when the next parent stage begins", () => {
   }
 });
 
+test("omitted list siblings preserve grounded interviews and flag the missing rounds", () => {
+  const screen = "Recruiter screen";
+  const intro = screen + " about thirty minutes, then Onsite:";
+  const groups = ["two system design rounds", "two leadership rounds", "one business partner round"];
+  const draft = (sources: string[]) => ({
+    stages: [
+      { name: screen, rounds: [{ source: screen, type: "Recruiter" }] },
+      { name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) },
+    ],
+  });
+  for (const markers of [["- ", "- ", "- "], ["  1. ", "  2. ", "  3. "]]) {
+    const text = intro + groups.map((name, i) => "\n" + markers[i] + name).join("");
+    for (const missing of [0, 1, 2]) {
+      const sources = groups.filter((_, i) => i !== missing);
+      for (const partial of [true, false]) {
+        const result = resolveProcess(text, draft(sources), partial);
+        expect(result?.stages[0].interviews[0].minutes).toBe(30);
+        expect(result?.stages[1].interviews).toHaveLength(missing === 2 ? 4 : 3);
+        if (!partial) expect(result?.notes.join(" ")).toContain("missing from the initial draft for Onsite");
+      }
+    }
+  }
+  for (const line of ["  - Design", "* Design", "- Then Design", "- Design:"]) {
+    for (const prefix of [[], ["Coding"]]) {
+      const text = intro + (prefix.length ? "\n- Coding" : "") + "\n" + line + "\n- Leadership";
+      expect(resolveProcess(text, draft([...prefix, "Leadership"]))).toBeUndefined();
+    }
+    const trailing = resolveProcess(intro + "\n- Coding\n" + line, draft(["Coding"]));
+    expect(trailing?.notes.join(" ")).not.toContain("missing from the initial draft for Onsite");
+  }
+});
+
 test("a heading cannot supply the first round of its own group", () => {
   const group = {
     name: "Coding interviews",
@@ -851,6 +883,8 @@ test("round totals preserve individual times and missing onsite rounds keep thei
     });
     for (const total of [
       "Five rounds in total.",
+      "Five rounds total.",
+      "5 interviews total.",
       "The stated total of five.",
       "The stated total of five conflicts with the six listed.",
       "5 interviews in total.",
@@ -906,6 +940,7 @@ test("line breaks and interview introductions preserve scoped estimates", () => 
     ["", "thirty", "\n"],
     ["", "30", "\r\n"],
     ["An interview starts with a ", "thirty", ", then "],
+    ["An interview start with a ", "thirty", ", then "],
   ]) {
     const text = intro + screen + " about " + estimate + " minutes" + separator +
       "Virtual onsite: two system design rounds, each sixty minutes";
