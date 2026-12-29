@@ -2142,3 +2142,35 @@ test("restoring shared records after deleting the last resume preserves the new 
   await page.getByText("Back to library").click();
   await expect(page.locator(".resume-row")).toContainText("Platform resume");
 });
+
+test("restoring an unrelated target preserves unfinished Work Experience stories", async ({ page }) => {
+  await page.goto("/experience");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Work Experience");
+  await click("Add company");
+  await click("Add story");
+  await click("Write it yourself");
+  const story = page.getByRole("textbox", { name: "Story", exact: true });
+  await story.fill("I automated the release checklist.");
+  await click("Add company");
+  await click("Add story");
+  await click("Guide me");
+  const situation = page.getByLabel("Situation");
+  const action = page.getByLabel("Your action or behavior");
+  await situation.fill("The queue stalled.");
+  await action.fill("I fixed retries.");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await inspect(page, { ...legacyBackup(), companies: [], attempts: [], drafts: [], versions: [] });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goBack();
+  await expect(story).toHaveValue("I automated the release checklist.");
+  await expect(situation).toHaveValue("The queue stalled.");
+  await expect(action).toHaveValue("I fixed retries.");
+  await click("Save story");
+  await click("Review wording");
+  await expect(page.getByLabel("Proposed wording")).toHaveValue("The queue stalled. I fixed retries.");
+  await click("Save story");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+});
