@@ -35,11 +35,11 @@ export function completeRewriteFacts(
   } else if (story.proposal) return false;
   if (!block || !facts.length) return false;
   const normalized = block.trim().replace(/\r\n/g, "\n");
-  const [heading, ...body] = roleLines(normalized);
+  const [heading, ...body] = roleLines(normalized, "saved");
   const exact = blocks.filter(({ text }) => text === block);
   const matches: { scanText: string; offset: number }[] = exact.length || !origin ? exact : blocks.filter(({ text }) => {
     const role = text.replace(/\r\n/g, "\n");
-    const [original] = roleLines(role);
+    const [original] = roleLines(role, "saved");
     return original.endsWith(heading) &&
       role.startsWith(normalized, original.length - heading.length);
   });
@@ -65,7 +65,7 @@ export function completeRewriteFacts(
   const excerpt = story.excerpt.replace(/\r\n/g, "\n");
   return matches.length > 0 && matches.every(({ scanText, offset }) => {
     if (!factAt(scanText, offset)) return false;
-    const passages = storyRows(roleLines(scanText).slice(1)).map((row, i, rows) => {
+    const passages = storyRows(roleLines(scanText, "saved").slice(1)).map((row, i, rows) => {
       if (
         (i > 0 && !passageBoundary(rows[i - 1], row)) ||
         (i + 1 < rows.length && !passageBoundary(row, rows[i + 1]))

@@ -245,8 +245,8 @@ export function sourceChecks({ text, blocks }: Source) {
       if (block) {
         if (!contains(block)) return false;
         if (!roleMasks.has(block)) {
-          const valid = describe(block.split("\n")).title && savedRole(block);
-          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block)[0]) : undefined);
+          const valid = describe(block.split("\n"), "saved").title && savedRole(block);
+          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block, "saved")[0]) : undefined);
         }
         const mask = roleMasks.get(block);
         return !!mask && citedEvidence(block, item, mask);
@@ -719,7 +719,7 @@ export function appendSection(
         !role.location &&
         sameRole(role) &&
         role.stories.every(
-          (s) => !s.origin || roleLines(s.origin.block)[0] === heading,
+          (s) => !s.origin || roleLines(s.origin.block, "saved")[0] === heading,
         ),
     );
     if (!job) {

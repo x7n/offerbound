@@ -4176,3 +4176,59 @@ test("competing periods cannot replace the cited role dates or claim ambiguous w
     }
   }
 });
+
+test("standalone contact prefixes stay private even with product or handle qualifiers", () => {
+  const block = "Pine | Engineer\n- Built tools.";
+  for (const prefix of ["GitHub", "Portfolio", "Website", "LinkedIn", "Link", "Social",
+    "**GitHub**", "GitHub Enterprise username:", "GitHub Actions profile:", "GitHub Pages"]) {
+    const row = prefix + " mira-dev";
+    const combined = block + "\n**Tools:** Ruby, " + row;
+    const text = ["## Experience", combined, "## Summary", row, "## Education", row,
+      "## Skills", "GitHub Actions", row, "## Projects", row].join("\n");
+    const selected = prepare(text, scanDestination).approval!.input.task;
+    expect(selected.experience).toEqual([block]);
+    expect(selected.skills).toEqual([{ label: "", value: "GitHub Actions" }]);
+    expect(JSON.stringify(selected)).not.toContain("mira-dev");
+    expect(scanTask.safeParse({ ...task, experience: [combined] }).success).toBe(false);
+  }
+});
+
+test("saved competing periods retain authentic approvals without admitting new role assignments", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const heading = "Pine | Engineer | 2020 - 2024";
+    const block = [heading, "2022 - 2023", "- Built tools."].join(newline);
+    const source = { name: "Synthetic", text: "Experience" + newline + block };
+    expect(localCompanies(source.text)).toEqual([]);
+    expect(prepare(source.text, scanDestination).approval?.input.task.experience ?? []).toEqual([]);
+    for (const proposal of [true, false]) {
+      const companies = localCompanies(source.text.replace(heading, "Pine | Engineer"));
+      const role = companies[0].roles[0];
+      role.sourceBlock = block;
+      const story = Object.assign(role.stories[0], {
+        approved: true, detected: !proposal, proposal: proposal ? "Built tools." : "",
+        origin: proposal ? { block, employer: "Pine", title: "Engineer", team: "", dates: "2022 - 2023" } : undefined,
+      });
+      expect(confirmedStories(companies, source)).toEqual([story]);
+      expect(restoredOriginal([{ companies }], source).blocks).toEqual([block]);
+      expect(completeRewriteFacts(story, source.text, block)).toBe(true);
+      expect(confirmedStories(companies, { ...source, text: source.text.replace("2023", "2025") })).toEqual([]);
+      story.wording = "Built 12 tools.";
+      expect(confirmedStories(companies, source)).toEqual([]);
+      expect(() => restoredOriginal([{ companies }], source)).toThrow();
+    }
+  }
+});
+
+test("action statements with role separators keep surrounding contributions together", () => {
+  for (const gap of ["\n", "\n\n"]) {
+    for (const contribution of ["Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
+      "Worked with the product manager at Pine", "Hired an analyst at Oak."]) {
+      const claims = ["Built tools.", contribution, "Shipped the release."];
+      const block = ["Pine | Engineer", ...claims.map(claim => "- " + claim)].join(gap);
+      const text = "Experience\n" + block;
+      expect(localCompanies(text)[0].roles[0].stories.map(story => story.contribution)).toEqual(claims);
+      expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+      expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
+    }
+  }
+});

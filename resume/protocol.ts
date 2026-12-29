@@ -315,7 +315,7 @@ export function savedRoleMatches(
   item: Evidence & { excerpt: string },
   role: Association,
 ) {
-  return savedRole(block) && matchesRole(block, roleLines(block), item, role);
+  return savedRole(block) && matchesRole(block, roleLines(block, "saved"), item, role);
 }
 
 export function matchingBlock(
@@ -360,9 +360,9 @@ export function roleBlocks(text: string) {
   });
 }
 
-export function roleLines(block: string) {
+export function roleLines(block: string, mode: "intake" | "saved" = "intake") {
   const rows = block.trim().split("\n");
-  const { count } = describe(rows);
+  const { count } = describe(rows, mode);
   const header = rows.slice(0, count).join("\n").replace(/\r$/, "");
   const list = listedRole(rows);
   const body = list?.end === rows.length ? list.body : rows.slice(count);
@@ -392,7 +392,7 @@ export function clearRole(block: string) {
 }
 
 export function savedRole(block: string) {
-  const [header, ...body] = roleLines(block);
+  const [header, ...body] = roleLines(block, "saved");
   return roleStructure(header, storyRows(body));
 }
 

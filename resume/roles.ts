@@ -47,7 +47,11 @@ export const linkLabels = new Set(["linkedin", "github", "portfolio", "website",
 
 const linkNames = [...linkLabels].join("|");
 const privateLabels = [...profileKeys.keys(), linkNames, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", "\\s+");
-const technology = /\bgithub\s+(?:actions|copilot|enterprise|pages)\b/gi;
+const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
+const standaloneContact = new RegExp(
+  String.raw`(?:^|[,，](?!\s*linkedin\s+(?:and|or)\s+)|[|·•▪●◦;:：>(\[]|\s[-–])\s*(?!${technology}\s*(?:$|[,，;]|[.!](?:\s|$)|(?:and|or)\s+))(?:${linkNames})\b`,
+  "i",
+);
 const contactPrefix = new RegExp(
   String.raw`\b(?:${linkNames})\b(?:\s*[(\[{（]|[\s-]+(?:user[\s-]*name|handle|profile|account|id|url|link|website|address|page)\b|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
   "iu",
@@ -56,9 +60,9 @@ const privateLabel = new RegExp(
   String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
   "iu",
 );
-const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?:${linkNames})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "i");
+const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${linkNames})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "i");
 const privateLine =
-  /@|https?:|!\[[^\]]*\]\(|\bwork authori[sz]ation\b|(?:^|[,，|·•▪●◦;:：>(]|\s[-–])\s*(?:\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:email|contact|phone|address|visa|references?|linkedin(?!\s+(?:and|or)\s+))\b)/i;
+  /@|https?:|!\[[^\]]*\]\(|\bwork authori[sz]ation\b|(?:^|[,，|·•▪●◦;:：>(]|\s[-–])\s*(?:\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|(?:email|contact|phone|address|visa|references?)\b)/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 const markdownImage = new RegExp("!" + markdownLink.source, "g");
 export function extractUrls(text: string) {
@@ -315,7 +319,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   return true;
 }
 
-export function describe(lines: string[]) {
+export function describe(lines: string[], mode: "intake" | "saved" = "intake") {
   const head = lines[0] ?? "";
   const second = lines[1] ?? "";
   let count = 1;
@@ -336,8 +340,8 @@ export function describe(lines: string[]) {
     const row = lines[index];
     if (!row || index >= 5 || sectionBoundary(row) || !metadataRow(row) || hasRole(row) || !safeRoleLine(row)) break;
     const range = row.match(period)?.[0];
-    if (range && dates) break;
-    if (range) dates = range;
+    if (range && dates && (mode === "intake" || index !== count)) break;
+    dates ||= range ?? "";
     count = index + 1;
   }
   let canInherit = true;
@@ -365,10 +369,11 @@ export function describe(lines: string[]) {
 }
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  const plain = text.replace(/[*_~`]/g, "").replace(technology, "");
+  const plain = text.replace(/[*_~`]/g, "");
   const normalized = plain.replace(/\s+/g, " ");
-  return !privateLine.test(normalized) && !privateLabel.test(plain) && !contactPrefix.test(plain) &&
-    !formattedLabel.test(text.replace(technology, "").replace(/\s+/g, " ")) &&
+  return !privateLine.test(normalized) && !standaloneContact.test(normalized) &&
+    !privateLabel.test(plain) && !contactPrefix.test(plain) &&
+    !formattedLabel.test(text.replace(/\s+/g, " ")) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }
 
@@ -421,9 +426,9 @@ export const companySuffix =
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string) {
   const value = clean(label);
+  if (isAction(value) || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
   const fields = parts(value);
   if (fields.length > 1 && (fields.some(field => occupation.test(field)) || fields.every(isName))) return true;
-  if (isAction(value)) return false;
   return value.split(/[|,()·•▪●◦]|\s+[-–]\s+/).some(part => {
     const fragment = clean(part);
     const prose = /\b(?:with|for|from|by|the|our|their|your|my|using)\b/i.test(fragment);
