@@ -29,46 +29,51 @@ export async function pdf(lines: Paragraphs) {
   const doc = new PDFDocument({ size: "LETTER", margin, font: "" });
   const blob = toBlob(doc);
   const width = doc.page.width - 2 * margin;
-  const rows = lines.flatMap(line => line.text.split("\n").map((text, index) => ({
+  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const rows = lines.flatMap(line => line.text.split(/[\n\u0085\u2028\u2029]/u).map((text, index) => ({
     ...line, text: text || " ", before: index === 0 ? line.before : 0,
   }))).flatMap(({ text, size, bold, before, color }) => {
     const primary = bold ? strong : regular;
     const fallback = bold ? strongSC : regularSC;
-    const chars = Array.from(text);
-    const preferred = chars.every(primary.supports) ? primary : fallback;
-    const runs: { bytes: Uint8Array; text: string }[] = [];
-    for (const c of chars) {
-      const font = preferred.supports(c) ? preferred : primary;
-      if (!font.supports(c)) throw new Error("Unsupported character");
-      const previous = runs.at(-1);
-      if (previous?.bytes === font.bytes) previous.text += c;
-      else runs.push({ bytes: font.bytes, text: c });
-    }
     doc.fontSize(size);
-    const groups = [[runs[0]]];
-    for (const run of runs.slice(1)) {
-      const group = groups.at(-1)!;
-      doc.font(run.bytes);
-      let start = run.text.length;
-      for (const { substring, position } of new LineBreaker(run.text)) {
-        if (doc.widthOfString(substring) > width) {
-          start = position - substring.length;
-          break;
-        }
+    type Run = { bytes: Uint8Array; text: string };
+    const groups: Run[][] = [];
+    let runs: Run[] = [];
+
+    function append(token: string, preferred: typeof primary): boolean {
+      const candidate = runs.slice();
+      for (const c of token) {
+        const font = preferred.supports(c) ? preferred : primary;
+        if (!font.supports(c)) throw new Error("Unsupported character");
+        const previous = candidate.at(-1);
+        if (previous?.bytes === font.bytes)
+          candidate[candidate.length - 1] = { bytes: font.bytes, text: previous.text + c };
+        else candidate.push({ bytes: font.bytes, text: c });
       }
-      if (start) group.push({ bytes: run.bytes, text: run.text.slice(0, start) });
-      if (start < run.text.length)
-        groups.push([{ bytes: run.bytes, text: run.text.slice(start) }]);
+      const advance = candidate.reduce((sum, run) =>
+        sum + doc.font(run.bytes).widthOfString(run.text), 0);
+      if (advance > width) {
+        if (!runs.length) return false;
+        groups.push(runs);
+        runs = [];
+        return append(token, preferred);
+      }
+      runs = candidate;
+      return true;
     }
+
+    for (const { substring } of new LineBreaker(text)) {
+      const preferred = Array.from(substring).every(primary.supports) ? primary : fallback;
+      if (append(substring, preferred)) continue;
+      for (const { segment } of graphemes.segment(substring)) {
+        if (!append(segment, preferred)) throw new Error("Glyph exceeds page width");
+      }
+    }
+    if (runs.length) groups.push(runs);
     return groups.map((runs, index) => {
       const spacing = index === 0 ? before : 0;
-      const font = runs.length === 1 ? runs[0].bytes : preferred.bytes;
-      doc.font(font);
-      const height = bold
-        ? doc.heightOfString(runs.map(run => run.bytes === font
-          ? run.text : "田".repeat(Array.from(run.text).length)).join(""))
-        : doc.currentLineHeight(true);
-      return { runs, size, color, bold, before: spacing, required: spacing + height };
+      const height = Math.max(...runs.map(run => doc.font(run.bytes).currentLineHeight(true)));
+      return { runs, size, color, bold, height, before: spacing, required: spacing + height };
     });
   });
 
@@ -79,14 +84,15 @@ export async function pdf(lines: Paragraphs) {
     const together = row.required + rows[i + 1].required;
     if (row.bold && together <= available) row.required = together;
   }
-  for (const { runs, size, color, before, required } of rows) {
+  for (const { runs, size, color, height, before, required } of rows) {
     if (doc.y > margin && doc.y + required > doc.page.height - margin)
       doc.addPage();
     if (doc.y > margin) doc.y += before;
     doc.fontSize(size).fillColor("#" + color);
-    runs.forEach(({ bytes, text }, i) => {
-      doc.font(bytes).text(text, { continued: i + 1 < runs.length });
-    });
+    for (const { bytes, text } of runs)
+      doc.font(bytes).text(text, { lineBreak: false });
+    doc.x = margin;
+    doc.y += height;
   }
   doc.end();
   return blob;

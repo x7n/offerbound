@@ -602,10 +602,11 @@ test("formatted downloads use only the selected saved wording, including submitt
   await expect(page.getByText("Open and edit")).toBeVisible();
   const { resumeId, versionId } = app.submitted;
   const identifier = "中".repeat(40) + "Ł" + "a".repeat(150) + "END";
+  const marginName = "中".repeat(48) + " Łukasz";
   const longNameLine = "東京 Łukasz " + "a".repeat(150) + "END";
   const nonbreaking = "中".repeat(40) + "Ł" + "b".repeat(60) + "\u00a0" + "b".repeat(60) + "END";
   const heading = "Staff Engineer, " + "International Infrastructure & Developer Experience ".repeat(4);
-  await page.evaluate(({ resumeId, versionId, heading, identifier, longNameLine, nonbreaking }) => new Promise<void>((resolve, reject) => {
+  await page.evaluate(({ resumeId, versionId, heading, identifier, longNameLine, nonbreaking, marginName }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("offerbound-resumes");
     request.onsuccess = () => {
       const db = request.result;
@@ -616,7 +617,7 @@ test("formatted downloads use only the selected saved wording, including submitt
       read.onsuccess = () => {
         const version = read.result;
         Object.assign(version.template, {
-          name: "Zoë Łukasz 张三", summary: "東京\nŁódź\n" + identifier + "\n" + longNameLine + "\n" + nonbreaking, custom: [{ label: "Availability", value: "München & 京都" }],
+          name: "Zoë Łukasz 张三", summary: "東京\nŁódź\n" + identifier + "\n" + longNameLine + "\n" + nonbreaking + "\n" + marginName, custom: [{ label: "Availability", value: "München & 京都" }],
           skills: [{ label: "Languages", value: "C++, Go <3" }],
           schools: [{ school: "Université", degree: "BS", subject: "Math", dates: "2012", location: "Paris", details: "Honors" }],
           sections: [{ label: "Awards", value: "Best in class" + "\n \t".repeat(50) }],
@@ -632,7 +633,7 @@ test("formatted downloads use only the selected saved wording, including submitt
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onabort = () => reject(tx.error);
     };
-  }), { resumeId, versionId, heading, identifier, longNameLine, nonbreaking });
+  }), { resumeId, versionId, heading, identifier, longNameLine, nonbreaking, marginName });
   await page.getByText("Open and edit").click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const preview = page.locator(".snapshot");
@@ -696,6 +697,12 @@ test("formatted downloads use only the selected saved wording, including submitt
     }
     if (i === 1) {
       const text = items.filter(item => "str" in item);
+      const prefix = text.find(item => item.str.trim() === "中".repeat(48));
+      const name = text.findLast(item => item.str === "Łukasz");
+      expect(prefix).toBeDefined();
+      expect(name).toBeDefined();
+      expect(prefix!.transform[5] - name!.transform[5]).toBeGreaterThan(10);
+      expect(name!.transform[4]).toBeCloseTo(48);
       const tokyo = text.find(item => item.str === "東京");
       const lodz = text.find(item => item.str === "Łódź");
       expect(tokyo).toBeDefined();
@@ -717,7 +724,7 @@ test("formatted downloads use only the selected saved wording, including submitt
   const wording = "Reduced latency by 25% – “fast” isn’t enough.";
   const expected = [
     "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 京都",
-    "", "Summary", "東京", "Łódź", identifier, longNameLine, nonbreaking, "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
+    "", "Summary", "東京", "Łódź", identifier, longNameLine, nonbreaking, marginName, "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
     heading + " · Platform · 2020–2025 · Zürich", "Reliability", wording,
     "Engineer · 2012–2020 · Oslo",
     ...Array.from({ length: 72 }, (_, i) => "Project " + i + ". " + wording),
