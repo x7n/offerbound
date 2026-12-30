@@ -82,6 +82,19 @@ test("explicit evaluation discloses and sends supported text verbatim", async ({
   expect(checkMessage(task)).not.toMatch(/Alex Rivera|Northern Lights|US citizen|Pacific|Seattle/);
 });
 
+test("saved v5 quotes cannot bridge hidden evidence", () => {
+  const draft = fixture();
+  draft.companies[0].roles[0].stories[0].contribution = "Built tooling with demo@hidden.test for merchants.";
+  const {task} = checkSelection(draft, true, undefined, 5);
+  const [row] = outcomes(task);
+  const ref = row.review!.recommendations[0].evidence[0];
+  expect(ref.quote).toContain("█");
+  const checked = () => validateChecks(task, {records:[row]}, false, {savedVersion:5})?.records;
+  expect(checked()).toHaveLength(0);
+  ref.quote = "for merchants.";
+  expect(checked()).toHaveLength(1);
+});
+
 test("only reviewed evidence in role order, eligible Summary last", () => {
   const draft = fixture();
   const { task } = checkSelection(draft, true);
@@ -2027,7 +2040,7 @@ test("immediate guide preserves evaluation order and a later summary question",a
   await expect(card.locator(".role-review")).toContainText(question);
 });
 
-for (const format of ["current", "grouped v5", "grouped v4", "summary-only v4", "per-item v3"] as const) {
+for (const format of ["current", "filtered v5", "grouped v5", "grouped v4", "summary-only v4", "per-item v3"] as const) {
   test("reopened role assessment layout " + format, async ({page}) => {
     await upload(page, readFileSync("tests/fixtures/assignments.markdown","utf8"));
     const task = await start(page);
@@ -2059,15 +2072,24 @@ for (const format of ["current", "grouped v5", "grouped v4", "summary-only v4", 
     const draft = await read();
     const saved = draft.evaluation;
     if (format !== "current") {
-      const version = format === "per-item v3" ? 3 : format === "grouped v5" ? 5 : 4;
+      const version = format === "per-item v3" ? 3 : format.endsWith("v5") ? 5 : 4;
       const ruleVersion = version === 5 ? 6 : 4;
       const file = {filename:evaluationFile,version:ruleVersion,markdown:versions(undefined,evaluationFile)[ruleVersion - 1]} as const;
+      if (format === "filtered v5") {
+        const hidden = draft.companies[0].roles[0].stories[1];
+        hidden.contribution = hidden.wording = "jordan@example.test";
+        (draft.template.schools ??= []).push({
+          school:"jordan@example.test", degree:"", subject:"", dates:"", location:"", details:"",
+        });
+        draft.template.skills.push({label:"Other", value:"jordan@example.test"});
+        draft.template.summary += "\nEmail: jordan@example.test";
+      }
       const old = checkSelection(draft,true,file,version).task;
       const rows = old.items.map((item):CheckRecord=>{
         const {itemId,roleId} = item;
         const index = roles.findIndex(r=>r.itemId===itemId);
         if (index<0) return {itemId,roleId,state:"pass",gap:null};
-        if (format==="grouped v5") return records[index];
+        if (version === 5) return records[index];
         if (format==="grouped v4") {
           const row = structuredClone(records[index]);
           delete row.review!.summaryState;
@@ -2077,15 +2099,15 @@ for (const format of ["current", "grouped v5", "grouped v4", "summary-only v4", 
           reason:"The summary describes the product only.",question:questions[index]}};
       });
       Object.assign(saved,{version,document:file,snapshot:JSON.stringify({...old,version}),records:rows});
-      await page.evaluate(async saved=>new Promise<void>(resolve=>{
+      await page.evaluate(async draft=>new Promise<void>(resolve=>{
         const db = indexedDB.open("offerbound-resumes");
         db.onsuccess=()=>{
           const tx=db.result.transaction("drafts","readwrite");
           const request=tx.objectStore("drafts").openCursor();
-          request.onsuccess=()=>request.result!.update({...request.result!.value,evaluation:saved});
+          request.onsuccess=()=>request.result!.update(draft);
           tx.oncomplete=()=>{db.result.close();resolve();};
         };
-      }),saved);
+      }),draft);
     }
     const devtools = await page.context().newCDPSession(page);
     await devtools.send("Network.setCacheDisabled",{cacheDisabled:true});
@@ -2094,6 +2116,19 @@ for (const format of ["current", "grouped v5", "grouped v4", "summary-only v4", 
     await page.getByText("Open resume",{exact:true}).click();
     const cards = page.locator(".review-role");
     await expect(cards).toHaveCount(3);
+    if (format === "filtered v5") {
+      await expect(page.locator(".check-bar")).toContainText("Partial evaluation");
+      await expect(cards.first().locator(".role-review")).toContainText("Limited context");
+      await expect(cards.nth(1).locator(".role-review")).not.toContainText("Limited context");
+      for (const section of ["summary", "skills", "education"]) {
+        const region = page.locator("#section-" + section);
+        await expect(region).toContainText("Limited context");
+        await expect(region.locator(".check-count")).toContainText("Incomplete");
+      }
+      await expect(page.locator("#section-experience .check-count")).toContainText("2/3 fully checked");
+    } else if (format === "grouped v5") {
+      await expect(page.locator(".check-bar")).toContainText("Evaluation complete");
+    }
     for (const [index, role] of roles.entries()) {
       const card = cards.nth(index);
       await card.screenshot({path:test.info().outputPath("role-"+index+".png")});

@@ -96,6 +96,15 @@ export function useReviewChecks(
   const plannedItems = model ? planned.flatMap(request => request.task.items) : task.items;
   const legacy = !!(historical && previous && previous.version < 4 && !live);
   const items = legacy ? historical.items : live?.items ?? plannedItems;
+  const partialEvidence = new Set<string>();
+  if (historical && previous && !live) {
+    const savedItems = new Map(historical.items.map(item => [item.itemId, item]));
+    for (const item of task.items) {
+      if (legacy && item.roleId) continue;
+      const prior = savedItems.get(item.itemId);
+      if (prior && JSON.stringify(prior) !== JSON.stringify(item)) partialEvidence.add(item.itemId);
+    }
+  }
   // A saved summary gap without a role verdict can be displayed only against
   // its exact historical field. Never promote it to a role check or guide input.
   const savedSummaries = !live && previous?.version === 4 && historical
@@ -345,12 +354,13 @@ export function useReviewChecks(
       if (!signal.aborted) finish(accepted.length ? "partial" : "failed");
     }
   }
-  const checked = records?.length ?? 0;
-  const count = checked + "/" + items.length + " checked";
+  const fullyChecked = new Set(records?.filter(r => !partialEvidence.has(r.itemId)).map(r => r.itemId));
+  const checked = fullyChecked.size;
+  const count = checked + "/" + items.length + (partialEvidence.size ? " fully checked" : " checked");
   const gaps = records?.flatMap(findings).length ?? 0;
   const advice = records?.flatMap(r => r.review?.recommendations ?? []).length ?? 0;
   const roles = items.filter(i => i.section === "role");
-  const checkedRoles = records?.filter(r => r.review).length ?? 0;
+  const checkedRoles = roles.filter(i => fullyChecked.has(i.itemId)).length;
   const status = live
     ? live.paused
       ? "Updates paused. The provider may still be working."
@@ -369,6 +379,8 @@ export function useReviewChecks(
   const available = requests.length > 0;
   return {
     legacy,
+    partialEvidence,
+    fullyChecked,
     savedSummaries,
     active,
     live,
@@ -486,7 +498,7 @@ export function useReviewChecks(
         {!!advice && " · " + advice + (advice === 1 ? " recommendation" : " recommendations")}
         {(!!gaps || legacy) && " · " + gaps + (gaps === 1 ? " gap" : " gaps")}
         {!legacy && !!oversized.length && " · Incomplete coverage"}
-        {!legacy && !!limited.length && " · Limited context"}
+        {(!!partialEvidence.size || (!legacy && !!limited.length)) && " · Limited context"}
         {!!live?.buffered && " · " + live.buffered + " received out of order"}
         {previous && !live && legacy && " · Saved story review. Evaluate again for a role assessment."}
         {previous && !live && " · " + previous.rubric.version}

@@ -14,9 +14,12 @@ test("standalone timing corrections flag conflicting minutes in drafts", () => {
       const result = resolveProcess(description + " Actually, 45 minutes.", draft, partial);
       expect(result!.stages[0].interviews[0].minutes).toBeUndefined();
       expect(result!.notes.join(" ")).toContain("unclear about timing");
-      const alternative = resolveProcess(description + " Or 45 minutes.", draft, partial);
-      expect(alternative!.stages[0].interviews[0].minutes).toBeUndefined();
-      expect(alternative!.notes.join(" ")).toContain("unclear about timing");
+      for (const suffix of ["", " if needed", " depending on availability", " unless cancelled", " when requested",
+        " provided there is time", " assuming availability", " as long as needed", " subject to availability"]) {
+        const alternative = resolveProcess(description + " Or 45 minutes" + suffix + ".", draft, partial);
+        expect(alternative!.stages[0].interviews[0].minutes).toBeUndefined();
+        expect(alternative!.notes.join(" ")).toContain("unclear about timing");
+      }
       const next = { name: "Coding", rounds: [{ source: "Coding", type: "Coding" }] };
       const stages = [...draft.stages, next];
       const followed = resolveProcess(description + " Actually, 45 minutes. Then Coding.", { stages }, partial);

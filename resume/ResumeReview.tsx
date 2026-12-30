@@ -159,10 +159,13 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
     return itemId && !Object.hasOwn(sections,itemId) ? <small className="check-result">Skipped</small> : null;
   }
   const record = checks.records.find(r=>r.itemId===itemId);
+  const coverage = record && itemId && checks.partialEvidence.has(itemId) &&
+    <small className="check-result">Limited context · This saved evaluation covered only part of the text shown.</small>;
   if (record?.review) {
     const { verdict, recommendations, summaryState } = record.review;
     return <div className="role-review" data-state={record.state}>
       <strong>Role assessment</strong>
+      {coverage}
       <p>{verdict}</p>
       {role?.summary && summaryState === undefined && !recommendations.some(r => r.evidence[0].fieldId === "roleSummary") && <small>No separate summary decision recorded.</small>}
       {!!recommendations.length && <ul>{recommendations.map(({action, evidence, reason, question}, index) =>
@@ -179,14 +182,14 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
     </div>;
   }
   const gaps = record ? findings(record) : [];
-  return <>{gaps.length ? <aside className="check-gap">
+  return <>{coverage}{gaps.length ? <aside className="check-gap">
     {gaps.map((gap, index) => <div key={gap.criterion} className="summary-finding">
       <strong>{findingLabel(gap)}</strong>
       {(!index || gap.quote !== gaps[0].quote || gap.fieldId !== gaps[0].fieldId) && <> · “{gap.quote}”</>}
       <p>{gap.reason} {gap.question}</p>
     </div>)}
     {itemId && checks.rewrite(itemId)}
-  </aside> : <small className="check-result">{record ? "Checked · No gap found" :
+  </aside> : <small className="check-result">{record ? coverage ? "No gap found in evaluated text" : "Checked · No gap found" :
     !checks.live ? "Not checked · " + checks.incomplete(itemId!) : checks.active === itemId ? "Checking" : "Waiting"}</small>}</>;
 }
 
@@ -221,10 +224,11 @@ function Count({part}:{part:Section}) {
   const checks = useContext(Checks);
   if (!checks?.records || part==="profile") return null;
   const items = checks.items.filter(i=>i.section===part || (part==="experience" && (i.section==="roleSummary" || i.section==="role")));
-  const done = checks.records.filter(r=>items.some(i=>i.itemId===r.itemId)).length;
+  const partial = items.some(i => checks.partialEvidence.has(i.itemId));
+  const done = items.filter(i => checks.fullyChecked.has(i.itemId)).length;
   const state = done===items.length ? "" : !checks.live ? "Incomplete" : checks.live.paused ? "Paused" :
     items.some(i=>i.itemId===checks.active) ? "Checking" : "Waiting";
-  return <small className="check-count">{!items.length ? "Skipped" : (state ? state+" · " : "")+done+"/"+items.length+" checked"}</small>;
+  return <small className="check-count">{!items.length ? "Skipped" : (state ? state+" · " : "")+done+"/"+items.length+(partial ? " fully checked" : " checked")}</small>;
 }
 
 function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {

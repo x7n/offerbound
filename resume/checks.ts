@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { boundary } from "./rolePrivacy.ts";
 import { provider, providers } from "../agents.ts";
 import { criteria, rubric, runbook, sameRunbook } from "./rubric.ts";
 import {
@@ -284,13 +285,13 @@ function grounded(task: CheckTask, target: CheckItem, value: unknown) {
   return gap;
 }
 
-function groundedReview(target: CheckItem, row: z.infer<typeof candidate>, legacy: boolean) {
+function groundedReview(target: CheckItem, row: z.infer<typeof candidate>, version: number) {
   const result = row.review;
   if (!result || row.gap !== null || row.secondGap != null) return;
   const { verdict, recommendations, summaryState } = result;
   const present = target.fields.some(f => f.fieldId === "roleSummary");
   const context = recommendations.find(r => r.action === "rework");
-  if (!legacy) {
+  if (version >= 5) {
     if (present && context && context.evidence[0]?.fieldId !== "roleSummary") return;
     const expected = present ? (context ? "gap" : "pass") : null;
     if (summaryState !== expected) return;
@@ -298,6 +299,7 @@ function groundedReview(target: CheckItem, row: z.infer<typeof candidate>, legac
   const sources = [target.context, ...target.fields.map(f => f.text),
     ...(target.stories ?? []).flatMap(s => s.fields.map(f => f.text))];
   function brief(text: string, limit: number) {
+    if (version === 5 && text.includes(boundary)) return false;
     return /\p{L}/u.test(text) && text.length <= limit && !/[\r\n]/.test(text) &&
       [...text.matchAll(/[“"]([^”"]+)[”"]/gu)].every(m => sources.some(s => s.includes(m[1])));
   }
@@ -313,7 +315,7 @@ function groundedReview(target: CheckItem, row: z.infer<typeof candidate>, legac
       used.add(storyId);
       const fields = storyId === null ? target.fields : target.stories?.find(s => s.storyId === storyId)?.fields;
       const text = fields?.find(f => f.fieldId === fieldId)?.text;
-      if (!visibleQuote(text, quote)) return;
+      if ((version === 5 && quote.includes(boundary)) || !visibleQuote(text, quote)) return;
     }
   }
   return result;
@@ -347,9 +349,8 @@ export function validateChecks(
     const target = task.items.find((i) => i.itemId === result.itemId);
     if (!target || target.roleId !== result.roleId) continue;
     const { itemId, roleId, state } = result;
-    const legacy = (options.savedVersion ?? task.version) < 5;
     if (target.section === "role") {
-      const review = groundedReview(target, result, legacy);
+      const review = groundedReview(target, result, options.savedVersion ?? task.version);
       if (review) records.push({ itemId, roleId, state, gap: null, review });
       continue;
     }
