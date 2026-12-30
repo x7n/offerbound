@@ -325,7 +325,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (tools && indent < tools.childIndent) tools = undefined;
     if (context && (!tools || indent === tools.labelIndent)) {
       if (context === "tools") {
-        const standalone = !bullet.test(row) && contextLabel.test(headingValue(row));
+        const standalone = contextLabel.test(headingValue(row.replace(bullet, "")));
         let next = i + 1;
         while (lines[next]?.trim() === "") next++;
         const child = lines[next];

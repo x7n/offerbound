@@ -517,10 +517,11 @@ export function possibleJob(label: string, nested = false) {
     const subject = part.split(prose, 1)[0].trim();
     const role = subject.split(/\s+of\s+/i, 1)[0];
     if (!leadershipTitle.test(subject) && !title.test(role) && !title.test(subject)) return false;
+    if (action && /^(?:mentored|hired)\s/i.test(part)) return false;
     if (fragments.length > 1) return fragments.some((other, i) => i !== index && isName(other));
     if (/[.!?]$/.test(part)) return false;
     if (!action || /^managed\s+services\s+/i.test(subject)) return true;
-    return (heading || nested) && !/^(?:mentored|hired)\s|\b(?:as|to)\b/i.test(part);
+    return (heading || nested) && !/\b(?:as|to)\b/i.test(part);
   })) return true;
   if (action || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
   if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;

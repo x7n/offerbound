@@ -4302,6 +4302,7 @@ test("action statements with role separators keep surrounding contributions toge
   for (const gap of ["\n", "\n\n"]) {
     for (const contribution of ["Worked with the Managed Services Engineer", "Managed a team of engineers.",
       "Mentored junior engineer", "Hired senior designer", "Hired Senior Designer", "Mentored a new engineer", "Worked as Product Manager", "Reported to Senior Engineer",
+      "Hired Senior Designer (Contract)", "Mentored Junior Engineer（Remote）",
       "Did not lead the migration", "Worked with the Chief of Staff",
       "Worked with the Head of Product for Europe", "Reported to Director of Engineering for Europe",
       "Worked with the product manager at Pine.", "Filled Acme · Engineer openings.",
@@ -4511,6 +4512,8 @@ test("tool list dedents and nested actions preserve the exact scan contributions
     for (const [label, action, tool = "  - SQL"] of [
       ["Tools:", "Won a design award."],
       ["Tools:", "Hired Senior Designer", "- SQL"],
+      ["- Tools:", "Hired Senior Designer (Contract)", "- SQL"],
+      ["- **Tech stack:**", "Mentored Junior Engineer（Remote）", "- SQL"],
       ["**Technologies:**", "Deployed Kubernetes", "- SQL"],
       ["**Technologies:**", "Won a design award."],
       ["- Tools:", "Automated CI/CD"],
@@ -4597,6 +4600,7 @@ test("flat tool lists keep technical names and subsequent tools out of scan evid
 
 test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
+    "- Tools:\n- Python\n- SQL", "- **Technologies:**\n\n- CAD\n- SQL",
     "- Tools:\n - Managed Kubernetes\n - SQL", "Tools:\n  - Managed Kubernetes\n\n  - SQL",
     "- **Tools:** Ink\n  - CAD\n    - Managed Kubernetes\n  - SQL",
     "Tools:\n- CAD\n  - Managed Kubernetes\n- SQL",
