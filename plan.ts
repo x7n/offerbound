@@ -121,6 +121,8 @@ const schema = z
     restoreId: z.uuid().optional(),
     defaults: defaults.extend({ generation: z.uuid() }).optional(),
     companies: z.array(company),
+    questions: z.array(prompt).optional(),
+    sessions: z.array(session).optional(),
     pendingLinks: z.array(z.string()).optional(),
     standaloneRoles: z.array(role).optional(),
     selectedRole: z.uuid().optional(),

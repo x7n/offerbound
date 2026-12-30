@@ -188,7 +188,7 @@ export default function Today(props: TargetNavigation) {
             </h2>
             {!history.length && (
               <p>
-                No starter attempts yet. Save a response in Practice to see it
+                No starter attempts yet. Save a response in Question Bank to see it
                 here.
               </p>
             )}

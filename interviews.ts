@@ -377,17 +377,27 @@ export function comparePreparation(a: PreparationCandidate, b: PreparationCandid
   );
 }
 
-// The original company owns the record and its role restrictions. Other
-// targets practice the same question with their own roles and history.
+// Keep the source record for edits. Only its original company owns role IDs.
+export function questionBank(plan: Plan, company?: Company) {
+  const records = new Map<string, { owner?: Company; original: Prompt; question: Prompt }>();
+  function collect(questions?: Prompt[], owner?: Company) {
+    for (const original of questions ?? []) {
+      const scope = original.companies ?? (owner ? [owner.id] : "all");
+      if (company && scope !== "all" && !scope.includes(company.id)) continue;
+      if (records.has(original.id)) continue;
+      const restricted = company ? owner?.id === company.id
+        : scope !== "all" && scope.every(id => id === owner?.id);
+      const question = restricted ? original : { ...original, roles: [] };
+      records.set(original.id, { owner, original, question });
+    }
+  }
+  collect(plan.questions);
+  for (const owner of plan.companies) collect(owner.questions, owner);
+  return [...records.values()];
+}
+
 export function companyQuestions(plan: Plan, company: Company) {
-  return plan.companies.flatMap(owner =>
-    (owner.questions ?? []).flatMap(original => {
-      const scope = original.companies ?? [owner.id];
-      if (scope !== "all" && !scope.includes(company.id)) return [];
-      const question = owner.id === company.id ? original : { ...original, roles: [] };
-      return [{ owner, original, question }];
-    }),
-  );
+  return questionBank(plan, company);
 }
 
 export function preparation(

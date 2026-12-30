@@ -14,7 +14,7 @@ import {
   type Coach,
 } from "./coaching";
 import { ReceiptView } from "./AgentControls";
-import { put, type Context } from "./CompanyEditor";
+import { put } from "./CompanyEditor";
 import {
   findingLabel,
   practiceAssistance,
@@ -36,7 +36,14 @@ import { anchors, documentedSignals, noRoleTarget, rubricVersion, signalExpectat
 
 type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
-type Props = Context & { initial: Session; label: string; close: () => void };
+type Props = {
+  plan: PracticeProps["plan"];
+  company?: Company;
+  persist: (sessions: Session[], practice?: Company["practice"]) => boolean;
+  initial: Session;
+  label: string;
+  close: () => void;
+};
 
 function activeEvaluation(s: Session, company?: Company) {
   const matching = s.evaluations.filter(
@@ -121,7 +128,7 @@ export function SessionHistory({
   company,
   session: s,
 }: {
-  company: Company;
+  company?: Company;
   session: Session;
 }) {
   return (
@@ -149,17 +156,18 @@ export function SessionHistory({
 export function PracticeWorkspace({
   company,
   plan,
-  update,
+  persist,
   initial,
   label,
   close,
 }: Props) {
   const [s, setSession] = useState(initial);
   const [unsaved, setUnsaved] = useState(false);
+  const sessions = (company ?? plan).sessions ?? [];
   const [stored, setStored] = useState(
-    company.sessions?.find((d) => d.id === initial.id),
+    sessions.find((d) => d.id === initial.id),
   );
-  const role = company.roles.find((r) => r.id === s.role);
+  const role = company?.roles.find((r) => r.id === s.role);
   const round = role?.stages
     ?.flatMap((stage) => stage.interviews)
     .find((r) => r.id === s.round);
@@ -168,8 +176,8 @@ export function PracticeWorkspace({
     (!!s.round &&
       (!round || (round.type !== "Other" && round.type !== s.question.type))) ||
     JSON.stringify(stored) !==
-      JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
-    !!company.sessions?.some((d) => d.id !== s.id && matchesDraft(d, s));
+      JSON.stringify(sessions.find((d) => d.id === initial.id)) ||
+    !!sessions.some((d) => d.id !== s.id && matchesDraft(d, s));
   function save(next: Session) {
     if (conflict) return false;
     const discard =
@@ -179,15 +187,11 @@ export function PracticeWorkspace({
       !next.design?.reports.length &&
       !next.evaluations.length &&
       !next.changes.length;
-    const record = {
-      ...company,
-      sessions: discard
-        ? company.sessions?.filter((d) => d.id !== next.id)
-        : put(company.sessions, next),
-    };
-    if (next.finished && next.round && next.role) {
+    const updated = discard ? sessions.filter(d => d.id !== next.id) : put(sessions, next);
+    let practice = company?.practice;
+    if (company && next.finished && next.round && next.role) {
       const { question, source } = practiceText(next);
-      record.practice = [
+      practice = [
         {
           id: next.id,
           role: next.role,
@@ -204,7 +208,7 @@ export function PracticeWorkspace({
         ...(company.practice ?? []),
       ];
     }
-    const ok = update(record);
+    const ok = persist(updated, practice);
     if (ok) setStored(discard ? undefined : session.parse(next));
     setUnsaved(!ok);
     setSession(

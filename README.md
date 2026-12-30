@@ -41,14 +41,17 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   For the suggested starter area, choose **Start practice**. With a role
   process or schedule in place, the link reads **Starter practice**.
   The link above Today's recommendation returns to the selected focus.
-- **Practice** offers three original infrastructure questions. Each covers
-  one area of the same starter plan for every company. These are practice
-  suggestions, not claims about a company's interviews. Readiness on Today
-  and the question list opened from Practice follow your current selection.
-  Links for a specific focus and drafts already open keep their original
-  focus even if you switch targets in another tab. If a switch fails while
-  Practice is opening, check the focus above the questions before answering.
-- **Experience** opens the [resume studio](#resume-studio) to manage resume
+- **Question Bank** lists each private question once. Filter by company,
+  type or behavioral category. **Add question** defaults to all current and
+  future companies here and the current company in **Targets**. Edits apply
+  wherever that question appears. Choose a prompt to practice independently,
+  filter by company to save there, or choose an eligible role when required.
+  Use **Back to questions** to return with the filters intact.
+  The three infrastructure starter questions keep separate **Starter history**
+  and assessment links. Choose **Practice for** your current target to open
+  its starter plan. Existing focused links and open answers keep their scope
+  when you switch targets in another tab.
+- **Resume** opens the [resume studio](#resume-studio) to manage resume
   versions, reuse profile details and work stories, and export approved wording.
 
 For the starter set, whole-company, role and independent practice have separate

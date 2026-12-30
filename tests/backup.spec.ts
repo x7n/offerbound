@@ -2316,3 +2316,43 @@ test("private question tags share one record and restore company practice", asyn
   expect(changed.companies[80].sessions).toEqual(data.companies[80].sessions);
   await fresh.close();
 });
+
+test("Question Bank restores independent drafts and completed answers without a company", async ({ page, browser }, info) => {
+  await page.goto("/practice");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  for (const type of ["Behavioral", "System design"]) {
+    await button("Add question").click();
+    await page.getByLabel("Question type").selectOption(type);
+    await page.getByPlaceholder("Write the question you want to practice").fill(type + " prompt");
+    await button("Save question").click();
+    await button(type + " prompt").click();
+    if (type === "Behavioral") {
+      await page.getByLabel("Your response").fill("Independent example");
+      await button("Finish practice").click();
+    } else {
+      await page.getByRole("textbox", { name: "Core entities", exact: true }).fill("Account");
+      await button("Back to questions").click();
+    }
+    await expect(button("Add question")).toBeVisible();
+  }
+  await page.goto("/agents");
+  const backup = JSON.parse(await download(page));
+  expect(backup.companies).toEqual([]);
+  expect(backup.questions).toHaveLength(2);
+  expect(backup.sessions).toHaveLength(2);
+  const fresh = await browser.newPage({ baseURL: info.project.use.baseURL });
+  try {
+    await fresh.goto("/agents");
+    await inspect(fresh, backup);
+    await confirmRestore(fresh);
+    await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+    expect(JSON.parse(await download(fresh))).toEqual(backup);
+    await fresh.goto("/practice");
+    await fresh.getByText("Practice history (1)").click();
+    await expect(fresh.getByText("Independent example")).toBeVisible();
+    await fresh.getByRole("button", { name: "Resume practice" }).click();
+    await expect(fresh.getByRole("textbox", { name: "Core entities", exact: true })).toHaveValue("Account");
+  } finally {
+    await fresh.close();
+  }
+});

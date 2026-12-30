@@ -73,7 +73,7 @@ export default function Assess({
   }
   return (
     <>
-      <span className="caption">Practice · {question.title}</span>
+      <span className="caption">Question Bank · {question.title}</span>
       <h1 tabIndex={-1}>Assess this attempt</h1>
       <p>Your saved answer stays unchanged. Each run adds a separate review.</p>
       <section className="panel">

@@ -20,7 +20,7 @@ const sections = {
   "/openings": "Openings",
   "/applications": "Applications",
   "/experience": "Resume",
-  "/practice": "Practice",
+  "/practice": "Question Bank",
   "/agents": "Settings",
 };
 
@@ -121,7 +121,7 @@ export default function App({ Component, pageProps }: AppProps) {
                   aria-label={
                     path === "/openings" && router.query.company ? "All openings" : undefined
                   }
-                  aria-current={section === label ? "page" : undefined}
+                  aria-current={section === label || (router.pathname === "/assess" && path === "/practice") ? "page" : undefined}
                 >
                   {label}
                 </Link>

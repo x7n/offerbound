@@ -1,10 +1,25 @@
-# Company question practice v1
+# Question Bank and company practice
 
 This slice of [#14](https://github.com/x7n/offerbound/issues/14) covers private
 questions and behavioral practice. See also [system design
 practice](system-design-practice.md). Coding stays authoring-only.
 Public changes belong in
 [#17](https://github.com/x7n/offerbound/issues/17).
+
+## Question Bank at `/practice`
+
+- QB-1 and QB-2. The global list shows each private ID once. Company, type
+  and behavioral category filters intersect. Global Add starts with All
+  companies, including future targets. A company view starts with that
+  company. Editing either projection updates the original versioned record.
+  Legacy records stay with their original company and retain its role rules.
+- QB-3 and PH-1. Unfiltered practice is independent. Choosing a company
+  uses that company’s sessions and runbook. A role-only prompt requires a
+  matching role or an explicit role choice. The URL keeps filters and launch
+  context for Back and reload. The saved draft retains its prompt snapshot.
+- PH-2. Private history follows the attempt context. Starter questions keep
+  their catalog IDs, existing deep links, Today coverage and assessment links.
+  A global starter launch leaves the current target selection intact.
 
 ## Launch and persistence
 

@@ -162,8 +162,10 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
   await click("Practice question");
   await page.getByLabel("Your response").fill(answer);
   await page.reload();
-  await role.selectOption(roles[0].id);
-  await type.selectOption("Behavioral");
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  await click("Back to questions");
+  await expect(role).toHaveValue(roles[0].id);
+  await expect(type).toHaveValue("Behavioral");
   await click("Resume practice");
   await expect(page.getByLabel("Your response")).toHaveValue(answer);
   await click("Finish practice");

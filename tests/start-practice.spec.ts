@@ -94,8 +94,8 @@ test("company prompts launch directly and keep practice in the chosen company", 
   for (const [index, name] of names.entries())
     await expect(field(fields[index])).toHaveValue("Answer for " + name);
   await expect(field("Out of scope")).toHaveValue("Billing");
-  await link("Practice").click();
-  await expect(page.getByRole("heading", { name: "Choose a question" })).toBeVisible();
+  await link("Question Bank").click();
+  await expect(page.getByRole("heading", { name: "Question Bank" })).toBeVisible();
   await page.locator("a.row").first().click();
   await expect(page.getByLabel("Your response")).toBeEditable();
   expect(calls).toEqual([]);

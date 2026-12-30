@@ -270,7 +270,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
 
 const signalText = /^Company signal: [^\n]+\nSource: [^\n]+\nCandidate notes: .*\nExample in action: [^\n]+$/s;
 
-export function consistentDesign(s: Session, checkSignals: CheckSignals) {
+export function consistentDesign(s: Session, checkSignals: CheckSignals, independent = false) {
   if (!s.design) return true;
   if (s.question.type !== "System design" || written(s.design.answer) !== s.answer) return false;
   // Historical names may have changed and can themselves contain separators.
@@ -308,8 +308,9 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals) {
       expectation: "", evidence: scored.flatMap(row => row.values),
     }) } : undefined;
     if (!checkSignals(r.runbook, signals, !r.check && r.complete, companyRequest)) return false;
-    if (!first.company.trim() || (s.role ? !first.role.trim() : first.role !== "")) return false;
-    const prefix = designTarget(first.company, first.role, "", "") + " · ";
+    if (independent ? first.company !== "" : !first.company.trim()) return false;
+    if (s.role ? !first.role.trim() : first.role !== "") return false;
+    const prefix = designTarget(first.company || "Independent practice", first.role, "", "") + " · ";
     if (!r.target.startsWith(prefix)) return false;
     const suffix = r.target.slice(prefix.length);
     if (s.round ? !suffix.trim() : suffix !== "Standalone" &&

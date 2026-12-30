@@ -70,6 +70,11 @@ and its saved versions while those links exist.
   The submitted version ID must match the immutable version at the recorded
   one-based position in that resume's history. Opening and interview links
   must stay within the same role.
+- Version 2 also accepts optional top-level `questions` and `sessions` for
+  private records created without a company and independent practice. These
+  share the ID and version checks of company records. Independent sessions
+  have no company, role or interview round. Existing company records stay
+  nested. Starter catalog responses remain in `attempts`.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
   across sessions. Behavioral sessions can include pasted or linked stories.

@@ -47,7 +47,7 @@ test("all seven sections follow Settings at narrow and desktop widths", async ({
     ["/openings", "Openings"],
     ["/applications", "Applications"],
     ["/experience", "Resume"],
-    ["/practice", "Practice"],
+    ["/practice", "Question Bank"],
     ["/agents", "Settings"],
   ];
   const nav = page.getByRole("navigation", { name: "Sections" });

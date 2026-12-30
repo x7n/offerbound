@@ -6,11 +6,11 @@ import { matchesDraft, roundLabel, startPractice, type Session } from "./intervi
 import { targetUrl } from "./readiness";
 import { QuestionTags } from "./QuestionTags";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
-import { categoryLabels, companyQuestions, formats, provenance, type Prompt } from "./interviews";
+import { categoryLabels, questionBank, formats, provenance, type Prompt } from "./interviews";
 import { roleLabel, roleName } from "./readiness";
-import type { Company } from "./plan";
+import type { Company, Workspace } from "./plan";
 
 type Signal = NonNullable<Company["signals"]>[number];
 export function Runbook({ company, update }: Context) {
@@ -96,10 +96,10 @@ const labels = {
   "System design": ["Design prompt", "Constraints or areas to probe"],
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
-function QuestionFields({ company, q, names }: { company: Company; q?: Prompt; names: Map<string, string> }) {
+function QuestionFields({ company, q, names }: { company?: Company; q?: Prompt; names: Map<string, string> }) {
   const [categories, setCategories] = useState<string[]>(q?.categoryIds ?? []);
-  const [all, setAll] = useState(q?.companies === "all");
-  const [companies, setCompanies] = useState(Array.isArray(q?.companies) ? q.companies : [company.id]);
+  const [all, setAll] = useState(q?.companies === "all" || (!q && !company));
+  const [companies, setCompanies] = useState(Array.isArray(q?.companies) ? q.companies : company ? [company.id] : []);
   const [roles, setRoles] = useState(q?.roles ?? []);
   const [items, setItems] = useState(q?.focus ?? []);
   const [prompt, setPrompt] = useState(q?.text ?? "");
@@ -161,7 +161,7 @@ function QuestionFields({ company, q, names }: { company: Company; q?: Prompt; n
         </label>
         {all && <small>Includes companies you add later.</small>}
       </fieldset>
-      {!!company.roles.length && (all || companies.includes(company.id)) && (
+      {!!company?.roles.length && (all || companies.includes(company.id)) && (
         <details className="question-roles" open={type !== "Behavioral" || !!q?.roles.length}>
           <summary>Roles at {company.name}</summary>
           <small>Leave unchecked for company-wide use.</small>
@@ -177,61 +177,81 @@ function QuestionFields({ company, q, names }: { company: Company; q?: Prompt; n
     </>
   );
 }
-export function Questions(props: Context) {
-  const { company, update } = props;
+type BankProps = Pick<Workspace, "plan" | "save"> & {
+  company?: Company;
+  update?: Context["update"];
+};
+
+export function Questions({ company, plan, save, update }: BankProps) {
   const router = useRouter();
-  const { query } = router;
-  const target = company.roles.find((r) => r.id === query.role);
-  const round = target?.stages
-    ?.flatMap((s) => s.interviews)
-    .find((r) => r.id === query.round);
-  const [selectedRole, setRole] = useState(query.filterRole === "1" ? target?.id ?? "" : "");
-  const [selectedType, setType] = useState("");
-  const role = round ? target!.id : selectedRole;
-  const type = round && round.type !== "Other" ? round.type : selectedType;
-  const [open, setOpen] = useState<Session | undefined>(() =>
-    company.sessions?.find((s) => s.id === query.draft && !s.finished &&
-      s.role === query.role && s.round === query.round),
-  );
-  const returnTo = useRef<string | null>(null);
-  if (query.draft !== undefined && open === undefined)
-    return <p>Draft unavailable. Return to Questions.</p>;
-  if (query.round && !round)
-    return <p>Round unavailable. Return to Overview.</p>;
+  const { query, pathname } = router;
+  const global = pathname === "/practice";
+  const target = company?.roles.find(r => r.id === query.role);
+  const round = global ? undefined : target?.stages
+    ?.flatMap(s => s.interviews).find(r => r.id === query.round);
+  const role = round || global ? target?.id ?? "" :
+    String(query.bankRole ?? (query.filterRole === "1" ? target?.id ?? "" : ""));
+  const type = round && round.type !== "Other" ? round.type : String(query.type ?? "");
+  const category = global ? String(query.category ?? "") : "";
   const label = round && target ? roundLabel(target, round) : "Standalone";
-  if (open)
-    return (
-      <PracticeWorkspace
-        {...props}
-        initial={open}
-        label={label}
-        close={() => {
-          if (query.draft) {
-            const params = { ...query };
-            delete params.draft;
-            if (target && !round) params.filterRole = "1";
-            void router.replace({ pathname: router.pathname, query: params });
-          } else {
-            returnTo.current = open.question.id;
-            setOpen(undefined);
-            if (window.location.hash.startsWith("#design-"))
-              void router.replace(router.asPath.split("#")[0], undefined, { scroll: false });
-          }
-        }}
-      />
-    );
-  const drafts = company.sessions?.filter(
-    (s) => !s.finished && s.round === round?.id,
-  );
+  const entries = questionBank(plan, company);
+  const visible = entries.filter(({ question: q }) =>
+    (!type || type === q.type) &&
+    (!category || q.categoryIds?.some(id => id === category)) &&
+    (!role || !q.roles.length || q.roles.includes(role)));
+  const drafts = (company ?? plan).sessions?.filter(s => !s.finished && s.round === round?.id) ?? [];
   function scope(question: Prompt) {
     return { question, round: round?.id, role: role || undefined };
   }
-  function launch(q: Prompt, saved?: Session) {
-    setOpen(saved ?? startPractice({ ...scope(q), label }));
+  function replace(changes: Record<string, string | undefined>) {
+    const params = { ...query, ...changes };
+    for (const key in params) if (params[key] === undefined) delete params[key];
+    return router.replace({ pathname, query: params }, undefined, { scroll: false });
   }
-
-  const names = new Map(props.plan.companies.map(c => [c.id, c.name]));
-  function editor(owner: Company, q?: Prompt) {
+  function launch(q: Prompt, saved?: Session, chosenRole?: string) {
+    void router.push({ pathname, query: {
+      ...query, answer: q.id, ...(saved && { resume: saved.id }), ...(chosenRole && { answerRole: chosenRole }),
+    } });
+  }
+  function updateCompany(c: Company) {
+    return update ? update(c) : save({ ...plan, companies: put(plan.companies, c) });
+  }
+  // The route fixes the attempt context. Freeze the version while editing,
+  // including when another tab updates the question or completes a draft.
+  const [open] = useState(() => {
+    if (query.draft) return drafts.find(s => s.id === query.draft && s.role === query.role && s.round === query.round);
+    if (query.resume) return drafts.find(s => s.id === query.resume && s.question.id === query.answer &&
+      (!role || s.role === role));
+    const entry = visible.find(e => e.question.id === query.answer);
+    if (!entry) return;
+    const { question, owner } = entry;
+    const chosen = String(query.answerRole ?? role);
+    if (!company && chosen && !question.roles.includes(chosen)) return;
+    const context = company ?? (chosen ? owner : undefined);
+    if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
+    if (question.roles.length && !question.roles.includes(chosen)) return;
+    const attempt = { question, role: chosen || undefined, round: round?.id };
+    return (context ?? plan).sessions?.find(s => matchesDraft(s, attempt)) ??
+      startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
+  });
+  if (query.round && !round)
+    return <p>Round unavailable. Return to Overview.</p>;
+  if (query.draft || query.answer) {
+    const context = company ?? (open?.role ? entries.find(e => e.question.id === open.question.id)?.owner : undefined);
+    function close() {
+      void replace({ answer: undefined, answerRole: undefined, resume: undefined, draft: undefined,
+        ...(query.draft && target && !round && { filterRole: "1" }) }).then(() =>
+          document.getElementById("question-" + open?.question.id)?.focus());
+    }
+    if (!open || (open.role && !context))
+      return <p>Draft unavailable. <button onClick={close}>Back to questions</button></p>;
+    return <PracticeWorkspace company={context} plan={plan} initial={open} label={open.label}
+      close={close} persist={(sessions, practice) => context
+        ? updateCompany({ ...context, sessions, practice })
+        : save({ ...plan, sessions })} />;
+  }
+  const names = new Map(plan.companies.map(c => [c.id, c.name]));
+  function editor(owner?: Company, q?: Prompt) {
     return (
       <Editor
         title={q ? "Edit question" : "Add question"}
@@ -246,45 +266,33 @@ export function Questions(props: Context) {
           const companies = data.has("all") ? "all" : data.getAll("companies").map(String);
           if (!companies.length) return "Choose at least one company or All companies.";
           const type = get("type") as Prompt["type"];
-          const saved = update({
-            ...owner,
-            questions: put(owner.questions, {
+          const questions = put((owner ?? plan).questions, {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
-              focus: brief.data.length ? brief.data : undefined,
+              focus: data.has("focus") ? (brief.data.length ? brief.data : undefined) : q?.focus,
               criteria: q?.criteria,
               companies,
               categoryIds: type === "Behavioral" ? data.getAll("categoryIds") as Prompt["categoryIds"] : undefined,
               type,
               text: get("text"),
               detail: type === "Behavioral" ? q?.detail ?? "" : get("detail"),
-              roles: companies === "all" || companies.includes(owner.id)
+              roles: owner && (companies === "all" || companies.includes(owner.id))
                 ? data.getAll("roles").map(String) : q?.roles ?? [],
-            }),
           });
-          if (saved && !round) {
-            setType("");
-            setRole("");
-          }
-          return saved;
+          return owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
         }}
       >
         <QuestionFields company={owner} q={q} names={names} />
       </Editor>
     );
   }
-  const visible = companyQuestions(props.plan, company).filter(
-    ({ question: q }) =>
-      (!type || type === q.type) &&
-      (!role || !q.roles.length || q.roles.includes(role)),
-  );
   return (
-    <section className="panel">
+    <section className="panel question-list">
       <div className="actions spread">
-        <h2>Company questions</h2>
+        <h2>{global ? "Private questions" : "Company questions"}</h2>
         {editor(company)}
       </div>
-      {round ? (
+      {round && company ? (
         <>
           <p>
             Preparing for {label} · {roleLabel(company, role)}
@@ -293,20 +301,33 @@ export function Questions(props: Context) {
             Leave round and browse all questions
           </Link>
         </>
+      ) : global ? (
+        <p>{company ? "Practice for " + company.name + "." : "Practice independently or filter by company to save answers there."}</p>
       ) : (
         <p>
           Standalone practice stays in question history. Select a role to use
           its level.
         </p>
       )}
-      <div className="bank-filters">
+      <div className={global ? "bank-filters global-filters" : "bank-filters"}>
+        {global && <label>Company
+          <select aria-label="Filter by company" value={company?.id ?? ""}
+            onChange={e => {
+              const next = plan.companies.find(c => c.id === e.target.value);
+              void replace({ company: next?.id, goal: next?.goal?.id, role: undefined, independent: undefined });
+            }}>
+            <option value="">All companies</option>
+            {plan.companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>}
         <label>
           Type
           <select
             disabled={!!round && round.type !== "Other"}
             aria-label="Filter by type"
             value={type}
-            onChange={(e) => setType(e.target.value)}
+            onChange={e => void replace({ type: e.target.value || undefined,
+              category: e.target.value && e.target.value !== "Behavioral" ? undefined : category || undefined })}
           >
             <option value="">All types</option>
             {formats.map((f) => (
@@ -314,13 +335,20 @@ export function Questions(props: Context) {
             ))}
           </select>
         </label>
-        <label>
+        {global ? <label>Behavioral category
+          <select aria-label="Filter by behavioral category" value={category}
+            disabled={!!type && type !== "Behavioral"}
+            onChange={e => void replace({ category: e.target.value || undefined })}>
+            <option value="">All categories</option>
+            {Array.from(categoryNames, ([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label> : company && <label>
           Role
           <select
             disabled={!!round}
             aria-label="Filter by role"
             value={role}
-            onChange={(e) => setRole(e.target.value)}
+            onChange={e => void replace({ bankRole: e.target.value || undefined, filterRole: undefined })}
           >
             <option value="">All roles</option>
             {company.roles.map((r) => (
@@ -329,34 +357,36 @@ export function Questions(props: Context) {
               </option>
             ))}
           </select>
-        </label>
+        </label>}
       </div>
       {drafts
         ?.filter(
           (s) =>
             (!role || s.role === role) &&
             (!type || type === s.question.type) &&
+            (!category || s.question.categoryIds?.some(id => id === category)) &&
             !visible.some(({ question }) => matchesDraft(s, scope(question))),
         )
         .map((s) => (
-          <button key={s.id} className="quiet" onClick={() => setOpen(s)}>
+          <button key={s.id} className="quiet" onClick={() => launch(s.question, s)}>
             Resume {s.question.text} · {s.question.type} ·{" "}
-            {s.role ? roleLabel(company, s.role) : label}
+            {s.role && company ? roleLabel(company, s.role) : label}
           </button>
         ))}
       {!visible?.length && <p>No questions in this view.</p>}
       {visible.map(({ owner, original, question: q }) => {
-        const past = company.practice?.filter(
+        const past = company?.practice?.filter(
           (p) =>
             !p.paused &&
             p.question === q.id &&
             !company.sessions?.some((s) => s.id === p.id),
         );
         const history =
-          company.sessions?.filter(
+          (company ?? plan).sessions?.filter(
             (s) => s.finished && s.question.id === q.id,
           ) ?? [];
         const saved = drafts?.find((s) => matchesDraft(s, scope(q)));
+        const restricted = !!q.roles.length && !role && !saved;
         const count = history.length + (past?.length ?? 0);
         return (
           <article className="record" key={q.id}>
@@ -364,18 +394,13 @@ export function Questions(props: Context) {
               <span className="caption">{q.type}</span>
               {editor(owner, original)}
             </div>
-            {q.type === "Coding" ? (
+            {q.type === "Coding" || restricted ? (
               <strong className="response">{q.text}</strong>
             ) : (
               <button
+                id={"question-" + q.id}
                 className="quiet response question-prompt"
                 onClick={() => launch(q, saved)}
-                ref={(button) => {
-                  if (button && returnTo.current === q.id) {
-                    returnTo.current = null;
-                    button.focus();
-                  }
-                }}
               >
                 {q.text}
               </button>
@@ -386,11 +411,17 @@ export function Questions(props: Context) {
             </div>}
             <small>
               {q.companies === "all" ? "All companies"
-                : q.companies?.map(id => names.get(id)).join(", ") ?? (q.roles.length ? "" : "Company-wide")}
-              {!!q.roles.length && (q.companies ? " · " : "") + company.roles
+                : q.companies?.map(id => names.get(id)).join(", ") ?? (global ? owner?.name : "Company-wide")}
+              {!restricted && !!q.roles.length && owner && " · " + owner.roles
                 .filter(r => q.roles.includes(r.id)).map(roleName).join(" / ")}
             </small>
-            {q.type !== "Coding" && (
+            {q.type !== "Coding" && (restricted && owner ? (
+              <div className="actions">
+                <small>Choose a role at {owner.name}</small>
+                {owner.roles.filter(r => q.roles.includes(r.id)).map(r =>
+                  <button key={r.id} onClick={() => launch(q, undefined, r.id)}>{roleName(r)}</button>)}
+              </div>
+            ) : (
               <div className="actions">
                 <button onClick={() => launch(q, saved)}>
                   {saved ? "Resume practice" : "Practice question"}
@@ -399,14 +430,14 @@ export function Questions(props: Context) {
                   <small>Saved question v{saved.question.version ?? 1}</small>
                 )}
               </div>
-            )}
+            ))}
             {!!count && (
               <details>
                 <summary>Practice history ({count})</summary>
                 {history.map((s) => (
                   <SessionHistory key={s.id} session={s} company={company} />
                 ))}
-                {past?.map((p) => (
+                {company && past?.map((p) => (
                   <div key={p.id}>
                     <strong>
                       {p.date} · {p.name} · {roleLabel(company, p.role)}

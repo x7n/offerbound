@@ -24,8 +24,8 @@ people edit there. A summary elsewhere links to the same record.
 | Targets | Companies, Roles, Goals | Choose a direction early. |
 | Openings | Pipeline, Job detail | Review a posting and prepare to apply. |
 | Applications | Status list, Interviews, Offers | Track interview rounds. |
-| Experience | Saved resumes, [other areas](#experience) | Reuse evidence. |
-| Practice | Plan, Questions, Mock, History, Readiness | Rehearse and assess. |
+| Resume | Saved resumes, [other areas](#experience) | Reuse evidence. |
+| Question Bank | Private questions, Infrastructure starter questions | Manage questions, practice and review attempts. |
 | Settings | Personal agents, General | Manage connections and preferences. |
 
 ### Today
@@ -60,7 +60,7 @@ people edit there. A summary elsewhere links to the same record.
   design.” Link a goal to zero or more companies or roles and open the
   relevant Practice plan. A broad goal can precede choosing a company.
 
-### Practice
+### Question Bank
 
 - **Plan** owns the longer preparation sequence, skill priorities and
   suggested repetitions. Schedule one item into Today or start it now.

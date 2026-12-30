@@ -39,6 +39,8 @@ function merge(plan: Plan, data: Incoming["data"]): Plan {
   return {
     ...plan,
     companies: Array.from(companies.values()),
+    questions: optional(plan.questions, data.questions),
+    sessions: optional(plan.sessions, data.sessions?.map(s => ({ ...s, evaluations: s.evaluations ?? [], changes: s.changes ?? [] }))),
     standaloneRoles: append(plan.standaloneRoles, data.standaloneRoles),
     attempts: append(plan.attempts, data.attempts.map(({ catalogVersion, assessments, ...a }) => {
       const { prompt, rubric } = questions.find(q => q.id === a.question && q.version === catalogVersion)!;
