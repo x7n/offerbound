@@ -1,4 +1,4 @@
-import { actionVerb, bullet, extractUrls, formattedLabel, isAction, phoneText, privateLabel, privateToken, qualifiedLabel } from "./roles.ts";
+import { actionVerb, bullet, contactObject, extractUrls, isAction, phoneText, privateToken } from "./roles.ts";
 
 // Every run between boundaries is a verbatim slice of the same source field.
 // Keep boundaries in place through batching, retries and quote validation.
@@ -13,17 +13,11 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const marker = bullet.source.slice(1);
-const references = /(?<![\p{L}\p{N}])(?:references?|referees?)(?![\p{L}\p{N}])/iu;
-const continuation = /(?<![\p{L}\p{N}])contacts?(?![\p{L}\p{N}])/iu;
-const suffix = String.raw`[*_~\x60\]]*(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*`;
-const separator = String.raw`(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|\t|\s{2,})`;
-const fieldPrefix = String.raw`(?:^|[,，;|·•▪●◦])[ \t]*(?:#{1,6}[ \t]+|${marker})?`;
-const contact = String.raw`(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa)${suffix}${separator}`;
-const fieldStart = String.raw`${fieldPrefix}${privateToken.source}(?=[^\r\n.:：=＝|·•▪●◦]*?[,，;\p{Pd}\r\n])`;
-const label = new RegExp(String.raw`(?:${references.source}|\b${contact}|${qualifiedLabel.source}|${formattedLabel.source}|(?!location-based\b)(?:${privateLabel.source}|${fieldStart}))\s*[*_~\x60]*`, "imu");
+const label = new RegExp(String.raw`${privateToken.source}|\bmobiles?\b`, "iu");
+const workProduct = /^(?:location (?:search|tracking|data|intelligence)|email (?:campaigns?|delivery|routing|marketing|notification)|address (?:verification|validation)|contact (?:cent(?:er|re)|management)|phone support|social media|mobile (?:apps?|calendar))\b/i;
 
 export function hasPrivateLabel(value: string) {
-  return continuation.test(value) || label.test(value + "\n");
+  return label.test(value);
 }
 
 function privateList(text: string) {
@@ -56,24 +50,27 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
   }
   const known = new Map(spans);
   const labels = [];
-  const matches = new RegExp(`${label.source}|(?<continued>${continuation.source})`, label.flags + "g");
+  const matches = new RegExp(label.source, "giu");
   for (const sentence of text.matchAll(/.+?(?:[.!?](?=\s)|$)/gs)) {
     for (const match of sentence[0].matchAll(matches)) {
       const index = sentence.index + match.index;
-      const reference = references.test(match[0]);
-      if (match.groups?.continued) {
-        if (!/[\r\n\u2028\u2029]/.test(text.slice(index))) continue;
-        const before = sentence[0].slice(0, match.index).split(/[\r\n\u2028\u2029]/).at(-1)!.trim();
-        if (isAction(before)) continue;
-      }
-      labels.push({ index, start: index + match[0].length, reference });
+      const before = sentence[0].slice(0, match.index).split(/[\r\n\u2028\u2029]/).at(-1)!.trim();
+      const rest = sentence[0].slice(match.index);
+      if (contactObject(text.slice(0, index), text.slice(index))) continue;
+      if (/^location team$/i.test(text.trim()) || /^(?:location-based|github checks?)\b/i.test(rest)) continue;
+      if ((isAction(before) || /^our team\b/i.test(before)) &&
+          (workProduct.test(rest) || /\bthe$/i.test(before) && /^website to\b/i.test(rest) ||
+           /\bto$/i.test(before) && /^address \p{Ll}/u.test(rest))) continue;
+      const end = index + match[0].length;
+      const separator = text.slice(end).match(/^[*_~`\]]*\s*[:：=＝]?\s*/u)![0];
+      labels.push({ index, start: end + separator.length, reference: /^refere/i.test(match[0]) });
     }
   }
   for (const [index, { index: from, start, reference }] of labels.entries()) {
     spans.push([from, start]);
     const value = text.slice(start, labels[index + 1]?.index);
     const end = known.get(start);
-    if (!reference && end && /^[ \t]+\p{Ll}+[ \t]+[\p{Ll} -]+[.!?]?\s*$/u.test(value.slice(end - start))) continue;
+    if (!reference && end && /^[ \t]+(?:for|to|with)[ \t]+[\p{Ll} -]+[.!?]?\s*$/u.test(value.slice(end - start))) continue;
     const list = privateList(value);
     add(start, list);
     for (const entry of list.split(listSeparator)) {

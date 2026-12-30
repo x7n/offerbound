@@ -47,24 +47,26 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const privateLabels = [...profileKeys.keys(), ...linkLabels, "authori[sz]ation", "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "authori[sz]ation", "contact", "address", "visa", "reference", "referee"]
+  .map(label => label === "address" ? "address(?:es)?" : label.replace("email", "e-?mail") + "s?")
+  .join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
 const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
 export const privateToken = new RegExp(
-  String.raw`\b(?!${technologyReference})(?:${privateLabels})\b`,
+  String.raw`(?<![\p{L}\p{N}])(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}])`,
   "giu",
 );
-export const qualifiedLabel = new RegExp(
+const qualifiedLabel = new RegExp(
   String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
   "iu",
 );
-export const privateLabel = new RegExp(
+const privateLabel = new RegExp(
   String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
   "iu",
 );
-export const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${privateLabels})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "iu");
+const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${privateLabels})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "iu");
 const privateLine =
   /@|https?:|!\[[^\]]*\]\(|\b\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
@@ -457,6 +459,10 @@ export function emptyPrivateLabel(line: string) {
   return start >= 0 && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label.slice(start));
 }
 
+export function contactObject(before: string, rest: string) {
+  return /\baccess to $/i.test(before) && /^contacts[.!?]?$/i.test(rest);
+}
+
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
   const plain = plainLabel(text);
@@ -464,6 +470,7 @@ export function safeLine(line: string) {
   for (const match of plain.matchAll(privateToken)) {
     const before = plain.slice(0, match.index);
     const after = plain.slice(match.index + match[0].length);
+    if (contactObject(before, plain.slice(match.index))) continue;
     const predicate = before.replace(/^(?:i|we) /i, "");
     if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
     if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&

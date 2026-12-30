@@ -1116,6 +1116,11 @@ test("work product labels remain eligible while identity and contact canaries st
     expect(checkMessage(result.task)).not.toContain(value);
     expect(checkMessage(result.task)).not.toMatch(/hidden-handle|Secret Person|Private City|12 Example Street|555-0131|private@example/);
   }
+  for (const label of ["Client contact for this role", "Names of leads", "Team links", "Work phones", "Alternate e-mails"]) {
+    const request = check("Managed releases, " + label + ", Avery Finch; Casey Brook.");
+    expect(checkMessage(request.task)).toContain("Managed releases");
+    expect(checkMessage(request.task)).not.toMatch(/Avery Finch|Casey Brook/);
+  }
   const partial = check(product + "\nEmail: private@example.test");
   expect(partial.partial.has(role.id!)).toBe(true);
   expect(checkMessage(partial.task)).not.toContain("private@example.test");
@@ -2110,6 +2115,7 @@ test("assignment skills keep the whole reference list private across import and 
   expect(imported?.join(" ")).toContain("Avery Finch");
   for (const skills of [role.skills, imported, ["Rust", "References: Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "References", "Dr. Casey Brook", "Dr. Morgan Lee"],
+    ["Rust", "Client contacts for this role, Avery Finch; Casey Brook."],
     ["Rust", "Contact", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Client references for this role.", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Client contact for this role.", "Dr. Casey Brook", "Dr. Morgan Lee"],
@@ -2152,9 +2158,8 @@ test("saved Resume tools confirmations keep the applied wording in role evaluati
 });
 
 test("qualified private labels mask complete lists across role and rewrite requests", () => {
-  for (const label of ["Client references for this role", "Client contact for this role", "Professional references for this role", "Personal referees for this role", "Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
-    const separators = ["\n", "-", ":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  "];
-    if (/references|referees/i.test(label)) separators.push(",", "");
+  for (const label of ["Client contacts for this role", "Manager names", "Office addresses", "Alternate emails", "Client references for this role", "Client contact for this role", "Professional references for this role", "Personal referees for this role", "Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
+    const separators = ["\n", "-", ":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  ", ",", ""];
     for (const separator of separators) {
       const draft = fixture();
       const role = draft.companies[0].roles[0];

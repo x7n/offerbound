@@ -294,7 +294,9 @@ const sharedDuration = new RegExp(
 const sharedTimes = new RegExp(sharedTime.source, "gi");
 const bareAmount = String.raw`(?:\d+(?:\.\d+)?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:${counts.slice(1, 10).join("|")}))?|${counts.join("|")})\b`;
 const cue = String.raw`(?:make\s+that|instead|correction|i\s+meant|actually|sorry)`;
-const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately)[\s,:;-]+)*${bareAmount}(?:\s+instead)?|${bareAmount}\s+instead)(?=\s*(?:$|[.,;!?？\r\n]|\band\b|${sequence.source}))`;
+const perInterview = String.raw`(?:per[ -](?:round|interview)|(?:for\s+)?each(?:\s+(?:round|interview|one))?|apiece)`;
+const correctedAmount = String.raw`${bareAmount}(?:\s+(?:minutes?|mins?|hours?|hrs?)\b(?:\s+${perInterview})?|\s+${perInterview}|(?=\s*(?:$|[.,;!?？\r\n]|\b(?:and|instead)\b|${sequence.source})))`;
+const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately)[\s,:;-]+)*${correctedAmount}(?:\s+instead)?|${correctedAmount}\s+instead)\b`;
 const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<correction>${correction}))`;
 const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}`, "gi");
 const clockNote = new RegExp(String.raw`^[.,;]\s*(?:we\s+)?(?:starts?|ends?)\s+at\s+(?:${clockTime.source}|[01]?\d|2[0-3])(?:\s*[ap]m)?(?=\s*(?:[.,;!?]|$))`, "i");

@@ -228,6 +228,12 @@ export function versions(files: Documents | undefined, filename: ResumeFile) {
   );
 }
 
+export function shareableRunbook(document: { filename: ResumeFile; markdown: string }, safe: (value: string) => boolean) {
+  const builtins = new Set(versions(undefined, document.filename).flatMap(text => text.split("\n")));
+  const custom = document.markdown.split("\n").filter(line => !builtins.has(line));
+  return safe(custom.join("\n"));
+}
+
 export function documentSchema<T extends Filename>(filename: T) {
   return z.strictObject({
     filename: z.literal(filename),

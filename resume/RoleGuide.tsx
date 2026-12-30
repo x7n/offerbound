@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { profileLabel } from "../agents";
 import { defaultModel } from "../plan";
 import { checkRequest, type CheckRecord, type CheckTask } from "./checks";
-import { activeDocument, rewriteFile } from "./documents";
+import { activeDocument, rewriteFile, shareableRunbook } from "./documents";
 import { runRewrite, type RewriteSession } from "./Feedback";
 import { changesFor, materialize, type Change } from "./roleChanges";
 import { readGuide, type GuideResult, type GuideTask, type Turn } from "./guideProtocol";
@@ -205,7 +205,7 @@ export function RoleGuide({ session, task, role, review, acceptsResult, assessme
     setRetry(undefined);
     setError("");
     try {
-      if (![document.markdown, task.document.markdown].every(safe)) {
+      if (![document, task.document].every(doc => shareableRunbook(doc, safe))) {
         setError("Remove private details from the runbooks in Settings before sharing.");
         return;
       }

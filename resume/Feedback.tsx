@@ -33,7 +33,7 @@ import { checkSelection, rewriteCheck } from "./checkSelection";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import { postResume, readResult, readEvents, terminal } from "./events";
 import { compose, composeRefinement, currentBullet, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
-import { activeDocument, rewriteFile } from "./documents";
+import { activeDocument, rewriteFile, shareableRunbook } from "./documents";
 import { criteria, sameRunbook, type Rubric } from "./rubric";
 
 type Finding = {
@@ -553,7 +553,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
   const filter = sharingFilter(record.draft.template);
   const shareable = (value:string) => !value.includes(boundary) && maskContacts(value) === value && acceptsResult(value);
   const safe = (value: string) => filter(value, workLine) && shareable(value);
-  const input = open && safe(answer) && (advice || (shareable(prompt) && shareable(document.markdown) && shareable(task.document.markdown))) && rewriteRequest.safeParse(draftRequest(evaluation)).data;
+  const input = open && safe(answer) && (advice || (shareable(prompt) && [document, task.document].every(doc => shareableRunbook(doc, shareable)))) && rewriteRequest.safeParse(draftRequest(evaluation)).data;
   const label = document.filename + " v" + document.version + " · " +
     task.document.filename + " v" + task.document.version;
   function close() {
