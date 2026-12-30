@@ -147,7 +147,7 @@ export function parts(line: string) {
 }
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
 const percentage = /^[+＋−－-]?\s*(?:\p{Nd}*[.,٫．，])?\p{Nd}+\s*[%％٪]/u;
-const actionVerb = /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i;
+export const actionVerb = /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i;
 export function isAction(text: string) {
   return (
     percentage.test(text) ||

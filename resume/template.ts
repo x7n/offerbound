@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, hasNestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, hasNestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -276,13 +276,12 @@ function listContext(row: string) {
 function listLabel(row: string, tools: boolean) {
   const raw = row.replace(bullet, "").trim();
   const value = headingValue(raw);
-  if (/^(?:(?:embedded|distributed|operating) systems|embedded linux|encrypted storage)\s*(?:[.,，]|$)/i.test(value))
-    return true;
-  if (isAction(value) || /\p{Sc}\s*\d|\d\s*%/u.test(value) ||
-      /^[a-zA-Z]{2,}ed\s+\p{Lu}\S*(?:$|\s+\p{Ll})/u.test(value)) return false;
+  if (actionVerb.test(value) || /^(?:automated|configured|deployed)\s+\S/i.test(value) ||
+      /\p{Sc}\s*\p{Nd}|\p{Nd}\s*[%％٪]/u.test(value)) return false;
   return tools || !/[.!?]$/.test(value) && (/^project\s+/i.test(value) ||
     (raw !== value && /^\p{L}[\p{L}/-]*$/u.test(value)) ||
-    /^\p{Lu}[\p{L}/-]*(?:\s+\p{Lu}[\p{L}/-]*)+$/u.test(value));
+    /^\p{L}[\p{L}/-]*\s+\p{L}[\p{L}/-]*$/u.test(value) ||
+    /^\p{Lu}[\p{L}/-]*(?:\s+\p{Lu}[\p{L}/-]*){2,}$/u.test(value));
 }
 
 export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {

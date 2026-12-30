@@ -4553,6 +4553,7 @@ test("nested tool lists stay out of stories until the next peer contribution", (
 
 test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
+    "- Tools:\n - Embedded C\n - SQL", "Tools:\n- Embedded software\n- SQL",
     "Tools:\n - Embedded Linux\n - SQL", "- **Tools:**\n  - Embedded Linux\n  - SQL",
     "Tech stack:\n- Distributed Systems\n- SQL", "Tools:\n- Embedded systems\n- SQL",
     "Tools:\n- Embedded linux\n- SQL", "Tools:\n- Encrypted storage\n- SQL",
@@ -4597,6 +4598,7 @@ test("tool lists keep peer achievements and stop at new employers", () => {
 test("nested project labels provide context without adding to the story count", () => {
   for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**", "**Project Atlas**:",
     "Distributed Systems", "**Embedded Systems**", "Embedded Linux", "Encrypted Storage",
+    "Embedded C", "Embedded software", "**embedded software:**",
     "Embedded systems", "Distributed systems", "**Encrypted storage:**",
     "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:",
     "**Gallery:**", "**Gallery**:", "__Gallery__"]) {
