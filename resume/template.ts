@@ -275,12 +275,12 @@ function listContext(row: string) {
   return /\b(?:tools|technologies|tech(?:nology)? stack)\b/i.test(label) ? "tools" : "context";
 }
 
-function listLabel(row: string, tools: boolean) {
+function listLabel(row: string, tools: boolean, supportingAction = false) {
   const raw = row.replace(bullet, "").trim();
   const value = headingValue(raw);
   if (/\p{Sc}\s*\p{Nd}|\p{Nd}\s*[%％٪]/u.test(value)) return false;
   if (/\bfrom\s+\p{Nd}.*\bto\s+\p{Nd}|\bby\s+\p{Nd}/iu.test(value)) return false;
-  if (tools && /^(?:managed|automated)\s/i.test(value) &&
+  if (tools && !supportingAction && /^(?:managed|automated)\s/i.test(value) &&
       /^\S+(?:\s+\p{Lu}[\p{L}\p{N}/+#-]*){1,2}$/u.test(value)) return true;
   if (/^(?:managed|automated)\s+(?:services|[\p{L}-]+ing)$/iu.test(value)) return true;
   if (actionVerb.test(value) || /^(?:automated|configured|consolidated|deployed|optimi[sz]ed|won|drove|sold|brought)\s+\S/i.test(value)) return false;
@@ -344,7 +344,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       if (!bullet.test(row) && (i !== end || listContext(lines[i - 1]) ||
           !continuesBullet(lines[i - 1], row) || startsRole(lines, start, i))) break;
       const child = nestedBullet(lines, i);
-      if (indent > tools.labelIndent || (listLabel(row, true) && (!child || listLabel(child, true)))) {
+      if (indent > tools.labelIndent || listLabel(row, true, !!child && !listLabel(child, true))) {
         const value = headingValue(row.replace(bullet, ""));
         if (value.split(/[,，]/).some(part => possibleJob(part, !!child))) break;
         end = i + 1;
