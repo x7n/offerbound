@@ -153,7 +153,7 @@ function Unassigned({
 
 const Checks = createContext<ReviewChecks | undefined>(undefined);
 
-function Outcome({itemId}:{itemId?:string}) {
+function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
   const checks = useContext(Checks);
   if (!checks) return null;
   const excluded = itemId && checks.exclusion(itemId);
@@ -167,6 +167,23 @@ function Outcome({itemId}:{itemId?:string}) {
     return itemId && !Object.hasOwn(sections,itemId) ? <small className="check-result">Skipped</small> : null;
   }
   const record = checks.records.find(r=>r.itemId===itemId);
+  if (record?.review) {
+    const { verdict, recommendations } = record.review;
+    return <>{notice}<aside className={recommendations.length ? "check-gap role-review" : "check-result role-review"}>
+      <strong>{notice ? "Limited review" : "Checked"}</strong> · {verdict}
+      {!!recommendations.length && <ul>{recommendations.map(({action, evidence, reason, question}, index) =>
+        <li key={index}>
+          <strong>{{keep:"Keep", refine:"Refine", combine:"Combine", omit:"Consider omitting", rework:"Rework"}[action]}</strong>{" "}
+          {evidence.map(({storyId, fieldId, quote}, i) => <span key={i}>{i > 0 && " + "}
+            <a title={quote} href={"#" + (storyId ? "story-" + storyId : (fieldId === "heading" ? "role-" : "role-summary-") + itemId)}>
+              {storyId ? "Story " + ((role?.stories.findIndex(s => s.id === storyId) ?? -1) + 1)
+                : fieldId === "heading" ? "Heading" : "Role summary"}
+            </a>
+          </span>)} · {reason} {question}
+          {action === "rework" && itemId && checks.rewrite(itemId)}
+        </li>)}</ul>}
+    </aside></>;
+  }
   const gaps = record ? findings(record) : [];
   return <>{notice}{gaps.length ? <aside className="check-gap">
     {gaps.map((gap, index) => <div key={gap.criterion}>
@@ -182,7 +199,7 @@ function Outcome({itemId}:{itemId?:string}) {
 function Count({part}:{part:Section}) {
   const checks = useContext(Checks);
   if (!checks?.records || part==="profile") return null;
-  const items = checks.items.filter(i=>i.section===part || (part==="experience" && i.section==="roleSummary"));
+  const items = checks.items.filter(i=>i.section===part || (part==="experience" && (i.section==="roleSummary" || i.section==="role")));
   const done = checks.records.filter(r=>items.some(i=>i.itemId===r.itemId)).length;
   const state = done===items.length ? "" : !checks.live ? "Incomplete" : checks.live.paused ? "Paused" :
     items.some(i=>i.itemId===checks.active) ? "Checking" : "Waiting";
@@ -207,7 +224,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
     );
   }
   return (
-    <div className="review-role">
+    <div id={"role-" + role.id} className={checks?.active && checks.active === role.id ? "review-role checking" : "review-role"}>
       <div className="review-row">
         <div className="actions">
           {heading("title", "Role title")}
@@ -217,7 +234,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         </div>
         {heading("dates", "Role dates")}
       </div>
-      <div id={"role-summary-" + role.id} className={checks?.active && checks.active === role.id ? "role-summary checking" : "role-summary"}>
+      <div id={"role-summary-" + role.id} className="role-summary">
         <small>Role summary</small>
         <Inline
           multiline
@@ -229,7 +246,10 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
             })
           }
         />
-        {role.summary?.trim() && <Outcome itemId={role.id} />}
+        {checks?.legacy && role.summary?.trim() && <Outcome itemId={role.id} />}
+        {role.id && checks?.hiddenSummaries.has(role.id) && <small className="check-result">
+          Kept local · {checks.hiddenSummaries.get(role.id) === "profile" ? "Matches Profile" : "Possible contact details"}
+        </small>}
       </div>
       <ul>
         {role.stories.map((story, index) => (
@@ -249,10 +269,11 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
                 })
               }
             />
-            <Outcome itemId={story.id} />
+            {(checks?.legacy || (story.id && checks?.exclusion(story.id))) && <Outcome itemId={story.id} />}
           </li>
         ))}
       </ul>
+      {!checks?.legacy && <Outcome itemId={role.id} role={role} />}
       {!!role.skills?.length && (
         <>
           <small>Skills used</small>
@@ -540,7 +561,7 @@ export function ResumeReview({
   );
   const target = showOriginal ? undefined : checks?.active;
   const targetSection = checks?.items.find(i=>i.itemId===target)?.section;
-  const acceptedTarget = target ? (targetSection === "roleSummary" ? "role-summary-"+target : targetSection === "experience"
+  const acceptedTarget = target ? (targetSection === "role" ? "role-"+target : targetSection === "roleSummary" ? "role-summary-"+target : targetSection === "experience"
     ? "story-"+target : target.startsWith("section-") ? target : "section-"+target)
     : activity?.paused ? undefined : activity?.target;
   useLayoutEffect(() => {

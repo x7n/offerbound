@@ -462,7 +462,7 @@ function Studio({
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
-    if (draft.evaluation && !matchesCheck(draft.evaluation, checkSelection(draft, draft.evaluation.summary).task)) {
+    if (draft.evaluation && !matchesCheck(draft.evaluation, checkSelection(draft, draft.evaluation.summary, undefined, draft.evaluation.version < 4).task)) {
       (draft.earlierEvaluations ??= []).push(draft.evaluation);
       delete draft.evaluation;
     }
@@ -956,7 +956,12 @@ function Studio({
                     <pre className="source">{result.document.markdown}</pre>
                   </>}
                   {Object.entries(result.document ? overrides(result.rubric) : result.rubric.criteria).map(([key,text]) => <p key={key}>{key} · {text}</p>)}
-                  {result.records.map(row => checkFindings(row).map(gap => <p key={row.itemId + gap.criterion}>
+                  {result.records.map(row => row.review ? <div key={row.itemId}>
+                    <strong>{row.review.verdict}</strong>
+                    {row.review.recommendations.map((r, i) => <p key={i}>
+                      {r.action} · {r.evidence.map(e => "“" + e.quote + "”").join(" + ")} · {r.reason} {r.question}
+                    </p>)}
+                  </div> : checkFindings(row).map(gap => <p key={row.itemId + gap.criterion}>
                     <strong>{findingLabel(gap)}</strong> · “{gap.quote}” {gap.reason} {gap.question}
                   </p>))}
                 </details>

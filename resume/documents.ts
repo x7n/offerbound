@@ -71,7 +71,7 @@ Review all Work Experience stories in role order, then present role summaries, t
 - Impact: “Maintained the release checklist.” Ask which issues the checklist caught, if any.
 - Scope and Impact: “Helped improve deployment reliability.” Ask which change the candidate owned and separately what changed for teams deploying releases.`;
 
-export const defaults = {
+const previousDefaults = {
   [evaluationFile]: `# Resume evaluation
 
 ## Decision and output
@@ -119,6 +119,43 @@ Keep the validated result for the same wording, evidence, and rule versions. Ask
 ## Example
 When the candidate confirms that keyboard checks caught a checkout focus trap and the team fixed it before launch, propose: “Added keyboard checks to the release workflow, catching a checkout focus trap that the team fixed before launch.”`,
 };
+export const defaults = {
+  [evaluationFile]: `# Resume evaluation
+
+## Work Experience
+
+Evaluate one role as a unit. Read its heading, role summary, and available stories together. Use the summary to understand the product, audience, team responsibilities, and personal remit. Use the stories to see how the candidate acted and what changed. Keep evidence within its role.
+
+Return one short verdict per role. Say what the role communicates and what most limits it. If the role is clear and well supported, mark it checked without creating a finding.
+
+When a change would help, point to the exact story or summary and recommend an action:
+- **Keep** when a story adds distinct and useful evidence.
+- **Refine** when a story is valuable but lacks the problem, candidate's action or approach, or an observed outcome.
+- **Combine** when two stories describe the same accomplishment and one bullet could preserve the useful facts.
+- **Omit** when a story repeats stronger evidence or names a duty already covered by the summary.
+- **Rework the role** when its remit or most important accomplishments are unclear across the section. Say which facts would resolve the uncertainty before proposing a rewrite.
+
+Ask about the highest-value missing fact first. Reuse answers already present in another story from this role. Prefer verified before-and-after results when available. A concrete qualitative result counts. Preserve individual and team attribution, qualifiers, and exact numbers. Do not treat missing or excluded evidence as evidence of a gap.
+
+Check Scope and Impact within each story. What was broken, slow, risky or costly before? What did the candidate personally change and how? What changed afterward and who benefited? Ask about a workflow, tool or scale only when useful. A duty alone does not establish an achievement. A role summary is optional.
+
+Link every recommendation to exact evidence. Prioritize material changes. Skip stylistic preferences. Profile stays local. Leave the resume unchanged.
+
+## Supporting sections (skills, education, sections)
+Check Overall. Flag a material inconsistency, unsupported claim or unnecessary repetition in the selected section. Check skills against available experience. Never infer a gap from evidence outside this request.
+
+## Overall resume Summary (summary)
+Check Overall. Does the summary convey a clear professional focus or strengths, level or scope, and the strongest supported themes across roles? Compare it with the available career evidence and skills. Identify generic or exaggerated claims and redundant bullets that could be removed. Keep a concise, credible positioning statement. Do not require a job target, a metric or a single-project narrative. Do not treat missing batches as missing experience.`,
+  [rewriteFile]: `# Story rewrite
+
+Start from the candidate's chosen role recommendation. Ask only for material facts not already available in that role. Propose the smallest set of changes that resolves the issue. Show which bullets are kept, changed, combined, or suggested for removal. Preserve all approved source evidence, even when a bullet is omitted from this resume. Use plain language and confirmed facts.
+
+Validate the proposed result in the context of the full role with the same pinned evaluation rule. Check coverage and redundancy again after a merge or removal. If a material gap remains, ask about it before offering Apply. Display the proposed changes for approval. Keep the current version intact until the candidate applies them.
+
+## Single-field proposals
+
+For a role summary, address the selected question about scope without turning the summary into an achievement list. For the overall Summary, check professional positioning against career evidence. Keep dates, quantities, attribution and qualifications intact. Changes to multiple bullets and removal suggestions are advisory only. Keep validated results only while wording, evidence and pinned guidance match.`,
+};
 export type Filename = keyof typeof defaults;
 const markdown = z.string().max(12000).regex(/\S/);
 const history = z.array(markdown).min(1);
@@ -131,8 +168,8 @@ export function versions(files: Documents | undefined, filename: Filename) {
   return (
     files?.[filename] ??
     (filename === evaluationFile
-      ? [evaluationV1, evaluationV2, evaluationV3, defaults[evaluationFile]]
-      : [defaults[filename]])
+      ? [evaluationV1, evaluationV2, evaluationV3, previousDefaults[evaluationFile], defaults[evaluationFile]]
+      : [previousDefaults[filename], defaults[filename]])
   );
 }
 

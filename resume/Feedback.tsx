@@ -486,7 +486,7 @@ export function SummaryInterview({ session, task, itemId, question }: {
   const [approved, setApproved] = useState(false);
   const [running, setRunning] = useState("");
   const [message, setMessage] = useState("");
-  const [verified, setProposal] = useState<{wording: string; requestId: string; revision: number}>();
+  const [verified, setProposal] = useState<{wording: string; row: CheckRecord; requestId: string; revision: number}>();
   const proposal = verified?.revision === record.draft.revision ? verified : undefined;
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), []);
@@ -497,7 +497,7 @@ export function SummaryInterview({ session, task, itemId, question }: {
   const safe = (value: string) => filter(value, workLine);
   const input = open && safe(answer) && rewriteRequest.safeParse({
     provider: model.provider, engine: model.engine,
-    task: { kind: "resumeRewrite", section: item.section, evaluation, document, question: safe(question) ? question : undefined, answer: answer.trim() },
+    task: { kind: "resumeRewrite", section: item.section === "role" ? "roleSummary" : "summary", evaluation, document, question: safe(question) ? question : undefined, answer: answer.trim() },
   }).data;
   const label = document.filename + " v" + document.version + " · " +
     task.document.filename + " v" + task.document.version;
@@ -526,9 +526,10 @@ export function SummaryInterview({ session, task, itemId, question }: {
           const validation = checkRequest.parse({ ...input, task: summaryCheck(task, itemId, draft.wording) });
           if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
           const row = await recheck(validation);
-          return row.state === "pass" ? {wording: draft.wording} : {question: row.gap!.question};
+          return row.state === "pass" ? {wording: draft.wording, row} :
+            {question: row.gap?.question ?? row.review?.recommendations.find(r => r.question)?.question ?? row.review?.verdict};
         });
-      if (result.wording) setProposal({wording: result.wording, requestId, revision: record.draft.revision + 1});
+      if (result.wording) setProposal({wording: result.wording, row: result.row, requestId, revision: record.draft.revision + 1});
       else setMessage(result.question || question);
     } catch {
       setMessage(controller.signal.aborted ? "Canceled. Sent text cannot be recalled." :
@@ -557,14 +558,15 @@ export function SummaryInterview({ session, task, itemId, question }: {
       const records = JSON.stringify(prior.document) === JSON.stringify(task.document)
         ? prior.records.filter(r => r.itemId !== itemId && r.roleId !== itemId && r.itemId !== "summary")
         : [];
-      records.push({itemId, roleId: item.roleId, state: "pass", gap: null});
+      if (JSON.stringify(summaryCheck(next, itemId)) !== JSON.stringify(summaryCheck(task, itemId, proposal.wording))) throw Error();
+      records.push(proposal.row);
       d.evaluation = {
         requestId: proposal.requestId, revision: d.revision, snapshot: JSON.stringify(next),
         validatedRewrite: {itemId, document}, records, summary: true,
         guideId: next.guideId, version: next.version, rubric: next.rubric, document: next.document,
         status: records.length === next.items.length ? "complete" : "partial",
       };
-      if (item.section === "roleSummary" && d.baseline) d.baseline.changed = true;
+      if (item.section === "role" && d.baseline) d.baseline.changed = true;
       if (!await commitRewrite(d, controller.signal)) throw Error();
       close();
     } catch {

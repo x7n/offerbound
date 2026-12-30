@@ -1003,7 +1003,7 @@ test("Markdown history and defaults are drafts until saved", async ({ page }) =>
   const dialog = page.getByRole("dialog", { name: "Story rewrite" });
   const field = dialog.getByRole("textbox", { name: "Markdown", exact: true });
   const original = await field.inputValue();
-  expect(original).toContain("## Recheck");
+  expect(original).toContain("same pinned evaluation rule");
   await field.fill("   ");
   await expect(dialog.getByText("Save changes")).toBeDisabled();
   await field.fill("## Validate\nPreserve attribution.");
@@ -1019,9 +1019,9 @@ test("Markdown history and defaults are drafts until saved", async ({ page }) =>
   await row.click();
   await expect(field).toHaveValue("## Validate\nPreserve attribution.");
   await dialog.getByText("Version history").click();
-  await dialog.getByText("Load Markdown").click();
+  await dialog.getByText("Load Markdown").first().click();
   await expect(field).toHaveValue(original);
   expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
   await dialog.getByText("Save changes").click();
-  await expect(page.getByText("story-rewrite.md saved as v3.")).toBeVisible();
+  await expect(page.getByText("story-rewrite.md saved as v4.")).toBeVisible();
 });

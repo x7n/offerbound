@@ -241,11 +241,11 @@ exit 1
     }
     // Simulate the documented app-server protocol, using a fake home and no
     // login. Only the pinned thread's final answer may supply scan fields.
-    const records = [{ itemId: "story", roleId: "role", state: "gap",
-      gap: { criterion: "Scope", fieldId: "contribution", quote: "Helped with alerts.",
-        reason: "Ownership is unclear.", question: "Which alert did you implement?" },
-      secondGap: { criterion: "Impact", fieldId: "contribution", quote: "Helped with alerts.",
-        reason: "No outcome is stated.", question: "Which incidents did the alerts prevent?" },
+    const records = [{ itemId: "role", roleId: "role", state: "gap", gap:null,
+      review:{verdict:"The remit is unclear.",recommendations:[{
+        action:"refine",evidence:[{storyId:"story",fieldId:"contribution",quote:"Helped with alerts."}],
+        reason:"Ownership is unclear.",question:"Which alert did you implement?",
+      }]},
     }];
     const answer = JSON.stringify({
       profile: { name: "Ada Moreno", email: "", phone: "", location: "", authorization: "" },
@@ -269,7 +269,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   }});
   if (method!=="turn/start") return;
   const task = JSON.parse(params.input[0].text);
-  if(task.document?.filename==="resume-evaluation.md" && params.outputSchema.properties.records.items.required.includes("secondGap")){
+  if(task.document?.filename==="resume-evaluation.md" && params.outputSchema.properties.records.items.required.includes("review")){
     answer=JSON.stringify({records:${JSON.stringify(records)}});
   }
   if(task.kind==="design"){
@@ -352,8 +352,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
       ]);
     }
     const { selection } = await import("../resume/checks");
-    const evaluation = selection([{ itemId: "story", roleId: "role", section: "experience",
-      context: "Engineer", fields: [{ fieldId: "contribution", text: "Helped with alerts." }] }]);
+    const evaluation = selection([{ itemId: "role", roleId: "role", section: "role",
+      context: "Engineer", fields:[], stories:[{storyId:"story", fields: [{ fieldId: "contribution", text: "Helped with alerts." }]}] }]);
     const result = { type: "result", subtype: "success", is_error: false,
       modelUsage: { "claude-sonnet-5-6": {} }, structured_output: { records } };
     await writeFile(join(bin, "claude"), `#!${process.execPath}
@@ -368,7 +368,7 @@ process.stdin.on("end",()=>console.log(JSON.stringify(${JSON.stringify(result)})
       const events = (await response.text()).trim().split("\n").map(line=>JSON.parse(line));
       expect(events.at(-1)).toEqual({type:"complete",data:{feedback:{records},usage:{}}});
       if (provider === "codex") expect(events[1]).toEqual({
-        type:"evaluation",records:[],active:{itemId:"story",roleId:"role"},
+        type:"evaluation",records:[],active:{itemId:"role",roleId:"role"},
       });
       else expect(events).toHaveLength(1);
     }
@@ -581,7 +581,7 @@ for (const record of streaming ? records : records.slice(-1)) console.log(JSON.s
         const document = activeDocument({[rewriteFile]: ["Old", "Use confirmed " + section + " sentences."]}, rewriteFile);
         const file = activeDocument({[evaluationFile]: ["Old", "Check the " + section + " boundary."]}, evaluationFile);
         const evaluation = selection([{
-          section, itemId, roleId: role ? itemId : null, context: role ? "Tools" : "Summary",
+          section:role ? "role" : section, stories:role ? [] : undefined, itemId, roleId: role ? itemId : null, context: role ? "Tools" : "Summary",
           fields: [{fieldId: section, text: "Built tools."}],
         }], runbook, file);
         const answer = "I built tools for operators.";

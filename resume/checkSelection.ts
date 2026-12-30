@@ -15,10 +15,12 @@ export function checkSelection(
   { template: t, companies, runbooks }: Draft,
   summary: boolean,
   file?: CheckTask["document"],
+  historical = false,
 ) {
   const items: CheckItem[] = [];
   const excluded = new Map<string, "profile" | "contact" | "size">();
   const partial = new Set<string>();
+  const hiddenSummaries = new Map<string, "profile" | "contact">();
   const safe = sharingFilter(t);
   let omitted = false;
   const oversized: string[] = [];
@@ -91,6 +93,7 @@ export function checkSelection(
   for (const company of companies)
     for (const role of company.roles) {
       roleNumber++;
+      const start = items.length;
       const visible = (v: string | undefined) => {
         if (!v) return false;
         if (safe(v)) return true;
@@ -141,6 +144,32 @@ export function checkSelection(
           "Role " + roleNumber + " summary",
         );
       }
+      if (!historical && role.id) {
+        const parts = items.splice(start);
+        const label = "Role " + roleNumber;
+        labels.set(role.id, label);
+        const ids = [role.id, ...role.stories.map(s => s.id).filter((id): id is string => !!id)];
+        if (ids.some(id => excluded.get(id) === "size")) {
+          excluded.set(role.id, "size");
+          continue;
+        }
+        if (ids.some(id => excluded.has(id) || partial.has(id)) ||
+          details.length !== [company.employer, role.title, role.team, role.dates].filter(Boolean).length ||
+          skills.length !== (role.skills ?? []).length) partial.add(role.id);
+        const hidden = excluded.get(role.id);
+        if (hidden && hidden !== "size") {
+          hiddenSummaries.set(role.id, hidden);
+          excluded.delete(role.id);
+        }
+        const heading = details.join(" · ");
+        const fields = parts.find(i => i.section === "roleSummary")?.fields ?? [];
+        if (heading) fields.push({fieldId: "heading", text: heading});
+        const stories = parts.filter(i => i.section === "experience")
+          .map(i => ({ storyId: i.itemId, fields: i.fields }));
+        if (!stories.length && !fields.length) continue;
+        items.push({section: "role", itemId: role.id, roleId: role.id,
+          context: skills.join(" · "), fields, stories});
+      }
     }
   add(
     "skills",
@@ -174,14 +203,19 @@ export function checkSelection(
     task: selection(items, runbooks?.at(-1), file),
     omitted,
     excluded,
+    hiddenSummaries,
     partial,
     labels,
     oversized,
   };
 }
 
-// Keep a role together whenever it fits. A single large role can span
-// requests, but its individual stories and their evidence stay intact.
+function evidenceText(item: CheckItem) {
+  return [item.context, ...item.fields.map(f => f.text),
+    ...(item.stories ?? []).flatMap(s => s.fields.map(f => f.text))].filter(Boolean);
+}
+
+// A position is indivisible. Never certify a subset of an oversized role.
 export function planChecks(
   selection: ReturnType<typeof checkSelection>,
   model: Pick<CheckRequest, "provider" | "engine">,
@@ -200,87 +234,33 @@ export function planChecks(
       ? input
       : undefined;
   }
+  const ids = task.items.flatMap(i => [i.itemId, ...(i.stories ?? []).map(s => s.storyId)]);
+  if (new Set(ids).size !== ids.length) return { requests, oversized, limited };
   const single = fit(task.items);
   if (single) return { requests: [single], oversized, limited };
-  if (new Set(task.items.map((i) => i.itemId)).size !== task.items.length)
-    return { requests, oversized, limited };
   let pending: CheckRequest | undefined;
-  // Stories already in this request are available by roleId. Carry only
-  // previously selected, privacy-filtered evidence across a batch boundary.
-  function earlierStories(summary: CheckItem, prior: CheckItem[]) {
-    return requests
-      .flatMap((r) => r.task.items)
-      .concat(prior)
-      .filter((i) => i.section === "experience" && i.roleId === summary.roleId)
-      .flatMap((i) => i.fields.map((f) => f.text));
-  }
-  function withContext(group: CheckItem[], prior: CheckItem[]) {
-    if (group[0].section !== "roleSummary") return group;
-    const evidence = earlierStories(group[0], prior);
-    return evidence.length
-      ? [{ ...group[0], earlierStories: evidence }]
-      : group;
-  }
-  function append(group: CheckItem[]) {
-    const combined = fit([
-      ...(pending?.task.items ?? []),
-      ...withContext(group, []),
-    ]);
-    if (combined) {
-      pending = combined;
-      return;
-    }
-    const separateGroup = withContext(group, pending?.task.items ?? []);
-    let separate = fit(separateGroup);
-    if (!separate && separateGroup[0].earlierStories) {
-      // Keep the summary intact. Only whole fields may accompany it.
-      const summary = group[0];
-      separate = fit(group);
-      for (const text of separateGroup[0].earlierStories) {
-        const prior = separate?.task.items[0].earlierStories ?? [];
-        separate =
-          fit([{ ...summary, earlierStories: [...prior, text] }]) ?? separate;
+  for (const item of task.items) {
+    const combined = fit([...(pending?.task.items ?? []), item]);
+    if (combined) pending = combined;
+    else {
+      const separate = fit([item]);
+      if (!separate) oversized.push(labels.get(item.itemId) ?? item.section);
+      else {
+        if (pending) requests.push(pending);
+        pending = separate;
       }
-      if (separate) limited.push(labels.get(summary.itemId)!);
     }
-    if (separate) {
-      if (pending) requests.push(pending);
-      pending = separate;
-    } else if (group.length > 1) {
-      for (const item of group) append([item]);
-    } else oversized.push(labels.get(group[0].itemId) ?? group[0].section);
   }
-  for (let start = 0; start < task.items.length;) {
-    const role = task.items[start].roleId;
-    let end = start + 1;
-    while (role && task.items[end]?.roleId === role) end++;
-    append(task.items.slice(start, end));
-    start = end;
-  }
-  // Use spare room in the final request for career context. Prefer breadth
-  // across roles before adding more stories. Never start a call for context.
+  // Use spare room for whole positions. Never start a call for context.
   const last = pending?.task.items.at(-1);
   if (pending && last?.section === "summary" && requests.length) {
     const previous = requests.flatMap((r) => r.task.items);
-    const seen = new Set<string>();
-    const primary: CheckItem[] = [];
-    const rest: CheckItem[] = [];
-    for (const entry of previous) {
-      if (entry.section === "skills") primary.unshift(entry);
-      else if (entry.roleId) {
-        if (entry.section === "roleSummary" || !seen.has(entry.roleId))
-          primary.push(entry);
-        else rest.push(entry);
-        seen.add(entry.roleId);
-      }
-    }
+    const primary = previous.filter(i => i.roleId || i.section === "skills");
     const evidence: string[] = [];
     let partial = false;
     const others = pending.task.items.slice(0, -1);
-    for (const entry of [...primary, ...rest]) {
-      const text = [entry.context, ...entry.fields.map((f) => f.text)].join(
-        " · ",
-      );
+    for (const entry of primary) {
+      const text = evidenceText(entry).join(" · ");
       const candidate = fit([
         ...others,
         { ...last, careerEvidence: [...evidence, text] },
@@ -304,22 +284,11 @@ export function retryChecks(batches: CheckRequest[], completed: CheckRecord[]) {
     const remaining = input.task.items.filter((i) => !done.has(i.itemId));
     if (!remaining.length) return [];
     const prior = input.task.items.filter((i) => done.has(i.itemId));
-    const roles = new Set(remaining.filter(i => i.section === "roleSummary").map(i => i.roleId));
     const items = remaining.map((item) => {
-      if (item.section === "roleSummary") {
-        const texts = prior
-          .filter((i) => i.section === "experience" && i.roleId === item.roleId)
-          .flatMap((i) => i.fields.map((f) => f.text));
-        if (texts.length)
-          return {
-            ...item,
-            earlierStories: [...(item.earlierStories ?? []), ...texts],
-          };
-      }
       if (item.section === "summary") {
         const texts = prior
-          .filter((i) => (i.roleId && !roles.has(i.roleId)) || i.section === "skills")
-          .flatMap((i) => [i.context, ...i.fields.map((f) => f.text)])
+          .filter((i) => i.roleId || i.section === "skills")
+          .flatMap(evidenceText)
           .filter(Boolean);
         if (texts.length)
           return {
@@ -329,8 +298,6 @@ export function retryChecks(batches: CheckRequest[], completed: CheckRecord[]) {
       }
       return item;
     });
-    // The overview can use the role context already carried by other
-    // pending summaries. Never duplicate those fields in the same request.
     const next = { ...input, task: { ...input.task, items } };
     if (checkRequest.safeParse(next).success && new Blob([JSON.stringify(next)]).size <= 65536)
       return [next];
@@ -346,31 +313,18 @@ export function summaryCheck(
   wording?: string,
 ) {
   const target = task.items.find((i) => i.itemId === itemId);
-  if (
-    !target ||
-    (target.section !== "roleSummary" && target.section !== "summary")
-  )
-    return;
-  const role = target.section === "roleSummary";
-  const evidence = task.items.flatMap((i) => {
-    if (role)
-      return i.section === "experience" && i.roleId === itemId
-        ? i.fields.map((f) => f.text)
-        : [];
-    return i.roleId || i.section === "skills"
-      ? [
-          [i.context, ...i.fields.map((f) => f.text)]
-            .filter(Boolean)
-            .join(" · "),
-        ]
-      : [];
-  });
+  if (!target) return;
   const item = { ...target };
-  if (wording) item.fields = [{ fieldId: target.section, text: wording }];
-  if (evidence.length) {
-    if (role) item.earlierStories = evidence;
-    else item.careerEvidence = evidence;
-  }
+  if (target.section === "role") {
+    if (!target.fields.some(f => f.fieldId === "roleSummary")) return;
+    if (wording) item.fields = target.fields.map(f =>
+      f.fieldId === "roleSummary" ? { ...f, text: wording } : f);
+  } else if (target.section === "summary") {
+    const evidence = task.items.filter(i => i.roleId || i.section === "skills")
+      .map(i => evidenceText(i).join(" · "));
+    if (wording) item.fields = [{fieldId: "summary", text: wording}];
+    if (evidence.length) item.careerEvidence = evidence;
+  } else return;
   return { ...task, items: [item] };
 }
 

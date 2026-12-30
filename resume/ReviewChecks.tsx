@@ -73,40 +73,36 @@ export function useReviewChecks(
     [record.draft, task, workspace.plan.documents]);
   const snapshot = JSON.stringify(task);
   const saved = record.draft.evaluation;
+  const historical = saved && saved.version < 4
+    ? checkSelection(record.draft, saved.summary, saved.document, true).task : undefined;
   const previous =
     !stale &&
     saved &&
     matchesCheck(
       saved,
-      saved.summary
+      historical ?? (saved.summary
         ? task
-        : { ...task, items: task.items.filter((i) => i.section !== "summary") },
+        : { ...task, items: task.items.filter((i) => i.section !== "summary") }),
     ) &&
     saved.revision < record.draft.revision &&
     record.draft.receipts.some((r) => r.id === saved.requestId)
       ? saved
       : undefined;
-  const priorRecords = previous && validateChecks(task, { records: previous.records })?.records.filter(row =>
-    row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId));
+  const priorRecords = previous && validateChecks(historical ?? task, { records: previous.records })?.records.filter(row =>
+    !!historical || row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId));
   const records = live?.records ?? priorRecords;
   // A Settings change must not change coverage midway through a run.
-  const items =
-    live?.items ??
-    (model ? planned.flatMap((request) => request.task.items) : task.items);
+  const plannedItems = model ? planned.flatMap(request => request.task.items) : task.items;
+  const legacy = !!(historical && previous && !live);
+  const items = legacy ? historical.items : live?.items ?? plannedItems;
   const retry = previous && priorRecords && priorRecords.length < items.length &&
     previous.version === task.version && JSON.stringify(previous.document) === JSON.stringify(task.document);
   const requests = retry ? retryChecks(planned, priorRecords) : planned;
   const retryItems = retry ? requests.flatMap(r => r.task.items) : [];
   const active = live?.paused ? undefined : live?.active;
   const target = items.find((i) => i.itemId === active);
-  const title = target?.roleId
-    ? (target.section === "roleSummary"
-        ? "role summary"
-        : "story " +
-          (items.filter((i) => i.roleId === target.roleId).indexOf(target) +
-            1)) +
-      " · " +
-      target.context.split(" · ").slice(0, 2).join(" · ").slice(0, 80)
+  const title = target?.section === "role"
+    ? "role · " + (target.fields.find(f => f.fieldId === "heading")?.text ?? selected.labels.get(target.itemId) ?? "").slice(0, 80)
     : target?.context;
 
   // A Settings edit affects the next request. Keep an in-flight run pinned.
@@ -203,7 +199,7 @@ export function useReviewChecks(
           snapshot,
           summary: true,
           records: validateChecks(task, { records: accepted })!.records,
-          unchecked: items.filter(i => !accepted.some(r => r.itemId === i.itemId)).map(i =>
+          unchecked: plannedItems.filter(i => !accepted.some(r => r.itemId === i.itemId)).map(i =>
             unchecked.find(u => u.itemId === i.itemId) ?? {
               itemId: i.itemId,
               reason: status === "stopped" ? "stopped" :
@@ -225,7 +221,7 @@ export function useReviewChecks(
       },
     };
     setLive({
-      items,
+      items: plannedItems,
       records: accepted,
       paused: false,
       batch: 1,
@@ -262,7 +258,7 @@ export function useReviewChecks(
           itemIds: input.task.items.map((i) => i.itemId),
         });
         const prior = accepted;
-        const progress = { items, batch: index + 1, total: requests.length };
+        const progress = { items: plannedItems, batch: index + 1, total: requests.length };
         setLive({ ...progress, records: prior, paused: false });
         inFlight = input.task.items;
         const response = await postResume(input, signal);
@@ -327,7 +323,7 @@ export function useReviewChecks(
       }
 
       finish(
-        accepted.length === items.length
+        accepted.length === plannedItems.length && !oversized.length
           ? "complete"
           : accepted.length
             ? "partial"
@@ -340,6 +336,10 @@ export function useReviewChecks(
   const checked = records?.length ?? 0;
   const count = checked + "/" + items.length + " checked";
   const gaps = records?.flatMap(findings).length ?? 0;
+  const advice = records?.flatMap(r => r.review?.recommendations ?? []).length ?? 0;
+  const roles = items.filter(i => i.section === "role");
+  const limitedRole = roles.some(i => selected.partial.has(i.itemId));
+  const checkedRoles = records?.filter(r => r.review).length ?? 0;
   const status = live
     ? live.paused
       ? "Updates paused. The provider may still be working."
@@ -357,21 +357,26 @@ export function useReviewChecks(
           : "Evaluation complete";
   const available = requests.length > 0;
   return {
+    legacy,
     active,
     live,
     records,
     items,
     rewrite(itemId: string) {
       const target = items.find(i => i.itemId === itemId);
-      const gap = previous?.records.find(r => r.itemId === itemId)?.gap;
-      if (selected.partial.has(itemId) || !gap || live || stale || !model || (target?.section !== "roleSummary" && target?.section !== "summary")) return null;
+      const row = priorRecords?.find(r => r.itemId === itemId);
+      const question = row?.review?.recommendations.find(r =>
+        r.action === "rework" && r.evidence[0].fieldId === "roleSummary")?.question ?? row?.gap?.question;
+      if (!previous?.document || legacy || selected.partial.has(itemId) || !question || live || stale || !model ||
+        (target?.section !== "role" && target?.section !== "summary")) return null;
       return <SummaryInterview
         key={JSON.stringify([previous?.requestId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
         session={{...controls, record, workspace, ready, change}}
-        task={task} itemId={itemId} question={gap.question}
+        task={{...task, document: previous.document}} itemId={itemId} question={question}
       />;
     },
     partial: selected.partial,
+    hiddenSummaries: selected.hiddenSummaries,
     incomplete(itemId: string) {
       const reason = previous?.unchecked?.find(u => u.itemId === itemId)?.reason;
       if (reason === "invalid") return "Result couldn’t be verified";
@@ -413,6 +418,7 @@ export function useReviewChecks(
                   ? "checks only " + retryItems.length + " unchecked " + (retryItems.length === 1 ? "item" : "items")
                   : "evaluates eligible resume text"}
                 {requests.length > 1 && " in " + requests.length + " requests"}. Profile stays local.
+                {!retry && plannedItems.some(i => i.careerEvidence) && " Earlier role or skills evidence accompanies the overall Summary."}
                 {retry && (retryItems.some(i => i.earlierStories || i.careerEvidence)
                   ? " Supporting evidence is resent for summaries."
                   : retryItems.some(i => i.roleId) && " Role context is resent.")}
@@ -426,6 +432,7 @@ export function useReviewChecks(
                 {!!oversized.length && <small>Too long to send · {oversized.join(" · ")}.</small>}
               </details>
             </>}
+            {!!oversized.length && <small>Incomplete coverage. Shorten {oversized.join(" · ")} to include it.</small>}
             {!!pins.size && <small>Keeping {pins.size} validated summary {pins.size === 1 ? "result" : "results"}.</small>}
             {!available && <small>No eligible text to evaluate.</small>}
           </>
@@ -440,7 +447,12 @@ export function useReviewChecks(
     ),
     status: records && (
       <span role="status">
-        {status} · {count} · {gaps} {gaps === 1 ? "gap" : "gaps"}
+        {status} · {count}
+        {!!roles.length && " · " + checkedRoles + "/" + roles.length + " roles"}
+        {!!advice && " · " + advice + (advice === 1 ? " recommendation" : " recommendations")}
+        {(!!gaps || legacy) && " · " + gaps + (gaps === 1 ? " gap" : " gaps")}
+        {!legacy && !!oversized.length && " · Incomplete coverage"}
+        {!legacy && (!!limited.length || limitedRole) && " · Limited context"}
         {!!live?.buffered && " · " + live.buffered + " received out of order"}
         {previous && !live && " · " + previous.rubric.version}
         {previous?.document &&

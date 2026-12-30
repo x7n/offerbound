@@ -57,8 +57,8 @@ test("request boundaries preserve whole roles, item IDs, wire bytes and indivisi
   const first = source.task.items[0];
   source.task.items = Array.from({ length: 205 }, (_, i) => ({
     ...first,
-    itemId: String(i),
-    fields: [{ fieldId: "contribution", text: "Built tools." }],
+    itemId: String(i), roleId:String(i), stories:[],
+    fields: [{ fieldId: "heading", text: "Built tools." }],
   }));
   expect(
     planChecks(source, destination).requests.map((r) => r.task.items.length),
@@ -72,10 +72,10 @@ test("request boundaries preserve whole roles, item IDs, wire bytes and indivisi
     first,
     {
       ...first,
-      itemId: "huge",
+      itemId: "huge", roleId:"huge", stories:[],
       fields: [
-        { fieldId: "contribution", text: "界".repeat(7000) },
-        { fieldId: "context", text: "界".repeat(6000) },
+        { fieldId: "heading", text: "界".repeat(7000) },
+        { fieldId: "roleSummary", text: "界".repeat(6000) },
       ],
     },
   ];
@@ -126,15 +126,12 @@ for (const cancel of [false, true])
               }
             : {
                 records: (task as CheckTask).items.map(
-                  ({ itemId, roleId }, index) => ({
-                    itemId,
-                    roleId,
-                    state: index ? "pass" : "gap",
-                    gap: index ? null : {
-                      criterion: "Impact", fieldId: "contribution", quote: "Built release tools",
-                      reason: "Adoption is unclear.", question: "Who used the tools?",
-                    },
-                    secondGap: null,
+                  ({ itemId, roleId, stories }, index) => ({
+                    itemId, roleId, state: index || !roleId ? "pass" : "gap", gap:null,
+                    review: roleId ? {verdict:"Release tooling is the focus.",recommendations:index ? [] : [
+                      {action:"refine",evidence:[{storyId:stories![0].storyId,fieldId:"contribution",quote:"Built release tools"}],
+                       reason:"Adoption is unclear.",question:"Who used the tools?"},
+                    ]} : null,
                   }),
                 ),
               };
@@ -166,19 +163,19 @@ for (const cancel of [false, true])
       await page.getByText("Evaluate resume", { exact: true }).click();
       await expect.poll(() => calls.length).toBe(2);
       const all = calls.flatMap((c) => c.items);
-      expect(all).toHaveLength(39);
+      expect(all).toHaveLength(9);
       expect(all.at(-1)?.section).toBe("summary");
       expect(calls[0].document).toEqual(calls[1].document);
-      expect(new Set(all.map((i) => i.itemId)).size).toBe(39);
+      expect(new Set(all.map((i) => i.itemId)).size).toBe(9);
       const partial = calls[0].items.length;
       await expect(page.locator(".check-bar")).toContainText(
-        "batch 2 of 2 · " + partial + "/39",
+        "batch 2 of 2 · " + partial + "/9",
       );
       if (cancel) await page.getByText("Stop evaluation").click();
       release.resolve();
       const status = cancel
-        ? "stopped · " + partial + "/39"
-        : "complete · 39/39";
+        ? "stopped · " + partial + "/9"
+        : "complete · 9/9";
       await expect(page.locator(".check-bar")).toContainText(status);
       await page.getByText("Save resume", { exact: true }).click();
       await page.getByText("Open resume", { exact: true }).click();
@@ -241,6 +238,7 @@ for (const follow of [true, false])
                   ({ itemId, roleId }) => ({
                     itemId,
                     roleId,
+                    review: {verdict:"Clear role.",recommendations:[]},
                     state: "pass",
                     gap: null,
                   }),
@@ -282,7 +280,7 @@ for (const follow of [true, false])
         await expect(page.getByText("Resume ready to review")).toBeInViewport();
       else expect(await page.evaluate(() => scrollY)).toBeGreaterThan(180);
       await page.getByText("Evaluate resume", { exact: true }).click();
-      await expect(page.locator(".check-bar")).toContainText("4/4 checked");
+      await expect(page.locator(".check-bar")).toContainText("2/2 checked");
       expect(calls).toEqual(["scan", "evaluate"]);
     },
   );

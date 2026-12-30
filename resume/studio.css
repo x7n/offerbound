@@ -915,6 +915,14 @@ html:has(.studio) {
     textarea { width: 100%; }
     .source { white-space: pre-wrap; overflow-wrap: anywhere; }
   }
+  .role-review {
+    font-size: .92rem;
+    overflow-wrap: anywhere;
+    li + li { margin-top: 6px; }
+    a { display: inline; white-space: nowrap; text-decoration: underline; text-underline-offset: 2px; }
+    li > button { display: block; margin-top: 6px; }
+  }
+  .review-role :target { scroll-margin-top: 6rem; background: var(--accent-bg); }
   .check-gap {
     > button, .summary-rewrite { margin-top: 8px; }
     > div + div { margin-top: 10px; }
@@ -927,7 +935,7 @@ html:has(.studio) {
     p { margin: 4px 0 0; }
   }
   .checking { position: relative; border-radius: var(--control-radius); outline: 1px solid var(--accent); }
-  .checking:not(section) { padding: 8px 10px; }
+  .checking:not(section, .review-role) { padding: 8px 10px; }
 }
 @container (max-width: 530px) {
   .studio .resume-review .check-bar.live .actions {
