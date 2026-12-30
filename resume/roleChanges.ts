@@ -1,12 +1,12 @@
 import { checkSelection } from "./checkSelection";
 import { type CheckTask } from "./checks";
 import { completeReviewStory } from "./evaluation";
-import { appliedStoryWording, confirmedAnswers, supportedNumbers } from "./protocol";
+import { visibleStory, confirmedAnswers, supportedNumbers } from "./protocol";
 import { sameTarget, type GuideResult, type GuideTask, type Turn } from "./guideProtocol";
 import { maskContacts } from "./rolePrivacy";
 import { currentBullet, joinPassages } from "./rewrite";
 import { privatePatterns } from "./sharingFilter";
-import { newStory, type Resume, type Role, type Story } from "./store";
+import { newStory, type Resume } from "./store";
 
 export type Change = {
   operation: GuideResult["edits"][number]["operation"];
@@ -14,10 +14,6 @@ export type Change = {
   wording: string;
   answers: string[];
 };
-
-export function visibleStory(story: Story, role: Role) {
-  return story.approved || appliedStoryWording(story, role.id) ? story.wording : story.contribution;
-}
 
 export function changesFor(record: Resume, task: GuideTask, edits: GuideResult["edits"], history: Turn[]) {
   const [item] = task.evaluation.items;
@@ -39,7 +35,7 @@ export function changesFor(record: Resume, task: GuideTask, edits: GuideResult["
               return role.summary ?? "";
             }
             const story = role.stories.find((s) => s.id === id)!;
-            const text = visibleStory(story, role);
+            const text = visibleStory(story, role.id);
             const fields = item.stories!.find((s) => s.storyId === id)!.fields;
             if (
               !completeReviewStory(story, role, company.employer, record.source.text) ||
@@ -58,7 +54,7 @@ export function changesFor(record: Resume, task: GuideTask, edits: GuideResult["
       wording.length > 1500 ||
       new Set(passages).size !== passages.length ||
       (wording &&
-        (wording === originals[0] || role.stories.some((s) => visibleStory(s, role) === wording))) ||
+        (wording === originals[0] || role.stories.some((s) => visibleStory(s, role.id) === wording))) ||
       maskContacts(wording, profile) !== joinPassages(passages.map((p) => maskContacts(p, profile)))
     )
       throw Error();
@@ -93,7 +89,7 @@ export function materialize(record: Resume, task: CheckTask, roleId: string, cha
           facts.push(
             visibleStory(
               role.stories.find((s) => s.id === second)!,
-              role,
+              role.id,
             ),
           );
         facts.push(...answers);

@@ -1,7 +1,8 @@
 import { connectSyntheticAgents } from "./profiles";
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { sourceChecks, type Draft } from "../resume/store";
+import { versionText } from "../resume/VersionText";
+import { sourceChecks, type Draft, type ResumeVersion } from "../resume/store";
 import { normalizeImport, reviewDocument, placeStory, skillTokens } from "../resume/recognition";
 import { prepare } from "../resume/Sharing";
 const rich = readFileSync("tests/fixtures/rich.markdown", "utf8");
@@ -82,20 +83,22 @@ for (const source of [rich, plain]) {
   });
 }
 
-async function records(page: Page) {
-  return page.evaluate(async () => {
+async function records(page: Page): Promise<Draft[]>;
+async function records(page: Page, store: "versions"): Promise<ResumeVersion[]>;
+async function records(page: Page, store: "drafts" | "versions" = "drafts"): Promise<Draft[] | ResumeVersion[]> {
+  return page.evaluate(async (store) => {
     const db = await new Promise<IDBDatabase>((resolve) => {
       const request = indexedDB.open("offerbound-resumes");
       request.onsuccess = () => resolve(request.result);
     });
-    return new Promise<Draft[]>((resolve) => {
-      const request = db.transaction("drafts").objectStore("drafts").getAll();
+    return new Promise<Draft[] | ResumeVersion[]>((resolve) => {
+      const request = db.transaction(store).objectStore(store).getAll();
       request.onsuccess = () => {
         db.close();
         resolve(request.result);
       };
     });
-  });
+  }, store);
 }
 
 async function shared(page: Page, seed = false) {
@@ -462,4 +465,30 @@ test("compact dated groups preserve nested stories, optional metadata and privat
   const task = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true,
     profile: false }, template, true).approval!.input.task;
   expect(JSON.stringify(task)).not.toMatch(/Casey|address workflows|Unclear ownership/);
+});
+
+test("structured edits replace approved wording while retaining its evidence", async ({ page }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.markdown");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.locator(".company-head").first().click();
+  await page.getByText("Edit story", { exact: true }).first().click();
+  await page.getByRole("textbox", { name: "Resume wording" }).first().fill("Created release tools.");
+  await page.getByText("Done editing", { exact: true }).first().click();
+  await page.getByLabel(/verified the facts/).first().check();
+  await page.getByText("Back to review", { exact: true }).click();
+  const story = page.getByRole("button", { name: /^Edit Story 1,/ }).first();
+  await expect(story).toHaveText("Created release tools.");
+  await story.click();
+  await page.getByLabel("Story 1", { exact: true }).fill("Developed release tools.");
+  await page.getByText("Save resume", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(story).toHaveText("Developed release tools.");
+  const saved = versionText((await records(page, "versions"))[0]);
+  expect(saved).toContain("Developed release tools.");
+  expect(saved).not.toContain("Created release tools.");
+  expect((await records(page))[0].companies[0].roles[0].stories[0]).toMatchObject({
+    wording: "Developed release tools.", contribution: "Built release tools.",
+    excerpt: "- Built release tools.", approved: false,
+  });
 });

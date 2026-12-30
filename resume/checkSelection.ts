@@ -1,4 +1,4 @@
-import { appliedStoryWording } from "./protocol";
+import { visibleStory } from "./protocol";
 import {
   checkRequest,
   checkTask,
@@ -158,6 +158,7 @@ export function checkSelection(
       ].join(" · ") : "";
       for (const [index, story] of role.stories.entries()) {
         if (!story.id || !role.id || !story.contribution.trim()) continue;
+        const wording = historical && !story.approved ? story.contribution : visibleStory(story, role.id);
         add(
           "experience",
           story.id,
@@ -168,10 +169,7 @@ export function checkSelection(
             { fieldId: "outcome", text: story.outcome },
             {
               fieldId: "wording",
-              text:
-                (story.approved || (!historical && appliedStoryWording(story, role.id))) && story.wording !== story.contribution
-                  ? story.wording
-                  : "",
+              text: wording !== story.contribution ? wording : "",
             },
           ],
           role.id,

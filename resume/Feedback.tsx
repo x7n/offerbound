@@ -26,7 +26,7 @@ import {
   type ReviewLink,
   type ReviewStory,
 } from "./evaluation";
-import { appliedStoryWording, confirmedAnswers, supportedNumbers, storyFacts, type Confirmation } from "./protocol";
+import { visibleStory, confirmedAnswers, supportedNumbers, storyFacts, type Confirmation } from "./protocol";
 import { z } from "zod";
 import { checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
 import { checkSelection, rewriteCheck } from "./checkSelection";
@@ -531,7 +531,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
     The full source passage could not be verified. Check <a href={"#story-" + storyId}>this story</a> against the original. Restore the complete bullet and evaluate again, or edit it manually.
   </small>;
   const original = storyId ? currentBullet(item.stories!.find(s => s.storyId === storyId)!.fields) : item.fields[0].text;
-  const local = story && (story.approved || appliedStoryWording(story, itemId)) ? story.wording : story?.contribution;
+  const local = story && visibleStory(story, itemId);
   const profile = privatePatterns(record.draft.template);
   if (story && (!local || maskContacts(local, profile) !== original)) return <small className="check-result">
     A private line cannot be preserved safely. Separate private details from <a href={"#story-" + storyId}>this story</a> and evaluate again.

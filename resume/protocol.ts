@@ -140,9 +140,13 @@ type Wording = { wording: string; confirmation?: Confirmation };
 
 // A role-review edit changes the displayed bullet, never its source evidence
 // or its separate approval for use outside the working draft.
-export function appliedStoryWording({ wording, confirmation }: Wording, roleId?: string) {
-  return !!roleId && confirmation && "roleId" in confirmation &&
-    confirmation.roleId === roleId && confirmation.wording === wording;
+export function visibleStory(
+  { wording, confirmation, approved, contribution }: Wording & { approved: boolean; contribution: string },
+  roleId?: string,
+) {
+  if (approved || !confirmation || ("roleId" in confirmation &&
+      confirmation.roleId === roleId && confirmation.wording === wording)) return wording;
+  return contribution;
 }
 
 export function confirmedAnswers({ wording, confirmation }: Wording) {

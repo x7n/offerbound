@@ -1,4 +1,4 @@
-import { bullet, extractUrls, phoneText } from "./roles.ts";
+import { actionVerb, bullet, extractUrls, phoneText } from "./roles.ts";
 
 // Every run between boundaries is a verbatim slice of the same source field.
 // Keep boundaries in place through batching, retries and quote validation.
@@ -13,12 +13,12 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const marker = bullet.source.slice(1);
-const label = new RegExp(String.raw`\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|(?<=references?|referees?)(?:\s*[,，;\p{Pd}]|(?=${marker}))|\t|\s{2,})\s*[*_~\x60]*`, "giu");
+const label = new RegExp(String.raw`\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|(?<=references?|referees?)[*_~\x60\]]*(?:\s*[,，;\p{Pd}]|(?=\s*(?:\r?\n|$))|(?=${marker}))|\t|\s{2,})\s*[*_~\x60]*`, "giu");
 export const references = /\b(?:references?|referees?)\b/i;
-const referenceList = new RegExp(
-  String.raw`^[^!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z])|\d)\.(?!\s*[,，;|\t]|${marker})(?:\s|$)|[!?]|$)`,
-  "iu",
-);
+function referenceList(text: string) {
+  const sentence = text.match(/(?<=[.!?])\s+([A-Za-z]+[ \t]+[\p{Ll} \t-]+[.!?])\s*$/u);
+  return sentence && actionVerb.test(sentence[1]) ? text.slice(0, sentence.index) : text;
+}
 const referenceSeparator = new RegExp(String.raw`[,，;|\t\n]|${marker}`, "gu");
 const labeledValue = /^[^\n;|•·▪●◦\t!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z]))\.(?:\s|$)|[\n;|•·▪●◦\t!?]|$)/iu;
 
@@ -48,11 +48,13 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
   // Preserve prose immediately following a known address, handle or number.
   // For a labeled free-text value, stop at the next sentence or list boundary.
   const starts = new Set(spans.map(([start]) => start));
-  for (const match of text.matchAll(label)) {
+  const labels = [...text.matchAll(label)];
+  for (const [index, match] of labels.entries()) {
     const start = match.index + match[0].length;
     spans.push([match.index, start]);
     if (references.test(match[0])) {
-      const list = text.slice(start).match(referenceList)?.[0] ?? "";
+      const next = labels[index + 1];
+      const list = referenceList(text.slice(start, next && references.test(next[0]) ? next.index : undefined));
       add(start, list);
       for (const entry of list.split(referenceSeparator)) {
         const name = entry.trim().replace(/\.$/, "");

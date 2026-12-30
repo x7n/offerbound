@@ -1,6 +1,5 @@
-import { visibleStory } from "./roleChanges";
 import { RoleGuide, type Diff } from "./RoleGuide";
-import { appliedStoryWording } from "./protocol";
+import { visibleStory } from "./protocol";
 import { findingLabel, findings } from "./checks";
 import { CircleCheck, Pencil } from "lucide-react";
 import type { ReviewChecks } from "./ReviewChecks";
@@ -267,15 +266,15 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
       <ul>
         {role.stories.map((story, index) => (
           <li key={story.id} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={"story-" + story.id}>
-            {diff ? diff(story.id,visibleStory(story,role)) : <Inline
+            {diff ? diff(story.id,visibleStory(story, role.id)) : <Inline
               multiline
               label={"Story " + (index + 1)}
-              value={appliedStoryWording(story, role.id) ? story.wording : story.contribution}
+              value={visibleStory(story, role.id)}
               update={(value) =>
                 edit((r) => {
                   const item = r.stories[index];
-                  if (appliedStoryWording(item, r.id) || item.wording === item.contribution) item.wording = value;
-                  item.contribution = value;
+                  if (item.wording === item.contribution) item.contribution = value;
+                  item.wording = value;
                   item.approved = false;
                   item.detected = false;
                   delete item.confirmation;

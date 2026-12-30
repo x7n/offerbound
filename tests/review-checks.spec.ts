@@ -2072,10 +2072,10 @@ test("role evaluation masks titled references through initials", async ({ page }
   await upload(page, source);
   await page.getByRole("button", { name: /^Edit Role summary,/ }).first().click();
   const field = page.getByLabel("Role summary", { exact: true });
-  await field.fill(await field.inputValue() + " References • Dr. Quinn Lake. Referees\tDr. Drew Hill.\n- Dr. Jordan Birch.");
+  await field.fill(await field.inputValue() + " References • Dr. Quinn Lake. Referees\tDr. Drew Hill.\n- Dr. Jordan Birch.\nDr. Morgan Vale. Dr. Jessie Grove.\nReferences\nDr. Taylor West.");
   await field.press("Enter");
   const task = await start(page);
-  expect(checkMessage(task)).not.toMatch(/Quinn Lake|Drew Hill|Jordan Birch/);
+  expect(checkMessage(task)).not.toMatch(/Quinn Lake|Drew Hill|Jordan Birch|Morgan Vale|Jessie Grove|Taylor West/);
   expect(checkMessage(task)).toContain("Built tools for sellers");
   expect(checkMessage(task)).not.toMatch(/Casey|Brook|Morgan|Lee|Robin|Park|Sam Reed/);
   expect(checkMessage(task)).toContain("Managed releases.");
@@ -2085,7 +2085,7 @@ test("role fields keep private label separators out of retries and guidance", ()
   for (const separator of ["·", "•", "▪", "●", "◦", "\t", "  ", "-", "：", "＝", "|", " ◆ ", "\n", ": "]) {
     const draft = fixture();
     const role = draft.companies[0].roles[0];
-    const list = "References" + separator + "1. Dr. Casey Brook. 2. Dr. Morgan Lee.\n3. Sam Reed. ◆ Robin Park. ▪ Dr. Drew Hill.";
+    const list = "References" + separator + "1. Dr. Casey Brook. 2. Dr. Morgan Lee.\n3. Sam Reed. ◆ Robin Park. ▪ Dr. Drew Hill. Dr. Jessie Grove.\nDr. Lane Hills.\nReferences\nDr. Morgan Vale.";
     role.team = role.summary = role.stories[0].contribution = "Managed releases. " + list;
     role.skills = ["Rust", list];
     const selected = checkSelection(draft, true);
@@ -2093,7 +2093,7 @@ test("role fields keep private label separators out of retries and guidance", ()
     const retry = retryChecks(requests, selected.task.items.filter(i => i.roleId).map(pass));
     for (const task of [selected.task, ...retry.map(r => r.task), summaryCheck(selected.task, "summary", checkEnvelope)!]) {
       expect(checkMessage(task)).toContain("Managed releases.");
-      expect(checkMessage(task)).not.toMatch(/Casey Brook|Morgan Lee|Sam Reed|Robin Park|Drew Hill/);
+      expect(checkMessage(task)).not.toMatch(/Casey Brook|Morgan Lee|Sam Reed|Robin Park|Drew Hill|Jessie Grove|Lane Hills|Morgan Vale/);
     }
   }
 });
