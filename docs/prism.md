@@ -23,7 +23,11 @@ In System Design, apply Prism to the surrounding workspace. Keep the
 - Use `--accent` for links, keyboard focus and primary fills. Pair it with
   `--on-accent` on solid buttons or `--accent-bg` for the current section.
   Keep section order and route matching in [the app header](../pages/_app.tsx).
-- Pair `--success` or `--caution` with the corresponding `-bg` surface.
+- In Light, use `--accent` for filled goal meters and `--progress` for
+  Interviewing, Scheduled, Rescheduled and Attempted. Use `--caution` for
+  Applied and To do, `--closed` for Closed and Cancelled, and `--success` for
+  Offer, Accepted and Completed.
+- Pair status text with the corresponding `-bg` token on tinted surfaces.
   Always name the state in text. A saved watch without confirmation must
   not read as active.
 - Use `--compact` for secondary rows and labels, `--control-padding` and
