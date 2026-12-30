@@ -3962,6 +3962,25 @@ test("technology names survive skills and list context without sharing profile l
   expect(selected.experience).toEqual([block]);
 });
 
+test("context labels cannot assign a second job's work to the preceding employer", () => {
+  const prefix = "Pine | Engineer\n- Built tools.";
+  for (const label of ["Project: Oak | Senior Engineer", "**Projects:** Senior Engineer at Oak",
+    "Product/Domain： Oak, Designer", "Tools: Oak | Senior Engineer", "Tech stack: Head of Operations at Oak"]) {
+    for (const marker of ["- ", ""]) {
+      const block = prefix + "\n" + marker + label + "\n - Led hiring.";
+      const text = "Experience\n" + block;
+      expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Built tools."]);
+      expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([prefix]);
+      expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(false);
+    }
+  }
+  for (const label of ["Project: Atlas", "Tools: Python, SQL", "Domain: Finance"]) {
+    const block = prefix + "\n- " + label + "\n- Shipped releases.";
+    expect(localCompanies("Experience\n" + block)[0].roles[0].stories.map(s => s.contribution))
+      .toEqual(["Built tools.", "Shipped releases."]);
+  }
+});
+
 test("nested job titles stay out of the preceding role regardless of case", () => {
   const block = "Pine | Engineer\n\n- Built tools.";
   for (const title of [

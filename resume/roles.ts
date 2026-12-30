@@ -533,6 +533,10 @@ export function possibleJob(label: string, nested = false) {
     (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment)));
 }
 
+export function contextJob(value: string) {
+  return (occupation.test(value) || leadershipTitle.test(value)) && possibleJob(value);
+}
+
 export function hasNestedBullet(lines: string[], index: number) {
   let next = index + 1;
   while (lines[next]?.trim() === "") next++;

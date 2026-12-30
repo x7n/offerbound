@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, hasNestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, hasNestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -268,8 +268,10 @@ const contextLabel = /^(?:products?|domains?|projects?|tools|technologies|tech(?
 
 function listContext(row: string) {
   const value = row.replace(bullet, "").trim();
-  const label = value.match(/^[*_~`]{0,3}([^:：*_~`]+)[*_~`]{0,3}[:：]/)?.[1] ?? headingValue(value);
+  const prefix = value.match(/^[*_~`]{0,3}([^:：*_~`]+)[*_~`]{0,3}[:：][*_~`]{0,3}/);
+  const label = prefix?.[1] ?? headingValue(value);
   if (!contextLabel.test(label)) return;
+  if (prefix && contextJob(value.slice(prefix[0].length).trim())) return "job";
   return /\b(?:tools|technologies|tech(?:nology)? stack)\b/i.test(label) ? "tools" : "context";
 }
 
@@ -304,6 +306,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (eligible && !eligible(row)) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     const context = listContext(row);
+    if (context === "job") break;
     const section = knownHeading(row);
     if (section && (depth || context !== "tools" || !/[:：]/.test(row))) break;
     if (depth) {
@@ -474,7 +477,7 @@ export function segmentExperience(source: string, section = "") {
       flush(i, !!line);
       continue;
     }
-    if (roleInList(lines, i)) {
+    if (roleInList(lines, i) || listContext(line) === "job") {
       flush(i);
       partial = true;
       continue;
