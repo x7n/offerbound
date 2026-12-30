@@ -498,12 +498,15 @@ export const companySuffix =
 
 const leadershipTitle = /\b(?:head|chief)\s+of\s+\p{L}/iu;
 
+export function headingValue(label: string) {
+  return clean(label).replace(/[:：]+$/, "").replace(/^([*_~`]{1,3})([^*_~`]+)\1$/, "$2").replace(/[:：]+$/, "").trim();
+}
+
 // A nested label can start a different job. Check each heading fragment
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string, nested = false) {
-  const text = clean(label);
-  const value = text.replace(/[:：]+$/, "").replace(/^([*_~`]{1,3})([^*_~`]+)\1$/, "$2").replace(/[:：]+$/, "").trim();
-  const heading = value !== text || /^#{1,6}\s|^\*\*.+\*\*$/u.test(label.trim());
+  const value = headingValue(label);
+  const heading = value !== label.trim();
   const action = isAction(value);
   const fields = parts(value).flatMap(field =>
     field.split(/[▪●◦◆‣►▸○■✓✔]|\s+\/|\/\s+/).map(clean).filter(Boolean));

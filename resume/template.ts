@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, hasNestedBullet, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, hasNestedBullet, headingValue, narrative, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -299,7 +299,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     }
     if (bullet.test(row)) {
       if (roleInList(lines, i)) break;
-      if (/^project\s+.*[^.!?]$/i.test(clean(row.replace(bullet, ""))) && hasNestedBullet(lines, i)) {
+      if (hasNestedBullet(lines, i) && !narrative(headingValue(row.replace(bullet, "")))) {
         structured = true;
         continue;
       }

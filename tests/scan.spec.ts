@@ -4434,7 +4434,7 @@ test("flat occupational headings stop attribution even without a nested bullet",
 });
 
 test("supporting bullets preserve hiring and mentoring contributions", () => {
-  for (const action of ["Mentored junior engineer", "Hired Senior Designer"]) {
+  for (const action of ["Mentored junior engineer", "Hired Senior Designer", "Designed fixtures:"]) {
     for (const gap of ["\n", "\n\n"]) {
       const block = "Pine | Engineer\n- " + action + gap + "  - Reviewed pull requests.";
       const text = "Experience\n" + block;
@@ -4452,13 +4452,15 @@ test("compound project names retain dated and nested work under the explicit rol
     const block = "### Pine | Engineer\n2020 - 2024\n\n" + heading + "\n  - Shipped releases.";
     const text = "## Experience\n" + block;
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
-    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toContain("Shipped releases.");
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Shipped releases."]);
+    expect(scanStoryCount([block])).toBe(1);
     expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
   }
 });
 
 test("nested project labels provide context without adding to the story count", () => {
-  for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**"]) {
+  for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**", "**Project Atlas**:",
+    "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:"]) {
     const block = "Pine | Engineer\n- " + label + "\n  - Shipped releases.";
     const text = "Experience\n" + block;
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
