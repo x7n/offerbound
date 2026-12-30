@@ -4701,7 +4701,8 @@ test("nested project labels provide context without adding to the story count", 
 });
 
 test("scan selection excludes inline identifiers from labels and values", () => {
-  for (const row of ["CAD | User ID: mira-dev", "CAD\t**Handle:** mira-dev", "CAD  Username: mira-dev",
+  for (const row of ["CAD | User-ID: mira-dev", "**Tools:** CAD | User-Name: mira-dev",
+    "CAD | User ID: mira-dev", "CAD\t**Handle:** mira-dev", "CAD  Username: mira-dev",
     "CAD • Account: mira-dev", "**Tools:** CAD | User ID: mira-dev", "Tools: CAD / **Handle**: mira-dev",
     "CAD | User ID mira-dev | SQL", "CAD\t**Username** mira-dev\tSQL", "CAD • Handle mira-dev • SQL"]) {
     const source = ["Skills", "Rust", row, "mira-team", "**Tools:** SQL", "Summary", row,
