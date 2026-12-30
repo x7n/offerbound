@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { dateRange, knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -390,10 +390,47 @@ export function experienceRanges(source: string) {
   return segmentExperience(source).blocks;
 }
 
+// Keep physical rows intact. A missing cell must never shift ownership or
+// inherit a value from the row above. Only explicit column names opt in.
+function workTable(lines: string[], start: number) {
+  const separator = lines[start].includes("|") ? "|" : "\t";
+  if (!lines[start].includes(separator)) return;
+  const cells = (line: string) => (separator === "|" ? line.trim().replace(/^\||\|$/g, "") : line)
+    .split(separator).map(cell => cell.trim());
+  const labels = cells(lines[start]).map(cell => clean(cell).toLowerCase());
+  const aliases = [
+    /^(company|employer)$/, /^(title|role|job title)$/, /^team$/, /^(period|dates)$/,
+    /^((contribution|achievement|bullet|accomplishment)s?|stor(y|ies)|responsibilit(y|ies))$/,
+  ];
+  const columns = labels.map(label => aliases.findIndex(pattern => pattern.test(label)));
+  if (columns.includes(-1) || new Set(columns).size !== columns.length ||
+      ![0, 1, 4].every(index => columns.includes(index))) return;
+  const rule = cells(lines[start + 1] ?? "");
+  const divider = rule.length === labels.length && rule.every(cell => /^:?-{3,}:?$/.test(cell));
+  const first = start + (divider ? 2 : 1);
+  const rows = [];
+  let end = first;
+  while (end < lines.length && lines[end].includes(separator) && !/^#/.test(lines[end].trim())) {
+    const row = lines[end];
+    const values = cells(row);
+    if (values.every((value, i) => clean(value).toLowerCase() === labels[i]) &&
+        values.length === labels.length) break;
+    if (!row.trim().startsWith("|") && hasRole(row) && (values.length !== labels.length || /\bTeam:/i.test(row))) break;
+    end++;
+    if (values.length !== labels.length || !safeLine(row) || row.includes("\\|")) continue;
+    const [employer, title, team, dates, contribution] = aliases.map((_, i) => values[columns.indexOf(i)] ?? "");
+    if (!employer || !title || !contribution || (dates && !dateRange(dates)) ||
+        isAction(employer) || isAction(title) || hasRole(contribution)) continue;
+    rows.push({ employer, title, team, dates, contribution, line: end, row });
+  }
+  if (end > first) return { start, first, end, rows };
+}
+
 export function segmentExperience(source: string, section = "") {
   let partial = false;
   const headlineNames: string[] = [];
   const roleBoundaries = new Set<number>();
+  const tables: NonNullable<ReturnType<typeof workTable>>[] = [];
   let inferred = false;
   // An ambiguous subsection stops assignment until a sibling role appears.
   let roleDepth: number | undefined;
@@ -448,6 +485,14 @@ export function segmentExperience(source: string, section = "") {
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
+    const table = section === "experience" && workTable(lines, i);
+    if (table) {
+      flush(i);
+      tables.push(table);
+      partial = true; // Tables stay local. Never send flattened cells as role prose.
+      i = table.end - 1;
+      continue;
+    }
     const hasTitle = titleIndex(lines, i) !== undefined;
     const depth = line.match(/^#+(?=\s)/)?.[0].length;
     if (roleDepth && depth && depth <= roleDepth) {
@@ -515,5 +560,5 @@ export function segmentExperience(source: string, section = "") {
     start ??= i;
   }
   flush(lines.length);
-  return { blocks, partial, headlineNames, roleBoundaries };
+  return { blocks, tables, partial, headlineNames, roleBoundaries };
 }

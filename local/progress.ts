@@ -1,7 +1,7 @@
 import { resolveProcess, type ProcessTask, type ProcessOutput } from "../processDraft.ts";
 import type { DesignTask } from "../design.ts";
 import type { RewriteTask } from "../resume/rewrite.ts";
-import { fieldProjection, type ScanTask } from "../resume/scan.ts";
+import { acceptedRows, fieldProjection, type ScanTask } from "../resume/scan.ts";
 import { fitProjection, type FitTask } from "../resume/fit.ts";
 import { parse, Allow } from "partial-json";
 import { progress, type StreamEvent } from "../resume/events.ts";
@@ -31,6 +31,43 @@ function processPrefix(fragment: string) {
   if (open === 2 && Array.isArray(stages) && stages.at(-1)?.name === undefined)
     stages.pop();
   return value;
+}
+
+// Snapshot only closed top-level values and closed array objects. Complete
+// the enclosing containers, never a string or a row, before strict validation.
+function closedScan(send: Send, task: ScanTask) {
+  const sent = new Set<string>();
+  let previous = 0;
+  return (fragment: string) => {
+    let quoted = false, depth = 0, end = 0, suffix = "";
+    for (let i = 0; i < fragment.length; i++) {
+      const c = fragment[i];
+      if (quoted && c === "\\") { i++; continue; }
+      if (c === '"') { quoted = !quoted; continue; }
+      if (quoted) continue;
+      if (c === "{" || c === "[") depth++;
+      if (c === "}" || c === "]") {
+        depth--;
+        if (depth <= 2) {
+          end = i + 1;
+          suffix = depth === 2 ? "]}" : depth === 1 ? "}" : "";
+        }
+      } else if (c === "," && depth === 1) {
+        end = i;
+        suffix = "}";
+      }
+    }
+    if (end <= previous) return;
+    previous = end;
+    let value;
+    try { value = JSON.parse(fragment.slice(0, end) + suffix); } catch { return; }
+    for (const row of acceptedRows(task, value)) {
+      const key = JSON.stringify(row);
+      if (sent.has(key)) continue;
+      sent.add(key);
+      send(row);
+    }
+  };
 }
 
 // Expose only public fields projected from structured output. Keep raw provider
@@ -77,6 +114,7 @@ export function project(task: ScanTask | FitTask | ProcessTask | DesignTask, sen
       }
     };
   }
+  const closed = task.kind === "scan" ? closedScan(send, task) : undefined;
   const fields =
     task.kind === "fit" ? fitProjection(task) : fieldProjection(task);
   return (fragment: string) => {
@@ -88,6 +126,7 @@ export function project(task: ScanTask | FitTask | ProcessTask | DesignTask, sen
       return;
     }
     for (const event of fields(value)) send(event);
+    closed?.(fragment);
   };
 }
 export function observe(

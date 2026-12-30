@@ -5,7 +5,7 @@ const occupation =
 const titleStem = occupation.source + String.raw`(?:\s+(?:i{1,3}|iv|[1-5]))?`;
 const legacyTitle = new RegExp(titleStem + "$", "i");
 const title = new RegExp(titleStem + String.raw`(?:\s*\([^()\n]{1,40}\))?$`, "i");
-const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?`;
+const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-./]\d{1,2})?`;
 const ongoing = ["present", "now", "current"];
 const period = new RegExp(
   String.raw`(?<![a-z0-9])(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})(?![a-z0-9])`,
@@ -177,11 +177,21 @@ const nameText = /[\p{L}\p{N}]/u;
 function isName(s: string) {
   return nameText.test(s) && nameField(s, safeLine);
 }
+// In a dated "Title, Company | ..." entry only split the first comma.
+function headingParts(line: string) {
+  const fields = parts(line);
+  const pair = fields[0]?.match(/^([^,]+),\s+(.+)$/);
+  if (pair && line.includes("|") && title.test(pair[1]) && isName(pair[1]) &&
+      employerCandidate(pair[2]) && !title.test(pair[2]) && !isPlace(pair[2]))
+    fields.splice(0, 1, pair[1], pair[2]);
+  return fields;
+}
+
 export function hasRole(s: string) {
   return (
     s.length < 240 &&
     !bullet.test(s) &&
-    parts(s.replace(period, "")).some((v) => title.test(v) && isName(v))
+    headingParts(s.replace(period, "")).some((v) => title.test(v) && isName(v))
   );
 }
 const singleDate = new RegExp(`^${endpoint}$`, "i");
@@ -219,6 +229,10 @@ export function titleIndex(lines: string[], start: number) {
   const next = lines[index] ?? "";
   const child = next.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
   if (index > start + 1 && !child) return;
+  // Only bridge a team heading inside a strictly nested company > team > title.
+  if (depth && depth > 1 && child && child > depth && teamName(clean(next)) &&
+      employerCandidate(clean(line)) && !hasRole(line) && !knownHeading(line) &&
+      !metadata(line) && !teamName(clean(line))) return titleIndex(lines, index);
   if (
     depth !== 1 && !knownHeading(line) && !knownHeading(next) &&
     (!child || (depth !== undefined && child > depth)) &&
@@ -314,7 +328,7 @@ function metadataRow(line: string) {
 export function startsRole(lines: string[], start: number, index: number) {
   const line = lines[index].trim();
   if (bullet.test(line)) return false;
-  if (titleIndex(lines, start) === index) return false;
+  if (index <= (titleIndex(lines, start) ?? start)) return false;
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
   if (role && metadataRow(next)) return true;
@@ -406,13 +420,14 @@ export function describeHeading(lines: string[], dates: string, legacy: boolean)
     team = "";
   for (const row of lines) {
     const date = row.match(period)?.[0];
-    for (const part of parts(date ? clean(row).replace(date, "") : row)) {
+    const split = legacy ? parts : headingParts;
+    for (const part of split(date ? clean(row).replace(date, "") : row)) {
       const label = part.match(metadataLabel);
       const key = label?.[1].toLowerCase();
       const value = label ? part.slice(label[0].length) : part;
       if (!nameText.test(value)) continue;
       if (key === "team") team = value;
-      else if (!legacy && job && teamName(part)) team = part;
+      else if (!legacy && teamName(part) && (job || employer || (/^#+\s/.test(row.trim()) && lines.some(hasRole)))) team = part;
       else if (key === "location") location = value;
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
@@ -478,7 +493,7 @@ export function narrative(value: string) {
   );
 }
 
-function dateRange(line: string) {
+export function dateRange(line: string) {
   const value = clean(line);
   return value.match(period)?.[0] === value;
 }

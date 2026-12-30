@@ -19,7 +19,15 @@ const sections = {
 };
 type Section = keyof typeof sections;
 type Change = (edit: (fields: Recognition) => void) => void;
-type Activity = { part?: Section; stop?: () => void; paused?: boolean; togglePause?: () => void };
+type Activity = {
+  completed?: ReadonlySet<Section>;
+  target?: string;
+  count?: number;
+  part?: Section;
+  stop?: () => void;
+  paused?: boolean;
+  togglePause?: () => void;
+};
 
 function Inline({
   label,
@@ -156,7 +164,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
       />
       <ul>
         {role.stories.map((story, index) => (
-          <li key={story.id}>
+          <li key={story.id} id={"story-" + story.id}>
             <Inline
               multiline
               label={"Story " + (index + 1)}
@@ -402,13 +410,14 @@ export function ResumeReview({
   const visible = (Object.keys(sections) as Section[]).filter(
     (key) => key !== "sections" || document?.template.sections.length,
   );
+  const target = activity?.target;
   useLayoutEffect(() => {
-    if (follow && active)
-      window.document.getElementById("section-" + active)?.scrollIntoView({ block: "nearest" });
-  }, [follow, active]);
+    if (follow && target)
+      window.document.getElementById(target)?.scrollIntoView({ block: "nearest" });
+  }, [follow, target, activity?.count]);
   return (
     <div className="resume-review">
-      <small>Resume workspace › {activity ? "Scan" : "Review"}</small>
+      <small>Resume workspace › {activity ? "Scan" : document ? "Review" : "Scan stopped"}</small>
       <div className="review-row">
         <h1 tabIndex={-1}>{name}</h1>
         <button className="main" disabled={!save || !!activity} onClick={save}>
@@ -432,7 +441,7 @@ export function ResumeReview({
         )}
       </div>
       {children}
-      {!activity && (
+      {!activity && document && (
         <nav aria-label="Resume sections">
           {visible.map((key) => (
             <a key={key} href={"#section-" + key}>
@@ -451,7 +460,7 @@ export function ResumeReview({
           ))}
         </details>
       )}
-      {visible.map((key) => (
+      {(activity || document) && visible.map((key) => (
         <section
           id={"section-" + key}
           key={key}
@@ -463,7 +472,7 @@ export function ResumeReview({
             {sections[key]}
           </h2>
           <div inert={!!activity}>
-            {document && change ? (
+            {document && change && (!activity || activity.completed?.has(key)) ? (
               <Fields part={key} document={document} change={change} />
             ) : (
               <div className="waiting" />

@@ -1,4 +1,4 @@
-import { applyScan } from "./applyScan";
+import { applyScan, acceptedReview } from "./applyScan";
 export { applyScan } from "./applyScan";
 import { linkFinding, reviewStories } from "./evaluation";
 import {
@@ -23,6 +23,7 @@ import {
   scanStoryCount,
   evidence,
   resolveScan,
+  type Accepted,
   type FieldEvent,
   type Part,
   type ScanTask,
@@ -38,6 +39,7 @@ import {
 export type Preview = {
   task: ScanTask;
   fields: FieldEvent[];
+  progress?: ReturnType<typeof acceptedReview>;
   part?: Part;
 };
 export function currentPart(view?: Preview) {
@@ -302,6 +304,8 @@ export function useUploadScan(
         setReview({});
         let authorize = authorizer(task);
         const fields = new Map<string, FieldEvent>();
+        const accepted = new Map<string, Accepted>();
+        let progress: Preview["progress"];
         let checked: ReturnType<typeof preliminary>;
         let checkedOnce = false;
         const initial = snapshot();
@@ -325,9 +329,15 @@ export function useUploadScan(
           (event) => {
             if (event.type === "started") {
               fields.clear();
+              accepted.clear();
+              progress = undefined;
               authorize = authorizer(task);
               checked = undefined;
               if (!edited.current) setReview({});
+            } else if (event.type === "accepted") {
+              if (!job?.extractOnly) return;
+              accepted.set(JSON.stringify(event), event);
+              progress = acceptedReview(initial.draft, task, localBlocks, [...accepted.values()]);
             } else if (
               event.type === "field" &&
               authorize(event, fields.values())
@@ -355,7 +365,8 @@ export function useUploadScan(
             setView({
               task,
               fields: [...fields.values()],
-              part: event.type === "field" ? event.part : undefined,
+              progress,
+              part: event.type === "started" ? undefined : event.part,
             });
           },
           running,
@@ -571,6 +582,7 @@ export function useUploadScan(
   }
   return {
     view,
+    progress: view?.progress,
     status,
     retry,
     stale,

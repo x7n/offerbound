@@ -2,7 +2,7 @@ import { designFinding } from "../design.ts";
 import { rewriteOutput } from "./rewrite.ts";
 import { z } from "zod";
 import { fitEvent, fitOutput } from "./fit.ts";
-import { fieldEvent, scanOutput } from "./scan.ts";
+import { acceptedEvent, fieldEvent, scanOutput } from "./scan.ts";
 import { usage } from "../agents.ts";
 import { finding, response, section } from "./protocol.ts";
 
@@ -17,10 +17,11 @@ export const progress = z.discriminatedUnion("type", [
 ]);
 export type Progress = z.infer<typeof progress>;
 export type StreamEvent =
-  Progress | z.infer<typeof fieldEvent> | z.infer<typeof fitEvent>;
+  Progress | z.infer<typeof acceptedEvent> | z.infer<typeof fieldEvent> | z.infer<typeof fitEvent>;
 export const update = z.union([
   progress,
   fieldEvent,
+  acceptedEvent,
   fitEvent,
   z.strictObject({
     type: z.literal("complete"),

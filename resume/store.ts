@@ -10,7 +10,7 @@ import {
   template,
   emptyTemplate,
   readTemplate,
-  experienceRanges,
+  segmentExperience,
   roleDetail,
 } from "./template";
 import { receipt } from "../agents";
@@ -487,7 +487,31 @@ export function localCompanies(text: string) {
   const groups: Company[] = [];
   const sourceLines = text.split("\n");
   let previous: { company: Company; end: number; childDepth?: number } | undefined;
-  for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
+  const { blocks, tables } = segmentExperience(text);
+  const entries = [...blocks, ...tables].sort((a, b) => a.start - b.start);
+  for (const entry of entries.slice(0, 100)) {
+    if ("rows" in entry) {
+      previous = undefined;
+      const roles = new Map<string, Role>();
+      for (const { employer, title, team, dates, contribution, row, line } of entry.rows) {
+        const key = JSON.stringify([employer, title, team, dates]);
+        let role = roles.get(key);
+        if (!role) {
+          let company = groups.find(c => c.employer === employer);
+          if (!company) {
+            company = { id: crypto.randomUUID(), employer, roles: [] };
+            groups.push(company);
+          }
+          role = { ...newRole(), title, team, dates, stories: [] };
+          roles.set(key, role);
+          company.roles.push(role);
+        }
+        role.stories.push({ ...newStory(), detected: true, contribution, wording: contribution,
+          excerpt: row, sourceLine: line });
+      }
+      continue;
+    }
+    const { text: block, start, end } = entry;
     const lines = block.split("\n");
     const { employer, canInherit, title, dates, team, location, count } = describe(lines);
     const depth = (line: string) => line.trim().match(/^#+(?=\s)/)?.[0].length;

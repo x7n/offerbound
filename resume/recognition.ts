@@ -1,4 +1,4 @@
-import { heading, profileMatcher, skillPair } from "./template";
+import { heading, profileMatcher, skillPair, segmentExperience } from "./template";
 import { newStory, recognize, type Original, type Recognition } from "./store";
 
 function parseSource(source: string) {
@@ -45,6 +45,11 @@ function sourceRows(lines: ReturnType<typeof parseSource>, draft: Recognition) {
     ["Summary", [t.summary]],
     ["Custom", t.sections.map((r) => r.value)],
   ] as const;
+  const tableLines = new Map<number, string>();
+  if (lines.some(line => /[|\t]/.test(line.row) && /\b(company|employer)\b/i.test(line.row))) {
+    for (const { start, first, end } of segmentExperience(lines.map(line => line.row).join("\n")).tables)
+      for (let i = start; i < end; i++) tableLines.set(i, i < first ? "Heading" : "Unassigned");
+  }
   const labels = new Map<string, string>();
   for (const [label, values] of sections)
     for (const value of values)
@@ -55,7 +60,7 @@ function sourceRows(lines: ReturnType<typeof parseSource>, draft: Recognition) {
   for (const [index, { row, text, matches, title, skill }] of lines.entries()) {
     if (!text) continue;
     const label =
-      labels.get(text) ??
+      tableLines.get(index) ?? labels.get(text) ??
       (matches(profile) ? "Profile" : title ? "Heading" : skills.has(skill) ? "Skills" : "Unassigned");
     const end = rows.at(-1);
     if (label !== "Unassigned" && end?.label === label && end.end === index) {

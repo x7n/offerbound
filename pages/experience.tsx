@@ -611,21 +611,27 @@ function Studio({
     if (hasResumeContent(latest.current.draft)) await commitVersion(latest.current);
   }
   const document = useMemo(() => reviewDocument(source, draft), [source, draft]);
+  const [localRun, setLocalRun] = useState(0);
   if (!source.blank && !tools) {
     const part = currentPart(upload.view);
+    const stopped = upload.retry && upload.run > localRun;
+    const shown = upload.running ? upload.progress?.document : stopped ? undefined : document;
     const activity = upload.running ? {
+      completed: upload.progress?.completed, target: upload.progress?.target, count: upload.progress?.count,
       part, paused: upload.paused, togglePause: upload.togglePause,
       stop: () => request.current?.abort(),
     } : undefined;
     return <div className="studio" inert={committing}>
-      <ResumeReview name={resumeName(record)} document={document} change={change}
-        activity={activity} save={!busy && !empty && !upload.stale && state !== "Unsaved" ? saveReview : undefined}
+      <ResumeReview name={resumeName(record)} document={shown} change={change}
+        activity={activity} save={shown && !busy && !empty && !upload.stale && state !== "Unsaved" ? saveReview : undefined}
         status={upload.running ? "Scanning " + (part ?? "resume") + " · " + upload.status :
-          "Check the details. Changes apply to this resume."}>
+          stopped ? "Scan stopped. Retry or review the local extraction." :
+          (upload.run && !upload.retry ? upload.status + " " : "") + "Check the details. Changes apply to this resume."}>
         {notice && <p role="status">{notice}</p>}
         {(message || versionError) && <p role="alert">{message || versionError}</p>}
         {state === "Unsaved" && <p role="alert">Could not save changes in this browser.
           <button onClick={() => flush()}>Retry save</button></p>}
+        {!upload.running && stopped && <button onClick={() => setLocalRun(upload.run)}>Review local results</button>}
         {!upload.running && upload.stale && <p role="alert">Another tab changed this draft. Reopen before editing.</p>}
         {!upload.running && upload.retry && (upload.run > 0 || approval?.warning) &&
           <p role="alert">{upload.status}</p>}
@@ -633,7 +639,7 @@ function Studio({
           <ResumeScan workspace={workspace} source={source.text} start={upload.start} />}
       </ResumeReview>
       {!upload.running && <>
-        <SourceReview rows={document.rows} compact />
+        {shown && <SourceReview rows={document.rows} compact />}
         <details>
           <summary>Show original resume · {source.name}</summary>
           <div className="source" tabIndex={0}>{source.text}</div>

@@ -274,3 +274,52 @@ test("repeated unassigned text stays separate after explicit placement and profi
   expect(after.rows.filter((row) => row.label === "Unassigned")).toEqual([unmatched[0]]);
   expect(after.rows.find((row) => row.line === 1)?.text).toContain("Alex Rivera");
 });
+
+for (const name of ["rows", "comma", "stacked", "table", "tsv"]) {
+  test("multi-row source mapping " + name, () => {
+    const raw = readFileSync("tests/fixtures/" + (name === "tsv" ? "table" : name) + ".md", "utf8");
+    const text = name === "tsv" ? raw.replace(/^\| ---.*\n/m, "").replace(/^\| (.*) \|$/gm,
+      (_, line: string) => line.split(" | ").join("\t")) : raw;
+    const { fields, matches } = normalizeImport(text);
+    const { companies, rows } = reviewDocument({ text, matches }, fields);
+    expect(companies.map(c => c.employer)).toEqual(["Cedar Labs"]);
+    const table = name === "table" || name === "tsv";
+    const team = name === "stacked" ? " Team" : "";
+    const roles = companies[0].roles;
+    expect(roles.map(r => [r.title, r.team, r.dates, ...r.stories.map(s => s.contribution)])).toEqual(table ? [
+      ["Engineer", "Search", "2020 - 2023", "Built search.", "Tuned queries."],
+      ["Senior Engineer", "Platform", "2023 - Present", "Built alerts.", "Shipped tools."],
+    ] : [
+      ["Senior Engineer", "Platform" + team, "2023 - Present", "Built deployment tools for\n  three product groups.", "Shipped alerts."],
+      ["Engineer", "Search" + team, "2020 - 2023", "Tuned queries.", "Built dashboards."],
+    ]);
+    for (const role of roles) for (const story of role.stories) {
+      expect(story.excerpt).toContain(story.contribution);
+      if (table) expect(text.split("\n")[story.sourceLine! - 1]).toEqual(story.excerpt);
+      expect(sourceChecks({ text }).supports(story, { employer: "Cedar Labs", ...role })).toBe(true);
+    }
+    expect(rows.filter(r => r.label === "Unassigned").map(r => r.text)).toEqual(
+      table ? [expect.stringContaining("Uncertain ownership.")] : [],
+    );
+    if (table) {
+      const task = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true,
+        profile: false }).approval!.input.task;
+      expect(JSON.stringify(task)).not.toMatch(/Cedar Labs|Uncertain ownership|Taylor/);
+    }
+  });
+}
+
+test("multi-row table upload keeps incomplete evidence separate on reopen", async ({ page }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/table.md");
+  const roles = page.locator(".review-role");
+  await expect(roles).toHaveCount(2);
+  await expect(roles.first().locator("li button")).toHaveText(["Built search.", "Tuned queries."]);
+  await expect(roles.last().locator("li button")).toHaveText(["Built alerts.", "Shipped tools."]);
+  await page.locator(".needs-review summary").click();
+  await expect(page.locator(".needs-review")).toContainText("Uncertain ownership.");
+  await page.getByText("Save resume", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(roles.locator("li")).toHaveCount(4);
+  await expect(page.locator(".needs-review summary")).toContainText("1 unassigned line");
+});

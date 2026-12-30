@@ -1,5 +1,7 @@
+import { emptyTemplate } from "./template";
+import type { ReviewDocument } from "./recognition";
 import { roleLines, storyRows } from "./protocol";
-import { contributionsFor, type resolveScan, type ScanTask } from "./scan";
+import { contributionsFor, type Accepted, type resolveScan, type ScanTask } from "./scan";
 import { appendSection, applyProposal, sourceChecks, type Draft, type Story } from "./store";
 
 // Only an untouched upload can replace a local suggestion. Keep edits made
@@ -128,4 +130,52 @@ export function applyScan(
   }
   for (const apply of accepted) apply();
   return mapped;
+}
+
+// Project validated source coordinates onto the same local identities used by
+// final review. Never expose pending fields or persist an incomplete stream.
+export function acceptedReview(
+  draft: Draft, task: ScanTask, localBlocks: Map<string, string>, accepted: Accepted[],
+) {
+  const template = emptyTemplate();
+  const completed = new Set<Accepted["part"]>();
+  const ids = new Set<string>();
+  let target = "";
+  for (const { part, index, story } of accepted) {
+    if (part === "experience") {
+      const selected = task.experience[index];
+      if (!selected || story === undefined) continue;
+      const block = localBlocks.get(selected) ?? selected;
+      const roles = draft.companies.flatMap(c => c.roles.filter(r => r.sourceBlock === block));
+      const item = roles[0]?.stories[story];
+      if (roles.length !== 1 || !item?.id || item.contribution !== contributionsFor(selected)[story]) continue;
+      ids.add(item.id);
+      target = "story-" + item.id;
+    } else {
+      if (part === "profile") {
+        const row = task.profile[index];
+        if (!row || row.field === "links" || row.field === "custom" || row.field === "unassigned" ||
+            draft.template[row.field] !== row.value) continue;
+        template[row.field] = row.value;
+      } else if (part === "summary" || part === "education") {
+        if (!task[part] || task[part] !== draft.template[part]) continue;
+        template[part] = task[part];
+      } else {
+        const pair = task[part][index];
+        if (!pair) continue;
+        template[part].push(pair);
+      }
+      target = "section-" + part;
+    }
+    completed.add(part);
+  }
+  const companies = draft.companies.flatMap(({ id, employer, roles }) => {
+    const visible = roles.flatMap(({ id, title, team, dates, stories }) => {
+      const selected = stories.filter(s => s.id && ids.has(s.id));
+      return selected.length ? [{ id, title, team, dates, stories: selected }] : [];
+    });
+    return visible.length ? [{ id, employer, roles: visible }] : [];
+  });
+  const document: ReviewDocument = { template, companies, rows: [] };
+  return { document, completed, target, count: accepted.length };
 }

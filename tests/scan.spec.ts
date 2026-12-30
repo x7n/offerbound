@@ -4828,3 +4828,107 @@ test("qualified private headings need more than an -ed suffix to count as prose"
     expect(selected.sections).toEqual([]);
   }
 });
+
+test("validated rows alone advance Follow during a delayed upload", async ({ page }) => {
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  const { stream, emit } = await mockAgent(page);
+  await page.evaluate(() => {
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function(options) {
+      this.setAttribute("data-followed", "yes");
+      scroll.call(this, options);
+    };
+  });
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/comma.md");
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  const task: ScanTask = JSON.parse(await stream.evaluate(s => s.calls[0])).task;
+  expect(task.experience).toHaveLength(2);
+  expect(task.profile).toEqual([]);
+  const review = page.locator(".resume-review");
+  const stories = review.locator(".review-role li");
+  await expect(review.locator(".inline-value")).toHaveCount(0);
+  const experience = ["Built deployment tools for\n  three product groups.", "Shipped alerts.",
+    "Tuned queries.", "Built dashboards."].map((contribution, i) => ({
+      title: i < 2 ? "Senior Engineer" : "Engineer", employer: "Cedar Labs",
+      team: i < 2 ? "Platform" : "Search", dates: i < 2 ? "2023 - Present" : "2020 - 2023", contribution,
+    }));
+  const feedback = { experience, profile: { name: "", email: "", location: "", phone: "", authorization: "" },
+    links: [], custom: [], skills: task.skills, education: "", summary: task.summary, sections: [] };
+  const events: unknown[] = [{ type: "started" }];
+  const present = project(task, event => events.push(event));
+  const prefix = '{"experience":[';
+  const row = JSON.stringify(experience[0]);
+  present(prefix + row.slice(0, -1));
+  expect(events).not.toContainEqual(expect.objectContaining({ type: "accepted" }));
+  await emit(events.splice(0));
+  await expect(review.locator("#section-experience")).toHaveAttribute("aria-busy", "true");
+  await expect(review.locator(".inline-value")).toHaveCount(0);
+  for (let i = 0; i < experience.length; i++) {
+    present(prefix + experience.slice(0, i + 1).map(r => JSON.stringify(r)).join(","));
+    expect(events).toContainEqual({ type: "accepted", part: "experience", index: Math.floor(i / 2), story: i % 2 });
+    await emit(events.splice(0));
+    await expect(stories).toHaveText(experience.slice(0, i + 1).map(r => r.contribution));
+    await expect(review).not.toContainText(/Riley Stone|Builds accessible sites|Rust/);
+    if (i === 0) {
+      await expect(stories.first()).toHaveAttribute("data-followed", "yes");
+      await page.getByText("Follow on", { exact: true }).click();
+    }
+    if (i === 1) {
+      await expect(stories.last()).not.toHaveAttribute("data-followed", "yes");
+      await page.getByText("Follow off", { exact: true }).click();
+    }
+    if (i === 3) await expect(stories.last()).toHaveAttribute("data-followed", "yes");
+  }
+  const first = await stories.first().elementHandle();
+  present(JSON.stringify(feedback));
+  await emit(events.splice(0));
+  await expect(review).toContainText("Builds accessible sites.");
+  await expect(review).not.toContainText("Riley Stone");
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect(review).toContainText("Riley Stone");
+  expect(await first!.evaluate(el => el.isConnected)).toBe(true);
+  await expect(stories).toHaveText(experience.map(r => r.contribution));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+for (const outcome of ["failed", "canceled"]) {
+  test("delayed upload hides pending values when " + outcome, async ({ page }) => {
+    await page.goto("/experience");
+    await connectSyntheticAgents(page);
+    await page.reload();
+    const { stream, emit } = await mockAgent(page);
+    await page.locator("input[type=file]").setInputFiles("tests/fixtures/rows.md");
+    await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+    await emit([{ type: "started" }, { type: "field", part: "experience", index: 0,
+      field: "contribution", value: "Built deployment" }]);
+    if (outcome === "failed") await emit([{ type: "failed", usage: {} }], true);
+    else await page.getByText("Stop scan", { exact: true }).click();
+    await expect(page.locator(".resume-review")).toContainText("Scan " + outcome);
+    await expect(page.locator(".resume-review .inline-value")).toHaveCount(0);
+    await page.getByText("Review local results").click();
+    await expect(page.locator(".review-role li")).toHaveCount(4);
+  });
+}
+
+test("only closed, exact, same-role rows trigger acceptance with dotted periods", async () => {
+  const text = (await readFile("tests/fixtures/comma.md", "utf8"))
+    .replace("2023 - Present", "2023.02–Present").replace("2020 - 2023", "2020.01–2023.01");
+  const input = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true,
+    profile: false }).approval!.input.task;
+  expect(input.experience).toHaveLength(2);
+  const first = { employer: "Cedar Labs", title: "Senior Engineer", team: "Platform",
+    dates: "2023.02–Present", contribution: "Shipped alerts." };
+  for (const [row, count] of [[first, 1], [{ ...first, contribution: "Tuned queries." }, 0],
+    [{ ...first, contribution: "Shipped" }, 0], [{ ...first, team: "Search" }, 0]] as const) {
+    const events: unknown[] = [];
+    const send = project(input, e => { if (e.type === "accepted") events.push(e); });
+    const fragment = '{"experience":[' + JSON.stringify(row);
+    send(fragment.slice(0, -1));
+    expect(events).toEqual([]);
+    send(fragment);
+    send(fragment + "]}");
+    expect(events).toHaveLength(count);
+  }
+});
