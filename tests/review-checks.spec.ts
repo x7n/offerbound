@@ -2177,7 +2177,7 @@ test("social media labels keep separate handles local", () => {
 
 test("wrapped and standalone account labels keep skill values local", () => {
   for (const field of ["Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
-    "Updated Social Media\nHandle mira-dev",
+    "Updated Social Media\nHandle mira-dev", "**Handle** mira-dev", "Username mira-dev", "Handle mira-dev",
     "Updated Social Media\n**Username:**\n  mira-dev", "Handle: mira-dev", "Account:\nmira-dev",
     "User ID: mira-dev", "Username\nmira-dev", "Updated Social Media User\nName: mira-dev"]) {
     const source = "Skills\nCAD\n" + field + "\n**Tools:** SQL";
@@ -2196,15 +2196,17 @@ test("wrapped and standalone account labels keep skill values local", () => {
 
 test("decorated standalone qualifiers hide values in editable role evidence", () => {
   for (const label of ["**Handle**", "- __Username__", "### [Account]", "• `User ID`", "1. ~~Handle~~", "**User\nName**"]) {
-    const draft = fixture();
-    const role = draft.companies[0].roles[0];
-    const text = "Managed releases.\n" + label + "\nmira-dev";
-    role.summary = text;
-    role.stories[0].context = text;
-    const { task } = checkSelection(draft, true);
-    for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-      expect(checkMessage(request), label).not.toContain("mira-dev");
-      expect(checkMessage(request)).toContain("Managed releases.");
+    for (const separator of [" ", ": ", "\n"]) {
+      const draft = fixture();
+      const role = draft.companies[0].roles[0];
+      const text = "Managed releases.\n" + label + separator + "mira-dev";
+      role.summary = text;
+      role.stories[0].context = text;
+      const { task } = checkSelection(draft, true);
+      for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
+        expect(checkMessage(request), label).not.toContain("mira-dev");
+        expect(checkMessage(request)).toContain("Managed releases.");
+      }
     }
   }
 });

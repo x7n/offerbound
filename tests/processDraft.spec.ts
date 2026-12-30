@@ -1770,6 +1770,8 @@ test("repeated shared declarations agree before a timed group is published", () 
     ["Each round is sixty minutes", undefined], ["Each round is about sixty minutes", undefined], ["Each round is 30 minutes", 30],
     ["Each round will be sixty minutes", undefined], ["Each round will be 30 minutes", 30], ["Each round with sixty minutes", undefined],
     ["Each round is 45 minutes?", undefined], ["Each round is TBD", undefined], ["Each round is thirty sixty minutes", undefined],
+    ["Each round is 45-60", undefined], ["Each round is 45 if available", undefined],
+    ["Every interview lasts forty-five unless the panel runs late", undefined],
     ["Each round is 30 60 minutes", undefined], ["Each round will be about thirty sixty minutes", undefined],
     ["Sorry, 60 minutes", undefined], ["Actually about sixty minutes", undefined],
     ["Make that 45 unless the panel runs late", undefined],

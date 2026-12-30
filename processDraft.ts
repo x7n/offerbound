@@ -284,7 +284,7 @@ const spokenPrefix = new RegExp(
 const dictatedTime = String.raw`${sharedPrefix}(?:(?:about|around|roughly|approximately) )?(?:\w+ (?:mi|min|minu|minut) )?(${sharedAmount})\s+(?:minutes?|mins?)`;
 const bareAmount = String.raw`(?:\d+(?:\.\d+)?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:${counts.slice(1, 10).join("|")}))?|${counts.join("|")})\b`;
 const timingValue = String.raw`(?:${bareAmount}(?=\s*(?:$|[.,;!?？\r\n]|\b(?:to|or)\b))|${uncertain.source}|unknown\b|unclear\b|${sharedAmount}\s*(?:minutes?|mins?|hours?|hrs?)\b|${duration})`;
-const timingHead = String.raw`(?:${sharedHead}(?=\s+(?:(?:with|is|lasts|will\s+be)\s+)?${timingValue}|\s+(?:is|lasts|will\s+be)\s*(?:$|[.,;!?？\r\n]))|both\s+last\b)`;
+const timingHead = String.raw`(?:${sharedHead}(?=\s+(?:(?:with|is|lasts|will\s+be)\s+)?${timingValue}|\s+(?:is|lasts|will\s+be)(?:\s+${bareAmount}|\s*(?:$|[.,;!?？\r\n])))|both\s+last\b)`;
 const sharedTime = new RegExp(
   String.raw`(?:^|[.,;!?？\r\n]|\band\b|\b(?=${timingHead}))\s*(?:and\s+)?(?<declaration>${timingHead}[^.,;!?？\r\n]*?|last\s+${perRoundTime}|${perRoundTime}\s+each)(?:\s*[!?？]+|(?=\s*(?:$|[.,;\r\n]|\band\b|${sequence.source})))`,
   "i",
@@ -306,8 +306,8 @@ const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|rough
 const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<correction>${correction}))`;
 const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}`, "gi");
 const attendance = String.raw`${cue}[\s,:;-]+${bareAmount}\s+(?:engineers?|people|interviewers?|panelists?|participants?|managers?|designers?)(?:\s+(?:will\s+)?attend)?`;
-const groupComment = String.raw`(?!${timingHead})(?:each|every)\b(?:(?!\band\b|${sequence.source}|\b(?:each|every|both)\b)[^.,;!?？\r\n])+`;
-const groupNote = new RegExp(String.raw`^[.,;]\s*(?:${groupComment}|${attendance}|(?:we\s+)?(?:starts?|ends?)\s+at\s+(?:${clockTime.source}|[01]?\d|2[0-3])(?:\s*[ap]m)?)(?=\s*(?:[.,;!?]|$))`, "i");
+const participantNote = String.raw`(?:each|every)\s+(?:(?:interviewer|participant)\s+(?:asks|gets)|(?:round|interview)\s+(?:covers|is\s+with))\s+(?:(?!\b(?:and|each|every|both)\b|${sequence.source})[a-z ])+`;
+const groupNote = new RegExp(String.raw`^[.,;]\s*(?:${participantNote}|${attendance}|(?:we\s+)?(?:starts?|ends?)\s+at\s+(?:${clockTime.source}|[01]?\d|2[0-3])(?:\s*[ap]m)?)(?=\s*(?:[.,;!?]|$))`, "i");
 const alternativeTime = new RegExp(String.raw`\b(?:${correction}|or\s+${timeFragment}(?=\s*(?:[.,;!?]|$)))`, "gi");
 
 function separatesGroups(text: string) {
