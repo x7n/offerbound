@@ -102,7 +102,9 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
 }
 
 function scanIdentifier(value: string, skill = false) {
-  const line = value.split("\n").map(row => row.replace(bullet, "")).join("\n").replace(/[*_`~]/g, "")
+  const line = value.split("\n").map(row => row.replace(bullet, "")).join("\n")
+    .replace(/account[\s_\p{Pd}]+id/giu, "account id")
+    .replace(/[*_`~]/g, "")
     .replace(/\buser[\s\p{Pd}]+(name|id)\b/giu, "user$1");
   if (/\b(?:handle|username|userid|account(?:\s+id)?)\s*[:：=＝]/i.test(line)) return true;
   const fields = line.split(/[\p{Ps}\p{Pe}|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
@@ -187,8 +189,10 @@ export function prepare(
         continue;
       if (part === "skills") {
         const next = t.skills[i + 1];
-        if (next && /\buser\s*$/i.test(pair.value.replace(/[*_`~]/g, "")) &&
-            /^\s*(?:id|name)\b/i.test((next.label || next.value).replace(/[*_`~]/g, ""))) {
+        const prefix = pair.value.replace(/[*_`~]/g, "");
+        const suffix = next && (next.label ? next.label + ":" : next.value).replace(/[*_`~]/g, "");
+        if (suffix && ((/\buser\s*$/i.test(prefix) && /^\s*(?:id|name)\b/i.test(suffix)) ||
+            (/\baccount\s*$/i.test(prefix) && /^\s*id\s*[:：=＝]/i.test(suffix)))) {
           i++;
           identifierContinuation = true;
         } else if (pair.label || !identifierContinuation)

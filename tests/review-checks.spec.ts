@@ -2295,21 +2295,24 @@ test("evaluation and summary context retain identifiers in supported fields", ()
   }
 });
 
-test("Account ID stays local during scans and remains verbatim in explicit evaluation", () => {
-  const source = "Skills\nRust\nAccount ID: mira-dev";
-  const { fields } = normalizeImport(source);
-  const destination = { provider: "codex" as const, engine: "gpt-6.2-sol", current: () => true, profile: false };
-  for (const scan of [prepare(source, destination), prepare(source, destination, fields.template, true)]) {
-    expect.soft(scan.approval!.input.task.skills).toEqual([{ label: "", value: "Rust" }]);
-    expect.soft(JSON.stringify(scan.approval!.input)).not.toContain("mira-dev");
-  }
-  const draft = fixture();
-  draft.template.skills = fields.template.skills;
-  draft.companies[0].roles[0].summary = "Account ID: mira-work";
-  const { task } = checkSelection(draft, true);
-  expect(task.items.find(item => item.section === "skills")!.fields.map(field => field.text)).toEqual(["Rust", "mira-dev"]);
-  expect(checkMessage(task)).toContain("Account ID: mira-work");
-});
+for (const label of ["Account ID", "Account-ID", "Account_ID", "Account–ID", "Account\nID"]) {
+  test(`${label.replace("\n", " wrapped ")} stays local during scans and remains verbatim in explicit evaluation`, () => {
+    const source = "Skills\nRust\n" + label + ": mira-dev";
+    const { fields } = normalizeImport(source);
+    const destination = { provider: "codex" as const, engine: "gpt-6.2-sol", current: () => true, profile: false };
+    for (const scan of [prepare(source, destination), prepare(source, destination, fields.template, true)]) {
+      expect.soft(scan.approval!.input.task.skills).toEqual([{ label: "", value: "Rust" }]);
+      expect.soft(JSON.stringify(scan.approval!.input)).not.toContain("mira-dev");
+    }
+    const draft = fixture();
+    draft.template.skills = fields.template.skills;
+    draft.companies[0].roles[0].summary = label + ": mira-work";
+    const { task } = checkSelection(draft, true);
+    expect(task.items.find(item => item.section === "skills")!.fields.map(field => field.text))
+      .toEqual(label.includes("\n") ? ["Rust", "Account", "mira-dev"] : ["Rust", "mira-dev"]);
+    expect(checkMessage(task)).toContain(JSON.stringify(label + ": mira-work"));
+  });
+}
 
 test("wrapped and standalone account labels stay local only for scans", () => {
   for (const field of ["Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
