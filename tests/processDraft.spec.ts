@@ -732,10 +732,11 @@ test("shared durations must agree across the introduction and list", () => {
     { source: "coding", type: "Coding" }, { source: "behavioral", type: "Behavioral" },
   ] }] };
   for (const [amount, minutes, correction] of [["sixty minutes.", undefined], ["thirty minutes.", 30],
-    ["sixty minutes.", undefined, "Actually, "],
+    ["sixty minutes.", undefined, "Actually, Each round is "],
+    ["Make that forty-five.", undefined, ""],
     ["45 minutes?", undefined], ["about thirty minutes?", undefined], ["TBD.", undefined],
     ["thirty minutes. Each interview will be", undefined], ["thirty minutes. Each round is 30?", undefined]] as const) {
-    const description = "Onsite with two rounds, each round is thirty minutes, including coding and behavioral. " + (correction ?? "") + "Each round is " + amount;
+    const description = "Onsite with two rounds, each round is thirty minutes, including coding and behavioral. " + (correction ?? "Each round is ") + amount;
     const prefixes: unknown[] = [];
     const emit = project({ kind: "process", description }, event => {
       if (event.type === "process") prefixes.push(event.draft);
@@ -1767,6 +1768,8 @@ test("repeated shared declarations agree before a timed group is published", () 
     ["Each round is 45 minutes?", undefined], ["Each round is TBD", undefined], ["Each round is thirty sixty minutes", undefined],
     ["Each round is 30 60 minutes", undefined], ["Each round will be about thirty sixty minutes", undefined],
     ["Sorry, 60 minutes", undefined], ["Actually about sixty minutes", undefined],
+    ["Make that 45", undefined], ["Sorry, make that forty five", undefined],
+    ["Actually, uh, sixty", undefined], ["Correction: forty-five", undefined],
     ["Or one hour", undefined], ["Make that 45 min", undefined],
     ["Actually, each round is sixty minutes", undefined],
     ["The recruiter says each round is sixty minutes", undefined],

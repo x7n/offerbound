@@ -1,4 +1,4 @@
-import { actionVerb, bullet, extractUrls, formattedLabel, phoneText, privateLabel, privateToken, qualifiedLabel, referenceHeading } from "./roles.ts";
+import { actionVerb, bullet, extractUrls, formattedLabel, isAction, phoneText, privateLabel, privateToken, qualifiedLabel, referenceHeading } from "./roles.ts";
 
 // Every run between boundaries is a verbatim slice of the same source field.
 // Keep boundaries in place through batching, retries and quote validation.
@@ -13,7 +13,8 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const marker = bullet.source.slice(1);
-const references = /\b_*(?:references?|referees?)(?=\b|_)/i;
+const references = /(?<![\p{L}\p{N}])(?:references?|referees?)(?![\p{L}\p{N}])/iu;
+const continuation = new RegExp(String.raw`${references.source}|(?<![\p{L}\p{N}])contacts?(?![\p{L}\p{N}])`, "iu");
 const suffix = String.raw`[*_~\x60\]]*(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*`;
 const separator = String.raw`(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|\t|\s{2,})`;
 const fieldPrefix = String.raw`(?:^|[,，;|·•▪●◦])[ \t]*(?:#{1,6}[ \t]+|${marker})?`;
@@ -23,7 +24,7 @@ const fieldStart = String.raw`${fieldPrefix}${privateToken.source}(?=[^\r\n.:：
 const label = new RegExp(String.raw`(?:${heading}|\b${contact}|${qualifiedLabel.source}|${formattedLabel.source}|(?!location-based\b)(?:${privateLabel.source}|${fieldStart}))\s*[*_~\x60]*`, "imu");
 
 export function hasPrivateLabel(value: string) {
-  return references.test(value) || label.test(value + "\n");
+  return continuation.test(value) || label.test(value + "\n");
 }
 
 function privateList(text: string) {
@@ -56,11 +57,17 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
   }
   const known = new Map(spans);
   const labels = [];
-  const matches = new RegExp(label.source, label.flags + "g");
+  const matches = new RegExp(`${label.source}|(?<continued>${continuation.source})`, label.flags + "g");
   for (const sentence of text.matchAll(/.+?(?:[.!?](?=\s)|$)/gs)) {
     for (const match of sentence[0].matchAll(matches)) {
       const index = sentence.index + match.index;
-      labels.push({ index, start: index + match[0].length, reference: references.test(match[0]) });
+      const reference = references.test(match[0]);
+      if (match.groups?.continued) {
+        if (!/[\r\n\u2028\u2029]/.test(text.slice(index))) continue;
+        const before = sentence[0].slice(0, match.index).split(/[\r\n\u2028\u2029]/).at(-1)!.trim();
+        if (!reference && isAction(before)) continue;
+      }
+      labels.push({ index, start: index + match[0].length, reference });
     }
   }
   for (const [index, { index: from, start, reference }] of labels.entries()) {

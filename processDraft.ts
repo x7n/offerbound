@@ -292,9 +292,10 @@ const sharedDuration = new RegExp(
 );
 
 const sharedTimes = new RegExp(sharedTime.source, "gi");
-const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b(?:${duration}|${perRoundTime})`, "gi");
-
-const alternativeTime = new RegExp(String.raw`\bor\s+(?:${duration}|${perRoundTime})(?=\s*(?:[.,;!?]|$))`, "gi");
+const bareAmount = String.raw`(?:\d+(?:\.\d+)?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:${counts.slice(1, 10).join("|")}))?|${counts.join("|")})\b(?=\s*(?:$|[.,;!?？\r\n]|\band\b|${sequence.source}))`;
+const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<bare>${bareAmount}))`;
+const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}`, "gi");
+const alternativeTime = new RegExp(String.raw`\bor\s+${timeFragment}(?=\s*(?:[.,;!?]|$))`, "gi");
 
 function separatesGroups(text: string) {
   return roundParts(text.replace(/[.!?\r\n]+/g, ",")).some(part => {
@@ -304,14 +305,16 @@ function separatesGroups(text: string) {
   });
 }
 
-function sharedTiming(text: string) {
+function sharedTiming(text: string, introduced = false) {
   const declarations = [];
   let end = 0;
   for (const match of text.matchAll(timingFragments)) {
     const declaration = match.groups?.declaration;
-    if (!declaration && !end) continue;
     const gap = text.slice(end, match.index);
+    if (!declaration && !end && !(introduced && match.groups?.bare && /[.!?;][^.!?;]*[a-z]/i.test(gap))) continue;
     if (end && separatesGroups(gap)) break;
+    if (match.groups?.bare && listMarker.test(text.slice(0, match.index + match[0].length + 2))) break;
+    if (match.groups?.bare && /\b(?:stage|round|interview|total|day|step|part|number)s?\s*(?:is|of|:|#)?\s*$/i.test(gap)) continue;
     if (!declaration && separatesGroups(text.slice(match.index + match[0].length).split(/[.,;!?\r\n]|\band\b/i, 1)[0])) break;
     const duration = declaration?.trim().match(sharedDuration);
     const amount = (duration?.[1] ?? duration?.[2] ?? duration?.[3] ?? "").toLowerCase();
@@ -334,9 +337,9 @@ function sharedTiming(text: string) {
   };
 }
 
-function withoutSharedTiming(list: string) {
+function withoutSharedTiming(list: string, introduced: boolean) {
   let names = "";
-  for (let timing = sharedTiming(list); timing; timing = sharedTiming(list)) {
+  for (let timing = sharedTiming(list, introduced); timing; timing = sharedTiming(list)) {
     names += list.slice(0, timing.index);
     list = list.slice(timing.end);
   }
@@ -743,7 +746,7 @@ export function resolveProcess(
       if (grouped && i + 1 < stage.rounds.length) {
         const nextRound = description.indexOf(stage.rounds[i + 1].source, offset);
         if (nextRound < 0) return;
-        const local = sharedTiming(description.slice(offset, nextRound));
+        const local = sharedTiming(description.slice(offset, nextRound), !!groupAmount);
         if (local?.index === 0) {
           applyTime(local, uncertain.test(headings));
           offset += local.end;
@@ -754,7 +757,7 @@ export function resolveProcess(
     const end = next ? description.indexOf(next, offset) : description.length;
     if (end < 0) return;
     const remainder = description.slice(offset, end);
-    const roundsText = withoutSharedTiming(description.slice(start, offset));
+    const roundsText = withoutSharedTiming(description.slice(start, offset), !!groupAmount);
     const adjacent = [
       before.match(/(?:^|[.,;:!?\r\n])\s*(\w+)[ \t]*[,:.)-][ \t]*$/)?.[1],
       before.match(/\w+[ \t]*$/)?.[0],
@@ -807,7 +810,7 @@ export function resolveProcess(
         .next().value;
       if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
     }
-    const shared = sharedTiming(remainder);
+    const shared = sharedTiming(remainder, !!groupAmount);
     const beforeShared = remainder.slice(0, shared?.index);
     const siblings = firstItem && listBreak.test(beforeShared)
       ? skippedItems(beforeShared, firstItem)
@@ -915,7 +918,7 @@ export function recoverProcess(description: string) {
     stages.push({ name, rounds: [{ source, type }] });
   }
   const rounds: ProcessOutput["stages"][number]["rounds"] = [];
-  const names = withoutSharedTiming(rest.slice(intro[0].length).replace(/\.$/, ""));
+  const names = withoutSharedTiming(rest.slice(intro[0].length).replace(/\.$/, ""), !!intro.groups?.amount);
   for (const source of roundParts(names)) {
     const parsed = parseRound(source);
     const count = countedRound(parsed.name);

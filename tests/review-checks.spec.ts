@@ -2072,7 +2072,7 @@ test("role evaluation masks titled references through initials", async ({ page }
   await upload(page, source);
   await page.getByRole("button", { name: /^Edit Role summary,/ }).first().click();
   const field = page.getByLabel("Role summary", { exact: true });
-  await field.fill(await field.inputValue() + " References for this role: Dr. Avery Finch. References • Dr. Quinn Lake. Referees\tDr. Drew Hill.\n- Dr. Jordan Birch.\nDr. Morgan Vale. Dr. Jessie Grove.\nReferences\nDr. Taylor West.\nReferences (professional)\nDr. Cory Lake.");
+  await field.fill(await field.inputValue() + " References for this role: Dr. Avery Finch. References • Dr. Quinn Lake. Referees\tDr. Drew Hill.\n- Dr. Jordan Birch.\nDr. Morgan Vale. Dr. Jessie Grove.\nReferences\nDr. Taylor West.\nReferences (professional)\nDr. Cory Lake.\nClient references for this role\nAvery Finch");
   await field.press("Enter");
   const task = await start(page);
   expect(checkMessage(task)).not.toMatch(/Avery Finch|Quinn Lake|Drew Hill|Jordan Birch|Morgan Vale|Jessie Grove|Taylor West|Cory Lake/);
@@ -2108,6 +2108,8 @@ test("assignment skills keep the whole reference list private across import and 
   for (const skills of [role.skills, ["Rust", "References: Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "References", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Contact", "Dr. Casey Brook", "Dr. Morgan Lee"],
+    ["Rust", "Client references for this role.", "Dr. Casey Brook", "Dr. Morgan Lee"],
+    ["Rust", "Client contact for this role.", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Professional references for this role", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Contact person: Dr. Casey Brook", "Dr. Morgan Lee"]]) {
     role.skills = skills;
@@ -2147,7 +2149,7 @@ test("saved Resume tools confirmations keep the applied wording in role evaluati
 });
 
 test("qualified private labels mask complete lists across role and rewrite requests", () => {
-  for (const label of ["Professional references for this role", "Personal referees for this role", "Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
+  for (const label of ["Client references for this role", "Client contact for this role", "Professional references for this role", "Personal referees for this role", "Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
     for (const separator of ["\n", "-", ":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  "]) {
       const draft = fixture();
       const role = draft.companies[0].roles[0];
