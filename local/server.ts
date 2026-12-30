@@ -1,3 +1,4 @@
+import { checkRequest } from "../resume/checks.ts";
 import { rewriteRequest } from "../resume/rewrite.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -81,7 +82,7 @@ const server = createServer(async (req, res) => {
     }
     input = (
       resume
-        ? resumeRequest.or(scanRequest).or(fitRequest).or(rewriteRequest)
+        ? resumeRequest.or(checkRequest).or(scanRequest).or(fitRequest).or(rewriteRequest)
         : request.or(coaching)
     ).parse(data);
   } catch {

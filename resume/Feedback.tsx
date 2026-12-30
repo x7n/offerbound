@@ -1,14 +1,16 @@
+import { maskContacts, boundary } from "./rolePrivacy";
 import { DefaultModel } from "../DefaultModel";
 import { FollowProgress } from "./ScanFlow";
 import {
   createContext,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
 } from "react";
-import { type Receipt } from "../agents";
+import { profileLabel, type Receipt } from "../agents";
 import {
   modelConsentKey,
   defaultModel,
@@ -17,15 +19,21 @@ import {
 } from "../plan";
 import { currentRevision, type Resume, type Story, type Change } from "./store";
 import {
+  completeReviewStory,
   completeRewriteFacts,
   isImportedStory,
   matchesSelection,
   type ReviewLink,
   type ReviewStory,
 } from "./evaluation";
-import { confirmedAnswers, storyFacts, type Confirmation } from "./protocol";
-import { readResult } from "./events";
-import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
+import { visibleStory, confirmedAnswers, supportedNumbers, storyFacts, type Confirmation } from "./protocol";
+import { z } from "zod";
+import { checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
+import { checkSelection, rewriteCheck } from "./checkSelection";
+import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
+import { postResume, readResult, readEvents, terminal } from "./events";
+import { compose, composeRefinement, currentBullet, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
+import { activeDocument, rewriteFile, shareableRunbook } from "./documents";
 import { criteria, sameRunbook, type Rubric } from "./rubric";
 
 type Finding = {
@@ -123,6 +131,97 @@ export function Feedback({ story }: { story: Story }) {
   );
 }
 
+export type RewriteSession = Pick<Session, "workspace" | "busy" | "setBusy" | "activeRef" | "record" | "change" | "ready">;
+
+export async function runRewrite<T>(
+  session: RewriteSession,
+  input: RewriteRequest | CheckRequest,
+  label: string,
+  controller: AbortController,
+  started: () => void,
+  verify: (feedback: unknown, recheck: (input: CheckRequest) => Promise<CheckRecord>) => T | Promise<T>,
+) {
+  const { workspace, setBusy, activeRef, record, change } = session;
+  const { signal } = controller;
+  activeRef.current = controller;
+  const unsubscribe = subscribeExternalPlan(() => {
+    if (!workspace.isCurrent()) controller.abort();
+  });
+  setBusy(true);
+  const receipts: (Receipt & {task: string})[] = [];
+  function receipt(task: string) {
+    const row: Receipt & {task: string} = {
+      provider: input.provider, engine: input.engine, task,
+      date: new Date().toISOString(), id: crypto.randomUUID(), usage: {}, outcome: "Failed",
+    };
+    receipts.push(row);
+    return row;
+  }
+  async function check(revision = record.draft.revision) {
+    if (!(await currentRevision(record, revision)) || !workspace.isCurrent()) throw Error();
+    signal.throwIfAborted();
+  }
+  async function recheck(request: CheckRequest) {
+    await check();
+    if (receipts.length) receipts[0].outcome = "Completed";
+    const row = receipt("Resume evaluation · " + label);
+    const response = await postResume(request, signal);
+    let end: z.infer<typeof terminal> | undefined;
+    for await (const event of readEvents(response)) {
+      if (end) throw Error();
+      if (checkEvent.safeParse(event).success || z.strictObject({type: z.literal("started")}).safeParse(event).success) continue;
+      end = terminal.parse(event);
+    }
+    if (!end) throw Error();
+    row.usage = end.type === "complete" ? end.data.usage : end.usage;
+    if (end.type !== "complete") throw Error();
+    const raw = z.strictObject({records: z.array(z.unknown()).length(1)}).parse(end.data.feedback);
+    const result = validateChecks(request.task, raw)?.records[0];
+    if (!result) throw Error();
+    row.outcome = "Completed";
+    return result;
+  }
+  let saving = false;
+  async function save() {
+    saving = true;
+    if (!(await change(d => d.receipts.push(...receipts)))) throw Error();
+  }
+  try {
+    await check();
+    if (input.task.kind === "evaluate") {
+      const proposal = await verify(await recheck({...input, task:input.task}), recheck);
+      await check();
+      await save();
+      await check(record.draft.revision + 1);
+      return {proposal, requestId:receipts[0].id};
+    }
+    const row = receipt("Resume rewrite · " + label);
+    const response = await postResume(input, signal);
+    const data = await readResult(response, event => {
+      if (event.type !== "started") throw Error();
+      started();
+    });
+    row.usage = data.usage;
+    const proposal = await verify(data.feedback, recheck);
+    if (!proposal) throw Error();
+    await check();
+    row.outcome = "Completed";
+    await save();
+    await check(record.draft.revision + 1);
+    return { proposal, requestId: receipts.at(-1)!.id };
+  } catch (error) {
+    if (!saving && receipts.length && (!("section" in input.task) || await currentRevision(record))) {
+      if (signal.aborted) receipts.at(-1)!.outcome = "Canceled";
+      await save();
+    }
+    throw error;
+  } finally {
+    unsubscribe();
+    setBusy(false);
+    activeRef.current = null;
+  }
+}
+
 function Interview({
   session,
   item,
@@ -136,13 +235,14 @@ function Interview({
   setAnswer: (value: string) => void;
   row: ReviewStory;
 }) {
-  const { workspace, busy, setBusy, activeRef, record, change, ready } =
+  const { workspace, busy, activeRef, record, ready } =
     session;
   const { plan } = workspace;
   const { link, excerpt, finding } = item;
   const { story } = row;
   const model = defaultModel(plan);
-  const consent = modelConsentKey(plan, model);
+  const document = activeDocument(plan.documents, rewriteFile);
+  const consent = JSON.stringify([modelConsentKey(plan, model), document]);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState(consent);
   const [approved, setApproved] = useState(false);
@@ -185,6 +285,7 @@ function Interview({
       engine: model.engine,
       task: {
         kind: "resumeRewrite",
+        document,
         rubric: link.rubric,
         criterion: link.criterion,
         role: link.role,
@@ -206,78 +307,27 @@ function Interview({
     setMessage("");
   }
   async function send() {
-    if (!input || !confirmed || activeRef.current || !ready) return;
+    if (!input || "section" in input.task || !confirmed || activeRef.current || !ready) return;
     const controller = new AbortController();
-    activeRef.current = request.current = controller;
+    request.current = controller;
     const { signal } = controller;
-    const unsubscribe = subscribeExternalPlan(() => {
-      if (!workspace.isCurrent()) controller.abort();
-    });
     setRunning("starting");
-    setBusy(true);
     setMessage("");
-    const receipt: Receipt = {
-      provider: input.provider,
-      engine: input.engine,
-      date: new Date().toISOString(),
-      id: crypto.randomUUID(),
-      usage: {},
-      outcome: "Failed",
-    };
-    function saveReceipt() {
-      return change((d) => d.receipts.push({ ...receipt, task: "Resume rewrite" }));
-    }
-    async function check(revision = record.draft.revision) {
-      if (
-        !(await currentRevision(record, revision)) ||
-        !workspace.isCurrent()
-      )
-        throw Error();
-      signal.throwIfAborted();
-    }
+    const task = input.task;
     try {
-      if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
-        throw Error();
-      await check();
-      const response = await fetch("/local-resume", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/x-ndjson",
-        },
-        signal,
-        redirect: "error",
-        credentials: "omit",
-        body: JSON.stringify(input),
-      });
-      if (!response.ok) throw Error();
-      const data = await readResult(response, (event) => {
-        if (event.type !== "started") throw Error();
-        setRunning("drafting");
-      });
-      receipt.usage = data.usage;
-      const result = compose(input.task, data.feedback);
-      if (!result) throw Error();
-      await check();
-      receipt.outcome = "Completed";
-      if (!(await saveReceipt())) throw Error();
-      await check(record.draft.revision + 1);
-      setProposal(result);
+      const result = await runRewrite(session, input,
+        document.filename + " v" + document.version + " · " + link.rubric.version,
+        controller, () => setRunning("drafting"), feedback => compose(task, feedback));
+      setProposal(result.proposal);
     } catch {
-      if (receipt.outcome !== "Completed") {
-        if (signal.aborted) receipt.outcome = "Canceled";
-        await saveReceipt();
-      }
       setMessage(
         signal.aborted
           ? "Canceled. Sent text cannot be recalled."
           : "No verified proposal. Check the facts, saved draft and connection, then retry.",
       );
     } finally {
-      unsubscribe();
       setRunning(undefined);
-      setBusy(false);
-      request.current = activeRef.current = null;
+      request.current = null;
     }
   }
   async function apply() {
@@ -386,11 +436,11 @@ function Interview({
               <details>
                 <summary>Review exact request</summary>
                 <pre className="source" tabIndex={0}>
-                  {rewriteInstructions + "\n" + JSON.stringify(input.task)}
+                  {rewriteMessage(input.task)}
                 </pre>
               </details>
               <small>
-                One call sends these story fields, quote, answer and runbook.
+                One call sends these story fields, quote, answer, pinned rubric and {document.filename} v{document.version}.
                 Profile stays local. Usage may incur charges.
               </small>
               {needsReview && (
@@ -430,4 +480,241 @@ function Interview({
       )}
     </div>
   );
+}
+
+export function ReviewInterview({ session, task, itemId, question, advice }: {
+  session: RewriteSession & {commitRewrite: (next: Resume["draft"], signal: AbortSignal) => Promise<boolean>};
+  task: CheckTask;
+  itemId: string;
+  question: string;
+  advice?: NonNullable<CheckRecord["review"]>["recommendations"][number];
+}) {
+  const { workspace, record, activeRef, busy, ready, commitRewrite } = session;
+  const model = defaultModel(workspace.plan);
+  const document = activeDocument(workspace.plan.documents, rewriteFile);
+  const [answer, setAnswer] = useState("");
+  const [open, setOpen] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const [followUp, setFollowUp] = useState("");
+  const [retry, setRetry] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const prompt = followUp || question;
+  const [running, setRunning] = useState("");
+  const [message, setMessage] = useState("");
+  const [verified, setProposal] = useState<{wording: string; row: CheckRecord; requestId: string; revision: number}>();
+  const proposal = verified?.revision === record.draft.revision ? verified : undefined;
+  const request = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (open && !running && !advice) field.current?.focus();
+  }, [open,running,advice]);
+  const storyId = advice?.evidence[0].storyId ?? undefined;
+  const destination = { provider: model?.provider, engine: model?.engine };
+  const validationRequest = (task: CheckTask) => ({ ...destination, task });
+  const draftRequest = (evaluation: CheckTask) => ({
+    ...destination,
+    task: advice ? {kind:"resumeRewrite", section:"story", evaluation, document, recommendation:advice, answer:answer.trim()} :
+      { kind: "resumeRewrite", section: "summary", evaluation, document, question: prompt, answer: answer.trim() },
+  });
+  const evaluation = rewriteCheck(task, itemId, draftRequest, storyId);
+  const company = storyId ? record.draft.companies.find(c => c.roles.some(r => r.id === itemId)) : undefined;
+  const role = company?.roles.find(r => r.id === itemId);
+  const story = storyId ? role?.stories.find(s => s.id === storyId) : undefined;
+  const complete = useMemo(() => story && role && company &&
+    completeReviewStory(story, role, company.employer, record.source.text),
+    [story, role, company, record.source.text]);
+  if (!evaluation || !model) return advice ? <small className="check-result">Check this story and evaluate again to refresh its evidence.</small> : null;
+  const [item] = evaluation.items;
+  if (advice && !complete) return <small className="check-result">
+    The full source passage could not be verified. Check <a href={"#story-" + storyId}>this story</a> against the original. Restore the complete bullet and evaluate again, or edit it manually.
+  </small>;
+  const original = storyId ? currentBullet(item.stories!.find(s => s.storyId === storyId)!.fields) : item.fields[0].text;
+  if (story && visibleStory(story, itemId) !== original) return null;
+  const profile = privatePatterns(record.draft.template);
+  const filter = sharingFilter(record.draft.template);
+  const shareable = (value:string) => !value.includes(boundary) && maskContacts(value, profile) === value;
+  const safe = (value: string) => filter(value, workLine) && shareable(value);
+  const input = open && safe(answer) && (advice || [document, task.document].every(doc => shareableRunbook(doc, shareable))) && rewriteRequest.safeParse(draftRequest(evaluation)).data;
+  const label = document.filename + " v" + document.version + " · " +
+    task.document.filename + " v" + task.document.version;
+  function close() {
+    setProposal(undefined);
+    setApproved(false);
+    setOpen(false);
+    setFollowUp("");
+    setRetry(false);
+    setMessage("");
+    setAnswer("");
+  }
+  async function send() {
+    if (!input || !("section" in input.task) || input.task.section === "role" || (advice && !approved) || !ready || activeRef.current || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setRunning("Drafting");
+    setRetry(false);
+    setMessage("");
+    const rewrite = input.task;
+    try {
+      const {proposal: result, requestId} = await runRewrite(session, input, label, controller,
+        () => setRunning("Drafting"), async (feedback, recheck) => {
+          const draft = rewrite.section === "story" ? composeRefinement(rewrite, feedback) : composeSummary(rewrite, feedback);
+          if (!draft) throw Error();
+          if (draft.question) {
+            return {question:draft.question};
+          }
+          if (!draft.wording) throw Error();
+          if (story) {
+            const wording = draft.wording;
+            if (!supportedNumbers({...story, wording, confirmation:{
+              wording, answer:rewrite.answer, previousAnswers:confirmedAnswers(story),
+            }})) throw Error();
+          }
+          setRunning("Checking " + (item.section === "summary" ? "professional positioning" : "role context"));
+          const checked = rewriteCheck(task, itemId, validationRequest, storyId, draft.wording);
+          if (!checked) throw Error();
+          const validation = checkRequest.parse(validationRequest(checked));
+          if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
+          const row = await recheck(validation);
+          const remaining = row.review?.recommendations.find(r => r.evidence.some(e => e.storyId === storyId));
+          // A sibling can still need work. In a mixed result require an
+          // explicit keep for this story before making Apply available.
+          if (row.state === "pass" || remaining?.action === "keep") return {wording: draft.wording, row};
+          if (storyId) return {question: remaining?.question ?? remaining?.reason ??
+            "This role still has gaps and the selected story was not verified."};
+          const followUp = row.gap?.question;
+          if (!followUp) throw Error();
+          return {question:followUp};
+        });
+      if (result.wording) setProposal({wording: result.wording, row: result.row, requestId, revision: record.draft.revision + 1});
+      else if (story) setMessage(result.question || question);
+      else setFollowUp(result.question || question);
+    } catch {
+      setRetry(true);
+      setMessage(controller.signal.aborted ? "Canceled. Sent text cannot be recalled." :
+        "No verified proposal. Check the facts and connection, then retry.");
+    } finally {
+      setApproved(false);
+      request.current = null;
+      setRunning("");
+    }
+  }
+  async function apply() {
+    if (!ready || busy || !proposal || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      if (proposal.revision !== record.draft.revision || !await currentRevision(record) ||
+        !workspace.isCurrent() || controller.signal.aborted) throw Error();
+      const d = structuredClone(record.draft);
+      const prior = d.evaluation!;
+      if (storyId) {
+        const target = d.companies.flatMap(c => c.roles).find(r => r.id === itemId)?.stories.find(s => s.id === storyId);
+        if (!target) throw Error();
+        const previousAnswers = confirmedAnswers(target);
+        target.wording = proposal.wording;
+        target.confirmation = {roleId:itemId, wording:target.wording, answer:answer.trim(), previousAnswers};
+        if (target.detected) target.detected = false;
+        target.approved = false;
+        if (!supportedNumbers(target)) throw Error();
+      } else d.template.summary = proposal.wording;
+      const {task: next, missingContributions} = checkSelection(d, true, task.document);
+      (d.earlierEvaluations ??= []).push(prior);
+      // A role change affects its stories' context and the career overview.
+      // Never transfer a pass to changed evidence.
+      const records = prior.version === task.version && JSON.stringify(prior.document) === JSON.stringify(task.document)
+        ? prior.records.filter(r => r.itemId !== itemId && r.roleId !== itemId && r.itemId !== "summary")
+        : [];
+      if (JSON.stringify(rewriteCheck(next, itemId, validationRequest, storyId)) !== JSON.stringify(rewriteCheck(task, itemId, validationRequest, storyId, proposal.wording))) throw Error();
+      records.push(proposal.row);
+      d.evaluation = {
+        requestId: proposal.requestId, revision: d.revision, snapshot: JSON.stringify(next),
+        rewriteDocument: document,
+        validatedRewrite: proposal.row.state === "pass" ? {itemId, storyId, document} : undefined,
+        records, summary: true,
+        guideId: next.guideId, version: next.version, rubric: next.rubric, document: next.document,
+        status: !missingContributions.size && records.length === next.items.length ? "complete" : "partial",
+      };
+      if (item.section === "role" && d.baseline) d.baseline.changed = true;
+      if (!await commitRewrite(d, controller.signal)) throw Error();
+      close();
+    } catch {
+      setMessage("Draft or connection changed. Reopen and check again.");
+      setProposal(undefined);
+    } finally {
+      request.current = null;
+    }
+  }
+  if (!open) return <button disabled={!ready}
+    aria-label={story ? "Help me rewrite Story " + (role!.stories.indexOf(story) + 1) : undefined}
+    onClick={() => setOpen(true)}>{story ? "Help me rewrite" :
+      "Guide me through this summary"}</button>;
+  if (!story) return <div className="summary-rewrite focused-guide">
+    {message && <p role="status">{message}</p>}
+    {running ? <div className="actions">
+      <p role="status">{running}…</p>
+      <button onClick={()=>request.current?.abort()}>Stop</button>
+    </div> : proposal ? <>
+      <strong>Proposed wording</strong>
+      <div className="role-diff"><del>{original}</del><ins>{proposal.wording}</ins></div>
+      <div className="actions">
+        <button className="main" disabled={!ready} onClick={apply}>Apply to working draft</button>
+        <button onClick={()=>setProposal(undefined)}>Edit answer</button>
+        <button onClick={close}>Cancel</button>
+      </div>
+    </> : <>
+      <blockquote>{original}</blockquote>
+      <label>{prompt}
+        <textarea ref={field} rows={3} maxLength={1500} value={answer} onChange={e=>{
+          setAnswer(e.target.value);setRetry(false);setMessage("");
+        }}/>
+      </label>
+      <small>Use a complete sentence. Keep any qualifications.</small>
+      {answer.trim() && !input && <p role="alert">Check the length and remove private details from your answer or rules.</p>}
+      <small>Send this summary, your answer, rules, career evidence and skills to {profileLabel(model.provider,model.profileName)} for drafting and checking. Profile stays local. Other evaluated text may contain personal details. Up to two calls may incur charges.</small>
+      <div className="actions">
+        <button className="main" disabled={!ready || !input} onClick={send}>{retry ? "Retry" : "Confirm and continue"}</button>
+        <button onClick={close}>Cancel</button>
+        <details><summary>Details</summary><small>{model.engine} · {label}</small>
+          {input && <pre className="source" tabIndex={0}>{rewriteMessage(input.task)}</pre>}
+        </details>
+      </div>
+    </>}
+  </div>;
+  return <div className="summary-rewrite">
+    {!running && !proposal && JSON.stringify(record.draft.evaluation?.document) !== JSON.stringify(task.document) &&
+      <small>This earlier finding will be checked against {task.document.filename} v{task.document.version}.</small>}
+    {message && <p role="status">{message}</p>}
+    {running ? <>
+      <p role="status">{running} · {label}</p>
+      <button onClick={() => request.current?.abort()}>Cancel rewrite</button>
+    </> : proposal ? <>
+      <strong>Current wording</strong><p>{original}</p>
+      <strong>Proposed wording</strong><p>{proposal.wording}</p>
+      <small>Checked against {label}</small>
+      <div className="actions">
+        <button className="main" disabled={!ready} onClick={apply}>Apply to working draft</button>
+        <button onClick={close}>Dismiss proposal</button>
+      </div>
+    </> : <>
+      <strong>Current wording</strong><p>{original}</p>
+      <label>{advice?.question ? "Your answer" : question}
+        <textarea aria-label={advice?.question ? "Your answer · " + question : undefined}
+          rows={3} maxLength={1500} value={answer} onChange={e => {setAnswer(e.target.value); setApproved(false);}} />
+      </label>
+      <small>Add a complete, verifiable sentence. Include any qualifications that still apply.</small>
+      <DefaultModel model={model} />
+      {input ? <>
+        <details><summary>Review exact request</summary>
+          <pre className="source" tabIndex={0}>{rewriteMessage(input.task)}</pre>
+        </details>
+        <small>Up to two calls send this recommendation, confirmed answer, this role’s evidence and {label}. The second checks the proposed text with the same evidence. Profile stays local. Other evaluated text may contain personal details. Usage may incur charges.</small>
+        <label className="choice"><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
+          I confirm these facts and reviewed the selected evidence, including the original story and its qualifications</label>
+      </> : answer.trim() && <p role="alert">Remove private details or shorten the evidence before sharing.</p>}
+      <div className="actions">
+        <button disabled={!ready || !approved || !input} onClick={send}>Approve and draft rewrite</button>
+        <button onClick={close}>Cancel</button>
+      </div>
+    </>}
+  </div>;
 }

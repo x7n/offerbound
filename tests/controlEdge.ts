@@ -12,7 +12,7 @@ export async function expectControlEdge(control: Locator) {
   await expect(control).toBeVisible();
   const edges = await control.evaluate((element) => {
     const style = getComputedStyle(element);
-    const panel = getComputedStyle(element.closest(".panel, .drop")!);
+    const panel = getComputedStyle(element.closest(".panel, .intake-panel")!);
     const context = document.createElement("canvas").getContext("2d")!;
 
     function paint(color: string) {

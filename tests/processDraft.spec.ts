@@ -1,7 +1,43 @@
+import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList } from "./dictation";
 import { project } from "../local/progress";
 import { test, expect } from "@playwright/test";
 import { coaching, validateCoach } from "../coaching";
-import { parseRound, resolveProcess } from "../processDraft";
+import { parseRound, resolveProcess, recoverProcess } from "../processDraft";
+
+test("standalone timing corrections flag conflicting minutes in drafts", () => {
+  const source = "Phone screen";
+  const draft = { stages: [{ name: source, rounds: [{ source, type: "Other" }] }] };
+  for (const timing of ["which is thirty minutes", "which lasts 30 minutes", "about 30 minutes"]) {
+    const description = source + " " + timing + ".";
+    for (const partial of [true, false]) {
+      expect(resolveProcess(description, draft, partial)?.stages[0].interviews[0].minutes).toBe(30);
+      for (const ending of [" Actually, 45 minutes.", " Maybe 45 minutes."]) {
+        const result = resolveProcess(description + ending, draft, partial);
+        expect(result!.stages[0].interviews[0].minutes).toBeUndefined();
+        expect(result!.notes.join(" ")).toContain("unclear about timing");
+      }
+      for (const ending of [" Maybe 45 on Fridays.", " Maybe 45 if needed.", " Possibly 45 for senior candidates.",
+        " Maybe 45.", " Possibly 45.", " Or 45.", " Or 45 for senior candidates.", " Or maybe 45.", " Or possibly 45."]) {
+        const unitless = resolveProcess(description + ending, draft, partial);
+        expect(unitless?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined]);
+        expect(unitless?.notes.join(" ")).toContain("Check the duration");
+      }
+      for (const suffix of ["", " for senior candidates", " if needed", " depending on availability", " unless cancelled", " when requested",
+        " provided there is time", " assuming availability", " as long as needed", " subject to availability"]) {
+        const alternative = resolveProcess(description + " Or 45 minutes" + suffix + ".", draft, partial);
+        expect(alternative!.stages[0].interviews[0].minutes).toBeUndefined();
+        expect(alternative!.notes.join(" ")).toContain("unclear about timing");
+      }
+      const next = { name: "Coding", rounds: [{ source: "Coding", type: "Coding" }] };
+      const stages = [...draft.stages, next];
+      const timed = {name:"Coding", rounds:[{source:"Coding 45 minutes", type:"Coding"}]};
+      const separate = resolveProcess(description + " Then Coding 45 minutes.", {stages:[...draft.stages, timed]}, partial);
+      expect(separate?.stages[0].interviews[0].minutes).toBe(30);
+      const followed = resolveProcess(description + " Actually, 45 minutes. Then Coding.", { stages }, partial);
+      expect(followed!.stages[0].interviews[0].minutes).toBeUndefined();
+    }
+  }
+});
 
 test("only complete, ordered source phrases can become a proposal", () => {
   const task = (description: string) =>
@@ -724,6 +760,102 @@ test("process progress requires grounded, ordered rounds and never emits raw pro
   emit(JSON.stringify(draft([first, second])));
   expect(events.at(-1)).toEqual({ type: "process", draft: draft([first, second]) });
   expect(events).toHaveLength(2);
+});
+
+test("a disputed counted duration clears every copy and preserves independent rounds", () => {
+  const coding = { source: "two coding rounds 45 minutes", type: "Coding" };
+  const other = { source: "Behavioral 20 minutes", type: "Behavioral" };
+  for (const [description, rounds, expected] of [
+    ["Onsite: two coding rounds 45 minutes. Possibly 60 on Fridays.", [coding], [undefined, undefined]],
+    ["Onsite: two coding rounds 45 minutes. Possibly 60 unless cancelled.", [coding], [undefined, undefined]],
+    ["Onsite: two coding rounds 45 minutes. Maybe 60.", [coding], [undefined, undefined]],
+    ["Onsite: two coding rounds 45 minutes. Possibly 60.", [coding], [undefined, undefined]],
+    ["Onsite: two coding rounds 45 minutes. Maybe 60 minutes.", [coding], [undefined, undefined]],
+    ["Onsite: two coding rounds 45 minutes. Or maybe 60.", [coding], [undefined, undefined]],
+    ["Onsite: Behavioral 20 minutes and two coding rounds 45 minutes. Or maybe 60.", [other, coding], [20, undefined, undefined]],
+    ["Onsite: two coding rounds 45 minutes. Or maybe 60, and Behavioral 20 minutes.", [coding, other], [undefined, undefined, 20]],
+    ["Onsite with three rounds, each round is thirty minutes, including Behavioral 20 minutes and two coding rounds 45 minutes. Or maybe 60.", [other, coding], [20, undefined, undefined]],
+  ] as const) {
+    const draft = { stages: [{ name: "Onsite", rounds }] };
+    for (const result of [resolveProcess(description, draft, true), resolveProcess(description, draft), recoverProcess(description)]) {
+      expect.soft(result?.stages[0].interviews.map(row => row.minutes), description).toEqual(expected);
+      expect.soft(result?.notes.join(" "), description).toContain("Check the duration");
+    }
+  }
+});
+
+test("an immediate group member correction leaves sibling times intact", () => {
+  for (const [first, second, description, expected] of [
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes and Behavioral 30 minutes. Maybe 45 minutes.", [20, undefined]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Maybe 45 on Fridays, and Behavioral 30 minutes.", [undefined, 30]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Maybe 45 if needed, and Behavioral 30 minutes.", [undefined, 30]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Maybe 45, and Behavioral 30 minutes.", [undefined, 30]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Maybe 45 minutes, and Behavioral 30 minutes.", [undefined, 30]],
+    ["Coding", "Behavioral 30 minutes", "Onsite: Coding and Behavioral 30 minutes. Or maybe 45.", [undefined, undefined]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes and Behavioral 30 minutes. Or maybe 45.", [20, undefined]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Or maybe 45, and Behavioral 30 minutes.", [undefined, 30]],
+  ] as const) {
+    const draft = { stages: [{ name: "Onsite", rounds: [
+      { source: first, type: "Coding" }, { source: second, type: "Behavioral" },
+    ] }] };
+    for (const result of [resolveProcess(description, draft, true), resolveProcess(description, draft), recoverProcess(description)]) {
+      expect.soft(result?.stages[0].interviews.map(row => row.minutes), description).toEqual(expected);
+      expect.soft(result?.notes.join(" "), description).toContain("Check the duration");
+    }
+  }
+});
+
+test("a unitless alternative after a shared duration leaves both rounds unresolved", () => {
+  const draft = { stages: [{ name: "Onsite", rounds: [
+    { source: "Coding", type: "Coding" }, { source: "Design", type: "System design" },
+  ] }] };
+  const description = "Onsite: Coding and Design. Each round is 30 minutes.";
+  for (const partial of [true, false]) {
+    for (const ending of [" Or 45 per round.", " Or 45 for senior candidates.", " Or maybe 45.", " Or possibly 45."]) {
+      const result = resolveProcess(description + ending, draft, partial);
+      expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
+      expect(result?.notes.join(" ")).toContain("Check the duration");
+    }
+    for (const ending of [" Or 2 interviewers attend.", " Or maybe 2 interviewers attend."]) {
+      const participants = resolveProcess(description + ending, draft, partial);
+      expect(participants?.stages[0].interviews.map(row => row.minutes)).toEqual([30, 30]);
+    }
+  }
+});
+
+test("shared durations must agree across the introduction and list", () => {
+  const draft = { stages: [{ name: "Onsite", rounds: [
+    { source: "coding", type: "Coding" }, { source: "behavioral", type: "Behavioral" },
+  ] }] };
+  for (const [amount, minutes, correction] of [["sixty minutes.", undefined], ["thirty minutes.", 30],
+    ["sixty minutes.", undefined, "Actually, Each round is "],
+    ["Make that 45 unless the panel runs late.", undefined, ""],
+    ["Make that 45 depending on availability.", undefined, ""],
+    ["Actually, 45 or 60 depending on availability.", undefined, ""],
+    ["Actually, 45 or 60 per round.", undefined, ""],
+    ["Or 45 per round.", undefined, ""],
+    ["Or maybe 45.", undefined, ""],
+    ["Or 45 for senior candidates.", undefined, ""],
+    ["Actually, 45 per round.", undefined, ""], ["Make that forty-five.", undefined, ""], ["Make that 45 instead.", undefined, ""],
+    ["45 minutes?", undefined], ["about thirty minutes?", undefined], ["TBD.", undefined],
+    ["thirty minutes. Each interview will be", undefined], ["thirty minutes. Each round is 30?", undefined]] as const) {
+    const description = "Onsite with two rounds, each round is thirty minutes, including coding and behavioral. " + (correction ?? "Each round is ") + amount;
+    const prefixes: unknown[] = [];
+    const emit = project({ kind: "process", description }, event => {
+      if (event.type === "process") prefixes.push(event.draft);
+    });
+    const json = JSON.stringify(draft);
+    emit(json.slice(0, json.indexOf(',"type":"Behavioral"')));
+    emit(json);
+    expect(prefixes).toHaveLength(2);
+    const first = resolveProcess(description, prefixes[0], true);
+    expect(first?.stages[0].interviews).toHaveLength(1);
+    if (!minutes) expect(first?.stages[0].interviews[0].minutes).toBeUndefined();
+    for (const result of [resolveProcess(description, prefixes[1], true), resolveProcess(description, draft), recoverProcess(description)]) {
+      expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([minutes, minutes]);
+      if (!minutes) expect(result?.notes.join(" ")).toContain("Check the duration");
+    }
+  }
 });
 
 test("round counts, participants, missing groups and per-round time stay distinct", () => {
@@ -1625,4 +1757,171 @@ test("braces in an unfinished field cannot close a progress row", () => {
   const fragment = JSON.stringify({ stages: [first] }).slice(0, -4);
   emit(fragment + String.raw`,{"source":"Design","type":"System design","extra":"escaped \" } {`);
   expect(events).toEqual([{ type: "process", draft: { stages: [first] } }]);
+});
+
+test("dictated lists keep grounded qualifiers, repeated rounds and scoped estimates", () => {
+  const [screen, onsite] = dictatedDraft.stages;
+  for (const partial of [true, false]) {
+    for (const shortened of [true, false]) {
+      const stages = shortened ? [
+        { ...screen, rounds: [{ source: screen.name, type: "Other" }] },
+        { ...onsite, rounds: [
+          ...onsite.rounds.slice(0, 2),
+          { source: "Project Dive Deep", type: "Other" },
+          { source: "cross team collaboration", type: "Cross-functional" },
+        ] },
+      ] : dictatedDraft.stages;
+      const result = resolveProcess(dictation.description, { stages }, partial);
+      const rows = result?.stages.flatMap(stage => stage.interviews);
+      expect(rows?.map(row => row.minutes)).toEqual([30, 60, 60, 60, 60, 60]);
+      expect(rows?.map(row => row.name)).toEqual([
+        "recorded screening", "system designs", "system designs", "behavioral interview",
+        "unclear, interview with Project Dive Deep", "cross team collaboration with XY or designer",
+      ]);
+      if (!partial) {
+        expect(result?.notes.join(" ")).toContain("XY or designer");
+        expect(result?.notes.join(" ")).toContain("about 60 minutes per round");
+        expect(result?.notes.join(" ")).not.toContain("missing");
+      }
+    }
+    for (const time of ["four mi sixty", "60 to 90", "600"]) {
+      const text = dictation.description.replace("six mi sixty", time);
+      const result = resolveProcess(text, dictatedDraft, partial);
+      expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes)))
+        .toEqual([30, undefined, undefined, undefined, undefined, undefined]);
+      expect(result?.notes.join(" ")).toContain("Check the duration");
+    }
+  }
+  const invented = dictation.description.replace("XY or designer", "designer");
+  expect(resolveProcess(invented, dictatedDraft)).toBeUndefined();
+  const alternate = dictation.description.replace("XY or designer", "Coding or Design");
+  expect(resolveProcess(alternate, {
+    stages: [screen, { ...onsite, rounds: onsite.rounds.slice(0, 3) }],
+  })).toBeUndefined();
+});
+
+test("uncertain timing before a list never supplies an endpoint or erases other times", () => {
+  const expected = [
+    ["recruiter screen", "Recruiter", 30],
+    ["system designs", "System design", undefined],
+    ["system designs", "System design", undefined],
+    ["behavior question", "Behavioral", undefined],
+    ["project dive deep", "Other", undefined],
+    ["cross functionality team interview with PM", "Cross-functional", undefined],
+  ];
+  for (const result of [
+    resolveProcess(unclearDuration, listedDraft, true),
+    resolveProcess(unclearDuration, listedDraft),
+    recoverProcess(unclearDuration),
+    recoverProcess(unclearDuration.replace("each one with thirty sixty minutes, ", "")),
+    recoverProcess(unclearDuration.replace("thirty sixty", "30 to 60")),
+  ]) {
+    expect(result?.stages.flatMap(stage => stage.interviews.map(row => [row.name, row.type, row.minutes])))
+      .toEqual(expected);
+  }
+  expect(resolveProcess(unclearDuration, listedDraft)?.notes.join(" ")).toContain("thirty sixty minutes");
+  const timed = unclearDuration.replace("one project dive deep", "one project dive deep (45 min)");
+  for (const [amount, shared] of [["thirty sixty", undefined], ["sixty", 60]] as const) {
+    const result = recoverProcess(timed.replace("thirty sixty", amount));
+    expect(result?.stages[1].interviews.map(row => row.minutes)).toEqual([shared, shared, shared, 45, shared]);
+  }
+  for (const text of [
+    "Virtual onsite with five interviews",
+    "Onsite: Coding or Design",
+    unclearDuration.replace("five rounds", "six rounds"),
+    unclearDuration.replace("one behavior question", "one unspecified"),
+    unclearDuration.replace("two system designs", "two to three system designs"),
+    unclearDuration.replace("one project dive deep", "skip one project dive deep"),
+  ]) expect(recoverProcess(text)).toBeUndefined();
+});
+
+test("sentence lists retain named rounds, scoped times and participant alternatives", () => {
+  const result = resolveProcess(sentenceList, sentenceDraft);
+  expect(recoverProcess(sentenceList)).toEqual(result);
+  expect(result?.stages[0]).toEqual({
+    name: "Screening", interviews: [{ name: "Screening", type: "Other", minutes: 30 }],
+  });
+  const rows = result?.stages[1].interviews;
+  expect(rows?.map(row => row.type)).toEqual([
+    "System design", "System design", "Behavioral", "Behavioral", "Cross-functional", "Other",
+  ]);
+  expect(rows?.map(row => row.minutes)).toEqual(Array(6).fill(60));
+  expect(rows?.[4].name).toContain("PM or designer");
+  expect(rows?.[5].name).toBe("Product deep dive");
+  const shortened = structuredClone(sentenceDraft);
+  shortened.stages[1].rounds[3].source = "one inexperienced interview";
+  expect(resolveProcess(sentenceList, shortened)?.stages).toEqual(result?.stages);
+  expect(result?.notes).toContain("Description says five onsite rounds; six are listed. Review the draft.");
+  const variant = sentenceList.replace("five", "six").replace("recorder screaming", "phone screen")
+    .replace("thirty", "15").replace("sixty", "45").replace("this behavior", "behavioral")
+    .replace("product", "project");
+  const match = recoverProcess(variant);
+  expect(match?.notes.join(" ")).not.toContain("onsite rounds");
+  expect(match?.stages[1].interviews.at(-1)?.name).toBe("Project deep dive");
+  expect(match?.stages.flatMap(stage => stage.interviews.map(row => row.minutes))).toEqual([15, 45, 45, 45, 45, 45, 45]);
+  expect(recoverProcess(variant.replace("45", "30 60"))?.stages[1].interviews.map(row => row.minutes))
+    .toEqual(Array(6).fill(undefined));
+});
+
+test("repeated shared declarations agree before a timed group is published", () => {
+  const rounds = ["coding", "behavioral", "system design"].map(source => ({ source, type: "Other" }));
+  for (const [second, minutes] of [
+    ["Each round is sixty minutes", undefined], ["Each round is about sixty minutes", undefined], ["Each round is 30 minutes", 30],
+    ["Each round will be sixty minutes", undefined], ["Each round will be 30 minutes", 30], ["Each round with sixty minutes", undefined],
+    ["Each round is 45 minutes?", undefined], ["Each round is TBD", undefined], ["Each round is thirty sixty minutes", undefined],
+    ["Each round is 45-60", undefined], ["Each round is 45 if available", undefined],
+    ["Every interview lasts forty-five unless the panel runs late", undefined],
+    ["Each round is 30 60 minutes", undefined], ["Each round will be about thirty sixty minutes", undefined],
+    ["Sorry, 60 minutes", undefined], ["Actually about sixty minutes", undefined],
+    ["Make that 45 unless the panel runs late", undefined],
+    ["Actually, forty five provided the panel agrees", undefined],
+    ["Make that 45 depending on availability", undefined],
+    ["Actually, forty five if available", undefined],
+    ["Actually, maybe 45 to 60 depending on the interviewer", undefined],
+    ["Correction: between forty-five and sixty depending on availability", undefined],
+    ["I meant 45-60 each on weekdays", undefined],
+    ["Actually, 45 to 60 per round", undefined], ["Sorry, 45-60 each", undefined],
+    ["Correction: between forty-five and sixty apiece", undefined],
+    ["I meant forty five or sixty per interview", undefined], ["Actually, maybe 45 to 60 per round?", undefined],
+    ["Actually, 45 per round", undefined], ["I meant forty five each", undefined],
+    ["Correction: sixty apiece", undefined], ["Sorry, 45 per interview", undefined],
+    ["Make that 45 minutes each", undefined], ["Actually, forty-five for each round", undefined],
+    ["Actually, two engineers will attend", 30], ["Actually, 3 people will attend", 30],
+    ["Actually, two panelists will attend", 30],
+    ["Each interviewer asks a different question", 30], ["Every round covers a different topic", 30],
+    ["Each interview is with a different engineer", 30], ["Every participant gets feedback", 30],
+    ["We start at 10", 30], ["Make that 45 instead", undefined], ["I meant sixty", undefined],
+    ["45 instead", undefined], ["Instead, forty five", undefined], ["Sorry, 45", undefined],
+    ["Make that 45", undefined], ["Sorry, make that forty five", undefined],
+    ["Actually, uh, sixty", undefined], ["Correction: forty-five", undefined],
+    ["Or one hour", undefined], ["Make that 45 min", undefined],
+    ["Actually, each round is sixty minutes", undefined],
+    ["The recruiter says each round is sixty minutes", undefined],
+    ["The hiring manager confirms each round is thirty minutes", 30],
+    ["Wait a moment - every interview is 60 minutes", undefined],
+    ["On second thought each round is thirty minutes", 30],
+  ] as const) {
+    const group = "Onsite: coding and behavioral. Each round is " +
+      (second.startsWith("Sorry") ? "30 minutes, " : "thirty minutes. ") + second;
+    for (const more of [false, true]) {
+      const description = group + (more ? ", and system design, each 45 minutes." : second.endsWith("?") ? "" : ".");
+      const draft = { stages: [{ name: "Onsite", rounds: rounds.slice(0, more ? 3 : 2) }] };
+      const expected = more ? [minutes, minutes, 45] : [minutes, minutes];
+      const prefixes: unknown[] = [];
+      const emit = project({ kind: "process", description }, event => {
+        if (event.type === "process") prefixes.push(event.draft);
+      });
+      const json = JSON.stringify(draft);
+      for (const match of json.matchAll(/"type":"Other"\}/g)) emit(json.slice(0, match.index + match[0].length));
+      expect(prefixes).toHaveLength(expected.length);
+      for (const [index, prefix] of prefixes.entries()) {
+        const rows = resolveProcess(description, prefix, true)?.stages[0].interviews;
+        expect(rows?.map(row => row.minutes)).toEqual(index ? expected.slice(0, index + 1) : [undefined]);
+      }
+      for (const result of [resolveProcess(description, draft), recoverProcess(description)]) {
+        expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual(expected);
+        if (!minutes) expect(result?.notes.join(" ")).toContain("Check the duration");
+      }
+    }
+  }
 });

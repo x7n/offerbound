@@ -611,6 +611,15 @@ test("removing the only passing shortcut restores the retest block for defaults 
   await expect(scan).toContainText("Codex · gpt-6.2-sol");
 });
 
+async function openSavedScan(page: Page) {
+  await page.goto("/experience");
+  await page.getByText("Scan options and limits").click();
+  await expect(page.getByLabel(/Include Profile/)).toHaveCount(0);
+  await page.getByLabel("Keep everything local").check();
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.markdown");
+  await page.getByText("Resume tools", { exact: true }).click();
+}
+
 test("removing a duplicate cannot reactivate a scan or its Profile consent in another tab", async ({
   page,
   context,
@@ -627,7 +636,7 @@ test("removing a duplicate cannot reactivate a scan or its Profile consent in an
   await expect(text("Test Codex")).toBeVisible();
   await setDefault(page, "Codex");
   const other = await context.newPage();
-  await other.goto("/experience");
+  await openSavedScan(other);
   const scan = other.getByLabel("Keep everything local");
   const consent = other.getByLabel(/Include Profile/);
   await consent.check();
@@ -666,7 +675,7 @@ test("switching defaults back before storage events arrive revokes Profile conse
   await page.reload();
   await setDefault(page, "Codex");
   const other = await context.newPage();
-  await other.goto("/experience");
+  await openSavedScan(other);
   const consent = other.getByLabel(/Include Profile/);
   await consent.check();
   const saved = () => page.evaluate((): Plan =>
@@ -729,7 +738,7 @@ test("batched shortcut addition and removal revoke scan consent for the supersed
   await expect(text("Test Codex")).toBeVisible();
   await setDefault(page, "Codex");
   const other = await context.newPage();
-  await other.goto("/experience");
+  await openSavedScan(other);
   const scan = other.getByLabel("Keep everything local");
   const consent = other.getByLabel(/Include Profile/);
   await consent.check();
@@ -954,6 +963,7 @@ test("an engine-named shortcut stays distinct in Settings and sharing notices", 
   ]);
   await setDefault(page, "gpt-6.2-sol");
   await page.goto("/experience");
+  await page.getByText("Scan options and limits").click();
   await expect(page.getByText(/Default model · gpt-6.2-sol · Codex · gpt-6.2-sol/)).toBeVisible();
 });
 
@@ -978,8 +988,40 @@ test("removing a legacy connection cannot activate an unresolved default", async
   await expect(picker).toHaveValue("");
   await page.goto("/experience");
   await expect(page.locator(".scope")).toContainText("Choose a tested default");
+  await page.getByText("Paste text", { exact: true }).click();
   await page.getByLabel("Paste resume").fill("Skills\nTypeScript");
-  await expect(page.getByRole("button", { name: "Review input" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Scan text" })).toBeEnabled();
+  await page.getByText("Scan options and limits").click();
   await page.locator(".scope").getByRole("link", { name: "Settings" }).click();
   await setDefault(page, "Codex");
+});
+
+test("Markdown history and defaults are drafts until saved", async ({ page }) => {
+  await page.goto("/agents");
+  const row = page.getByRole("button", { name: /story-rewrite.md/ });
+  await row.click();
+  const dialog = page.getByRole("dialog", { name: "Story rewrite" });
+  const field = dialog.getByRole("textbox", { name: "Markdown", exact: true });
+  const original = await field.inputValue();
+  expect(original).toContain("same pinned evaluation rule");
+  await field.fill("   ");
+  await expect(dialog.getByText("Save changes")).toBeDisabled();
+  await field.fill("## Validate\nPreserve attribution.");
+  await dialog.getByText("Save changes").click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await row.click();
+  await expect(field).toHaveValue("## Validate\nPreserve attribution.");
+  await dialog.getByText("Load defaults").click();
+  await expect(field).toHaveValue(original);
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  await row.click();
+  await expect(field).toHaveValue("## Validate\nPreserve attribution.");
+  await dialog.getByText("Version history").click();
+  await dialog.getByText("Load Markdown").first().click();
+  await expect(field).toHaveValue(original);
+  expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await dialog.getByText("Save changes").click();
+  await expect(page.getByText("story-rewrite.md saved as v5.")).toBeVisible();
 });

@@ -23,10 +23,10 @@ export const scanOutput = z.strictObject({
   profile,
   links: z.array(pair),
   custom: z.array(pair),
+  summary: text,
   skills: z.array(pair),
   experience: z.array(story),
   education: text,
-  summary: text,
   sections: z.array(pair),
 });
 export type ScanOutput = z.infer<typeof scanOutput>;
@@ -324,7 +324,20 @@ export function resolveScan(task: ScanTask, raw: unknown) {
       return task.experience.indexOf(a.block) - task.experience.indexOf(b.block);
     return a.index - b.index;
   });
-  return { data, stories };
+  const pairs: Accepted[] = [];
+  for (const part of ["skills", "sections"] as const) {
+    const used = new Set<number>();
+    for (const pair of data[part]) {
+      const index = task[part].findIndex((source, i) => !used.has(i) &&
+        source.label === pair.label && source.value === pair.value);
+      if (index >= 0) {
+        used.add(index);
+        pairs.push({ type: "accepted", part, index });
+      }
+    }
+  }
+  const pairsComplete = pairs.length === task.skills.length + task.sections.length;
+  return { data, stories, pairs, pairsComplete };
 }
 function asStory(item: ScanOutput["experience"][number]) {
   return {
@@ -334,4 +347,36 @@ function asStory(item: ScanOutput["experience"][number]) {
     excerpt: item.contribution,
     wording: item.contribution,
   };
+}
+
+// Only source coordinates cross this boundary. A stream of authorized field
+// prefixes is useful for activity, but a prefix is never a finished row.
+export const acceptedEvent = z.strictObject({
+  type: z.literal("accepted"),
+  part: z.enum(["summary", "education", "skills", "experience", "sections", "profile"]),
+  index: z.int().min(0).max(99),
+  story: z.int().min(0).max(scanStoryLimit - 1).optional(),
+});
+export type Accepted = z.infer<typeof acceptedEvent>;
+
+export function acceptedRows(task: ScanTask, closed: unknown): Accepted[] {
+  const parsed = scanOutput.partial().safeParse(closed).data;
+  if (!parsed) return [];
+  const result = resolveScan(task, {
+    profile: { name: "", email: "", phone: "", location: "", authorization: "" },
+    links: [], custom: [], summary: "", education: "", skills: [], sections: [], experience: [],
+    ...parsed,
+  });
+  if (!result) return [];
+  const rows: Accepted[] = [];
+  for (const { block, index } of result.stories)
+    rows.push({ type: "accepted", part: "experience", index: task.experience.indexOf(block), story: index });
+  for (const part of ["summary", "education"] as const)
+    if (parsed[part]) rows.push({ type: "accepted", part, index: 0 });
+  rows.push(...result.pairs);
+  task.profile.forEach(({ field, value }, index) => {
+    if (field !== "unassigned" && field !== "links" && field !== "custom" && parsed.profile?.[field] === value)
+      rows.push({ type: "accepted", part: "profile", index });
+  });
+  return rows;
 }

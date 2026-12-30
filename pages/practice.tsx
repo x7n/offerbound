@@ -2,6 +2,8 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useRef, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
+import { Questions } from "../CompanyLibrary";
+import { CompanyEditors } from "../CompanyEditor";
 import { questions } from "../plan";
 
 import {
@@ -12,12 +14,34 @@ import {
   type TargetNavigation,
 } from "../readiness";
 
-export default function Practice({
+type Props = TargetNavigation & { onSaved: (message: string, pendingNavigation: boolean) => void };
+
+export default function QuestionBank(props: Props) {
+  const { query } = useRouter();
+  if (query.question !== undefined) return <Starters {...props} />;
+  const company = props.plan.companies.find(c => c.id === query.company);
+  const role = company?.roles.find(r => r.id === query.role);
+  const missing = (query.company !== undefined && !company) || (query.role !== undefined && !role) ||
+    (query.goal !== undefined && (role ?? company)?.goal?.id !== query.goal);
+  return (
+    <CompanyEditors>
+      <h1 tabIndex={-1}>Question Bank</h1>
+      {missing ? <p>Target unavailable. <Link href="/practice">All questions</Link></p> : (
+        <div className="stack">
+          <Questions {...props} company={company} />
+          {!query.answer && !query.draft && !query.category && !query.type && <Starters {...props} />}
+        </div>
+      )}
+    </CompanyEditors>
+  );
+}
+
+function Starters({
   plan,
   save,
   onSaved,
   onSaveError,
-}: TargetNavigation & { onSaved: (message: string, pendingNavigation: boolean) => void }) {
+}: Props) {
   const router = useRouter();
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -25,9 +49,8 @@ export default function Practice({
   const [independent, setIndependent] = useState(false);
   const query = router.query;
   const selected = plan.companies.find((c) => c.id === plan.selected);
-  const scope = plan.selectedRole
-    ? selected?.roles.find((r) => r.id === plan.selectedRole)
-    : selected;
+  const selectedRole = selected?.roles.find(r => r.id === plan.selectedRole);
+  const scope = selectedRole ?? selected;
   const selection = {
     company: plan.selected,
     role: plan.selectedRole,
@@ -44,12 +67,15 @@ export default function Practice({
       : query.question !== undefined
         ? draftSelection
         : selection;
-  const company = independent || query.independent ? null : initial.company;
+  const unscoped = query.company === undefined && query.question === undefined;
+  const company = independent || query.independent || unscoped ? null : initial.company;
+  const bank = query.from === "bank";
   const target = plan.companies.find((c) => c.id === company);
   const role = target?.roles.find((r) => r.id === initial.role);
   const [draftRole] = useState(role);
   const goal = (role ?? target)?.goal;
   const question = questions.find((q) => q.id === query.question);
+  const back = bank ? "/practice" : practiceUrl(target, role);
   const roleChanged = !!question && !sameRole(role, draftRole);
   const missing =
     company !== null &&
@@ -61,12 +87,14 @@ export default function Practice({
     return (
       <>
         <h1 tabIndex={-1}>Question unavailable</h1>
-        <Link href={practiceUrl(target, role)}>All questions</Link>
+        <Link href={back}>All questions</Link>
       </>
     );
 
+  const history = plan.attempts.filter(a => a.company === company && a.role === role?.id);
   return (
-    <>
+    <section className={question ? undefined : "panel"}>
+      {!question && <h2>Infrastructure starter questions</h2>}
       <span className="caption">
         {missing
           ? "Target unavailable"
@@ -80,11 +108,15 @@ export default function Practice({
             : "General practice"}
         </Link>
       )}
-      <h1 tabIndex={-1}>{question?.title ?? "Choose a question"}</h1>
+      {question && <h1 tabIndex={-1}>{question.title}</h1>}
       {company === null && (
         <p>
           Independent attempts stay separate from company plans.{" "}
-          {!question && <Link href="/targets">Add a target</Link>}
+          {!question && (selected && !query.independent
+            ? <Link href={practiceUrl(selected, selectedRole)}>
+                Practice for {selected.name}{selectedRole ? " · " + roleName(selectedRole) : ""}
+              </Link>
+            : <Link href="/targets">Add a target</Link>)}
         </p>
       )}
       {question ? (
@@ -114,8 +146,7 @@ export default function Practice({
             if (
               save({
                 ...plan,
-                selected: company,
-                selectedRole: role?.id,
+                ...(!bank && { selected: company, selectedRole: role?.id }),
                 attempts: [attempt, ...plan.attempts],
               })
             ) {
@@ -165,7 +196,7 @@ export default function Practice({
               <Check />
               Save attempt
             </button>
-            <Link href={practiceUrl(target, role)}>All questions</Link>
+            <Link href={back}>All questions</Link>
           </div>
           <small>
             Save first, then open Attempts on Today for optional agent feedback.
@@ -175,13 +206,11 @@ export default function Practice({
       ) : missing ? (
         <Link href="/targets">Choose a target</Link>
       ) : (
-        <section className="panel">
-          <h2>Infrastructure starter questions</h2>
-          <p>Choose any question. Each covers one area of the starter set.</p>
+        <>
           {questions.map((q) => (
             <Link
               className="row"
-              href={practiceUrl(target, role, q.id)}
+              href={practiceUrl(target, role, q.id) + (unscoped && !query.independent ? "&from=bank" : "")}
               key={q.id}
             >
               <span>
@@ -193,8 +222,21 @@ export default function Practice({
               <ArrowRight />
             </Link>
           ))}
-        </section>
+          {!!history.length && (
+            <details>
+              <summary>Starter history ({history.length})</summary>
+              {history.map(a => (
+                <div key={a.id} className="record">
+                  <strong>{a.prompt}</strong>
+                  <small>{new Date(a.date).toLocaleString()}</small>
+                  <p className="response">{a.response}</p>
+                  <Link href={"/assess?id=" + a.id}>Review attempt</Link>
+                </div>
+              ))}
+            </details>
+          )}
+        </>
       )}
-    </>
+    </section>
   );
 }

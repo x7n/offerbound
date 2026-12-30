@@ -100,7 +100,7 @@ test("legacy resume contacts become template fields without changing stored draf
   const data = JSON.parse(raw);
   const template = { name: "", email: "", phone: "", location: "", authorization: "",
     links: [], custom: [], summary: "", skills: [], education: "", sections: [] };
-  const draft = { revision: 4, companies: [], versions: [] };
+  const draft = { revision: 4, companies: [], versions: [], imported: true };
   expect(data.drafts).toHaveLength(3);
   expect(data.drafts).toEqual(expect.arrayContaining([
     { ...draft, resumeId: "early", template: { ...template, email: "early@example.test" } },
@@ -1188,7 +1188,7 @@ test("a pending retry cannot overwrite a restored resume with the same ID and re
   await inspect(other, data);
   await confirmRestore(other);
   await expect(other.getByText(/Restore complete/)).toBeVisible();
-  await page.getByRole("link", { name: "Experience", exact: true }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
   await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Stale edit");
   await page.getByText("Retry save").click();
   await expect(page.getByText("Retry save")).toBeVisible();
@@ -1231,11 +1231,14 @@ for (const [body, eligible] of [["Built tools.", true], ["Built tools: dashboard
     const second = "X | Manager\n- " + body;
     const employers = eligible ? ["Acme", "X"] : ["Acme"];
     await page.goto("/experience");
+    await page.getByRole("button", { name: "Paste text", exact: true }).click();
     await page.getByLabel("Paste resume").fill(["Experience", first, second].join("\n"));
-    await page.getByText("Review input").click();
+    await page.getByText("Scan text").click();
+    await page.getByRole("button", { name: "Resume tools", exact: true }).click();
     await expect(page.locator(".company-head")).toHaveCount(employers.length);
     await page.getByText("Save as a resume", { exact: true }).click();
-    await page.getByText("Open and edit", { exact: true }).click();
+    await page.getByText("Open resume", { exact: true }).click();
+    await page.getByRole("button", { name: "Resume tools", exact: true }).click();
     for (const employer of employers) {
       const folder = page.locator(".folder").filter({ has: page.getByText(employer, { exact: true }) });
       await folder.locator(".company-head").click();
@@ -1413,7 +1416,7 @@ test("closing between IndexedDB and plan commit recovers before the library is r
   await confirmRestore(page);
   await expect(page.getByText(/Restore failed/)).toBeVisible();
   await page.goto("/experience");
-  await expect(page.getByLabel("Paste resume")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Paste text" })).toBeVisible();
   await page.goto("/agents");
   expect(JSON.parse(await download(page))).toMatchObject({ drafts: [], versions: [], companies: [] });
 });
@@ -1612,7 +1615,7 @@ for (const published of [false, true]) {
     await confirmRestore(page);
     await expect(page.getByText(published ? /Restore complete/ : /Restore failed/)).toBeVisible();
     await page.goto("/experience");
-    await expect(page.getByLabel("Paste resume")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Paste text" })).toBeVisible();
     await expect.poll(() => page.evaluate(() => localStorage.getItem("offerbound.plan.v2.pending"))).toBeNull();
     const active = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2.generation"));
     expect(active === previous).toBe(!published);
@@ -2051,6 +2054,7 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.goto("/experience");
+  await page.getByText("Shared records", { exact: true }).click();
   await page.getByRole("button", { name: "Profile", exact: true }).click();
   await expect(page.getByText("Riley", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Work Experience", exact: true }).click();
@@ -2107,8 +2111,10 @@ test("General recovers unreadable legacy preferences and preserves future keys",
 
 test("same-tab restore refreshes Experience without replacing pasted text", async ({ page }) => {
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await paste.fill("Draft still in progress");
+  await page.getByText("Scan options and limits").click();
   await page.locator(".scope").getByRole("link", { name: "Settings" }).click();
   await inspect(page, legacyBackup());
   await confirmRestore(page);
@@ -2122,12 +2128,16 @@ test("same-tab restore refreshes Experience without replacing pasted text", asyn
 test("restoring shared records after deleting the last resume preserves the new intake", async ({ page }) => {
   const data = legacyBackup();
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await paste.fill("First local draft");
-  await page.getByText("Review input").click();
+  await page.getByText("Scan text").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.getByText("Delete resume").click();
   await page.getByText("Delete permanently").click();
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   await paste.fill("Replacement draft");
+  await page.getByText("Shared records", { exact: true }).click();
   await page.getByRole("button", { name: "Profile", exact: true }).click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
@@ -2137,7 +2147,7 @@ test("restoring shared records after deleting the last resume preserves the new 
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.goBack();
   await expect(page.getByText("Riley", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Saved resumes", exact: true }).click();
+  await page.getByText("Shared records", { exact: true }).click();
   await expect(paste).toHaveValue("Replacement draft");
   await page.getByText("Back to library").click();
   await expect(page.locator(".resume-row")).toContainText("Platform resume");
@@ -2146,6 +2156,7 @@ test("restoring shared records after deleting the last resume preserves the new 
 test("restoring an unrelated target preserves unfinished Work Experience stories", async ({ page }) => {
   await page.goto("/experience");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Work Experience");
   await click("Add company");
   await click("Add story");
@@ -2218,4 +2229,407 @@ test("history-only " + missing + " retain the verified employer through restore 
   const saved = JSON.parse(await download(page));
   expect(saved.versions).toContainEqual(data.versions[0]);
   expect(saved.drafts[0].companies).toEqual(data.drafts[0].companies);
+});
+
+test("private question tags share one record and restore company practice", async ({ page, browser }, info) => {
+  const id = () => crypto.randomUUID();
+  const role = { id: id(), title: "Engineer", level: "", location: "" };
+  const legacy = { id: id(), type: "Behavioral", roles: [role.id], criteria: ["Judgment"], text: "Legacy prompt", detail: "Saved signal" };
+  const owner = { id: id(), name: "Cedar", roles: [role], questions: [legacy] };
+  const others = Array.from({ length: 80 }, (_, i) => ({ id: id(), name: "Studio " + i, roles: [] }));
+  const second = others[79];
+  await page.goto("/targets");
+  await page.evaluate(plan => localStorage.setItem("offerbound.plan.v2", JSON.stringify(plan)),
+    { companies: [owner, ...others], selected: owner.id, attempts: [] });
+  const url = (company: string) => "/targets?company=" + company + "&view=Questions";
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const categories = dialog.getByRole("combobox", { name: "Find a category" });
+  const companies = dialog.getByRole("combobox", { name: "Find another company" });
+  await page.goto(url(owner.id));
+  await click("Add question");
+  await expect(dialog.getByText(/Evaluate these criteria/)).toHaveCount(0);
+  const details = dialog.getByText("Evaluation details", { exact: true });
+  await expect(details).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Remove Cedar" })).toBeVisible();
+  await dialog.getByLabel("Prompt").fill("What changed?");
+  await categories.click();
+  await categories.press("Escape");
+  await expect(dialog).toBeVisible();
+  await categories.press("ArrowDown");
+  await categories.press("Enter");
+  await categories.click();
+  await expect(dialog.getByRole("listbox").getByRole("option")).toHaveCount(6);
+  await expect(dialog.getByRole("option", { name: "Ownership & initiative" })).toHaveCount(0);
+  await categories.fill("collab");
+  await categories.press("Enter");
+  await categories.press("Backspace");
+  await categories.click();
+  await dialog.getByRole("option", { name: "Collaboration" }).click();
+  await companies.fill("Studio");
+  await expect(dialog.getByRole("listbox").getByRole("option")).toHaveCount(6);
+  await companies.fill("Studio 79");
+  await companies.press("Enter");
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.screenshot({ path: info.outputPath("tags.png") });
+  await click("Save question");
+  await page.goto(url(others[0].id));
+  await expect(page.getByText("No questions in this view.")).toBeVisible();
+  await page.goto(url(second.id));
+  await click("Practice question");
+  await page.getByLabel("Your response").fill("We revised the launch.");
+  await click("Finish practice");
+  await click("Edit question");
+  await expect(dialog.getByRole("button", { name: "Remove Collaboration" })).toBeVisible();
+  const judgment = dialog.getByRole("checkbox", { name: "Judgment" });
+  const signal = dialog.getByLabel("Competency or signal");
+  await expect(judgment).toBeHidden();
+  await details.click();
+  await judgment.check();
+  await signal.fill("Evaluate tradeoffs");
+  await dialog.getByLabel("Prompt").fill("What changed next?");
+  await click("Save question");
+  await page.reload();
+  await expect(page.getByText("Practice history (1)")).toBeVisible();
+  await page.goto(url(owner.id));
+  await expect(page.getByText("What changed next?")).toBeVisible();
+  const editShared = page.locator("article").filter({ hasText: "What changed next?" }).getByText("Edit question");
+  await editShared.click();
+  await details.click();
+  await expect(judgment).toBeChecked();
+  await expect(signal).toHaveValue("Evaluate tradeoffs");
+  await judgment.uncheck();
+  await signal.clear();
+  await click("Save question");
+  await editShared.click();
+  await details.click();
+  await expect(judgment).not.toBeChecked();
+  await expect(signal).toHaveValue("");
+  await click("Cancel");
+  await page.locator("article").filter({ hasText: legacy.text }).getByText("Edit question").click();
+  await dialog.getByLabel("All companies").check();
+  await click("Save question");
+  await page.goto("/targets");
+  await click("Add target");
+  await page.getByLabel("Company name").fill("Future Labs");
+  await click("Save target");
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  await expect(page.getByText(legacy.text)).toBeVisible();
+  await click("Edit question");
+  await dialog.getByLabel("Question type").selectOption("Coding");
+  await expect(categories).toHaveCount(0);
+  await click("Cancel");
+  await page.goto("/agents");
+  const data = JSON.parse(await download(page));
+  const [original, shared] = data.companies[0].questions;
+  expect(original).toMatchObject({ ...legacy, companies: "all" });
+  expect(shared).toMatchObject({ companies: [owner.id, second.id], categoryIds: ["ownership", "collaboration"], criteria: [], detail: "", version: 3 });
+  expect(data.companies.slice(1).flatMap((c: { questions?: unknown[] }) => c.questions ?? [])).toEqual([]);
+  expect(data.companies[80].sessions[0].question.id).toBe(shared.id);
+  const fresh = await browser.newPage({ baseURL: info.project.use.baseURL });
+  await fresh.goto("/agents");
+  await inspect(fresh, data);
+  await confirmRestore(fresh);
+  await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(fresh)).companies).toEqual(data.companies);
+  await fresh.goto(url(second.id));
+  await fresh.getByText("Practice history (1)").click();
+  await expect(fresh.getByText("We revised the launch.")).toBeVisible();
+  await page.goto(url(second.id));
+  await page.locator("article").filter({ hasText: shared.text }).getByText("Edit question").click();
+  await click("Remove Studio 79");
+  await dialog.getByLabel("Question type").selectOption("System design");
+  await expect(categories).toHaveCount(0);
+  await click("Save question");
+  await expect(page.getByText(shared.text)).toHaveCount(0);
+  await page.goto("/agents");
+  const changed = JSON.parse(await download(page));
+  expect(changed.companies[0].questions[1]).not.toHaveProperty("categoryIds");
+  expect(changed.companies[80].sessions).toEqual(data.companies[80].sessions);
+  await page.goto(url(second.id));
+  await page.getByText("Past questions (1)").click();
+  await expect(page.getByText("We revised the launch.")).toBeVisible();
+  await expect(page.getByText("What changed?")).toBeVisible();
+  await expect(page.getByRole("button", { name: "What changed?" })).toHaveCount(0);
+  await expect(page.getByText(shared.text)).toHaveCount(0);
+  await fresh.close();
+});
+
+test("legacy scoped design criteria survive restore without entering new practice", async ({ page }) => {
+  const question = { id: crypto.randomUUID(), version: 2, text: "Design a ledger", detail: "",
+    type: "System design", companies: "all", roles: [], criteria: ["Judgment"] };
+  const session = { id: crypto.randomUUID(), question, label: "Standalone", answer: "Old notes",
+    revision: 1, finished: "2026-01-01" };
+  const legacy = { format: "offerbound.local-backup", schemaVersion: 2, companies: [], standaloneRoles: [],
+    attempts: [], drafts: [], versions: [], questions: [question], sessions: [session] };
+  await page.goto("/agents");
+  for (const criteria of [["unknown"], ["Judgment", "Judgment"]]) {
+    const invalid = { ...question, criteria };
+    await inspect(page, { ...legacy, questions: [invalid], sessions: [{ ...session, question: invalid }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, legacy);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page))).toEqual(legacy);
+  await page.goto("/practice");
+  await page.getByRole("button", { name: question.text, exact: true }).click();
+  await page.getByRole("textbox", { name: "Core entities", exact: true }).fill("Account");
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  await expect(page.getByRole("button", { name: "Add question" })).toBeVisible();
+  await page.goto("/agents");
+  const saved = JSON.parse(await download(page));
+  expect(saved.questions).toEqual([question]);
+  expect(saved.sessions).toHaveLength(2);
+  expect(saved.sessions).toContainEqual(session);
+  expect(saved.sessions.find((s: { id: string }) => s.id !== session.id).question)
+    .toEqual({ ...question, criteria: undefined });
+  await inspect(page, saved);
+  await expect(page.getByText("Practice sessions (2)")).toBeVisible();
+});
+
+test("Question Bank restores independent drafts and completed answers without a company", async ({ page, browser }, info) => {
+  await page.goto("/practice");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  for (const type of ["Behavioral", "System design"]) {
+    await button("Add question").click();
+    await page.getByLabel("Question type").selectOption(type);
+    await page.getByPlaceholder("Write the question you want to practice").fill(type + " prompt");
+    await button("Save question").click();
+    await button(type + " prompt").click();
+    if (type === "Behavioral") {
+      await page.getByLabel("Your response").fill("Independent example");
+      await button("Finish practice").click();
+    } else {
+      await page.getByRole("textbox", { name: "Core entities", exact: true }).fill("Account");
+      await button("Back to questions").click();
+    }
+    await expect(button("Add question")).toBeVisible();
+  }
+  await page.goto("/agents");
+  const backup = JSON.parse(await download(page));
+  expect(backup.companies).toEqual([]);
+  expect(backup.questions).toHaveLength(2);
+  expect(backup.sessions).toHaveLength(2);
+  const fresh = await browser.newPage({ baseURL: info.project.use.baseURL });
+  try {
+    await fresh.goto("/agents");
+    await inspect(fresh, backup);
+    await confirmRestore(fresh);
+    await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+    expect(JSON.parse(await download(fresh))).toEqual(backup);
+    await fresh.goto("/practice");
+    await fresh.getByText("Practice history (1)").click();
+    await expect(fresh.getByText("Independent example")).toBeVisible();
+    await fresh.getByRole("button", { name: "Resume practice" }).click();
+    await expect(fresh.getByRole("textbox", { name: "Core entities", exact: true })).toHaveValue("Account");
+  } finally {
+    await fresh.close();
+  }
+});
+
+for (const fixture of ["table", "assignments"]) {
+  test("approved line citations survive backup and restore for " + fixture, async ({ page, browser }) => {
+    await page.goto("/experience");
+    await page.locator("input[type=file]").setInputFiles("tests/fixtures/" + fixture + ".markdown");
+    await page.getByText("Resume tools", { exact: true }).click();
+    await page.locator(".company-head").first().click();
+    await page.getByLabel(/verified the facts/).first().check();
+    await page.getByText("Save as a resume", { exact: true }).click();
+    await expect(page.getByText("Open resume")).toBeVisible();
+    await page.goto("/agents");
+    const raw = await download(page);
+    const data = JSON.parse(raw);
+    expect(data.drafts[0].imported).toBe(true);
+    const item = data.versions[0].companies[0].roles[0].stories[0];
+    expect(item).toMatchObject({ approved: true, sourceLine: expect.any(Number) });
+    const fresh = await browser.newPage();
+    try {
+      await fresh.goto("/agents");
+      item.detected = false;
+      item.excerpt = "";
+      await inspect(fresh, data);
+      await expect(fresh.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+      item.excerpt = "Unsupported citation";
+      await inspect(fresh, data);
+      await expect(fresh.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+      await inspect(fresh, raw);
+      await confirmRestore(fresh);
+      await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+      expect(JSON.parse(await download(fresh)).versions).toEqual(JSON.parse(raw).versions);
+      await fresh.goto("/experience");
+      await fresh.getByText("Open and edit", { exact: true }).click();
+      await fresh.locator(".company-head").first().click();
+      const approval = fresh.getByLabel(/verified the facts/).first();
+      await expect(approval).not.toBeChecked();
+      await approval.check();
+      await expect(approval).toBeChecked();
+      await expect(fresh.getByText(/Update shared profile|Save role to Work Experience|Copy from Work Experience/)).toHaveCount(0);
+    } finally {
+      await fresh.close();
+    }
+  });
+}
+
+test("edited manual placements retain text without role authorization across restores", async ({ page, browser }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.markdown");
+  await page.locator(".needs-review summary").click();
+  await expect(page.locator("blockquote")).toHaveText("Northern Lights");
+  await page.getByLabel("Move to role").selectOption({ index: 2 });
+  await page.getByRole("button", { name: "Add as story" }).click();
+  await expect(page.locator(".needs-review")).toHaveCount(0);
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.locator(".company-head").first().click();
+  await page.getByText("Edit story", { exact: true }).last().click();
+  await expect(page.getByRole("textbox", { name: "Source excerpt", exact: true })).toHaveValue("Northern Lights");
+  await page.getByRole("textbox", { name: "Source excerpt", exact: true }).fill("- Built the index.");
+  for (const name of ["Contribution", "Resume wording"])
+    await page.getByRole("textbox", { name, exact: true }).fill("Built the index.");
+  await page.getByText("Done editing", { exact: true }).click();
+  await expect(page.getByLabel(/verified the facts/).last()).toBeDisabled();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await expect(page.getByText("Open resume")).toBeVisible();
+  await page.goto("/agents");
+  let raw = await download(page);
+  for (let i = 0; i < 2; i++) {
+    const data = JSON.parse(raw);
+    expect(data.versions).toHaveLength(1);
+    for (const record of [...data.drafts, ...data.versions]) {
+      const story = record.companies[0].roles[1].stories[2];
+      expect(story).toMatchObject({ excerpt: "- Built the index.", approved: false });
+      expect(story).not.toHaveProperty("sourceLine");
+    }
+    const fresh = await browser.newPage();
+    try {
+      await fresh.goto("/agents");
+      await inspect(fresh, raw);
+      await confirmRestore(fresh);
+      await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+      await fresh.goto("/experience");
+      await fresh.getByText("Open and edit").click();
+      await fresh.locator(".company-head").first().click();
+      await expect(fresh.getByLabel(/verified the facts/).last()).toBeDisabled();
+      await fresh.getByText("Edit story", { exact: true }).last().click();
+      await expect(fresh.getByRole("textbox", { name: "Source excerpt", exact: true })).toHaveValue("- Built the index.");
+      await fresh.goto("/agents");
+      raw = await download(fresh);
+    } finally {
+      await fresh.close();
+    }
+  }
+});
+
+test("edited line excerpts stay unverified after restore", async ({ page, browser }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/table.markdown");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.locator(".company-head").first().click();
+  await page.getByText("Edit story", { exact: true }).first().click();
+  for (const name of ["Contribution", "Source excerpt", "Resume wording"])
+    await page.getByRole("textbox", { name, exact: true }).first().fill("Invented evidence.");
+  await page.getByText("Done editing", { exact: true }).first().click();
+  await expect(page.getByLabel(/verified the facts/).first()).toBeDisabled();
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await page.goto("/agents");
+  const raw = await download(page);
+  const fresh = await browser.newPage();
+  try {
+    await fresh.goto("/agents");
+    await inspect(fresh, raw);
+    await confirmRestore(fresh);
+    await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+    await fresh.goto("/experience");
+    await fresh.locator(".company-head").first().click();
+    await expect(fresh.getByLabel(/verified the facts/).first()).toBeDisabled();
+    await expect(fresh.getByText("Invented evidence.").first()).toBeVisible();
+    await fresh.getByText("Edit story", { exact: true }).first().click();
+    await fresh.getByRole("textbox", { name: /Source excerpt/ }).clear();
+    await expect(fresh.getByLabel(/verified the facts/).first()).toBeDisabled();
+    await expect(fresh.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    await fresh.goto("/agents");
+    const exported = JSON.parse(await download(fresh));
+    const story = exported.drafts[0].companies[0].roles[0].stories[0];
+    expect(story).not.toHaveProperty("sourceLine");
+    expect(story).toMatchObject({ excerpt: "", approved: false, contribution: "Invented evidence." });
+    story.approved = true;
+    await inspect(fresh, exported);
+    await expect(fresh.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+  } finally {
+    await fresh.close();
+  }
+});
+
+test("restored imports can edit and clear role details without changing prior versions", async ({ page, browser }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.markdown");
+  await page.getByText("Save resume", { exact: true }).click();
+  await expect(page.getByText("Open resume")).toBeVisible();
+  await page.goto("/agents");
+  const backup = JSON.parse(await download(page));
+  const fresh = await browser.newPage();
+  await fresh.goto("/agents");
+  await inspect(fresh, backup);
+  await confirmRestore(fresh);
+  await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+  await fresh.goto("/experience");
+  await fresh.getByText("Open and edit").click();
+  await expect(fresh.getByText("Restored import", { exact: true })).toBeVisible();
+  await fresh.locator(".company-head").first().click();
+  await expect(fresh.getByText(/Copy from Work Experience|Save role to Work Experience|Use current shared profile|Update shared profile/)).toHaveCount(0);
+  await fresh.getByText("Edit role", { exact: true }).first().click();
+  const summary = fresh.getByRole("textbox", { name: "Role summary", exact: true });
+  const skills = fresh.getByRole("textbox", { name: "Role skills", exact: true });
+  await expect(summary).toHaveValue("Owned the release platform.");
+  await expect(skills).toHaveValue("Rust\nSQL");
+  await summary.fill("Managed releases.");
+  await skills.fill("Go\nSQL");
+  await fresh.getByText("Done editing", { exact: true }).click();
+  await fresh.getByText("Save version", { exact: true }).click();
+  await expect(fresh.getByText(/Version 2 saved/)).toBeVisible();
+  await fresh.getByText("Open and edit").click();
+  await fresh.locator(".company-head").first().click();
+  for (const label of ["Role summary", "Role skills"]) {
+    await fresh.getByRole("button", { name: new RegExp("^" + label) }).first().click();
+    await fresh.getByRole("textbox", { name: label, exact: true }).clear();
+    await fresh.getByText("Done", { exact: true }).click();
+  }
+  await fresh.getByText("Save version", { exact: true }).click();
+  await expect(fresh.getByText(/Version 3 saved/)).toBeVisible();
+  await fresh.getByText("Open and edit").click();
+  await fresh.getByRole("button", { name: /^Version 2 ·/ }).click();
+  await expect(fresh.locator(".snapshot")).toContainText("Managed releases.");
+  await expect(fresh.locator(".snapshot")).toContainText("Go, SQL");
+  await fresh.getByRole("button", { name: /^Version 3 ·/ }).click();
+  const cleared = fresh.getByRole("article", { name: "Version 3" });
+  await expect(cleared).toContainText("Built release tools.");
+  await expect(cleared).not.toContainText(/Managed releases|Go, SQL/);
+  await fresh.goto("/agents");
+  const saved = JSON.parse(await download(fresh));
+  expect(saved.versions).toContainEqual(backup.versions[0]);
+  const roles = saved.drafts[0].versions.map((id: string) =>
+    saved.versions.find((v: {versionId: string}) => v.versionId === id).companies[0].roles[0]);
+  expect(roles[1]).toMatchObject({ summary: "Managed releases.", skills: ["Go", "SQL"] });
+  expect(roles[2]).toMatchObject({ summary: "", skills: [] });
+  await fresh.close();
+});
+
+test("clearing an edited table citation cannot authorize a new claim", async ({ page }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/table.markdown");
+  await page.getByRole("button", { name: "Edit Story 1, Built search." }).click();
+  await page.getByLabel("Story 1", { exact: true }).fill("Invented evidence.");
+  await page.getByLabel("Story 1", { exact: true }).press("Enter");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.locator(".company-head").first().click();
+  await page.getByText("Edit story", { exact: true }).first().click();
+  await page.getByRole("textbox", { name: /Source excerpt/ }).clear();
+  await expect(page.getByLabel(/verified the facts/).first()).toBeDisabled();
+  await page.getByLabel(/verified the facts/).nth(1).check();
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await page.goto("/agents");
+  const saved = JSON.parse(await download(page));
+  expect(saved.drafts[0].companies[0].roles[0].stories.slice(0, 2)).toMatchObject([
+    { approved: false, excerpt: "" }, { approved: true, contribution: "Tuned queries." },
+  ]);
 });

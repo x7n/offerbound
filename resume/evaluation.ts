@@ -2,7 +2,8 @@ import { z } from "zod";
 import { containsStoryTerm, sourceFacts, containsTerm, reviewText, savedCitation, savedRoleMatches, storyFacts, type Task } from "./protocol";
 import { bullet, continuesBullet, sectionBoundary } from "./roles";
 import { criteria, rubric, runbook } from "./rubric";
-import type { Company, Story } from "./store";
+import { roleDetail, segmentExperience } from "./template";
+import type { Company, Role, Story } from "./store";
 
 function passageBoundary(previous: string, next: string, legacy: boolean) {
   return bullet.test(next) ||
@@ -10,7 +11,7 @@ function passageBoundary(previous: string, next: string, legacy: boolean) {
 }
 
 export function requiresCitation(story: Story) {
-  return !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true;
+  return !!story.unverifiedExcerpt || !!story.sourceLine || !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true;
 }
 
 export function isImportedStory(story: Story, sourceBlock?: string) {
@@ -23,7 +24,7 @@ export function completeRewriteFacts(
   sourceBlock?: string,
 ) {
   if (!isImportedStory(story, sourceBlock)) return true;
-  if (!source) return false;
+  if (!source || story.sourceLine || story.unverifiedExcerpt) return false;
   const { origin } = story;
   const block = origin?.block ?? sourceBlock;
   const { blocks, factAt, completeBlock } = sourceFacts(source);
@@ -81,6 +82,42 @@ export function completeRewriteFacts(
       return citation >= 0 && citation + excerpt.length >= selected[index + facts.length - 1].end;
     });
   });
+}
+
+// Dated assignments and tables have physical line citations instead of
+// sourceBlock. Reparse the immutable import with the original intake rules.
+// A matching substring alone cannot establish a complete story or its role.
+export function completeReviewStory(story: Story, role: Role, employer: string, source: string) {
+  if (completeRewriteFacts(story, source, role.sourceBlock)) return true;
+  if (!source || story.unverifiedExcerpt || story.origin || story.proposal || story.context || story.outcome || !story.excerpt) return false;
+  const { blocks, assignments, tables } = segmentExperience(source, "", true);
+  // A contact elsewhere can exclude a complete block from remote scanning.
+  // Accept only an intact, unambiguous list item in its original local block.
+  if (role.sourceBlock && !story.sourceLine) {
+    const matches = blocks.filter(block => block.text === role.sourceBlock);
+    if (matches.length !== 1 || !bullet.test(story.excerpt) ||
+        story.excerpt.replace(bullet, "").trim() !== story.contribution) return false;
+    const lines = source.split("\n");
+    const {start,end} = matches[0];
+    const length = story.excerpt.split("\n").length;
+    const indices = lines.slice(start,end).flatMap((_, offset) => {
+      const at = start + offset;
+      return at + length <= end && lines.slice(at,at + length).join("\n").trim() === story.excerpt ? [at] : [];
+    });
+    if (indices.length !== 1) return false;
+    const next = lines[indices[0] + length];
+    return !next?.trim() || bullet.test(next) || !!roleDetail(next) || sectionBoundary(next);
+  }
+  if (!story.sourceLine) return false;
+  const sameRole = (r: Pick<Role, "title" | "team" | "dates">) =>
+    r.title === role.title && r.team === role.team && r.dates === role.dates;
+  if (role.assignment) return assignments.some(group => group.employer === employer &&
+    group.roles.some(r => sameRole(r) &&
+      JSON.stringify(r.assignment.lines) === JSON.stringify(role.assignment?.lines) &&
+      r.stories.some(s => s.sourceLine === story.sourceLine && s.excerpt === story.excerpt &&
+        s.contribution === story.contribution)));
+  return tables.some(table => table.rows.some(row => row.employer === employer && sameRole(row) &&
+    row.line === story.sourceLine && row.row === story.excerpt && row.contribution === story.contribution));
 }
 
 export function reviewStories(companies: Company[]) {

@@ -1,7 +1,9 @@
+import { validateChecks, type CheckTask, type checkEvent } from "../resume/checks.ts";
+import type { z } from "zod";
 import { resolveProcess, type ProcessTask, type ProcessOutput } from "../processDraft.ts";
 import type { DesignTask } from "../design.ts";
 import type { RewriteTask } from "../resume/rewrite.ts";
-import { fieldProjection, type ScanTask } from "../resume/scan.ts";
+import { acceptedRows, fieldProjection, type ScanTask } from "../resume/scan.ts";
 import { fitProjection, type FitTask } from "../resume/fit.ts";
 import { parse, Allow } from "partial-json";
 import { progress, type StreamEvent } from "../resume/events.ts";
@@ -33,10 +35,48 @@ function processPrefix(fragment: string) {
   return value;
 }
 
+// Snapshot only closed top-level values and closed array objects. Complete
+// the enclosing containers, never a string or a row, before strict validation.
+function closedScan(send: Send, task: ScanTask) {
+  const sent = new Set<string>();
+  let previous = 0;
+  return (fragment: string) => {
+    let quoted = false, depth = 0, end = 0, suffix = "";
+    for (let i = 0; i < fragment.length; i++) {
+      const c = fragment[i];
+      if (quoted && c === "\\") { i++; continue; }
+      if (c === '"') { quoted = !quoted; continue; }
+      if (quoted) continue;
+      if (c === "{" || c === "[") depth++;
+      if (c === "}" || c === "]") {
+        depth--;
+        if (depth <= 2) {
+          end = i + 1;
+          suffix = depth === 2 ? "]}" : depth === 1 ? "}" : "";
+        }
+      } else if (c === "," && depth === 1) {
+        end = i;
+        suffix = "}";
+      }
+    }
+    if (end <= previous) return;
+    previous = end;
+    let value;
+    try { value = JSON.parse(fragment.slice(0, end) + suffix); } catch { return; }
+    for (const row of acceptedRows(task, value)) {
+      const key = JSON.stringify(row);
+      if (sent.has(key)) continue;
+      sent.add(key);
+      send(row);
+    }
+  };
+}
+
 // Expose only public fields projected from structured output. Keep raw provider
 // messages, reasoning, tool activity and diagnostics out of the browser.
-export type Send = (event: StreamEvent | { type: "process"; draft: ProcessOutput }) => void;
-export function project(task: ScanTask | FitTask | ProcessTask | DesignTask, send: Send) {
+export type Send = (event: StreamEvent | z.infer<typeof checkEvent> | { type: "process"; draft: ProcessOutput }) => void;
+export function project(task: CheckTask | ScanTask | FitTask | ProcessTask | DesignTask, send: Send) {
+  if (task.kind === "evaluate") return projectChecks(task, send);
   if (task.kind === "process") {
     let previous = "";
     return (fragment: string) => {
@@ -77,6 +117,7 @@ export function project(task: ScanTask | FitTask | ProcessTask | DesignTask, sen
       }
     };
   }
+  const closed = task.kind === "scan" ? closedScan(send, task) : undefined;
   const fields =
     task.kind === "fit" ? fitProjection(task) : fieldProjection(task);
   return (fragment: string) => {
@@ -88,12 +129,13 @@ export function project(task: ScanTask | FitTask | ProcessTask | DesignTask, sen
       return;
     }
     for (const event of fields(value)) send(event);
+    closed?.(fragment);
   };
 }
 export function observe(
   input: {
     provider: string;
-    task: Task | ScanTask | FitTask | ProcessTask | DesignTask | RewriteTask;
+    task: Task | CheckTask | ScanTask | FitTask | ProcessTask | DesignTask | RewriteTask;
   },
   send: Send,
 ) {
@@ -163,6 +205,7 @@ export function observe(
       ) {
         block = event.index;
         if (
+          input.task.kind === "evaluate" ||
           input.task.kind === "process" ||
           input.task.kind === "design" ||
           input.task.kind === "scan" ||
@@ -196,5 +239,44 @@ export function observe(
       }
       present(value);
     }
+  };
+}
+
+// A provider may deliver the entire object at once. Only identify an active
+// item when its IDs have arrived and the record is still open.
+function projectChecks(task: CheckTask, send: Send) {
+  let offset = 0, depth = 0, open = -1, quoted = false, escaped = false;
+  let previous = "";
+  const rows: unknown[] = [];
+  return (fragment: string) => {
+    if (fragment.length > scanOutputLimit) throw Error();
+    for (; offset < fragment.length; offset++) {
+      const c = fragment[offset];
+      if (escaped) { escaped = false; continue; }
+      if (quoted && c === "\\") { escaped = true; continue; }
+      if (c === '"') { quoted = !quoted; continue; }
+      if (quoted) continue;
+      if (c === "{" || c === "[") {
+        if (depth === 2 && c === "{") open = offset;
+        depth++;
+      } else if (c === "}" || c === "]") {
+        if (--depth === 2 && open >= 0) {
+          rows.push(JSON.parse(fragment.slice(open, offset + 1)));
+          open = -1;
+        }
+      }
+    }
+    if (!/^\s*\{\s*"records"\s*:\s*\[/.test(fragment)) return;
+    let active = null;
+    if (open >= 0) {
+      const prefix = fragment.slice(open).match(/^\{\s*"itemId"\s*:\s*"([^"\\]+)"\s*,\s*"roleId"\s*:\s*(null|"([^"\\]+)")\s*,/);
+      const item = prefix && task.items.find(i => i.itemId === prefix[1] && i.roleId === (prefix[3] ?? null));
+      if (item) active = {itemId:item.itemId,roleId:item.roleId};
+    }
+    const key = JSON.stringify([rows.length,active]);
+    if (key === previous) return;
+    previous = key;
+    const checked = validateChecks(task,{records:rows});
+    if (checked) send({type:"evaluation",records:checked.records,active});
   };
 }

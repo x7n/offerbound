@@ -100,8 +100,8 @@ test("a failed switch stays visible when pending Practice navigation completes",
   } finally {
     release();
   }
-  await expect(page.getByText("Choose a question")).toBeVisible();
-  await expect(page.getByText("Cedar Harbor", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Question Bank"})).toBeVisible();
+  await expect(page.locator(".caption").filter({ hasText: "Cedar Harbor" })).toBeVisible();
   await expect(error).toBeVisible();
   await expect(status).toBeEmpty();
   await page.getByRole("link", { name: "Targets", exact: true }).click();
@@ -218,8 +218,8 @@ test("switching plans does not announce a new target", async ({ page }) => {
   for (const name of ["Independent practice", "Cedar Harbor"]) {
     await page.getByRole("link", { name: "Targets", exact: true }).click();
     await page.getByRole("button", { name }).click();
-    await expect(page.getByText("Choose a question")).toBeVisible();
-    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Question Bank"})).toBeVisible();
+    await expect(page.locator(".caption").filter({ hasText: name })).toBeVisible();
     await expect(status).toBeEmpty();
   }
 });

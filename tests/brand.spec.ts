@@ -32,7 +32,7 @@ test("the static Prism mark and favicon follow the theme without moving the head
     ]);
     expect(await brand.boundingBox()).toEqual(bounds);
   }
-  await page.getByRole("link", { name: "Experience" }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
   await expect(page).toHaveURL("/experience");
   await brand.click();
   await expect(page).toHaveURL("/");
@@ -46,8 +46,8 @@ test("all seven sections follow Settings at narrow and desktop widths", async ({
     ["/targets", "Targets"],
     ["/openings", "Openings"],
     ["/applications", "Applications"],
-    ["/experience", "Experience"],
-    ["/practice", "Practice"],
+    ["/experience", "Resume"],
+    ["/practice", "Question Bank"],
     ["/agents", "Settings"],
   ];
   const nav = page.getByRole("navigation", { name: "Sections" });

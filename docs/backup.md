@@ -70,6 +70,11 @@ and its saved versions while those links exist.
   The submitted version ID must match the immutable version at the recorded
   one-based position in that resume's history. Opening and interview links
   must stay within the same role.
+- Version 2 also accepts optional top-level `questions` and `sessions` for
+  private records created without a company and independent practice. These
+  share the ID and version checks of company records. Independent sessions
+  have no company, role or interview round. Existing company records stay
+  nested. Starter catalog responses remain in `attempts`.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
   across sessions. Behavioral sessions can include pasted or linked stories.
@@ -84,8 +89,9 @@ and its saved versions while those links exist.
   format (Other accepts either session type). A finished round session
   requires a matching practice entry with the same ID. Independent logs
   remain separate.
-  Only one unfinished session may exist per question ID, format, role and
-  round. Each round allows one paused log, for New practice only.
+  Each company and the independent Question Bank have separate drafts.
+  Within each, only one unfinished session may exist per question ID,
+  format, role and round. Each round allows one paused log, for New practice only.
   Completed and paused independent logs must reference existing roles,
   rounds and any linked questions. Only explicit question version 1 proves
   the original role scope, format and prompt. Older questions without a
@@ -111,7 +117,7 @@ and its saved versions while those links exist.
   Full story labels must also match the employer, role and optional story
   title saved in that version. Older unnumbered labels remain valid.
   Inspection reads existing version 2 and 3 resume databases. A missing
-  database is empty. An older database requires opening Experience separately first.
+  database is empty. An older database requires opening Resume separately first.
   Older drafts keep their original resume IDs. For drafts without a template,
   the backup places a single email address in the email field and other
   contact text in a custom Contact details field. This conversion leaves
@@ -125,8 +131,12 @@ Downloads use version 2. It extends the five required version 1 arrays.
   as separate evidence only if it appears in the story's wording and the
   story facts alone cannot support it. Restored metrics support number
   checks only. Version 1 files cannot include this evidence.
-  Separate rewrite answers and resume evaluation runbooks
-  stay out of the snapshot, but saved wording can contain entire answers.
+  Saved wording can contain entire answers even though separate rewrite
+  answers stay out of the snapshot.
+- The optional `imported` flag on a draft keeps restored imports separate
+  from shared records, even when no roles were extracted. Earlier files
+  without the flag can still identify imports by retained source blocks
+  or cited lines. Without either, older drafts open as blank drafts.
 - The optional `shared` object holds one revision of the shared Profile
   and Work Experience library. A different revision or content under that
   single identity blocks restore. Shared records retain profile fields, roles
@@ -208,11 +218,17 @@ versions and extensions fail before any write.
 additions before confirmation. The browser plan and resume snapshot are
 checked again under the resume library's Web Lock. A changed preview must
 be inspected again. An existing application, answer or resume never gets
-replaced. The restored resume keeps only validated role and proposal blocks
-from the draft and its versions for citation checks. Clearing draft wording
-does not discard its source block or grant approval. Blocks and excerpts share
-the overall backup size limit. Each approved citation needs a matching
-source block. For an approved promotion that inherits its employer, the
+replaced. The restored resume keeps role and proposal blocks and cited lines
+from the draft and its versions. Table and assignment stories can cite a
+line or consecutive lines instead of a role block. Export checks those lines
+against the original. An edited excerpt that no longer matches keeps its
+text but loses its line attribution. The optional `unverifiedExcerpt` flag
+keeps that story ineligible for approval across restores and further edits,
+even if its text matches the destination role block. Older backups without
+the flag remain readable. Each approved citation must still
+support the story facts. Clearing draft wording does not discard its source
+block or grant approval. Blocks and excerpts share the overall backup size
+limit. For an approved promotion that inherits its employer, the
 draft or a saved version must show the promotion under that employer.
 Missing or conflicting employer evidence blocks restore.
 Manual approvals also need a contribution and wording with supported numbers.
@@ -249,12 +265,13 @@ They never rewrite the plan. A failed restore write
 rolls back just the journaled additions. After interruption, the next library
 open checks that ID before showing any records. It keeps committed additions
 or removes uncommitted ones. Inspection stays read-only and stops if recovery
-is pending. Open Experience to finish recovery, then inspect again.
+is pending. Open Resume to finish recovery, then inspect again.
 
 ## Coverage limits
 
 The snapshot omits original documents, full source text, copy history,
-resume scans and fit reviews, logos, opening sources and descriptions,
+resume scans, resume evaluation findings, fit reviews, draft evaluation rules,
+Markdown runbooks from Settings, logos, opening sources and descriptions,
 practice source labels, pending links, watch dismissals and service reports.
 The service's watch database remains on the device. Agent profiles, connection
 tests, credentials, tenant tokens, device paths and authorization are excluded.
@@ -265,7 +282,7 @@ A local plan that would lose fields on save blocks restore.
 ## Synthetic walkthrough
 
 [Browser fixtures](../tests/backup.spec.ts) restore two versions, reopen both
-in Experience and verify a linked story still points to the first version.
+in Resume and verify a linked story still points to the first version.
 Reimporting the file yields no additions. A different company name under
 the same ID blocks restore. A broken story link or future schema fails
 inspection. Other cases exercise a quota failure, interrupted recovery

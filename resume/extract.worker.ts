@@ -1,5 +1,5 @@
 import { localCompanies } from "./store";
-import { readTemplate } from "./template";
+import { readTemplate, segmentExperience } from "./template";
 import { pageText } from "./pdfText";
 // Keep parsing away from the editor so a slow import can be terminated.
 async function extract(file: File) {
@@ -41,8 +41,13 @@ self.onmessage = async ({
   data,
 }: MessageEvent<File | "profile" | "experience">) => {
   try {
-    if (data === "profile")
-      return self.postMessage({ template: readTemplate(text) });
+    if (data === "profile") {
+      const segment = segmentExperience(text);
+      return self.postMessage({
+        template: readTemplate(text, segment),
+        hasWork: !!(segment.blocks.length || segment.tables.length || segment.assignments.length),
+      });
+    }
     if (data === "experience")
       return self.postMessage({ companies: localCompanies(text) });
     text = (await extract(data)).replace(/\r\n?/g, "\n");

@@ -162,8 +162,10 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
   await click("Practice question");
   await page.getByLabel("Your response").fill(answer);
   await page.reload();
-  await role.selectOption(roles[0].id);
-  await type.selectOption("Behavioral");
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  await click("Back to questions");
+  await expect(role).toHaveValue(roles[0].id);
+  await expect(type).toHaveValue("Behavioral");
   await click("Resume practice");
   await expect(page.getByLabel("Your response")).toHaveValue(answer);
   await click("Finish practice");
@@ -470,14 +472,15 @@ test("RB: separate company checks retain their own runbook and core evidence", a
 });
 test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Paste text" }).click();
   await page
     .getByLabel("Paste resume")
     .fill(
       "Riley Chen\nriley@example.test\nExperience\nCedar Labs\nSoftware Engineer\n2020 - Present\n- Built a dashboard for 12 teams.\nEducation\nPacific College",
     );
-  await page.getByText("Review input").click();
-  await page.getByRole("button", { name: "Save as a resume" }).click();
-  await expect(page.getByText("Open and edit")).toBeVisible();
+  await page.getByText("Scan text").click();
+  await page.getByRole("button", { name: "Save resume" }).click();
+  await expect(page.getByText("Open resume")).toBeVisible();
   const { click, state, roles } = await seed(page);
   await page.getByLabel("Filter by type").selectOption("Behavioral");
   await page.getByLabel("Filter by role").selectOption(roles[0].id);
@@ -495,7 +498,6 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   const response = page.getByLabel("Your response");
   const library = await page.context().newPage();
   await library.goto("/experience");
-  await library.getByText("Open and edit").click();
   await response.selectText();
   await response.press("Backspace");
   await page.getByText("Start from a private story").click();
@@ -1117,7 +1119,7 @@ for (const kind of ["criterion", "rewrite"]) {
     }
     const other = await page.context().newPage();
     await other.goto(page.url());
-    await other.getByRole("button", { name: "Resume practice" }).click();
+    await expect(other.getByLabel("Your response")).toHaveValue(answer);
     await click("Approve and send");
     await expect(page.getByText("Cancel request")).toBeVisible();
     await other.getByLabel("Your response").fill("Newer saved answer.");

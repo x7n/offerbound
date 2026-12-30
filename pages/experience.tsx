@@ -1,3 +1,6 @@
+import { useReviewChecks } from "../resume/ReviewChecks";
+import { findingLabel, findings as checkFindings, matchesCheck, overrides } from "../resume/checks";
+import { checkSelection } from "../resume/checkSelection";
 import { flushSync } from "react-dom";
 import { EarlierFinding, Evaluation } from "../resume/Feedback";
 import type { Confirmation } from "../resume/protocol";
@@ -12,7 +15,7 @@ import { ScanFlow } from "../resume/ScanFlow";
 import { canScanOriginal, isScanReceipt, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
-import { useEffect, useEffectEvent, useLayoutEffect, useState, useRef } from "react";
+import { useMemo, useEffect, useEffectEvent, useLayoutEffect, useState, useRef } from "react";
 import type { Workspace } from "../plan";
 import { ReceiptView } from "../AgentControls";
 import {
@@ -32,10 +35,13 @@ import {
   approvedText,
   type Change,
   type Resume,
+  independentResume,
 } from "../resume/store";
 import { DraftSharing } from "../resume/Reuse";
-import { ExperienceTabs } from "../resume/Shared";
+import { ResumeReview } from "../resume/ResumeReview";
+import { reviewDocument } from "../resume/recognition";
 import { BlankEditor, ResumeFields } from "../resume/BlankEditor";
+import { SharedRecords } from "../resume/Shared";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
@@ -117,6 +123,7 @@ function ExperienceLibrary(workspace: Workspace) {
   const current = records?.find((item) => item.id === selected);
   const [blank, setBlank] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
+  const [follow, setFollow] = useState(true);
   const [importStatus, setImportStatus] = useState("");
   const [notice, setNotice] = useState("");
   const deletions = useRef<BroadcastChannel | null>(null);
@@ -251,42 +258,41 @@ function ExperienceLibrary(workspace: Workspace) {
         )}
         {/* Keep the intake mounted so Back preserves the chosen transfer scope. */}
         <div hidden={blank}>
-          <ExperienceTabs busy={libraryBusy || !!importStatus} restoreId={workspace.plan.restoreId}>
-            {notice && <p role="status">{notice}</p>}
-            {records.length && selected !== "" ? (
-              <Library
-                onBlank={onBlank}
-                busy={libraryBusy}
-                setBusy={setLibraryBusy}
-                records={records}
-                open={open}
-                plan={workspace.plan}
-                removed={deleted}
-              />
-            ) : (
-              <Import
-                onBlank={onBlank}
-                status={importStatus}
-                setStatus={setImportStatus}
-                onCancel={
-                  records.length ? () => open(initialSelection(records)) : undefined
-                }
-                workspace={workspace}
-                onCreate={(r, approval) => {
-                  setImportStatus("");
-                  setApprovedScan(approval ? { id: r.id, approval } : undefined);
-                  setRecords((rows) => [r, ...(rows ?? [])]);
-                  setSelected(r.id);
-                  setNotice("");
-                }}
-              />
-            )}
-          </ExperienceTabs>
+          {notice && <p role="status">{notice}</p>}
+          {records.length && selected !== "" ? (
+            <Library
+              onBlank={onBlank}
+              busy={libraryBusy}
+              setBusy={setLibraryBusy}
+              records={records}
+              open={open}
+              plan={workspace.plan}
+              removed={deleted}
+            />
+          ) : (
+            <Import follow={follow} setFollow={setFollow}
+              onBlank={onBlank}
+              status={importStatus}
+              setStatus={setImportStatus}
+              onCancel={
+                records.length ? () => open(null) : undefined
+              }
+              workspace={workspace}
+              onCreate={(r, approval) => {
+                setImportStatus("");
+                setApprovedScan(approval ? { id: r.id, approval } : undefined);
+                setRecords((rows) => [r, ...(rows ?? [])]);
+                setSelected(r.id);
+                setNotice("");
+              }}
+            />
+          )}
+          <SharedRecords busy={libraryBusy || !!importStatus} restoreId={workspace.plan.restoreId} />
         </div>
       </>
     );
   return (
-    <Studio
+    <Studio follow={follow} setFollow={setFollow}
       key={current.id}
       initial={current}
       approval={
@@ -322,6 +328,7 @@ function ExperienceLibrary(workspace: Workspace) {
 }
 
 function Studio({
+  follow, setFollow,
   duplicate,
   initial,
   approval,
@@ -333,6 +340,8 @@ function Studio({
   onDeleted,
   notice,
 }: {
+  follow: boolean;
+  setFollow: (value: boolean) => void;
   duplicate: (copy: Resume, navigate: boolean) => void;
   onDeleted: () => void;
   notice: string;
@@ -358,6 +367,7 @@ function Studio({
   const latest = useRef(record);
   const saved = useRef(recovery?.expected ?? initial.draft.revision);
   const writing = useRef(false);
+  const pendingWrite = useRef<Promise<boolean> | undefined>(undefined);
   const [state, setState] = useState<"Saved" | "Saving" | "Unsaved">(
     recovery ? "Unsaved" : "Saved",
   );
@@ -390,6 +400,7 @@ function Studio({
     channel.onmessage = ({ data }) => externalSave(data);
     return () => channel.close();
   }, [revisionChannel]);
+  const [tools, setTools] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
   const [pendingCopies, setPendingCopies] = useState(0);
   const [committing, setCommitting] = useState(false);
@@ -454,6 +465,10 @@ function Studio({
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
+    if (draft.evaluation && !matchesCheck(draft.evaluation, checkSelection(draft, draft.evaluation.summary, undefined, draft.evaluation.version).task)) {
+      (draft.earlierEvaluations ??= []).push(draft.evaluation);
+      delete draft.evaluation;
+    }
     const previous = latest.current;
     const receipt = draft.receipts[previous.draft.receipts.length];
     const companiesChanged =
@@ -480,7 +495,9 @@ function Studio({
     pending.set(record.id, { record: latest.current, expected: saved.current });
     setRecord(latest.current);
     setMessage("");
-    return flush(receipt ? previous : undefined);
+    if (writing.current) return false;
+    pendingWrite.current = flush(receipt ? previous : undefined);
+    return pendingWrite.current;
   }
   const { draft, source } = record;
   const approved = approvedText(record);
@@ -515,8 +532,11 @@ function Studio({
     story.wording = confirmation.wording;
     story.approved = false;
     story.confirmation = confirmation;
-    next.revision++;
     if (next.baseline) next.baseline.changed = true;
+    return commitRewrite(next, signal);
+  }
+  async function commitRewrite(next: Resume["draft"], signal: AbortSignal) {
+    next.revision++;
     let locked = false;
     try {
       const changed = await save(record.id, next, draft.revision, () => {
@@ -546,10 +566,13 @@ function Studio({
   const canSnapshot = ready && !empty && !unchanged;
   async function snapshot() {
     if (!canSnapshot || writing.current) return;
+    return commitVersion(record);
+  }
+  async function commitVersion(current: Resume) {
     setCommitting(true);
     setVersionError("");
     try {
-      const next = await saveVersion(record);
+      const next = await saveVersion(current);
       onSaved(next);
       back(
         "Version " + next.draft.versions!.length + " saved in this browser.",
@@ -596,8 +619,62 @@ function Studio({
       );
     }
   }
+  // Leaving an inline field can start the last draft write on pointer-down.
+  // A single click must include that revision, even on slow storage.
+  async function saveReview() {
+    checks.stop();
+    if (writing.current && !(await pendingWrite.current)) return;
+    if (retired.current || latest.current.draft.revision !== saved.current) return;
+    if (matchesVersion(latest.current)) return back("");
+    if (hasResumeContent(latest.current.draft)) await commitVersion(latest.current);
+  }
+  const document = useMemo(() => reviewDocument(source, draft), [source, draft]);
+  const [localRun, setLocalRun] = useState(0);
+  const checks = useReviewChecks(record, workspace, ready && !tools && !upload.running, upload.stale, () => latest.current, change, {busy, setBusy, activeRef: request, commitRewrite});
+  if (!source.blank && !tools) {
+    const part = upload.progress ? upload.progress.part : "profile";
+    const stopped = upload.retry && upload.run > localRun;
+    const shown = upload.running ? upload.progress?.document : stopped ? undefined : document;
+    const activity = upload.running ? {
+      completed: upload.progress?.completed, target: upload.progress?.target, visible: upload.progress?.visible ?? ["profile" as const],
+      part, paused: upload.paused, togglePause: upload.togglePause,
+      stop: () => request.current?.abort(),
+    } : undefined;
+    return <div className="studio" inert={committing}>
+      <ResumeReview completion={!upload.running && !upload.stale && state!=="Unsaved" ? upload.completion : undefined} checks={shown && !upload.running ? checks : undefined} follow={follow} setFollow={setFollow} name={resumeName(record)} rename={value => change(d => { d.name = value; })} document={shown} change={change}
+        original={source.text && <>
+          <strong>{source.name}</strong>
+          <div className="source" tabIndex={0} aria-label="Original resume text">{source.text}</div>
+          <button onClick={() => download(source.file ?? new Blob([source.text], { type: "text/plain" }),
+            source.file?.name ?? "original.txt")}>Download original</button>
+        </>}
+        footer={!upload.running && (
+          <div className="actions">
+            <button disabled={!canNavigate || !!checks.live} onClick={() => back("")}>Saved resumes</button>
+            <button disabled={!canNavigate || !!checks.live} onClick={() => { setTools(true); window.scrollTo(0, 0); }}>Resume tools</button>
+            <small role="status">{state} in this browser</small>
+          </div>
+        )}
+        activity={activity} save={shown && !busy && !empty && !upload.stale && state !== "Unsaved" ? saveReview : undefined}
+        status={upload.running ? (part ? "Scanning " + (part === "experience" ? "Work Experience" : part) : "Checking results") + " · " + upload.status :
+          stopped ? "Scan stopped. Retry or review the local extraction." :
+          (upload.run && !upload.retry ? upload.status + " " : "") + "Check the details. Changes apply to this resume."}>
+        {notice && <p role="status">{notice}</p>}
+        {(message || versionError) && <p role="alert">{message || versionError}</p>}
+        {state === "Unsaved" && <p role="alert">Could not save changes in this browser.
+          <button onClick={() => flush()}>Retry save</button></p>}
+        {!upload.running && stopped && <button onClick={() => setLocalRun(upload.run)}>Review local results</button>}
+        {!upload.running && upload.stale && <p role="alert">Another tab changed this draft. Reopen before editing.</p>}
+        {!upload.running && upload.retry && (upload.run > 0 || approval?.warning) &&
+          <p role="alert">{upload.status}</p>}
+        {!checks.live && !upload.running && !upload.stale && canScanOriginal(draft) && upload.retry && upload.run > 0 &&
+          <ResumeScan workspace={workspace} source={source.text} start={upload.start} />}
+      </ResumeReview>
+    </div>;
+  }
   return (
     <div className="studio" inert={committing}>
+      {!source.blank && <button disabled={!ready} onClick={() => { setTools(false); window.scrollTo(0, 0); }}>Back to review</button>}
       {notice && <p role="status">{notice}</p>}
       <div className={upload.running ? "intro scanning" : "intro"}>
         <span className="cap">
@@ -605,7 +682,7 @@ function Studio({
             ? source.name
             : scan
               ? "Resume scan"
-              : "Experience · Resume studio"}
+              : "Resume studio"}
         </span>
         <h1 tabIndex={-1}>
           {upload.running ? (
@@ -719,9 +796,9 @@ function Studio({
             </select>
           </label>
         )}
-        {!source.blank && !upload.running && <SourceReview record={record} />}
+        {!source.blank && !upload.running && <SourceReview rows={document.rows} />}
         {source.blank ? (
-          <span className="pill">Blank draft</span>
+          <span className="pill">{independentResume(source) ? "Restored import" : "Blank draft"}</span>
         ) : (
           <details>
             <summary>Show original resume · {source.name}</summary>
@@ -773,7 +850,7 @@ function Studio({
               setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),
               stale: upload.stale, pending: upload.stale ? undefined : progress,
             }}>
-            <DraftSharing value={{ setPendingCopies, record, canShare: state === "Saved" && !upload.stale }}>
+            <DraftSharing value={{ independent: independentResume(source), setPendingCopies, record, canShare: state === "Saved" && !upload.stale }}>
               <Editor
                 key={editorKey}
                 record={record}
@@ -871,6 +948,29 @@ function Studio({
               </details>
             )}
           </section>
+          {!!draft.earlierEvaluations?.length && (
+            <details>
+              <summary>Earlier evaluations ({draft.earlierEvaluations.length})</summary>
+              {draft.earlierEvaluations.map(result => (
+                <details key={result.requestId}>
+                  <summary>{result.rubric.version} · Revision {result.revision} · {result.records.length} checked</summary>
+                  {result.document && <>
+                    <strong>{result.document.filename} · v{result.document.version}</strong>
+                    <pre className="source">{result.document.markdown}</pre>
+                  </>}
+                  {Object.entries(result.document ? overrides(result.rubric) : result.rubric.criteria).map(([key,text]) => <p key={key}>{key} · {text}</p>)}
+                  {result.records.map(row => row.review ? <div key={row.itemId}>
+                    <strong>{row.review.verdict}</strong>
+                    {row.review.recommendations.map((r, i) => <p key={i}>
+                      {r.action} · {r.evidence.map(e => "“" + e.quote + "”").join(" + ")} · {r.reason} {r.question}
+                    </p>)}
+                  </div> : checkFindings(row).map(gap => <p key={row.itemId + gap.criterion}>
+                    <strong>{findingLabel(gap)}</strong> · “{gap.quote}” {gap.reason} {gap.question}
+                  </p>))}
+                </details>
+              ))}
+            </details>
+          )}
           {!!draft.receipts.length && (
             <details>
               <summary>Agent receipts ({draft.receipts.length})</summary>

@@ -36,12 +36,27 @@ export const signal = z.object({
   source: z.string(),
   notes: z.string(),
 });
+export const categoryLabels = {
+  ownership: "Ownership & initiative",
+  results: "Delivering results",
+  collaboration: "Collaboration",
+  influence: "Communication & influence",
+  conflict: "Conflict & feedback",
+  judgment: "Judgment & trade-offs",
+  customer: "Customer focus",
+  learning: "Learning & adaptability",
+  lead: "Leadership & coaching",
+  problems: "Problem solving",
+};
+const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]);
 export const prompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
   version: z.number().int().positive().optional(),
   focus: z.array(focus).optional(),
   criteria: z.array(z.string()).optional(),
+  categoryIds: z.array(category).optional(),
+  companies: z.union([z.literal("all"), z.array(z.uuid()).min(1)]).optional(),
   text: nonblank,
   detail: z.string(),
   roles: z.array(z.uuid()),
@@ -171,6 +186,21 @@ export type Prompt = z.infer<typeof prompt>;
 export type Application = z.infer<typeof application>;
 export type Scheduled = z.infer<typeof scheduled>;
 export type Practice = z.infer<typeof practice>;
+
+export function startPractice(
+  scope: Pick<Session, "question" | "role" | "round" | "label">,
+): Session | undefined {
+  if (scope.question.type === "Coding") return;
+  return {
+    ...scope,
+    question: scope.question.type === "Behavioral" ? scope.question : { ...scope.question, criteria: undefined },
+    id: crypto.randomUUID(),
+    answer: "",
+    revision: 0,
+    evaluations: [],
+    changes: [],
+  };
+}
 
 export function matchesDraft(
   draft: Session,
@@ -348,6 +378,25 @@ export function comparePreparation(a: PreparationCandidate, b: PreparationCandid
   );
 }
 
+// Keep the source record for edits. Only its original company owns role IDs.
+export function questionBank(plan: Plan, company?: Company) {
+  const records = new Map<string, { owner?: Company; original: Prompt; question: Prompt }>();
+  function collect(questions?: Prompt[], owner?: Company) {
+    for (const original of questions ?? []) {
+      const scope = original.companies ?? (owner ? [owner.id] : "all");
+      if (company && scope !== "all" && !scope.includes(company.id)) continue;
+      if (records.has(original.id)) continue;
+      const restricted = company ? owner?.id === company.id
+        : scope !== "all" && scope.every(id => id === owner?.id);
+      const question = restricted ? original : { ...original, roles: [] };
+      records.set(original.id, { owner, original, question });
+    }
+  }
+  collect(plan.questions);
+  for (const owner of plan.companies) collect(owner.questions, owner);
+  return [...records.values()];
+}
+
 export function preparation(
   company: Company,
   role: Role,
@@ -356,6 +405,7 @@ export function preparation(
   now: string,
 ) {
   const records = history(plan);
+  const library = questionBank(plan, company).map(entry => entry.question);
   const dates = (company.applications ?? [])
     .filter((a) => a.role === role.id)
     .flatMap((a) =>
@@ -392,7 +442,7 @@ export function preparation(
     const schedule = dates
       .filter((s) => (s.expected ?? s.id) === r.id && s.active)
       .sort(compareSlots)[0];
-    const questions = (company.questions ?? []).filter(
+    const questions = library.filter(
       (q) =>
         (q.type === r.type || r.type === "Other") &&
         (!q.roles.length || q.roles.includes(role.id)),

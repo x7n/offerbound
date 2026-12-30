@@ -1,6 +1,6 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { promotionSource, sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { assignment, promotionSource, sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
 import { requiresCitation } from "../resume/evaluation";
 import { backupConfirmation, savedRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
@@ -9,13 +9,14 @@ const text = z.string();
 const story = z.object({
   id: z.uuid(), title: text.optional(), context: text, contribution: text,
   outcome: text, excerpt: text, wording: text, approved: z.boolean(),
-  detected: z.boolean().optional(), proposal: text,
+  detected: z.boolean().optional(), proposal: text, sourceLine: z.int().positive().optional(),
   origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
 });
 // inspect() rejects any input changed by projection, including extra answer text.
 const savedStory = story.extend({
   confirmation: confirmation.optional(),
   legacyAuthored: z.literal(true).optional(),
+  unverifiedExcerpt: z.literal(true).optional(),
 }).transform(item => {
   const evidence = backupConfirmation(item);
   if (evidence) return { ...item, confirmation: evidence };
@@ -23,7 +24,9 @@ const savedStory = story.extend({
   return item;
 });
 const job = z.object({
+  assignment: assignment.optional(),
   id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
+  summary: text.optional(), skills: z.array(text).optional(),
   sourceBlock: text.optional(), sourceEmployer: text.optional(),
   period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
   stories: z.array(savedStory),
@@ -39,10 +42,10 @@ const content = z.object({
   companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
 });
-const sharedStory = story.omit({ origin: true }).extend({
+const sharedStory = story.omit({ origin: true, sourceLine: true }).extend({
   excerpt: z.literal(""), proposal: z.literal(""), approved: z.literal(false), detected: z.literal(false).optional(),
 });
-const sharedRole = job.omit({ sourceBlock: true, sourceEmployer: true }).extend({
+const sharedRole = job.omit({ assignment: true, summary: true, skills: true, sourceBlock: true, sourceEmployer: true }).extend({
   stories: z.array(sharedStory),
 });
 export const shared = z.object({
@@ -54,6 +57,7 @@ export const shared = z.object({
   revision: z.int().positive(),
 });
 export const draft = content.extend({
+  imported: z.literal(true).optional(),
   archived: z.boolean().optional(), revision: z.int().nonnegative(), versions: z.array(z.uuid()),
 }).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
 export const version = content.extend({
@@ -70,8 +74,26 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
       throw new Error("Missing source block");
     blocks.set(block, []);
   }
+  // Tables and assignment lists cite individual rows instead of role blocks.
+  // Rebuild only the excerpts carried by the draft and its immutable versions.
+  const lines = new Map<string, { line: number; excerpt: string }>();
   const history = records.map(({ companies }) => {
     const groups = companies.map(({ roles }) => roles.flatMap(role => {
+      for (const item of role.stories) {
+        const { sourceLine, excerpt, origin, proposal } = item;
+        if (item.unverifiedExcerpt && sourceLine) throw new Error("Unverified line citation");
+        if (!sourceLine || !excerpt || origin || proposal) continue;
+        if (checks && !checks.containsLine(sourceLine, excerpt)) {
+          // Export only. The IndexedDB snapshot is detached from stored records.
+          // Preserve edited text without attributing it to the original.
+          if (item.approved) throw new Error("Unverified line citation");
+          delete item.sourceLine;
+          item.unverifiedExcerpt = true;
+          item.detected = true;
+          continue;
+        }
+        lines.set(sourceLine + ":" + excerpt, { line: sourceLine, excerpt });
+      }
       const sources = new Set([role.sourceBlock, ...role.stories.map(item => item.origin?.block)]);
       return [...sources].filter((block): block is string => !!block && savedRole(block));
     }));
@@ -81,7 +103,7 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
   });
   const approved = records.flatMap(({ companies }) => companies.flatMap(({ employer, roles }) =>
     roles.flatMap(role => role.stories.filter(item => item.approved).map(item => ({
-      item, role, employer, block: item.proposal ? item.origin?.block : role.sourceBlock,
+      item, role, employer, block: item.sourceLine ? undefined : item.proposal ? item.origin?.block : role.sourceBlock,
     })))));
   for (const { item, role, employer, block } of approved) {
     if (!block || !item.proposal || item.origin?.employer || !role.sourceEmployer) continue;
@@ -106,14 +128,16 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
     promotions.set(block, employer);
   }
   const ordered = [...blocks].flatMap(([block, children]) => promotions.has(block) ? [] : [block, ...children]);
-  const retained = sourceChecks({ text: "", blocks: ordered });
+  const source = { name: "Untitled resume", blank: true, text: "", blocks: ordered,
+    lineCitations: [...lines.values()] };
+  const retained = sourceChecks(source);
   for (const { item, role, employer, block } of approved) {
-    if ((requiresCitation(item) && (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
+    if ((requiresCitation(item) && ((block ? !blocks.has(block) : !item.sourceLine) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
         !retained.supports(item, { employer, ...role }) ||
         (checks && !checks.supports(item, { employer, ...role })))
       throw new Error("Unverified resume citation");
   }
-  return { name: "Untitled resume", blank: true, text: "", blocks: ordered };
+  return source;
 }
 
 function legacyTemplate(value: unknown) {
@@ -175,6 +199,7 @@ export async function readUnlocked() {
     return {
       shared: records,
       drafts: rows.map((row: Partial<Draft>, index) => ({
+        imported: sources[index].blank ? sources[index].imported : true,
         resumeId: ids[index], name: row.name, companies: row.companies,
         template: row.template === undefined ? legacyTemplate(row.contact) : row.template,
         archived: row.archived, targetCompany: row.targetCompany, targetRole: row.targetRole,

@@ -143,7 +143,7 @@ export function Library({
         <div className="actions">
           {!draft.archived && (
             <button onClick={() => open(id)}>
-              {latest || source.blank ? "Open and edit" : "Continue review"}
+              {source.blank ? "Open and edit" : latest ? "Open resume" : "Continue review"}
             </button>
           )}
           <button
@@ -186,7 +186,7 @@ export function Library({
   return (
     <div className="studio" inert={busy}>
       <div className="intro">
-        <span className="cap">Experience · Resume studio</span>
+        <span className="cap">Resume studio</span>
         <h1 tabIndex={-1}>
           Saved <em>resumes</em>
         </h1>
@@ -196,7 +196,7 @@ export function Library({
         </p>
         <div className="actions">
           <button className="main" onClick={() => open("")}>
-            Upload or paste resume
+            Import resume
           </button>
           <button disabled={!onBlank} onClick={onBlank}>
             Start blank

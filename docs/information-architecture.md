@@ -24,9 +24,9 @@ people edit there. A summary elsewhere links to the same record.
 | Targets | Companies, Roles, Goals | Choose a direction early. |
 | Openings | Pipeline, Job detail | Review a posting and prepare to apply. |
 | Applications | Status list, Interviews, Offers | Track interview rounds. |
-| Experience | Saved resumes, [other areas](#experience) | Reuse evidence. |
-| Practice | Plan, Questions, Mock, History, Readiness | Rehearse and assess. |
-| Settings | Personal agents, General | Manage connections and preferences. |
+| Resume | Saved resumes, [other areas](#resume) | Reuse evidence. |
+| Question Bank | Private and starter questions | Practice and review work. |
+| Settings | Personal agents, Runbooks, General | Set preferences and rules. |
 
 ### Today
 
@@ -60,7 +60,7 @@ people edit there. A summary elsewhere links to the same record.
   design.” Link a goal to zero or more companies or roles and open the
   relevant Practice plan. A broad goal can precede choosing a company.
 
-### Practice
+### Question Bank
 
 - **Plan** owns the longer preparation sequence, skill priorities and
   suggested repetitions. Schedule one item into Today or start it now.
@@ -94,7 +94,7 @@ people edit there. A summary elsewhere links to the same record.
   and offer in Applications.
   Retain the posting snapshot used for fit. Map each requirement to
   selected facts or explicit gaps. Link a tailored resume version from
-  Experience. Record approval, export and manual submission separately.
+  Resume. Record approval, export and manual submission separately.
   Only the candidate's confirmation marks an application submitted.
 - **Status list** tracks applications across companies through interviews
   and outcome. Open the company record to edit an application or round.
@@ -103,7 +103,7 @@ people edit there. A summary elsewhere links to the same record.
   debrief. Link a rehearsal from Practice. An offer owns terms, deadline
   and decision. Closing a job keeps its history and target intact.
 
-### Experience
+### Resume
 
 - **Profile** owns contact details, work authorization, links and custom
   fields. **Work Experience** owns employers, roles and their stories.
@@ -127,7 +127,7 @@ Infrastructure. Keep sibling views close to their record.
 **Mobile.** Keep the same order and labels. Let section links wrap
 when they no longer fit in one row.
 Keep the local level separate. Replace its row with a named disclosure
-such as “Practice views · History” as soon as the row would wrap. Opening
+such as “Question Bank views · History” as soon as the row would wrap. Opening
 it shows every sibling in desktop order with the current one marked.
 Use the same rule for job detail views. Never require a horizontal swipe
 to discover a destination.
@@ -229,17 +229,17 @@ These synthetic checks describe expected behavior for design review.
    remain intact. Schedule the same question for Today. Expect one
    question, one remaining link and an empty Openings pipeline.
 2. **External rehearsal.** Practice the question in a separate editor.
-   In Practice / History log the attempt without a goal or skill. Select
+   In Question Bank / History log the attempt without a goal or skill. Select
    one paragraph for assessment. Cancel the transfer and verify the
    attempt remains. Retry with that paragraph only. Find the assessed
    attempt in Unassigned. Select the Northstar reliability goal alone
    and verify readiness is unchanged. Add the failover skill. Trace one
-   new assessed attempt from Today through Practice to the session.
+   new assessed attempt from Today through Question Bank to the session.
    A separate Lakefield goal stays unchanged. Usage distinguishes a
    reported zero output from an unreported input.
 3. **Fit and application.** Save a Northstar opening in Openings. Compare
    the posting with two selected facts. Leave an unsupported requirement
-   as a gap. Review the tailored draft in Experience, approve and export.
+   as a gap. Review the tailored draft in Resume, approve and export.
    Expect the job to remain unsubmitted until the candidate applies on
    the employer site and records submission in Openings.
 4. **Interview and debrief.** Open tomorrow's round from Today on mobile.

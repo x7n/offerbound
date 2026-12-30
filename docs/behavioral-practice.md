@@ -1,4 +1,4 @@
-# Company question practice v1
+# Question Bank and company practice
 
 This slice of [#14](https://github.com/x7n/offerbound/issues/14) covers private
 questions and behavioral practice. See also [system design
@@ -6,13 +6,32 @@ practice](system-design-practice.md). Coding stays authoring-only.
 Public changes belong in
 [#17](https://github.com/x7n/offerbound/issues/17).
 
+## Question Bank at `/practice`
+
+- QB-1 and QB-2. The global list shows each private ID once. Company, type
+  and behavioral category filters intersect. Global Add starts with All
+  companies, including future targets. A company view starts with that
+  company. Editing either projection updates the original versioned record.
+  Legacy records stay with their original company and retain its role rules.
+- QB-3 and PH-1. Unfiltered practice is independent. Choosing a company
+  uses that company’s sessions and runbook. A role-only prompt requires a
+  matching role or an explicit role choice. The URL keeps filters and launch
+  context for Back and reload. The saved draft retains its prompt snapshot.
+- PH-2. Private history follows the attempt context. Starter questions keep
+  their catalog IDs, existing deep links, Today coverage and assessment links.
+  A global starter launch leaves the current target selection intact.
+
 ## Launch and persistence
 
 - QB-1 and QB-2. Type and Role default to All on one row. Match both filters,
   including company-wide prompts for any role. Trim-check the prompt, preserve
   formatting and snapshot its type, details, selected criteria and version.
   Empty role lists mean all roles in this company.
-- QB-3 and QB-4. Practice question opens the displayed prompt. Browse questions
+- QB-3 and QB-4. Select a prompt or its practice button to open the
+  saved draft or start writing immediately ([#70](https://github.com/x7n/offerbound/issues/70)).
+  Back to questions restores the list and filters. A shared prompt keeps
+  one ID. The selected company owns this attempt, independent of which
+  company owns the question. Browse questions
   on an expected interview locks its role and compatible type. Other interviews
   allow any supported type. Leave round returns to standalone browsing.
 - PH-1. The session identity includes question type, company and question IDs,
@@ -39,8 +58,10 @@ Public changes belong in
   with readable progress even when animation is disabled.
 - RB-1 through RB-3. The [versioned rubric](../runbook.ts) selects an
   engineering expectation by role title and level, falling back to a labeled
-  general baseline. Select criteria per question or leave the selection
-  empty to use them all. Each finding gives an
+  general baseline. After saving a private behavioral question, open Edit
+  question and expand Evaluation details to edit or clear the competency
+  and criteria. An empty selection uses all criteria. Category tags only
+  organize questions. Each finding gives an
   expectation, verbatim evidence when present, judgment, explanation and
   follow-up. Below bar requires contrary evidence. Missing evidence warrants
   Insufficient evidence. Core requests exclude company signals. Each documented

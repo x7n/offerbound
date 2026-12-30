@@ -240,7 +240,7 @@ test("SD: invisible shapes survive reopening without qualifying for finish", asy
     localStorage.setItem(key, JSON.stringify(plan));
   }, key);
   await page.reload();
-  await click("Resume practice");
+  await expect(page.getByLabel("Design notes")).toBeEditable();
   await notes.fill("");
   const draft = (await state()).sessions[0];
   expect(draft.answer).toBe("");
@@ -251,7 +251,7 @@ test("SD: invisible shapes survive reopening without qualifying for finish", asy
     { id: "boundary", opacity: 0 },
   ]);
   await page.reload();
-  await click("Resume practice");
+  await expect(page.getByLabel("Design notes")).toBeEditable();
   for (const name of ["Check architecture", "Evaluate full design", "Finish practice"])
     await expect(page.getByRole("button", { name })).toBeDisabled();
   await notes.fill("Queue");
@@ -392,7 +392,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   expect(rect.width).toBeGreaterThan(30);
   expect((await state()).practice).toBeFalsy();
   await page.reload();
-  await click("Resume practice");
+  await expect(page.getByLabel("Design notes")).toBeEditable();
   await expect(canvas).toBeVisible();
   await expect(page.getByLabel("Design notes")).toHaveValue("Delayed queue");
   await canvas.click();
@@ -555,8 +555,7 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
     (await state()).sessions[0].design.reports[1].cards[0].receipt.profileName,
   ).toBe("Alternate");
   await page.reload();
-  await page.getByLabel("Filter by role").selectOption(role.id);
-  await click("Resume practice");
+  await expect(page.getByLabel("Design notes")).toBeEditable();
   await expect(
     page.locator("#design-Requirements").getByText("Draft check · Senior"),
   ).toBeVisible();
@@ -681,7 +680,7 @@ test("SD: Back from Settings keeps practice open after a section link", async ({
   await click("Practice question");
   const notes = page.getByLabel("Design notes");
   await notes.fill("Bound retries during failover.");
-  await page.getByRole("link", { name: "Architecture", exact: true }).click();
+  await page.getByRole("link", { name: "High-level design", exact: true }).click();
   await expect(page).toHaveURL(/#design-Architecture$/);
   const section = page.url();
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();

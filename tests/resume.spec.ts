@@ -705,23 +705,28 @@ async function start(page: Page, connected = false, original = source) {
     await connectSyntheticAgents(page);
   }
   await page.goto("/experience");
+  if (connected) await page.getByText("Scan options and limits").click();
   if (connected) await page.getByLabel("Keep everything local").check();
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   await page.getByLabel("Paste resume").fill(original);
-  await page.getByText("Review input").press("Enter");
+  await page.getByText("Scan text").press("Enter");
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 }
 test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await page.goto("/");
   const today = page.getByRole("heading", { name: "Today" });
-  const enter = page.getByRole("link", { name: "Experience" });
-  const importer = page.getByRole("heading", { name: "Upload a resume" });
-  const studio = page.getByRole("heading", { name: "Your resume" });
+  const enter = page.getByRole("link", { name: "Resume", exact: true });
+  const importer = page.getByRole("heading", { name: "Import a resume" });
+  const studio = page.getByRole("heading", { level: 1 });
   await expect(today).toBeVisible();
   await enter.press("Enter");
   await expect(importer).toBeFocused();
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   await page.getByLabel("Paste resume").fill(source);
-  await page.getByText("Review input").press("Enter");
+  await page.getByText("Scan text").press("Enter");
   await expect(studio).toBeFocused();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText("Import another resume").press("Enter");
   await expect(importer).toBeFocused();
   await page.getByText("Back to library").press("Enter");
@@ -730,6 +735,7 @@ test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await expect(today).toBeVisible();
   await enter.press("Enter");
   await expect(studio).toBeFocused();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText("Edit profile").press("Enter");
   const contact = page.getByLabel("Email", { exact: true });
   await contact.fill("Local note");
@@ -739,13 +745,15 @@ test("keyboard entry focuses each Experience view once", async ({ page }) => {
 
 test("both settings links keep Experience open", async ({ page }) => {
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await paste.fill(source);
   await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/agents$/);
   await page.goBack();
   await expect(paste).toHaveValue(source);
-  await page.getByText("Review input").click();
+  await page.getByText("Scan text").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.locator(".requests").getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/agents$/);
   await page.goBack();
@@ -759,10 +767,12 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
   await page.goto("/agents");
   await page.getByLabel("Appearance").selectOption(test.info().project.name === "mobile" ? "dark" : "light");
   await page.goto("/experience");
+  await page.getByText("Paste text", { exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await expect(paste).toHaveAttribute("placeholder", "Paste resume text here");
   await expect(paste).toHaveCSS("text-align", "left");
   await expectControlEdge(paste);
+  await page.getByText("Upload file", { exact: true }).click();
   await expect(page.getByText("PDF, Word (.docx), Markdown or TXT")).toBeVisible();
   const upload = page.locator("input[type=file]");
   await upload.setInputFiles({
@@ -785,10 +795,10 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
     buffer: original,
   });
   await expect(
-    page.getByText("Show original resume", { exact: false }),
+    page.getByRole("tab", { name: "Original" }),
   ).toBeVisible();
   await page.reload();
-  await page.getByText(/Show original resume/).click();
+  await page.getByRole("tab", { name: "Original" }).click();
   await expect(page.locator(".source").first()).toHaveText(source);
   const file = page.waitForEvent("download");
   await page.getByText("Download original").click();
@@ -804,13 +814,15 @@ test("paste fallback retains the scanned file and excludes reference contact", a
   await expect(page.getByText(/scan\.pdf/)).toBeVisible();
   const paste = "Sam Rivera\nReferences\nref@example.test";
   await page.getByLabel("Paste resume").fill(paste);
-  await page.getByText("Review input").click();
+  await page.getByText("Scan text", { exact: true }).click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
-  await page.getByText(/Show original resume · scan\.pdf/).click();
+  await page.getByRole("tab", { name: "Original" }).click();
   await expect(page.locator(".source").first()).toHaveText(paste);
-  await page.getByText("Edit profile").click();
+  await page.getByRole("tab", { name: "Structured" }).click();
+  await page.getByRole("button", { name: "Edit Email", exact: true }).click();
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
+  await page.getByRole("tab", { name: "Original" }).click();
   const file = page.waitForEvent("download");
   await page.getByText("Download original").click();
   expect(await readFile(await (await file).path())).toEqual(buffer);
@@ -888,6 +900,7 @@ test("manual approval, reapproval, keyboard folds, history and reduced motion", 
     "Built tests.",
   );
   await page.reload();
+  await page.getByText("Resume tools", { exact: true }).click();
   const head = page.locator(".company-head");
   await expect(head).toHaveAttribute("aria-expanded", "false");
   await head.press("Enter");
@@ -1271,6 +1284,7 @@ test("partial sections survive edits, cancellation and rejected output, then rev
   );
   await expect(text("Saved in this browser")).toBeVisible();
   await page.reload();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(text("Scope finding")).toBeVisible();
   await expect(text("Impact finding")).toHaveCount(0);
   await expect(text("Overall finding")).toHaveCount(0);
@@ -1290,13 +1304,14 @@ test("concurrent tabs preserve the unsaved draft through navigation", async ({
   await start(page);
   const other = await context.newPage();
   await other.goto("/experience");
+  await other.getByText("Resume tools", { exact: true }).click();
   await other.getByText("Edit profile").click();
   await page.getByText("Add company").click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await other.getByLabel("Email", { exact: true }).fill("Private local note");
   await expect(other.locator("main [role=alert]")).toContainText("Save failed");
   await other.getByRole("link", { name: "Today" }).click();
-  await other.getByRole("link", { name: "Experience" }).click();
+  await other.getByRole("link", { name: "Resume", exact: true }).click();
   await expect(other.getByText("Private local note")).toBeVisible();
   await page.reload();
   await expect(
@@ -1360,39 +1375,40 @@ test("read text PDF and Word paragraphs locally without replacing the original",
     await page
       .locator("input[type=file]")
       .setInputFiles({ name, buffer, mimeType: "application/octet-stream" });
-    await page.getByText(/Show original resume/).click();
-    await expect(page.locator(".intro .source")).toContainText("Built tests.");
+    await page.getByRole("tab", { name: "Original" }).click();
+    await expect(page.locator(".source")).toContainText("Built tests.");
     if (name.endsWith(".docx"))
-      expect(await page.locator(".intro .source").textContent()).toContain(
+      expect(await page.locator(".source").textContent()).toContain(
         "NORTHWIND\nStaff Engineer",
       );
-    await page.getByText(/Show original resume/).click();
-    await expect(page.locator(".company-head")).toHaveCount(1);
+    await page.getByRole("tab", { name: "Structured" }).click();
+    await expect(page.locator(".review-company")).toHaveCount(1);
     await expect(page.getByText("ada@example.test", { exact: true })).toBeVisible();
     await expect(page.getByText("https://ada.test", { exact: true })).toBeVisible();
-    await page.locator(".company-head").click();
+
     if(name.endsWith(".docx")) {
-      await expect(page.getByText("Edit role")).toHaveCount(2);
-      await expect(page.getByText("Edit story")).toHaveCount(4);
-      await expect(page.locator(".folder-body")).toContainText("Collaborated with the product manager");
-      await expect(page.getByRole("heading",{name:/Seattle/})).toBeVisible();
+      await expect(page.locator(".review-role")).toHaveCount(2);
+      await expect(page.locator(".review-role li")).toHaveCount(4);
+      await expect(page.locator(".review-company")).toContainText("Collaborated with the product manager");
+      await expect(page.getByText(/Seattle/).first()).toBeVisible();
     } else {
-      await expect(page.locator(".company-head")).toContainText("Harbor Labs");
-      await expect(page.getByText("Edit role")).toHaveCount(2);
-      await expect(page.getByText("Edit story")).toHaveCount(5);
-      await expect(page.locator(".folder-body")).toContainText("Built dashboards serving the analytics group");
-      await expect(page.locator(".folder-body")).toContainText("Led onboarding for the operations group");
-      await expect(page.locator(".folder-body")).toContainText("Migrated services to AWS across three regions");
+      await expect(page.locator(".review-company")).toContainText("Harbor Labs");
+      await expect(page.locator(".review-role")).toHaveCount(2);
+      await expect(page.locator(".review-role li")).toHaveCount(5);
+      await expect(page.locator(".review-company")).toContainText("Built dashboards serving the analytics group");
+      await expect(page.locator(".review-company")).toContainText("Led onboarding for the operations group");
+      await expect(page.locator(".review-company")).toContainText("Migrated services to AWS across three regions");
       if (name === "sample.pdf") {
         await page.getByText("Skills",{exact:true}).first().click();
         await expect(page.getByText("Java",{exact:true})).toBeVisible();
       }
     }
-    await page.getByText(/Show original resume/).click();
+    await page.getByRole("tab", { name: "Original" }).click();
     const file = page.waitForEvent("download");
     await page.getByText("Download original").click();
     expect(await readFile(await (await file).path())).toEqual(buffer);
-    await page.getByText("Import another resume").click();
+    await page.getByText("Saved resumes", { exact: true }).click();
+    await page.getByText("Import resume", { exact: true }).click();
   }
 });
 
@@ -1423,7 +1439,7 @@ test("dropped Markdown fills the local template, blank uses the same fields", as
     "## Volunteering",
     "Local mentoring.",
   ].join("\n");
-  await expect(text("Choose file")).toBeVisible();
+  await expect(text("Choose file and scan")).toBeVisible();
   await expect(text("Start a blank resume")).toHaveCount(1);
   await page.screenshot({
     path: info.outputPath("intake.png"),
@@ -1434,7 +1450,8 @@ test("dropped Markdown fills the local template, blank uses the same fields", as
     data.items.add(new File([value], "resume.md", { type: "text/markdown" }));
     return data;
   }, markdown);
-  await page.locator(".drop").dispatchEvent("drop", { dataTransfer });
+  await page.getByRole("region", { name: "Resume input" }).dispatchEvent("drop", { dataTransfer });
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(text("Sam Rivera")).toBeVisible();
   await expect(text("Candidate wording only.")).toBeVisible();
   await expect(text("they/them")).toBeVisible();
@@ -1564,6 +1581,7 @@ test("old free-form contact and companies survive a template edit", async ({
     });
   });
   await page.reload();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".resume-field").filter({ hasText: "Line one" }).click();
   const note = page.getByRole("textbox", { name: "Contact details", exact: true });
   await expect(note).toHaveValue("Line one\nLine two");
@@ -1575,6 +1593,7 @@ test("old free-form contact and companies survive a template edit", async ({
   await page.getByLabel("Full name").fill("Updated Name");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.getByText("Updated Name")).toBeVisible();
   await expect(page.getByText("Line one Line two!")).toHaveJSProperty("textContent", "Line one\nLine two!");
   await expect(page.locator(".company-head")).toContainText("Older Company");
@@ -1620,7 +1639,8 @@ test("delete affects one resume across tabs and preserves settings after reload"
     connections: ["codex", "claude"],
     companies: [{ name: "Cedar Beacon" }],
   });
-  await page.getByRole("link", { name: "Experience" }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText("Import another resume").click();
   await page.getByText("Start a blank resume").click();
   await page.getByRole("button", { name: "Save draft" }).click();
@@ -1639,6 +1659,7 @@ test("delete affects one resume across tabs and preserves settings after reload"
   for (const tab of [page, other]) {
     await expect(tab.getByText("Sam Rivera", {exact:true})).toBeVisible();
     await tab.reload();
+    await tab.getByText("Resume tools", { exact: true }).click();
     await expect(tab.getByLabel("Resume library")).toHaveCount(0);
     await expect(tab.locator(".requests")).toBeVisible();
     expect(await tab.evaluate(() => localStorage.getItem("offerbound.plan.v1"))).toBe(legacy);
@@ -1653,6 +1674,7 @@ test("headed and unheaded roles stay full width with long stories and original s
   for(const [index,header] of ["# Sam Rivera\nsam@example.test | +1 555 555 0101\n## Career History\n### Staff Engineer at Harbor Labs\nRemote | Jan 2023 - Present","Harbor Labs | Staff Engineer | 2023 - Present"].entries()){
     const markdown=[header,"+ "+long,"Led testing.","## Education","Coast College","## Skills","SQL"].join("\n");
     await page.locator("input[type=file]").setInputFiles({name:"synthetic.md",mimeType:"text/markdown",buffer:Buffer.from(markdown)});
+    await page.getByText("Resume tools", { exact: true }).click();
     const panels=page.locator(".component > summary strong");
     await expect(panels).toHaveText(["Profile","Skills","Experience","Education","Summary","Other sections"]);
     await page.locator(".company-head").click();
@@ -1683,6 +1705,7 @@ for (const mode of ["locally", "in another tab", "after navigating away"]) {
     await expect(page.getByText("Saved in this browser")).toBeVisible();
     const deleting = remote ? await context.newPage() : page;
     if (remote) await deleting.goto("/experience");
+    if (remote) await deleting.getByText("Resume tools", { exact: true }).click();
     await expect(deleting.getByText("Delete resume")).toBeVisible();
     let calls = 0;
     let release!: () => void;
@@ -1784,9 +1807,12 @@ test("a headline cannot turn profile data into experience or hide contact fields
   await page.getByText("Choose experience excerpts").click();
   await expect(page.locator(".requests .choice,.company-head")).toHaveCount(0);
   await page.getByText("Import another resume").click();
+  await page.getByText("Scan options and limits").click();
   await page.getByLabel("Keep everything local").check();
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   await page.getByLabel("Paste resume").fill("Sam Rivera\nSenior Engineer\nEmail: sam@example.test\nPhone: 555 555 0101");
-  await page.getByText("Review input").click();
+  await page.getByText("Scan text").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(page.getByText("sam@example.test",{exact:true})).toBeVisible();
   await expect(page.getByText("555 555 0101",{exact:true})).toBeVisible();
   await expect(page.locator(".company-head")).toHaveCount(0);
@@ -2076,6 +2102,7 @@ test("extraction keeps a promotion under its source employer through reload", as
   await expect(page.getByText(/Import complete/)).toBeVisible();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.locator(".company-head")).toHaveCount(1);
   await expect(page.locator(".company-head")).toContainText("Acme");
   await page.locator(".company-head").click();
@@ -2332,6 +2359,7 @@ test("recover roles from a saved source without resetting profile or original",a
   await page.getByText("Remove company").click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText("Find roles in saved text").click();
   await expect(page.locator(".company-head")).toContainText("NORTHWIND");
   await expect(page.getByText("River Chen",{exact:true})).toBeVisible();
@@ -2353,13 +2381,13 @@ test("file recognition keeps contact, wrapped evidence and consent separate", as
   await page.goto("/experience");
   const reduced = info.project.name === "mobile";
   await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
-  await page.locator(".drop").evaluate((drop) => {
+  await page.locator("main").evaluate((drop) => {
     const stages = new Set<string>();
     new MutationObserver(() => {
-      const panel = drop.matches(".running") ? drop : null;
+      const panel = drop.querySelector(".resume-review .section.running");
       const orb = panel?.querySelector(".orb3");
       if (panel && orb) stages.add([
-        panel.querySelector("[role=status]")?.textContent, getComputedStyle(panel).animationName, getComputedStyle(orb).animationName,
+        drop.querySelector(".review-status")?.textContent, getComputedStyle(panel, "::before").animationName, getComputedStyle(orb).animationName,
       ].join("/"));
       document.body.setAttribute("data-stages", Array.from(stages).join(","));
     }).observe(drop, { childList: true, characterData: true, subtree: true });
@@ -2370,6 +2398,7 @@ test("file recognition keeps contact, wrapped evidence and consent separate", as
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   const motion = reduced ? "/none/none" : "/beam/breathe";
   await expect(page.locator("body")).toHaveAttribute("data-stages",new RegExp("Reading on this device"+motion));
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.getByText(/Connect or resume scan/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   for (const value of ["Ada Moreno", "Oakland, CA", "ada@example.test", "(415) 555-0123", "https://ada.test"])
@@ -2388,9 +2417,10 @@ test("unsorted file exposes unassigned lines and preserves original bytes", asyn
   await page.goto("/experience");
   await page.locator("input[type=file]").setInputFiles({ name: "order.txt", mimeType: "text/plain", buffer });
   await expect(page.locator(".company-head")).toHaveCount(0);
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.getByText(/Unassigned text found/)).toBeVisible();
   await page.getByText("Review source matches and unassigned text").click();
-  await expect(page.locator("article").filter({ hasText: "Unassigned" })).toContainText("Built tests.");
+  await expect(page.locator("article").filter({ hasText: "Unassigned · Line 3" })).toContainText("Built tests.");
   await expect(page.getByRole("button", { name: "Add company" })).toBeVisible();
   await page.getByText(/Show original resume/).click();
   await expect(page.locator(".intro .source").first()).toHaveText(buffer.toString());
@@ -2959,8 +2989,9 @@ test("source review warns only when a mixed profile row has unmatched text", asy
   await page.locator("input[type=file]").setInputFiles({
     name: "contacts.md", mimeType: "text/markdown", buffer: Buffer.from(complete + "\n" + partial),
   });
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.getByText(/Unassigned text found/)).toBeVisible();
   await page.getByText("Review source matches and unassigned text").click();
   await expect(page.locator("article").filter({ hasText: "Profile · Line 1" })).toContainText(complete);
-  await expect(page.locator("article").filter({ hasText: "Unassigned · Line 3" })).toContainText(partial);
+  await expect(page.locator("article").filter({ hasText: "Unassigned" }).locator("p")).toHaveText(partial.split("\n"));
 });

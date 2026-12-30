@@ -180,7 +180,7 @@ export function Requests({
           storyIds: importing ? undefined : selected.map((row) => row.id),
         };
         function show(event: StreamEvent) {
-          if (event.type === "field" || event.type === "fit") throw Error();
+          if (event.type === "accepted" || event.type === "field" || event.type === "fit") throw Error();
           if (controller.signal.aborted || !workspace.isCurrent()) return;
           if (event.type === "started") {
             view.started = true;

@@ -1,3 +1,5 @@
+import { applyScan, acceptedReview } from "./applyScan";
+export { applyScan } from "./applyScan";
 import { linkFinding, reviewStories } from "./evaluation";
 import {
   useRef,
@@ -10,9 +12,7 @@ import { providers, type Receipt } from "../agents";
 import { subscribeExternalPlan } from "../plan";
 import {
   resumeRequest,
-  roleLines,
   runbook,
-  storyRows,
   validateOutput,
   type ResumeRequest,
 } from "./protocol";
@@ -23,18 +23,16 @@ import {
   scanStoryCount,
   evidence,
   resolveScan,
+  type Accepted,
   type FieldEvent,
   type Part,
   type ScanTask,
 } from "./scan";
 import { labels, type Entry } from "./Sharing";
 import {
-  appendSection,
-  applyProposal,
   currentRevision,
   sourceChecks,
   type Change,
-  type Story,
   type Draft,
   type Resume,
 } from "./store";
@@ -42,6 +40,7 @@ import {
 export type Preview = {
   task: ScanTask;
   fields: FieldEvent[];
+  progress?: ReturnType<typeof acceptedReview>;
   part?: Part;
 };
 export function currentPart(view?: Preview) {
@@ -121,134 +120,6 @@ export function PartialCard({ view, part }: { view?: Preview; part: Part }) {
       ))}
     </div>
   );
-}
-
-// Only an untouched upload can replace a local suggestion. Keep edits made
-// during the request, including removals, and preserve all omitted sections.
-export function applyScan(
-  d: Draft,
-  initial: Draft,
-  task: ScanTask,
-  { data: result, stories }: NonNullable<ReturnType<typeof resolveScan>>,
-  source: string,
-) {
-  const t = d.template;
-  for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
-    if (result.profile[key] && !initial.template[key] && !t[key])
-      t[key] = result.profile[key];
-  }
-  for (const key of ["summary", "education"] as const) {
-    if (result[key] && t[key] === initial.template[key]) t[key] = result[key];
-  }
-  for (const key of ["links", "custom"] as const) {
-    for (const row of result[key]) {
-      if (
-        task.profile.some(
-          (p) => p.field === "unassigned" && p.value === row.value,
-        ) &&
-        !initial.template[key].some((r) => r.value.includes(row.value)) &&
-        !t[key].some((r) => r.value === row.value)
-      )
-        t[key].push(row);
-    }
-  }
-  const checks = sourceChecks({ text: source });
-  const extendsBlock = (longer: string, shorter: string) =>
-    longer.startsWith(shorter) && /^\r?\n/.test(longer.slice(shorter.length));
-  const accepted: (() => void)[] = [];
-  const mapped = new Set<Story>();
-  const completed = initial.receipts.some(
-    (r) => r.task === "Resume scan" && r.outcome === "Completed",
-  );
-  for (const { block, item, index } of stories) {
-    if (!checks.contains(block) || (!item.employer && !checks.unique(block))) continue;
-    const candidates = initial.companies.flatMap((company) =>
-      company.roles
-        .filter(({ sourceBlock, stories }) => sourceBlock
-          ? sourceBlock === block || extendsBlock(block, sourceBlock) || extendsBlock(sourceBlock, block)
-          : stories.some(s => s.origin?.block === block))
-        .map((role) => ({ company, role })),
-    );
-    const exact = candidates.filter(({ role }) => !role.sourceBlock || role.sourceBlock === block);
-    const matches = exact.length ? exact : candidates;
-    if (!matches.length) {
-      if (!completed)
-        accepted.push(() => mapped.add(appendSection(d, { stories: [item] }, block, checks)[0]));
-      continue;
-    }
-    if (matches.length !== 1) continue;
-    const { company, role } = matches[0];
-    const current = d.companies.find((c) => c.id === company.id);
-    const job = current?.roles.find((r) => r.id === role.id);
-    if (!job || !current || current.employer !== company.employer ||
-        role.title !== item.title || role.dates !== item.dates || role.team !== item.team) continue;
-    const { stories: before, ...originalRole } = role;
-    const { stories: after, ...currentRole } = job;
-    if (JSON.stringify(originalRole) !== JSON.stringify(currentRole)) continue;
-    const original = role.sourceBlock;
-    if (original && original !== block) {
-      if (original.length > block.length || completed || !checks.unique(block) ||
-          source.indexOf(original) !== source.lastIndexOf(original) ||
-          index < contributionsFor(original).length ||
-          current.employer !== (item.employer || role.sourceEmployer || "") ||
-          before.some(s => s.origin && !s.origin.employer && role.sourceEmployer)) continue;
-      accepted.push(() => {
-        job.sourceBlock = block;
-        mapped.add(applyProposal(job, block, item));
-      });
-      continue;
-    }
-    const sameOrigin = (story: Story) =>
-      story.origin?.block === block && story.contribution === item.contribution;
-    const existing = before.filter(sameOrigin);
-    if (existing.length) {
-      const targets = after.filter(sameOrigin);
-      const claims = contributionsFor(block);
-      const occurrences = claims.filter(value => value === item.contribution).length;
-      if (occurrences > 1) {
-        const rows = storyRows(roleLines(block).slice(1));
-        const copies = before.filter(s => s.contribution === item.contribution);
-        if (!checks.unique(block) || before.length !== claims.length ||
-            new Set(before.map(s => s.id).filter(Boolean)).size !== claims.length ||
-            JSON.stringify(before) !== JSON.stringify(after) ||
-            copies.slice(0, existing.length).some(s => s.detected) ||
-            stories.filter(s => s.block === block && s.item.contribution === item.contribution).length !== occurrences ||
-            !before.every((s, i) => s.contribution === claims[i] && (s.detected
-              ? original === block && !s.origin && !s.proposal && !s.approved && !s.title && !s.context &&
-                !s.outcome && s.wording === claims[i] && s.excerpt === rows[i].trim()
-              : s.origin?.block === block))) continue;
-      } else if (existing.length !== 1 || targets.length !== 1 || occurrences !== 1) continue;
-      if (!existing.every((prior, i) =>
-          JSON.stringify(prior) === JSON.stringify(targets[i]) &&
-          prior.origin?.employer === item.employer &&
-          prior.proposal === item.wording && prior.wording === item.wording &&
-          prior.excerpt === item.excerpt && !prior.title && !prior.context && !prior.outcome &&
-          checks.supports(prior, { employer: current.employer, ...job }))) continue;
-      if (occurrences === 1 || !before[index]?.detected) {
-        mapped.add(occurrences === 1 ? targets[0] : after[index]);
-        continue;
-      }
-    }
-    const prior = before[index];
-    if (!original || !prior?.detected || !prior.excerpt || prior.approved ||
-        prior.contribution !== item.contribution || prior.wording !== item.contribution) continue;
-    const target = after.find(s => s.id === prior.id);
-    if (!target || JSON.stringify(prior) !== JSON.stringify(target)) continue;
-    const bind = item.employer && !company.employer;
-    if (bind) {
-      if (company.roles.length !== 1 || job.stories.some(s => s.approved) ||
-          JSON.stringify(current) !== JSON.stringify(company)) continue;
-    } else if (current.employer !== (item.employer || role.sourceEmployer || "")) continue;
-    accepted.push(() => {
-      if (bind) {
-        current.employer = item.employer;
-        job.sourceEmployer = item.employer;
-      }
-      mapped.add(applyProposal(job, block, item, target));
-    });
-  }
-  for (const apply of accepted) apply();
-  return mapped;
 }
 
 export type Review = {
@@ -352,11 +223,21 @@ export function useUploadScan(
   const [job, setJob] = useState(entry?.approval);
   const [view, setView] = useState<Preview>();
   const [status, setStatus] = useState(entry?.message ?? "");
+  const [completion, setCompletion] = useState<"local" | "complete" | "partial" | undefined>(
+    entry && !entry.warning && !entry.approval ? "local" : undefined,
+  );
   const [retry, setRetry] = useState(!!entry && !entry.approval);
   const [display, setReview] = useState<Review | "baseline" | undefined>("baseline");
   const review: Review | undefined = display === "baseline" ? record.draft.baseline : display;
   const [stale, setStale] = useState(false);
   const [run, setRun] = useState(entry?.approval ? 1 : 0);
+  const [paused, setPaused] = useState(false);
+  const pause = useRef<ReturnType<typeof Promise.withResolvers<void>> | undefined>(undefined);
+  function resume() {
+    pause.current?.resolve();
+    pause.current = undefined;
+    setPaused(false);
+  }
   const edited = useRef(false);
   const evaluating = useRef(false);
   const commit = useEffectEvent((edit: Parameters<Change>[0]) => change(edit));
@@ -367,6 +248,7 @@ export function useUploadScan(
     const controller = new AbortController(),
       signal = controller.signal;
     let mounted = true;
+    signal.addEventListener("abort", () => pause.current?.resolve(), { once: true });
     requestRef.current = controller;
     const unsubscribe = subscribeExternalPlan(() => {
       if (!current()) controller.abort();
@@ -377,7 +259,7 @@ export function useUploadScan(
     }
     async function call(
       body: typeof input | ResumeRequest,
-      onEvent: (e: StreamEvent) => void,
+      onEvent: (e: StreamEvent) => void | Promise<void>,
       receipt: Receipt,
     ) {
       check();
@@ -393,10 +275,12 @@ export function useUploadScan(
         redirect: "error",
       });
       if (!response.ok) throw Error();
-      const data = await readResult(response, (event) => {
+      const data = await readResult(response, async (event) => {
+        if (pause.current) await pause.current.promise;
         check();
-        onEvent(event);
+        await onEvent(event);
       });
+      if (pause.current) await pause.current.promise;
       check();
       receipt.usage = data.usage;
       return data.feedback;
@@ -420,13 +304,35 @@ export function useUploadScan(
           throw Error();
         check();
         setStatus(label);
-        setView({ task, fields: [] });
+        const initial = snapshot();
+        const local = job?.extractOnly ? acceptedReview(initial.draft, task, localBlocks, []) : undefined;
+        setView({ task, fields: [], progress: local });
         setReview({});
         let authorize = authorizer(task);
         const fields = new Map<string, FieldEvent>();
+        const accepted = new Map<string, Accepted>();
+        let progress = local;
+        let checkedLocalWork = false;
+        // A local-only assignment has no provider row. Check its citations
+        // against the same saved revision before releasing the work section.
+        async function checkWork() {
+          if (progress?.part !== "experience" || task.experience.length || checkedLocalWork) return;
+          const fresh = await currentRevision(initial);
+          check();
+          if (!fresh || edited.current) throw Error();
+          const checks = sourceChecks(initial.source);
+          for (const { employer, roles } of initial.draft.companies)
+            for (const role of roles)
+              for (const story of role.stories)
+                if (story.sourceLine && !checks.supports(story, { employer, ...role })) return;
+          if (pause.current) await pause.current.promise;
+          check();
+          checkedLocalWork = true;
+          progress = acceptedReview(initial.draft, task, localBlocks, [...accepted.values()], true);
+          setView({ task, fields: [...fields.values()], progress });
+        }
         let checked: ReturnType<typeof preliminary>;
         let checkedOnce = false;
-        const initial = snapshot();
         const rubric = initial.draft.runbooks?.at(-1);
         const version = (rubric ?? runbook).version;
         const before = initial.draft.revision;
@@ -442,14 +348,21 @@ export function useUploadScan(
           setReview(undefined);
           return;
         }
+        await checkWork();
         const raw = await call(
           input,
           (event) => {
             if (event.type === "started") {
               fields.clear();
+              accepted.clear();
+              progress = checkedLocalWork ? acceptedReview(initial.draft, task, localBlocks, [], true) : local;
               authorize = authorizer(task);
               checked = undefined;
               if (!edited.current) setReview({});
+            } else if (event.type === "accepted") {
+              if (!job?.extractOnly) return;
+              accepted.set(JSON.stringify(event), event);
+              progress = acceptedReview(initial.draft, task, localBlocks, [...accepted.values()], checkedLocalWork);
             } else if (
               event.type === "field" &&
               authorize(event, fields.values())
@@ -458,7 +371,7 @@ export function useUploadScan(
                 [event.part, event.index, event.field].join("/"),
                 event,
               );
-              if (!edited.current && event.part === "experience") {
+              if (!job?.extractOnly && !edited.current && event.part === "experience") {
                 if (!checkedOnce) {
                   checked = preliminary(task, fields.values(), event.index);
                   if (checked) {
@@ -477,8 +390,10 @@ export function useUploadScan(
             setView({
               task,
               fields: [...fields.values()],
-              part: event.type === "field" ? event.part : undefined,
+              progress,
+              part: event.type === "started" ? undefined : event.part,
             });
+            return checkWork();
           },
           running,
         );
@@ -518,6 +433,18 @@ export function useUploadScan(
         });
         if (!mounted) return;
         extracted = true;
+        if (job?.extractOnly) {
+          setReview(undefined);
+          if (saved && !edited.current && !signal.aborted) {
+            const incomplete = job.omitted || job.partial ||
+              result.stories.length < scanStoryCount(task.experience) ||
+              !result.pairsComplete ||
+              (!!task.summary && !result.data.summary) || (!!task.education && !result.data.education);
+            setCompletion(incomplete ? "partial" : "complete");
+          }
+          setStatus(job.omitted ? "Scan complete. Some details stayed local." : "Scan complete.");
+          return;
+        }
         const unchanged =
           saved &&
           !edited.current &&
@@ -655,6 +582,7 @@ export function useUploadScan(
         setRetry(!edited.current);
       } finally {
         if (mounted) {
+          resume();
           evaluating.current = false;
           setView(undefined);
           setJob(undefined);
@@ -687,6 +615,8 @@ export function useUploadScan(
   }
   return {
     view,
+    completion,
+    progress: view?.progress,
     status,
     retry,
     stale,
@@ -694,10 +624,17 @@ export function useUploadScan(
     version: (record.draft.runbooks?.at(-1) ?? runbook).version,
     changed: record.draft.baseline?.changed,
     running: !!job,
+    paused,
+    togglePause() {
+      if (pause.current) return resume();
+      pause.current = Promise.withResolvers<void>();
+      setPaused(true);
+    },
     run,
     invalidate,
     start: (entry: Entry) => {
       edited.current = false;
+      setCompletion(undefined);
       setRun((r) => r + 1);
       setStatus(entry.message);
       setRetry(!entry.approval);

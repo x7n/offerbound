@@ -30,13 +30,13 @@ activity.
 - **Targets** connects a career goal to companies and expected interview areas.
   Select one company or prepare across a set. Label assumptions and their
   sources so expectations can be corrected.
-- **Practice** holds questions, attempts, feedback and follow-ups. Work here or
-  record an external session. Return to the evidence behind a recommendation.
+- **Question Bank** holds questions, attempts, feedback and follow-ups. Work here
+  or record an external session. Return to the evidence behind a recommendation.
 - [**Openings and Applications**](information-architecture.md#openings-and-applications)
   cover the path from discovery to outcome. Compare a posting with experience,
   tailor materials and record what happened after applying.
-- **Experience** stores reusable facts, project stories, supporting evidence and
-  approved resume wording. Correct a fact here and identify affected drafts.
+- [**Resume**](../README.md#resume-studio) keeps each imported resume separate
+  from reusable profile details and work stories.
 
 ### Interaction decisions
 

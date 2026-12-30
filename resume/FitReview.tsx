@@ -134,7 +134,7 @@ function Picker({ opening }: { opening: Opening }) {
       {options && !options.length && (
         <p>
           Save a version with verified stories in{" "}
-          <Link href="/experience">Experience</Link>.
+          <Link href="/experience">Resume</Link>.
         </p>
       )}
       <DefaultModel model={agent} />
@@ -160,7 +160,7 @@ function Picker({ opening }: { opening: Opening }) {
             if (!current) return;
             selectVersion(JSON.stringify([copy.id, copy.latestVersion.versionId]));
             setMessage(
-              "Tailored version saved in Experience. Review the evidence before sending again.",
+              "Tailored version saved in Resume. Review the evidence before sending again.",
             );
           }}
         />
@@ -384,7 +384,7 @@ function CheckFit({
       <p>
         No verified stories in {label}. {record.source.blocks && "Check restored imports against your original document. "}
         Approve wording in{" "}
-        <Link href="/experience">Experience</Link> and save a new version.
+        <Link href="/experience">Resume</Link> and save a new version.
       </p>
     );
   if (!input)
