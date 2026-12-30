@@ -50,8 +50,9 @@ export const linkLabels = new Set(["linkedin", "github", "portfolio", "website",
 const privateLabels = [...profileKeys.keys(), ...linkLabels, "mobile", "authori[sz]ation", "contact", "address", "visa", "reference", "referee"]
   .map(label => label === "address" ? "address(?:es)?" : label.replace("email", "e-?mail") + "s?")
   .join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
-const identifier = String.raw`(?:user[\s_\p{Pd}]*(?:name|id)|handle)s?(?=\b|_)`;
-const qualifierName = String.raw`(?:${identifier}|(?:account|id|url|profile|link|website|page)s?|address(?:es)?)(?=\b|_)`;
+const username = String.raw`user[\s_\p{Pd}]*(?:name|id)s?(?=\b|_)`;
+const fieldBreak = String.raw`(?: {2}|[\t,，;；:：=＝|/·•▪●◦◆‣►▸○■✓✔+&~\p{Pd}])`;
+const qualifierName = String.raw`(?:${username}|(?:handle|account|id|url|profile|link|website|page)s?|address(?:es)?)(?=\b|_)`;
 const productPhrase = String.raw`(?:github checks?|location-based|location (?:search|tracking|data|intelligence)|email (?:campaigns?|delivery|routing|marketing|notification)|address (?:verification|validation|workflows?)|contact (?:cent(?:er|re)|management)|phone support|social media|mobile (?:apps?|calendar))`;
 const qualifier = String.raw`[\s_\p{Pd}]+${qualifierName}`;
 const qualifiedProduct = String.raw`\b${productPhrase}${qualifier}`;
@@ -60,8 +61,10 @@ const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
 const formattedQualifier = new RegExp(String.raw`[*_~\x60\[(]+[ \t]*${qualifierName}[ \t]*[*_~\x60\])]+`, "iu");
 const fieldQualifier = String.raw`^[ \t>]*(?:${bullet.source.slice(1)})?[ \t#*_~\x60\[(]*${qualifierName}[ \t#*_~\x60\])]*$`;
+const handleField = String.raw`(?:^[ \t>#]*|(?<=${fieldBreak}) *)handles?\b`;
+const identifierValue = String.raw`(?:handle|account|id|url)s?(?= \p{L}\w*[-.]\w[\w.-]*(?:$| *${fieldBreak}))`;
 export const privateToken = new RegExp(
-  String.raw`${qualifiedProduct}|${fieldQualifier}|${formattedQualifier.source}|(?<![\p{L}\p{N}])(?:${identifier}|${qualifierName}(?=[*_~\x60\]]*[ \t]*[:：=＝|·•▪●◦\p{Pd}\t])|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
+  String.raw`${qualifiedProduct}|${fieldQualifier}|${formattedQualifier.source}|${handleField}|(?<![\p{L}\p{N}])(?:${username}|${identifierValue}|${qualifierName}(?=[*_~\x60\]]* *${fieldBreak})|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
   "gimu",
 );
 const workProduct = new RegExp(`^${productPhrase}\\b`, "i");
