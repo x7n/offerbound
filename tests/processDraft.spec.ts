@@ -14,6 +14,9 @@ test("standalone timing corrections flag conflicting minutes in drafts", () => {
       const result = resolveProcess(description + " Actually, 45 minutes.", draft, partial);
       expect(result!.stages[0].interviews[0].minutes).toBeUndefined();
       expect(result!.notes.join(" ")).toContain("unclear about timing");
+      const unitless = resolveProcess(description + " Or 45.", draft, partial);
+      expect(unitless?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined]);
+      expect(unitless?.notes.join(" ")).toContain("Check the duration");
       for (const suffix of ["", " for senior candidates", " if needed", " depending on availability", " unless cancelled", " when requested",
         " provided there is time", " assuming availability", " as long as needed", " subject to availability"]) {
         const alternative = resolveProcess(description + " Or 45 minutes" + suffix + ".", draft, partial);
@@ -754,6 +757,20 @@ test("process progress requires grounded, ordered rounds and never emits raw pro
   expect(events).toHaveLength(2);
 });
 
+test("a unitless alternative after a shared duration leaves both rounds unresolved", () => {
+  const draft = { stages: [{ name: "Onsite", rounds: [
+    { source: "Coding", type: "Coding" }, { source: "Design", type: "System design" },
+  ] }] };
+  const description = "Onsite: Coding and Design. Each round is 30 minutes.";
+  for (const partial of [true, false]) {
+    const result = resolveProcess(description + " Or 45 per round.", draft, partial);
+    expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
+    expect(result?.notes.join(" ")).toContain("Check the duration");
+    const participants = resolveProcess(description + " Or 2 interviewers attend.", draft, partial);
+    expect(participants?.stages[0].interviews.map(row => row.minutes)).toEqual([30, 30]);
+  }
+});
+
 test("shared durations must agree across the introduction and list", () => {
   const draft = { stages: [{ name: "Onsite", rounds: [
     { source: "coding", type: "Coding" }, { source: "behavioral", type: "Behavioral" },
@@ -764,6 +781,7 @@ test("shared durations must agree across the introduction and list", () => {
     ["Make that 45 depending on availability.", undefined, ""],
     ["Actually, 45 or 60 depending on availability.", undefined, ""],
     ["Actually, 45 or 60 per round.", undefined, ""],
+    ["Or 45 per round.", undefined, ""],
     ["Actually, 45 per round.", undefined, ""], ["Make that forty-five.", undefined, ""], ["Make that 45 instead.", undefined, ""],
     ["45 minutes?", undefined], ["about thirty minutes?", undefined], ["TBD.", undefined],
     ["thirty minutes. Each interview will be", undefined], ["thirty minutes. Each round is 30?", undefined]] as const) {
