@@ -1125,6 +1125,13 @@ test("work product labels remain eligible while identity and contact canaries st
     const request = check("Managed releases, " + label + ": hidden-handle");
     expect(checkMessage(request.task)).not.toContain("hidden-handle");
   }
+  for (const prefix of ["Managed releases, ", "Managed ", "Managed releases | ", "Managed releases\n"]) {
+    for (const term of ["social media", "GitHub checks", "location-based alerts"]) {
+      expect(checkMessage(check(prefix + term + " ◆ hidden-handle").task)).not.toContain("hidden-handle");
+    }
+  }
+  const clause = "Built location-based alerts, reducing latency by 30%.";
+  expect(checkMessage(check(clause).task)).toContain(clause);
   const partial = check(product + "\nEmail: private@example.test");
   expect(partial.partial.has(role.id!)).toBe(true);
   expect(checkMessage(partial.task)).not.toContain("private@example.test");

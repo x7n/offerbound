@@ -1,4 +1,4 @@
-import { actionVerb, bullet, contactObject, extractUrls, isAction, phoneText, privateToken, qualifiedLabel } from "./roles.ts";
+import { actionVerb, bullet, extractUrls, phoneText, privateToken, workProse } from "./roles.ts";
 
 // Every run between boundaries is a verbatim slice of the same source field.
 // Keep boundaries in place through batching, retries and quote validation.
@@ -13,8 +13,6 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const marker = bullet.source.slice(1);
-const workProduct = /^(?:location (?:search|tracking|data|intelligence)|email (?:campaigns?|delivery|routing|marketing|notification)|address (?:verification|validation)|contact (?:cent(?:er|re)|management)|phone support|social media|mobile (?:apps?|calendar))\b/i;
-
 export function hasPrivateLabel(value: string) {
   return value.search(privateToken) >= 0;
 }
@@ -52,15 +50,8 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
   for (const sentence of text.matchAll(/.+?(?:[.!?](?=\s)|$)/gs)) {
     for (const match of sentence[0].matchAll(privateToken)) {
       const index = sentence.index + match.index;
-      const before = sentence[0].slice(0, match.index).split(/[\r\n\u2028\u2029]/).at(-1)!.trim();
-      const rest = sentence[0].slice(match.index);
-      if (!qualifiedLabel.test(rest) && !/[,，;\r\n]/.test(rest)) {
-        if (contactObject(text.slice(0, index), text.slice(index))) continue;
-        if (/^location team$/i.test(text.trim()) || /^(?:location-based|github checks?)\b/i.test(rest)) continue;
-        if ((isAction(before) || /^our team\b/i.test(before)) &&
-            (workProduct.test(rest) || /\bthe$/i.test(before) && /^website to\b/i.test(rest) ||
-             /\bto$/i.test(before) && /^address \p{Ll}/u.test(rest))) continue;
-      }
+      const before = sentence[0].slice(0, match.index).trimStart();
+      if (/^location team$/i.test(text.trim()) || workProse(before, sentence[0].slice(match.index))) continue;
       const end = index + match[0].length;
       const separator = text.slice(end).match(/^[*_~`\]]*\s*[:：=＝]?\s*/u)![0];
       labels.push({ index, start: end + separator.length, reference: /^refere/i.test(match[0]) });

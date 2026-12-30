@@ -58,7 +58,7 @@ export const privateToken = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}])`,
   "giu",
 );
-export const qualifiedLabel = new RegExp(
+const qualifiedLabel = new RegExp(
   String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
   "iu",
 );
@@ -459,8 +459,18 @@ export function emptyPrivateLabel(line: string) {
   return start >= 0 && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label.slice(start));
 }
 
-export function contactObject(before: string, rest: string) {
-  return /\baccess to $/i.test(before) && /^contacts[.!?]?$/i.test(rest);
+const workProduct = /^(?:github checks?|location-based|location (?:search|tracking|data|intelligence)|email (?:campaigns?|delivery|routing|marketing|notification)|address (?:verification|validation)|contact (?:cent(?:er|re)|management)|phone support|social media|mobile (?:apps?|calendar))\b/i;
+const prosePrefix = /^(?:[\p{L}\p{N}-]+ )+$/u;
+const proseTail = /^(?: [\p{L}\p{N}]+)*(?:[.!?]?$|, \p{Ll}+ing\b| with [\w.+-]+@)/u;
+
+export function workProse(before: string, rest: string) {
+  if (!prosePrefix.test(before) || qualifiedLabel.test(rest)) return false;
+  if (/\baccess to $/i.test(before) && /^contacts[.!?]?$/i.test(rest)) return true;
+  if (!isAction(before + rest.toLowerCase()) && !/^our team\b/i.test(before)) return false;
+  const product = rest.match(workProduct)?.[0];
+  if (product) return proseTail.test(rest.slice(product.length));
+  return (/\bthe $/i.test(before) && /^website to\b/i.test(rest) ||
+    /\bto $/i.test(before) && /^address \p{Ll}/u.test(rest)) && proseTail.test(rest.slice(rest.indexOf(" ")));
 }
 
 export function safeLine(line: string) {
@@ -470,19 +480,17 @@ export function safeLine(line: string) {
   for (const match of plain.matchAll(privateToken)) {
     const before = plain.slice(0, match.index);
     const after = plain.slice(match.index + match[0].length);
-    if (contactObject(before, plain.slice(match.index))) continue;
+    if (workProse(before, plain.slice(match.index))) continue;
     const predicate = before.replace(/^(?:i|we) /i, "");
-    if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
+    if (!prosePrefix.test(before) || !proseTail.test(after)) return false;
     if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&
         (actionVerb.test(predicate) || /^used\b/i.test(predicate))) continue;
     if (!isAction(plain)) return false;
-    if (/^(?:email campaigns?|social media|phone support|mobile (?:apps?|calendar)|contact cent(?:er|re))\b/.test(plain.slice(match.index))) continue;
     if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
-    if (/\bto $/i.test(before) && match[0] === "address" && /^ \p{Ll}/u.test(after)) continue;
     return false;
   }
   return !privateLine.test(normalized) &&
-    !privateLabel.test(plain) && !qualifiedLabel.test(plain) &&
+    !privateLabel.test(plain.replace(/\blocation-based\b/gi, "product")) && !qualifiedLabel.test(plain) &&
     !formattedLabel.test(text.replace(/\s+/g, " ")) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }

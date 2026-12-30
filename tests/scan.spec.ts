@@ -4487,7 +4487,9 @@ test("private label word separators cannot disclose authorization through skill 
 });
 
 test("contact words in action prose keep the complete role and its metrics", () => {
-  for (const action of ["Optimized email campaigns.", "Developed email campaigns.", "Managed social media campaigns.",
+  const source = "Skills\nCAD\nSummary\nManaged social media ◆ hidden-handle";
+  expect(JSON.stringify(prepare(source, scanDestination).approval!.input)).not.toContain("hidden-handle");
+  for (const action of ["Built location-based alerts, reducing latency by 30%.", "Optimized email campaigns.", "Developed email campaigns.", "Managed social media campaigns.",
     "Improved phone support.", "Led contact center operations."]) {
     const claims = [action, "Increased conversions by 20%."];
     for (const gap of ["\n", "\n\n"]) {
