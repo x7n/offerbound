@@ -547,7 +547,8 @@ and turns on autosave.
 To import from **Saved resumes**, choose **Upload or paste resume**.
 From an open draft, choose **Import another resume**.
 Drop or choose a text PDF (up to 50 pages), Word DOCX,
-UTF-8 Markdown (.md or .markdown) or TXT file. You can also paste text.
+UTF-8 Markdown (.md or .markdown) or TXT file. To paste instead, choose
+**Paste text** if the text field is hidden.
 Check the agent, model and sharing notice **before** choosing a file,
 dropping it or pasting into the empty resume field. Each action saves a
 local original. Without a [tested default](#scan-a-resume-with-a-connected-agent)
@@ -730,8 +731,8 @@ After editing resume content, use the manual tools below or import the
 original as a new draft to scan again.
 
 Use clear role blocks with complete contributions, up to 80 stories.
-Use **Paste text** to open the text field when a default is ready.
-Dated project headings and tool lists within a role stay in the source.
+Extraction can send dated project headings and tool lists along with
+the role they describe. They provide context and do not count as stories.
 Check the original for context before using a nested bullet on its own.
 Oversized fields stay local. If the layout is unclear, check unassigned
 text and correct it locally.

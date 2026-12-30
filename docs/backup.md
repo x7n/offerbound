@@ -211,8 +211,10 @@ be inspected again. An existing application, answer or resume never gets
 replaced. The restored resume keeps only validated role and proposal blocks
 from the draft and its versions for citation checks. Clearing draft wording
 does not discard its source block or grant approval. Blocks and excerpts share
-the overall backup size limit. An approved citation without a matching block,
-including an inherited employer that needs the missing original, blocks restore.
+the overall backup size limit. Each approved citation needs a matching
+source block. For an approved promotion that inherits its employer, the
+draft or a saved version must show the promotion under that employer.
+Missing or conflicting employer evidence blocks restore.
 Manual approvals also need a contribution and wording with supported numbers.
 Restored imports keep their approval history. The
 [qualification review after restore](../README.md#review-a-story-and-revise-its-wording)
