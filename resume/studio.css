@@ -22,9 +22,9 @@
     conic-gradient(
       from var(--angle),
       var(--line) 0% 62%,
-      #936af8 78%,
-      #a4dcff 88%,
-      #f4bdff 94%,
+      var(--beam-start) 78%,
+      var(--beam-center) 88%,
+      var(--beam-end) 94%,
       var(--line) 100%
     )
     border-box;

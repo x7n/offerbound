@@ -17,6 +17,9 @@
   --progress-bg: #e6f1fd;
   --closed: #834b5b;
   --closed-bg: #f6e8eb;
+  --beam-start: light-dark(var(--accent), #936af8);
+  --beam-center: light-dark(#d59652, #a4dcff);
+  --beam-end: light-dark(#ba6638, #f4bdff);
   --orbit: #582d20 #a0442f #ba6638 #97601e;
   --orbit-dark: #50d2ff #c2b1ff #ec9aff #fff;
   --compact: .8125rem;
