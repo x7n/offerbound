@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, hasNestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -343,10 +343,10 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (tools) {
       if (!bullet.test(row) && (i !== end || listContext(lines[i - 1]) ||
           !continuesBullet(lines[i - 1], row) || startsRole(lines, start, i))) break;
-      if (indent > tools.labelIndent || listLabel(row, true)) {
+      const child = nestedBullet(lines, i);
+      if (indent > tools.labelIndent || (listLabel(row, true) && (!child || listLabel(child, true)))) {
         const value = headingValue(row.replace(bullet, ""));
-        const nested = hasNestedBullet(lines, i);
-        if (value.split(/[,，]/).some(part => possibleJob(part, nested))) break;
+        if (value.split(/[,，]/).some(part => possibleJob(part, !!child))) break;
         end = i + 1;
         continue;
       }
@@ -354,7 +354,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     }
     if (bullet.test(row)) {
       if (roleInList(lines, i)) break;
-      if (hasNestedBullet(lines, i) && listLabel(row, false)) {
+      if (nestedBullet(lines, i) && listLabel(row, false)) {
         structured = true;
         continue;
       }

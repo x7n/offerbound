@@ -538,14 +538,14 @@ export function contextJob(value: string) {
   return (occupation.test(value) || leadershipTitle.test(value)) && possibleJob(value);
 }
 
-export function hasNestedBullet(lines: string[], index: number) {
+export function nestedBullet(lines: string[], index: number) {
   let next = index + 1;
   while (lines[next]?.trim() === "") next++;
   const child = lines[next];
-  return !!child && bullet.test(child) && child.search(/\S/) > lines[index].search(/\S/);
+  if (child && bullet.test(child) && child.search(/\S/) > lines[index].search(/\S/)) return child;
 }
 
 export function roleInList(lines: string[], index: number) {
   const line = lines[index];
-  return bullet.test(line) && possibleJob(line.split("\n")[0].replace(bullet, ""), hasNestedBullet(lines, index));
+  return bullet.test(line) && possibleJob(line.split("\n")[0].replace(bullet, ""), !!nestedBullet(lines, index));
 }
