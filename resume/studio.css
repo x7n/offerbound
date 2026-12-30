@@ -14,7 +14,7 @@
   }
 }
 /* Scan summaries and the request container can be busy without doing scan work. */
-.studio .section.running:not(.activity, .intro > .actions, .requests, .resume-review > section),
+.studio .section.running:not(.activity, .intro > .actions, .requests, .resume-review section),
 .process .scan-active {
   border: 1px solid transparent;
   background:
@@ -373,7 +373,7 @@
     font-size: var(--compact);
     min-height: 36px;
   }
-  .input-method button[aria-pressed="true"] {
+  .input-method button:is([aria-pressed="true"], [aria-selected="true"]) {
     color: var(--accent);
     background: var(--panel);
     border-color: var(--line);
@@ -776,6 +776,7 @@ html:has(.studio) {
     letter-spacing: -.035em;
   }
   .resume-review {
+    .review-original .source { max-height: 62vh; }
     .review-row {
       display: flex;
       align-items: center;

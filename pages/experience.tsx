@@ -627,6 +627,19 @@ function Studio({
     } : undefined;
     return <div className="studio" inert={committing}>
       <ResumeReview follow={follow} setFollow={setFollow} name={resumeName(record)} document={shown} change={change}
+        original={source.text && <>
+          <strong>{source.name}</strong>
+          <div className="source" tabIndex={0} aria-label="Original resume text">{source.text}</div>
+          <button onClick={() => download(source.file ?? new Blob([source.text], { type: "text/plain" }),
+            source.file?.name ?? "original.txt")}>Download original</button>
+        </>}
+        footer={!upload.running && (
+          <div className="actions">
+            <button disabled={!canNavigate} onClick={() => back("")}>Saved resumes</button>
+            <button disabled={!canNavigate} onClick={() => { setTools(true); window.scrollTo(0, 0); }}>Resume tools</button>
+            <small role="status">{state} in this browser</small>
+          </div>
+        )}
         activity={activity} save={shown && !busy && !empty && !upload.stale && state !== "Unsaved" ? saveReview : undefined}
         status={upload.running ? (part ? "Scanning " + (part === "experience" ? "Work Experience" : part) : "Checking results") + " · " + upload.status :
           stopped ? "Scan stopped. Retry or review the local extraction." :
@@ -642,20 +655,6 @@ function Studio({
         {!upload.running && !upload.stale && canScanOriginal(draft) && upload.retry && upload.run > 0 &&
           <ResumeScan workspace={workspace} source={source.text} start={upload.start} />}
       </ResumeReview>
-      {!upload.running && <>
-        {shown && <SourceReview rows={document.rows} compact />}
-        <details>
-          <summary>Show original resume · {source.name}</summary>
-          <div className="source" tabIndex={0}>{source.text}</div>
-          <button onClick={() => download(source.file ?? new Blob([source.text], { type: "text/plain" }),
-            source.file?.name ?? "original.txt")}>Download original</button>
-        </details>
-        <div className="actions">
-          <button disabled={!canNavigate} onClick={() => back("")}>Saved resumes</button>
-          <button disabled={!canNavigate} onClick={() => { setTools(true); window.scrollTo(0, 0); }}>Resume tools</button>
-          <small role="status">{state} in this browser</small>
-        </div>
-      </>}
     </div>;
   }
   return (

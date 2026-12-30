@@ -787,10 +787,10 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
     buffer: original,
   });
   await expect(
-    page.getByText("Show original resume", { exact: false }),
+    page.getByRole("tab", { name: "Original" }),
   ).toBeVisible();
   await page.reload();
-  await page.getByText(/Show original resume/).click();
+  await page.getByRole("tab", { name: "Original" }).click();
   await expect(page.locator(".source").first()).toHaveText(source);
   const file = page.waitForEvent("download");
   await page.getByText("Download original").click();
@@ -809,10 +809,12 @@ test("paste fallback retains the scanned file and excludes reference contact", a
   await page.getByText("Scan text", { exact: true }).click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
-  await page.getByText(/Show original resume · scan\.pdf/).click();
+  await page.getByRole("tab", { name: "Original" }).click();
   await expect(page.locator(".source").first()).toHaveText(paste);
+  await page.getByRole("tab", { name: "Structured" }).click();
   await page.getByRole("button", { name: "Edit Email", exact: true }).click();
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
+  await page.getByRole("tab", { name: "Original" }).click();
   const file = page.waitForEvent("download");
   await page.getByText("Download original").click();
   expect(await readFile(await (await file).path())).toEqual(buffer);
@@ -1362,13 +1364,13 @@ test("read text PDF and Word paragraphs locally without replacing the original",
     await page
       .locator("input[type=file]")
       .setInputFiles({ name, buffer, mimeType: "application/octet-stream" });
-    await page.getByText(/Show original resume/).click();
+    await page.getByRole("tab", { name: "Original" }).click();
     await expect(page.locator(".source")).toContainText("Built tests.");
     if (name.endsWith(".docx"))
       expect(await page.locator(".source").textContent()).toContain(
         "NORTHWIND\nStaff Engineer",
       );
-    await page.getByText(/Show original resume/).click();
+    await page.getByRole("tab", { name: "Structured" }).click();
     await expect(page.locator(".review-company")).toHaveCount(1);
     await expect(page.getByText("ada@example.test", { exact: true })).toBeVisible();
     await expect(page.getByText("https://ada.test", { exact: true })).toBeVisible();
@@ -1390,7 +1392,7 @@ test("read text PDF and Word paragraphs locally without replacing the original",
         await expect(page.getByText("Java",{exact:true})).toBeVisible();
       }
     }
-    await page.getByText(/Show original resume/).click();
+    await page.getByRole("tab", { name: "Original" }).click();
     const file = page.waitForEvent("download");
     await page.getByText("Download original").click();
     expect(await readFile(await (await file).path())).toEqual(buffer);

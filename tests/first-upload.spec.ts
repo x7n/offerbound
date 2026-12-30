@@ -170,9 +170,10 @@ test("upload, place exact evidence, save, reopen and keep pasted resume independ
   await page.reload();
   await page.locator(".resume-row").filter({ hasText: "rich.md" }).getByText("Open resume").click();
   await expect(review).toContainText("Coordinated Northern Lights.");
-  await expect(review).toContainText("Original · Line 7");
+  await expect(review).not.toContainText("Original · Line");
+  await expect(page.getByText(/Review source matches|Show original resume/)).toHaveCount(0);
   await expect(review).not.toContainText("Morgan");
-  await page.getByText("Show original resume", { exact: false }).click();
+  await page.getByRole("tab", { name: "Original" }).click();
   await expect(page.locator(".source")).toHaveText(rich);
   const [saved, other] = await records(page);
   expect(saved).toEqual(first);
@@ -369,6 +370,8 @@ test("dated assignments remain independently editable and cited after reopening"
   const review = page.locator(".resume-review");
   await expect(review.locator(".review-role")).toHaveCount(3);
   await expect(review.locator(".review-role li")).toHaveCount(6);
+  await expect(review.locator(".review-role li button").first()).toHaveCSS("display", "block");
+  await expect(review).not.toContainText("Original · Line");
   await expect(review.locator(".needs-review summary")).toContainText("1 unassigned line");
   await page.getByRole("button", { name: "Edit Team, Visitor Services" }).click();
   await page.getByLabel("Team", { exact: true }).fill("Welcome Team");
@@ -380,3 +383,49 @@ test("dated assignments remain independently editable and cited after reopening"
   await expect(review).toContainText("Overall tenure");
   await expect(review.locator(".running")).toHaveCount(0);
 });
+
+for (const [name, text, unmatched] of [["plain.txt", plain, 0], ["rich.md", rich, 1]] as const) {
+  test("resume tabs preserve in-progress edits and original text " + name, async ({ page }) => {
+    let requests = 0;
+    await page.route("**/local-resume", route => { requests++; return route.abort(); });
+    await page.goto("/experience");
+    await page.locator("input[type=file]").setInputFiles("tests/fixtures/" + name);
+    const structured = page.getByRole("tab", { name: "Structured" });
+    const original = page.getByRole("tab", { name: "Original" });
+    await expect(structured).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText(/Review source matches|Show original resume/)).toHaveCount(0);
+    await expect(page.locator(".needs-review")).toHaveCount(unmatched);
+    if (unmatched) {
+      await page.locator(".needs-review summary").click();
+      await page.getByLabel("Move to role").selectOption({ index: 1 });
+    }
+    const before = await records(page);
+    await page.getByRole("button", { name: "Edit Full name" }).click();
+    const input = page.getByLabel("Full name", { exact: true });
+    await input.fill("Uncommitted name");
+    await original.click();
+    await expect(page.getByRole("tabpanel", { name: "Original" })).toBeVisible();
+    await expect(page.locator(".source")).toHaveText(text);
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(page.locator(".needs-review")).not.toBeVisible();
+    await original.press("ArrowLeft");
+    await expect(structured).toBeFocused();
+    await expect(input).toHaveValue("Uncommitted name");
+    await structured.press("End");
+    await expect(original).toBeFocused();
+    await original.press("Home");
+    await expect(structured).toBeFocused();
+    await expect(input).toHaveValue("Uncommitted name");
+    if (unmatched) await expect(page.getByRole("button", { name: "Add as story" })).toBeEnabled();
+    expect(await records(page)).toEqual(before);
+    expect(requests).toBe(0);
+    await page.getByText("Save resume", { exact: true }).click();
+    await page.getByText("Open resume", { exact: true }).click();
+    await expect(structured).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".resume-review")).toContainText("Uncommitted name");
+    await original.click();
+    await expect(page.locator(".source")).toHaveText(text);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(requests).toBe(0);
+  });
+}

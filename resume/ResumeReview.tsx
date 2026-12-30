@@ -1,4 +1,7 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext, useContext, useId, useLayoutEffect, useRef, useState,
+  type FocusEvent, type ReactNode, type RefObject,
+} from "react";
 import { skillTokens, placeStory, type ReviewDocument, type SourceRow } from "./recognition";
 import type { Recognition, Role } from "./store";
 
@@ -29,6 +32,24 @@ type Activity = {
   togglePause?: () => void;
 };
 
+// Switching views must not commit an in-progress inline edit. Keep the
+// control mounted and finish its blur on the next explicit editor action.
+type PendingEdit = { field: HTMLElement; finish: () => void };
+const Pending = createContext<RefObject<PendingEdit | undefined> | null>(null);
+
+function useEditBlur(finish: (value: string) => void) {
+  const pendingRef = useContext(Pending);
+  return (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const field = event.currentTarget;
+    if (pendingRef && event.relatedTarget?.matches('[role="tab"]')) {
+      pendingRef.current = { field, finish: () => finish(field.value) };
+      return;
+    }
+    if (pendingRef) pendingRef.current = undefined;
+    finish(field.value);
+  };
+}
+
 function Inline({
   label,
   value,
@@ -49,6 +70,11 @@ function Inline({
     if (!editing && keyboard.current) trigger.current?.focus({ preventScroll: true });
     keyboard.current = false;
   }, [editing]);
+  const onBlur = useEditBlur(raw => {
+    const next = raw.trim();
+    if (next !== value) update(next);
+    setEditing(false);
+  });
   if (!editing)
     return (
       <button
@@ -68,11 +94,7 @@ function Inline({
       autoFocus
       defaultValue={value}
       onFocus={(event) => event.currentTarget.select()}
-      onBlur={(event) => {
-        const next = event.currentTarget.value.trim();
-        if (next !== value) update(next);
-        setEditing(false);
-      }}
+      onBlur={onBlur}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
@@ -211,6 +233,11 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
 
 function Skills({ skills, change }: { skills: Recognition["template"]["skills"]; change: Change }) {
   const [adding, setAdding] = useState(false);
+  const onBlur = useEditBlur(raw => {
+    const value = raw.trim();
+    if (value) change(d => { d.template.skills.push({ label: "", value }); });
+    setAdding(false);
+  });
   return (
     <div className="actions review-skills">
       {skills.map(({ label, value }, i) => {
@@ -248,14 +275,7 @@ function Skills({ skills, change }: { skills: Recognition["template"]["skills"];
         <input
           aria-label="New skill"
           autoFocus
-          onBlur={(event) => {
-            const value = event.currentTarget.value.trim();
-            if (value)
-              change((d) => {
-                d.template.skills.push({ label: "", value });
-              });
-            setAdding(false);
-          }}
+          onBlur={onBlur}
           onKeyDown={(event) => {
             if (event.key === "Escape") event.currentTarget.value = "";
             if (event.key === "Escape" || event.key === "Enter") event.currentTarget.blur();
@@ -395,6 +415,8 @@ export function ResumeReview({
   change,
   save,
   children,
+  original,
+  footer,
   follow,
   setFollow,
 }: {
@@ -405,9 +427,16 @@ export function ResumeReview({
   change?: Change;
   save?: () => void;
   children?: ReactNode;
+  original?: ReactNode;
+  footer?: ReactNode;
   follow: boolean;
   setFollow: (value: boolean) => void;
 }) {
+  const [view, setView] = useState("Structured");
+  const id = useId();
+  const edit = useRef<PendingEdit | undefined>(undefined);
+  const tabs = !!original && !activity && !!document;
+  const showOriginal = tabs && view === "Original";
   const active = activity?.paused ? undefined : activity?.part;
   const pending = document?.rows.filter((row) => row.label === "Unassigned") ?? [];
   const visible = activity?.visible ?? (Object.keys(sections) as Section[]).filter(
@@ -421,7 +450,13 @@ export function ResumeReview({
       window.document.getElementById(target)?.scrollIntoView({ block: "nearest" });
   }, [follow, active, acceptedTarget]);
   return (
-    <div className="resume-review">
+    <div className="resume-review" onClickCapture={event => {
+      const current = edit.current;
+      if (!current || !(event.target instanceof Element) || current.field === event.target ||
+          event.target.closest('[role="tablist"], .review-original')) return;
+      edit.current = undefined;
+      current.finish();
+    }}>
       <small>Resume workspace › {activity ? "Scan" : document ? "Review" : "Scan stopped"}</small>
       <div className="review-row">
         <h1 tabIndex={-1}>{name}</h1>
@@ -431,7 +466,8 @@ export function ResumeReview({
       </div>
       <div className="review-row">
         <p role="status">
-          {activity?.paused ? "Scan paused. The provider may still be processing." : status}
+          {showOriginal ? "Original text · Read only" :
+            activity?.paused ? "Scan paused. The provider may still be processing." : status}
         </p>
         {activity && (
           <div className="actions">
@@ -446,45 +482,80 @@ export function ResumeReview({
         )}
       </div>
       {children}
-      {!activity && document && (
-        <nav aria-label="Resume sections">
-          {visible.map((key) => (
-            <a key={key} href={"#section-" + key}>
-              {sections[key]}
-            </a>
+      {tabs && (
+        <div role="tablist" aria-label="Resume view" className="input-method">
+          {["Structured", "Original"].map(label => (
+            <button key={label} type="button" role="tab" id={id + label}
+              aria-selected={view === label} tabIndex={view === label ? 0 : -1}
+              aria-controls={id + label + "-panel"}
+              onPointerDown={event => event.currentTarget.focus({ preventScroll: true })}
+              onClick={() => setView(label)}
+              onKeyDown={event => {
+                const key = event.key;
+                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+                event.preventDefault();
+                const next = key === "Home" ? "Structured" : key === "End" ? "Original" :
+                  label === "Structured" ? "Original" : "Structured";
+                setView(next);
+                window.document.getElementById(id + next)?.focus();
+              }}>
+              {label}
+            </button>
           ))}
-        </nav>
+        </div>
       )}
-      {!activity && !!pending.length && document && change && (
-        <details className="section needs-review">
-          <summary>
-            Needs review · {pending.length} unassigned {pending.length === 1 ? "line" : "lines"}
-          </summary>
-          {pending.map((row) => (
-            <Unassigned key={row.line} row={row} companies={document.companies} change={change} />
+      <Pending.Provider value={edit}>
+        <div hidden={showOriginal} role={tabs ? "tabpanel" : undefined}
+          id={id + "Structured-panel"} aria-labelledby={tabs ? id + "Structured" : undefined}>
+          {!activity && document && (
+            <nav aria-label="Resume sections">
+              {visible.map((key) => (
+                <a key={key} href={"#section-" + key}>
+                  {sections[key]}
+                </a>
+              ))}
+            </nav>
+          )}
+          {!activity && !!pending.length && document && change && (
+            <details className="section needs-review">
+              <summary>
+                Needs review · {pending.length} unassigned {pending.length === 1 ? "line" : "lines"}
+              </summary>
+              {pending.map((row) => (
+                <Unassigned key={row.line} row={row} companies={document.companies} change={change} />
+              ))}
+            </details>
+          )}
+          {(activity || document) && visible.map((key) => (
+            <section
+              id={"section-" + key}
+              key={key}
+              aria-busy={active === key}
+              className={"section" + (active === key ? " running" : "")}
+            >
+              <h2>
+                {active === key && <span className="orb3 mini" aria-hidden="true" />}
+                {sections[key]}
+              </h2>
+              <div inert={!!activity}>
+                {document && change && (!activity || activity.completed?.has(key)) ? (
+                  <Fields part={key} document={document} change={change} />
+                ) : (
+                  <div className="waiting" />
+                )}
+              </div>
+            </section>
           ))}
-        </details>
+        </div>
+      </Pending.Provider>
+      {tabs && <div role="tabpanel" className="section review-original" id={id + "Original-panel"}
+        aria-labelledby={id + "Original"} hidden={!showOriginal}>
+        {showOriginal && original}
+      </div>}
+      {!activity && !document && original && (
+        <details><summary>Show original resume</summary>{original}</details>
       )}
-      {(activity || document) && visible.map((key) => (
-        <section
-          id={"section-" + key}
-          key={key}
-          aria-busy={active === key}
-          className={"section" + (active === key ? " running" : "")}
-        >
-          <h2>
-            {active === key && <span className="orb3 mini" aria-hidden="true" />}
-            {sections[key]}
-          </h2>
-          <div inert={!!activity}>
-            {document && change && (!activity || activity.completed?.has(key)) ? (
-              <Fields part={key} document={document} change={change} />
-            ) : (
-              <div className="waiting" />
-            )}
-          </div>
-        </section>
-      ))}
+      {footer}
     </div>
   );
 }
