@@ -294,6 +294,13 @@ function listLabel(row: string, tools: boolean, supportingAction = false) {
     /^\p{Lu}[\p{L}/-]*(?:\s+(?:(?:for|with|on|in|of)\s+)?\p{Lu}[\p{L}/-]*)+$/u.test(value));
 }
 
+// Explicit role context is neither a contribution nor a resume-level section.
+export function roleDetail(row: string) {
+  const match = row.trim().match(/^(?:\*\*)?(role summary|skills used|role skills|tools|technologies|tech stack)(?:\*\*)?:(?:\*\*)?\s*(.+)$/i);
+  if (!match || !match[2].replace(/\*/g, "").trim() || !safeLine(row) || contextJob(match[2])) return;
+  return { field: /^role summary$/i.test(match[1]) ? "summary" : "skills", value: match[2].trim() };
+}
+
 export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {
   const { title, dates, count } = describe(lines, start);
   if (!title) return;
@@ -308,6 +315,11 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (eligible && !eligible(row)) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     const context = listContext(row);
+    if (!context && roleDetail(row)) {
+      structured = true;
+      end = i + 1;
+      continue;
+    }
     if (context === "job") break;
     const section = knownHeading(row);
     if (section && (depth || context !== "tools" || !/[:：]/.test(row))) break;

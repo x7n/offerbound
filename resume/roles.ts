@@ -206,6 +206,11 @@ function employerCandidate(value: string) {
   return isName(value) && (value === "3M" || !standaloneNumber(value));
 }
 
+// Only treat a trailing Team label as metadata alongside an explicit role.
+function teamName(part: string) {
+  return /^\p{Lu}[\p{L}0-9 &/-]{0,55} Team$/u.test(part) && !isAction(part);
+}
+
 export function titleIndex(lines: string[], start: number) {
   const line = lines[start] ?? "";
   const depth = line.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
@@ -222,7 +227,7 @@ export function titleIndex(lines: string[], start: number) {
     !metadata(line) &&
     hasRole(next) &&
     parts(next.replace(period, "")).every(
-      (part) => title.test(part) || metadataOnly(part),
+      (part) => title.test(part) || metadataOnly(part) || teamName(part),
     )
   ) return index;
 }
@@ -407,6 +412,7 @@ export function describeHeading(lines: string[], dates: string, legacy: boolean)
       const value = label ? part.slice(label[0].length) : part;
       if (!nameText.test(value)) continue;
       if (key === "team") team = value;
+      else if (!legacy && job && teamName(part)) team = part;
       else if (key === "location") location = value;
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;

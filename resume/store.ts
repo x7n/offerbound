@@ -11,6 +11,7 @@ import {
   emptyTemplate,
   readTemplate,
   experienceRanges,
+  roleDetail,
 } from "./template";
 import { receipt } from "../agents";
 import {
@@ -36,6 +37,7 @@ const story = z.object({
   contribution: z.string(),
   outcome: z.string(),
   excerpt: z.string(),
+  sourceLine: z.int().positive().optional(),
   wording: z.string(),
   approved: z.boolean(),
   reviewedAfterRestore: z.literal(true).optional(),
@@ -58,6 +60,8 @@ const role = z.object({
   team: z.string(),
   dates: z.string(),
   location: z.string().optional(),
+  summary: z.string().optional(),
+  skills: z.array(z.string()).optional(),
   sourceBlock: z.string().optional(),
   sourceEmployer: z.string().optional(),
   period: z
@@ -121,6 +125,10 @@ const draft = z.object({
   ),
 });
 const original = z.object({
+  // Line ranges refer only to this immutable text, never to edited wording.
+  matches: z.array(z.object({
+    line: z.int().positive(), end: z.int().positive(), label: z.string(),
+  })).optional(),
   name: z.string(),
   text: z.string(),
   blank: z.boolean().optional(),
@@ -315,7 +323,7 @@ export function hasResumeContent({ template, companies }: Recognition) {
   return Object.values(template).some((field) =>
     typeof field === "string" ? field.trim() : field?.some((row) => Object.values(row).some((value) => value.trim())),
   ) || companies.some(({ employer, roles }) => employer.trim() || roles.some((role) =>
-    role.title.trim() || role.team.trim() || role.location?.trim() || role.dates.trim() ||
+    role.summary?.trim() || role.skills?.some(skill => skill.trim()) || role.title.trim() || role.team.trim() || role.location?.trim() || role.dates.trim() ||
     role.stories.some((story) => story.title?.trim() || story.context.trim() ||
       story.contribution.trim() || story.outcome.trim() || story.wording.trim()),
   ));
@@ -334,6 +342,8 @@ function versionCompanies(companies: Company[]) {
         title: role.title,
         team: role.team,
         location: role.location ?? "",
+        summary: role.summary,
+        skills: role.skills,
         sourceBlock: role.sourceBlock,
         sourceEmployer: role.sourceEmployer,
         period: { start, end: present ? "" : end, present },
@@ -343,6 +353,7 @@ function versionCompanies(companies: Company[]) {
           contribution: story.contribution,
           outcome: story.outcome,
           excerpt: story.excerpt,
+          sourceLine: story.sourceLine,
           legacyAuthored: story.legacyAuthored,
           wording: story.wording,
           confirmation: story.confirmation,
@@ -474,10 +485,15 @@ export async function library() {
 
 export function localCompanies(text: string) {
   const groups: Company[] = [];
-  let previous: { company: Company; end: number } | undefined;
+  const sourceLines = text.split("\n");
+  let previous: { company: Company; end: number; childDepth?: number } | undefined;
   for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
     const lines = block.split("\n");
-    const { employer, canInherit, title, dates, team, location } = describe(lines);
+    const { employer, canInherit, title, dates, team, location, count } = describe(lines);
+    const depth = (line: string) => line.trim().match(/^#+(?=\s)/)?.[0].length;
+    const childDepth = depth(lines[0]) && count > 1 ? depth(lines.slice(1, count).find(line => line.trim()) ?? "") : undefined;
+    const sibling = previous?.childDepth && previous.childDepth === depth(lines[0]) &&
+      sourceLines.slice(previous.end, start).every(line => !line.trim());
     if (!title || !clearRole(block)) continue;
     const bodies = storyRows(roleLines(block).slice(1));
     if (bodies.length > 80) continue;
@@ -485,7 +501,7 @@ export function localCompanies(text: string) {
     // Only carry the company inside the same uninterrupted source group.
     const company = employer
       ? groups.find((c) => c.employer === employer)
-      : canInherit && previous?.end === start
+      : canInherit && previous && (previous.end === start || sibling)
         ? previous.company
         : undefined;
     const group: Company = company ?? {
@@ -494,8 +510,14 @@ export function localCompanies(text: string) {
       roles: [],
     };
     if (!company) groups.push(group);
+    const details = lines.slice(count).flatMap(line => roleDetail(line) ?? []);
+    const summary = details.find(item => item.field === "summary")?.value;
+    const skills = details.filter(item => item.field === "skills")
+      .flatMap(item => item.value.split(/[,;，]/).map(token => token.trim()).filter(Boolean));
     group.roles.push({
       ...newRole(),
+      ...(summary && { summary }),
+      ...(skills.length && { skills }),
       title,
       dates,
       team,
@@ -513,12 +535,16 @@ export function localCompanies(text: string) {
         };
       }),
     });
-    previous = { company: group, end };
+    previous = { company: group, end, childDepth: childDepth || (sibling ? previous?.childDepth : undefined) };
   }
   return groups;
 }
 
 export type Recognition = Pick<Draft, "companies" | "template">;
+
+export function recognize(text: string): Recognition {
+  return { template: readTemplate(text), companies: localCompanies(text) };
+}
 
 function copyCompanies(companies: Company[], retain = new Set<Story>()) {
   const copy = structuredClone({ companies, retain });
@@ -546,6 +572,7 @@ export async function create(source: Original, detected?: Recognition,
 function newRecord(source: Original, detected?: Recognition,
   duplicate?: { fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }): Resume {
   const id = Date.now() + "-" + crypto.randomUUID();
+  const fields = detected ?? recognize(source.text);
   const initial: Draft = {
     ...duplicate?.fields,
     lifetime: crypto.randomUUID(),
@@ -553,8 +580,8 @@ function newRecord(source: Original, detected?: Recognition,
     revision: duplicate ? 1 : 0,
     companies: duplicate && detected
       ? copyCompanies(detected.companies)
-      : detected?.companies ?? localCompanies(source.text),
-    template: detected?.template ?? readTemplate(source.text),
+      : fields.companies,
+    template: fields.template,
     receipts: [],
     findings: [],
   };

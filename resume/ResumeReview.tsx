@@ -1,0 +1,476 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { skillTokens, placeStory, type ReviewDocument, type SourceRow } from "./recognition";
+import type { Recognition, Role } from "./store";
+
+const profile = {
+  name: "Full name",
+  email: "Email",
+  phone: "Phone",
+  location: "Location",
+  authorization: "Work authorization",
+};
+const sections = {
+  profile: "Profile",
+  summary: "Summary",
+  skills: "Skills",
+  experience: "Work Experience",
+  education: "Education",
+  sections: "Other sections",
+};
+type Section = keyof typeof sections;
+type Change = (edit: (fields: Recognition) => void) => void;
+type Activity = { part?: Section; stop?: () => void; paused?: boolean; togglePause?: () => void };
+
+function Inline({
+  label,
+  value,
+  update,
+  multiline,
+  tag,
+}: {
+  label: string;
+  value: string;
+  update: (value: string) => void;
+  multiline?: boolean;
+  tag?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const keyboard = useRef(false);
+  useLayoutEffect(() => {
+    if (!editing && keyboard.current) trigger.current?.focus({ preventScroll: true });
+    keyboard.current = false;
+  }, [editing]);
+  if (!editing)
+    return (
+      <button
+        ref={trigger}
+        type="button"
+        className={"inline-value" + (tag ? " skill-tag" : "")}
+        aria-label={"Edit " + label + (value ? ", " + value : "")}
+        onClick={() => setEditing(true)}
+      >
+        {value || <span>Add {label.toLowerCase()}</span>}
+      </button>
+    );
+  const Control = multiline ? "textarea" : "input";
+  return (
+    <Control
+      aria-label={label}
+      autoFocus
+      defaultValue={value}
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={(event) => {
+        const next = event.currentTarget.value.trim();
+        if (next !== value) update(next);
+        setEditing(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
+          event.preventDefault();
+          keyboard.current = true;
+          if (event.key === "Escape") event.currentTarget.value = value;
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+function Unassigned({
+  row,
+  companies,
+  change,
+}: {
+  row: SourceRow;
+  companies: Recognition["companies"];
+  change: Change;
+}) {
+  const [role, setRole] = useState("");
+  return (
+    <article>
+      <small>Line {row.line}</small>
+      <blockquote>{row.text}</blockquote>
+      {!!companies.some((c) => c.roles.length) && (
+        <div className="actions">
+          <label>
+            Move to role
+            <select value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="">Choose a role</option>
+              {companies.flatMap((company) =>
+                company.roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {[company.employer, r.title, r.team, r.dates].filter(Boolean).join(" · ") ||
+                      "Untitled role"}
+                  </option>
+                )),
+              )}
+            </select>
+          </label>
+          <button disabled={!role} onClick={() => change((d) => placeStory(d, row, role))}>
+            Add as story
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {
+  function heading(key: "title" | "team" | "dates" | "location", label: string) {
+    return (
+      <Inline
+        label={label}
+        value={role[key] ?? ""}
+        update={(value) =>
+          edit((r) => {
+            r[key] = value;
+            if (key === "dates") delete r.period;
+            for (const story of r.stories) story.approved = false;
+          })
+        }
+      />
+    );
+  }
+  return (
+    <div className="review-role">
+      <div className="review-row">
+        <div className="actions">
+          {heading("title", "Role title")}
+          {heading("team", "Team")}
+          {role.location && heading("location", "Role location")}
+        </div>
+        {heading("dates", "Role dates")}
+      </div>
+      <small>Role summary</small>
+      <Inline
+        multiline
+        label="Role summary"
+        value={role.summary ?? ""}
+        update={(value) =>
+          edit((r) => {
+            r.summary = value;
+          })
+        }
+      />
+      <ul>
+        {role.stories.map((story, index) => (
+          <li key={story.id}>
+            <Inline
+              multiline
+              label={"Story " + (index + 1)}
+              value={story.contribution}
+              update={(value) =>
+                edit((r) => {
+                  const item = r.stories[index];
+                  if (!item.proposal && item.wording === item.contribution) item.wording = value;
+                  item.contribution = value;
+                  item.approved = false;
+                  item.detected = false;
+                  delete item.confirmation;
+                })
+              }
+            />
+            {story.sourceLine && <small>Original · Line {story.sourceLine}</small>}
+          </li>
+        ))}
+      </ul>
+      {!!role.skills?.length && (
+        <>
+          <small>Skills used</small>
+          <div className="actions">
+            {role.skills.map((value, k) => (
+              <Inline
+                key={k}
+                tag
+                label="Role skill"
+                value={value}
+                update={(next) =>
+                  edit((r) => {
+                    if (next) r.skills![k] = next;
+                    else r.skills!.splice(k, 1);
+                  })
+                }
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Skills({ skills, change }: { skills: Recognition["template"]["skills"]; change: Change }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <div className="actions review-skills">
+      {skills.map(({ label, value }, i) => {
+        const tokens = skillTokens(value);
+        return (
+          <div key={i}>
+            {label && <small>{label}</small>}
+            <div className="actions">
+              {tokens.map((match, k) => (
+                <Inline
+                  key={k}
+                  tag
+                  label={label || "Skill"}
+                  value={match.value}
+                  update={(next) =>
+                    change((d) => {
+                      const { start, end } = match;
+                      const row = d.template.skills[i];
+                      if (next) row.value = value.slice(0, start) + next + value.slice(end);
+                      else if (tokens.length === 1) d.template.skills.splice(i, 1);
+                      else
+                        row.value = tokens
+                          .filter((token) => token !== match)
+                          .map((token) => token.value)
+                          .join(", ");
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {adding ? (
+        <input
+          aria-label="New skill"
+          autoFocus
+          onBlur={(event) => {
+            const value = event.currentTarget.value.trim();
+            if (value)
+              change((d) => {
+                d.template.skills.push({ label: "", value });
+              });
+            setAdding(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.currentTarget.value = "";
+            if (event.key === "Escape" || event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      ) : (
+        <button onClick={() => setAdding(true)}>Add skill</button>
+      )}
+    </div>
+  );
+}
+
+function Fields({ document, change, part }: { document: ReviewDocument; change: Change; part: Section }) {
+  const { template, companies } = document;
+  switch (part) {
+    case "profile":
+      return (
+        <div className="review-grid">
+          {(Object.keys(profile) as (keyof typeof profile)[]).map((key) => (
+            <div key={key}>
+              <small>{profile[key]}</small>
+              <Inline
+                label={profile[key]}
+                value={template[key]}
+                update={(value) =>
+                  change((d) => {
+                    d.template[key] = value;
+                  })
+                }
+              />
+            </div>
+          ))}
+          {(["links", "custom"] as const).flatMap((group) =>
+            template[group].map(({ label, value }, i) => {
+              const title = label || (group === "links" ? "Link" : "Custom field");
+              return (
+                <div key={group + i}>
+                  <small>{title}</small>
+                  <Inline
+                    label={title}
+                    value={value}
+                    update={(next) =>
+                      change((d) => {
+                        d.template[group][i].value = next;
+                      })
+                    }
+                  />
+                </div>
+              );
+            }),
+          )}
+        </div>
+      );
+    case "summary":
+      return (
+        <Inline
+          multiline
+          label="Resume summary"
+          value={template.summary}
+          update={(value) =>
+            change((d) => {
+              d.template.summary = value;
+            })
+          }
+        />
+      );
+    case "education":
+      return (
+        <>
+          <Inline
+            multiline
+            label="Education"
+            value={template.education}
+            update={(value) =>
+              change((d) => {
+                d.template.education = value;
+              })
+            }
+          />
+          {template.schools?.map((school, i) => (
+            <p key={i}>{Object.values(school).filter(Boolean).join(" · ")}</p>
+          ))}
+        </>
+      );
+    case "skills":
+      return <Skills skills={template.skills} change={change} />;
+    case "experience":
+      return companies.length ? (
+        companies.map(({ employer, roles, id }, i) => (
+          <article className="review-company" key={id}>
+            <h3>
+              <Inline
+                label="Company"
+                value={employer}
+                update={(value) =>
+                  change((d) => {
+                    const company = d.companies[i];
+                    company.employer = value;
+                    for (const role of company.roles)
+                      for (const story of role.stories) story.approved = false;
+                  })
+                }
+              />
+            </h3>
+            {roles.map((role, j) => (
+              <Job key={role.id} role={role} edit={(fn) => change((d) => fn(d.companies[i].roles[j]))} />
+            ))}
+          </article>
+        ))
+      ) : (
+        <p>No roles found. Check the original text.</p>
+      );
+    case "sections":
+      return template.sections.map(({ label, value }, i) => (
+        <div key={i}>
+          <small>{label}</small>
+          <Inline
+            label={label}
+            multiline
+            value={value}
+            update={(next) =>
+              change((d) => {
+                d.template.sections[i].value = next;
+              })
+            }
+          />
+        </div>
+      ));
+  }
+}
+
+export function ResumeReview({
+  name,
+  document,
+  activity,
+  status,
+  change,
+  save,
+  children,
+}: {
+  name: string;
+  document?: ReviewDocument;
+  activity?: Activity;
+  status: string;
+  change?: Change;
+  save?: () => void;
+  children?: ReactNode;
+}) {
+  const [follow, setFollow] = useState(true);
+  const active = activity?.part;
+  const pending = document?.rows.filter((row) => row.label === "Unassigned") ?? [];
+  const visible = (Object.keys(sections) as Section[]).filter(
+    (key) => key !== "sections" || document?.template.sections.length,
+  );
+  useLayoutEffect(() => {
+    if (follow && active)
+      window.document.getElementById("section-" + active)?.scrollIntoView({ block: "nearest" });
+  }, [follow, active]);
+  return (
+    <div className="resume-review">
+      <small>Resume workspace › {activity ? "Scan" : "Review"}</small>
+      <div className="review-row">
+        <h1 tabIndex={-1}>{name}</h1>
+        <button className="main" disabled={!save || !!activity} onClick={save}>
+          Save resume
+        </button>
+      </div>
+      <div className="review-row">
+        <p role="status">
+          {activity?.paused ? "Scan paused. The provider may still be processing." : status}
+        </p>
+        {activity && (
+          <div className="actions">
+            <button aria-pressed={follow} onClick={() => setFollow(!follow)}>
+              Follow {follow ? "on" : "off"}
+            </button>
+            {activity.togglePause && (
+              <button onClick={activity.togglePause}>{activity.paused ? "Resume scan" : "Pause scan"}</button>
+            )}
+            {activity.stop && <button onClick={activity.stop}>Stop scan</button>}
+          </div>
+        )}
+      </div>
+      {children}
+      {!activity && (
+        <nav aria-label="Resume sections">
+          {visible.map((key) => (
+            <a key={key} href={"#section-" + key}>
+              {sections[key]}
+            </a>
+          ))}
+        </nav>
+      )}
+      {!activity && !!pending.length && document && change && (
+        <details className="section needs-review">
+          <summary>
+            Needs review · {pending.length} unassigned {pending.length === 1 ? "line" : "lines"}
+          </summary>
+          {pending.map((row) => (
+            <Unassigned key={row.line} row={row} companies={document.companies} change={change} />
+          ))}
+        </details>
+      )}
+      {visible.map((key) => (
+        <section
+          id={"section-" + key}
+          key={key}
+          aria-busy={active === key}
+          className={"section" + (active === key ? " running" : "")}
+        >
+          <h2>
+            {active === key && <span className="orb3 mini" aria-hidden="true" />}
+            {sections[key]}
+          </h2>
+          <div inert={!!activity}>
+            {document && change ? (
+              <Fields part={key} document={document} change={change} />
+            ) : (
+              <div className="waiting" />
+            )}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}

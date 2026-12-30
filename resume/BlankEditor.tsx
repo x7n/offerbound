@@ -228,7 +228,7 @@ export function BlankEditor({
           {error && <p role="alert">{error}</p>}
           <ResumeFields record={record} change={change} />
         </div>
-        <DraftSharing value={{ setPendingCopies: setCopies, record: null, canShare: !saving && !navigationPending }}>
+        <DraftSharing value={{ independent: true, setPendingCopies: setCopies, record: null, canShare: !saving && !navigationPending }}>
           <Unfinished value={setUnfinished}>
             <Editor record={record} change={change} />
           </Unfinished>

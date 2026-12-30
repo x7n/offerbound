@@ -1,7 +1,7 @@
 import { DefaultModel } from "../DefaultModel";
 import type { Rubric } from "./rubric";
 import { useState } from "react";
-import { providers, type Provider } from "../agents";
+import { profileLabel, providers, type Provider } from "../agents";
 import { defaultModel, modelConsentKey, type Workspace } from "../plan";
 import { readTemplate } from "./template";
 import { sourceFacts } from "./protocol";
@@ -30,15 +30,16 @@ type Destination = {
   current: () => boolean;
 };
 export type Approval = {
+  extractOnly?: boolean;
   input: ScanRequest;
   localBlocks: Map<string, string>;
   current: () => boolean;
   omitted: boolean;
   partial: boolean;
 };
-export type Entry = { approval?: Approval; message: string };
+export type Entry = { approval?: Approval; message: string; warning?: boolean };
 
-export function useScope(workspace: Workspace, intake = false) {
+export function useScope(workspace: Workspace, intake = false, extractOnly = intake) {
   const { plan } = workspace;
   const model = defaultModel(plan);
   const key = modelConsentKey(plan, model);
@@ -80,26 +81,30 @@ export function useScope(workspace: Workspace, intake = false) {
             {profile && " (name, email, phone, location, work authorization and links)"}
           </label>
           <p>
-            {intake ? "Choosing, dropping or pasting sends" : "Scanning sends"} recognized
+            {intake ? "Choosing a file, dropping it or scanning text sends" : "Scanning sends"} recognized
             skills, experience, education, summary, projects, awards, certifications
             and languages{profile ? " plus Profile" : ""} to {providers[selected.provider].name} to scan.
             {!profile && " Profile stays local."}
           </p>
           <small>
-            Text may contain personal details. Only validated experience goes to
-            review. Up to two calls. The file stays here.
+            Text may contain personal details. {extractOnly ? "One extraction request." :
+              "Only validated experience goes to review. Up to two calls."} The file stays here.
           </small>
         </>
       ) : model && <p>Nothing is sent. Clear “Keep everything local” to scan.</p>}
     </div>
   );
-  return { destination, controls };
+  const disclosure = selected
+    ? `Choosing a file, dropping it or scanning text sends recognized resume text to ${profileLabel(selected.provider, selected.profileName)} (${selected.engine}). ${profile ? "Profile included for extraction only." : "Profile stays local."}`
+    : "Your resume stays on this device. Nothing is sent.";
+  return { destination, controls, disclosure };
 }
 
 export function prepare(
   text: string,
   dest?: Destination,
   detected?: ReturnType<typeof readTemplate>,
+  extractOnly = false,
 ): Entry {
   if (!dest)
     return {
@@ -107,6 +112,7 @@ export function prepare(
     };
   if (!dest.current())
     return {
+      warning: true,
       message: "Connection changed. Review your agent and start again.",
     };
   const t = detected ?? readTemplate(text);
@@ -192,6 +198,7 @@ export function prepare(
   const count = scanStoryCount(task.experience);
   if (count > scanStoryLimit)
     return {
+      warning: true,
       message:
         "Saved locally. This resume has " +
         count +
@@ -206,11 +213,13 @@ export function prepare(
   }).data;
   if (!input || new Blob([JSON.stringify(input)]).size > 65536)
     return {
+      warning: true,
       message:
         "Saved locally. No supported selection fits this scan. Check unassigned text, shorten the source or edit manually.",
     };
   return {
     approval: {
+      extractOnly,
       input,
       localBlocks,
       current: dest.current,
@@ -229,10 +238,10 @@ export function ResumeScan({
 }: {
   workspace: Workspace;
   source: string;
-  book: Rubric;
+  book?: Rubric;
   start: (entry: Entry) => void;
 }) {
-  const { destination, controls } = useScope(workspace);
+  const { destination, controls } = useScope(workspace, false, !book);
   return (
     <section className="section resume-scan">
       <h2>Scan the saved original</h2>
@@ -240,7 +249,7 @@ export function ResumeScan({
         Scanning uses the original text. Existing approved stories stay intact.
       </small>
       {controls}
-      {destination && (
+      {destination && book && (
         <div>
           <strong>Overall review · {book.version}</strong>
           {Object.entries(book.criteria).map(([name, rule]) => (
@@ -251,7 +260,7 @@ export function ResumeScan({
       <button
         className="main"
         disabled={!destination}
-        onClick={() => start(prepare(source, destination))}
+        onClick={() => start(prepare(source, destination, undefined, !book))}
       >
         Start scan
       </button>

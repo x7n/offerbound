@@ -345,15 +345,40 @@
 }
 .studio {
   .intake-wrap {
-    max-width: 824px;
     margin: 12px auto;
+    overflow-wrap: anywhere;
   }
-  .intake-wrap small {
-    margin-top: 12px;
+  .intake-wrap .workspace-heading {
+    padding: 0;
+    border: 0;
   }
-  .intake-wrap button {
-    margin: 12px auto;
+  .intake-panel {
+    padding: clamp(10px, 2cqw, 16px);
   }
+  .input-method {
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    padding: 3px;
+    margin-bottom: 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--canvas);
+  }
+  .input-method button {
+    background: transparent;
+    border-color: transparent;
+    color: var(--muted);
+    padding: 6px 10px;
+    font-size: var(--compact);
+    min-height: 36px;
+  }
+  .input-method button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--panel);
+    border-color: var(--line);
+  }
+  .intake-wrap > button.link { margin-top: 8px; }
   button.link {
     background: transparent;
     color: var(--accent);
@@ -368,62 +393,39 @@
     text-align: left;
     overflow-wrap: anywhere;
   }
-  .section.drop {
+  .drop {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 5px;
     text-align: center;
-    padding: clamp(14px, 3cqw, 24px);
+    min-height: 137px;
+    padding: 16px;
+    border: 1px dashed var(--control-edge);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 3%, var(--panel));
   }
-  .section.drop:not(.running) {
-    border: 1px dashed var(--muted);
-    background: var(--panel);
-  }
-  .drop:not(.running):is(:hover, :focus-within, .drag) {
+  .drag :is(.drop, .paste-area) {
     border-color: var(--accent);
     background: var(--accent-bg);
   }
-  .drop details {
-    text-align: left;
-  }
-  .drop .source {
-    max-height: 14rem;
-  }
-  .drop h2 {
-    font-size: 1.1rem;
-    justify-content: center;
-    margin: 0;
-  }
-  .drop .actions {
-    gap: 6px;
-    justify-content: center;
-  }
-  .drop .actions button {
-    margin: 4px 0;
-  }
-  .drop .scope {
-    max-width: 62ch;
-    margin: 12px auto;
-    text-align: center;
-  }
-  .drop .choice {
-    display: inline-flex;
-    text-wrap: balance;
-    margin: 4px 8px;
-    text-align: left;
-  }
-  .drop textarea.intake {
-    min-height: 70px;
-    margin: 8px 0 12px;
-    padding: 12px;
+  .drop h2 { font-size: 1.0625rem; margin: 0; }
+  .drop [role="status"]:empty { display: none; }
+  .intake-panel .actions { margin: 4px 0 0; }
+  .paste-area label { margin: 0 0 10px; }
+  .paste-area textarea.intake {
+    min-height: 82px;
+    margin: 5px 0;
+    padding: 10px;
     text-align: left;
     border-color: var(--control-edge);
     line-height: 1.5;
   }
-  .intake::placeholder {
-    color: var(--muted);
-    opacity: 1;
-  }
-  .drop small + small {
-    margin-top: 4px;
-  }
+  .intake::placeholder { color: var(--muted); opacity: 1; }
+  .intake-disclosure, .intake-panel details { font-size: var(--compact); }
+  .intake-panel details { border-top: 1px solid var(--line); padding-top: 10px; }
+  .intake-panel .choice { display: flex; align-items: center; gap: 8px; }
+  .intake-panel fieldset { min-width: 0; margin: 0 0 8px; }
   .blank-editor,
   .columns {
     display: grid;
@@ -763,5 +765,79 @@ html:has(.studio) {
     display: block;
     margin-block: 8px;
     color: var(--muted);
+  }
+}
+
+.studio {
+  .intake-wrap { max-width: 760px; }
+  .intake-wrap h1, .resume-review h1 {
+    margin: 4px 0;
+    font-size: clamp(1.45rem, 4cqw, 2rem);
+    letter-spacing: -.035em;
+  }
+  .resume-review {
+    .review-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 16px;
+      flex-wrap: wrap;
+    }
+    h2 { margin: 0 0 12px; font-size: 1.06rem; }
+    h3 { margin: 0; }
+    nav { gap: 6px; }
+    nav a { border: 1px solid var(--line); background: var(--panel); min-height: 36px; }
+    .section { scroll-margin-top: 12px; padding: clamp(12px, 2cqw, 20px); }
+    .needs-review {
+      background: var(--caution-bg);
+      padding-block: 2px;
+      summary { color: var(--caution); }
+      article { border-top: 1px solid var(--line); padding-block: 12px; }
+      label { min-width: 0; max-width: 100%; margin: 0; }
+      select { width: 100%; margin: 4px 0; }
+      blockquote { margin: 6px 0; white-space: pre-wrap; }
+    }
+    .review-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px 24px; }
+    .review-company {
+      border: 1px solid var(--line);
+      border-radius: var(--control-radius);
+      overflow: clip;
+      h3 { padding: 7px 14px; background: var(--canvas); }
+    }
+    .review-company + .review-company { margin-top: 14px; }
+    .review-role {
+      padding: 12px 14px;
+      border-top: 1px solid var(--line);
+      .review-row { margin-bottom: 8px; }
+      .review-row .actions > :first-child { font-weight: 650; }
+      .review-row > button, .actions button + button:not(.skill-tag) { color: var(--muted); }
+      ul { margin: 6px 0 6px 16px; padding: 0; }
+      li::marker { color: var(--accent); }
+      li small { color: var(--accent); }
+    }
+    .actions { flex-wrap: wrap; min-width: 0; }
+    .review-skills { align-items: end; }
+    .review-skills > div { min-width: 0; }
+    button.inline-value {
+      display: inline-block;
+      min-height: 32px;
+      padding: 3px 5px;
+      margin-left: -5px;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      max-width: 100%;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-weight: inherit;
+      line-height: 1.5;
+      span { color: var(--accent); font-weight: 500; }
+      &.skill-tag { margin: 3px 0; padding-inline: 10px; border-radius: 16px; background: var(--accent-bg); color: var(--accent); }
+      &:hover, &:focus-visible { border-color: var(--control-edge); background: var(--accent-bg); text-decoration: none; }
+    }
+    textarea, input { width: 100%; min-width: 0; margin: 0; }
+    textarea { min-height: 66px; }
+    .waiting { height: 42px; background: var(--canvas); border-radius: var(--control-radius); }
+    [inert] { opacity: .72; }
   }
 }

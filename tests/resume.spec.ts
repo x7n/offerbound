@@ -759,10 +759,12 @@ test("unsupported and scanned imports fall back to paste, TXT survives reload by
   await page.goto("/agents");
   await page.getByLabel("Appearance").selectOption(test.info().project.name === "mobile" ? "dark" : "light");
   await page.goto("/experience");
+  await page.getByText("Paste text", { exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await expect(paste).toHaveAttribute("placeholder", "Paste resume text here");
   await expect(paste).toHaveCSS("text-align", "left");
   await expectControlEdge(paste);
+  await page.getByText("Upload file", { exact: true }).click();
   await expect(page.getByText("PDF, Word (.docx), Markdown or TXT")).toBeVisible();
   const upload = page.locator("input[type=file]");
   await upload.setInputFiles({
@@ -804,12 +806,12 @@ test("paste fallback retains the scanned file and excludes reference contact", a
   await expect(page.getByText(/scan\.pdf/)).toBeVisible();
   const paste = "Sam Rivera\nReferences\nref@example.test";
   await page.getByLabel("Paste resume").fill(paste);
-  await page.getByText("Review input").click();
+  await page.getByText("Scan text", { exact: true }).click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
   await page.getByText(/Show original resume · scan\.pdf/).click();
   await expect(page.locator(".source").first()).toHaveText(paste);
-  await page.getByText("Edit profile").click();
+  await page.getByRole("button", { name: "Edit Email", exact: true }).click();
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
   const file = page.waitForEvent("download");
   await page.getByText("Download original").click();
@@ -1361,28 +1363,28 @@ test("read text PDF and Word paragraphs locally without replacing the original",
       .locator("input[type=file]")
       .setInputFiles({ name, buffer, mimeType: "application/octet-stream" });
     await page.getByText(/Show original resume/).click();
-    await expect(page.locator(".intro .source")).toContainText("Built tests.");
+    await expect(page.locator(".source")).toContainText("Built tests.");
     if (name.endsWith(".docx"))
-      expect(await page.locator(".intro .source").textContent()).toContain(
+      expect(await page.locator(".source").textContent()).toContain(
         "NORTHWIND\nStaff Engineer",
       );
     await page.getByText(/Show original resume/).click();
-    await expect(page.locator(".company-head")).toHaveCount(1);
+    await expect(page.locator(".review-company")).toHaveCount(1);
     await expect(page.getByText("ada@example.test", { exact: true })).toBeVisible();
     await expect(page.getByText("https://ada.test", { exact: true })).toBeVisible();
-    await page.locator(".company-head").click();
+
     if(name.endsWith(".docx")) {
-      await expect(page.getByText("Edit role")).toHaveCount(2);
-      await expect(page.getByText("Edit story")).toHaveCount(4);
-      await expect(page.locator(".folder-body")).toContainText("Collaborated with the product manager");
-      await expect(page.getByRole("heading",{name:/Seattle/})).toBeVisible();
+      await expect(page.locator(".review-role")).toHaveCount(2);
+      await expect(page.locator(".review-role li")).toHaveCount(4);
+      await expect(page.locator(".review-company")).toContainText("Collaborated with the product manager");
+      await expect(page.getByText(/Seattle/).first()).toBeVisible();
     } else {
-      await expect(page.locator(".company-head")).toContainText("Harbor Labs");
-      await expect(page.getByText("Edit role")).toHaveCount(2);
-      await expect(page.getByText("Edit story")).toHaveCount(5);
-      await expect(page.locator(".folder-body")).toContainText("Built dashboards serving the analytics group");
-      await expect(page.locator(".folder-body")).toContainText("Led onboarding for the operations group");
-      await expect(page.locator(".folder-body")).toContainText("Migrated services to AWS across three regions");
+      await expect(page.locator(".review-company")).toContainText("Harbor Labs");
+      await expect(page.locator(".review-role")).toHaveCount(2);
+      await expect(page.locator(".review-role li")).toHaveCount(5);
+      await expect(page.locator(".review-company")).toContainText("Built dashboards serving the analytics group");
+      await expect(page.locator(".review-company")).toContainText("Led onboarding for the operations group");
+      await expect(page.locator(".review-company")).toContainText("Migrated services to AWS across three regions");
       if (name === "sample.pdf") {
         await page.getByText("Skills",{exact:true}).first().click();
         await expect(page.getByText("Java",{exact:true})).toBeVisible();
@@ -1392,7 +1394,8 @@ test("read text PDF and Word paragraphs locally without replacing the original",
     const file = page.waitForEvent("download");
     await page.getByText("Download original").click();
     expect(await readFile(await (await file).path())).toEqual(buffer);
-    await page.getByText("Import another resume").click();
+    await page.getByText("Saved resumes", { exact: true }).click();
+    await page.getByText("Import resume", { exact: true }).click();
   }
 });
 

@@ -36,7 +36,7 @@ export const update = z.union([
 
 export async function readResult(
   res: Response,
-  show: (event: StreamEvent) => void,
+  show: (event: StreamEvent) => unknown,
 ) {
   let result:
     Extract<z.infer<typeof update>, { type: "complete" }>["data"] | undefined;
@@ -46,7 +46,7 @@ export async function readResult(
     if (event.type === "failed")
       return { usage: event.usage, feedback: undefined };
     if (event.type === "complete") result = event.data;
-    else show(event);
+    else await show(event);
   }
   if (!result) throw Error();
   return result;

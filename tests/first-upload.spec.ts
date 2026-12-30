@@ -1,0 +1,276 @@
+import { connectSyntheticAgents } from "./profiles";
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { sourceChecks, type Draft } from "../resume/store";
+import { normalizeImport, reviewDocument, placeStory } from "../resume/recognition";
+import { prepare } from "../resume/Sharing";
+const rich = readFileSync("tests/fixtures/rich.md", "utf8");
+const plain = readFileSync("tests/fixtures/plain.txt", "utf8");
+
+for (const source of [rich, plain]) {
+  test("normalized intake " + source.split("\n")[0], () => {
+    const { fields, matches } = normalizeImport(source);
+    const document = reviewDocument({ text: source, matches }, fields);
+    expect(reviewDocument({ text: source }, fields)).toEqual(document);
+    const { template, companies, rows } = document;
+    expect(companies).toHaveLength(1);
+    const [{ employer, roles }] = companies;
+    expect(employer).toBe("Cedar Labs");
+    expect(roles.map((r) => [r.title, r.team, r.dates])).toEqual([
+      ["Senior Software Engineer", "Platform Team", "2022 - Present"],
+      ["Software Engineer", "Search Team", "2019 - 2022"],
+    ]);
+    expect(roles.map((r) => r.stories.map((s) => s.contribution))).toEqual(
+      source === rich
+        ? [
+            ["Built release tools.", "Reduced build time."],
+            ["Built the index.", "Maintained search."],
+          ]
+        : [
+            ["Shipped alerts.", "Improved testing."],
+            ["Built search.", "Tuned queries."],
+          ],
+    );
+    for (const role of roles) {
+      expect(source.includes(role.sourceBlock!)).toBe(true);
+      for (const story of role.stories) {
+        expect(role.sourceBlock).toContain(story.excerpt);
+        expect(sourceChecks({ text: source }).supports(story, { employer, ...role })).toBe(true);
+      }
+    }
+    expect(roles[1].summary).toBeUndefined();
+    expect(roles[1].skills).toBeUndefined();
+    const unmatched = rows.filter((r) => r.label === "Unassigned");
+    if (source === plain) {
+      expect(template.summary).toBe("");
+      expect(template.skills).toEqual([]);
+      expect(template.authorization).toBe("");
+      expect(unmatched).toEqual([]);
+      return;
+    }
+    expect(template).toMatchObject({
+      name: "Alex Rivera",
+      email: "alex@example.test",
+      phone: "(415) 555-0131",
+      location: "Seattle, WA",
+      authorization: "US citizen",
+      summary: "I build accessible sites.",
+      custom: [{ label: "Time zone", value: "Pacific" }],
+      links: [
+        { label: "GitHub", value: "https://github.com/example" },
+        { label: "Portfolio", value: "https://alex.test" },
+      ],
+      skills: [{ label: "Languages", value: "JavaScript, Go" }],
+      sections: [],
+    });
+    expect(roles[0]).toMatchObject({ summary: "Owned the release platform.", skills: ["Rust", "SQL"] });
+    expect(unmatched).toEqual([{ label: "Unassigned", line: 7, end: 7, text: "Northern Lights" }]);
+    const task = prepare(source, {
+      provider: "codex",
+      engine: "gpt-6.2-sol",
+      current: () => true,
+      profile: false,
+    }).approval!.input.task;
+    expect(task.profile).toEqual([]);
+    expect(JSON.stringify(task)).not.toMatch(/Alex Rivera|Pacific|example.test|Northern Lights/);
+    placeStory(document, unmatched[0], roles[1].id!);
+    expect(roles[1].stories.at(-1)).toMatchObject({
+      excerpt: "Northern Lights",
+      sourceLine: 7,
+      approved: false,
+    });
+  });
+}
+
+async function records(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("offerbound-resumes");
+      request.onsuccess = () => resolve(request.result);
+    });
+    return new Promise<Draft[]>((resolve) => {
+      const request = db.transaction("drafts").objectStore("drafts").getAll();
+      request.onsuccess = () => {
+        db.close();
+        resolve(request.result);
+      };
+    });
+  });
+}
+
+async function shared(page: Page, seed = false) {
+  return page.evaluate(async (seed) => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("offerbound-experience", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("records");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction("records", seed ? "readwrite" : "readonly");
+    const store = tx.objectStore("records");
+    if (seed)
+      store.add(
+        { revision: 1, contact: "private@example.test", companies: [], receipts: [], findings: [] },
+        "shared",
+      );
+    const result = store.get("shared");
+    await new Promise((resolve) => {
+      tx.oncomplete = resolve;
+    });
+    db.close();
+    return result.result;
+  }, seed);
+}
+
+test("upload, place exact evidence, save, reopen and keep pasted resume independent", async ({ page }) => {
+  const calls: string[] = [];
+  await page.route("**/local-resume", (route) => {
+    calls.push(route.request().postData()!);
+    return route.abort();
+  });
+  await page.goto("/experience");
+  const before = await shared(page, true);
+  await expect(page.getByRole("group", { name: "Experience views" })).toHaveCount(0);
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.md");
+  const review = page.locator(".resume-review");
+  await expect(review).toContainText("Resume workspace › Review");
+  await expect(review).not.toContainText(/shared profile|Copy from Work Experience|private@example.test/i);
+  await expect(review.locator(".review-role")).toHaveCount(2);
+  await expect(review.locator(".review-role").nth(1)).toContainText("Maintained search.");
+  await page.getByRole("button", { name: "Edit Languages, Go" }).click();
+  await page.getByLabel("Languages", { exact: true }).fill("Ruby");
+  await page.getByLabel("Languages", { exact: true }).press("Enter");
+  await page.locator(".needs-review summary").click();
+  await expect(page.locator("blockquote")).toHaveText("Northern Lights");
+  await page.getByLabel("Move to role").selectOption({ index: 2 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Add as story" }).click();
+  await expect(review.locator(".needs-review")).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit Story 3" }).click();
+  await page.getByLabel("Story 3", { exact: true }).fill("Coordinated Northern Lights.");
+  await page.getByLabel("Story 3", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Save resume", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Saved resumes" })).toBeVisible();
+  const [first] = await records(page);
+  expect(first.template.skills).toEqual([{ label: "Languages", value: "JavaScript, Ruby" }]);
+  expect(first.companies[0].roles[1].stories[2]).toMatchObject({
+    sourceLine: 7,
+    excerpt: "Northern Lights",
+    contribution: "Coordinated Northern Lights.",
+    approved: false,
+  });
+  await page.getByText("Import resume", { exact: true }).click();
+  await page.getByText("Paste text", { exact: true }).click();
+  await page.getByLabel("Paste resume").fill(plain);
+  await page.getByText("Scan text", { exact: true }).click();
+  await page.getByRole("button", { name: "Edit Full name" }).click();
+  await page.getByLabel("Full name", { exact: true }).fill("Morgan Lane");
+  // Click directly from the active field, without a separate commit gesture.
+  await page.getByRole("button", { name: "Save resume", exact: true }).click();
+  await expect(page.locator(".resume-row")).toHaveCount(2);
+  await page.reload();
+  await page.locator(".resume-row").filter({ hasText: "rich.md" }).getByText("Open resume").click();
+  await expect(review).toContainText("Coordinated Northern Lights.");
+  await expect(review).toContainText("Original · Line 7");
+  await expect(review).not.toContainText("Morgan");
+  await page.getByText("Show original resume", { exact: false }).click();
+  await expect(page.locator(".source")).toHaveText(rich);
+  const [saved, other] = await records(page);
+  expect(saved).toEqual(first);
+  expect(other.template.name).toBe("Morgan Lane");
+  expect(await shared(page)).toEqual(before);
+  expect(calls).toEqual([]);
+});
+
+test("connected file scan stays in place and reopening sends no additional request", async ({ page }) => {
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  await expect(page.locator(".intake-disclosure")).toContainText("Profile stays local");
+  const calls: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/local-resume", async (route) => {
+    calls.push(route.request().postData()!);
+    await gate.promise;
+    const feedback = {
+      profile: { name: "", email: "", phone: "", location: "", authorization: "" },
+      links: [],
+      custom: [],
+      skills: [],
+      summary: "",
+      education: "",
+      sections: [],
+      experience: [
+        {
+          employer: "Cedar Labs",
+          title: "Senior Software Engineer",
+          team: "Platform Team",
+          dates: "2022 - Present",
+          contribution: "Shipped alerts.",
+        },
+        {
+          employer: "Cedar Labs",
+          title: "Senior Software Engineer",
+          team: "Platform Team",
+          dates: "2022 - Present",
+          contribution: "Improved testing.",
+        },
+        {
+          employer: "Cedar Labs",
+          title: "Software Engineer",
+          team: "Search Team",
+          dates: "2019 - 2022",
+          contribution: "Built search.",
+        },
+        {
+          employer: "Cedar Labs",
+          title: "Software Engineer",
+          team: "Search Team",
+          dates: "2019 - 2022",
+          contribution: "Tuned queries.",
+        },
+      ],
+    };
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body: [
+        { type: "started" },
+        { type: "field", part: "experience", index: 0, field: "title", value: "Senior Software Engineer" },
+        { type: "complete", data: { feedback, usage: {} } },
+      ]
+        .map((event) => JSON.stringify(event) + "\n")
+        .join(""),
+    });
+  });
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/plain.txt");
+  await page.getByText("Pause scan", { exact: true }).click();
+  const section = await page.locator("#section-experience").elementHandle();
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0]).not.toMatch(/Morgan|morgan@example/);
+  gate.resolve();
+  await expect(page.getByText("Save resume", { exact: true })).toBeDisabled();
+  await page.getByText("Resume scan", { exact: true }).click();
+  await expect(page.locator(".resume-review")).toContainText("Resume workspace › Review");
+  expect(await section!.evaluate((el) => el.isConnected)).toBe(true);
+  expect((await records(page))[0].receipts[0]).toMatchObject({ outcome: "Completed" });
+  await page.getByText("Save resume", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(page.locator(".resume-review")).toContainText("Tuned queries.");
+  expect(calls).toHaveLength(1);
+  await page.getByText("Resume tools", { exact: true }).click();
+  await expect(
+    page.getByText(/Use current shared profile|Copy from Work Experience|Update shared profile/i),
+  ).toHaveCount(0);
+});
+
+test("repeated unassigned text stays separate after explicit placement and profile correction", () => {
+  const text = rich.replace("Northern Lights", "Northern Lights\nNorthern Lights");
+  const { fields, matches } = normalizeImport(text);
+  const before = reviewDocument({ text, matches }, fields);
+  const unmatched = before.rows.filter((row) => row.label === "Unassigned");
+  expect(unmatched.map((row) => row.line)).toEqual([7, 8]);
+  placeStory(fields, unmatched[1], fields.companies[0].roles[0].id!);
+  fields.template.name = "Corrected Name";
+  const after = reviewDocument({ text, matches }, fields);
+  expect(after.rows.filter((row) => row.label === "Unassigned")).toEqual([unmatched[0]]);
+  expect(after.rows.find((row) => row.line === 1)?.text).toContain("Alex Rivera");
+});

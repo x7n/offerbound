@@ -266,7 +266,7 @@ export function Work({
         >
           Add company
         </button>
-        {!shared && <UseRole change={change} picker={picker} />}
+        {!shared && !picker.independent && <UseRole change={change} picker={picker} />}
         {suggestions.length > 0 && (
           <button
             disabled={!!scan}
@@ -531,7 +531,7 @@ function RoleSheets({
       ))}
       <Sheet>
         <AddStory save={(story) => updateRole((r) => r.stories.push(story))} />
-        {!shared &&
+        {!shared && !picker.independent &&
           (stories.some(
             ({ story, eligible, review }) =>
               (story.proposal && (!story.approved || review)) ||

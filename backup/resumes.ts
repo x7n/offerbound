@@ -9,7 +9,7 @@ const text = z.string();
 const story = z.object({
   id: z.uuid(), title: text.optional(), context: text, contribution: text,
   outcome: text, excerpt: text, wording: text, approved: z.boolean(),
-  detected: z.boolean().optional(), proposal: text,
+  detected: z.boolean().optional(), proposal: text, sourceLine: z.int().positive().optional(),
   origin: z.object({ block: text, employer: text, title: text, team: text, dates: text }).optional(),
 });
 // inspect() rejects any input changed by projection, including extra answer text.
@@ -24,6 +24,7 @@ const savedStory = story.extend({
 });
 const job = z.object({
   id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
+  summary: text.optional(), skills: z.array(text).optional(),
   sourceBlock: text.optional(), sourceEmployer: text.optional(),
   period: z.object({ start: text, end: text, present: z.boolean() }).optional(),
   stories: z.array(savedStory),
@@ -39,10 +40,10 @@ const content = z.object({
   companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
 });
-const sharedStory = story.omit({ origin: true }).extend({
+const sharedStory = story.omit({ origin: true, sourceLine: true }).extend({
   excerpt: z.literal(""), proposal: z.literal(""), approved: z.literal(false), detected: z.literal(false).optional(),
 });
-const sharedRole = job.omit({ sourceBlock: true, sourceEmployer: true }).extend({
+const sharedRole = job.omit({ summary: true, skills: true, sourceBlock: true, sourceEmployer: true }).extend({
   stories: z.array(sharedStory),
 });
 export const shared = z.object({
