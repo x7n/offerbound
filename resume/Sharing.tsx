@@ -102,11 +102,12 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
 }
 
 function scanIdentifier(value: string, skill = false) {
-  const fields = value.replace(bullet, "").replace(/[*_`~[\]]/g, "")
-    .replace(/\buser[\s\p{Pd}]+(name|id)\b/giu, "user$1")
-    .split(/[()|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
+  const line = value.replace(bullet, "").replace(/[*_`~]/g, "")
+    .replace(/\buser[\s\p{Pd}]+(name|id)\b/giu, "user$1");
+  if (/\b(?:handle|username|userid|account)\s*[:：=＝]/i.test(line)) return true;
+  const fields = line.split(/[\p{Ps}\p{Pe}|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
   return fields.some(field => {
-    const match = field.trim().match(/^(?:handle|username|userid|account(?=\s*[=＝]|$))(?:\s*[=＝]|\s+(.+)|$)/i);
+    const match = field.trim().match(/^(?:account|(?:handle|username|userid)(?:\s+(.+))?)$/i);
     return !!match && (skill || !match[1] || !/\s/.test(match[1]));
   });
 }
@@ -185,7 +186,7 @@ export function prepare(
         continue;
       if (part === "skills") {
         if (pair.label || !identifierContinuation)
-          identifierContinuation = scanIdentifier(pair.label, true) || scanIdentifier(pair.value, true);
+          identifierContinuation = scanIdentifier(pair.label + ":", true) || scanIdentifier(pair.value, true);
         if (identifierContinuation) {
           omitted = true;
           continue;
