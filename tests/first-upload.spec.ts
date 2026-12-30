@@ -2,7 +2,7 @@ import { connectSyntheticAgents } from "./profiles";
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { sourceChecks, type Draft } from "../resume/store";
-import { normalizeImport, reviewDocument, placeStory } from "../resume/recognition";
+import { normalizeImport, reviewDocument, placeStory, skillTokens } from "../resume/recognition";
 import { prepare } from "../resume/Sharing";
 const rich = readFileSync("tests/fixtures/rich.md", "utf8");
 const plain = readFileSync("tests/fixtures/plain.txt", "utf8");
@@ -429,3 +429,32 @@ for (const [name, text, unmatched] of [["plain.txt", plain, 0], ["rich.md", rich
     expect(requests).toBe(0);
   });
 }
+
+test("compact dated groups preserve nested stories, optional metadata and private boundaries", () => {
+  const text = readFileSync("tests/fixtures/compact-assignments.md", "utf8");
+  const { fields, matches } = normalizeImport(text);
+  const { companies, rows, template } = reviewDocument({ text, matches }, fields);
+  expect(companies.map(c => c.employer)).toEqual(["River Arts", "Prairie Studio", "Lake Arts"]);
+  const roles = companies.flatMap(c => c.roles);
+  expect(roles.map(r => [r.team, r.dates, r.stories.length])).toEqual([
+    ["Membership", "Jan 2023 – Present", 3], ["Box Office", "Jan 2020 – Dec 2022", 2],
+    ["", "2017 – 2019", 3], ["", "2014 – 2017", 2],
+  ]);
+  expect(roles.slice(0, 3).every(r => !r.summary && !r.skills)).toBe(true);
+  expect(roles[3]).toMatchObject({ summary: "An application for community performances.", skills: ["Ruby", "SQL"] });
+  expect(rows.filter(r => r.label === "Unassigned").map(r => r.text)).toEqual(["Unclear ownership"]);
+  expect(template.sections).toEqual([]);
+  const skills = "Coaching • Planning • Research";
+  const tokens = skillTokens(skills);
+  expect(tokens.map(t => t.value)).toEqual(["Coaching", "Planning", "Research"]);
+  for (const token of tokens) expect(skills.slice(token.start, token.end)).toBe(token.value);
+  const checks = sourceChecks({ text });
+  for (const { employer, roles } of companies) for (const role of roles) for (const story of role.stories) {
+    expect(text.split("\n")[story.sourceLine! - 1]).toEqual(story.excerpt);
+    expect(checks.supports(story, { employer, ...role })).toBe(true);
+  }
+  expect(roles.flatMap(r => r.stories.map(s => s.excerpt))).toEqual(text.split("\n").filter(l => /^\s*- /.test(l)));
+  const task = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true,
+    profile: false }, template, true).approval!.input.task;
+  expect(JSON.stringify(task)).not.toMatch(/Casey|address workflows|Unclear ownership/);
+});

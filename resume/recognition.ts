@@ -122,7 +122,7 @@ export function placeStory(draft: Recognition, row: SourceRow, roleId: string) {
 }
 
 export function skillTokens(value: string) {
-  return Array.from(value.matchAll(/[^,;，\n]+/g))
+  return Array.from(value.matchAll(/[^,;，•\n]+/g))
     .filter(([part]) => part.trim())
     .map(({ 0: part, index }) => ({
       start: index + part.length - part.trimStart().length,

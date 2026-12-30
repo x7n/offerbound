@@ -4829,18 +4829,22 @@ test("qualified private headings need more than an -ed suffix to count as prose"
   }
 });
 
+async function expectCentered(card: Locator) {
+  await expect.poll(() => card.evaluate(el => {
+    const { top, height } = el.getBoundingClientRect();
+    const header = document.querySelector("header")!;
+    const inset = getComputedStyle(header).position === "sticky" ? header.getBoundingClientRect().bottom : 0;
+    const ideal = scrollY + top + height / 2 - (innerHeight + inset) / 2;
+    const clamped = Math.max(0, Math.min(ideal, document.documentElement.scrollHeight - innerHeight));
+    return Math.abs(scrollY - clamped);
+  })).toBeLessThan(2);
+}
+
 test("validated rows alone advance Follow during a delayed upload", async ({ page }) => {
   await page.goto("/experience");
   await connectSyntheticAgents(page);
   await page.reload();
   const { stream, emit } = await mockAgent(page);
-  await page.evaluate(() => {
-    const scroll = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function(options) {
-      this.setAttribute("data-followed", "yes");
-      scroll.call(this, options);
-    };
-  });
   await page.locator("input[type=file]").setInputFiles("tests/fixtures/comma.md");
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
   const task: ScanTask = JSON.parse(await stream.evaluate(s => s.calls[0])).task;
@@ -4849,7 +4853,7 @@ test("validated rows alone advance Follow during a delayed upload", async ({ pag
   const review = page.locator(".resume-review");
   const stories = review.locator(".review-role li");
   await expect(review.locator("#section-profile")).toContainText("Riley Stone");
-  await expect(review.locator("#section-profile")).toHaveAttribute("data-followed", "yes");
+  await expectCentered(review.locator("#section-summary"));
   await expect(review.locator(".running")).toHaveAttribute("id", "section-summary");
   await expect(review.locator("#section-education")).toHaveCount(0);
   await expect(review.locator("#section-experience .inline-value")).toHaveCount(0);
@@ -4867,18 +4871,19 @@ test("validated rows alone advance Follow during a delayed upload", async ({ pag
   await emit(events.splice(0));
   await expect(review.locator("#section-summary")).toContainText(task.summary);
   await expect(review.locator(".running")).toHaveAttribute("id", "section-skills");
-  await expect(review.locator("#section-summary")).toHaveAttribute("data-followed", "yes");
+  await expectCentered(review.locator("#section-skills"));
   const prefix = intro + '"skills":' + JSON.stringify(task.skills) + ',"experience":[';
   present(prefix);
   await emit(events.splice(0));
   await expect(review.locator("#section-skills")).toContainText("Rust");
-  await expect(review.locator("#section-skills")).toHaveAttribute("data-followed", "yes");
+  await expectCentered(review.locator("#section-experience"));
   const row = JSON.stringify(experience[0]);
   present(prefix + row.slice(0, -1));
   expect(events).not.toContainEqual(expect.objectContaining({ type: "accepted" }));
   await emit(events.splice(0));
   await expect(review.locator("#section-experience")).toHaveAttribute("aria-busy", "true");
   await expect(stories).toHaveCount(0);
+  let stoppedAt = 0;
   for (let i = 0; i < experience.length; i++) {
     present(prefix + experience.slice(0, i + 1).map(r => JSON.stringify(r)).join(","));
     expect(events).toContainEqual({ type: "accepted", part: "experience", index: Math.floor(i / 2), story: i % 2 });
@@ -4886,14 +4891,15 @@ test("validated rows alone advance Follow during a delayed upload", async ({ pag
     await expect(stories).toHaveText(experience.slice(0, i + 1).map(r => r.contribution));
     await expect(review).toContainText("Riley Stone");
     if (i === 0) {
-      await expect(stories.first()).toHaveAttribute("data-followed", "yes");
+      await expect(stories.first()).toBeInViewport();
       await page.getByText("Follow on", { exact: true }).click();
+      stoppedAt = await page.evaluate(() => scrollY);
     }
     if (i === 1) {
-      await expect(stories.last()).not.toHaveAttribute("data-followed", "yes");
+      expect(await page.evaluate(() => scrollY)).toBe(stoppedAt);
       await page.getByText("Follow off", { exact: true }).click();
     }
-    if (i === 3) await expect(stories.last()).toHaveAttribute("data-followed", "yes");
+    if (i === 3) await expect(stories.last()).toBeInViewport();
   }
   const first = await stories.first().elementHandle();
   present(JSON.stringify(feedback));
@@ -5005,4 +5011,65 @@ test("ordered scan buffers later sections and verifies local assignments before 
   await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
   await expect(review.locator(".needs-review summary")).toContainText("1 unassigned line");
   await expect(beam).toHaveCount(0);
+});
+
+test("Follow centers the active card and keeps tall results below sticky chrome", async ({ page }) => {
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addStyleTag({ content: "header {position:sticky;top:0;z-index:5;background:var(--panel)}" });
+  const { stream, emit } = await mockAgent(page);
+  const bullets = Array.from({ length: 14 }, (_, i) =>
+    "Built tool " + i + " to display upcoming museum events and map visitor entrances. " +
+    "Prepared exhibit plans and coordinated gallery access. ".repeat(4).trim());
+  const text = ["# Sky Hill", "## Summary", "I build exhibits.", "## Experience",
+    "Cedar Labs | Engineer | 2021 - Present", ...bullets.map(b => "- " + b),
+    "## Education", "Example College"].join("\n");
+  await page.locator("input[type=file]").setInputFiles({ name: "tall.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  const task: ScanTask = JSON.parse(await stream.evaluate(s => s.calls[0])).task;
+  expect(task.experience).toHaveLength(1);
+  const review = page.locator(".resume-review");
+  const work = review.locator("#section-experience");
+  await expectCentered(review.locator("#section-summary"));
+  const events: unknown[] = [{ type: "started" }];
+  const present = project(task, e => events.push(e));
+  const rows = bullets.map(contribution => ({ contribution, employer: "Cedar Labs", title: "Engineer", team: "", dates: "2021 - Present" }));
+  async function release(count: number) {
+    present('{"summary":' + JSON.stringify(task.summary) + ',"experience":' + JSON.stringify(rows.slice(0, count)).slice(0, -1));
+    await emit(events.splice(0));
+  }
+  await release(0);
+  await expect(work).toHaveAttribute("aria-busy", "true");
+  await expectCentered(work);
+  const pause = page.getByText("Pause scan", { exact: true });
+  await pause.click();
+  const pausedAt = await page.evaluate(() => scrollY);
+  await release(10);
+  expect(await page.evaluate(() => scrollY)).toBe(pausedAt);
+  await expect(work.locator("li")).toHaveCount(0);
+  await page.getByText("Resume scan", { exact: true }).click();
+  await expect(work.locator("li")).toHaveCount(10);
+  await expect(pause).toBeFocused();
+  const checkTall = async () => {
+    const bounds = await work.evaluate(el => {
+      const row = el.querySelector("li:last-child")!.getBoundingClientRect();
+      const title = el.querySelector("h2")!.getBoundingClientRect();
+      const chrome = document.querySelector("header")!.getBoundingClientRect();
+      return { tall: el.clientHeight > innerHeight - chrome.bottom, title: title.top >= chrome.bottom - 1,
+        row: row.top >= title.bottom && row.bottom <= innerHeight };
+    });
+    expect(bounds).toEqual({ tall: true, title: true, row: true });
+  };
+  await checkTall();
+  await page.mouse.wheel(0, -200);
+  await expect(page.getByText("Follow off", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await release(12);
+  await expect(work.locator("li")).toHaveCount(12);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.getByText("Follow off", { exact: true }).click();
+  await checkTall();
+  await page.getByText("Stop scan", { exact: true }).click();
 });

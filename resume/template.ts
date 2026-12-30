@@ -417,6 +417,7 @@ function datedAssignments(lines: string[], start: number) {
   const child = heading[1] + "# ";
   const nested = !!lines[first]?.trim().startsWith(child);
   const roles = [];
+  let localContext = false;
   let i = first;
   do {
     const metadata = [start, period];
@@ -425,24 +426,40 @@ function datedAssignments(lines: string[], start: number) {
       team = clean(lines[i]);
       const subperiod = next(i + 1);
       dates = clean(lines[subperiod] ?? "");
-      if (!team || contextJob(team) || companySuffix.test(team) || team.includes("|") || !safeLine(team) ||
+      if (!team || knownHeading(lines[i]) || contextJob(team) || companySuffix.test(team) || team.includes("|") || !safeLine(team) ||
           !withinPeriod(tenure, dates)) return;
       metadata.push(i, subperiod);
       i = next(subperiod + 1);
     }
-    const summary = lines[i]?.trim().match(/^\*\*Product\s*\/\s*Domain:\*\*\s+(.+)$/i)?.[1];
-    const stack = next(i + 1);
-    const tools = lines[stack]?.trim().match(/^\*\*Tech Stack:\*\*\s+(.+)$/i)?.[1];
-    if (!summary || !tools || (contextJob(summary) && !narrative(summary)) || contextJob(tools)) return;
-    metadata.push(i, stack);
+    // Compact exports can omit either context row. Never consume the first
+    // bullet or the next heading in place of an absent field.
+    const summary = lines[i]?.trim().match(/^\*\*Product(?:\s*\/\s*Domain)?:\*\*\s+(.+)$/i)?.[1];
+    if (summary) {
+      if (contextJob(summary) && !narrative(summary)) return;
+      metadata.push(i);
+      i = next(i + 1);
+    }
+    const tools = lines[i]?.trim().match(/^\*\*Tech Stack:\*\*\s+(.+)$/i)?.[1];
+    if (tools) {
+      if (contextJob(tools)) return;
+      metadata.push(i);
+      i = next(i + 1);
+    }
+    localContext ||= !!summary || !!tools;
     const stories = [];
-    i = next(stack + 1);
     while (i < lines.length && !/^#+\s/.test(lines[i].trim())) {
       const row = lines[i];
       if (!bullet.test(row)) break;
       const body = row.replace(bullet, "").trim();
       if (!body || listContext(row) || (roleInList(lines, i) && !narrative(body)) ||
           /^(?:email|phone|references?|address|contact|location|authorization)\s*:/i.test(body)) break;
+      // A nested list heading can be a project or tool label. Only keep
+      // complete sentences as parent stories, with each child cited separately.
+      if (nestedBullet(lines, i) && (!narrative(body) || /[:：]$/.test(body))) return;
+      if (!safeLine(row)) {
+        if (!narrative(body) || /@|https?:/i.test(body)) break;
+        localContext = true;
+      }
       const from = i++;
       while (lines[i]?.trim() && !bullet.test(lines[i]) && !/^#+\s/.test(lines[i].trim()) &&
              continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i)) i++;
@@ -452,11 +469,14 @@ function datedAssignments(lines: string[], start: number) {
     }
     if (!stories.length || stories.length > 80) return;
     roles.push({
-      title, team, dates, location: place, summary, stories,
-      skills: tools.split(/[,;，]/).map(value => value.trim()).filter(Boolean),
+      title, team, dates, location: place, stories,
+      ...(summary && { summary }),
+      ...(tools && { skills: tools.split(/[,;，•]/).map(value => value.trim()).filter(Boolean) }),
       assignment: { lines: metadata.map(index => index + 1), ...(nested && { tenure }) },
     });
   } while (nested && lines[i]?.trim().startsWith(child));
+  // Bare dated project lists retain their existing single-role scope.
+  if (!localContext && (roles.length < 2 || !lines[period].trim().startsWith("**"))) return;
   return { start, end: i, employer, roles };
 }
 

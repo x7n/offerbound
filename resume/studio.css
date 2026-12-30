@@ -789,8 +789,12 @@ html:has(.studio) {
     nav { gap: 6px; }
     nav a { border: 1px solid var(--line); background: var(--panel); min-height: 36px; }
     .section { scroll-margin-top: 12px; padding: clamp(12px, 2cqw, 20px); }
-    /* Keep the next active border in view when following a short result. */
-    .section:has(+ .running) { scroll-margin-bottom: 140px; }
+    .section.running > h2 {
+      position: sticky;
+      top: var(--follow-inset, 0);
+      z-index: 1;
+      background: var(--panel);
+    }
     .needs-review {
       background: var(--caution-bg);
       padding-block: 2px;

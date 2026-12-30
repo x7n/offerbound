@@ -407,6 +407,29 @@ function Fields({ document, change, part }: { document: ReviewDocument; change: 
   }
 }
 
+// Track the processing section, even when the last accepted row belongs to
+// the previous section. The browser clamps the requested offset at each end.
+function followCard(card: HTMLElement, result?: HTMLElement | null) {
+  const header = document.querySelector("header");
+  const inset = header && ["sticky", "fixed"].includes(getComputedStyle(header).position)
+    ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+  const top = Math.max(inset, window.visualViewport?.offsetTop ?? 0);
+  const bottom = window.visualViewport
+    ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
+  const height = bottom - top;
+  const box = card.getBoundingClientRect();
+  let delta = box.top + (box.height - height) / 2 - top;
+  if (box.height > height) {
+    delta = box.top - top - 12;
+    if (result && result !== card && card.contains(result)) {
+      const row = result.getBoundingClientRect();
+      delta = Math.max(delta, row.top + Math.min(row.height / 2, height / 3) - top - height / 2);
+    }
+  }
+  card.style.setProperty("--follow-inset", top + "px");
+  if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+}
+
 export function ResumeReview({
   name,
   document,
@@ -444,11 +467,38 @@ export function ResumeReview({
   );
   const acceptedTarget = activity?.paused ? undefined : activity?.target;
   useLayoutEffect(() => {
-    // A placeholder and its populated Profile share an id but differ in height.
-    const target = acceptedTarget || (active && "section-" + active);
-    if (follow && target)
-      window.document.getElementById(target)?.scrollIntoView({ block: "nearest" });
+    if (!follow) return;
+    const result = acceptedTarget ? window.document.getElementById(acceptedTarget) : null;
+    const card = active ? window.document.getElementById("section-" + active) : result?.closest("section");
+    if (!card) return;
+    const align = () => followCard(card, result);
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(card);
+    window.visualViewport?.addEventListener("resize", align);
+    return () => {
+      observer.disconnect();
+      window.visualViewport?.removeEventListener("resize", align);
+    };
   }, [follow, active, acceptedTarget]);
+  const scanning = !!activity;
+  useLayoutEffect(() => {
+    if (!scanning || !follow) return;
+    // Listen for user intent, not scroll events caused by Follow itself.
+    const manual = () => setFollow(false);
+    function key(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
+      if (["PageUp", "PageDown", "Home", "End", "ArrowDown", "ArrowUp"].includes(event.key)) manual();
+    }
+    window.addEventListener("wheel", manual, { passive: true });
+    window.addEventListener("touchmove", manual, { passive: true });
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("wheel", manual);
+      window.removeEventListener("touchmove", manual);
+      window.removeEventListener("keydown", key);
+    };
+  }, [follow, scanning, setFollow]);
   return (
     <div className="resume-review" onClickCapture={event => {
       const current = edit.current;
