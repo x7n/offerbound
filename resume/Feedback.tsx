@@ -24,8 +24,12 @@ import {
   type ReviewStory,
 } from "./evaluation";
 import { confirmedAnswers, storyFacts, type Confirmation } from "./protocol";
-import { readResult } from "./events";
-import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
+import { z } from "zod";
+import { checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
+import { checkSelection, summaryCheck } from "./checkSelection";
+import { sharingFilter } from "./sharingFilter";
+import { postResume, readResult, readEvents, terminal } from "./events";
+import { compose, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
 import { activeDocument, rewriteFile } from "./documents";
 import { criteria, sameRunbook, type Rubric } from "./rubric";
 
@@ -124,6 +128,90 @@ export function Feedback({ story }: { story: Story }) {
   );
 }
 
+type RewriteSession = Pick<Session, "workspace" | "busy" | "setBusy" | "activeRef" | "record" | "change" | "ready">;
+
+async function runRewrite<T>(
+  session: RewriteSession,
+  input: RewriteRequest,
+  label: string,
+  controller: AbortController,
+  started: () => void,
+  verify: (feedback: unknown, recheck: (input: CheckRequest) => Promise<CheckRecord>) => T | Promise<T>,
+) {
+  const { workspace, setBusy, activeRef, record, change } = session;
+  const { signal } = controller;
+  activeRef.current = controller;
+  const unsubscribe = subscribeExternalPlan(() => {
+    if (!workspace.isCurrent()) controller.abort();
+  });
+  setBusy(true);
+  const receipts: (Receipt & {task: string})[] = [];
+  function receipt(task: string) {
+    const row: Receipt & {task: string} = {
+      provider: input.provider, engine: input.engine, task,
+      date: new Date().toISOString(), id: crypto.randomUUID(), usage: {}, outcome: "Failed",
+    };
+    receipts.push(row);
+    return row;
+  }
+  async function check(revision = record.draft.revision) {
+    if (!(await currentRevision(record, revision)) || !workspace.isCurrent()) throw Error();
+    signal.throwIfAborted();
+  }
+  async function recheck(request: CheckRequest) {
+    await check();
+    receipts[0].outcome = "Completed";
+    const row = receipt("Resume evaluation · " + label);
+    const response = await postResume(request, signal);
+    let end: z.infer<typeof terminal> | undefined;
+    for await (const event of readEvents(response)) {
+      if (end) throw Error();
+      if (checkEvent.safeParse(event).success || z.strictObject({type: z.literal("started")}).safeParse(event).success) continue;
+      end = terminal.parse(event);
+    }
+    if (!end) throw Error();
+    row.usage = end.type === "complete" ? end.data.usage : end.usage;
+    if (end.type !== "complete") throw Error();
+    const raw = z.strictObject({records: z.array(z.unknown()).length(1)}).parse(end.data.feedback);
+    const result = validateChecks(request.task, raw)?.records[0];
+    if (!result) throw Error();
+    row.outcome = "Completed";
+    return result;
+  }
+  let saving = false;
+  async function save() {
+    saving = true;
+    if (!(await change(d => d.receipts.push(...receipts)))) throw Error();
+  }
+  try {
+    await check();
+    const row = receipt("Resume rewrite · " + label);
+    const response = await postResume(input, signal);
+    const data = await readResult(response, event => {
+      if (event.type !== "started") throw Error();
+      started();
+    });
+    row.usage = data.usage;
+    const proposal = await verify(data.feedback, recheck);
+    if (!proposal) throw Error();
+    await check();
+    row.outcome = "Completed";
+    await save();
+    await check(record.draft.revision + 1);
+    return { proposal, requestId: receipts.at(-1)!.id };
+  } catch (error) {
+    if (!saving && receipts.length && (!("section" in input.task) || await currentRevision(record))) {
+      if (signal.aborted) receipts.at(-1)!.outcome = "Canceled";
+      await save();
+    }
+    throw error;
+  } finally {
+    unsubscribe();
+    setBusy(false);
+    activeRef.current = null;
+  }
+}
+
 function Interview({
   session,
   item,
@@ -137,7 +225,7 @@ function Interview({
   setAnswer: (value: string) => void;
   row: ReviewStory;
 }) {
-  const { workspace, busy, setBusy, activeRef, record, change, ready } =
+  const { workspace, busy, activeRef, record, ready } =
     session;
   const { plan } = workspace;
   const { link, excerpt, finding } = item;
@@ -209,78 +297,27 @@ function Interview({
     setMessage("");
   }
   async function send() {
-    if (!input || !confirmed || activeRef.current || !ready) return;
+    if (!input || "section" in input.task || !confirmed || activeRef.current || !ready) return;
     const controller = new AbortController();
-    activeRef.current = request.current = controller;
+    request.current = controller;
     const { signal } = controller;
-    const unsubscribe = subscribeExternalPlan(() => {
-      if (!workspace.isCurrent()) controller.abort();
-    });
     setRunning("starting");
-    setBusy(true);
     setMessage("");
-    const receipt: Receipt = {
-      provider: input.provider,
-      engine: input.engine,
-      date: new Date().toISOString(),
-      id: crypto.randomUUID(),
-      usage: {},
-      outcome: "Failed",
-    };
-    function saveReceipt() {
-      return change((d) => d.receipts.push({ ...receipt, task: "Resume rewrite · " + document.filename + " v" + document.version + " · " + link.rubric.version }));
-    }
-    async function check(revision = record.draft.revision) {
-      if (
-        !(await currentRevision(record, revision)) ||
-        !workspace.isCurrent()
-      )
-        throw Error();
-      signal.throwIfAborted();
-    }
+    const task = input.task;
     try {
-      if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
-        throw Error();
-      await check();
-      const response = await fetch("/local-resume", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/x-ndjson",
-        },
-        signal,
-        redirect: "error",
-        credentials: "omit",
-        body: JSON.stringify(input),
-      });
-      if (!response.ok) throw Error();
-      const data = await readResult(response, (event) => {
-        if (event.type !== "started") throw Error();
-        setRunning("drafting");
-      });
-      receipt.usage = data.usage;
-      const result = compose(input.task, data.feedback);
-      if (!result) throw Error();
-      await check();
-      receipt.outcome = "Completed";
-      if (!(await saveReceipt())) throw Error();
-      await check(record.draft.revision + 1);
-      setProposal(result);
+      const result = await runRewrite(session, input,
+        document.filename + " v" + document.version + " · " + link.rubric.version,
+        controller, () => setRunning("drafting"), feedback => compose(task, feedback));
+      setProposal(result.proposal);
     } catch {
-      if (receipt.outcome !== "Completed") {
-        if (signal.aborted) receipt.outcome = "Canceled";
-        await saveReceipt();
-      }
       setMessage(
         signal.aborted
           ? "Canceled. Sent text cannot be recalled."
           : "No verified proposal. Check the facts, saved draft and connection, then retry.",
       );
     } finally {
-      unsubscribe();
       setRunning(undefined);
-      setBusy(false);
-      request.current = activeRef.current = null;
+      request.current = null;
     }
   }
   async function apply() {
@@ -389,7 +426,7 @@ function Interview({
               <details>
                 <summary>Review exact request</summary>
                 <pre className="source" tabIndex={0}>
-                  {rewriteInstructions + "\n" + JSON.stringify(input.task)}
+                  {rewriteMessage(input.task)}
                 </pre>
               </details>
               <small>
@@ -433,4 +470,141 @@ function Interview({
       )}
     </div>
   );
+}
+
+export function SummaryInterview({ session, task, itemId, question }: {
+  session: RewriteSession & {commitRewrite: (next: Resume["draft"], signal: AbortSignal) => Promise<boolean>};
+  task: CheckTask;
+  itemId: string;
+  question: string;
+}) {
+  const { workspace, record, activeRef, busy, ready, commitRewrite } = session;
+  const model = defaultModel(workspace.plan);
+  const document = activeDocument(workspace.plan.documents, rewriteFile);
+  const [answer, setAnswer] = useState("");
+  const [open, setOpen] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const [running, setRunning] = useState("");
+  const [message, setMessage] = useState("");
+  const [verified, setProposal] = useState<{wording: string; requestId: string; revision: number}>();
+  const proposal = verified?.revision === record.draft.revision ? verified : undefined;
+  const request = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => request.current?.abort(), []);
+  const evaluation = summaryCheck(task, itemId);
+  if (!evaluation || !model) return null;
+  const [item] = evaluation.items;
+  const safe = sharingFilter(record.draft.template);
+  const input = open && safe(answer) && rewriteRequest.safeParse({
+    provider: model.provider, engine: model.engine,
+    task: { kind: "resumeRewrite", section: item.section, evaluation, document, question: safe(question) ? question : undefined, answer: answer.trim() },
+  }).data;
+  const label = document.filename + " v" + document.version + " · " +
+    task.document.filename + " v" + task.document.version;
+  function close() {
+    setProposal(undefined);
+    setApproved(false);
+    setOpen(false);
+    setMessage("");
+    setAnswer("");
+  }
+  async function send() {
+    if (!input || !("section" in input.task) || !approved || !ready || activeRef.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setRunning("Drafting");
+    setMessage("");
+    const rewrite = input.task;
+    try {
+      const {proposal: result, requestId} = await runRewrite(session, input, label, controller,
+        () => setRunning("Drafting"), async (feedback, recheck) => {
+          const draft = composeSummary(rewrite, feedback);
+          if (!draft) throw Error();
+          if (draft.question) return {question: draft.question};
+          if (!draft.wording || !safe(draft.wording)) throw Error();
+          setRunning("Checking " + (item.section === "summary" ? "Overall" : "Scope"));
+          const validation = checkRequest.parse({ ...input, task: summaryCheck(task, itemId, draft.wording) });
+          if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
+          const row = await recheck(validation);
+          return row.state === "pass" ? {wording: draft.wording} : {question: row.gap!.question};
+        });
+      if (result.wording) setProposal({wording: result.wording, requestId, revision: record.draft.revision + 1});
+      else setMessage(result.question || question);
+    } catch {
+      setMessage(controller.signal.aborted ? "Canceled. Sent text cannot be recalled." :
+        "No verified proposal. Check the facts and connection, then retry. " + question);
+    } finally {
+      setApproved(false);
+      request.current = null;
+      setRunning("");
+    }
+  }
+  async function apply() {
+    if (!ready || busy || !proposal || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      if (proposal.revision !== record.draft.revision || !await currentRevision(record) ||
+        !workspace.isCurrent() || controller.signal.aborted) throw Error();
+      const d = structuredClone(record.draft);
+      const prior = d.evaluation!;
+      if (item.section === "summary") d.template.summary = proposal.wording;
+      else d.companies.flatMap(c => c.roles).find(r => r.id === itemId)!.summary = proposal.wording;
+      const next = checkSelection(d, true, task.document).task;
+      (d.earlierEvaluations ??= []).push(prior);
+      // A role change affects its stories' context and the career overview.
+      // Never transfer a pass to changed evidence.
+      const records = JSON.stringify(prior.document) === JSON.stringify(task.document)
+        ? prior.records.filter(r => r.itemId !== itemId && r.roleId !== itemId && r.itemId !== "summary")
+        : [];
+      records.push({itemId, roleId: item.roleId, state: "pass", gap: null});
+      d.evaluation = {
+        requestId: proposal.requestId, revision: d.revision, snapshot: JSON.stringify(next),
+        validatedRewrite: {itemId, document}, records, summary: true,
+        guideId: next.guideId, version: next.version, rubric: next.rubric, document: next.document,
+        status: records.length === next.items.length ? "complete" : "partial",
+      };
+      if (item.section === "roleSummary" && d.baseline) d.baseline.changed = true;
+      if (!await commitRewrite(d, controller.signal)) throw Error();
+      close();
+    } catch {
+      setMessage("Draft or connection changed. Reopen and check again.");
+      setProposal(undefined);
+    } finally {
+      request.current = null;
+    }
+  }
+  if (!open) return <button disabled={!ready} onClick={() => setOpen(true)}>Help me rewrite</button>;
+  return <div className="summary-rewrite">
+    {message && <p role="status">{message}</p>}
+    {running ? <>
+      <p role="status">{running} · {label}</p>
+      <button onClick={() => request.current?.abort()}>Cancel rewrite</button>
+    </> : proposal ? <>
+      <strong>Current wording</strong><p>{item.fields[0].text}</p>
+      <strong>Proposed wording</strong><p>{proposal.wording}</p>
+      <small>Checked against {label}</small>
+      <div className="actions">
+        <button className="main" disabled={!ready} onClick={apply}>Apply to working draft</button>
+        <button onClick={close}>Dismiss proposal</button>
+      </div>
+    </> : <>
+      <label>Your answer about this {item.section === "summary" ? "Summary" : "role summary"}
+        <textarea rows={3} maxLength={1500} value={answer} onChange={e => {setAnswer(e.target.value); setApproved(false);}} />
+      </label>
+      <small>Write one complete, verifiable sentence per line. Include any qualifications that still apply.</small>
+      <DefaultModel model={model} />
+      {input ? <>
+        <details><summary>Review exact request</summary>
+          <pre className="source" tabIndex={0}>{rewriteMessage(input.task)}</pre>
+        </details>
+        <small>Up to two calls send this summary, confirmed answer, {item.section === "summary" ? "career evidence and skills" : "this role’s evidence"} and {label}. The second checks the proposed text with the same evidence. Profile stays local. Usage may incur charges.</small>
+        <label className="choice"><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
+          I confirm these facts and reviewed the selected evidence</label>
+      </> : answer.trim() && <p role="alert">Remove private details or shorten the evidence before sharing.</p>}
+      <div className="actions">
+        <button disabled={!ready || !approved || !input} onClick={send}>Approve and draft rewrite</button>
+        <button onClick={close}>Cancel</button>
+      </div>
+    </>}
+  </div>;
 }

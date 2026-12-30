@@ -529,8 +529,11 @@ function Studio({
     story.wording = confirmation.wording;
     story.approved = false;
     story.confirmation = confirmation;
-    next.revision++;
     if (next.baseline) next.baseline.changed = true;
+    return commitRewrite(next, signal);
+  }
+  async function commitRewrite(next: Resume["draft"], signal: AbortSignal) {
+    next.revision++;
     let locked = false;
     try {
       const changed = await save(record.id, next, draft.revision, () => {
@@ -624,7 +627,7 @@ function Studio({
   }
   const document = useMemo(() => reviewDocument(source, draft), [source, draft]);
   const [localRun, setLocalRun] = useState(0);
-  const checks = useReviewChecks(record, workspace, ready && !tools && !upload.running, upload.stale, () => latest.current, change);
+  const checks = useReviewChecks(record, workspace, ready && !tools && !upload.running, upload.stale, () => latest.current, change, {busy, setBusy, activeRef: request, commitRewrite});
   if (!source.blank && !tools) {
     const part = upload.progress ? upload.progress.part : "profile";
     const stopped = upload.retry && upload.run > localRun;

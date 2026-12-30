@@ -4,6 +4,8 @@ import {
   selection,
   type CheckTask,
   type CheckItem,
+  type CheckRecord,
+  type SavedCheck,
 } from "./checks";
 import { scanFieldLimit } from "./scan";
 import { sharingFilter } from "./sharingFilter";
@@ -255,4 +257,48 @@ export function planChecks(
   }
   if (pending) requests.push(pending);
   return { requests, oversized, limited };
+}
+
+// Project the same privacy-filtered evidence into a single-item recheck.
+// No other role or Profile fields travel with a role summary.
+export function summaryCheck(task: CheckTask, itemId: string, wording?: string) {
+  const target = task.items.find(i => i.itemId === itemId);
+  if (!target || (target.section !== "roleSummary" && target.section !== "summary")) return;
+  const role = target.section === "roleSummary";
+  const evidence = task.items.flatMap(i => {
+    if (role) return i.section === "experience" && i.roleId === itemId
+      ? i.fields.map(f => f.text) : [];
+    return i.roleId || i.section === "skills"
+      ? [[i.context, ...i.fields.map(f => f.text)].filter(Boolean).join(" · ")] : [];
+  });
+  const item = { ...target };
+  if (wording) item.fields = [{ fieldId: target.section, text: wording }];
+  if (evidence.length) {
+    if (role) item.earlierStories = evidence;
+    else item.careerEvidence = evidence;
+  }
+  return { ...task, items: [item] };
+}
+
+// Only a completed rewrite recheck can pin a pass. A role's evidence is
+// independent of edits elsewhere. The overview depends on every role.
+export function pinnedSummaries(draft: Draft, task: CheckTask, rewrite: NonNullable<SavedCheck["validatedRewrite"]>["document"]) {
+  const passes = new Map<string, CheckRecord>();
+  for (const saved of [draft.evaluation, ...(draft.earlierEvaluations ?? [])]) {
+    const pin = saved?.validatedRewrite;
+    if (!saved || !pin || passes.has(pin.itemId) ||
+      JSON.stringify(pin.document) !== JSON.stringify(rewrite) ||
+      !draft.receipts.some(r => r.id === saved.requestId && r.outcome === "Completed")) continue;
+    const current = summaryCheck(task, pin.itemId);
+    if (!current) continue;
+    try {
+      const prior = summaryCheck(JSON.parse(saved.snapshot), pin.itemId);
+      const row = saved.records.find(r => r.itemId === pin.itemId);
+      if (row?.state === "pass" && row.roleId === current.items[0].roleId &&
+        JSON.stringify(prior) === JSON.stringify(current)) passes.set(pin.itemId, row);
+    } catch {
+      // Unreadable historical snapshots cannot authorize a pass.
+    }
+  }
+  return passes;
 }

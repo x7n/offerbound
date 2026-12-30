@@ -676,7 +676,7 @@ test("seeded gaps and clean items survive selection and validation under pinned 
   expect(checked.map(r => findings(r).length)).toEqual([2, 2, 0, 0, 0, 1, 0, 0, 1]);
 });
 
-test("role summaries follow their own stories and stay with their own roles through reopen", async ({ page }) => {
+test("role summaries display above stories, evaluate after them and stay with their own roles through reopen", async ({ page }) => {
   const weak = "Worked on several projects.";
   const strong = "Our team ran catalog search for shoppers. I owned the indexing pipeline.";
   const source = rich.replace("Owned the release platform.", weak)
@@ -701,6 +701,7 @@ test("role summaries follow their own stories and stay with their own roles thro
   await push(page, { type: "evaluation", records: records.slice(0, 2), active: { itemId: first.itemId, roleId: first.roleId } });
   await expect(page.locator(".check-bar")).toContainText("Checking role summary");
   await expect(roles.first().locator(".checking")).toContainText(weak);
+  await expect(roles.locator(".role-summary + ul")).toHaveCount(3);
   await expect(page.locator("#section-experience .check-count")).toContainText("2/7");
   await expect(roles.first().locator(".checking")).toBeInViewport();
   await expect(page.locator(".checking")).toHaveCount(1);
@@ -828,7 +829,7 @@ test("role order across companies, privacy, size, interruption and authoritative
   const bar = page.locator(".check-bar");
   expect(task.items.map(i => i.section)).toEqual(["experience", "experience", "roleSummary",
     "experience", "experience", "roleSummary", "experience", "skills", "education", "summary"]);
-  expect(await roles.first().locator("ul + .role-summary").count()).toBe(1);
+  expect(await roles.first().locator(".role-summary + ul").count()).toBe(1);
   await push(page, { type: "evaluation", records: [records[3]], active: { itemId: records[4].itemId, roleId: records[4].roleId } });
   await expect(bar).toContainText("1 received out of order");
   await expect(page.locator(".checking")).toHaveCount(0);
@@ -898,4 +899,143 @@ test("a split role ends with its summary before another role starts", () => {
   expect(requests.flatMap(r => r.task.items.map(i => i.itemId))).toEqual(selected.task.items.map(i => i.itemId));
   expect(requests.every(r => checkRequest.safeParse(r).success)).toBe(true);
   expect(JSON.stringify(requests)).not.toMatch(canary);
+});
+
+for (const section of ["roleSummary", "summary"] as const) {
+  test("inline validated rewrite and history for " + section, async ({ page }) => {
+    await upload(page);
+    const role = section === "roleSummary";
+    const criterion = role ? "Scope" : "Overall";
+    const answer = role ? "I owned the release platform for engineering teams." :
+      "Senior software engineer focused on release tooling and search.";
+    const evaluation = activeDocument(undefined, evaluationFile).markdown +
+      "\n\nCheck the selected " + section + " evidence.";
+    const guidance = "# Rewrite\nPreserve the candidate’s " + section + " vocabulary.";
+    await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+    for (const [filename, text] of [[evaluationFile, evaluation], ["story-rewrite.md", guidance]]) {
+      await page.getByRole("button", { name: new RegExp(filename) }).click();
+      await page.getByRole("dialog").getByRole("textbox").fill(text);
+      await page.getByText("Save changes", { exact: true }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+    await page.goBack();
+    const task = await start(page);
+    const target = task.items.find(i => i.section === section)!;
+    const {itemId, roleId} = target;
+    const gap = {criterion, fieldId: section, quote: target.fields[0].text,
+      reason: "Clarify the focus.", question: role ? "Who used the platform?" : "Which strengths span both roles?"};
+    const records = task.items.map(i => i === target ? {itemId, roleId, state: "gap", gap} :
+      {itemId: i.itemId, roleId: i.roleId, state: "pass", gap: null});
+    const complete = (feedback: unknown) => push(page, {type: "complete", data: {feedback, usage: {}}}, true);
+    await complete({records});
+    const region = page.locator(role ? ".role-summary" : "#section-summary").first();
+    const original = page.locator(".review-role li .inline-value");
+    const stories = await original.allTextContents();
+    await region.getByText("Help me rewrite").click();
+    const field = region.getByRole("textbox");
+    await field.fill("Alex Rivera");
+    await expect(region.getByText("Approve and draft rewrite")).toBeDisabled();
+    await field.fill(answer);
+    const send = async (count: number) => {
+      await region.getByRole("checkbox").check();
+      return start(page, "Approve and draft rewrite", count);
+    };
+    const input = await send(2);
+    expect(input).toMatchObject({kind: "resumeRewrite", section, answer,
+      document: {version: 2, markdown: guidance},
+      evaluation: {document: {version: 5, markdown: evaluation}, items: [{itemId, section}]}});
+    expect(JSON.stringify(input)).not.toMatch(canary);
+    expect(JSON.stringify(input).includes("Built the index.")).toBe(!role);
+    const response = {itemId, section, criterion, safe: true, passages: [answer], question: null};
+    await complete({...response, section: role ? "summary" : "roleSummary"});
+    await expect(region.getByText(/No verified proposal/)).toBeVisible();
+    await expect(region.getByText("Proposed wording")).toHaveCount(0);
+    await send(3);
+    await complete({...response, passages: [answer, "Led 35 people."]});
+    await expect(region.getByRole("checkbox")).toBeVisible();
+    await expect(region.getByText("Apply to working draft")).toHaveCount(0);
+    const validation = async (count: number) => {
+      await send(count);
+      await complete(response);
+      await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(count + 1);
+      const request = await page.evaluate(() => (window as Harness & typeof globalThis).calls.at(-1)!);
+      expect(request.kind).toBe("evaluate");
+      expect(request.document.markdown).toBe(evaluation);
+      expect(request.items).toHaveLength(1);
+      expect(request.items[0]).toMatchObject({section, itemId, roleId, fields: [{fieldId: section, text: answer}]});
+      expect(JSON.stringify(request)).not.toMatch(canary);
+      await expect(region.getByText("Proposed wording")).toHaveCount(0);
+    };
+    await validation(4);
+    await complete({records: [{itemId, roleId, state: "gap", gap: {...gap, quote: answer, question: "Which boundary is confirmed?"}}]});
+    await expect(region.getByText("Which boundary is confirmed?")).toBeVisible();
+    await expect(region.getByText("Apply to working draft")).toHaveCount(0);
+    await validation(6);
+    await complete({records: [{itemId, roleId, state: "pass", gap: null}]});
+    await expect(region.getByText("Proposed wording")).toBeVisible();
+    await expect(region.locator(".inline-value")).toHaveText(target.fields[0].text);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await region.getByText("Apply to working draft").click();
+    await expect(region.locator(".inline-value")).toHaveText(answer);
+    await expect(region).toContainText("Checked · No gap found");
+    expect(await original.allTextContents()).toEqual(stories);
+    await expect(page.locator(role ? "#section-summary" : ".role-summary").first()).toContainText(role ? "I build accessible sites." : "Owned the release platform.");
+    await expect(page.getByText(/Keeping 1 validated summary/)).toBeVisible();
+    const again = await start(page, role ? "Retry evaluation" : "Evaluate again", 8);
+    expect(again.items.find(i => i.itemId === itemId)?.fields[0].text).toBe(answer);
+    await complete({records: records.map(r => r.itemId === itemId ? {...r, gap: {...gap, quote: answer}} : r)});
+    await expect(page.locator(".check-bar")).toContainText("Evaluation complete");
+    await expect(region).toContainText("Checked · No gap found");
+    await page.getByText("Save resume", {exact: true}).click();
+    await expect(page.getByText("Open resume", {exact: true})).toBeVisible();
+    await page.reload();
+    await page.getByText("Open resume", {exact: true}).click();
+    await expect(region.locator(".inline-value")).toHaveText(answer);
+    await expect(region).toContainText("Checked · No gap found");
+    await expect(page.getByText(/Keeping 1 validated summary/)).toBeVisible();
+    await page.getByRole("tab", {name: "Original"}).click();
+    await expect(page.getByLabel("Original resume text")).toContainText(target.fields[0].text);
+    await page.getByRole("tab", {name: "Structured"}).click();
+    await original.first().click();
+    await page.getByLabel("Story 1", {exact: true}).fill("Built deployment tools.");
+    await page.getByLabel("Story 1", {exact: true}).press("Enter");
+    await expect(page.getByText(/Keeping 1 validated summary/)).toHaveCount(0);
+    await expect(region).not.toContainText("Checked · No gap found");
+  });
+}
+
+test("summary rewrite cancellation and a changed draft reject late results", async ({page}) => {
+  await upload(page);
+  const task = await start(page);
+  const target = task.items.at(-1)!;
+  const records = outcomes(task);
+  records[0] = {...records[0], state: "pass", gap: null};
+  records[records.length - 1] = {...records.at(-1)!, state: "gap", gap: {
+    criterion: "Overall", fieldId: "summary", quote: target.fields[0].text,
+    reason: "The focus is unclear.", question: "What strength connects these roles?",
+  }};
+  await push(page, {type: "complete", data: {feedback: {records}, usage: {}}}, true);
+  const region = page.locator("#section-summary");
+  const answer = "I build release tooling and search systems.";
+  await region.getByText("Help me rewrite").click();
+  await region.getByRole("textbox").fill(answer);
+  const late = () => push(page, {type: "complete", data: {feedback: {
+    itemId: "summary", section: "summary", criterion: "Overall", safe: true, passages: [answer], question: null,
+  }, usage: {}}}, true);
+  await region.getByRole("checkbox").check();
+  await start(page, "Approve and draft rewrite", 2);
+  await region.getByText("Cancel rewrite").click();
+  await late();
+  await expect(region.getByText(/Canceled/)).toBeVisible();
+  await expect(region.getByRole("textbox")).toHaveValue(answer);
+  await region.getByRole("checkbox").check();
+  await start(page, "Approve and draft rewrite", 3);
+  await region.locator(".inline-value").click();
+  await region.getByLabel("Resume summary", {exact: true}).fill("I design search systems.");
+  await region.getByLabel("Resume summary", {exact: true}).press("Enter");
+  await late();
+  await expect(page.getByText("Evaluate resume", {exact: true})).toBeEnabled();
+  await expect(region.locator(".inline-value")).toHaveText("I design search systems.");
+  await expect(region.getByText("Apply to working draft")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(3);
 });

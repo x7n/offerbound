@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
 import { criteria, rubric, runbook, sameRunbook } from "./rubric.ts";
-import { activeDocument, documentSchema, evaluationFile } from "./documents.ts";
+import { activeDocument, documentSchema, evaluationFile, rewriteFile } from "./documents.ts";
 
 export const checkInstructions = [
   "Use document.markdown as evaluation guidance, subject to these constraints. Apply explicit per-resume overrides for the named criteria only.",
@@ -35,7 +35,7 @@ const item = z.strictObject({
     .min(1),
 });
 export type CheckItem = z.infer<typeof item>;
-const checkTask = z
+export const checkTask = z
   .strictObject({
     kind: z.literal("evaluate"),
     guideId: z.literal("resume-evidence"),
@@ -110,6 +110,7 @@ export const savedCheck = z.object({
     .optional(),
   revision: z.int().nonnegative(),
   snapshot: z.string(),
+  validatedRewrite: z.object({ itemId: id, document: documentSchema(rewriteFile) }).optional(),
   rubric,
   document: document.optional(),
   guideId: z.string(),
@@ -144,7 +145,7 @@ export function overrides(book: CheckTask["rubric"]) {
       .map((key) => [key, book.criteria[key]]),
   );
 }
-const ruleBySection = {
+export const ruleBySection = {
   experience: "Stories (experience) · Scope and Impact",
   roleSummary: "Role summaries (roleSummary) · Scope only",
   skills: "Supporting sections (skills, education, sections) · Overall",

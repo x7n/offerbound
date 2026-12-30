@@ -171,6 +171,7 @@ function Outcome({itemId}:{itemId?:string}) {
       {(!index || gap.quote !== gaps[0].quote || gap.fieldId !== gaps[0].fieldId) && <> · “{gap.quote}”</>}
       <p>{gap.reason} {gap.question}</p>
     </div>)}
+    {itemId && checks.rewrite(itemId)}
   </aside> : <small className="check-result">{record ? "Checked · No gap found" :
     !checks.live ? "Not checked · Retry evaluation" : checks.active === itemId ? "Checking" : "Waiting"}</small>;
 }
@@ -213,6 +214,20 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         </div>
         {heading("dates", "Role dates")}
       </div>
+      <div id={"role-summary-" + role.id} className={checks?.active && checks.active === role.id ? "role-summary checking" : "role-summary"}>
+        <small>Role summary</small>
+        <Inline
+          multiline
+          label="Role summary"
+          value={role.summary ?? ""}
+          update={(value) =>
+            edit((r) => {
+              r.summary = value;
+            })
+          }
+        />
+        {role.summary?.trim() && <Outcome itemId={role.id} />}
+      </div>
       <ul>
         {role.stories.map((story, index) => (
           <li key={story.id} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={"story-" + story.id}>
@@ -235,20 +250,6 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
           </li>
         ))}
       </ul>
-      <div id={"role-summary-" + role.id} className={checks?.active && checks.active === role.id ? "role-summary checking" : "role-summary"}>
-        <small>Role summary</small>
-        <Inline
-          multiline
-          label="Role summary"
-          value={role.summary ?? ""}
-          update={(value) =>
-            edit((r) => {
-              r.summary = value;
-            })
-          }
-        />
-        {role.summary?.trim() && <Outcome itemId={role.id} />}
-      </div>
       {!!role.skills?.length && (
         <>
           <small>Skills used</small>

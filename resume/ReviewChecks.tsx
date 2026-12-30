@@ -1,15 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-import { profileLabel, usage, type Receipt } from "../agents";
+import { profileLabel, type Receipt } from "../agents";
 import {
   defaultModel,
+  modelConsentKey,
   readWorkspace,
   subscribeExternalPlan,
   type Workspace,
 } from "../plan";
 import { currentRevision, type Change, type Resume } from "./store";
-import { activeDocument, evaluationFile } from "./documents";
-import { checkSelection, planChecks } from "./checkSelection";
+import { SummaryInterview } from "./Feedback";
+import { activeDocument, evaluationFile, rewriteFile } from "./documents";
+import { checkSelection, planChecks, pinnedSummaries } from "./checkSelection";
 import {
   findings,
   matchesCheck,
@@ -19,16 +21,9 @@ import {
   type CheckRecord,
   type SavedCheck,
 } from "./checks";
-import { readEvents } from "./events";
+import { postResume, readEvents, terminal } from "./events";
 import Link from "next/link";
 
-const terminal = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("failed"), usage }),
-  z.strictObject({
-    type: z.literal("complete"),
-    data: z.strictObject({ feedback: z.unknown(), usage }),
-  }),
-]);
 type Live = {
   items: CheckItem[];
   batch: number;
@@ -51,6 +46,7 @@ export function useReviewChecks(
   stale: boolean,
   current: () => Resume,
   change: (edit: Parameters<Change>[0]) => Promise<boolean>,
+  controls: {commitRewrite: (next: Resume["draft"], signal: AbortSignal) => Promise<boolean>; busy: boolean; setBusy: (value: boolean) => void; activeRef: React.RefObject<AbortController | null>},
 ) {
   const [live, setLive] = useState<Live>();
   const [error, setError] = useState("");
@@ -73,6 +69,8 @@ export function useReviewChecks(
         : { requests: [], oversized: [], limited: [] },
     [selected, model],
   );
+  const pins = useMemo(() => pinnedSummaries(record.draft, task, activeDocument(workspace.plan.documents, rewriteFile)),
+    [record.draft, task, workspace.plan.documents]);
   const snapshot = JSON.stringify(task);
   const saved = record.draft.evaluation;
   const previous =
@@ -90,7 +88,8 @@ export function useReviewChecks(
       : undefined;
   const records =
     live?.records ??
-    (previous && validateChecks(task, { records: previous.records })?.records);
+    (previous && validateChecks(task, { records: previous.records })?.records.filter(row =>
+      row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId)));
   // A Settings change must not change coverage midway through a run.
   const items =
     live?.items ??
@@ -141,6 +140,7 @@ export function useReviewChecks(
         outcome: "Failed",
       };
     }
+    const restorePasses = (rows: CheckRecord[]) => rows.map(row => pins.get(row.itemId) ?? row);
     let accepted: CheckRecord[] = [];
     let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     function stillCurrent() {
@@ -253,18 +253,7 @@ export function useReviewChecks(
         const prior = accepted;
         const progress = { items, batch: index + 1, total: requests.length };
         setLive({ ...progress, records: prior, paused: false });
-        const response = await fetch("/local-resume", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/x-ndjson",
-          },
-          credentials: "omit",
-          redirect: "error",
-          body: JSON.stringify(input),
-          signal,
-        });
-        if (!response.ok) throw Error();
+        const response = await postResume(input, signal);
         let end: z.infer<typeof terminal> | undefined;
         for await (const value of readEvents(response)) {
           if (end) throw Error();
@@ -282,7 +271,7 @@ export function useReviewChecks(
           const validated = validateChecks(input.task, {
             records: update.records,
           })!.records;
-          accepted = prior.concat(validated);
+          accepted = prior.concat(restorePasses(validated));
           // Follow only the next actual provider target. Hold later rows until
           // the gap closes or this batch ends. Stop/failure keeps all valid rows.
           let shown = 0;
@@ -300,7 +289,7 @@ export function useReviewChecks(
               : undefined;
           setLive({
             ...progress,
-            records: prior.concat(validated.slice(0, shown)),
+            records: prior.concat(restorePasses(validated.slice(0, shown))),
             buffered: validated.length - shown,
             active,
             paused: false,
@@ -312,7 +301,7 @@ export function useReviewChecks(
         if (end.type === "failed") throw Error();
         const final = validateChecks(input.task, end.data.feedback);
         if (!final) throw Error();
-        accepted = prior.concat(final.records);
+        accepted = prior.concat(restorePasses(final.records));
         receipt.outcome =
           final.records.length === input.task.items.length
             ? "Completed"
@@ -355,6 +344,16 @@ export function useReviewChecks(
     live,
     records,
     items,
+    rewrite(itemId: string) {
+      const target = items.find(i => i.itemId === itemId);
+      const gap = previous?.records.find(r => r.itemId === itemId)?.gap;
+      if (!gap || live || stale || !model || (target?.section !== "roleSummary" && target?.section !== "summary")) return null;
+      return <SummaryInterview
+        key={JSON.stringify([previous?.requestId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
+        session={{...controls, record, workspace, ready, change}}
+        task={task} itemId={itemId} question={gap.question}
+      />;
+    },
     exclusion(itemId: string) {
       return (
         selected.excluded.get(itemId) ??
@@ -398,6 +397,7 @@ export function useReviewChecks(
                 . Profile stays local. Text may contain personal details.
               </small>
             )}
+            {!!pins.size && <small>Keeping {pins.size} validated summary {pins.size === 1 ? "result" : "results"} while wording, evidence and runbooks match.</small>}
             {omitted && (
               <small>
                 Some text was excluded by privacy or section filters.

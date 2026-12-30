@@ -1,5 +1,5 @@
 import { designFinding } from "../design.ts";
-import { rewriteOutput } from "./rewrite.ts";
+import { rewriteOutput, summaryOutput } from "./rewrite.ts";
 import { z } from "zod";
 import { fitEvent, fitOutput } from "./fit.ts";
 import { acceptedEvent, fieldEvent, scanOutput } from "./scan.ts";
@@ -27,7 +27,7 @@ export const update = z.union([
     type: z.literal("complete"),
     data: response.or(
       z.strictObject({
-        feedback: scanOutput.or(fitOutput).or(designFinding).or(rewriteOutput),
+        feedback: scanOutput.or(fitOutput).or(designFinding).or(rewriteOutput).or(summaryOutput),
         usage,
       }),
     ),
@@ -77,3 +77,26 @@ export async function* readEvents(res: Response): AsyncGenerator<unknown> {
     await stream.cancel().catch(() => undefined);
   }
 }
+
+export async function postResume(input: unknown, signal: AbortSignal) {
+  if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
+    throw Error();
+  const response = await fetch("/local-resume", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+    credentials: "omit",
+    redirect: "error",
+    body: JSON.stringify(input),
+    signal,
+  });
+  if (!response.ok) throw Error();
+  return response;
+}
+
+export const terminal = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("failed"), usage }),
+  z.strictObject({
+    type: z.literal("complete"),
+    data: z.strictObject({ feedback: z.unknown(), usage }),
+  }),
+]);

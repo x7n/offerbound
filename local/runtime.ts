@@ -1,7 +1,7 @@
 import { checkMessage, checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
 import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
-import { compose, rewriteInstructions, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
+import { compose, composeSummary, instructionsForRewrite, rewriteMessage, summaryOutput, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
 import {
   fitInstructions,
   fitOutput,
@@ -84,7 +84,7 @@ function validated(
           : task.kind === "fit"
             ? validateFit(task, value)
             : task.kind === "resumeRewrite"
-              ? compose(task, value)?.result
+              ? ("section" in task ? composeSummary(task, value) : compose(task, value))?.result
               : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }
@@ -258,7 +258,7 @@ export async function run(
       ? input.task.kind === "evaluate" ? checkMessage(input.task) : input.task.kind === "scan" || input.task.kind === "fit"
         ? JSON.stringify(input.task)
         : input.task.kind === "resumeRewrite"
-          ? rewriteInstructions + "\n" + JSON.stringify(input.task)
+          ? rewriteMessage(input.task)
           : prompt(input.task)
       : "coach" in input
         ? coachPrompt(input.coach)
@@ -279,7 +279,7 @@ export async function run(
                     : task.kind === "import"
                       ? section
                       : task.kind === "resumeRewrite"
-                        ? rewriteOutput
+                        ? ("section" in task ? summaryOutput : rewriteOutput)
                         : finding,
           {
             target: "draft-7",
@@ -328,7 +328,7 @@ export async function run(
           : task?.kind === "fit"
             ? fitInstructions
             : task?.kind === "resumeRewrite"
-              ? rewriteInstructions
+              ? instructionsForRewrite(task)
               : task
                 ? instructionsFor(task)
                 : instructions,

@@ -1871,8 +1871,24 @@ test("an imported claim missing its negation cannot be sent for rewriting", asyn
   expect(await calls()).toBe(4);
 });
 
+async function startStoryReview(page: Page) {
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  await page.getByText("Scan options and limits").click();
+  await page.getByLabel("Keep everything local").check();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "ada.md", mimeType: "text/markdown", buffer: Buffer.from(source),
+  });
+  await page.getByText("Resume tools", { exact: true }).click();
+  const { stream, emit } = await mockAgent(page);
+  await page.getByText("Start scan", { exact: true }).click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  return { stream, emit };
+}
+
 test("review and rewrite receipts preserve an untouched original", async ({ page, context }) => {
-  const { stream, emit } = await upload(page);
+  const { stream, emit } = await startStoryReview(page);
   const complete = (feedback: unknown) =>
     emit([{ type: "complete", data: { feedback, usage: {} } }], true);
   const calls = () => stream.evaluate(s => s.calls.length);
@@ -1884,6 +1900,7 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   const other = await context.newPage();
   await other.goto("/experience");
   await other.getByText("Continue review").click();
+  await other.getByText("Resume tools", { exact: true }).click();
   const baseline = other.locator(".evaluation");
   await expect(baseline).toContainText(finding.finding);
   await page.getByText(/Resume evaluation runbook/).click();
@@ -1923,9 +1940,11 @@ test("review and rewrite receipts preserve an untouched original", async ({ page
   await expect(other.getByText("Help me rewrite")).toHaveCount(0);
   await other.reload();
   await other.getByText("Continue review").click();
+  await other.getByText("Resume tools", { exact: true }).click();
   await expect(baseline).toContainText(finding.finding);
   await page.reload();
   await page.getByText("Continue review").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.locator(".evaluation")).toContainText(finding.finding);
   await expect(page.getByText("Scan saved original")).toBeVisible();
   await expect(page.getByText(/Draft changed/)).toHaveCount(0);
@@ -2064,18 +2083,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   page,
 }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/experience");
-  await connectSyntheticAgents(page);
-  await page.reload();
-  await page.getByText("Scan options and limits").click();
-  await page.getByLabel("Keep everything local").check();
-  await page.locator("input[type=file]").setInputFiles({
-    name: "ada.md", mimeType: "text/markdown", buffer: Buffer.from(source),
-  });
-  await page.getByText("Resume tools", { exact: true }).click();
-  let { stream, emit } = await mockAgent(page);
-  await page.getByText("Start scan", { exact: true }).click();
-  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  let { stream, emit } = await startStoryReview(page);
   const calls = () =>
     stream.evaluate((s) => s.calls.map((body) => JSON.parse(body).task));
   const complete = (feedback: unknown) =>
@@ -2290,7 +2298,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
 test("editing source facts aborts a pending rewrite and retains the edit", async ({
   page,
 }) => {
-  const { stream, emit } = await upload(page);
+  const { stream, emit } = await startStoryReview(page);
   const complete = (feedback: unknown) =>
     emit([{ type: "complete", data: { feedback, usage: {} } }], true);
   await complete({ ...result, profile: { ...result.profile, name: "" } });
@@ -2383,7 +2391,7 @@ async function failDraftWrite(page: Page) {
 }
 
 async function pendingRewrite(page: Page, answer = "Reduced delays.") {
-  const { stream, emit } = await upload(page);
+  const { stream, emit } = await startStoryReview(page);
   const complete = (feedback: unknown) =>
     emit([{ type: "complete", data: { feedback, usage: {} } }], true);
   await complete({ ...result, profile: { ...result.profile, name: "" } });
@@ -2461,6 +2469,7 @@ for (const failure of ["conflict", "storage failure"]) {
     await expect(page.locator(".story-feedback textarea")).toHaveValue("Reduced delays.");
     await page.reload();
     await page.getByText("Continue review").click();
+    await page.getByText("Resume tools", { exact: true }).click();
     await page.locator(".company-head").click();
     await expect(page.locator(".story-summary")).not.toContainText("Reduced delays.");
     if (failure === "conflict") await expect(page.getByLabel("Resume name")).toHaveValue("Updated elsewhere");
@@ -2682,7 +2691,8 @@ test("successive rewrites retain confirmed qualifications and numbers", async ({
   await expect(approval).toBeEnabled();
   await approval.check();
   await page.getByText("Save as a resume", { exact: true }).click();
-  await page.getByText("Open and edit", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   const manual = await answerManualReview(page, agent);
   await expect(manual.getByText(earlier, { exact: true })).toBeVisible();
@@ -2710,7 +2720,8 @@ test("successive rewrites retain confirmed qualifications and numbers", async ({
   await manual.getByText("Apply to working draft").click();
   await expect(page.locator(".story-summary")).toContainText(earlier + " " + next);
   await page.reload();
-  await page.getByText("Open and edit", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   await page.getByText("Confirmed evidence", { exact: true }).click();
   await expect(page.getByText(earlier, { exact: true })).toBeVisible();
@@ -2860,6 +2871,7 @@ test("a stale rewrite retains the answer without blocking navigation", async ({ 
   const other = await context.newPage();
   await other.goto("/experience");
   await other.getByText("Continue review").click();
+  await other.getByText("Resume tools", { exact: true }).click();
   await other.getByText("Edit profile").click();
   await other.getByLabel("Full name").fill("New name");
   await expect(other.getByText("Saved in this browser")).toBeVisible();
@@ -2873,6 +2885,7 @@ test("a stale rewrite retains the answer without blocking navigation", async ({ 
   await expect(page.getByText(/Reopen before continuing/)).toBeVisible();
   await page.getByRole("button", { name: "Saved resumes" }).click();
   await page.getByText("Continue review").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.getByText("New name", { exact: true })).toBeVisible();
 });
 

@@ -6,6 +6,8 @@ import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import { adapters, run } from "../local/runtime";
+import { selection, ruleBySection } from "../resume/checks";
+import { activeDocument, evaluationFile, rewriteFile } from "../resume/documents";
 import { runbook } from "../resume/rubric";
 
 const feedback = { finding: "Pause.", exercise: "Explain." };
@@ -542,8 +544,19 @@ for (const provider of ["claude", "codex"] as const) {
           { type: "turn.completed" },
         ];
     await writeFile(join(bin, provider), `#!${process.execPath}
-require("node:fs").readFileSync(0);
+const fs = require("node:fs");
+const prompt = fs.readFileSync(0, "utf8");
+fs.writeFileSync(process.env.HOME + "/prompt", prompt);
 const records = ${JSON.stringify(records)};
+const input = JSON.parse(prompt.slice(prompt.indexOf("\\n") + 1));
+if (input.section) {
+  const output = {
+    safe: true, section: input.section, itemId: input.evaluation.items[0].itemId,
+    criterion: input.section === "summary" ? "Overall" : "Scope", passages: [input.answer], question: null,
+  };
+  if (records.at(-1).type === "result") records.at(-1).structured_output = output;
+  else records.at(-2).item.text = JSON.stringify(output);
+}
 const streaming = process.argv.includes("stream-json") || process.argv.includes("--json");
 for (const record of streaming ? records : records.slice(-1)) console.log(JSON.stringify(record));
 `, { mode: 0o700 });
@@ -562,6 +575,27 @@ for (const record of streaming ? records : records.slice(-1)) console.log(JSON.s
       }, AbortSignal.timeout(5000), event => events.push(event));
       expect(events).toEqual([{ type: "started" }]);
       expect(result).toMatchObject({ feedback: rewrite });
+      for (const section of ["roleSummary", "summary"] as const) {
+        const role = section === "roleSummary";
+        const itemId = role ? "role-one" : "summary";
+        const document = activeDocument({[rewriteFile]: ["Old", "Use confirmed " + section + " sentences."]}, rewriteFile);
+        const file = activeDocument({[evaluationFile]: ["Old", "Check the " + section + " boundary."]}, evaluationFile);
+        const evaluation = selection([{
+          section, itemId, roleId: role ? itemId : null, context: role ? "Tools" : "Summary",
+          fields: [{fieldId: section, text: "Built tools."}],
+        }], runbook, file);
+        const answer = "I built tools for operators.";
+        const checked = await run({provider, engine, task: {
+          kind: "resumeRewrite", section, answer, document, evaluation,
+        }}, AbortSignal.timeout(5000), event => events.push(event));
+        expect(checked).toMatchObject({feedback: {section, itemId, passages: [answer]}});
+        const prompt = await readFile(join(home, "prompt"), "utf8");
+        expect(prompt).toContain(file.markdown);
+        expect(prompt).toContain(document.markdown);
+        expect(prompt.split("\n")[0]).toContain(ruleBySection[section]);
+        expect(prompt.split("\n")[0]).not.toContain(ruleBySection[role ? "summary" : "roleSummary"]);
+        expect(prompt).not.toContain(runbook.criteria.Impact);
+      }
     } finally {
       if (previous === undefined) delete process.env.HOME;
       else process.env.HOME = previous;

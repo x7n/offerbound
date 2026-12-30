@@ -901,7 +901,16 @@ html:has(.studio) {
   h2:has(.check-count) { flex-wrap: wrap; }
   .check-count { font-size: .8rem; font-weight: 500; margin-left: auto; }
   .check-result { display: block; margin-bottom: 8px; }
+  .summary-rewrite {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    overflow-wrap: anywhere;
+    textarea { width: 100%; }
+    .source { white-space: pre-wrap; overflow-wrap: anywhere; }
+  }
   .check-gap {
+    > button, .summary-rewrite { margin-top: 8px; }
     > div + div { margin-top: 10px; }
     background: var(--accent-bg);
     border-left: 3px solid var(--accent);
