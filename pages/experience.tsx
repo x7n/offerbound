@@ -9,7 +9,7 @@ import { applicationFilter, filterHash } from "../interviews";
 import { targetUrl } from "../readiness";
 import { ResumeScan, type Entry } from "../resume/Sharing";
 import { ScanFlow } from "../resume/ScanFlow";
-import { currentPart, canScanOriginal, isScanReceipt, useUploadScan } from "../resume/Scanning";
+import { canScanOriginal, isScanReceipt, useUploadScan } from "../resume/Scanning";
 import { SourceReview } from "../resume/SourceReview";
 import type { Scan } from "../resume/Live";
 import { useMemo, useEffect, useEffectEvent, useLayoutEffect, useState, useRef } from "react";
@@ -118,6 +118,7 @@ function ExperienceLibrary(workspace: Workspace) {
   const current = records?.find((item) => item.id === selected);
   const [blank, setBlank] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
+  const [follow, setFollow] = useState(true);
   const [importStatus, setImportStatus] = useState("");
   const [notice, setNotice] = useState("");
   const deletions = useRef<BroadcastChannel | null>(null);
@@ -264,7 +265,7 @@ function ExperienceLibrary(workspace: Workspace) {
               removed={deleted}
             />
           ) : (
-            <Import
+            <Import follow={follow} setFollow={setFollow}
               onBlank={onBlank}
               status={importStatus}
               setStatus={setImportStatus}
@@ -285,7 +286,7 @@ function ExperienceLibrary(workspace: Workspace) {
       </>
     );
   return (
-    <Studio
+    <Studio follow={follow} setFollow={setFollow}
       key={current.id}
       initial={current}
       approval={
@@ -321,6 +322,7 @@ function ExperienceLibrary(workspace: Workspace) {
 }
 
 function Studio({
+  follow, setFollow,
   duplicate,
   initial,
   approval,
@@ -332,6 +334,8 @@ function Studio({
   onDeleted,
   notice,
 }: {
+  follow: boolean;
+  setFollow: (value: boolean) => void;
   duplicate: (copy: Resume, navigate: boolean) => void;
   onDeleted: () => void;
   notice: string;
@@ -613,18 +617,18 @@ function Studio({
   const document = useMemo(() => reviewDocument(source, draft), [source, draft]);
   const [localRun, setLocalRun] = useState(0);
   if (!source.blank && !tools) {
-    const part = currentPart(upload.view);
+    const part = upload.progress ? upload.progress.part : "profile";
     const stopped = upload.retry && upload.run > localRun;
     const shown = upload.running ? upload.progress?.document : stopped ? undefined : document;
     const activity = upload.running ? {
-      completed: upload.progress?.completed, target: upload.progress?.target, count: upload.progress?.count,
+      completed: upload.progress?.completed, target: upload.progress?.target, visible: upload.progress?.visible ?? ["profile" as const],
       part, paused: upload.paused, togglePause: upload.togglePause,
       stop: () => request.current?.abort(),
     } : undefined;
     return <div className="studio" inert={committing}>
-      <ResumeReview name={resumeName(record)} document={shown} change={change}
+      <ResumeReview follow={follow} setFollow={setFollow} name={resumeName(record)} document={shown} change={change}
         activity={activity} save={shown && !busy && !empty && !upload.stale && state !== "Unsaved" ? saveReview : undefined}
-        status={upload.running ? "Scanning " + (part ?? "resume") + " · " + upload.status :
+        status={upload.running ? (part ? "Scanning " + (part === "experience" ? "Work Experience" : part) : "Checking results") + " · " + upload.status :
           stopped ? "Scan stopped. Retry or review the local extraction." :
           (upload.run && !upload.retry ? upload.status + " " : "") + "Check the details. Changes apply to this resume."}>
         {notice && <p role="status">{notice}</p>}

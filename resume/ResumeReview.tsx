@@ -22,7 +22,7 @@ type Change = (edit: (fields: Recognition) => void) => void;
 type Activity = {
   completed?: ReadonlySet<Section>;
   target?: string;
-  count?: number;
+  visible?: Section[];
   part?: Section;
   stop?: () => void;
   paused?: boolean;
@@ -146,6 +146,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
       <div className="review-row">
         <div className="actions">
           {heading("title", "Role title")}
+          {role.assignment?.tenure && <small>Overall tenure · {role.assignment.tenure}</small>}
           {heading("team", "Team")}
           {role.location && heading("location", "Role location")}
         </div>
@@ -395,6 +396,8 @@ export function ResumeReview({
   change,
   save,
   children,
+  follow,
+  setFollow,
 }: {
   name: string;
   document?: ReviewDocument;
@@ -403,18 +406,19 @@ export function ResumeReview({
   change?: Change;
   save?: () => void;
   children?: ReactNode;
+  follow: boolean;
+  setFollow: (value: boolean) => void;
 }) {
-  const [follow, setFollow] = useState(true);
-  const active = activity?.part;
+  const active = activity?.paused ? undefined : activity?.part;
   const pending = document?.rows.filter((row) => row.label === "Unassigned") ?? [];
-  const visible = (Object.keys(sections) as Section[]).filter(
+  const visible = activity?.visible ?? (Object.keys(sections) as Section[]).filter(
     (key) => key !== "sections" || document?.template.sections.length,
   );
-  const target = activity?.target;
+  const target = activity?.paused ? undefined : activity?.target || (active && "section-" + active);
   useLayoutEffect(() => {
     if (follow && target)
       window.document.getElementById(target)?.scrollIntoView({ block: "nearest" });
-  }, [follow, target, activity?.count]);
+  }, [follow, target]);
   return (
     <div className="resume-review">
       <small>Resume workspace › {activity ? "Scan" : document ? "Review" : "Scan stopped"}</small>

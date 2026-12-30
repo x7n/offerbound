@@ -1,4 +1,4 @@
-import { dateRange, knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { narrative, dateRange, knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -164,7 +164,7 @@ function readContact(result: Template, line: string, first: boolean) {
   }
 }
 
-const skillLabel = /\b(?:skills|technical|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
+const skillLabel = /\b(?:skills|technical|leadership|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
 
 const formattedSkill = /^\*\*([^:*]+):\*\*\s+(.+)$/;
 
@@ -175,9 +175,10 @@ export function skillPair(row: string) {
 }
 
 // Only copy explicit values. Unrecognized text stays in the immutable source.
-export function readTemplate(text: string) {
+export function readTemplate(text: string, segment = segmentExperience(text)) {
   const result = emptyTemplate();
-  const ranges = experienceRanges(text);
+  const { blocks, assignments } = segment;
+  const ranges = [...blocks, ...assignments];
   const work = new Map(ranges.map(({ start, end }) => [start, end]));
   let section = "profile";
   let content: string[] = [];
@@ -256,7 +257,13 @@ export function readTemplate(text: string) {
       continue;
     }
     if (!line) continue;
-    readContact(result, line, index === first);
+    const emphasis = line.match(/^\*\*([^*]+)\*\*$/)?.[1];
+    if (emphasis && !result.authorization &&
+        /\b(permanent resident|citizen|authorized to work|work authorization)\b/i.test(emphasis) &&
+        !/[|@]/.test(emphasis)) result.authorization = emphasis;
+    else if (emphasis && result.name && emphasis.includes("|") && hasRole(emphasis) && safeLine(emphasis))
+      result.custom.push({ label: "Headline", value: emphasis });
+    else readContact(result, line, index === first);
   }
   flush();
   return result;
@@ -390,6 +397,69 @@ export function experienceRanges(source: string) {
   return segmentExperience(source).blocks;
 }
 
+// A dated Markdown assignment can carry its own domain, stack and bullets.
+// Keep this local: the parent heading and a later assignment are not one
+// contiguous provider block. Record physical lines instead of rebuilding prose.
+function datedAssignments(lines: string[], start: number) {
+  const heading = lines[start].trim().match(/^(#{2,4})\s+([^|]+)\|([^|]+)$/);
+  if (!heading || !safeRoleLine(lines[start])) return;
+  const { employer, title } = describe(lines, start);
+  if (!employer || !title || clean(heading[2]) !== employer || clean(heading[3]) !== title) return;
+  const next = (i: number) => {
+    while (lines[i]?.trim() === "") i++;
+    return i;
+  };
+  const period = next(start + 1);
+  const [tenure, place = "", extra] = clean(lines[period] ?? "").split("|").map(v => v.trim());
+  if (!dateRange(tenure) || extra !== undefined || !safeRoleLine(lines[period]) ||
+      (place && (hasRole(place) || dateRange(place) || isAction(place)))) return;
+  const first = next(period + 1);
+  const child = heading[1] + "# ";
+  const nested = !!lines[first]?.trim().startsWith(child);
+  const roles = [];
+  let i = first;
+  do {
+    const metadata = [start, period];
+    let team = "", dates = tenure;
+    if (nested) {
+      team = clean(lines[i]);
+      const subperiod = next(i + 1);
+      dates = clean(lines[subperiod] ?? "");
+      if (!team || contextJob(team) || companySuffix.test(team) || team.includes("|") || !safeLine(team) ||
+          !withinPeriod(tenure, dates)) return;
+      metadata.push(i, subperiod);
+      i = next(subperiod + 1);
+    }
+    const summary = lines[i]?.trim().match(/^\*\*Product\s*\/\s*Domain:\*\*\s+(.+)$/i)?.[1];
+    const stack = next(i + 1);
+    const tools = lines[stack]?.trim().match(/^\*\*Tech Stack:\*\*\s+(.+)$/i)?.[1];
+    if (!summary || !tools || (contextJob(summary) && !narrative(summary)) || contextJob(tools)) return;
+    metadata.push(i, stack);
+    const stories = [];
+    i = next(stack + 1);
+    while (i < lines.length && !/^#+\s/.test(lines[i].trim())) {
+      const row = lines[i];
+      if (!bullet.test(row)) break;
+      const body = row.replace(bullet, "").trim();
+      if (!body || listContext(row) || (roleInList(lines, i) && !narrative(body)) ||
+          /^(?:email|phone|references?|address|contact|location|authorization)\s*:/i.test(body)) break;
+      const from = i++;
+      while (lines[i]?.trim() && !bullet.test(lines[i]) && !/^#+\s/.test(lines[i].trim()) &&
+             continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i)) i++;
+      const excerpt = lines.slice(from, i).join("\n");
+      stories.push({ excerpt, sourceLine: from + 1, contribution: excerpt.replace(bullet, "").trim() });
+      i = next(i);
+    }
+    if (!stories.length || stories.length > 80) return;
+    roles.push({
+      title, team, dates, location: place, summary, stories,
+      skills: tools.split(/[,;，]/).map(value => value.trim()).filter(Boolean),
+      assignment: { lines: metadata.map(index => index + 1), ...(nested && { tenure }) },
+    });
+  } while (nested && lines[i]?.trim().startsWith(child));
+  return { start, end: i, employer, roles };
+}
+
 // Keep physical rows intact. A missing cell must never shift ownership or
 // inherit a value from the row above. Only explicit column names opt in.
 function workTable(lines: string[], start: number) {
@@ -430,6 +500,7 @@ export function segmentExperience(source: string, section = "") {
   let partial = false;
   const headlineNames: string[] = [];
   const roleBoundaries = new Set<number>();
+  const assignments: NonNullable<ReturnType<typeof datedAssignments>>[] = [];
   const tables: NonNullable<ReturnType<typeof workTable>>[] = [];
   let inferred = false;
   // An ambiguous subsection stops assignment until a sibling role appears.
@@ -485,6 +556,14 @@ export function segmentExperience(source: string, section = "") {
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
+    const group = section === "experience" && datedAssignments(lines, i);
+    if (group) {
+      flush(i);
+      assignments.push(group);
+      partial = true;
+      i = group.end - 1;
+      continue;
+    }
     const table = section === "experience" && workTable(lines, i);
     if (table) {
       flush(i);
@@ -560,5 +639,5 @@ export function segmentExperience(source: string, section = "") {
     start ??= i;
   }
   flush(lines.length);
-  return { blocks, tables, partial, headlineNames, roleBoundaries };
+  return { blocks, tables, assignments, partial, headlineNames, roleBoundaries };
 }

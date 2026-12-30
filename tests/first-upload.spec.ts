@@ -323,3 +323,60 @@ test("multi-row table upload keeps incomplete evidence separate on reopen", asyn
   await expect(roles.locator("li")).toHaveCount(4);
   await expect(page.locator(".needs-review summary")).toContainText("1 unassigned line");
 });
+
+const assignments = readFileSync("tests/fixtures/assignments.md", "utf8");
+test("dated assignments bind local context and exact evidence without filling gaps", () => {
+  const { fields, matches } = normalizeImport(assignments);
+  const { template, companies, rows } = reviewDocument({ text: assignments, matches }, fields);
+  expect(template).toMatchObject({
+    custom: [{ label: "Headline", value: "Engineering Manager | Accessibility | Design Systems" }],
+    authorization: "Authorized to work locally - no sponsorship required",
+    summary: "I build museum exhibits and accessible tools.",
+    skills: [{ label: "Leadership", value: "Planning, Coaching" }, { label: "Technical", value: "TypeScript, CSS" }],
+    sections: [],
+  });
+  expect(companies.map(c => c.employer)).toEqual(["Lantern Museum", "Dune Arts"]);
+  const jobs = companies.flatMap(c => c.roles);
+  expect(jobs.map(r => [r.title, r.team, r.dates, r.location, r.skills, r.stories.length])).toEqual([
+    ["Engineering Manager", "Visitor Services", "May 2023 - Present", "Maple, OR", ["TypeScript", "CSS"], 2],
+    ["Engineering Manager", "Collection Tools, Archives & Research", "Jan 2020 - Apr 2023", "Maple, OR", ["SQL", "Ruby"], 2],
+    ["Senior Developer", "", "2016 - 2019", "Riverside", ["Go", "SVG"], 2],
+  ]);
+  expect(jobs[0].assignment?.tenure).toBe("Jan 2020 - Present");
+  expect(jobs.map(r => r.summary)).toEqual(["A kiosk for guest check-in.", "An archive for exhibit curators.",
+    "A tool for planning gallery layouts."]);
+  expect(jobs[0].stories[0].contribution).toBe("Delivered accessible check-in for\n  three busy entrances.");
+  expect(rows.filter(r => r.label === "Unassigned").map(r => r.text)).toEqual(["Unclear placement"]);
+  const source = sourceChecks({ text: assignments });
+  for (const { employer, roles } of companies) for (const role of roles) {
+    const cited = role.assignment!.lines.map(i => assignments.split("\n")[i - 1]).join("\n");
+    for (const value of [employer, role.title, role.team, role.dates, role.location!, role.summary!, ...role.skills!])
+      expect(cited).toContain(value);
+    for (const story of role.stories) {
+      expect(source.supports(story, { employer, ...role })).toBe(true);
+      expect(assignments.split("\n").slice(story.sourceLine! - 1).join("\n").startsWith(story.excerpt)).toBe(true);
+    }
+  }
+  const input = prepare(assignments, { provider: "codex", engine: "gpt-6.2-sol", profile: true,
+    current: () => true }, template, true).approval!.input.task;
+  expect(input.profile).toEqual([]);
+  expect(JSON.stringify(input)).not.toMatch(/Willow|sponsorship|Lantern|Unclear placement|example.test/);
+});
+
+test("dated assignments remain independently editable and cited after reopening", async ({ page }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/assignments.md");
+  const review = page.locator(".resume-review");
+  await expect(review.locator(".review-role")).toHaveCount(3);
+  await expect(review.locator(".review-role li")).toHaveCount(6);
+  await expect(review.locator(".needs-review summary")).toContainText("1 unassigned line");
+  await page.getByRole("button", { name: "Edit Team, Visitor Services" }).click();
+  await page.getByLabel("Team", { exact: true }).fill("Welcome Team");
+  await page.getByLabel("Team", { exact: true }).press("Enter");
+  await page.getByText("Save resume", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(review).toContainText("Welcome Team");
+  await expect(review.locator(".review-role li")).toHaveCount(6);
+  await expect(review).toContainText("Overall tenure");
+  await expect(review.locator(".running")).toHaveCount(0);
+});

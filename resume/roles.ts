@@ -505,7 +505,7 @@ function monthIndex(value: string, end: boolean) {
   const year = value.match(/(?:19|20)\d{2}/)?.[0];
   if (!year) return NaN;
   const name = value.match(/^[a-z]{3}/i)?.[0].toLowerCase();
-  const numeric = value.match(/^([0-9]{1,2})\//)?.[1] ?? value.match(/[-/]([0-9]{1,2})$/)?.[1];
+  const numeric = value.match(/^([0-9]{1,2})\//)?.[1] ?? value.match(/[-./]([0-9]{1,2})$/)?.[1];
   const month = name ? "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(name) + 1
     : numeric ? Number(numeric) : end ? 12 : 1;
   return month >= 1 && month <= 12 ? Number(year) * 12 + month : NaN;

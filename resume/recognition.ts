@@ -1,4 +1,5 @@
-import { heading, profileMatcher, skillPair, segmentExperience } from "./template";
+import { clean } from "./roles";
+import { emptyTemplate, heading, profileMatcher, skillPair, segmentExperience } from "./template";
 import { newStory, recognize, type Original, type Recognition } from "./store";
 
 function parseSource(source: string) {
@@ -45,11 +46,14 @@ function sourceRows(lines: ReturnType<typeof parseSource>, draft: Recognition) {
     ["Summary", [t.summary]],
     ["Custom", t.sections.map((r) => r.value)],
   ] as const;
-  const tableLines = new Map<number, string>();
+  const lineLabels = new Map<number, string>();
   if (lines.some(line => /[|\t]/.test(line.row) && /\b(company|employer)\b/i.test(line.row))) {
     for (const { start, first, end } of segmentExperience(lines.map(line => line.row).join("\n")).tables)
-      for (let i = start; i < end; i++) tableLines.set(i, i < first ? "Heading" : "Unassigned");
+      for (let i = start; i < end; i++) lineLabels.set(i, i < first ? "Heading" : "Unassigned");
   }
+  for (const company of draft.companies)
+    for (const role of company.roles)
+      for (const line of role.assignment?.lines ?? []) lineLabels.set(line - 1, "Experience");
   const labels = new Map<string, string>();
   for (const [label, values] of sections)
     for (const value of values)
@@ -60,8 +64,8 @@ function sourceRows(lines: ReturnType<typeof parseSource>, draft: Recognition) {
   for (const [index, { row, text, matches, title, skill }] of lines.entries()) {
     if (!text) continue;
     const label =
-      tableLines.get(index) ?? labels.get(text) ??
-      (matches(profile) ? "Profile" : title ? "Heading" : skills.has(skill) ? "Skills" : "Unassigned");
+      lineLabels.get(index) ?? labels.get(text) ??
+      (matches(profile) || (text.startsWith("**") && profile.has(clean(text))) ? "Profile" : title ? "Heading" : skills.has(skill) ? "Skills" : "Unassigned");
     const end = rows.at(-1);
     if (label !== "Unassigned" && end?.label === label && end.end === index) {
       end.text += "\n" + row;
@@ -93,7 +97,11 @@ export function reviewDocument(
   for (const { roles } of companies)
     for (const { stories } of roles)
       for (const { sourceLine, excerpt } of stories)
-        if (sourceLine && lines[sourceLine - 1] === excerpt) placed.add(sourceLine);
+        if (sourceLine) {
+          const end = sourceLine - 1 + excerpt.split("\n").length;
+          if (lines.slice(sourceLine - 1, end).join("\n") === excerpt)
+            for (let line = sourceLine; line <= end; line++) placed.add(line);
+        }
   for (const row of rows) if (row.label === "Unassigned" && placed.has(row.line)) row.label = "Experience";
   return { template, companies, rows };
 }
@@ -121,4 +129,24 @@ export function skillTokens(value: string) {
       end: index + part.trimEnd().length,
       value: part.trim(),
     }));
+}
+
+export function profilePreview(source: Recognition["template"]): ReviewDocument {
+  const { name, email, phone, location, authorization, links, custom } = source;
+  return {
+    template: { ...emptyTemplate(), name, email, phone, location, authorization, links, custom },
+    companies: [], rows: [],
+  };
+}
+
+export function reviewSections({ template: t, companies }: Recognition) {
+  const present = {
+    profile: t.name || t.phone || t.email || t.location || t.authorization || t.links.length || t.custom.length,
+    summary: t.summary,
+    skills: t.skills.length,
+    experience: companies.length,
+    education: t.education || t.schools?.length,
+    sections: t.sections.length,
+  };
+  return (Object.keys(present) as (keyof typeof present)[]).filter(key => present[key]);
 }

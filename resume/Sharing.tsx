@@ -71,7 +71,7 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
       )}
       {selected ? (
         <>
-          <label className="choice">
+          {!extractOnly && <label className="choice">
             <input
               type="checkbox"
               checked={profile}
@@ -79,7 +79,7 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
             />
             Include Profile for extraction only
             {profile && " (name, email, phone, location, work authorization and links)"}
-          </label>
+          </label>}
           <p>
             {intake ? "Choosing a file, dropping it or scanning text sends" : "Scanning sends"} recognized
             skills, experience, education, summary, projects, awards, certifications
@@ -152,7 +152,7 @@ export function prepare(
     );
   }
   const eligible = (value: string) => safeValue(value) && text.includes(value);
-  if (dest.profile) {
+  if (dest.profile && !extractOnly) {
     for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
       const value = t[field];
       if (!value) continue;

@@ -31,6 +31,7 @@ import {
 import { labels, type Entry } from "./Sharing";
 import {
   currentRevision,
+  sourceChecks,
   type Change,
   type Draft,
   type Resume,
@@ -255,7 +256,7 @@ export function useUploadScan(
     }
     async function call(
       body: typeof input | ResumeRequest,
-      onEvent: (e: StreamEvent) => void,
+      onEvent: (e: StreamEvent) => void | Promise<void>,
       receipt: Receipt,
     ) {
       check();
@@ -274,7 +275,7 @@ export function useUploadScan(
       const data = await readResult(response, async (event) => {
         if (pause.current) await pause.current.promise;
         check();
-        onEvent(event);
+        await onEvent(event);
       });
       if (pause.current) await pause.current.promise;
       check();
@@ -300,15 +301,35 @@ export function useUploadScan(
           throw Error();
         check();
         setStatus(label);
-        setView({ task, fields: [] });
+        const initial = snapshot();
+        const local = job?.extractOnly ? acceptedReview(initial.draft, task, localBlocks, []) : undefined;
+        setView({ task, fields: [], progress: local });
         setReview({});
         let authorize = authorizer(task);
         const fields = new Map<string, FieldEvent>();
         const accepted = new Map<string, Accepted>();
-        let progress: Preview["progress"];
+        let progress = local;
+        let checkedLocalWork = false;
+        // A local-only assignment has no provider row. Check its citations
+        // against the same saved revision before releasing the work section.
+        async function checkWork() {
+          if (progress?.part !== "experience" || task.experience.length || checkedLocalWork) return;
+          const fresh = await currentRevision(initial);
+          check();
+          if (!fresh || edited.current) throw Error();
+          const checks = sourceChecks(initial.source);
+          for (const { employer, roles } of initial.draft.companies)
+            for (const role of roles)
+              for (const story of role.stories)
+                if (story.sourceLine && !checks.supports(story, { employer, ...role })) return;
+          if (pause.current) await pause.current.promise;
+          check();
+          checkedLocalWork = true;
+          progress = acceptedReview(initial.draft, task, localBlocks, [...accepted.values()], true);
+          setView({ task, fields: [...fields.values()], progress });
+        }
         let checked: ReturnType<typeof preliminary>;
         let checkedOnce = false;
-        const initial = snapshot();
         const rubric = initial.draft.runbooks?.at(-1);
         const version = (rubric ?? runbook).version;
         const before = initial.draft.revision;
@@ -324,20 +345,21 @@ export function useUploadScan(
           setReview(undefined);
           return;
         }
+        await checkWork();
         const raw = await call(
           input,
           (event) => {
             if (event.type === "started") {
               fields.clear();
               accepted.clear();
-              progress = undefined;
+              progress = checkedLocalWork ? acceptedReview(initial.draft, task, localBlocks, [], true) : local;
               authorize = authorizer(task);
               checked = undefined;
               if (!edited.current) setReview({});
             } else if (event.type === "accepted") {
               if (!job?.extractOnly) return;
               accepted.set(JSON.stringify(event), event);
-              progress = acceptedReview(initial.draft, task, localBlocks, [...accepted.values()]);
+              progress = acceptedReview(initial.draft, task, localBlocks, [...accepted.values()], checkedLocalWork);
             } else if (
               event.type === "field" &&
               authorize(event, fields.values())
@@ -368,6 +390,7 @@ export function useUploadScan(
               progress,
               part: event.type === "started" ? undefined : event.part,
             });
+            return checkWork();
           },
           running,
         );

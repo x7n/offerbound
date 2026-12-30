@@ -54,7 +54,9 @@ const story = z.object({
     })
     .optional(),
 });
+export const assignment = z.object({ lines: z.array(z.int().positive()), tenure: z.string().optional() });
 const role = z.object({
+  assignment: assignment.optional(),
   id: z.string().optional(),
   title: z.string(),
   team: z.string(),
@@ -487,9 +489,23 @@ export function localCompanies(text: string) {
   const groups: Company[] = [];
   const sourceLines = text.split("\n");
   let previous: { company: Company; end: number; childDepth?: number } | undefined;
-  const { blocks, tables } = segmentExperience(text);
-  const entries = [...blocks, ...tables].sort((a, b) => a.start - b.start);
+  const { blocks, tables, assignments } = segmentExperience(text);
+  const entries = [...blocks, ...tables, ...assignments].sort((a, b) => a.start - b.start);
   for (const entry of entries.slice(0, 100)) {
+    if ("roles" in entry) {
+      previous = undefined;
+      let company = groups.find(c => c.employer === entry.employer);
+      if (!company) {
+        company = { id: crypto.randomUUID(), employer: entry.employer, roles: [] };
+        groups.push(company);
+      }
+      for (const { stories, ...role } of entry.roles)
+        company.roles.push({
+          ...role, id: crypto.randomUUID(),
+          stories: stories.map(item => ({ ...newStory(), ...item, detected: true, wording: item.contribution })),
+        });
+      continue;
+    }
     if ("rows" in entry) {
       previous = undefined;
       const roles = new Map<string, Role>();

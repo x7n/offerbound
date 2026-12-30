@@ -1,6 +1,6 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { promotionSource, sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { assignment, promotionSource, sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
 import { requiresCitation } from "../resume/evaluation";
 import { backupConfirmation, savedRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
@@ -23,6 +23,7 @@ const savedStory = story.extend({
   return item;
 });
 const job = z.object({
+  assignment: assignment.optional(),
   id: z.uuid(), title: text, team: text, dates: text, location: text.optional(),
   summary: text.optional(), skills: z.array(text).optional(),
   sourceBlock: text.optional(), sourceEmployer: text.optional(),
@@ -43,7 +44,7 @@ const content = z.object({
 const sharedStory = story.omit({ origin: true, sourceLine: true }).extend({
   excerpt: z.literal(""), proposal: z.literal(""), approved: z.literal(false), detected: z.literal(false).optional(),
 });
-const sharedRole = job.omit({ summary: true, skills: true, sourceBlock: true, sourceEmployer: true }).extend({
+const sharedRole = job.omit({ assignment: true, summary: true, skills: true, sourceBlock: true, sourceEmployer: true }).extend({
   stories: z.array(sharedStory),
 });
 export const shared = z.object({

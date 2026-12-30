@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { normalizeImport } from "./recognition";
+import { normalizeImport, profilePreview, reviewSections } from "./recognition";
 import { ResumeReview } from "./ResumeReview";
 import { prepare, useScope, type Entry } from "./Sharing";
 import type { Workspace } from "../plan";
 import { create, type Recognition, type Resume } from "./store";
 
 export default function Import({
+  follow, setFollow,
   workspace,
   status,
   setStatus,
@@ -13,6 +14,8 @@ export default function Import({
   onBlank,
   onCancel,
 }: {
+  follow: boolean;
+  setFollow: (value: boolean) => void;
   workspace: Workspace;
   status: string;
   setStatus: (status: string) => void;
@@ -21,6 +24,8 @@ export default function Import({
   onCancel?: () => void;
 }) {
   const { destination, controls, disclosure } = useScope(workspace, true);
+  const [preview, setPreview] = useState<ReturnType<typeof profilePreview>>();
+  const [matching, setMatching] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [paste, setPaste] = useState("");
   const [file, setFile] = useState<File>();
@@ -33,6 +38,8 @@ export default function Import({
   function cancel() {
     active.current?.terminate();
     active.current = null;
+    setPreview(undefined);
+    setMatching(false);
     setStatus("");
   }
   async function start(text: string, input?: File, detected?: Recognition, choice?: typeof destination) {
@@ -52,6 +59,8 @@ export default function Import({
       );
       onCreate(record, entry);
     } catch {
+      setPreview(undefined);
+      setMatching(false);
       setPasting(true);
       setPaste(text);
       setFile(input);
@@ -77,6 +86,8 @@ export default function Import({
       );
       return;
     }
+    setPreview(undefined);
+    setMatching(false);
     setFilename(input.name);
     setStatus("Reading on this device");
     function fail() {
@@ -105,10 +116,18 @@ export default function Import({
           worker.postMessage("profile");
         } else if ("template" in data) {
           template = data.template;
-          setStatus("Matching roles and stories");
+          const local = profilePreview(data.template);
+          if (!choice) {
+            local.template.summary = data.template.summary;
+            local.template.skills = data.template.skills;
+            setMatching(data.hasWork);
+          }
+          setPreview(local);
+          setStatus("Checking resume structure on this device");
           worker.postMessage("experience");
         } else if ("companies" in data && template) {
-          cancel();
+          worker.terminate();
+          active.current = null;
           void start(text, input, { template, companies: data.companies }, choice);
         }
       };
@@ -117,24 +136,23 @@ export default function Import({
       fail();
     }
   }
-  if (status)
+  if (status) {
+    const ready = preview ? reviewSections(preview) : [];
     return (
       <div className="studio">
-        <ResumeReview
+        <ResumeReview follow={follow} setFollow={setFollow} document={preview} change={() => {}}
           name={filename || "Pasted resume"}
           status={status}
           activity={{
             stop: status === "Saving original" ? undefined : cancel,
-            part:
-              status === "Saving original"
-                ? undefined
-                : status.startsWith("Matching")
-                  ? "experience"
-                  : "profile",
+            visible: matching ? [...ready, "experience"] : preview ? ready : ["profile"],
+            completed: new Set(ready),
+            part: matching ? "experience" : !preview || ready.includes("profile") ? "profile" : undefined,
           }}
         />
       </div>
     );
+  }
   return (
     <div className="studio">
       <div className="intake-wrap resume-workspace">

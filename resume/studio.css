@@ -14,7 +14,7 @@
   }
 }
 /* Scan summaries and the request container can be busy without doing scan work. */
-.studio .section.running:not(.activity, .intro > .actions, .requests),
+.studio .section.running:not(.activity, .intro > .actions, .requests, .resume-review > section),
 .process .scan-active {
   border: 1px solid transparent;
   background:
@@ -788,6 +788,8 @@ html:has(.studio) {
     nav { gap: 6px; }
     nav a { border: 1px solid var(--line); background: var(--panel); min-height: 36px; }
     .section { scroll-margin-top: 12px; padding: clamp(12px, 2cqw, 20px); }
+    /* Keep the next active border in view when following a short result. */
+    .section:has(+ .running) { scroll-margin-bottom: 140px; }
     .needs-review {
       background: var(--caution-bg);
       padding-block: 2px;
@@ -840,4 +842,27 @@ html:has(.studio) {
     .waiting { height: 42px; background: var(--canvas); border-radius: var(--control-radius); }
     [inert] { opacity: .72; }
   }
+}
+
+/* Draw inside the card so a narrow workspace cannot cut off the beam.
+   Only the thin masked perimeter repaints, even for a long work history. */
+.studio .resume-review .section.running {
+  border-color: var(--accent);
+}
+.studio .resume-review .section.running::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  padding: 3px;
+  background: conic-gradient(from var(--angle), #9065f7 0%, #43cafa 9%, #d188ff 17%,
+    var(--accent) 26%, transparent 40% 75%, var(--accent) 92%, #9065f7);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: beam 3s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio .resume-review .section.running::before,
+  .studio .resume-review .running .orb3 { animation: none; }
 }

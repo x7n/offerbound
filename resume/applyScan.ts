@@ -1,7 +1,6 @@
-import { emptyTemplate } from "./template";
-import type { ReviewDocument } from "./recognition";
+import { profilePreview, reviewSections } from "./recognition";
 import { roleLines, storyRows } from "./protocol";
-import { contributionsFor, type Accepted, type resolveScan, type ScanTask } from "./scan";
+import { scanStoryCount, contributionsFor, type Accepted, type resolveScan, type ScanTask } from "./scan";
 import { appendSection, applyProposal, sourceChecks, type Draft, type Story } from "./store";
 
 // Only an untouched upload can replace a local suggestion. Keep edits made
@@ -132,50 +131,67 @@ export function applyScan(
   return mapped;
 }
 
-// Project validated source coordinates onto the same local identities used by
-// final review. Never expose pending fields or persist an incomplete stream.
+// Resolve completed coordinates against the original local identities. Buffer
+// later results behind the first unfinished section, even for unordered JSON.
 export function acceptedReview(
   draft: Draft, task: ScanTask, localBlocks: Map<string, string>, accepted: Accepted[],
+  checkedLocalWork = false,
 ) {
-  const template = emptyTemplate();
+  const { template: source, companies } = draft;
+  const document = profilePreview(source);
+  const { template } = document;
+  const visible = reviewSections(draft);
   const completed = new Set<Accepted["part"]>();
-  const ids = new Set<string>();
   let target = "";
-  for (const { part, index, story } of accepted) {
-    if (part === "experience") {
-      const selected = task.experience[index];
-      if (!selected || story === undefined) continue;
-      const block = localBlocks.get(selected) ?? selected;
-      const roles = draft.companies.flatMap(c => c.roles.filter(r => r.sourceBlock === block));
-      const item = roles[0]?.stories[story];
-      if (roles.length !== 1 || !item?.id || item.contribution !== contributionsFor(selected)[story]) continue;
-      ids.add(item.id);
-      target = "story-" + item.id;
-    } else {
-      if (part === "profile") {
-        const row = task.profile[index];
-        if (!row || row.field === "links" || row.field === "custom" || row.field === "unassigned" ||
-            draft.template[row.field] !== row.value) continue;
-        template[row.field] = row.value;
-      } else if (part === "summary" || part === "education") {
-        if (!task[part] || task[part] !== draft.template[part]) continue;
-        template[part] = task[part];
-      } else {
-        const pair = task[part][index];
-        if (!pair) continue;
-        template[part].push(pair);
-      }
-      target = "section-" + part;
+  let part: Accepted["part"] | undefined;
+  for (const key of visible) {
+    if (part) break;
+    if (key === "profile") {
+      completed.add(key);
+      target = "section-profile";
+      continue;
     }
-    completed.add(part);
+    const rows = accepted.filter(row => row.part === key);
+    let ready = false;
+    if (key === "experience") {
+      const ids = new Set<string>();
+      for (const { index, story } of rows) {
+        const selected = task.experience[index];
+        if (!selected || story === undefined) continue;
+        const block = localBlocks.get(selected) ?? selected;
+        const roles = companies.flatMap(c => c.roles.filter(r => r.sourceBlock === block));
+        const item = roles[0]?.stories[story];
+        if (roles.length === 1 && item?.id && item.contribution === contributionsFor(selected)[story])
+          ids.add(item.id);
+      }
+      ready = task.experience.length ? ids.size === scanStoryCount(task.experience) : checkedLocalWork;
+      document.companies = ready ? companies : companies.flatMap(({ id, employer, roles }) => {
+        const visible = roles.flatMap(({ id, title, team, dates, stories }) => {
+          const selected = stories.filter(s => s.id && ids.has(s.id));
+          return selected.length ? [{ id, title, team, dates, stories: selected }] : [];
+        });
+        return visible.length ? [{ id, employer, roles: visible }] : [];
+      });
+      if (document.companies.length) {
+        completed.add(key);
+        const last = document.companies.at(-1)?.roles.at(-1)?.stories.at(-1);
+        target = task.experience.length && last?.id ? "story-" + last.id : "section-experience";
+      }
+    } else if (key === "skills" || key === "sections") {
+      const indices = new Set(rows.map(row => row.index));
+      const selected = task[key].filter((_, i) => indices.has(i));
+      ready = selected.length === task[key].length;
+      template[key] = ready ? source[key] : selected;
+      if (template[key].length) completed.add(key);
+    } else {
+      ready = !task[key] || (task[key] === source[key] && rows.some(row => row.index === 0));
+      if (ready) {
+        template[key] = source[key];
+        completed.add(key);
+      }
+    }
+    if (key !== "experience" && completed.has(key)) target = "section-" + key;
+    if (!ready) part = key;
   }
-  const companies = draft.companies.flatMap(({ id, employer, roles }) => {
-    const visible = roles.flatMap(({ id, title, team, dates, stories }) => {
-      const selected = stories.filter(s => s.id && ids.has(s.id));
-      return selected.length ? [{ id, title, team, dates, stories: selected }] : [];
-    });
-    return visible.length ? [{ id, employer, roles: visible }] : [];
-  });
-  const document: ReviewDocument = { template, companies, rows: [] };
-  return { document, completed, target, count: accepted.length };
+  return { document, visible, completed, target, part };
 }

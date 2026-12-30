@@ -4848,7 +4848,11 @@ test("validated rows alone advance Follow during a delayed upload", async ({ pag
   expect(task.profile).toEqual([]);
   const review = page.locator(".resume-review");
   const stories = review.locator(".review-role li");
-  await expect(review.locator(".inline-value")).toHaveCount(0);
+  await expect(review.locator("#section-profile")).toContainText("Riley Stone");
+  await expect(review.locator("#section-profile")).toHaveAttribute("data-followed", "yes");
+  await expect(review.locator(".running")).toHaveAttribute("id", "section-summary");
+  await expect(review.locator("#section-education")).toHaveCount(0);
+  await expect(review.locator("#section-experience .inline-value")).toHaveCount(0);
   const experience = ["Built deployment tools for\n  three product groups.", "Shipped alerts.",
     "Tuned queries.", "Built dashboards."].map((contribution, i) => ({
       title: i < 2 ? "Senior Engineer" : "Engineer", employer: "Cedar Labs",
@@ -4858,19 +4862,29 @@ test("validated rows alone advance Follow during a delayed upload", async ({ pag
     links: [], custom: [], skills: task.skills, education: "", summary: task.summary, sections: [] };
   const events: unknown[] = [{ type: "started" }];
   const present = project(task, event => events.push(event));
-  const prefix = '{"experience":[';
+  const intro = '{"summary":' + JSON.stringify(task.summary) + ',';
+  present(intro);
+  await emit(events.splice(0));
+  await expect(review.locator("#section-summary")).toContainText(task.summary);
+  await expect(review.locator(".running")).toHaveAttribute("id", "section-skills");
+  await expect(review.locator("#section-summary")).toHaveAttribute("data-followed", "yes");
+  const prefix = intro + '"skills":' + JSON.stringify(task.skills) + ',"experience":[';
+  present(prefix);
+  await emit(events.splice(0));
+  await expect(review.locator("#section-skills")).toContainText("Rust");
+  await expect(review.locator("#section-skills")).toHaveAttribute("data-followed", "yes");
   const row = JSON.stringify(experience[0]);
   present(prefix + row.slice(0, -1));
   expect(events).not.toContainEqual(expect.objectContaining({ type: "accepted" }));
   await emit(events.splice(0));
   await expect(review.locator("#section-experience")).toHaveAttribute("aria-busy", "true");
-  await expect(review.locator(".inline-value")).toHaveCount(0);
+  await expect(stories).toHaveCount(0);
   for (let i = 0; i < experience.length; i++) {
     present(prefix + experience.slice(0, i + 1).map(r => JSON.stringify(r)).join(","));
     expect(events).toContainEqual({ type: "accepted", part: "experience", index: Math.floor(i / 2), story: i % 2 });
     await emit(events.splice(0));
     await expect(stories).toHaveText(experience.slice(0, i + 1).map(r => r.contribution));
-    await expect(review).not.toContainText(/Riley Stone|Builds accessible sites|Rust/);
+    await expect(review).toContainText("Riley Stone");
     if (i === 0) {
       await expect(stories.first()).toHaveAttribute("data-followed", "yes");
       await page.getByText("Follow on", { exact: true }).click();
@@ -4885,7 +4899,7 @@ test("validated rows alone advance Follow during a delayed upload", async ({ pag
   present(JSON.stringify(feedback));
   await emit(events.splice(0));
   await expect(review).toContainText("Builds accessible sites.");
-  await expect(review).not.toContainText("Riley Stone");
+  await expect(review.locator(".running")).toHaveCount(0);
   await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
   await expect(review).toContainText("Riley Stone");
   expect(await first!.evaluate(el => el.isConnected)).toBe(true);
@@ -4906,7 +4920,7 @@ for (const outcome of ["failed", "canceled"]) {
     if (outcome === "failed") await emit([{ type: "failed", usage: {} }], true);
     else await page.getByText("Stop scan", { exact: true }).click();
     await expect(page.locator(".resume-review")).toContainText("Scan " + outcome);
-    await expect(page.locator(".resume-review .inline-value")).toHaveCount(0);
+    await expect(page.locator(".resume-review .inline-value, .resume-review .running")).toHaveCount(0);
     await page.getByText("Review local results").click();
     await expect(page.locator(".review-role li")).toHaveCount(4);
   });
@@ -4931,4 +4945,63 @@ test("only closed, exact, same-role rows trigger acceptance with dotted periods"
     send(fragment + "]}");
     expect(events).toHaveLength(count);
   }
+});
+
+test("ordered scan buffers later sections and verifies local assignments before education", async ({ page }, info) => {
+  const appearance = info.project.name === "mobile" ? "dark" : "light";
+  await page.addInitScript(appearance => localStorage.setItem("offerbound.preferences.v1",
+    JSON.stringify({ appearance })), appearance);
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  const { stream, emit } = await mockAgent(page);
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/assignments.md");
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
+  const task: ScanTask = JSON.parse(await stream.evaluate(s => s.calls[0])).task;
+  expect(task.profile).toEqual([]);
+  expect(task.experience).toEqual([]);
+  expect(task.skills).toHaveLength(2);
+  const review = page.locator(".resume-review");
+  const beam = review.locator(".running");
+  await expect(review).toHaveCSS("color-scheme", appearance);
+  await expect(review).toContainText("Jordan Willow");
+  await expect(review).not.toContainText(/Lantern Museum|Planning|North Valley University/);
+  await expect(beam).toHaveAttribute("id", "section-summary");
+  expect(await beam.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("beam");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(() => beam.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("none");
+  await page.getByText("Pause scan", { exact: true }).click();
+  await expect(beam).toHaveCount(0);
+  await page.getByText("Resume scan", { exact: true }).click();
+  const events: unknown[] = [{ type: "started" }];
+  const present = project(task, event => events.push(event));
+  const ahead = '{"skills":[' + JSON.stringify(task.skills[0]) + '],"summary":' + JSON.stringify(task.summary);
+  present(ahead.slice(0, ahead.indexOf(',"summary"')));
+  await emit(events.splice(0));
+  await expect(beam).toHaveAttribute("id", "section-summary");
+  await expect(review).not.toContainText("Planning");
+  present(ahead + ',');
+  await emit(events.splice(0));
+  await expect(beam).toHaveAttribute("id", "section-skills");
+  await expect(review).toContainText("Planning");
+  await expect(review).not.toContainText(/Lantern Museum|North Valley University/);
+  // A new provider attempt discards all previously accepted coordinates.
+  await emit([{ type: "started" }]);
+  await expect(beam).toHaveAttribute("id", "section-summary");
+  const retry = project(task, event => events.push(event));
+  const prefix = '{"summary":' + JSON.stringify(task.summary) + ',"skills":' + JSON.stringify(task.skills);
+  retry(prefix);
+  await emit(events.splice(0));
+  await expect(review.locator(".review-role li")).toHaveCount(6);
+  await expect(beam).toHaveAttribute("id", "section-education");
+  await expect(review).not.toContainText("North Valley University");
+  const feedback = { summary: task.summary, skills: task.skills, education: task.education, experience: [],
+    profile: { name: "", email: "", phone: "", location: "", authorization: "" }, links: [], custom: [], sections: [] };
+  retry(JSON.stringify(feedback));
+  await emit(events.splice(0));
+  await expect(review).toContainText("North Valley University");
+  await expect(beam).toHaveCount(0);
+  await emit([{ type: "complete", data: { feedback, usage: {} } }], true);
+  await expect(review.locator(".needs-review summary")).toContainText("1 unassigned line");
+  await expect(beam).toHaveCount(0);
 });

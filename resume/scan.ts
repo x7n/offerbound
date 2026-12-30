@@ -23,10 +23,10 @@ export const scanOutput = z.strictObject({
   profile,
   links: z.array(pair),
   custom: z.array(pair),
+  summary: text,
   skills: z.array(pair),
   experience: z.array(story),
   education: text,
-  summary: text,
   sections: z.array(pair),
 });
 export type ScanOutput = z.infer<typeof scanOutput>;
