@@ -16,6 +16,7 @@ const story = z.object({
 const savedStory = story.extend({
   confirmation: confirmation.optional(),
   legacyAuthored: z.literal(true).optional(),
+  unverifiedExcerpt: z.literal(true).optional(),
 }).transform(item => {
   const evidence = backupConfirmation(item);
   if (evidence) return { ...item, confirmation: evidence };
@@ -80,13 +81,14 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
     const groups = companies.map(({ roles }) => roles.flatMap(role => {
       for (const item of role.stories) {
         const { sourceLine, excerpt, origin, proposal } = item;
+        if (item.unverifiedExcerpt && sourceLine) throw new Error("Unverified line citation");
         if (!sourceLine || !excerpt || origin || proposal) continue;
         if (checks && !checks.containsLine(sourceLine, excerpt)) {
           // Export only. The IndexedDB snapshot is detached from stored records.
           // Preserve edited text without attributing it to the original.
           if (item.approved) throw new Error("Unverified line citation");
           delete item.sourceLine;
-          if (role.sourceBlock) item.excerpt = "";
+          item.unverifiedExcerpt = true;
           item.detected = true;
           continue;
         }

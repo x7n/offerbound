@@ -38,7 +38,7 @@ function sourceRows(lines: ReturnType<typeof parseSource>, draft: Recognition) {
       draft.companies.flatMap((c) =>
         c.roles.flatMap((r) => [
           r.sourceBlock ?? "",
-          ...r.stories.filter((s) => !s.sourceLine).map((s) => s.excerpt),
+          ...r.stories.filter((s) => !s.sourceLine && !s.unverifiedExcerpt).map((s) => s.excerpt),
         ]),
       ),
     ],

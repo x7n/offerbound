@@ -221,7 +221,10 @@ replaced. The restored resume keeps role and proposal blocks and cited lines
 from the draft and its versions. Table and assignment stories can cite a
 line or consecutive lines instead of a role block. Export checks those lines
 against the original. An edited excerpt that no longer matches keeps its
-text but loses its line attribution. Each approved citation must still
+text but loses its line attribution. The optional `unverifiedExcerpt` flag
+keeps that story ineligible for approval across restores and further edits,
+even if its text matches the destination role block. Older backups without
+the flag remain readable. Each approved citation must still
 support the story facts. Clearing draft wording does not discard its source
 block or grant approval. Blocks and excerpts share the overall backup size
 limit. For an approved promotion that inherits its employer, the

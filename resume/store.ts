@@ -40,6 +40,7 @@ const story = z.object({
   outcome: z.string(),
   excerpt: z.string(),
   sourceLine: z.int().positive().optional(),
+  unverifiedExcerpt: z.literal(true).optional(),
   wording: z.string(),
   approved: z.boolean(),
   reviewedAfterRestore: z.literal(true).optional(),
@@ -264,6 +265,7 @@ export function sourceChecks({ text, blocks, lineCitations }: Source) {
 
   function supports(item: Story, role: StoryRole) {
     if (
+      item.unverifiedExcerpt ||
       !item.contribution.trim() ||
       !item.wording.trim() ||
       !supportedNumbers(item)
@@ -379,6 +381,7 @@ function versionCompanies(companies: Company[]) {
           outcome: story.outcome,
           excerpt: story.excerpt,
           sourceLine: story.sourceLine,
+          unverifiedExcerpt: story.unverifiedExcerpt,
           legacyAuthored: story.legacyAuthored,
           wording: story.wording,
           confirmation: story.confirmation,

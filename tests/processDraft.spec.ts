@@ -16,7 +16,7 @@ test("standalone timing corrections flag conflicting minutes in drafts", () => {
         expect(result!.stages[0].interviews[0].minutes).toBeUndefined();
         expect(result!.notes.join(" ")).toContain("unclear about timing");
       }
-      for (const ending of [" Maybe 45 if needed.", " Possibly 45 for senior candidates.",
+      for (const ending of [" Maybe 45 on Fridays.", " Maybe 45 if needed.", " Possibly 45 for senior candidates.",
         " Maybe 45.", " Possibly 45.", " Or 45.", " Or 45 for senior candidates.", " Or maybe 45.", " Or possibly 45."]) {
         const unitless = resolveProcess(description + ending, draft, partial);
         expect(unitless?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined]);
@@ -766,6 +766,7 @@ test("a disputed counted duration clears every copy and preserves independent ro
   const coding = { source: "two coding rounds 45 minutes", type: "Coding" };
   const other = { source: "Behavioral 20 minutes", type: "Behavioral" };
   for (const [description, rounds, expected] of [
+    ["Onsite: two coding rounds 45 minutes. Possibly 60 on Fridays.", [coding], [undefined, undefined]],
     ["Onsite: two coding rounds 45 minutes. Possibly 60 unless cancelled.", [coding], [undefined, undefined]],
     ["Onsite: two coding rounds 45 minutes. Maybe 60.", [coding], [undefined, undefined]],
     ["Onsite: two coding rounds 45 minutes. Possibly 60.", [coding], [undefined, undefined]],
@@ -786,6 +787,7 @@ test("a disputed counted duration clears every copy and preserves independent ro
 test("an immediate group member correction leaves sibling times intact", () => {
   for (const [first, second, description, expected] of [
     ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes and Behavioral 30 minutes. Maybe 45 minutes.", [20, undefined]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Maybe 45 on Fridays, and Behavioral 30 minutes.", [undefined, 30]],
     ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Maybe 45 if needed, and Behavioral 30 minutes.", [undefined, 30]],
     ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Maybe 45, and Behavioral 30 minutes.", [undefined, 30]],
     ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Maybe 45 minutes, and Behavioral 30 minutes.", [undefined, 30]],

@@ -300,7 +300,7 @@ const perInterview = String.raw`(?:per[ -](?:round|interview)|(?:for\s+)?each(?:
 const timeUnit = String.raw`(?:minutes?|mins?|hours?|hrs?)\b`;
 const endpoint = String.raw`${bareAmount}(?:\s*${timeUnit})?`;
 const rangeJoin = String.raw`(?:[-–\u2014]|\b(?:to|or)\b)`;
-const condition = String.raw`(?:depending|if|unless|when|provided|assuming|as\s+long\s+as|subject\s+to)`;
+const condition = String.raw`(?:on\s+(?:mon|tues|wednes|thurs|fri|satur|sun)days?|depending|if|unless|when|provided|assuming|as\s+long\s+as|subject\s+to)`;
 const correctionValue = String.raw`(?:between\s+${endpoint}\s+and\s+|${endpoint}\s*${rangeJoin}\s*)?${bareAmount}(?:\s*${timeUnit}(?:\s+${perInterview})?|\s+${perInterview}|(?=\s*(?:$|[.,;!?？\r\n]|\b(?:and|instead|for|${condition})\b|${sequence.source})))`;
 const qualifiedCorrection = String.raw`(?:(?:uh|um|about|around|roughly|approximately|maybe|possibly|either)[\s,:;-]+)*${correctionValue}`;
 const correction = String.raw`(?:${cue}\b[\s,:;-]+${qualifiedCorrection}|${correctionValue}\s+instead)\b`;

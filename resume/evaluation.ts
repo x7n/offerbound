@@ -11,7 +11,7 @@ function passageBoundary(previous: string, next: string, legacy: boolean) {
 }
 
 export function requiresCitation(story: Story) {
-  return !!story.sourceLine || !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true;
+  return !!story.unverifiedExcerpt || !!story.sourceLine || !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true;
 }
 
 export function isImportedStory(story: Story, sourceBlock?: string) {
@@ -24,7 +24,7 @@ export function completeRewriteFacts(
   sourceBlock?: string,
 ) {
   if (!isImportedStory(story, sourceBlock)) return true;
-  if (!source || story.sourceLine) return false;
+  if (!source || story.sourceLine || story.unverifiedExcerpt) return false;
   const { origin } = story;
   const block = origin?.block ?? sourceBlock;
   const { blocks, factAt, completeBlock } = sourceFacts(source);
@@ -89,7 +89,7 @@ export function completeRewriteFacts(
 // A matching substring alone cannot establish a complete story or its role.
 export function completeReviewStory(story: Story, role: Role, employer: string, source: string) {
   if (completeRewriteFacts(story, source, role.sourceBlock)) return true;
-  if (!source || story.origin || story.proposal || story.context || story.outcome || !story.excerpt) return false;
+  if (!source || story.unverifiedExcerpt || story.origin || story.proposal || story.context || story.outcome || !story.excerpt) return false;
   const { blocks, assignments, tables } = segmentExperience(source, "", true);
   // A contact elsewhere can exclude a complete block from remote scanning.
   // Accept only an intact, unambiguous list item in its original local block.

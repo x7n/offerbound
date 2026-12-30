@@ -102,7 +102,7 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
 }
 
 function scanIdentifier(value: string, skill = false) {
-  const line = value.replace(bullet, "").replace(/[*_`~]/g, "")
+  const line = value.split("\n").map(row => row.replace(bullet, "")).join("\n").replace(/[*_`~]/g, "")
     .replace(/\buser[\s\p{Pd}]+(name|id)\b/giu, "user$1");
   if (/\b(?:handle|username|userid|account)\s*[:：=＝]/i.test(line)) return true;
   const fields = line.split(/[\p{Ps}\p{Pe}|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
@@ -141,7 +141,7 @@ export function prepare(
   let omitted = partial;
   const filter = sharingFilter(t, headlineNames);
   const safeValue = (value: string, check = safeLine) =>
-    filter(value, line => check(line) && !scanIdentifier(line));
+    filter(value, check) && !scanIdentifier(value);
   const eligible = (value: string) => safeValue(value) && text.includes(value);
   if (dest.profile && !extractOnly) {
     for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
@@ -178,14 +178,20 @@ export function prepare(
   }
   let identifierContinuation = false;
   for (const part of ["skills", "sections"] as const)
-    for (const pair of t[part]) {
+    for (let i = 0; i < t[part].length; i++) {
+      const pair = t[part][i];
       if (
         part === "sections" &&
         !/^(projects|awards|certifications|languages)$/i.test(pair.label)
       )
         continue;
       if (part === "skills") {
-        if (pair.label || !identifierContinuation)
+        const next = t.skills[i + 1];
+        if (next && /\buser\s*$/i.test(pair.value.replace(/[*_`~]/g, "")) &&
+            /^\s*(?:id|name)\b/i.test((next.label || next.value).replace(/[*_`~]/g, ""))) {
+          i++;
+          identifierContinuation = true;
+        } else if (pair.label || !identifierContinuation)
           identifierContinuation = scanIdentifier(pair.label + ":", true) || scanIdentifier(pair.value, true);
         if (identifierContinuation) {
           omitted = true;

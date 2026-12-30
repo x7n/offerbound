@@ -2471,6 +2471,55 @@ for (const fixture of ["table", "assignments"]) {
   });
 }
 
+test("edited manual placements retain text without role authorization across restores", async ({ page, browser }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.markdown");
+  await page.locator(".needs-review summary").click();
+  await expect(page.locator("blockquote")).toHaveText("Northern Lights");
+  await page.getByLabel("Move to role").selectOption({ index: 2 });
+  await page.getByRole("button", { name: "Add as story" }).click();
+  await expect(page.locator(".needs-review")).toHaveCount(0);
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.locator(".company-head").first().click();
+  await page.getByText("Edit story", { exact: true }).last().click();
+  await expect(page.getByRole("textbox", { name: "Source excerpt", exact: true })).toHaveValue("Northern Lights");
+  await page.getByRole("textbox", { name: "Source excerpt", exact: true }).fill("- Built the index.");
+  for (const name of ["Contribution", "Resume wording"])
+    await page.getByRole("textbox", { name, exact: true }).fill("Built the index.");
+  await page.getByText("Done editing", { exact: true }).click();
+  await expect(page.getByLabel(/verified the facts/).last()).toBeDisabled();
+  await page.getByText("Save as a resume", { exact: true }).click();
+  await expect(page.getByText("Open resume")).toBeVisible();
+  await page.goto("/agents");
+  let raw = await download(page);
+  for (let i = 0; i < 2; i++) {
+    const data = JSON.parse(raw);
+    expect(data.versions).toHaveLength(1);
+    for (const record of [...data.drafts, ...data.versions]) {
+      const story = record.companies[0].roles[1].stories[2];
+      expect(story).toMatchObject({ excerpt: "- Built the index.", approved: false });
+      expect(story).not.toHaveProperty("sourceLine");
+    }
+    const fresh = await browser.newPage();
+    try {
+      await fresh.goto("/agents");
+      await inspect(fresh, raw);
+      await confirmRestore(fresh);
+      await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+      await fresh.goto("/experience");
+      await fresh.getByText("Open and edit").click();
+      await fresh.locator(".company-head").first().click();
+      await expect(fresh.getByLabel(/verified the facts/).last()).toBeDisabled();
+      await fresh.getByText("Edit story", { exact: true }).last().click();
+      await expect(fresh.getByRole("textbox", { name: "Source excerpt", exact: true })).toHaveValue("- Built the index.");
+      await fresh.goto("/agents");
+      raw = await download(fresh);
+    } finally {
+      await fresh.close();
+    }
+  }
+});
+
 test("edited line excerpts stay unverified after restore", async ({ page, browser }) => {
   await page.goto("/experience");
   await page.locator("input[type=file]").setInputFiles("tests/fixtures/table.markdown");

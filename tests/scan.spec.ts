@@ -4721,7 +4721,7 @@ test("nested project labels provide context without adding to the story count", 
 });
 
 test("scan selection excludes inline identifiers from labels and values", () => {
-  for (const row of ["CAD [Username: mira-dev]", "CAD [Handle: mira-dev]", "CAD [Account: mira-dev]",
+  for (const row of ["User\nID: mira-dev", "User\nName: mira-dev", "CAD [Username: mira-dev]", "CAD [Handle: mira-dev]", "CAD [Account: mira-dev]",
     "CAD [User ID: mira-dev]", "CAD 【User-ID mira-dev】", "CAD Username: mira-dev", "CAD #Handle=mira-dev",
     "CAD (User-ID: mira-dev)", "CAD (User Name: mira-dev)", "CAD (Username: mira-dev)",
     "CAD (Handle: mira-dev)", "CAD (Account: mira-dev)", "CAD | User-ID: mira-dev", "**Tools:** CAD | User-Name: mira-dev",
@@ -4747,7 +4747,7 @@ test("scan selection excludes account fields and continuations across sections",
       expect.soft(JSON.stringify(scan.approval!.input), field).not.toContain("mira-dev");
     }
   }
-  for (const field of ["Handle:\nmira-dev", "Handle: mira-dev"]) {
+  for (const field of ["User\nID: mira-dev", "User\nName: mira-dev", "Handle:\nmira-dev", "Handle: mira-dev"]) {
     const source = "Skills\nCAD\n" + field + "\nmira-team\n**Tools:** SQL\nRust";
     expect(prepare(source, scanDestination).approval!.input.task.skills.map(row => row.value)).toEqual(["CAD", "SQL", "Rust"]);
   }
@@ -5147,6 +5147,10 @@ test("manual line placement takes precedence over the destination block", async 
   item.approved = false;
   const exported = restoredOriginal([fields, version], original);
   expect(item.sourceLine).toBeUndefined();
+  expect(item.excerpt).toBe("- Built the index.");
+  expect(completeReviewStory(item, role, company.employer, text)).toBe(false);
   for (const restored of [exported, restoredOriginal([fields, version], exported)])
     expect(sourceChecks(restored).supports(item, association)).toBe(false);
+  item.approved = true;
+  expect(() => restoredOriginal([fields, version])).toThrow();
 });
