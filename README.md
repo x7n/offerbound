@@ -700,7 +700,8 @@ check the displayed request count and review the text for personal details.
 The separate Profile section stays local. Supported sections are sent as
 written, including email, phone or social details repeated there. The agent
 is instructed to ignore contact details and evaluate resume substance.
-Retries, guidance and rechecks use the same evidence within their scope. Change runbooks under **Settings > Runbooks**.
+Retries, guidance and rechecks use the same evidence within their scope.
+Change runbooks under **Settings > Runbooks**.
 Earlier findings keep their original rule version.
 
 If the default changes, is retested or becomes unavailable while the
