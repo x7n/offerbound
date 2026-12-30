@@ -4,7 +4,7 @@ import { settlePlan, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
-import { bullet, describe, readPeriod } from "./roles";
+import { bullet, describe, describeHeading, readPeriod } from "./roles";
 import { clearRole, savedCitation, storyRows } from "./protocol";
 import {
   template,
@@ -187,11 +187,18 @@ type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
 type Source = Pick<Original, "text" | "blocks">;
 
+function savedHeading(block: string) {
+  const citation = savedCitation(block);
+  return citation.valid && citation.structured && citation.legacy
+    ? describeHeading(citation.header.split("\n"), "", true)
+    : describe(block.split("\n"));
+}
+
 export function promotionSource(blocks: string[], block: string) {
   const matches = blocks.filter(row => row.includes(block));
   if (matches.length !== 1 || matches[0] !== block) return;
   for (let i = blocks.indexOf(block) - 1; i >= 0; i--) {
-    const heading = describe(blocks[i].split("\n"));
+    const heading = savedHeading(blocks[i]);
     if (heading.employer) return { block: blocks[i], employer: heading.employer };
     if (!heading.canInherit) return;
   }
@@ -220,7 +227,7 @@ export function sourceChecks({ text, blocks }: Source) {
   }
 
   function inheritedCitation(block: string, employer: string) {
-    const promotion = describe(block.split("\n"));
+    const promotion = savedHeading(block);
     if (!promotion.canInherit || promotion.employer || !promotion.title) return false;
     if (blocks) return promotionSource(blocks, block)?.employer === employer;
     const start = text.indexOf(block);

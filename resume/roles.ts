@@ -387,12 +387,19 @@ export function describe(source: string[], start = 0) {
     dates ||= range ?? "";
     count = index + 1;
   }
+  return describeHeading(lines.slice(0, count), dates, false);
+}
+
+export function describeHeading(lines: string[], dates: string, legacy: boolean) {
+  const roleTitle = legacy ? legacyTitle : title;
+  const safe = legacy ? legacySafe : safeLine;
+  const role = legacy ? legacyRole : hasRole;
   let canInherit = true;
   let employer = "",
     job = "",
     location = "",
     team = "";
-  for (const row of lines.slice(0, count)) {
+  for (const row of lines) {
     const date = row.match(period)?.[0];
     for (const part of parts(date ? clean(row).replace(date, "") : row)) {
       const label = part.match(metadataLabel);
@@ -403,13 +410,13 @@ export function describe(source: string[], start = 0) {
       else if (key === "location") location = value;
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
-      else if (title.test(part) && isName(part)) job = part;
+      else if (roleTitle.test(part) && nameField(part, safe)) job = part;
       else if (startsNumber(part) && part !== "3M") canInherit = false;
-      else if (!employer && isName(part) && (!metadata(row) || hasRole(row)))
+      else if (!employer && nameField(part, safe) && (!metadata(row) || role(row)))
         employer = part;
     }
   }
-  return { employer, canInherit, title: job, dates, location, team, count };
+  return { employer, canInherit, title: job, dates, location, team, count: lines.length };
 }
 
 function plainLabel(text: string) {

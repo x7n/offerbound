@@ -4175,6 +4175,31 @@ test("saved promotion citations survive expanded grouping but reject duplicate o
   }
 });
 
+test("saved promotion headings survive export and repeated backup without relaxing new scans", () => {
+  for (const [employer, title] of [["Pine", "Social Media Manager"], ["Social Studio", "Senior Engineer"]]) {
+    const first = employer + " | Engineer\n- Built tools.";
+    const block = title + "\n- Led campaigns.";
+    const source = { name: "Synthetic", text: ["Experience", first, block].join("\n") };
+    const companies = localCompanies("Experience\nPine | Engineer\n- Built tools.\nSenior Engineer\n- Led campaigns.");
+    const [parent, promotion] = companies[0].roles;
+    companies[0].employer = employer;
+    Object.assign(parent, { sourceBlock: first, sourceEmployer: employer });
+    Object.assign(promotion, { title, sourceBlock: block, sourceEmployer: employer });
+    const item = Object.assign(promotion.stories[0], {
+      approved: true, detected: false, proposal: "Led campaigns.", wording: "Led campaigns.",
+      origin: { block, employer: "", title, team: "", dates: "" },
+    });
+    const draft = { revision: 0, companies, template: readTemplate(source.text), receipts: [], findings: [] };
+    expect(approvedText({ id: "synthetic", draft, source })).toBe("Led campaigns.");
+    const restored = restoredOriginal([draft], source);
+    expect(restored.blocks).toEqual([first, block]);
+    expect(restoredOriginal([draft], restored)).toEqual(restored);
+    expect(sourceChecks(restored).supports(item, { employer, ...promotion })).toBe(true);
+    expect(() => restoredOriginal([draft], { ...source, text: source.text.replace(employer, "Oak") })).toThrow();
+    expect(scanTask.safeParse({ ...task, experience: [employer === "Pine" ? block : first] }).success).toBe(false);
+  }
+});
+
 test("legacy unbulleted prose stays exportable without becoming a new role", () => {
   const contribution = "Collaboration with the product manager (contract)";
   const block = "Pine | Engineer\n" + contribution;
