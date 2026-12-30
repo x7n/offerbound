@@ -47,7 +47,7 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const privateLabels = [...profileKeys.keys(), ...linkLabels, "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "authori[sz]ation", "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
 const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
@@ -416,6 +416,11 @@ function plainLabel(text: string) {
   return text.replace(/[*~`]/g, "").replace(/(?<=\p{L})_+(?=\p{L})/gu, " ").replace(/_/g, "").trim();
 }
 
+export function wrappedPrivateLabel(line: string, next: string) {
+  const pair = plainLabel(clean(line)) + "\n" + plainLabel(clean(next));
+  return [...pair.matchAll(privateToken)].some(match => match[0].includes("\n"));
+}
+
 export function emptyPrivateLabel(line: string) {
   const label = plainLabel(clean(line).replace(bullet, ""));
   if (/[:：=＝|·•▪●◦\p{Pd}]$/u.test(label)) return true;
@@ -510,7 +515,7 @@ export function possibleJob(label: string, nested = false) {
     if (!leadershipTitle.test(subject) && !title.test(role) && !title.test(subject)) return false;
     if (fragments.length > 1) return fragments.some((other, i) => i !== index && isName(other));
     if (/[.!?]$/.test(part)) return false;
-    if (!action) return true;
+    if (!action || /^managed\s+services\s+/i.test(subject)) return true;
     return (heading || nested) && !/^(?:mentored|hired)\s|\b(?:as|to)\b/i.test(part);
   })) return true;
   if (action || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
@@ -524,12 +529,14 @@ export function possibleJob(label: string, nested = false) {
     (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment)));
 }
 
-export function roleInList(lines: string[], index: number) {
-  const line = lines[index];
-  if (!bullet.test(line)) return false;
+export function hasNestedBullet(lines: string[], index: number) {
   let next = index + 1;
   while (lines[next]?.trim() === "") next++;
   const child = lines[next];
-  return possibleJob(line.split("\n")[0].replace(bullet, ""),
-    !!child && bullet.test(child) && child.search(/\S/) > line.search(/\S/));
+  return !!child && bullet.test(child) && child.search(/\S/) > lines[index].search(/\S/);
+}
+
+export function roleInList(lines: string[], index: number) {
+  const line = lines[index];
+  return bullet.test(line) && possibleJob(line.split("\n")[0].replace(bullet, ""), hasNestedBullet(lines, index));
 }

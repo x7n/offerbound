@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, hasNestedBullet, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -209,11 +209,14 @@ export function readTemplate(text: string) {
     const { title } = classify(line, titleIndex(lines, index) !== undefined, section, index === first);
     const skills = /^(technical )?skills$/i.test(section);
     const summary = /^(professional )?summary$/i.test(section);
-    if (!title && (skills || summary) && line && !safeLine(line)) {
+    const fieldRow = !title && (skills || summary) && !!line;
+    const following = lines[index + 1];
+    const wrapped = fieldRow && following && !markdownHeading(following) && wrappedPrivateLabel(line, following);
+    if (fieldRow && (wrapped || !safeLine(line))) {
       const indent = raw.search(/\S/);
-      const empty = emptyPrivateLabel(line);
-      let end = index;
-      for (let next = index + 1; next < lines.length; next++) {
+      let end = wrapped ? index + 1 : index;
+      const empty = emptyPrivateLabel(wrapped ? line + " " + lines[end].trim() : line);
+      for (let next = end + 1; next < lines.length; next++) {
         const child = lines[next];
         if (!child.trim()) continue;
         if (knownHeading(child) || markdownHeading(child) || work.has(next)) break;
@@ -296,6 +299,10 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     }
     if (bullet.test(row)) {
       if (roleInList(lines, i)) break;
+      if (/^project\s+.*[^.!?]$/i.test(clean(row.replace(bullet, ""))) && hasNestedBullet(lines, i)) {
+        structured = true;
+        continue;
+      }
       if (i > end) structured = true;
       body.push(row);
     } else if (i === end && body.at(-1) === lines[i - 1] && continuesBullet(lines[i - 1], row)) {

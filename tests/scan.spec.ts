@@ -6,6 +6,7 @@ import {
   resolveScan,
   fieldsFor,
   scanRequest,
+  scanStoryCount,
   scanTask,
   type ScanTask,
 } from "../resume/scan";
@@ -4421,6 +4422,17 @@ test("contact words in action prose keep the complete role and its metrics", () 
   }
 });
 
+test("flat occupational headings stop attribution even without a nested bullet", () => {
+  const block = "Pine | Engineer\n- Built tools.";
+  for (const title of ["Managed Services Engineer", "Managed services director of operations"]) {
+    const combined = block + "\n- " + title + "\n- Managed a team.";
+    const text = "Experience\n" + combined;
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Built tools."]);
+    expect(scanTask.safeParse({ ...task, experience: [combined] }).success).toBe(false);
+  }
+});
+
 test("supporting bullets preserve hiring and mentoring contributions", () => {
   for (const action of ["Mentored junior engineer", "Hired Senior Designer"]) {
     for (const gap of ["\n", "\n\n"]) {
@@ -4442,6 +4454,27 @@ test("compound project names retain dated and nested work under the explicit rol
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
     expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toContain("Shipped releases.");
     expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
+  }
+});
+
+test("nested project labels provide context without adding to the story count", () => {
+  for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**"]) {
+    const block = "Pine | Engineer\n- " + label + "\n  - Shipped releases.";
+    const text = "Experience\n" + block;
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Shipped releases."]);
+    expect(scanStoryCount([block])).toBe(1);
+  }
+});
+
+test("wrapped private labels stay local across scan sections", () => {
+  for (const field of ["- Current work\n authorization: US citizen", "**Work\n authorisation:** US citizen",
+    "Full\n name: Mira Vale", "Authorization: US citizen"]) {
+    const text = ["## Skills", "CAD", field, "**Tools:** SQL", "## Summary", field,
+      "## Education", field, "## Projects", field, "## Experience", "Pine | Engineer", "- Built tools.", field].join("\n");
+    const selected = prepare(text, scanDestination).approval!.input.task;
+    expect(selected.skills).toEqual([{ label: "", value: "CAD" }, { label: "Tools", value: "SQL" }]);
+    expect(JSON.stringify(selected)).not.toMatch(/US citizen|Mira Vale/);
   }
 });
 
