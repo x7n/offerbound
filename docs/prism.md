@@ -6,6 +6,10 @@ controls `color-scheme` on the root. Use
 `light-dark()` at the token definition so a saved preference wins over the
 device setting, including inside forms and Resume Studio.
 
+In Light, use Review Journal linen surfaces, blue-gray text and clay
+accents. Settings retains its original Light palette across the entire
+page, including the shared header. Dark retains the original Prism colors.
+
 In System Design, apply Prism to the surrounding workspace. Keep the
 [Excalidraw canvas and toolbar](../Drawing.tsx) dark in both themes.
 
@@ -30,9 +34,9 @@ In System Design, apply Prism to the surrounding workspace. Keep the
 ## Motion and emphasis
 
 Use the system sans-serif font for reading and controls. Keep the original
-Prism mark and confine the Orbit mesh to the Today recommendation. Only
-that recommendation uses a dark hero in both themes and an italic Georgia
-accent.
+Prism mark and confine the Orbit mesh to the Today recommendation. Use
+a linen background and copper mesh in Light and the original dark background
+and mesh in Dark. Keep the italic Georgia accent in both themes.
 
 In [Resume Studio](../resume/studio.css), give the moving border to the
 active work section. Keep progress text available with reduced motion and avoid

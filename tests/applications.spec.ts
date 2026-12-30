@@ -262,7 +262,10 @@ test("offers use success colors only in Light and keep the original Dark chip", 
     name: "Harbor",
     roles: [role],
     applications: [
-      { id: id(), role: role.id, title: "Core", status: "Offer", next: "", notes: "", schedule: [] },
+      {
+        id: id(), role: role.id, title: "Core", status: "Offer", next: "", notes: "",
+        schedule: [{ id: id(), name: "Screen", date: "2035-01-01" }],
+      },
     ],
   };
   await page.goto("/agents");
@@ -279,6 +282,14 @@ test("offers use success colors only in Light and keep the original Dark chip", 
     const offer = page.getByText("Offer", { exact: true });
     await expect(offer).toHaveCSS("color", color);
     await expect(offer).toHaveCSS("background-color", background);
+    await page.getByRole("link", { name: "Details", exact: true }).click();
+    const record = page.getByRole("article");
+    await expect(record.getByText("Offer", { exact: true })).toHaveCSS(
+      "color", theme === "light" ? color : "rgb(242, 237, 244)",
+    );
+    await expect(record.getByText("Scheduled", { exact: true })).toHaveCSS(
+      "color", theme === "light" ? "rgb(24, 89, 150)" : "rgb(183, 174, 187)",
+    );
     await page.getByRole("link", { name: "Settings" }).click();
   }
 });
