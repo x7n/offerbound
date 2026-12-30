@@ -1755,3 +1755,30 @@ test("sentence lists retain named rounds, scoped times and participant alternati
   expect(recoverProcess(variant.replace("45", "30 60"))?.stages[1].interviews.map(row => row.minutes))
     .toEqual(Array(6).fill(undefined));
 });
+
+test("repeated shared declarations agree before a timed group is published", () => {
+  const rounds = ["coding", "behavioral", "system design"].map(source => ({ source, type: "Other" }));
+  for (const [second, minutes] of [["sixty", undefined], ["about sixty", undefined], ["30", 30]] as const) {
+    const group = "Onsite: coding and behavioral. Each round is thirty minutes. Each round is " + second + " minutes";
+    for (const more of [false, true]) {
+      const description = group + (more ? ", and system design, each 45 minutes." : ".");
+      const draft = { stages: [{ name: "Onsite", rounds: rounds.slice(0, more ? 3 : 2) }] };
+      const expected = more ? [minutes, minutes, 45] : [minutes, minutes];
+      const prefixes: unknown[] = [];
+      const emit = project({ kind: "process", description }, event => {
+        if (event.type === "process") prefixes.push(event.draft);
+      });
+      const json = JSON.stringify(draft);
+      for (const match of json.matchAll(/"type":"Other"\}/g)) emit(json.slice(0, match.index + match[0].length));
+      expect(prefixes).toHaveLength(expected.length);
+      for (const [index, prefix] of prefixes.entries()) {
+        const rows = resolveProcess(description, prefix, true)?.stages[0].interviews;
+        expect(rows?.map(row => row.minutes)).toEqual(index ? expected.slice(0, index + 1) : [undefined]);
+      }
+      for (const result of [resolveProcess(description, draft), recoverProcess(description)]) {
+        expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual(expected);
+        if (!minutes) expect(result?.notes.join(" ")).toContain("Check the duration");
+      }
+    }
+  }
+});

@@ -1,5 +1,6 @@
 import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
+import { references } from "./rolePrivacy.ts";
 
 const pair = z.object({ label: z.string(), value: z.string() });
 export const template = z.object({
@@ -301,6 +302,10 @@ function listLabel(row: string, tools: boolean, supportingAction = false) {
     /^\p{Lu}[\p{L}/-]*(?:\s+(?:(?:for|with|on|in|of)\s+)?\p{Lu}[\p{L}/-]*)+$/u.test(value));
 }
 
+export function roleSkills(value: string, separator: RegExp) {
+  return references.test(value) ? [value] : value.split(separator).map(skill => skill.trim()).filter(Boolean);
+}
+
 // Explicit role context is neither a contribution nor a resume-level section.
 export function roleDetail(row: string) {
   const match = row.trim().match(/^(?:\*\*)?(role summary|skills used|role skills|tools|technologies|tech stack)(?:\*\*)?:(?:\*\*)?\s*(.+)$/i);
@@ -471,7 +476,7 @@ function datedAssignments(lines: string[], start: number) {
     roles.push({
       title, team, dates, location: place, stories,
       ...(summary && { summary }),
-      ...(tools && { skills: tools.split(/[,;，•]/).map(value => value.trim()).filter(Boolean) }),
+      ...(tools && { skills: roleSkills(tools, /[,;，•]/) }),
       assignment: { lines: metadata.map(index => index + 1), ...(nested && { tenure }) },
     });
   } while (nested && lines[i]?.trim().startsWith(child));

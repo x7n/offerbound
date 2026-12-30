@@ -2072,10 +2072,10 @@ test("role evaluation masks titled references through initials", async ({ page }
   await upload(page, source);
   await page.getByRole("button", { name: /^Edit Role summary,/ }).first().click();
   const field = page.getByLabel("Role summary", { exact: true });
-  await field.fill(await field.inputValue() + " References • Dr. Quinn Lake. Referees\tDr. Drew Hill.");
+  await field.fill(await field.inputValue() + " References • Dr. Quinn Lake. Referees\tDr. Drew Hill.\n- Dr. Jordan Birch.");
   await field.press("Enter");
   const task = await start(page);
-  expect(checkMessage(task)).not.toMatch(/Quinn Lake|Drew Hill/);
+  expect(checkMessage(task)).not.toMatch(/Quinn Lake|Drew Hill|Jordan Birch/);
   expect(checkMessage(task)).toContain("Built tools for sellers");
   expect(checkMessage(task)).not.toMatch(/Casey|Brook|Morgan|Lee|Robin|Park|Sam Reed/);
   expect(checkMessage(task)).toContain("Managed releases.");
@@ -2095,5 +2095,25 @@ test("role fields keep private label separators out of retries and guidance", ()
       expect(checkMessage(task)).toContain("Managed releases.");
       expect(checkMessage(task)).not.toMatch(/Casey Brook|Morgan Lee/);
     }
+  }
+});
+
+test("assignment skills keep the whole reference list private across import and legacy splits", () => {
+  const source = readFileSync("tests/fixtures/assignments.markdown", "utf8")
+    .replace("**Tech Stack:** TypeScript, CSS", "**Tech Stack:** Rust, References: Dr. Casey Brook; Dr. Morgan Lee");
+  const { fields } = normalizeImport(source);
+  const role = fields.companies[0].roles[0];
+  expect(role.skills?.join(" ")).toContain("Morgan Lee");
+  for (const skills of [role.skills, ["Rust", "References: Dr. Casey Brook", "Dr. Morgan Lee"],
+    ["Rust", "References", "Dr. Casey Brook", "Dr. Morgan Lee"]]) {
+    role.skills = skills;
+    const draft = { ...fields, revision: 0, receipts: [], findings: [] };
+    const original = structuredClone(draft);
+    const { task } = checkSelection(draft, true);
+    for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
+      expect(checkMessage(request)).toContain("Rust");
+      expect(checkMessage(request)).not.toMatch(/Casey Brook|Morgan Lee/);
+    }
+    expect(draft).toEqual(original);
   }
 });

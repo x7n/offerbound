@@ -11,7 +11,7 @@ import {
   type SavedCheck,
 } from "./checks";
 import { scanFieldLimit } from "./scan";
-import { maskContacts } from "./rolePrivacy";
+import { maskContacts, references } from "./rolePrivacy";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import type { Draft } from "./store";
 
@@ -148,7 +148,8 @@ export function checkSelection(
         ? values.filter(visible)
         : values.map(value => project(value, role.id!)).filter(Boolean);
       const headingParts = projectDetails(details);
-      const skills = projectDetails(role.skills ?? []);
+      const tokens = role.skills ?? [];
+      const skills = projectDetails(tokens.some(value => references.test(value)) ? [tokens.join(" · ")] : tokens);
       const context = historical ? [
         ...headingParts,
         ...(role.summary && safe(role.summary, workLine) ? [role.summary] : []),

@@ -65,7 +65,7 @@ function StoryCard({
         Story {index + 1} ·{" "}
         {approved
           ? "Approved"
-          : story.detected
+          : story.detected && (!review || eligible)
             ? "From original"
             : story.proposal
               ? "Proposal"
@@ -528,7 +528,7 @@ function RoleSheets({
               const story = r.stories[k];
               if (evidenceFields.some(key => key in patch && patch[key] !== story[key]))
                 delete story.confirmation;
-              if (story.detected) story.detected = !(patch.excerpt ?? story.excerpt);
+              if (story.detected && (!source.blocks || story.sourceLine || r.sourceBlock)) story.detected = !(patch.excerpt ?? story.excerpt);
               else if (story.detected === false && r.sourceBlock && !story.proposal && !story.origin) {
                 if (!story.excerpt && patch.excerpt) story.legacyAuthored = true;
                 if (story.excerpt && patch.excerpt === "") {

@@ -13,6 +13,7 @@ import {
   readTemplate,
   segmentExperience,
   roleDetail,
+  roleSkills,
 } from "./template";
 import { receipt } from "../agents";
 import {
@@ -574,7 +575,7 @@ export function localCompanies(text: string) {
     const details = lines.slice(count).flatMap(line => roleDetail(line) ?? []);
     const summary = details.find(item => item.field === "summary")?.value;
     const skills = details.filter(item => item.field === "skills")
-      .flatMap(item => item.value.split(/[,;，]/).map(token => token.trim()).filter(Boolean));
+      .flatMap(item => roleSkills(item.value, /[,;，]/));
     group.roles.push({
       ...newRole(),
       ...(summary && { summary }),

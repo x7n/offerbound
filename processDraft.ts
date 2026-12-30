@@ -280,11 +280,34 @@ const spokenPrefix = new RegExp(
 // prefixes of the completed words. Conflicting numbers stay unresolved.
 const dictatedTime = String.raw`(?:each|every)\s+(?:round|interview)\s+(?:is |lasts )?(?:(?:about|around|roughly|approximately) )?(?:\w+ (?:mi|min|minu|minut) )?([\w-]+) minutes?`;
 const sharedTime = new RegExp(
-  String.raw`(?:^|[.,;])\s*(?:${dictatedTime}|(?:(?:each|every)\s+(?:(?:round|interview) (?:is |lasts )?)?|(?:both\s+)?last\s+)${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.,;!\r\n]|\band\b|${sequence.source}))`,
+  String.raw`(?:^|[.,;\r\n]|\band\b)\s*(?:and\s+)?(?:${dictatedTime}|(?:(?:each|every)\s+(?:(?:round|interview) (?:is |lasts )?)?|(?:both\s+)?last\s+)${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.,;!\r\n]|\band\b|${sequence.source}))`,
   "i",
 );
 
 const sharedTimes = new RegExp(sharedTime.source, "gi");
+
+function sharedTiming(text: string) {
+  const declarations = [];
+  let end = 0;
+  for (const match of text.matchAll(sharedTimes)) {
+    if (end && text.slice(end, match.index).trim()) break;
+    const amount = (match[1] ?? match[2] ?? match[3]).toLowerCase();
+    const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
+    const estimate = !!match[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
+    const invalid = (restart && (!/^[a-z]+$/.test(restart) || !amount.startsWith(restart))) ||
+      (!estimate && uncertain.test(match[0])) || /(?:hours?|hrs?)\b/i.test(match[0]);
+    declarations.push({ value: invalid ? undefined : minuteValue(amount), estimate, both: /\bboth\b/i.test(match[0]), index: match.index });
+    end = match.index + match[0].length;
+  }
+  if (!declarations.length) return;
+  const { index, value } = declarations[0];
+  return {
+    index, end,
+    value: declarations.every(d => d.value === value) ? value : undefined,
+    estimate: declarations.some(d => d.estimate),
+    both: declarations.every(d => d.both),
+  };
+}
 
 // A leading number may describe panelists, days or a topic. Expand only
 // when it counts round names, never participants or a duration.
@@ -519,9 +542,9 @@ export function resolveProcess(
         notes.push(unclearTime);
       timeCandidates.length = 0;
     }
-    function applyTime(match: RegExpMatchArray, estimated: boolean, skipped = false) {
+    function applyTime(timing: NonNullable<ReturnType<typeof sharedTiming>>, estimated: boolean, skipped = false) {
       if (!timeCandidates.length) return;
-      const both = /\bboth\b/i.test(match[0]);
+      const { both, value } = timing;
       const rows = both ? interviews.slice(-2) : timeCandidates;
       if (
         both &&
@@ -530,21 +553,10 @@ export function resolveProcess(
         return clearAmbiguousTime();
       if (both && groupMinutes && !budget)
         for (const row of timeCandidates.slice(0, -2)) row.minutes ??= groupMinutes;
-      const amount = (match[1] ?? match[2] ?? match[3]).toLowerCase();
-      const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
-      const perInterviewEstimate = !!match[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
-      const value = minuteValue(amount);
-      if (
-        !value ||
-        (groupAmount && groupMinutes !== value) ||
-        budget ||
-        (restart && (!/^[a-z]+$/.test(restart) || !amount.startsWith(restart))) ||
-        (!perInterviewEstimate && uncertain.test(match[0])) ||
-        /(?:hours?|hrs?)\b/i.test(match[0])
-      ) {
+      if (!value || (groupAmount && groupMinutes !== value) || budget) {
         notes.push(unclearTime);
       } else {
-        if (grouped && (estimated || perInterviewEstimate))
+        if (grouped && (estimated || timing.estimate))
           notes.push(
             `The original estimate for ${stage.name} was about ${value} minutes per round. Confirm the estimate.`,
           );
@@ -695,10 +707,10 @@ export function resolveProcess(
       }
       if (groupEstimate) clearAmbiguousTime();
       if (grouped && i + 1 < stage.rounds.length) {
-        const local = description.slice(offset).match(sharedTime);
+        const local = sharedTiming(description.slice(offset));
         if (local?.index === 0) {
           applyTime(local, uncertain.test(headings));
-          offset += local[0].length;
+          offset += local.end;
         }
       }
     }
@@ -758,7 +770,7 @@ export function resolveProcess(
         .next().value;
       if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
     }
-    const shared = remainder.match(sharedTime);
+    const shared = sharedTiming(remainder);
     const beforeShared = remainder.slice(0, shared?.index);
     const siblings = firstItem && listBreak.test(beforeShared)
       ? skippedItems(beforeShared, firstItem)
@@ -778,7 +790,7 @@ export function resolveProcess(
           !sequence.test(skipped) &&
           !omitted.otherHeading);
     if (shared && (grouped || index === draft.stages.length - 1) && inScope) {
-      offset += beforeShared.length + shared[0].length;
+      offset += shared.end;
       if (siblings?.timed ?? omitted.timed) clearAmbiguousTime();
       else if (!partial || !skipped || next) applyTime(shared, uncertainTime, !!skipped);
       missed ||= !!siblings || omitted.missed;
@@ -867,8 +879,7 @@ export function recoverProcess(description: string) {
   }
   const rounds: ProcessOutput["stages"][number]["rounds"] = [];
   const list = rest.slice(intro[0].length).replace(/\.$/, "");
-  const trailing = list.match(sharedTime);
-  const names = trailing && list.endsWith(trailing[0]) ? list.slice(0, trailing.index) : list;
+  const names = list.replace(sharedTimes, "");
   for (const source of roundParts(names)) {
     const parsed = parseRound(source);
     const count = countedRound(parsed.name);

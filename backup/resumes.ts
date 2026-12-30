@@ -87,6 +87,7 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
             // Preserve edited text without attributing it to the original.
             if (item.approved) throw new Error("Unverified line citation");
             delete item.sourceLine;
+            item.detected = true;
             continue;
           }
           lines.set(sourceLine + ":" + excerpt, { line: sourceLine, excerpt });

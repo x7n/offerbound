@@ -2413,6 +2413,10 @@ for (const fixture of ["table", "assignments"]) {
     const fresh = await browser.newPage();
     try {
       await fresh.goto("/agents");
+      item.detected = false;
+      item.excerpt = "";
+      await inspect(fresh, data);
+      await expect(fresh.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
       item.excerpt = "Unsupported citation";
       await inspect(fresh, data);
       await expect(fresh.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
@@ -2457,6 +2461,18 @@ test("edited line excerpts stay unverified after restore", async ({ page, browse
     await fresh.locator(".company-head").first().click();
     await expect(fresh.getByLabel(/verified the facts/).first()).toBeDisabled();
     await expect(fresh.getByText("Invented evidence.").first()).toBeVisible();
+    await fresh.getByText("Edit story", { exact: true }).first().click();
+    await fresh.getByRole("textbox", { name: /Source excerpt/ }).clear();
+    await expect(fresh.getByLabel(/verified the facts/).first()).toBeDisabled();
+    await expect(fresh.getByText("Saved in this browser", { exact: true })).toBeVisible();
+    await fresh.goto("/agents");
+    const exported = JSON.parse(await download(fresh));
+    const story = exported.drafts[0].companies[0].roles[0].stories[0];
+    expect(story).not.toHaveProperty("sourceLine");
+    expect(story).toMatchObject({ excerpt: "", approved: false, contribution: "Invented evidence." });
+    story.approved = true;
+    await inspect(fresh, exported);
+    await expect(fresh.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
   } finally {
     await fresh.close();
   }
@@ -2514,4 +2530,24 @@ test("restored imports can edit and clear role details without changing prior ve
   expect(roles[1]).toMatchObject({ summary: "Managed releases.", skills: ["Go", "SQL"] });
   expect(roles[2]).toMatchObject({ summary: "", skills: [] });
   await fresh.close();
+});
+
+test("clearing an edited table citation cannot authorize a new claim", async ({ page }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/table.markdown");
+  await page.getByRole("button", { name: "Edit Story 1, Built search." }).click();
+  await page.getByLabel("Story 1", { exact: true }).fill("Invented evidence.");
+  await page.getByLabel("Story 1", { exact: true }).press("Enter");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.locator(".company-head").first().click();
+  await page.getByText("Edit story", { exact: true }).first().click();
+  await page.getByRole("textbox", { name: /Source excerpt/ }).clear();
+  await expect(page.getByLabel(/verified the facts/).first()).toBeDisabled();
+  await page.getByLabel(/verified the facts/).nth(1).check();
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await page.goto("/agents");
+  const saved = JSON.parse(await download(page));
+  expect(saved.drafts[0].companies[0].roles[0].stories.slice(0, 2)).toMatchObject([
+    { approved: false, excerpt: "" }, { approved: true, contribution: "Tuned queries." },
+  ]);
 });

@@ -11,7 +11,7 @@ function passageBoundary(previous: string, next: string, legacy: boolean) {
 }
 
 export function requiresCitation(story: Story) {
-  return !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true;
+  return !!story.sourceLine || !!story.excerpt || !!story.origin || !!story.proposal || story.detected === true;
 }
 
 export function isImportedStory(story: Story, sourceBlock?: string) {
