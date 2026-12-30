@@ -962,7 +962,10 @@ html:has(.studio) {
   font-size: .92rem;
   p, blockquote { margin: 0; }
   blockquote { border-left: 3px solid var(--accent); background: var(--canvas); padding: 8px 12px; white-space: pre-wrap; }
-  summary { color: var(--accent); cursor: pointer; }
+  details { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .actions > details:not([open]) { width: auto; }
+  summary { color: var(--accent); cursor: pointer; padding: 6px 0; }
+  label textarea { margin-top: 8px; }
   details[open] { flex-basis: 100%; min-width: 0; }
   button { white-space: normal; height: auto; min-height: 36px; max-width: 100%; }
   :focus { scroll-margin-top: 7rem; }
