@@ -1057,7 +1057,7 @@ test("a typed description uses the displayed default immediately and needs a sep
   expect(await processSiblings(page)).toBe(siblings);
   await expect(description).toHaveValue(text);
   await expect(page.getByRole("alert").getByRole("link")).toHaveCount(0);
-  await expect(page.getByText(/Sends only this description to Codex · gpt-6.2-sol/)).toBeVisible();
+  await expect(page.getByText(/Sends this description and interview-process.md v1 to Codex · gpt-6.2-sol/)).toBeVisible();
   expect(requests).toEqual([]);
   await click("Draft with AI");
   await expect(page.getByLabel("Stage name").first()).toHaveValue("Recruiter call");
@@ -1469,4 +1469,60 @@ test("dictated rounds reset on redraft and retain distinct IDs on save", async (
   await click("Edit process");
   await expect(names).toHaveCount(6);
   await expect(names.last()).toHaveValue("cross team collaboration with XY or designer");
+});
+
+test("only the saved interview Markdown travels with a draft", async ({ page }) => {
+  await seed(page);
+  const roleUrl = page.url();
+  const { click } = controls(page);
+  await page.goto("/agents");
+  await page.route("**/local-assessment", route => route.fulfill({
+    json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+  }), { times: 1 });
+  await click("Connect Codex");
+  await setDefault(page, "Codex");
+  const dialog = page.getByRole("dialog");
+  const field = dialog.getByRole("textbox", { name: "Markdown", exact: true });
+  const documents = () => page.evaluate(
+    key => JSON.parse(localStorage.getItem(key)!).documents, key,
+  );
+  for (const file of ["resume-evaluation.md", "story-rewrite.md"]) {
+    await page.getByRole("button", { name: new RegExp(file) }).click();
+    await field.fill("Private resume rule for " + file);
+    await click("Save changes");
+    await expect(dialog).toHaveCount(0);
+  }
+  const prior = await documents();
+  const row = page.getByRole("button", { name: /interview-process.md/ });
+  await row.click();
+  await expect(dialog).toContainText("Used in Targets");
+  const original = await field.inputValue();
+  expect(original).toContain("## Stages and rounds");
+  const markdown = original + "\n\nPreserve synthetic panel wording.";
+  await field.fill(markdown);
+  await click("Save changes");
+  await expect(page.getByText("interview-process.md saved as v2.")).toBeVisible();
+  await page.reload();
+  await row.click();
+  await expect(field).toHaveValue(markdown);
+  await click("Load defaults");
+  await expect(field).toHaveValue(original);
+  await dialog.getByText("Version history").click();
+  await expect(dialog).toContainText("Version 2 · Active");
+  await click("Close");
+  expect(await documents()).toEqual({ ...prior, "interview-process.md": [original, markdown] });
+  await page.goto(roleUrl);
+  await page.getByLabel("Describe the interview process").fill(dictation.description);
+  await expect(page.getByText(/interview-process.md v2 to Codex/)).toBeVisible();
+  await page.route("**/local-assessment", route => route.fulfill({
+    contentType: "application/x-ndjson",
+    body: JSON.stringify({ type: "complete", data: { feedback: dictatedDraft, usage: {} } }) + "\n",
+  }));
+  const request = page.waitForRequest("**/local-assessment");
+  await click("Draft with AI");
+  expect((await request).postDataJSON()).toEqual({
+    provider: "codex", engine: "gpt-6.2-sol",
+    coach: { ...dictation, runbook: { version: 2, markdown } },
+  });
+  await expect(page.getByLabel("Round name")).toHaveCount(6);
 });

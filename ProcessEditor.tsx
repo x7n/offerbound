@@ -1,3 +1,4 @@
+import { interviewFile, savedInterviewRunbook } from "./resume/documents";
 import { z } from "zod";
 import { FollowProgress } from "./resume/ScanFlow";
 import { readEvents } from "./resume/events";
@@ -684,6 +685,7 @@ export function ProcessEditor({
   const [running, setRunning] = useState(false);
   const active = useRef<AbortController | null>(null);
   const agent = defaultModel(props.plan);
+  const runbook = savedInterviewRunbook(props.plan.documents);
   const consent = modelConsentKey(props.plan, agent);
   useEffect(() => () => active.current?.abort(), []);
   function stop() {
@@ -695,7 +697,7 @@ export function ProcessEditor({
   }
   async function send() {
     if (active.current) return;
-    const coach = { kind: "process", description: description.trim() };
+    const coach = { kind: "process", description: description.trim(), runbook };
     if (!coach.description)
       return setError("Describe at least one interview stage.");
     if (!agent || !consent) return setError(missingModel);
@@ -705,6 +707,8 @@ export function ProcessEditor({
       modelConsentKey(workspace.plan, defaultModel(workspace.plan)) !== consent
     )
       return setError("Your model changed. Check Settings and try again.");
+    if (JSON.stringify(savedInterviewRunbook(workspace.plan.documents)) !== JSON.stringify(runbook))
+      return setError("The interview runbook changed. Check Settings and try again.");
     const currentRole = workspace.plan.companies
       .find((company) => company.id === props.company.id)
       ?.roles.find((role) => role.id === props.role.id);
@@ -808,7 +812,7 @@ export function ProcessEditor({
                 </label>
                 {agent && (
                   <p className={styles.hint} id="process-scope">
-                    Sends only this description to{" "}
+                    Sends this description and {interviewFile} v{runbook?.version ?? 1} to{" "}
                     {profileLabel(agent.provider, agent.profileName)} ·{" "}
                     {agent.engine}. Provider charges may apply.
                   </p>

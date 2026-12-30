@@ -24,7 +24,7 @@ const sections = {
   "/agents": "Settings",
 };
 
-export default function App({ Component }: AppProps) {
+export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
   useHistoryIndex();
   const workspace = usePlan();
@@ -150,7 +150,7 @@ export default function App({ Component }: AppProps) {
           </p>
         ) : ready ? (
           <Monitoring plan={workspace.plan} probe={router.query.view === "Openings"}>
-            {settings && <Component {...workspace} agent={agent} />}
+            {settings && <Component {...pageProps} {...workspace} agent={agent} />}
             {editor.router.pathname !== "/agents" && (
               <div hidden={settings} inert={settings} style={{ display: settings ? "none" : "contents" }}>
                 <RouterContext.Provider value={editor.router}>

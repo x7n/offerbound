@@ -3,6 +3,7 @@ import type { Workspace } from "../plan";
 import {
   defaults,
   evaluationFile,
+  interviewFile,
   rewriteFile,
   versions,
   type Filename,
@@ -20,16 +21,21 @@ const files: { filename: Filename; name: string; usage: string }[] = [
     usage:
       "Guides role interviews, follow-up questions and proposed edits, including single-story rewrites.",
   },
+  {
+    filename: interviewFile,
+    name: "Interview process",
+    usage: "Used in Targets when you choose Draft with AI for a role. Guides how the description becomes stages and rounds.",
+  },
 ];
 
-type Props = Pick<Workspace, "plan" | "save">;
-export function Runbooks({ plan, save }: Props) {
+type Props = Pick<Workspace, "plan" | "save"> & { interviewDefault: string };
+export function Runbooks({ plan, save, interviewDefault }: Props) {
   const [open, setOpen] = useState<(typeof files)[number]>();
   const [notice, setNotice] = useState("");
   return (
     <section className="panel" aria-labelledby="runbooks-title">
       <h2 id="runbooks-title">Runbooks</h2>
-      <p>Markdown guidance for resume requests. Keep personal details out.</p>
+      <p>Markdown guidance for resume and interview requests. Keep personal details out.</p>
       {files.map((file) => (
         <button
           key={file.filename}
@@ -52,6 +58,7 @@ export function Runbooks({ plan, save }: Props) {
       {open && (
         <Editor
           file={open}
+          interviewDefault={interviewDefault}
           plan={plan}
           save={save}
           close={(message) => {
@@ -65,6 +72,7 @@ export function Runbooks({ plan, save }: Props) {
 }
 
 function Editor({
+  interviewDefault,
   file,
   plan,
   save,
@@ -75,12 +83,16 @@ function Editor({
 }) {
   const { filename } = file;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [history] = useState(() => versions(plan.documents, filename));
+  const original = filename === interviewFile ? interviewDefault : defaults[filename];
+  const current = filename === interviewFile
+    ? plan.documents?.[filename] ?? [original]
+    : versions(plan.documents, filename);
+  const [history] = useState(current);
   const [value, setValue] = useState(history.at(-1)!);
   const [notice, setNotice] = useState("");
   const conflict =
     JSON.stringify(history) !==
-    JSON.stringify(versions(plan.documents, filename));
+    JSON.stringify(current);
   const valid =
     !conflict &&
     !!value.trim() &&
@@ -157,7 +169,7 @@ function Editor({
           <button
             type="button"
             className="quiet"
-            onClick={() => load(defaults[filename], "Default Markdown")}
+            onClick={() => load(original, "Default Markdown")}
           >
             Load defaults
           </button>

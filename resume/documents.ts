@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export const interviewFile = "interview-process.md";
 export const evaluationFile = "resume-evaluation.md";
 export const rewriteFile = "story-rewrite.md";
 const evaluationV1 = `# Resume evaluation
@@ -203,15 +204,22 @@ Check Overall. Flag a material inconsistency, unsupported claim or unnecessary r
 ## Overall resume Summary (summary)
 Check Overall. Does the summary convey a clear professional focus or strengths, level or scope, and the strongest supported themes across roles? Compare it with the available career evidence and skills. Identify generic or exaggerated claims and redundant bullets that could be removed. Keep a concise, credible positioning statement. Do not require a job target, a metric or a single-project narrative. Do not treat missing batches as missing experience.`,
 };
-export type Filename = keyof typeof defaults;
+type ResumeFile = keyof typeof defaults;
+export type Filename = ResumeFile | typeof interviewFile;
 const markdown = z.string().max(12000).regex(/\S/);
 const history = z.array(markdown).min(1);
 export const documents = z.strictObject({
+  [interviewFile]: history.optional(),
   [evaluationFile]: history.optional(),
   [rewriteFile]: history.optional(),
 });
 type Documents = z.infer<typeof documents>;
-export function versions(files: Documents | undefined, filename: Filename) {
+export function savedInterviewRunbook(files: Documents | undefined) {
+  const history = files?.[interviewFile];
+  return history && { version: history.length, markdown: history.at(-1)! };
+}
+
+export function versions(files: Documents | undefined, filename: ResumeFile) {
   return (
     files?.[filename] ??
     (filename === evaluationFile
@@ -228,7 +236,7 @@ export function documentSchema<T extends Filename>(filename: T) {
   });
 }
 
-export function activeDocument<T extends Filename>(
+export function activeDocument<T extends ResumeFile>(
   files: Documents | undefined,
   filename: T,
 ) {
