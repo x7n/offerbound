@@ -10,7 +10,9 @@ import { providers, type Receipt } from "../agents";
 import { subscribeExternalPlan } from "../plan";
 import {
   resumeRequest,
+  roleLines,
   runbook,
+  storyRows,
   validateOutput,
   type ResumeRequest,
 } from "./protocol";
@@ -199,25 +201,33 @@ export function applyScan(
     const sameOrigin = (story: Story) =>
       story.origin?.block === block && story.contribution === item.contribution;
     const existing = before.filter(sameOrigin);
-    if (existing.length && !before[index]?.detected) {
+    if (existing.length) {
       const targets = after.filter(sameOrigin);
       const claims = contributionsFor(block);
       const occurrences = claims.filter(value => value === item.contribution).length;
-      if (existing.length !== occurrences || targets.length !== occurrences) continue;
-      if (occurrences > 1 && (before.length !== claims.length ||
-          new Set(before.map(story => story.id)).size !== claims.length ||
-          JSON.stringify(before) !== JSON.stringify(after) ||
-          !before.every((story, i) => story.origin?.block === block && story.contribution === claims[i]) ||
-          stories.filter(s => s.block === block && s.item.contribution === item.contribution).length !== occurrences))
-        continue;
-      if (existing.every((prior, i) =>
+      if (occurrences > 1) {
+        const rows = storyRows(roleLines(block).slice(1));
+        const copies = before.filter(s => s.contribution === item.contribution);
+        if (!checks.unique(block) || before.length !== claims.length ||
+            new Set(before.map(s => s.id).filter(Boolean)).size !== claims.length ||
+            JSON.stringify(before) !== JSON.stringify(after) ||
+            copies.slice(0, existing.length).some(s => s.detected) ||
+            stories.filter(s => s.block === block && s.item.contribution === item.contribution).length !== occurrences ||
+            !before.every((s, i) => s.contribution === claims[i] && (s.detected
+              ? original === block && !s.origin && !s.proposal && !s.approved && !s.title && !s.context &&
+                !s.outcome && s.wording === claims[i] && s.excerpt === rows[i].trim()
+              : s.origin?.block === block))) continue;
+      } else if (existing.length !== 1 || targets.length !== 1 || occurrences !== 1) continue;
+      if (!existing.every((prior, i) =>
           JSON.stringify(prior) === JSON.stringify(targets[i]) &&
           prior.origin?.employer === item.employer &&
           prior.proposal === item.wording && prior.wording === item.wording &&
           prior.excerpt === item.excerpt && !prior.title && !prior.context && !prior.outcome &&
-          checks.supports(prior, { employer: current.employer, ...job })))
+          checks.supports(prior, { employer: current.employer, ...job }))) continue;
+      if (occurrences === 1 || !before[index]?.detected) {
         mapped.add(occurrences === 1 ? targets[0] : after[index]);
-      continue;
+        continue;
+      }
     }
     const prior = before[index];
     if (!original || !prior?.detected || !prior.excerpt || prior.approved ||

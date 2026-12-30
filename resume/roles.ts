@@ -510,7 +510,7 @@ export function possibleJob(label: string, nested = false) {
   const action = isAction(value);
   const fields = parts(value).flatMap(field =>
     field.split(/[▪●◦◆‣►▸○■✓✔]|\s+\/|\/\s+/).map(clean).filter(Boolean));
-  const fragments = fields.flatMap(field => field.split(/[,，()（）/]/).map(clean).filter(Boolean));
+  const fragments = fields.flatMap(field => field.split(/[,，()（）/:：]/).map(headingValue).filter(Boolean));
   const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using|not|never)\b/i;
   if (fragments.some((part, index) => {
     const subject = part.split(prose, 1)[0].trim();

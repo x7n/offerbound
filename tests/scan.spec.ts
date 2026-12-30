@@ -12,9 +12,9 @@ import {
 } from "../resume/scan";
 import { prepare } from "../resume/Sharing";
 import { restoredOriginal } from "../backup/resumes";
-import { roleBlocks, roleLines, validateOutput } from "../resume/protocol";
+import { roleBlocks, roleLines, runbook, validateOutput } from "../resume/protocol";
 import { applyScan } from "../resume/Scanning";
-import { completeRewriteFacts, isImportedStory } from "../resume/evaluation";
+import { completeRewriteFacts, isImportedStory, linkFinding, reviewStories } from "../resume/evaluation";
 import { approvedText, appendSection, sourceChecks, confirmedStories, localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
@@ -3899,6 +3899,33 @@ test("dated projects consume identical bullets once per occurrence in source ord
   const { draft: initial, apply } = scanDraft([block], rows);
   apply();
   const resolved = resolveScan(input, { ...result, experience: rows })!;
+  const partial = scanDraft([block], [repeated, rows[2]]);
+  partial.apply();
+  for (const state of ["unchanged", "edited", "reordered", "extra", "approved", "changed excerpt"]) {
+    const saved = structuredClone(partial.draft);
+    const prior = saved.companies[0].roles[0].stories;
+    if (state === "edited") prior[2].context = "Saved context";
+    if (state === "reordered") prior.reverse();
+    if (state === "extra") prior.push({ ...prior[2], id: crypto.randomUUID() });
+    if (state === "approved") prior[2].approved = true;
+    if (state === "changed excerpt") prior[2].excerpt = "Other source";
+    const draft = structuredClone(saved);
+    const mapped = applyScan(draft, saved, input, resolved, "Experience\n" + block);
+    const current = draft.companies[0].roles[0].stories;
+    if (state !== "unchanged") {
+      expect([...mapped]).toEqual([current[1]]);
+      expect(current).toEqual(prior);
+      continue;
+    }
+    expect([...mapped]).toEqual(current);
+    expect(current.map(s => s.id)).toEqual(prior.map(s => s.id));
+    expect(current.map(s => s.proposal)).toEqual([repeated.contribution, "Built tools.", repeated.contribution]);
+    const reviewed = reviewStories(draft.companies).filter(row => mapped.has(row.story));
+    const review = { kind: "review", role: "General resume", level: "Unspecified",
+      criterion: "Overall", version: runbook.version, text: block } as const;
+    expect(linkFinding(review, reviewed, "Built tools.", 2)?.storyId).toBe(prior[1].id);
+    expect(linkFinding(review, reviewed, repeated.contribution, 2)).toBeUndefined();
+  }
   for (const state of ["unchanged", "extra", "removed", "edited", "reordered", "changed origin"]) {
     const draft = structuredClone(initial);
     const current = draft.companies[0].roles[0].stories;
@@ -3939,6 +3966,7 @@ test("nested job titles stay out of the preceding role regardless of case", () =
   const block = "Pine | Engineer\n\n- Built tools.";
   for (const title of [
     "Project Atlas (Senior Engineer)", "Managed Services Engineer:", "**Managed Services Engineer**:", "**Managed Services Engineer:**",
+    "Project Manager: Oak", "Oak: Project Manager", "**Project Manager**： Oak", "Oak： **Project Manager**",
     "Managed Services Engineer", "**Managed Services Engineer**", "Managed Services Director of Operations",
     "Managed services engineer for Oak", "Senior engineer for Oak", "senior engineer for Oak",
     "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
@@ -4375,6 +4403,7 @@ test("bare private fields stay out of every selected section across list separat
 test("dated project headings cannot attach a slash-separated job to the parent role", () => {
   const block = "### Pine | Engineer\n2020 - 2024\n\n- Built tools.";
   for (const title of ["Managed Services Engineer:", "managed services engineer：", "Managed Services Engineer", "Managed Services Director of Operations",
+    "Project Manager: Oak", "Oak: Project Manager", "**Project Manager**： Oak", "Oak： **Project Manager**",
     "Managed services engineer for Oak", "Senior engineer for Oak", "senior engineer for Oak",
     "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
     "Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
