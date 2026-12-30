@@ -470,14 +470,15 @@ test("RB: separate company checks retain their own runbook and core evidence", a
 });
 test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Paste text" }).click();
   await page
     .getByLabel("Paste resume")
     .fill(
       "Riley Chen\nriley@example.test\nExperience\nCedar Labs\nSoftware Engineer\n2020 - Present\n- Built a dashboard for 12 teams.\nEducation\nPacific College",
     );
-  await page.getByText("Review input").click();
-  await page.getByRole("button", { name: "Save as a resume" }).click();
-  await expect(page.getByText("Open and edit")).toBeVisible();
+  await page.getByText("Scan text").click();
+  await page.getByRole("button", { name: "Save resume" }).click();
+  await expect(page.getByText("Open resume")).toBeVisible();
   const { click, state, roles } = await seed(page);
   await page.getByLabel("Filter by type").selectOption("Behavioral");
   await page.getByLabel("Filter by role").selectOption(roles[0].id);
@@ -495,7 +496,6 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   const response = page.getByLabel("Your response");
   const library = await page.context().newPage();
   await library.goto("/experience");
-  await library.getByText("Open and edit").click();
   await response.selectText();
   await response.press("Backspace");
   await page.getByText("Start from a private story").click();

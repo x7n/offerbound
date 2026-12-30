@@ -187,6 +187,20 @@ export type Application = z.infer<typeof application>;
 export type Scheduled = z.infer<typeof scheduled>;
 export type Practice = z.infer<typeof practice>;
 
+export function startPractice(
+  scope: Pick<Session, "question" | "role" | "round" | "label">,
+): Session | undefined {
+  if (scope.question.type === "Coding") return;
+  return {
+    ...scope,
+    id: crypto.randomUUID(),
+    answer: "",
+    revision: 0,
+    evaluations: [],
+    changes: [],
+  };
+}
+
 export function matchesDraft(
   draft: Session,
   scope: Pick<Session, "question" | "role" | "round">,

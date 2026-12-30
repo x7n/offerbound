@@ -14,15 +14,29 @@ outside this workflow.
   checks, priorities and optional Junior, Senior and Staff expectations.
   Preview the prompt, constraints and exclusions before saving. Saving
   versions the brief. Existing drafts retain the previous version.
-- SD-1. Write functional and non-functional requirements, core entities,
-  API, architecture notes and deep dives in any order. Data flow and
-  capacity are optional. Record average and peak requests per second, raw
-  storage and assumptions as needed.
-- SD-2. Architecture opens the bundled Excalidraw editor. Edits to shapes
+- SD-1. Selecting a design prompt opens Requirements, Core entities,
+  API, Data flow (optional), High-level design and Deep dives on one page.
+  Follow Next or jump between sections. Check marks indicate saved input
+  or diagram evidence, not scores. Estimates are suggestions.
+  Functional and non-functional requirements and exclusions are separate
+  fields. Deep dives repeats the non-functional targets for reference.
+  Optional capacity estimates retain their own assessment category.
+- SD-2. High-level design (Architecture in assessments) opens the bundled Excalidraw editor. Edits to shapes
   and text save locally without contacting a model. Earlier free-form notes
   appear as Design notes. Watch for Unsaved if local storage fills up. Retry
   saving before leaving. Invisible elements stay editable but cannot
   qualify a blank design for feedback or completion.
+
+### Framework source and adaptations
+
+[Roundbook DesignSteps](https://github.com/x7n/interview-roundbook/blob/c0e1948755d3e50da70618c30c42dfca1adf71e7/ui/src/DesignSteps.tsx)
+credits Hello Interview and defines the order, time guidance, jump links,
+progress markers and requirement reminders. Its
+[design tests](https://github.com/x7n/interview-roundbook/blob/c0e1948755d3e50da70618c30c42dfca1adf71e7/tests/e2e/design.spec.ts)
+cover editable checklists and a separate optional flow diagram.
+Offerbound keeps its local text fields, one architecture canvas, versioned
+attempts and explicit sharing consent. The optional Capacity inputs and
+Next links are Offerbound choices.
 
 ## Review and assessment
 

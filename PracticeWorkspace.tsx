@@ -1,3 +1,4 @@
+import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
 import { StoryPicker } from "./StoryPicker";
 import { useEffect, useRef, useState } from "react";
@@ -37,17 +38,17 @@ type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
 type Props = Context & { initial: Session; label: string; close: () => void };
 
-function activeEvaluation(s: Session, company: Company) {
+function activeEvaluation(s: Session, company?: Company) {
   const matching = s.evaluations.filter(
     (e) =>
       e.revision === s.revision &&
-      e.runbook === (company.runbookVersion ?? 1) &&
+      e.runbook === (company?.runbookVersion ?? 1) &&
       e.rubric === rubricVersion,
   );
   return matching.findLast((e) => e.complete) ?? matching.at(-1);
 }
-function target(company: Company, s: Session) {
-  return s.role ? roleLabel(company, s.role) : noRoleTarget;
+function target(company: Company | undefined, s: Session) {
+  return company && s.role ? roleLabel(company, s.role) : noRoleTarget;
 }
 function Evidence({ card, index }: { card: Card; index: number }) {
   const { feedback, receipt } = card;
@@ -169,12 +170,6 @@ export function PracticeWorkspace({
     JSON.stringify(stored) !==
       JSON.stringify(company.sessions?.find((d) => d.id === initial.id)) ||
     !!company.sessions?.some((d) => d.id !== s.id && matchesDraft(d, s));
-  const q = s.question;
-  const question = [q.text, q.detail].filter(Boolean).join("\n");
-  const source =
-    q.type === "System design"
-      ? "System design"
-      : (s.origin?.label ?? (s.story ? "Private story" : "Written response"));
   function save(next: Session) {
     if (conflict) return false;
     const discard =
@@ -191,13 +186,14 @@ export function PracticeWorkspace({
         : put(company.sessions, next),
     };
     if (next.finished && next.round && next.role) {
+      const { question, source } = practiceText(next);
       record.practice = [
         {
           id: next.id,
           role: next.role,
           round: next.round,
           name: next.label,
-          question: q.id,
+          question: next.question.id,
           prompt: question,
           notes: next.answer,
           date: next.finished,
@@ -229,10 +225,29 @@ export function PracticeWorkspace({
     unsaved,
     stored: !!stored,
   };
-  return q.type === "System design" ? (
+  return <PracticeAnswer {...props} />;
+}
+
+function practiceText(s: Session) {
+  const q = s.question;
+  const question = [q.text, q.detail].filter(Boolean).join("\n");
+  const source =
+    q.type === "System design"
+      ? "System design"
+      : (s.origin?.label ?? (s.story ? "Private story" : "Written response"));
+  return { question, source };
+}
+
+// The originating list owns persistence and return navigation. Only the
+// attempt context supplies a company, never the prompt’s catalog owner.
+export function PracticeAnswer(props: PracticeProps) {
+  const { s } = props;
+  if (s.question.type === "Coding")
+    return <button onClick={props.close}>Back to questions</button>;
+  return s.question.type === "System design" ? (
     <DesignPractice {...props} />
   ) : (
-    <BehavioralPractice {...props} question={question} source={source} />
+    <BehavioralPractice {...props} {...practiceText(s)} />
   );
 }
 
@@ -306,14 +321,14 @@ function BehavioralPractice({
   const busy = active !== undefined;
   const checks: Check[] = anchors(q, role);
   const coreCount = checks.length;
-  for (const { signal, expectation } of documentedSignals(company)) {
+  for (const { signal, expectation } of company ? documentedSignals(company) : []) {
     checks.push({
       signal,
       name: signal.name,
       expectation: signalExpectation(expectation),
     });
   }
-  const runbook = company.runbookVersion ?? 1;
+  const runbook = company?.runbookVersion ?? 1;
   const current = activeEvaluation(s, company);
   const stale = active && active.runbook !== runbook;
   const cards = stale
@@ -517,27 +532,11 @@ function BehavioralPractice({
   );
   return (
     <section className="studio practice-session">
-      <div className="actions spread">
-        <span className="cap">
-          {q.type} · Question v{q.version ?? 1}
-        </span>
-        <button onClick={close} disabled={busy}>
-          {unsaved
-            ? "Discard local copy and return to questions"
-            : "Back to questions"}
-        </button>
-      </div>
-      <h2 className="response">{q.text}</h2>
-      <p className="response">{q.detail}</p>
+      <PracticePrompt question={q} busy={busy} unsaved={unsaved} close={close} />
       <small>
-        {label} · {target(company, s)}
+        {[label, target(company, s), company?.name].filter(Boolean).join(" · ")}
       </small>
       <div className="section">
-        {q.type === "Behavioral" && !s.answer.trim() && !disabled && (
-          <StoryPicker
-            onConfirm={(story, origin) => edit(story, { story, origin })}
-          />
-        )}
         <label>
           {q.type === "Behavioral" ? "Your response" : "Design notes"}
           <textarea
@@ -593,6 +592,11 @@ function BehavioralPractice({
             }}
           />
         </label>
+        {q.type === "Behavioral" && !s.answer.trim() && !disabled && (
+          <StoryPicker
+            onConfirm={(story, origin) => edit(story, { story, origin })}
+          />
+        )}
         <small>
           {source} ·{" "}
           {unsaved
@@ -772,7 +776,7 @@ function BehavioralPractice({
               </div>
             );
           })}
-          {coreCount === checks.length && (
+          {company && coreCount === checks.length && (
             <>
               <h2>Company signals</h2>
               <p>

@@ -12,7 +12,11 @@ Public changes belong in
   including company-wide prompts for any role. Trim-check the prompt, preserve
   formatting and snapshot its type, details, selected criteria and version.
   Empty role lists mean all roles in this company.
-- QB-3 and QB-4. Practice question opens the displayed prompt. Browse questions
+- QB-3 and QB-4. Select a prompt or its practice button to open the
+  saved draft or start writing immediately ([#70](https://github.com/x7n/offerbound/issues/70)).
+  Back to questions restores the list and filters. A shared prompt keeps
+  one ID. The selected company owns this attempt, independent of which
+  company owns the question. Browse questions
   on an expected interview locks its role and compatible type. Other interviews
   allow any supported type. Leave round returns to standalone browsing.
 - PH-1. The session identity includes question type, company and question IDs,

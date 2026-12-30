@@ -681,7 +681,7 @@ test("SD: Back from Settings keeps practice open after a section link", async ({
   await click("Practice question");
   const notes = page.getByLabel("Design notes");
   await notes.fill("Bound retries during failover.");
-  await page.getByRole("link", { name: "Architecture", exact: true }).click();
+  await page.getByRole("link", { name: "High-level design", exact: true }).click();
   await expect(page).toHaveURL(/#design-Architecture$/);
   const section = page.url();
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();

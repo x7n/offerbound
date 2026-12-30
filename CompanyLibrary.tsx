@@ -2,11 +2,11 @@ import { DesignFocus } from "./DesignFocus";
 import { focus } from "./design";
 import { useRouter } from "next/router";
 import Link from "next/link";
-import { matchesDraft, roundLabel, type Session } from "./interviews";
+import { matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
 import { targetUrl } from "./readiness";
 import { QuestionTags } from "./QuestionTags";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import { categoryLabels, companyQuestions, formats, provenance, type Prompt } from "./interviews";
 import { roleLabel, roleName } from "./readiness";
@@ -193,6 +193,7 @@ export function Questions(props: Context) {
     company.sessions?.find((s) => s.id === query.draft && !s.finished &&
       s.role === query.role && s.round === query.round),
   );
+  const returnTo = useRef<string | null>(null);
   if (query.draft !== undefined && open === undefined)
     return <p>Draft unavailable. Return to Questions.</p>;
   if (query.round && !round)
@@ -210,7 +211,12 @@ export function Questions(props: Context) {
             delete params.draft;
             if (target && !round) params.filterRole = "1";
             void router.replace({ pathname: router.pathname, query: params });
-          } else setOpen(undefined);
+          } else {
+            returnTo.current = open.question.id;
+            setOpen(undefined);
+            if (window.location.hash.startsWith("#design-"))
+              void router.replace(router.asPath.split("#")[0], undefined, { scroll: false });
+          }
         }}
       />
     );
@@ -221,17 +227,7 @@ export function Questions(props: Context) {
     return { question, round: round?.id, role: role || undefined };
   }
   function launch(q: Prompt, saved?: Session) {
-    setOpen(
-      saved ?? {
-        ...scope(q),
-        id: crypto.randomUUID(),
-        label,
-        answer: "",
-        revision: 0,
-        evaluations: [],
-        changes: [],
-      },
-    );
+    setOpen(saved ?? startPractice({ ...scope(q), label }));
   }
 
   const names = new Map(props.plan.companies.map(c => [c.id, c.name]));
@@ -368,7 +364,22 @@ export function Questions(props: Context) {
               <span className="caption">{q.type}</span>
               {editor(owner, original)}
             </div>
-            <strong className="response">{q.text}</strong>
+            {q.type === "Coding" ? (
+              <strong className="response">{q.text}</strong>
+            ) : (
+              <button
+                className="quiet response question-prompt"
+                onClick={() => launch(q, saved)}
+                ref={(button) => {
+                  if (button && returnTo.current === q.id) {
+                    returnTo.current = null;
+                    button.focus();
+                  }
+                }}
+              >
+                {q.text}
+              </button>
+            )}
             {q.detail && <p className="response">{q.detail}</p>}
             {!!q.categoryIds?.length && <div className="question-tags">
               {q.categoryIds.map(id => <small key={id}>{categoryLabels[id]}</small>)}
