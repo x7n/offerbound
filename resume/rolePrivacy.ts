@@ -13,7 +13,7 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const label = /\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*\s*(?:[:：=＝|]|\p{Pd}\s)\s*[*_~\x60]*/giu;
-const labeledValue = /^[^\n;|•·!?]*?(?=[.!?](?:\s|$)|[\n;|•·!?]|$)/u;
+const labeledValue = /^[^\n;|•·!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z]))\.(?:\s|$)|[\n;|•·!?]|$)/iu;
 
 // Match concrete spans in work prose. The more conservative safeLine rules
 // still govern scan, Profile and supporting sections.

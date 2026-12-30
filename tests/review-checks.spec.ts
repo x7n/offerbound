@@ -2053,3 +2053,13 @@ for (const format of ["current", "grouped v4", "summary-only v4", "per-item v3"]
     expect(await page.evaluate(()=>(window as Harness & typeof globalThis).calls)).toEqual([]);
   });
 }
+
+test("role evaluation masks titled references through initials", async ({ page }) => {
+  const source = rich.replace("Owned the release platform.",
+    "Built tools for sellers, Reference: Dr. Casey J. Brook. Managed releases.");
+  await upload(page, source);
+  const task = await start(page);
+  expect(checkMessage(task)).toContain("Built tools for sellers");
+  expect(checkMessage(task)).not.toMatch(/Casey|Brook/);
+  expect(checkMessage(task)).toContain("Managed releases.");
+});

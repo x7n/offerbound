@@ -19,6 +19,7 @@ import {
   citedEvidence,
   confirmation,
   sourceFacts,
+  sourceMetrics,
   containsFact,
   finding,
   matchingBlock,
@@ -139,6 +140,7 @@ const original = z.object({
   blank: z.boolean().optional(),
   file: z.instanceof(File).optional(),
   blocks: z.array(z.string()).optional(),
+  lineCitations: z.array(z.object({ line: z.int().positive(), excerpt: z.string() })).optional(),
 });
 
 export type Story = z.infer<typeof story>;
@@ -198,7 +200,7 @@ export function newRole(): Role {
 
 type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
-type Source = Pick<Original, "text" | "blocks">;
+type Source = Pick<Original, "text" | "blocks" | "lineCitations">;
 
 function savedHeading(block: string) {
   const citation = savedCitation(block);
@@ -217,7 +219,7 @@ export function promotionSource(blocks: string[], block: string) {
   }
 }
 
-export function sourceChecks({ text, blocks }: Source) {
+export function sourceChecks({ text, blocks, lineCitations }: Source) {
   const complete = new Map<string, boolean>();
   const distinct = new Map<string, boolean>();
   const roleMasks = new Map<string, ReturnType<typeof roleMetrics> | undefined>();
@@ -272,7 +274,12 @@ export function sourceChecks({ text, blocks }: Source) {
         const mask = roleMasks.get(block);
         return !!mask && citedEvidence(block, item, mask);
       }
-      return !blocks && citedEvidence(text, item, segment().metrics);
+      if (blocks) {
+        return !item.origin && !!lineCitations?.some(({ line, excerpt }) =>
+          line === item.sourceLine && excerpt === item.excerpt) &&
+          citedEvidence(item.excerpt, item, sourceMetrics(item.excerpt));
+      }
+      return citedEvidence(text, item, segment().metrics);
     }
 
     const { origin } = item;
@@ -901,7 +908,7 @@ export async function saveTailored(
     const original = await originals.get(from.resumeId);
     if (!base || !original || !edits.size ||
         !sameLifetime(await tx.objectStore("drafts").get(from.resumeId), lifetime)) throw Error();
-    const source = { name, text: original.text, blank: original.blank, blocks: original.blocks };
+    const source = { name, text: original.text, blank: original.blank, blocks: original.blocks, lineCitations: original.lineCitations };
     const stories = confirmedStories(base.companies, source);
     const retain = new Set<Story>();
     for (const [index, story] of stories.entries()) {

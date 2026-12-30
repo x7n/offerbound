@@ -199,6 +199,12 @@ export function Questions({ company, plan, save, update }: BankProps) {
     (!type || type === q.type) &&
     (!category || q.categoryIds?.some(id => id === category)) &&
     (!role || !q.roles.length || q.roles.includes(role)));
+  const currentIds = new Set(entries.map(({ question }) => question.id));
+  const historical = (company ?? plan).sessions?.filter(s =>
+    s.finished && !currentIds.has(s.question.id) &&
+    (!round || s.round === round.id) && (!role || role === s.role) &&
+    (!type || type === s.question.type) &&
+    (!category || s.question.categoryIds?.some(id => id === category))) ?? [];
   const drafts = (company ?? plan).sessions?.filter(s => !s.finished && s.round === round?.id) ?? [];
   function scope(question: Prompt) {
     return { question, round: round?.id, role: role || undefined };
@@ -452,6 +458,12 @@ export function Questions({ company, plan, save, update }: BankProps) {
           </article>
         );
       })}
+      {!!historical.length && (
+        <details>
+          <summary>Past questions ({historical.length})</summary>
+          {historical.map(s => <SessionHistory key={s.id} session={s} company={company} />)}
+        </details>
+      )}
     </section>
   );
 }

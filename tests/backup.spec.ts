@@ -2325,6 +2325,12 @@ test("private question tags share one record and restore company practice", asyn
   const changed = JSON.parse(await download(page));
   expect(changed.companies[0].questions[1]).not.toHaveProperty("categoryIds");
   expect(changed.companies[80].sessions).toEqual(data.companies[80].sessions);
+  await page.goto(url(second.id));
+  await page.getByText("Past questions (1)").click();
+  await expect(page.getByText("We revised the launch.")).toBeVisible();
+  await expect(page.getByText("What changed?")).toBeVisible();
+  await expect(page.getByRole("button", { name: "What changed?" })).toHaveCount(0);
+  await expect(page.getByText(shared.text)).toHaveCount(0);
   await fresh.close();
 });
 
@@ -2367,3 +2373,40 @@ test("Question Bank restores independent drafts and completed answers without a 
     await fresh.close();
   }
 });
+
+for (const fixture of ["table", "assignments"]) {
+  test("approved line citations survive backup and restore for " + fixture, async ({ page, browser }) => {
+    await page.goto("/experience");
+    await page.locator("input[type=file]").setInputFiles("tests/fixtures/" + fixture + ".markdown");
+    await page.getByText("Resume tools", { exact: true }).click();
+    await page.locator(".company-head").first().click();
+    await page.getByLabel(/verified the facts/).first().check();
+    await page.getByText("Save as a resume", { exact: true }).click();
+    await expect(page.getByText("Open resume")).toBeVisible();
+    await page.goto("/agents");
+    const raw = await download(page);
+    const data = JSON.parse(raw);
+    const item = data.versions[0].companies[0].roles[0].stories[0];
+    expect(item).toMatchObject({ approved: true, sourceLine: expect.any(Number) });
+    const fresh = await browser.newPage();
+    try {
+      await fresh.goto("/agents");
+      item.excerpt = "Unsupported citation";
+      await inspect(fresh, data);
+      await expect(fresh.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+      await inspect(fresh, raw);
+      await confirmRestore(fresh);
+      await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+      expect(JSON.parse(await download(fresh)).versions).toEqual(JSON.parse(raw).versions);
+      await fresh.goto("/experience");
+      await fresh.getByText("Open and edit", { exact: true }).click();
+      await fresh.locator(".company-head").first().click();
+      const approval = fresh.getByLabel(/verified the facts/).first();
+      await expect(approval).not.toBeChecked();
+      await approval.check();
+      await expect(approval).toBeChecked();
+    } finally {
+      await fresh.close();
+    }
+  });
+}

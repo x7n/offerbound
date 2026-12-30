@@ -72,8 +72,17 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
       throw new Error("Missing source block");
     blocks.set(block, []);
   }
+  // Tables and assignment lists cite individual rows instead of role blocks.
+  // Rebuild only the excerpts carried by the draft and its immutable versions.
+  const lines = new Map<string, { line: number; excerpt: string }>();
   const history = records.map(({ companies }) => {
     const groups = companies.map(({ roles }) => roles.flatMap(role => {
+      if (!role.sourceBlock) {
+        for (const { sourceLine, excerpt, origin, proposal } of role.stories) {
+          if (sourceLine && excerpt && !origin && !proposal)
+            lines.set(sourceLine + ":" + excerpt, { line: sourceLine, excerpt });
+        }
+      }
       const sources = new Set([role.sourceBlock, ...role.stories.map(item => item.origin?.block)]);
       return [...sources].filter((block): block is string => !!block && savedRole(block));
     }));
@@ -108,14 +117,16 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
     promotions.set(block, employer);
   }
   const ordered = [...blocks].flatMap(([block, children]) => promotions.has(block) ? [] : [block, ...children]);
-  const retained = sourceChecks({ text: "", blocks: ordered });
+  const source = { name: "Untitled resume", blank: true, text: "", blocks: ordered,
+    lineCitations: [...lines.values()] };
+  const retained = sourceChecks(source);
   for (const { item, role, employer, block } of approved) {
-    if ((requiresCitation(item) && (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
+    if ((requiresCitation(item) && ((block ? !blocks.has(block) : !item.sourceLine) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
         !retained.supports(item, { employer, ...role }) ||
         (checks && !checks.supports(item, { employer, ...role })))
       throw new Error("Unverified resume citation");
   }
-  return { name: "Untitled resume", blank: true, text: "", blocks: ordered };
+  return source;
 }
 
 function legacyTemplate(value: unknown) {
