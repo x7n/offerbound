@@ -2215,21 +2215,24 @@ test("multi-field identifiers stay private across scan and evaluation", () => {
   }
 });
 
-test("inline handle labels stay private regardless of identifier spelling", () => {
-  for (const value of ["mira_dev", "mira123", "miradev"]) {
-    const row = "CAD Handle " + value;
-    const source = "Skills\nSQL\n" + row;
-    const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-    expect(scan.approval!.input.task.skills.map(skill => skill.value)).toEqual(["SQL"]);
-    const draft = fixture();
-    draft.template.skills = normalizeImport(source).fields.template.skills;
-    const role = draft.companies[0].roles[0];
-    role.summary = row;
-    role.stories[0].context = row;
-    const { task } = checkSelection(draft, true);
-    for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-      expect(checkMessage(request)).not.toContain(value);
-      expect(checkMessage(request)).toContain("SQL");
+test("inline identifier labels stay private regardless of identifier spelling", () => {
+  for (const label of ["CAD Account", "CAD Accounts", "CAD ID", "CAD IDs", "CAD URL", "CAD URLs",
+    "CAD Handle", "CAD Handles", "Built a service that handles:", "Built services which handle:"]) {
+    for (const value of ["mira-dev", "mira_dev", "mira123", "miradev"]) {
+      const row = label + " " + value;
+      const source = "Skills\nSQL\n" + row;
+      const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
+      expect(scan.approval!.input.task.skills.map(skill => skill.value)).toEqual(["SQL"]);
+      const draft = fixture();
+      draft.template.skills = normalizeImport(source).fields.template.skills;
+      const role = draft.companies[0].roles[0];
+      role.summary = row;
+      role.stories[0].context = row;
+      const { task } = checkSelection(draft, true);
+      for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
+        expect(checkMessage(request)).not.toContain(value);
+        expect(checkMessage(request)).toContain("SQL");
+      }
     }
   }
 });
@@ -2254,7 +2257,9 @@ test("identifier columns stay private in skills and role evidence", () => {
 });
 
 test("handle verbs preserve work evidence in scan and evaluation", () => {
-  for (const sentence of ["Built services to handle sign-ins.", "Built a queue to handle 2 million requests per day.", "The queue handles 2 million requests per day."]) {
+  for (const sentence of ["Built services to handle sign-ins.", "Built a queue to handle 2 million requests per day.", "The queue handles 2 million requests per day.",
+    "Built a service that handles 2 million requests per day.", "Built a service which handles sign-ins.",
+    "Built services that handle sign-ins.", "We handle requests across regions."]) {
     const scan = prepare("Skills\nSQL\nSummary\n" + sentence, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
     expect(scan.approval!.input.task.summary).toBe(sentence);
     const draft = fixture();

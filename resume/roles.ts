@@ -61,10 +61,10 @@ const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
 const formattedQualifier = new RegExp(String.raw`[*_~\x60\[(]+[ \t]*${qualifierName}[ \t]*[*_~\x60\])]+`, "iu");
 const fieldQualifier = String.raw`^[ \t>]*(?:${bullet.source.slice(1)})?[ \t#*_~\x60\[(]*${qualifierName}[ \t#*_~\x60\])]*$`;
-const identifierField = String.raw`(?:^[ \t>#]*|(?<=${fieldBreak}) *)(?:account(?! ${occupation.source})|id|url)s?\b`;
-const handleLabel = String.raw`(?<!\bto )handle\b|(?<!\b(?:the|a|an) [\p{L}-]+ )handles\b`;
+const identifierField = String.raw`(?<!\b(?:for|the|an|our|their) )(?:account(?! ${occupation.source})|id|url)s?\b`;
+const handleLabel = String.raw`(?<!\b(?:that|which|who|to|i|we|you|they|can|could|will|would|must|should) )handle\b|(?<!\b(?:that|which|who|it|he|she|(?:the|a|an|our|their) [\p{L}-]+) )handles\b`;
 export const privateToken = new RegExp(
-  String.raw`${qualifiedProduct}|${fieldQualifier}|${formattedQualifier.source}|${identifierField}|(?<![\p{L}\p{N}])(?:${username}|${handleLabel}|${qualifierName}(?=[*_~\x60\]]* *${fieldBreak})|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
+  String.raw`${qualifiedProduct}|${fieldQualifier}|${formattedQualifier.source}|(?<![\p{L}\p{N}])(?:${identifierField}|${username}|${handleLabel}|${qualifierName}(?=[*_~\x60\]]* *${fieldBreak})|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
   "gimu",
 );
 const workProduct = new RegExp(`^${productPhrase}\\b`, "i");
