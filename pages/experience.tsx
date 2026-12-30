@@ -1,3 +1,5 @@
+import { useReviewChecks } from "../resume/ReviewChecks";
+import { checkSelection } from "../resume/checkSelection";
 import { flushSync } from "react-dom";
 import { EarlierFinding, Evaluation } from "../resume/Feedback";
 import type { Confirmation } from "../resume/protocol";
@@ -459,6 +461,10 @@ function Studio({
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
+    if (draft.evaluation && draft.evaluation.snapshot !== JSON.stringify(checkSelection(draft, draft.evaluation.summary).task)) {
+      (draft.earlierEvaluations ??= []).push(draft.evaluation);
+      delete draft.evaluation;
+    }
     const previous = latest.current;
     const receipt = draft.receipts[previous.draft.receipts.length];
     const companiesChanged =
@@ -609,6 +615,7 @@ function Studio({
   // Leaving an inline field can start the last draft write on pointer-down.
   // A single click must include that revision, even on slow storage.
   async function saveReview() {
+    checks.stop();
     if (writing.current && !(await pendingWrite.current)) return;
     if (retired.current || latest.current.draft.revision !== saved.current) return;
     if (matchesVersion(latest.current)) return back("");
@@ -616,6 +623,7 @@ function Studio({
   }
   const document = useMemo(() => reviewDocument(source, draft), [source, draft]);
   const [localRun, setLocalRun] = useState(0);
+  const checks = useReviewChecks(record, workspace, ready && !tools && !upload.running, upload.stale, () => latest.current, change);
   if (!source.blank && !tools) {
     const part = upload.progress ? upload.progress.part : "profile";
     const stopped = upload.retry && upload.run > localRun;
@@ -626,7 +634,7 @@ function Studio({
       stop: () => request.current?.abort(),
     } : undefined;
     return <div className="studio" inert={committing}>
-      <ResumeReview follow={follow} setFollow={setFollow} name={resumeName(record)} document={shown} change={change}
+      <ResumeReview checks={shown && !upload.running ? checks : undefined} follow={follow} setFollow={setFollow} name={resumeName(record)} document={shown} change={change}
         original={source.text && <>
           <strong>{source.name}</strong>
           <div className="source" tabIndex={0} aria-label="Original resume text">{source.text}</div>
@@ -635,8 +643,8 @@ function Studio({
         </>}
         footer={!upload.running && (
           <div className="actions">
-            <button disabled={!canNavigate} onClick={() => back("")}>Saved resumes</button>
-            <button disabled={!canNavigate} onClick={() => { setTools(true); window.scrollTo(0, 0); }}>Resume tools</button>
+            <button disabled={!canNavigate || !!checks.live} onClick={() => back("")}>Saved resumes</button>
+            <button disabled={!canNavigate || !!checks.live} onClick={() => { setTools(true); window.scrollTo(0, 0); }}>Resume tools</button>
             <small role="status">{state} in this browser</small>
           </div>
         )}
@@ -652,7 +660,7 @@ function Studio({
         {!upload.running && upload.stale && <p role="alert">Another tab changed this draft. Reopen before editing.</p>}
         {!upload.running && upload.retry && (upload.run > 0 || approval?.warning) &&
           <p role="alert">{upload.status}</p>}
-        {!upload.running && !upload.stale && canScanOriginal(draft) && upload.retry && upload.run > 0 &&
+        {!checks.live && !upload.running && !upload.stale && canScanOriginal(draft) && upload.retry && upload.run > 0 &&
           <ResumeScan workspace={workspace} source={source.text} start={upload.start} />}
       </ResumeReview>
     </div>;
@@ -933,6 +941,20 @@ function Studio({
               </details>
             )}
           </section>
+          {!!draft.earlierEvaluations?.length && (
+            <details>
+              <summary>Earlier evaluations ({draft.earlierEvaluations.length})</summary>
+              {draft.earlierEvaluations.map(result => (
+                <details key={result.requestId}>
+                  <summary>{result.rubric.version} · Revision {result.revision} · {result.records.length} checked</summary>
+                  {Object.entries(result.rubric.criteria).map(([key,text]) => <p key={key}>{key} · {text}</p>)}
+                  {result.records.map(({itemId,gap}) => gap && <p key={itemId}>
+                    <strong>{gap.criterion}</strong> · “{gap.quote}” {gap.reason} {gap.question}
+                  </p>)}
+                </details>
+              ))}
+            </details>
+          )}
           {!!draft.receipts.length && (
             <details>
               <summary>Agent receipts ({draft.receipts.length})</summary>

@@ -1,3 +1,4 @@
+import { checkInstructions, type CheckTask } from "../resume/checks.ts";
 import { processInstructions, type ProcessTask } from "../processDraft.ts";
 import { designInstructions, type DesignTask } from "../design.ts";
 import { spawn } from "node:child_process";
@@ -30,7 +31,7 @@ export const disabledTools = [
 export async function codexScan(
   root: string,
   model: string,
-  task: ScanTask | FitTask | DesignTask | ProcessTask,
+  task: CheckTask | ScanTask | FitTask | DesignTask | ProcessTask,
   format: string,
   signal: AbortSignal,
   send: Send,
@@ -140,7 +141,7 @@ export async function codexScan(
                   ? designInstructions
                   : task.kind === "fit"
                     ? fitInstructions
-                    : scanInstructions,
+                    : task.kind === "evaluate" ? checkInstructions : scanInstructions,
             },
             2,
           );

@@ -261,6 +261,9 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   }});
   if (method!=="turn/start") return;
   const task = JSON.parse(params.input[0].text);
+  if(task.kind==="evaluate"){
+    answer=JSON.stringify({records:task.items.map(({itemId,roleId})=>({itemId,roleId,state:"pass",gap:null}))});
+  }
   if(task.kind==="design"){
     answer=JSON.stringify({evidence:"Queue",strength:"Queued",judgment:"Supported",next:"What bounds retries?",score:0});
   }
@@ -286,7 +289,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   delta("private",{turnId:"other"});
   delta("private",{itemId:"other"});
   send({method:"item/reasoning/textDelta",params:{...frame,delta:"private"}});
-  const split=answer.indexOf(" Moreno");
+  const split=task.kind==="evaluate" ? answer.indexOf('"state"') : answer.indexOf(" Moreno");
   delta(answer.slice(0,split));
   delta(answer.slice(split));
   send({method:"item/completed",params:{...frame,item:{...item,text:answer}}});
@@ -306,6 +309,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
       expect(body.trim().split("\n").map(line=>JSON.parse(line))).toEqual([
         {type:"started"},
         ...["Ada","Ada Moreno"].map(value=>({type:"field",part:"profile",index:0,field:"name",value})),
+        {type:"accepted",part:"profile",index:0},
         {type:"complete",data:{feedback:JSON.parse(answer),usage:{}}},
       ]);
       expect(await readFile(join(home,"turn"),"utf8")).toBe(JSON.stringify(task));
@@ -338,6 +342,28 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
         { type: "started" },
         { type: "failed", usage: { input: 42, output: 0, cacheRead: 3 } },
       ]);
+    }
+    const { selection } = await import("../resume/checks");
+    const evaluation = selection([{ itemId: "story", roleId: "role", section: "experience",
+      context: "Engineer", fields: [{ fieldId: "contribution", text: "Shipped alerts." }] }]);
+    const records = [{ itemId: "story", roleId: "role", state: "pass", gap: null }];
+    const result = { type: "result", subtype: "success", is_error: false,
+      modelUsage: { "claude-sonnet-5-6": {} }, structured_output: { records } };
+    await writeFile(join(bin, "claude"), `#!${process.execPath}
+process.stdin.resume();
+process.stdin.on("end",()=>console.log(JSON.stringify(${JSON.stringify(result)})));
+`, {mode:0o700});
+    for (const [provider,engine] of [["codex","gpt-6.2-sol"],["claude","claude-sonnet-5-6"]]) {
+      const response = await request.post(origin + "/local-resume", {
+        headers: { origin, "sec-fetch-site": "same-origin", Accept: "application/x-ndjson" },
+        data: { provider, engine, task: evaluation },
+      });
+      const events = (await response.text()).trim().split("\n").map(line=>JSON.parse(line));
+      expect(events.at(-1)).toEqual({type:"complete",data:{feedback:{records},usage:{}}});
+      if (provider === "codex") expect(events[1]).toEqual({
+        type:"evaluation",records:[],active:{itemId:"story",roleId:"role"},
+      });
+      else expect(events).toHaveLength(1);
     }
   } finally {
     server.kill();

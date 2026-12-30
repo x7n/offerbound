@@ -1,0 +1,526 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { connectSyntheticAgents } from "./profiles";
+import { checkSelection } from "../resume/checkSelection";
+import {
+  checkRequest,
+  validateChecks,
+  type CheckTask,
+  type CheckRecord,
+} from "../resume/checks";
+import { normalizeImport } from "../resume/recognition";
+import { prepare } from "../resume/Sharing";
+import { project, observe } from "../local/progress";
+
+const rich = readFileSync("tests/fixtures/rich.md", "utf8");
+const canary =
+  /Alex Rivera|alex@example|555-0131|Seattle|Pacific|US citizen|https:|Northern Lights/;
+function fixture() {
+  const { fields } = normalizeImport(rich);
+  fields.template.sections.push({
+    label: "Certifications",
+    value: "Certified instructor",
+  });
+  return { ...fields, revision: 0, receipts: [], findings: [] };
+}
+function outcomes(task: CheckTask): CheckRecord[] {
+  return task.items.map(({ itemId, roleId }, i) => ({
+    itemId,
+    roleId,
+    state: i ? "pass" : "gap",
+    gap: i
+      ? null
+      : {
+          criterion: "Impact",
+          fieldId: "contribution",
+          quote: "Built release tools.",
+          reason: "The result for the release team is unclear.",
+          question: "Which release step became easier?",
+        },
+  }));
+}
+test("only reviewed evidence in role order, optional Summary last", () => {
+  const draft = fixture();
+  const { task } = checkSelection(draft, true);
+  expect(task.items.map((i) => i.section)).toEqual([
+    "experience",
+    "experience",
+    "experience",
+    "experience",
+    "skills",
+    "education",
+    "sections",
+    "summary",
+  ]);
+  const input = checkRequest.parse({
+    provider: "codex",
+    engine: "gpt-6.2-sol",
+    task,
+  });
+  expect(JSON.stringify(input)).not.toMatch(canary);
+  expect(task.items[0].roleId).not.toEqual(task.items[2].roleId);
+  expect(JSON.stringify(checkSelection(draft, false))).not.toContain(
+    "accessible sites",
+  );
+  const scan = prepare(
+    rich,
+    {
+      profile: false,
+      summary: false,
+      provider: "codex",
+      engine: "gpt-6.2-sol",
+      current: () => true,
+    },
+    draft.template,
+    true,
+  );
+  expect(scan.approval?.input.task.summary).toBe("");
+  expect(JSON.stringify(scan.approval!.input)).not.toMatch(canary);
+  draft.companies[0].roles[0].stories[0].contribution += " Pacific";
+  expect(JSON.stringify(checkSelection(draft, true))).not.toContain("Pacific");
+});
+test("unknown, duplicate, cross-story, ambiguous and ungrounded records cannot pass", () => {
+  const { task } = checkSelection(fixture(), true);
+  const [first, second, third] = outcomes(task);
+  const gap = first.gap!;
+  for (const bad of [
+    { ...first, itemId: "other" },
+    { ...first, roleId: third.roleId },
+    { ...first, state: "pass" },
+    ...[
+      { quote: "Reduced build time." },
+      { fieldId: "outcome" },
+      { criterion: "Overall" },
+      { criterion: "Unknown" },
+      { reason: " " },
+      { question: "Do better" },
+      { question: "x".repeat(200) + "?" },
+    ].map((change) => ({ ...first, gap: { ...gap, ...change } })),
+  ]) {
+    expect(validateChecks(task, { records: [bad, second] })?.records).toEqual([
+      second,
+    ]);
+  }
+  expect(
+    validateChecks(task, { records: [first, second, first] })?.records,
+  ).toEqual([second]);
+  task.items[0].fields[0].text += " Built release tools.";
+  expect(validateChecks(task, { records: [first] })?.records).toEqual([]);
+});
+test("both adapter projections wait for closed records and distinguish buffered output", () => {
+  const { task } = checkSelection(fixture(), true);
+  const records = outcomes(task);
+  const raw = JSON.stringify({ records });
+  const events: unknown[] = [];
+  const emit = (e: unknown) => events.push(e);
+  const present = project(task, emit);
+  present(raw.slice(0, raw.indexOf("Which release")));
+  expect(events.at(-1)).toMatchObject({
+    records: [],
+    active: { itemId: records[0].itemId },
+  });
+  present(raw.slice(0, raw.indexOf('"state":"pass"')));
+  expect(events.at(-1)).toMatchObject({
+    records: [records[0]],
+    active: { itemId: records[1].itemId },
+  });
+  present(raw);
+  expect(events.at(-1)).toEqual({ type: "evaluation", records, active: null });
+  const claude = observe({ provider: "claude", task }, emit);
+  const feed = (event: unknown) =>
+    claude(JSON.stringify({ type: "stream_event", event }) + "\n");
+  events.length = 0;
+  feed({
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "tool_use", name: "StructuredOutput" },
+  });
+  feed({
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "input_json_delta", partial_json: raw },
+  });
+  expect(events).toEqual([
+    { type: "started" },
+    { type: "evaluation", records, active: null },
+  ]);
+});
+
+type Harness = Window & {
+  calls: CheckTask[];
+  engines: string[];
+  push: (event: unknown, close: boolean) => void;
+};
+async function upload(page: Page) {
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  await page.evaluate(() => {
+    const w = window as Harness & typeof globalThis;
+    w.calls = [];
+    w.engines = [];
+    const original = window.fetch;
+    window.fetch = async (url, options) => {
+      if (url !== "/local-resume") return original(url, options);
+      const { task, engine } = JSON.parse(String(options!.body));
+      w.calls.push(task);
+      w.engines.push(engine);
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            w.push = (event, close) => {
+              controller.enqueue(
+                new TextEncoder().encode(JSON.stringify(event) + "\n"),
+              );
+              if (close) controller.close();
+            };
+          },
+        }),
+        { headers: { "content-type": "application/x-ndjson" } },
+      );
+    };
+  });
+  await page.getByText("Scan options and limits").click();
+  await page.getByLabel("Keep everything local").check();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles("tests/fixtures/rich.md");
+  await expect(
+    page.getByText("Evaluate resume", { exact: true }),
+  ).toBeEnabled();
+  expect(
+    await page.evaluate(
+      () => (window as Harness & typeof globalThis).calls.length,
+    ),
+  ).toBe(0);
+}
+async function push(page: Page, event: unknown, close = false) {
+  await page.evaluate(
+    ({ event, close }) =>
+      (window as Harness & typeof globalThis).push(event, close),
+    { event, close },
+  );
+}
+async function start(page: Page, name = "Evaluate resume", count = 1) {
+  await page.getByText(name, { exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as Harness & typeof globalThis).calls.length),
+    )
+    .toBe(count);
+  return page.evaluate(() =>
+    (window as Harness & typeof globalThis).calls.at(-1)!,
+  );
+}
+test("upload, follow one real item, pause, complete, save, reopen, edit", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await upload(page);
+  await page.getByLabel("Include Summary in evaluation").check();
+  const task = await start(page);
+  expect(JSON.stringify(task)).not.toMatch(canary);
+  expect(task.items.at(-1)?.section).toBe("summary");
+  const records = outcomes(task);
+  const { itemId, roleId } = records[1];
+  await expect(page.locator(".check-bar")).toContainText("one batch");
+  await push(page, {
+    type: "evaluation",
+    records: [records[0]],
+    active: { itemId, roleId },
+  });
+  const row = page.locator(".checking");
+  await expect(row).toHaveText(/Reduced build time/);
+  await expect(row).toHaveCount(1);
+  expect(
+    await row.evaluate((e) => getComputedStyle(e, "::before").animationName),
+  ).toBe("none");
+  await expect(page.locator(".review-role li").first()).toContainText(
+    "Which release step",
+  );
+  await expect(page.locator("#section-profile .check-count")).toHaveCount(0);
+  await expect(page.locator("#section-experience .check-count")).toContainText(
+    "1/4",
+  );
+  await expect
+    .poll(() =>
+      row.evaluate((e) =>
+        Math.abs(
+          e.getBoundingClientRect().top +
+            e.clientHeight / 2 -
+            (innerHeight + document.querySelector(".check-bar")!.clientHeight) /
+              2,
+        ),
+      ),
+    )
+    .toBeLessThan(6);
+  await page.mouse.wheel(0, -120);
+  await page.getByText("Follow off", { exact: true }).click();
+  await expect(page.getByText("Follow on", { exact: true })).toBeFocused();
+  await page.getByText("Pause updates").click();
+  await push(
+    page,
+    { type: "complete", data: { feedback: { records }, usage: {} } },
+    true,
+  );
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(".check-bar")).toContainText("1/7");
+  await page.getByText("Resume updates").click();
+  await expect(page.locator(".check-bar")).toContainText("7/7");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByText("Save resume", { exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Saved resumes" }),
+  ).toBeVisible();
+  await page.reload();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(page.locator(".check-bar")).toContainText("7/7");
+  await expect(page.getByText("Evaluate again", { exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Edit Full name" }).click();
+  await page.getByLabel("Full name", { exact: true }).fill("New Name");
+  await page.getByLabel("Full name", { exact: true }).press("Enter");
+  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await page.getByRole("button", { name: "Edit Story 1" }).first().click();
+  await page.getByLabel("Story 1", { exact: true }).fill("Updated tools.");
+  await page.getByLabel("Story 1", { exact: true }).press("Enter");
+  await expect(page.locator(".check-gap")).toHaveCount(0);
+});
+test("partial, retry, cancellation and save while running keep validated results only", async ({
+  page,
+}) => {
+  await upload(page);
+  const task = await start(page);
+  expect(JSON.stringify(task)).not.toContain("accessible sites");
+  const records = outcomes(task).slice(0, 1);
+  await push(page, { type: "evaluation", records, active: null });
+  await push(page, { type: "failed", usage: {} }, true);
+  await expect(page.locator(".check-bar")).toContainText(
+    "Partial evaluation · 1/6",
+  );
+  await start(page, "Retry evaluation", 2);
+  await push(page, { type: "evaluation", records, active: null });
+  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await page.getByText("Stop evaluation").click();
+  await expect(page.locator(".check-bar")).toContainText("stopped · 1/6");
+  await start(page, "Retry evaluation", 3);
+  await push(page, { type: "evaluation", records, active: null });
+  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await page.getByText("Save resume", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(page.locator(".check-bar")).toContainText("stopped · 1/6");
+});
+
+test("edits discard late streams and stopping paused updates does not hang", async ({
+  page,
+}) => {
+  await upload(page);
+  const task = await start(page);
+  const records = outcomes(task);
+  await push(page, {
+    type: "evaluation",
+    records: records.slice(0, 1),
+    active: null,
+  });
+  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await page.getByRole("button", { name: "Edit Story 1" }).first().click();
+  await page.getByLabel("Story 1", { exact: true }).fill("Changed evidence.");
+  await page.getByLabel("Story 1", { exact: true }).press("Enter");
+  await expect(page.locator(".check-bar")).toHaveCount(0);
+  await push(
+    page,
+    { type: "complete", data: { feedback: { records }, usage: {} } },
+    true,
+  );
+  await expect(page.locator(".check-gap")).toHaveCount(0);
+  await start(page, "Evaluate resume", 2);
+  await page.getByText("Pause updates").click();
+  await push(page, { type: "evaluation", records, active: null });
+  await page.getByText("Stop evaluation").click();
+  await expect(page.locator(".check-bar")).toContainText("stopped · 0/6");
+});
+test("skip after transfer suppresses Summary and its count", async ({
+  page,
+}) => {
+  await upload(page);
+  await page.getByLabel("Include Summary in evaluation").check();
+  const task = await start(page);
+  await page.getByText("Skip Summary (already sent)").click();
+  await push(
+    page,
+    {
+      type: "complete",
+      data: { feedback: { records: outcomes(task) }, usage: {} },
+    },
+    true,
+  );
+  await expect(page.locator(".check-bar")).toContainText(
+    "6/6 checked · 1 gap · Summary skipped",
+  );
+  await expect(page.locator("#section-summary .check-count")).toHaveText(
+    "Skipped",
+  );
+});
+test("one connected extraction and one explicit evaluation, both excluding Summary", async ({
+  page,
+}) => {
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  const calls: string[] = [];
+  await page.route("**/local-resume", async (route) => {
+    const { task } = route.request().postDataJSON();
+    calls.push(task.kind);
+    expect(JSON.stringify(task)).not.toMatch(canary);
+    expect(JSON.stringify(task)).not.toContain("accessible sites");
+    const feedback =
+      task.kind === "evaluate"
+        ? { records: outcomes(task) }
+        : {
+            profile: {
+              name: "",
+              email: "",
+              phone: "",
+              location: "",
+              authorization: "",
+            },
+            links: [],
+            custom: [],
+            summary: "",
+            skills: task.skills,
+            education: task.education,
+            sections: task.sections,
+            experience: [],
+          };
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body:
+        JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) +
+        "\n",
+    });
+  });
+  await page.getByText("Scan options and limits").click();
+  await page.getByLabel("Include Summary in scan").uncheck();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles("tests/fixtures/rich.md");
+  await expect(page.locator("#section-summary")).toContainText(
+    "accessible sites",
+  );
+  await expect(
+    page.getByText("Evaluate resume", { exact: true }),
+  ).toBeEnabled();
+  expect(calls).toEqual(["scan"]);
+  await page.getByText("Evaluate resume", { exact: true }).click();
+  await expect(page.locator(".check-bar")).toContainText("6/6");
+  await page.getByText("Save resume", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(page.locator(".check-gap")).toHaveCount(1);
+  expect(calls).toEqual(["scan", "evaluate"]);
+});
+
+test("mapped text, tables, stacked roles and assignments preserve every eligible story", () => {
+  for (const file of [
+    "plain.txt",
+    "table.md",
+    "stacked.md",
+    "comma.md",
+    "rows.md",
+    "assignments.md",
+    "compact-assignments.md",
+  ]) {
+    const { fields } = normalizeImport(
+      readFileSync("tests/fixtures/" + file, "utf8"),
+    );
+    const { task } = checkSelection(
+      { ...fields, receipts: [], revision: 0, findings: [] },
+      false,
+    );
+    expect(JSON.stringify(task)).not.toMatch(
+      /Morgan Lee|Riley Stone|Casey Brook|Jordan Willow|Taylor Quinn|example.test|willow.test|Unclear placement|Uncertain ownership|Unclear ownership|Authorized to work|Maple, OR|address workflows/,
+    );
+    expect(
+      task.items
+        .filter((i) => i.section === "experience")
+        .map((i) => [i.roleId, i.itemId, i.fields[0].text]),
+      file,
+    ).toEqual(
+      fields.companies.flatMap((c) =>
+        c.roles.flatMap((r) =>
+          r.stories
+            .filter(
+              (s) => s.contribution !== "Built address workflows for staff.",
+            )
+            .map((s) => [r.id, s.id, s.contribution]),
+        ),
+      ),
+    );
+  }
+});
+
+test("changing one rubric criterion pins a new request and keeps earlier findings attributed", async ({
+  page,
+}) => {
+  await upload(page);
+  const rule = "Ask which teams adopted the release tools.";
+  async function respond(task: CheckTask) {
+    const records = outcomes(task);
+    if (task.rubric.criteria.Impact === rule) {
+      records[0].gap!.reason = "Adoption is unclear.";
+      records[0].gap!.question = "Which teams adopted the release tools?";
+    }
+    await push(
+      page,
+      { type: "complete", data: { feedback: { records }, usage: {} } },
+      true,
+    );
+    await expect(page.locator(".check-bar")).toContainText(task.rubric.version);
+  }
+  const first = await start(page);
+  await respond(first);
+  await expect(page.locator(".check-gap")).toContainText(
+    "Which release step became easier?",
+  );
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page
+    .getByText("Resume evaluation runbook · Resume review v1", { exact: true })
+    .click();
+  await page.getByRole("textbox", { name: "Impact", exact: true }).fill(rule);
+  await page.getByText("Save new version", { exact: true }).click();
+  await page.getByText("Back to review", { exact: true }).click();
+  await expect(page.locator(".check-gap")).toHaveCount(0);
+  const second = await start(page, "Evaluate resume", 2);
+  expect(second.items).toEqual(first.items);
+  expect(second.rubric).toEqual({
+    version: "Resume review v2",
+    criteria: { ...first.rubric.criteria, Impact: rule },
+  });
+  expect(JSON.stringify(second)).not.toMatch(canary);
+  expect(
+    await page.evaluate(() => (window as Harness & typeof globalThis).engines),
+  ).toEqual(["gpt-6.2-sol", "gpt-6.2-sol"]);
+  await respond(second);
+  await expect(page.locator(".check-gap")).toContainText(
+    "Which teams adopted the release tools?",
+  );
+  await page.getByText("Save resume", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(page.locator(".check-bar")).toContainText("Resume review v2");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.getByText("Earlier evaluations (1)", { exact: true }).click();
+  const prior = page
+    .locator("details")
+    .filter({
+      has: page
+        .locator("summary")
+        .filter({ hasText: /Resume review v1 · Revision/ }),
+    })
+    .last();
+  await prior.locator("summary").click();
+  await expect(prior).toContainText(first.rubric.criteria.Impact);
+  await expect(prior).toContainText("Which release step became easier?");
+  await expect(prior).not.toContainText(rule);
+});

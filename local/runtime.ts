@@ -1,3 +1,4 @@
+import { checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
 import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
 import { compose, rewriteInstructions, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
@@ -62,7 +63,7 @@ const probe = {
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
-  task?: Task | ScanTask | FitTask | RewriteTask | Coaching["coach"],
+  task?: Task | CheckTask | ScanTask | FitTask | RewriteTask | Coaching["coach"],
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -78,7 +79,7 @@ function validated(
       task.kind === "criterion" ||
       task.kind === "rewrite"
         ? validateCoach(task, value)
-        : task.kind === "scan"
+        : task.kind === "evaluate" ? validateChecks(task, value) : task.kind === "scan"
           ? validateScan(task, value)
           : task.kind === "fit"
             ? validateFit(task, value)
@@ -98,7 +99,7 @@ interface Adapter {
   parse(
     stdout: string,
     engine: string,
-    task?: Task | ScanTask | FitTask | RewriteTask | Coaching["coach"],
+    task?: Task | CheckTask | ScanTask | FitTask | RewriteTask | Coaching["coach"],
   ): ReturnType<typeof validated>;
 }
 
@@ -244,6 +245,7 @@ export async function run(
     | Coaching
     | ResumeRequest
     | RewriteRequest
+    | CheckRequest
     | ScanRequest
     | z.infer<typeof fitRequest>,
   signal: AbortSignal,
@@ -253,7 +255,7 @@ export async function run(
   const task = "task" in input ? input.task : "coach" in input ? input.coach : undefined;
   const message =
     "task" in input
-      ? input.task.kind === "scan" || input.task.kind === "fit"
+      ? input.task.kind === "evaluate" || input.task.kind === "scan" || input.task.kind === "fit"
         ? JSON.stringify(input.task)
         : input.task.kind === "resumeRewrite"
           ? rewriteInstructions + "\n" + JSON.stringify(input.task)
@@ -270,7 +272,7 @@ export async function run(
               ? judgment
               : task.kind === "rewrite"
                 ? proposal
-                : task.kind === "scan"
+                : task.kind === "evaluate" ? checkOutput : task.kind === "scan"
                   ? scanOutput
                   : task.kind === "fit"
                     ? fitOutput
@@ -291,7 +293,7 @@ export async function run(
     if (
       (task?.kind === "process" ||
         task?.kind === "design" ||
-        task?.kind === "scan" ||
+        task?.kind === "evaluate" || task?.kind === "scan" ||
         task?.kind === "fit") &&
       provider === "codex"
     ) {
@@ -321,7 +323,7 @@ export async function run(
         task?.kind === "criterion" ||
         task?.kind === "rewrite"
         ? coachPrompt(task).split("\n")[0]
-        : task?.kind === "scan"
+        : task?.kind === "evaluate" ? checkInstructions : task?.kind === "scan"
           ? scanInstructions
           : task?.kind === "fit"
             ? fitInstructions
@@ -366,7 +368,7 @@ export async function run(
       signal.addEventListener("abort", stop, { once: true });
       child.stdout.setEncoding("utf8").on("data", (chunk) => {
         if (!stopped) output += chunk;
-        if (output.length > (task?.kind === "scan" ? scanOutputLimit : 256000))
+        if (output.length > (task?.kind === "scan" || task?.kind === "evaluate" ? scanOutputLimit : 256000))
           return stop();
         if (!stopped) {
           try {

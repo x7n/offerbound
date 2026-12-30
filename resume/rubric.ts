@@ -56,3 +56,19 @@ export function nextRevision(history: Rubric[], values: Rubric["criteria"]) {
     criteria: parsed,
   };
 }
+
+// Independent of the editor and renderer. Preserve historical review v1 verbatim.
+export const evaluationGuide = {
+  id: "resume-evidence",
+  version: 1,
+  guidance: {
+    Scope:
+      "Can the reader identify the problem or audience and the candidate's own decision or action? Ask only if ambiguity hides the contribution.",
+    Impact:
+      "What changed for whom? Qualitative results and adoption count. Never demand a metric.",
+    Overall:
+      "Check Skills against role evidence. Flag material contradictions or duplication in other sections. Clarify unsupported Summary claims only if the distinction matters.",
+  },
+  rewrite:
+    "Preserve accepted facts and attribution. Use only the cited evidence and confirmed answers. Require approval before changing wording.",
+};

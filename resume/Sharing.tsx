@@ -1,3 +1,4 @@
+import { sharingFilter } from "./sharingFilter";
 import { DefaultModel } from "../DefaultModel";
 import type { Rubric } from "./rubric";
 import { useState } from "react";
@@ -27,6 +28,7 @@ type Destination = {
   provider: Provider;
   engine: string;
   profile: boolean;
+  summary?: boolean;
   current: () => boolean;
 };
 export type Approval = {
@@ -44,6 +46,7 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
   const model = defaultModel(plan);
   const key = modelConsentKey(plan, model);
   const [selection, setSelection] = useState(key);
+  const [summary, setSummary] = useState(true);
   const [profile, setProfile] = useState(false);
   // A changed destination must not inherit the previous sharing scope.
   if (selection && selection !== key) {
@@ -54,7 +57,7 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
   const destination: Destination | undefined = selected && {
     provider: selected.provider,
     engine: selected.engine,
-    profile,
+    profile, summary,
     current: workspace.isCurrent,
   };
   const controls = (
@@ -71,6 +74,10 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
       )}
       {selected ? (
         <>
+          <label className="choice">
+            <input type="checkbox" checked={summary} onChange={e => setSummary(e.target.checked)} />
+            Include Summary in scan
+          </label>
           {!extractOnly && <label className="choice">
             <input
               type="checkbox"
@@ -82,7 +89,7 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
           </label>}
           <p>
             {intake ? "Choosing a file, dropping it or scanning text sends" : "Scanning sends"} recognized
-            skills, experience, education, summary, projects, awards, certifications
+            skills, experience, education{summary ? ", summary" : ""}, projects, awards, certifications
             and languages{profile ? " plus Profile" : ""} to {providers[selected.provider].name} to scan.
             {!profile && " Profile stays local."}
           </p>
@@ -95,7 +102,7 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
     </div>
   );
   const disclosure = selected
-    ? `Choosing a file, dropping it or scanning text sends recognized resume text to ${profileLabel(selected.provider, selected.profileName)} (${selected.engine}). ${profile ? "Profile included for extraction only." : "Profile stays local."}`
+    ? `Choosing a file, dropping it or scanning text sends recognized resume text to ${profileLabel(selected.provider, selected.profileName)} (${selected.engine}). ${summary ? "Summary included. Change in scan options." : "Summary excluded."} ${profile ? "Profile included for extraction only." : "Profile stays local."}`
     : "Your resume stays on this device. Nothing is sent.";
   return { destination, controls, disclosure };
 }
@@ -127,30 +134,7 @@ export function prepare(
   };
   const { blocks, partial, headlineNames, factAt } = sourceFacts(text);
   let omitted = partial;
-  const privateValues = [
-    ...headlineNames,
-    t.name,
-    t.email,
-    t.phone,
-    t.location,
-    t.authorization,
-    ...t.links.map((r) => r.value),
-    ...t.custom.map((r) => r.value),
-  ].filter((value) => value && value.length <= scanFieldLimit).map((value) =>
-    new RegExp(
-      String.raw`(?<![\p{L}\p{N}\p{M}])` +
-        value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-        String.raw`(?![\p{L}\p{N}\p{M}])`,
-      "iu",
-    ),
-  );
-  function safeValue(value: string, check = safeLine) {
-    return (
-      value.length <= scanFieldLimit &&
-      value.split("\n").every(check) &&
-      !privateValues.some((pattern) => pattern.test(value))
-    );
-  }
+  const safeValue = sharingFilter(t, headlineNames);
   const eligible = (value: string) => safeValue(value) && text.includes(value);
   if (dest.profile && !extractOnly) {
     for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
@@ -177,6 +161,7 @@ export function prepare(
     } else omitted = true;
   }
   for (const part of ["education", "summary"] as const) {
+    if (part === "summary" && dest.summary === false) continue;
     if (eligible(t[part])) task[part] = t[part];
     else if (part === "summary" && safeValue(t.summary)) {
       for (const value of t.summary.split("\n").filter(line => line.trim())) {

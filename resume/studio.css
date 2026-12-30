@@ -854,6 +854,7 @@ html:has(.studio) {
 .studio .resume-review .section.running {
   border-color: var(--accent);
 }
+.studio .resume-review .checking::before,
 .studio .resume-review .section.running::before {
   content: "";
   position: absolute;
@@ -868,6 +869,48 @@ html:has(.studio) {
   animation: beam 3s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
+  .studio .resume-review .checking::before,
   .studio .resume-review .section.running::before,
   .studio .resume-review .running .orb3 { animation: none; }
+}
+
+.studio .resume-review {
+  .check-options small, .check-options small a { display: inline; }
+  .check-options { margin: 4px 0 16px; }
+  .check-options .choice { display: flex; gap: 8px; align-items: center; margin-block: 8px; }
+  .check-options input[type=checkbox] { width: auto; }
+  .check-options summary { color: var(--accent); }
+  .check-bar { margin-block: 12px; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  .check-bar.live {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: 10px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--control-radius);
+  }
+  h2:has(.check-count) { flex-wrap: wrap; }
+  .check-count { font-size: .8rem; font-weight: 500; margin-left: auto; }
+  .check-result { display: block; margin-bottom: 8px; }
+  .check-gap {
+    background: var(--accent-bg);
+    border-left: 3px solid var(--accent);
+    padding: 10px 14px;
+    margin-block: 4px 12px;
+    font-size: .92rem;
+    line-height: 1.5;
+    p { margin: 4px 0 0; }
+  }
+  .checking { position: relative; border-radius: var(--control-radius); outline: 1px solid var(--accent); }
+  .checking:not(section) { padding: 8px 10px; }
+}
+@container (max-width: 530px) {
+  .studio .resume-review .check-bar.live .actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    button { justify-content: center; font-size: var(--compact); padding: 6px; }
+  }
 }

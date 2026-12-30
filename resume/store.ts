@@ -1,3 +1,4 @@
+import { savedCheck } from "./checks";
 import { revisions, sameRunbook } from "./rubric";
 import { isImportedStory, requiresCitation, reviewLink } from "./evaluation";
 import { settlePlan, readWorkspace, type Plan } from "../plan";
@@ -100,6 +101,8 @@ const baseline = z.object({
     changed: z.boolean().optional(),
 });
 const draft = z.object({
+  evaluation: savedCheck.optional(),
+  earlierEvaluations: savedCheck.array().optional(),
   lifetime: z.uuid().optional(),
   archived: z.boolean().optional(),
   targetCompany: z.string().optional(),

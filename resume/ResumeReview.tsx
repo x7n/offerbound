@@ -1,3 +1,4 @@
+import type { ReviewChecks } from "./ReviewChecks";
 import {
   createContext, useContext, useId, useLayoutEffect, useRef, useState,
   type FocusEvent, type ReactNode, type RefObject,
@@ -147,7 +148,35 @@ function Unassigned({
   );
 }
 
+const Checks = createContext<ReviewChecks | undefined>(undefined);
+
+function Outcome({itemId}:{itemId?:string}) {
+  const checks = useContext(Checks);
+  if (!checks?.records) return null;
+  if (!checks.items.some(i=>i.itemId===itemId)) {
+    return itemId && !Object.hasOwn(sections,itemId) ? <small className="check-result">Skipped</small> : null;
+  }
+  const record = checks.records.find(r=>r.itemId===itemId);
+  const gap = record?.gap;
+  return gap ? <aside className="check-gap">
+    <strong>{gap.criterion}</strong> · “{gap.quote}”
+    <p>{gap.reason} {gap.question}</p>
+  </aside> : <small className="check-result">{record ? "Checked · No gap found" :
+    !checks.live ? "Unchecked" : checks.active === itemId ? "Checking" : "Waiting"}</small>;
+}
+
+function Count({part}:{part:Section}) {
+  const checks = useContext(Checks);
+  if (!checks?.records || part==="profile") return null;
+  const items = checks.items.filter(i=>i.section===part);
+  const done = checks.records.filter(r=>items.some(i=>i.itemId===r.itemId)).length;
+  const state = done===items.length ? "" : !checks.live ? "Incomplete" : checks.live.paused ? "Paused" :
+    items.some(i=>i.itemId===checks.active) ? "Checking" : "Waiting";
+  return <small className="check-count">{!items.length ? "Skipped" : (state ? state+" · " : "")+done+"/"+items.length+" checked"}</small>;
+}
+
 function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {
+  const checks = useContext(Checks);
   function heading(key: "title" | "team" | "dates" | "location", label: string) {
     return (
       <Inline
@@ -187,7 +216,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
       />
       <ul>
         {role.stories.map((story, index) => (
-          <li key={story.id} id={"story-" + story.id}>
+          <li key={story.id} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={"story-" + story.id}>
             <Inline
               multiline
               label={"Story " + (index + 1)}
@@ -203,6 +232,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
                 })
               }
             />
+            <Outcome itemId={story.id} />
           </li>
         ))}
       </ul>
@@ -290,6 +320,7 @@ function Skills({ skills, change }: { skills: Recognition["template"]["skills"];
 
 function Fields({ document, change, part }: { document: ReviewDocument; change: Change; part: Section }) {
   const { template, companies } = document;
+  const checks = useContext(Checks);
   switch (part) {
     case "profile":
       return (
@@ -390,7 +421,7 @@ function Fields({ document, change, part }: { document: ReviewDocument; change: 
       );
     case "sections":
       return template.sections.map(({ label, value }, i) => (
-        <div key={i}>
+        <div key={i} id={"section-"+i} className={checks?.active==="section-"+i ? "checking" : undefined}>
           <small>{label}</small>
           <Inline
             label={label}
@@ -402,6 +433,7 @@ function Fields({ document, change, part }: { document: ReviewDocument; change: 
               })
             }
           />
+          <Outcome itemId={"section-"+i} />
         </div>
       ));
   }
@@ -413,7 +445,8 @@ function followCard(card: HTMLElement, result?: HTMLElement | null) {
   const header = document.querySelector("header");
   const inset = header && ["sticky", "fixed"].includes(getComputedStyle(header).position)
     ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
-  const top = Math.max(inset, window.visualViewport?.offsetTop ?? 0);
+  const bar = document.querySelector(".check-bar.live");
+  const top = Math.max(inset, bar?.getBoundingClientRect().height ?? 0, window.visualViewport?.offsetTop ?? 0);
   const bottom = window.visualViewport
     ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
   const height = bottom - top;
@@ -432,6 +465,7 @@ function followCard(card: HTMLElement, result?: HTMLElement | null) {
 
 export function ResumeReview({
   name,
+  checks,
   document,
   activity,
   status,
@@ -444,6 +478,7 @@ export function ResumeReview({
   setFollow,
 }: {
   name: string;
+  checks?: ReviewChecks;
   document?: ReviewDocument;
   activity?: Activity;
   status: string;
@@ -465,23 +500,28 @@ export function ResumeReview({
   const visible = activity?.visible ?? (Object.keys(sections) as Section[]).filter(
     (key) => key !== "sections" || document?.template.sections.length,
   );
-  const acceptedTarget = activity?.paused ? undefined : activity?.target;
+  const target = showOriginal ? undefined : checks?.active;
+  const acceptedTarget = target ? (checks?.items.find(i=>i.itemId===target)?.section === "experience"
+    ? "story-"+target : target.startsWith("section-") ? target : "section-"+target)
+    : activity?.paused ? undefined : activity?.target;
   useLayoutEffect(() => {
     if (!follow) return;
     const result = acceptedTarget ? window.document.getElementById(acceptedTarget) : null;
-    const card = active ? window.document.getElementById("section-" + active) : result?.closest("section");
+    const card = target ? result : active ? window.document.getElementById("section-" + active) : result?.closest("section");
     if (!card) return;
     const align = () => followCard(card, result);
     align();
     const observer = new ResizeObserver(align);
     observer.observe(card);
+    const bar = window.document.querySelector(".check-bar.live");
+    if (bar) observer.observe(bar);
     window.visualViewport?.addEventListener("resize", align);
     return () => {
       observer.disconnect();
       window.visualViewport?.removeEventListener("resize", align);
     };
-  }, [follow, active, acceptedTarget]);
-  const scanning = !!activity;
+  }, [follow, active, acceptedTarget, target]);
+  const scanning = !!activity || !!checks?.live;
   useLayoutEffect(() => {
     if (!scanning || !follow) return;
     // Listen for user intent, not scroll events caused by Follow itself.
@@ -500,19 +540,24 @@ export function ResumeReview({
     };
   }, [follow, scanning, setFollow]);
   return (
-    <div className="resume-review" onClickCapture={event => {
+    <div className="resume-review" onFocusCapture={event=>{
+      if(checks?.live && event.target.closest("section, [role=tablist]")) setFollow(false);
+    }} onClickCapture={event => {
       const current = edit.current;
       if (!current || !(event.target instanceof Element) || current.field === event.target ||
           event.target.closest('[role="tablist"], .review-original')) return;
       edit.current = undefined;
       current.finish();
     }}>
-      <small>Resume workspace › {activity ? "Scan" : document ? "Review" : "Scan stopped"}</small>
+      <small>Resume workspace › {activity ? "Scan" : checks?.live ? "Evaluate" : document ? "Review" : "Scan stopped"}</small>
       <div className="review-row">
         <h1 tabIndex={-1}>{name}</h1>
-        <button className="main" disabled={!save || !!activity} onClick={save}>
-          Save resume
-        </button>
+        <div className="actions">
+          {!showOriginal && checks?.button}
+          <button className="main" disabled={!save || !!activity} onClick={save}>
+            Save resume
+          </button>
+        </div>
       </div>
       <div className="review-row">
         <p role="status">
@@ -532,6 +577,14 @@ export function ResumeReview({
         )}
       </div>
       {children}
+      {!showOriginal && checks?.options}
+      {checks?.status && <div className={"review-row check-bar"+(checks.live?" live":"")}>
+        {checks.status}
+        {checks.live && <div className="actions">
+          <button aria-pressed={follow} onClick={()=>setFollow(!follow)}>Follow {follow?"on":"off"}</button>
+          {checks.controls}
+        </div>}
+      </div>}
       {tabs && (
         <div role="tablist" aria-label="Resume view" className="input-method">
           {["Structured", "Original"].map(label => (
@@ -554,11 +607,12 @@ export function ResumeReview({
           ))}
         </div>
       )}
+      <Checks.Provider value={checks}>
       <Pending.Provider value={edit}>
         <div hidden={showOriginal} role={tabs ? "tabpanel" : undefined}
           id={id + "Structured-panel"} aria-labelledby={tabs ? id + "Structured" : undefined}>
           {!activity && document && (
-            <nav aria-label="Resume sections">
+            <nav aria-label="Resume sections" onClick={()=>{if(checks?.live)setFollow(false);}}>
               {visible.map((key) => (
                 <a key={key} href={"#section-" + key}>
                   {sections[key]}
@@ -581,11 +635,11 @@ export function ResumeReview({
               id={"section-" + key}
               key={key}
               aria-busy={active === key}
-              className={"section" + (active === key ? " running" : "")}
+              className={"section" + (active === key ? " running" : checks?.active===key ? " checking" : "")}
             >
               <h2>
                 {active === key && <span className="orb3 mini" aria-hidden="true" />}
-                {sections[key]}
+                {sections[key]} <Count part={key} />
               </h2>
               <div inert={!!activity}>
                 {document && change && (!activity || activity.completed?.has(key)) ? (
@@ -593,11 +647,13 @@ export function ResumeReview({
                 ) : (
                   <div className="waiting" />
                 )}
+                <Outcome itemId={key} />
               </div>
             </section>
           ))}
         </div>
       </Pending.Provider>
+      </Checks.Provider>
       {tabs && <div role="tabpanel" className="section review-original" id={id + "Original-panel"}
         aria-labelledby={id + "Original"} hidden={!showOriginal}>
         {showOriginal && original}
