@@ -157,7 +157,7 @@ Validate the proposed result in the context of the full role with the same pinne
 
 For a role summary, address the selected question about scope without turning the summary into an achievement list. For the overall Summary, check professional positioning against career evidence. Keep dates, quantities, attribution and qualifications intact. Changes to multiple bullets and removal suggestions are advisory only. Keep validated results only while wording, evidence and pinned guidance match.`,
 };
-export const defaults = {
+const singleRoleDefaults = {
   [rewriteFile]: `# Story rewrite
 
 ## Guide a role
@@ -204,6 +204,11 @@ Check Overall. Flag a material inconsistency, unsupported claim or unnecessary r
 ## Overall resume Summary (summary)
 Check Overall. Does the summary convey a clear professional focus or strengths, level or scope, and the strongest supported themes across roles? Compare it with the available career evidence and skills. Identify generic or exaggerated claims and redundant bullets that could be removed. Keep a concise, credible positioning statement. Do not require a job target, a metric or a single-project narrative. Do not treat missing batches as missing experience.`,
 };
+export const defaults = {
+  ...singleRoleDefaults,
+  [evaluationFile]: singleRoleDefaults[evaluationFile].replace("# Resume evaluation",
+    "# Resume evaluation\n\nEvaluate resume substance only. Ignore contact details as evidence. Do not score or suggest changes to personal contact information."),
+};
 type ResumeFile = keyof typeof defaults;
 export type Filename = ResumeFile | typeof interviewFile;
 const markdown = z.string().max(12000).regex(/\S/);
@@ -223,7 +228,7 @@ export function versions(files: Documents | undefined, filename: ResumeFile) {
   return (
     files?.[filename] ??
     (filename === evaluationFile
-      ? [evaluationV1, evaluationV2, evaluationV3, previousDefaults[evaluationFile], roleDefaults[evaluationFile], defaults[evaluationFile]]
+      ? [evaluationV1, evaluationV2, evaluationV3, previousDefaults[evaluationFile], roleDefaults[evaluationFile], singleRoleDefaults[evaluationFile], defaults[evaluationFile]]
       : [previousDefaults[filename], roleDefaults[filename], defaults[filename]])
   );
 }

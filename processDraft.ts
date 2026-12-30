@@ -303,12 +303,12 @@ const rangeJoin = String.raw`(?:[-–\u2014]|\b(?:to|or)\b)`;
 const condition = String.raw`(?:depending|if|unless|when|provided|assuming|as\s+long\s+as|subject\s+to)`;
 const correctionValue = String.raw`(?:between\s+${endpoint}\s+and\s+|${endpoint}\s*${rangeJoin}\s*)?${bareAmount}(?:\s*${timeUnit}(?:\s+${perInterview})?|\s+${perInterview}|(?=\s*(?:$|[.,;!?？\r\n]|\b(?:and|instead|${condition})\b|${sequence.source})))`;
 const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately|maybe|possibly|either)[\s,:;-]+)*${correctionValue}|${correctionValue}\s+instead)\b`;
-const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<correction>${correction}))`;
-const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}`, "gi");
+const timeFragment = String.raw`(?:${duration}|${perRoundTime})`;
+const alternativeTime = new RegExp(String.raw`\b(?:${correction}|or\s+${timeFragment}(?=\s*(?:[.,;!?]|$)))`, "gi");
+const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}|(?<correction>${alternativeTime.source})`, "gi");
 const attendance = String.raw`${cue}[\s,:;-]+${bareAmount}\s+(?:engineers?|people|interviewers?|panelists?|participants?|managers?|designers?)(?:\s+(?:will\s+)?attend)?`;
 const participantNote = String.raw`(?:each|every)\s+(?:(?:interviewer|participant)\s+(?:asks|gets)|(?:round|interview)\s+(?:covers|is\s+with))\s+(?:(?!\b(?:and|each|every|both)\b|${sequence.source})[a-z ])+`;
 const groupNote = new RegExp(String.raw`^[.,;]\s*(?:${participantNote}|${attendance}|(?:we\s+)?(?:starts?|ends?)\s+at\s+(?:${clockTime.source}|[01]?\d|2[0-3])(?:\s*[ap]m)?)(?=\s*(?:[.,;!?]|$))`, "i");
-const alternativeTime = new RegExp(String.raw`\b(?:${correction}|or\s+${timeFragment}(?=\s*(?:[.,;!?]|$)))`, "gi");
 
 function separatesGroups(text: string) {
   return roundParts(text.replace(/[.!?\r\n]+/g, ",")).some(part => {

@@ -176,8 +176,7 @@ export async function runRewrite<T>(
     row.usage = end.type === "complete" ? end.data.usage : end.usage;
     if (end.type !== "complete") throw Error();
     const raw = z.strictObject({records: z.array(z.unknown()).length(1)}).parse(end.data.feedback);
-    const { acceptsResult } = checkSelection(record.draft, true);
-    const result = validateChecks(request.task, raw, false, { acceptsResult })?.records[0];
+    const result = validateChecks(request.task, raw)?.records[0];
     if (!result) throw Error();
     row.outcome = "Completed";
     return result;
@@ -483,12 +482,11 @@ function Interview({
   );
 }
 
-export function ReviewInterview({ session, task, itemId, question, advice, acceptsResult }: {
+export function ReviewInterview({ session, task, itemId, question, advice }: {
   session: RewriteSession & {commitRewrite: (next: Resume["draft"], signal: AbortSignal) => Promise<boolean>};
   task: CheckTask;
   itemId: string;
   question: string;
-  acceptsResult: (value: string) => boolean;
   advice?: NonNullable<CheckRecord["review"]>["recommendations"][number];
 }) {
   const { workspace, record, activeRef, busy, ready, commitRewrite } = session;
@@ -531,29 +529,12 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
     The full source passage could not be verified. Check <a href={"#story-" + storyId}>this story</a> against the original. Restore the complete bullet and evaluate again, or edit it manually.
   </small>;
   const original = storyId ? currentBullet(item.stories!.find(s => s.storyId === storyId)!.fields) : item.fields[0].text;
-  const local = story && visibleStory(story, itemId);
+  if (story && visibleStory(story, itemId) !== original) return null;
   const profile = privatePatterns(record.draft.template);
-  if (story && (!local || maskContacts(local, profile) !== original)) return <small className="check-result">
-    A private line cannot be preserved safely. Separate private details from <a href={"#story-" + storyId}>this story</a> and evaluate again.
-  </small>;
-  const masked = !!story && original !== local;
-  // The adapter accepts only the intact public bullet and confirmed answer.
-  // Keep protected spans at their original offsets locally. Only a byte-for-byte
-  // match after masking can use the result of the role recheck.
-  function localWording(wording: string) {
-    if (!masked) {
-      if (maskContacts(wording, profile) !== wording) throw Error();
-      return wording;
-    }
-    if (!wording.startsWith(original.trim())) throw Error();
-    const restored = local! + wording.slice(original.trim().length);
-    if (restored.length > 1500 || maskContacts(restored, profile) !== wording) throw Error();
-    return restored;
-  }
   const filter = sharingFilter(record.draft.template);
-  const shareable = (value:string) => !value.includes(boundary) && maskContacts(value) === value && acceptsResult(value);
+  const shareable = (value:string) => !value.includes(boundary) && maskContacts(value, profile) === value;
   const safe = (value: string) => filter(value, workLine) && shareable(value);
-  const input = open && safe(answer) && (advice || (shareable(prompt) && [document, task.document].every(doc => shareableRunbook(doc, shareable)))) && rewriteRequest.safeParse(draftRequest(evaluation)).data;
+  const input = open && safe(answer) && (advice || [document, task.document].every(doc => shareableRunbook(doc, shareable))) && rewriteRequest.safeParse(draftRequest(evaluation)).data;
   const label = document.filename + " v" + document.version + " · " +
     task.document.filename + " v" + task.document.version;
   function close() {
@@ -579,12 +560,11 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
           const draft = rewrite.section === "story" ? composeRefinement(rewrite, feedback) : composeSummary(rewrite, feedback);
           if (!draft) throw Error();
           if (draft.question) {
-            if (!shareable(draft.question)) throw Error();
             return {question:draft.question};
           }
-          if (!draft.wording || (!story && !safe(draft.wording))) throw Error();
+          if (!draft.wording) throw Error();
           if (story) {
-            const wording = localWording(draft.wording);
+            const wording = draft.wording;
             if (!supportedNumbers({...story, wording, confirmation:{
               wording, answer:rewrite.answer, previousAnswers:confirmedAnswers(story),
             }})) throw Error();
@@ -602,7 +582,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
           if (storyId) return {question: remaining?.question ?? remaining?.reason ??
             "This role still has gaps and the selected story was not verified."};
           const followUp = row.gap?.question;
-          if (!followUp || !shareable(followUp)) throw Error();
+          if (!followUp) throw Error();
           return {question:followUp};
         });
       if (result.wording) setProposal({wording: result.wording, row: result.row, requestId, revision: record.draft.revision + 1});
@@ -631,7 +611,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
         const target = d.companies.flatMap(c => c.roles).find(r => r.id === itemId)?.stories.find(s => s.id === storyId);
         if (!target) throw Error();
         const previousAnswers = confirmedAnswers(target);
-        target.wording = localWording(proposal.wording);
+        target.wording = proposal.wording;
         target.confirmation = {roleId:itemId, wording:target.wording, answer:answer.trim(), previousAnswers};
         if (target.detected) target.detected = false;
         target.approved = false;
@@ -690,7 +670,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
       </label>
       <small>Use a complete sentence. Keep any qualifications.</small>
       {answer.trim() && !input && <p role="alert">Check the length and remove private details from your answer or rules.</p>}
-      <small>Send this summary, your answer, rules, career evidence and skills to {profileLabel(model.provider,model.profileName)} for drafting and checking. Profile stays local. Up to two calls may incur charges.</small>
+      <small>Send this summary, your answer, rules, career evidence and skills to {profileLabel(model.provider,model.profileName)} for drafting and checking. Profile stays local. Other evaluated text may contain personal details. Up to two calls may incur charges.</small>
       <div className="actions">
         <button className="main" disabled={!ready || !input} onClick={send}>{retry ? "Retry" : "Confirm and continue"}</button>
         <button onClick={close}>Cancel</button>
@@ -703,7 +683,6 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
   return <div className="summary-rewrite">
     {!running && !proposal && JSON.stringify(record.draft.evaluation?.document) !== JSON.stringify(task.document) &&
       <small>This earlier finding will be checked against {task.document.filename} v{task.document.version}.</small>}
-    {masked && <small>Private details are hidden here and will stay unchanged in your draft.</small>}
     {message && <p role="status">{message}</p>}
     {running ? <>
       <p role="status">{running} · {label}</p>
@@ -728,7 +707,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
         <details><summary>Review exact request</summary>
           <pre className="source" tabIndex={0}>{rewriteMessage(input.task)}</pre>
         </details>
-        <small>Up to two calls send this recommendation, confirmed answer, this role’s evidence and {label}. The second checks the proposed text with the same evidence. Profile stays local. Usage may incur charges.</small>
+        <small>Up to two calls send this recommendation, confirmed answer, this role’s evidence and {label}. The second checks the proposed text with the same evidence. Profile stays local. Other evaluated text may contain personal details. Usage may incur charges.</small>
         <label className="choice"><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
           I confirm these facts and reviewed the selected evidence, including the original story and its qualifications</label>
       </> : answer.trim() && <p role="alert">Remove private details or shorten the evidence before sharing.</p>}

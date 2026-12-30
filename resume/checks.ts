@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { boundary, maskContacts } from "./rolePrivacy.ts";
 import { provider, providers } from "../agents.ts";
 import { criteria, rubric, runbook, sameRunbook } from "./rubric.ts";
 import {
@@ -14,13 +13,13 @@ export const checkInstructions = [
   "Return exactly one record per item in order. Copy itemId then roleId first. Each role is one position. Apply Work Experience to its context, fields and stories together, even if older guidance describes individual findings. Never borrow evidence from another role.",
   "For role set gap and secondGap null. Supply review with one short verdict (220 characters max) and up to five prioritized story recommendations and one role-context recommendation. Pass with no advice or keep only. Use state gap for any refine, combine, omit or rework. Never force suggestions.",
   "Within that same review, explicitly set summaryState to pass or gap when a roleSummary field is present, otherwise null. A gap needs exactly one rework recommendation citing roleSummary, in addition to any independently useful story recommendations. Evaluate personal remit separately from team scope. Do not invent a gap or assume an absent summary needs one.",
-  "The █ marker separates exact source passages where private text was withheld. Never quote across it, copy it, infer hidden details or treat redactions as gaps. Only evaluate the remaining evidence.",
+  "Evaluate resume substance only. Ignore contact details as evidence. Do not assess, repeat or request personal contact information.",
   "Each recommendation has an action, reason (180 characters max), question (null or one focused question ending in ?, max 180), and evidence. Copy storyId (null for roleSummary or heading), fieldId and a unique verbatim quote (6 to 300 characters or the entire shorter field). Combine requires two different stories. Keep, refine and omit target one story. Rework targets roleSummary when present, otherwise heading. Ask a question for rework. Use each target at most once. Omit is advisory only. Only quote this role in verdicts and advice.",
   "For other sections set review and secondGap null. Use Overall, one gap or pass with gap null. Copy fieldId and a unique exact quote as above. Give a reason up to 220 characters and one question ending in ? up to 180 characters.",
   "Use ruleBySection. Finish with overall Summary using professional positioning only, never a single-project narrative. Compare with roles and skills including careerEvidence. Never return records for context or infer gaps from omitted evidence.",
 ].join(" ");
 
-export const checkVersion = 5;
+export const checkVersion = 6;
 const document = documentSchema(evaluationFile);
 const id = z.string().min(1).max(100);
 const field = z.strictObject({ fieldId: id, text: z.string().regex(/\S/) });
@@ -248,7 +247,7 @@ const candidate = record.extend({
   secondGap: z.unknown().optional(),
 });
 function visibleQuote(text: string | undefined, quote: string) {
-  return !!text && !quote.includes(boundary) && quote.trim().length >= Math.min(6, text.trim().length) &&
+  return !!text && quote.trim().length >= Math.min(6, text.trim().length) &&
     quote.length <= 300 && text.includes(quote) && text.indexOf(quote) === text.lastIndexOf(quote);
 }
 
@@ -324,7 +323,7 @@ export function validateChecks(
   task: CheckTask,
   value: unknown,
   fromServer = false,
-  options: { acceptsResult?: (value: string) => boolean; savedVersion?: number } = {},
+  options: { savedVersion?: number } = {},
 ) {
   const parsed = z
     .strictObject({
@@ -349,15 +348,6 @@ export function validateChecks(
     if (!target || target.roleId !== result.roleId) continue;
     const { itemId, roleId, state } = result;
     const legacy = (options.savedVersion ?? task.version) < 5;
-    const content = result.review
-      ? [result.review.verdict, ...result.review.recommendations.flatMap(r =>
-          [r.reason, r.question])]
-      : [result.gap, result.secondGap].flatMap(value => {
-          const gap = finding.safeParse(value).data;
-          return gap ? [gap.reason, gap.question] : [];
-        });
-    if (!legacy && content.some(text => text && (text.includes(boundary) ||
-      maskContacts(text) !== text || options.acceptsResult?.(text) === false))) continue;
     if (target.section === "role") {
       const review = groundedReview(target, result, legacy);
       if (review) records.push({ itemId, roleId, state, gap: null, review });

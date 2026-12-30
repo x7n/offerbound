@@ -2,7 +2,6 @@ import type { Template } from "./template";
 import { safeLine, wrappedPrivateLabel } from "./roles";
 import { scanFieldLimit } from "./scan";
 
-// Keep the same private-value boundaries for scan and optional evaluation.
 export function privatePatterns(
   t: Template,
   headlineNames: Iterable<string> = [],

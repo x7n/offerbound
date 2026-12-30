@@ -1,7 +1,5 @@
-import { actionVerb, bullet, extractUrls, phoneText, privateToken, workProse } from "./roles.ts";
+import { actionVerb, extractUrls, phoneText, privateToken, workProse } from "./roles.ts";
 
-// Every run between boundaries is a verbatim slice of the same source field.
-// Keep boundaries in place through batching, retries and quote validation.
 export const boundary = "█";
 
 const contacts = [
@@ -12,7 +10,6 @@ const contacts = [
   /\b(?:github|linkedin|social)[ _-]+(?:user[ _-]*name|handle|account|profile|id)\s+[\w.-]+/giu,
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
-const marker = bullet.source.slice(1);
 export function hasPrivateLabel(value: string) {
   return value.search(privateToken) >= 0;
 }
@@ -21,15 +18,11 @@ function privateList(text: string) {
   const sentence = text.match(/(?<=[.!?])\s+([A-Za-z]+[ \t]+[\p{Ll} \t-]+[.!?])\s*$/u);
   return sentence && actionVerb.test(sentence[1]) ? text.slice(0, sentence.index) : text;
 }
-const listSeparator = new RegExp(String.raw`[,，;|:：=＝\t\n]|${marker}`, "gu");
-// Match concrete spans in work prose. The more conservative safeLine rules
-// still govern scan, Profile and supporting sections.
-export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<string>) {
+export function maskContacts(text: string, profile: RegExp[] = []) {
   const spans: [number, number][] = [];
   function add(start: number, value: string) {
     if (!value) return;
     spans.push([start, start + value.length]);
-    hidden?.add(value.toLowerCase());
   }
   for (const pattern of [...contacts, ...profile])
     for (const match of text.matchAll(pattern)) add(match.index, match[0]);
@@ -62,12 +55,7 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
     const value = text.slice(start, labels[index + 1]?.index);
     const end = known.get(start);
     if (!reference && end && /^[ \t]+(?:for|to|with)[ \t]+[\p{Ll} -]+[.!?]?\s*$/u.test(value.slice(end - start))) continue;
-    const list = privateList(value);
-    add(start, list);
-    for (const entry of list.split(listSeparator)) {
-      const name = entry.trim().replace(/\.$/, "");
-      if (/\p{L}/u.test(name)) hidden?.add(name.toLowerCase());
-    }
+    add(start, privateList(value));
   }
   if (!spans.length) return text;
   let end = 0, result = "";

@@ -22,20 +22,17 @@ export function checkSelection(
   file?: CheckTask["document"],
   version: number = checkVersion,
 ) {
-  const historical = version < 5; // v4 grouped roles but excluded a whole field on any contact match.
+  const legacy = version < 5;
   const items: CheckItem[] = [];
-  const excluded = new Map<string, "profile" | "contact" | "size">();
-  const partial = new Set<string>();
-  const hiddenSummaries = new Map<string, "profile" | "contact">();
-  const safe = sharingFilter(t);
-  const profile = privatePatterns(t);
-  const protectedSpans = new Set<string>();
-  const maskedSummaries = new Set<string>();
+  const excluded = new Set<string>();
+  const maskedRoles = new Set<string>();
+  const safe = version < 6 ? sharingFilter(t) : undefined;
+  const profile = version === 5 ? privatePatterns(t) : undefined;
   function project(text: string, id: string) {
-    const projected = maskContacts(text, profile, protectedSpans);
+    const projected = maskContacts(text, profile);
     if (projected === text) return text;
     omitted = true;
-    partial.add(id);
+    maskedRoles.add(id);
     // A fully hidden leading/trailing line can be removed. Interior masks
     // stay in place so a quote never bridges two disjoint source passages.
     const lines = projected.split("\n");
@@ -43,11 +40,6 @@ export function checkSelection(
     const start = lines.findIndex(visible);
     if (start < 0) return "";
     return lines.slice(start, lines.findLastIndex(visible) + 1).join("\n");
-  }
-  function acceptsResult(text: string) {
-    const lower = text.toLowerCase();
-    for (const span of protectedSpans) if (lower.includes(span)) return false;
-    return !profile.some(pattern => text.search(pattern) !== -1);
   }
   let omitted = false;
   const oversized: string[] = [];
@@ -64,61 +56,46 @@ export function checkSelection(
     fields = fields.filter((f) => f.text.trim());
     if (!fields.length) return;
     if (fields.some((f) => f.text.length > scanFieldLimit)) {
-      excluded.set(itemId, "size");
+      excluded.add(itemId);
       oversized.push(label);
       return;
     }
-    if (!historical && roleId) {
-      const original = fields;
-      fields = fields.map(f => ({...f, text:project(f.text, itemId)})).filter(f => f.text.trim());
-      if (section === "roleSummary" && fields[0]?.text !== original[0].text) maskedSummaries.add(itemId);
-      if (!fields.length || (section === "experience" && !fields.some(f => f.fieldId === "contribution"))) {
-        excluded.set(itemId, original.some(f => !safe(f.text, () => true)) ? "profile" : "contact");
-        return;
+    if (profile && roleId) {
+      fields = fields.map(f => ({ ...f, text: project(f.text, roleId) })).filter(f => f.text.trim());
+      if (!fields.length || (section === "experience" && !fields.some(f => f.fieldId === "contribution"))) return;
+      context = "";
+    } else if (safe) {
+      const work =
+        section === "experience" ||
+        section === "roleSummary" ||
+        section === "summary";
+      const allowed = (text: string) => safe(text, work ? workLine : undefined);
+      const blocked = fields.find((f) => !allowed(f.text));
+      if (blocked) {
+        omitted = true;
+        if (section === "skills" || section === "education") {
+          fields = fields.filter((f) => allowed(f.text));
+        } else if (
+          (section === "roleSummary" || section === "summary") &&
+          fields.length === 1
+        ) {
+          const lines = blocked.text.split("\n").filter((line) => line.trim());
+          const retained = lines.filter(allowed);
+          const contactsOnly = lines.every(
+            (line) =>
+              allowed(line) ||
+              /^\s*(?:email|phone|linkedin|github)\s*:\s*\S+\s*$/i.test(line),
+          );
+          fields =
+            contactsOnly &&
+            retained.length === 1 &&
+            blocked.text.indexOf(retained[0]) ===
+              blocked.text.lastIndexOf(retained[0])
+              ? [{ ...blocked, text: retained[0] }]
+              : [];
+        } else fields = [];
+        if (!fields.length) return;
       }
-      labels.set(itemId, label);
-      items.push({ section, itemId, roleId, context:"", fields });
-      return;
-    }
-    const work =
-      section === "experience" ||
-      section === "roleSummary" ||
-      section === "summary";
-    const allowed = (text: string) => safe(text, work ? workLine : undefined);
-    const blocked = fields.find((f) => !allowed(f.text));
-    if (blocked) {
-      omitted = true;
-      // Keep intact source fields or whole lines only. Never join across a
-      // hidden span or send a partial summary for a rewrite.
-      if (section === "skills" || section === "education") {
-        fields = fields.filter((f) => allowed(f.text));
-      } else if (
-        (section === "roleSummary" || section === "summary") &&
-        fields.length === 1
-      ) {
-        const lines = blocked.text.split("\n").filter((line) => line.trim());
-        const retained = lines.filter(allowed);
-        const contactsOnly = lines.every(
-          (line) =>
-            allowed(line) ||
-            /^\s*(?:email|phone|linkedin|github)\s*:\s*\S+\s*$/i.test(line),
-        );
-        fields =
-          contactsOnly &&
-          retained.length === 1 &&
-          blocked.text.indexOf(retained[0]) ===
-            blocked.text.lastIndexOf(retained[0])
-            ? [{ ...blocked, text: retained[0] }]
-            : [];
-      } else fields = [];
-      if (!fields.length) {
-        excluded.set(
-          itemId,
-          safe(blocked.text, () => true) ? "contact" : "profile",
-        );
-        return;
-      }
-      partial.add(itemId);
     }
     labels.set(itemId, label);
     items.push({
@@ -135,7 +112,7 @@ export function checkSelection(
       const start = items.length;
       const visible = (v: string | undefined) => {
         if (!v) return false;
-        if (safe(v)) return true;
+        if (!safe || safe(v)) return true;
         omitted = true;
         return false;
       };
@@ -145,20 +122,20 @@ export function checkSelection(
         role.team,
         role.dates,
       ];
-      const projectDetails = (values: string[]) => historical || !role.id
+      const projectDetails = (values: string[]) => !profile || !role.id
         ? values.filter(visible)
         : values.map(value => project(value, role.id!)).filter(Boolean);
       const headingParts = projectDetails(details);
       const tokens = role.skills ?? [];
-      const skills = projectDetails(tokens.some(hasPrivateLabel) ? [tokens.join("\n")] : tokens);
-      const context = historical ? [
+      const skills = projectDetails(safe && tokens.some(hasPrivateLabel) ? [tokens.join("\n")] : tokens);
+      const context = legacy ? [
         ...headingParts,
-        ...(role.summary && safe(role.summary, workLine) ? [role.summary] : []),
+        ...(role.summary && safe?.(role.summary, workLine) ? [role.summary] : []),
         ...skills,
       ].join(" · ") : "";
       for (const [index, story] of role.stories.entries()) {
         if (!story.id || !role.id || !story.contribution.trim()) continue;
-        const wording = historical && !story.approved ? story.contribution : visibleStory(story, role.id);
+        const wording = legacy && !story.approved ? story.contribution : visibleStory(story, role.id);
         add(
           "experience",
           story.id,
@@ -191,27 +168,17 @@ export function checkSelection(
         const label = "Role " + roleNumber;
         labels.set(role.id, label);
         const ids = [role.id, ...role.stories.map(s => s.id).filter((id): id is string => !!id)];
-        if (ids.some(id => excluded.get(id) === "size")) {
-          excluded.set(role.id, "size");
+        if (ids.some(id => excluded.has(id))) {
+          excluded.add(role.id);
           continue;
-        }
-        if (ids.some(id => excluded.has(id) || partial.has(id)) ||
-          headingParts.length !== details.filter(Boolean).length ||
-          skills.length !== (role.skills ?? []).length) partial.add(role.id);
-        const hidden = excluded.get(role.id);
-        if (hidden && hidden !== "size") {
-          hiddenSummaries.set(role.id, hidden);
-          excluded.delete(role.id);
         }
         const heading = headingParts.join(" · ");
         const fields = parts.find(i => i.section === "roleSummary")?.fields ?? [];
         if (heading) fields.push({fieldId: "heading", text: heading});
         const stories = parts.filter(i => i.section === "experience")
           .map(i => ({ storyId: i.itemId, fields: i.fields }));
-        if (!historical && !stories.length && !fields.some(f => f.fieldId === "roleSummary") && partial.has(role.id)) {
-          excluded.set(role.id, hidden ?? "contact");
-          continue;
-        }
+        if (profile && !stories.length && !fields.some(f => f.fieldId === "roleSummary") &&
+            (maskedRoles.has(role.id) || skills.length !== tokens.length)) continue;
         if (!stories.length && !fields.length) continue;
         items.push({section: "role", itemId: role.id, roleId: role.id,
           context: skills.join(" · "), fields, stories});
@@ -222,7 +189,7 @@ export function checkSelection(
     "skills",
     "Skills",
     t.skills.flatMap(({ label, value }, i) => {
-      if (safe(label) && safeLine(label + ":")) return [{ fieldId: "skill-" + i, text: value }];
+      if (!safe || (safe(label) && safeLine(label + ":"))) return [{ fieldId: "skill-" + i, text: value }];
       omitted = true;
       return [];
     }),
@@ -253,10 +220,6 @@ export function checkSelection(
     task: selection(items, runbooks?.at(-1), file),
     omitted,
     excluded,
-    hiddenSummaries,
-    maskedSummaries,
-    acceptsResult,
-    partial,
     labels,
     oversized,
   };
@@ -366,7 +329,6 @@ export function retryChecks(batches: CheckRequest[], completed: CheckRecord[]) {
   });
 }
 
-// Project the same privacy-filtered evidence into a single-item recheck.
 // No other role or Profile fields travel with a role summary.
 export function summaryCheck(
   task: CheckTask,

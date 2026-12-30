@@ -695,8 +695,12 @@ Scans show the [tested Settings default](#optional-local-agents).
 Check the model and scope under **Scan options and limits** before choosing
 a file, dropping it or selecting **Scan text**. Import uses one extraction
 request. Profile stays local. Choose **Evaluate resume** separately to check
-the reviewed content against the saved Markdown runbook. The request count
-is shown before evaluation. Change runbooks under **Settings > Runbooks**.
+the reviewed content against the saved Markdown runbook. Before approving,
+check the displayed request count and review the text for personal details.
+The separate Profile section stays local. Supported sections are sent as
+written, including email, phone or social details repeated there. The agent
+is instructed to ignore contact details and evaluate resume substance.
+Retries, guidance and rechecks use the same evidence within their scope. Change runbooks under **Settings > Runbooks**.
 Earlier findings keep their original rule version.
 
 If the default changes, is retested or becomes unavailable while the

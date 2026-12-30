@@ -63,6 +63,25 @@ function outcomes(task: CheckTask): CheckRecord[] {
   };
   return records;
 }
+test("explicit evaluation discloses and sends supported text verbatim", async ({ page }) => {
+  const summary = "Managed releases with alex@example.test and @release_team.";
+  const story = "Built account recovery workflows. Phone: (212) 555-9876.";
+  await upload(page);
+  for (const [label, text] of [["Role title", "Senior Account Manager"], ["Role summary", summary], ["Story 1", story]]) {
+    await page.getByRole("button", { name: "Edit " + label }).first().click();
+    const field = page.getByLabel(label, { exact: true });
+    await field.fill(text);
+    await field.press("Enter");
+  }
+  await expect(page.locator(".check-options > small").first()).toBeVisible();
+  await expect(page.locator(".check-options > small").first()).toContainText("Profile stays local. Other evaluated text may contain personal details.");
+  const task = await start(page);
+  expect(task.items[0].fields).toContainEqual({ fieldId: "roleSummary", text: summary });
+  expect(task.items[0].stories![0].fields[0].text).toBe(story);
+  expect(checkMessage(task)).toContain("Senior Account Manager");
+  expect(checkMessage(task)).not.toMatch(/Alex Rivera|Northern Lights|US citizen|Pacific|Seattle/);
+});
+
 test("only reviewed evidence in role order, eligible Summary last", () => {
   const draft = fixture();
   const { task } = checkSelection(draft, true);
@@ -75,7 +94,7 @@ test("only reviewed evidence in role order, eligible Summary last", () => {
   expect(scan.approval?.input.task.summary).toBe(draft.template.summary);
   expect(JSON.stringify(scan.approval!.input)).not.toMatch(canary);
   draft.companies[0].roles[0].stories[0].contribution += " Pacific";
-  expect(JSON.stringify(checkSelection(draft, true))).not.toContain("Pacific");
+  expect(checkMessage(checkSelection(draft, true).task)).toContain("Built release tools. Pacific");
 });
 
 test("unknown, duplicate, cross-role, stale and malformed recommendations cannot pass", () => {
@@ -524,30 +543,30 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   await expect(field).toHaveValue(first.document.markdown);
   await field.fill(rule);
   await dialog.getByText("Save changes").click();
-  await expect(page.getByText("resume-evaluation.md saved as v7.")).toBeVisible();
+  await expect(page.getByText("resume-evaluation.md saved as v8.")).toBeVisible();
   await expect(row).toBeFocused();
   await page.goBack();
   await respond(first);
-  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v6");
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v7");
   await expect(page.locator('.role-review[data-state="gap"]')).toContainText("Which release step");
   const earlier = page.locator(".role-review").first();
   await earlier.getByText("Help me rewrite").click();
-  await expect(earlier).toContainText("This earlier finding will be checked against resume-evaluation.md v7");
+  await expect(earlier).toContainText("This earlier finding will be checked against resume-evaluation.md v8");
   await earlier.getByText("Cancel",{exact:true}).click();
   const second = await start(page, "Evaluate again", 2);
   expect(second.items).toEqual(first.items);
-  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 7 });
+  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 8 });
   await respond(second);
   await expect(page.locator('.role-review[data-state="gap"]')).toContainText("Which teams adopted");
   await page.getByText("Save resume", { exact: true }).click();
   await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
   await page.reload();
   await page.getByText("Open resume", { exact: true }).click();
-  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v7");
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v8");
   await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText("Earlier evaluations (1)", { exact: true }).click();
   await page.locator("summary").filter({ hasText: /Resume review v1 · Revision/ }).click();
-  await expect(page.getByText("resume-evaluation.md · v6", { exact: true })).toBeVisible();
+  await expect(page.getByText("resume-evaluation.md · v7", { exact: true })).toBeVisible();
   await expect(page.getByText(/Which release step became easier/).first()).toBeVisible();
 });
 
@@ -602,7 +621,7 @@ test("legacy per-story findings reopen under the original Markdown", async ({pag
   const fresh = await start(page,"Evaluate again");
   const message = JSON.parse(checkMessage(fresh));
   expect(message.document).toEqual(activeDocument(undefined,evaluationFile));
-  expect(message.document.version).toBe(6);
+  expect(message.document.version).toBe(7);
   expect(message.ruleBySection.role).toContain("one verdict per position");
   expect(message.overrides).toEqual({});
   expect(message.items.map((i:{section:string})=>i.section)).toEqual(["role","role","skills","education","summary"]);
@@ -799,7 +818,9 @@ test("role context is carried across batches without another role's evidence or 
   expect(limited).not.toContain("Role 1 summary");
   expect(requests.flatMap(r => r.task.items.map(i => i.itemId))).toEqual(selected.task.items.map(i => i.itemId));
   expect(requests.every(r => checkRequest.safeParse(r).success)).toBe(true);
-  expect(JSON.stringify(requests)).not.toMatch(canary);
+  expect(JSON.stringify(requests)).not.toMatch(/Alex Rivera|alex@example|555-0131|Seattle|US citizen|https:|Northern Lights/);
+  const searchItem = requests.flatMap(r => r.task.items).find(i => i.itemId === search.id)!;
+  expect(searchItem.stories![1].fields).toContainEqual({ fieldId: "contribution", text: "Pacific" });
   const batch = requests.find(r => r.task.items.some(i => i.itemId === platform.id))!.task;
   const item = batch.items.find(i => i.itemId === platform.id)!;
   expect(item.earlierStories).toBeUndefined();
@@ -812,7 +833,8 @@ test("role context is carried across batches without another role's evidence or 
   expect(long.requests.every(r => checkRequest.safeParse(r).success)).toBe(true);
   platform.summary = "Pacific";
   search.summary = " ";
-  expect(checkSelection(draft, true).task.items.some(i => i.fields.some(f => f.fieldId === "roleSummary"))).toBe(false);
+  const summaries = checkSelection(draft, true).task.items.flatMap(i => i.fields.filter(f => f.fieldId === "roleSummary"));
+  expect(summaries).toEqual([{ fieldId: "roleSummary", text: "Pacific" }]);
 });
 
 test("before and after, a duty and role context use the same pinned Markdown", () => {
@@ -822,7 +844,7 @@ test("before and after, a duty and role context use the same pinned Markdown", (
   duty.contribution = "Maintained the release checklist.";
   const { task } = checkSelection(draft, true);
   const { document, items } = JSON.parse(checkMessage(task));
-  expect(document.version).toBe(6);
+  expect(document.version).toBe(7);
   for (const phrase of ["broken, slow, risky or costly","who benefited","qualitative result","personal remit","Reuse answers"])
     expect(document.markdown).toContain(phrase);
   expect(items[0].stories[0].fields[0].text).toBe(clean.contribution);
@@ -955,7 +977,7 @@ for (const section of ["roleSummary", "summary"] as const) {
       await region.getByRole("textbox").fill(answer);
       const input = await start(page,"Confirm and continue",2);
       expect(input).toMatchObject({section:"role",document:{version:4,markdown:guidance},
-        evaluation:{document:{version:7,markdown:evaluation},items:[target]},
+        evaluation:{document:{version:8,markdown:evaluation},items:[target]},
         pending:{operation:"summary",index:0,question:gap.question,answer}});
       const proposal = {roleId,status:"proposal",message:"Check your remit.",next:null,
         edits:[{operation:"summary",index:0,includeOriginal:false,support:null}]};
@@ -992,7 +1014,7 @@ for (const section of ["roleSummary", "summary"] as const) {
       const input = await send(2);
       expect(input).toMatchObject({kind: "resumeRewrite", section, answer,
         document: {version: 4, markdown: guidance},
-        evaluation: {document: {version: 7, markdown: evaluation}, items: [{itemId, section:target.section}]}});
+        evaluation: {document: {version: 8, markdown: evaluation}, items: [{itemId, section:target.section}]}});
       expect(JSON.stringify(input)).not.toMatch(canary);
       expect(JSON.stringify(input)).toContain("Built release tools.");
       expect(JSON.stringify(input)).not.toContain("Built the index.");
@@ -1095,7 +1117,7 @@ test("summary rewrite cancellation and a changed draft reject late results", asy
   expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(3);
 });
 
-test("work product labels remain eligible while identity and contact canaries stay local", () => {
+test("work product labels and contact details remain intact in evaluated fields", () => {
   const draft = fixture();
   const role = draft.companies[0].roles[0];
   const check = (text: string) => {
@@ -1112,34 +1134,33 @@ test("work product labels remain eligible while identity and contact canaries st
   for (const value of ["Alex Rivera", "alex@example.test", "Pacific", "US citizen", "Seattle, WA",
     "https://example.test/private", "Phone: 415-555-0131", "GitHub (username): hidden-handle", "Email: private@example.test", "Name: Secret Person", "Location: Private City", "Address: 12 Example Street"]) {
     const result = check(product + " " + value);
-    expect(result.task.items[0].fields[0].text).toContain(product);
-    expect(checkMessage(result.task)).not.toContain(value);
-    expect(checkMessage(result.task)).not.toMatch(/hidden-handle|Secret Person|Private City|12 Example Street|555-0131|private@example/);
+    expect(result.task.items[0].fields[0].text).toBe(product + " " + value);
   }
-  for (const label of ["Client contact for this role", "Names of leads", "Team links", "Work phones", "Alternate e-mails"]) {
-    const request = check("Managed releases, " + label + ", Avery Finch; Casey Brook.");
-    expect(checkMessage(request.task)).toContain("Managed releases");
-    expect(checkMessage(request.task)).not.toMatch(/Avery Finch|Casey Brook/);
-  }
-  for (const label of ["social media", "email delivery infrastructure", "location-based alerts", "GitHub Actions", "GitHub checks"]) {
-    const request = check("Managed releases, " + label + ": hidden-handle");
-    expect(checkMessage(request.task)).not.toContain("hidden-handle");
-  }
-  for (const prefix of ["Managed releases, ", "Managed ", "Managed releases | ", "Managed releases\n"]) {
-    for (const term of ["social media", "GitHub checks", "location-based alerts"]) {
-      expect(checkMessage(check(prefix + term + " ◆ hidden-handle").task)).not.toContain("hidden-handle");
-    }
-  }
-  const clause = "Built location-based alerts, reducing latency by 30%.";
-  expect(checkMessage(check(clause).task)).toContain(clause);
-  for (const label of ["Updated Social Media Handle", "Managed Social Media Account", "Updated Social Media Username",
-    "Updated the Email Delivery ID", "Preferred Social Media", "Registered Email Delivery", "Preferred GitHub Checks"]) {
-    expect(checkMessage(check(label + " mira123").task)).not.toContain("mira123");
-  }
-  const partial = check(product + "\nEmail: private@example.test");
-  expect(partial.partial.has(role.id!)).toBe(true);
-  expect(checkMessage(partial.task)).not.toContain("private@example.test");
-  expect(partial.task.items.find(i=>i.section==="role")?.fields.find(f=>f.fieldId==="roleSummary")?.text).toBe(product);
+  const text = product + "\nEmail: private@example.test";
+  expect(check(text).task.items[0].fields[0].text).toBe(text);
+  const historical = checkSelection(draft, true, undefined, 5).task;
+  expect(historical.items[0].fields[0].text).toBe(product);
+  expect(checkMessage(historical)).not.toContain("private@example.test");
+});
+
+test("evaluation keeps supported sections even when they overlap Profile", () => {
+  const draft = fixture();
+  const role = draft.companies[0].roles[0];
+  role.title = "Senior Account Manager";
+  role.team = "Pacific";
+  role.skills = ["SQL", "GitHub: @team"];
+  role.stories[0].context = "Support via alex@example.test";
+  role.stories[0].outcome = "Migrated (415) 555-0131";
+  draft.template.education = "Seattle, WA";
+  draft.template.skills[0].value = "https://github.com/example";
+  draft.template.summary = "Reach @team for support.";
+  draft.template.sections.at(-1)!.value = "Issued to Alex Rivera";
+  const { task } = checkSelection(draft, true);
+  const message = checkMessage(task);
+  for (const text of [role.title, role.team, ...role.skills, role.stories[0].context, role.stories[0].outcome,
+    draft.template.education, draft.template.skills[0].value, draft.template.summary, draft.template.sections.at(-1)!.value])
+    expect(message).toContain(text);
+  expect(message).not.toMatch(/US citizen|Northern Lights/);
 });
 
 test("save an uploaded resume under its own name without creating extra versions", async ({page}) => {
@@ -1208,7 +1229,7 @@ test("normal intake keeps location, contact products and GitHub work without a p
   await expect(page.locator(".review-role").last().locator(".role-summary .check-result")).toHaveCount(0);
 });
 
-test("masked summaries and stories keep distinct context and contribution findings through retry and reopen", async ({page}) => {
+test("verbatim summaries and stories keep distinct context and contribution findings through retry and reopen", async ({page}) => {
   const scope = "Our team ran location search for shoppers.";
   const product = "Built a contact management platform";
   const github = "Automated GitHub checks";
@@ -1230,7 +1251,8 @@ test("masked summaries and stories keep distinct context and contribution findin
   expect(task.items.map(i=>i.section)).toEqual(["role","role","skills","education","summary"]);
   expect(task.document.markdown).toContain("recruiter or hiring manager");
   expect(task.document.markdown).toContain("personal remit unclear");
-  expect(checkMessage(task)).not.toMatch(privateData);
+  expect(checkMessage(task)).not.toMatch(canary);
+  expect(checkMessage(task)).toContain("scope-canary@work.test");
   const [first] = task.items;
   expect(first.fields[0].text).toContain(scope);
   expect(first.stories!.map(s=>s.fields[0].text)).toEqual([expect.stringContaining("for sellers."),expect.stringContaining(github)]);
@@ -1246,7 +1268,7 @@ test("masked summaries and stories keep distinct context and contribution findin
   ]};
   const complete = async (rows:unknown[])=>push(page,{type:"complete",data:{feedback:{records:rows},usage:{}}},true);
   const untrusted = structuredClone(records[0]);
-  untrusted.review!.verdict = "Personal details: scope-canary@work.test";
+  untrusted.review!.recommendations[0].evidence[0].quote = "A passage missing from the role";
   await push(page,{type:"evaluation",records:[untrusted],active:null});
   await expect(page.locator(".check-bar")).toContainText("0/5 checked");
   await complete([untrusted,...records.slice(1,-1)]);
@@ -1255,16 +1277,18 @@ test("masked summaries and stories keep distinct context and contribution findin
   const retry = await start(page,"Retry unchecked",2);
   expect(retry.items.map(i=>i.section)).toEqual(["role","summary"]);
   expect(retry.items[0]).toEqual(first);
-  expect(checkMessage(retry)).not.toMatch(privateData);
+  expect(checkMessage(retry)).not.toMatch(canary);
+  expect(checkMessage(retry)).toContain("scope-canary@work.test");
   await complete([records[0]]);
   await expect(roles.first().locator(".role-review")).toContainText("Which search component");
   await expect(roles.first().locator(".role-review li")).toHaveCount(3);
   const overview = await start(page,"Retry unchecked",3);
   expect(overview.items[0].careerEvidence?.join(" ")).toContain(github);
-  expect(checkMessage(overview)).not.toMatch(privateData);
+  expect(checkMessage(overview)).not.toMatch(canary);
+  expect(checkMessage(overview)).toContain("scope-canary@work.test");
   await complete([records.at(-1)]);
   await expect(page.locator(".check-bar")).toContainText("5/5 checked");
-  await expect(page.locator(".check-bar")).toContainText("Limited context");
+  await expect(page.locator(".check-bar")).not.toContainText("Limited context");
   await expect(roles.first().getByText("Guide me through this role summary")).toHaveCount(0);
   await expect(roles.first().getByText("Help me rewrite")).toHaveCount(2);
   await expect(roles.last().locator(".role-review")).toContainText("Clear remit");
@@ -1288,14 +1312,16 @@ test("masked summaries and stories keep distinct context and contribution findin
       };
     };
   }));
-  expect(history).not.toMatch(privateData);
+  expect(history).not.toMatch(canary);
+  expect(history).toContain("scope-canary@work.test");
   await controlProvider(page);
   await roles.first().getByText("Guide me through this role",{exact:true}).click();
-  await expect(roles.first().getByRole("textbox")).toHaveAccessibleName("Which seller problem prompted the work?");
-  await expect(roles.first().locator(".role-guide")).not.toContainText(privateData);
+  await expect(roles.first().getByRole("textbox")).toHaveAccessibleName("Which search component did you own?");
+  await expect(roles.first().locator(".role-guide")).toContainText("scope-canary@work.test");
   await roles.first().getByRole("textbox").fill("Sellers lost access to contacts.");
   const guide = await start(page,"Confirm and continue");
-  expect(JSON.stringify(guide)).not.toMatch(privateData);
+  expect(JSON.stringify(guide)).not.toMatch(canary);
+  expect(JSON.stringify(guide)).toContain("scope-canary@work.test");
   await push(page,{type:"failed",usage:{}},true);
   await roles.first().getByText("Cancel guide").click();
   expect(logs.join(" ")).not.toMatch(privateData);
@@ -1304,20 +1330,20 @@ test("masked summaries and stories keep distinct context and contribution findin
   await expect(page.getByLabel("Original resume text")).toContainText("555-9876");
 });
 
-test("masked evidence accepts a visible work phrase without its verb", () => {
+test("evaluation accepts grounded quotes and contact-like wording", () => {
   const draft = fixture();
   draft.companies[0].roles[0].stories[0].contribution = "Owned email delivery infrastructure for merchants.";
   const selected = checkSelection(draft, true);
   const [record] = outcomes(selected.task);
   const recommendation = record.review!.recommendations[0];
   recommendation.evidence[0].quote = "email delivery infrastructure";
-  const validate = () => validateChecks(selected.task, { records: [record] }, false, selected)!.records;
+  const validate = () => validateChecks(selected.task, { records: [record] })!.records;
   expect(validate()).toHaveLength(1);
   recommendation.reason = "Social media: hidden-handle";
-  expect(validate()).toHaveLength(0);
+  expect(validate()).toHaveLength(1);
 });
 
-test("masked evidence cannot bridge a private span or authorize a silent summary pass", () => {
+test("quotes must match intact fields and cannot authorize a silent summary pass", () => {
   const draft = fixture();
   const role = draft.companies[0].roles[0];
   const story = role.stories[0];
@@ -1327,8 +1353,12 @@ test("masked evidence cannot bridge a private span or authorize a silent summary
   const [record] = outcomes(task);
   const review = record.review!;
   const [ref] = review.recommendations[0].evidence;
-  const validate = () => validateChecks(task,{records:[record]},false,selected)!.records;
-  for (const quote of [story.contribution,"demo@hidden.test","Built tooling with for merchants.","Built tooling with █ for merchants."]) {
+  const validate = () => validateChecks(task,{records:[record]})!.records;
+  for (const quote of [story.contribution, "demo@hidden.test"]) {
+    ref.quote = quote;
+    expect(validate()).toHaveLength(1);
+  }
+  for (const quote of ["Built tooling with for merchants.","Built tooling with █ for merchants."]) {
     ref.quote=quote;
     expect(validate()).toHaveLength(0);
   }
@@ -1345,12 +1375,12 @@ test("masked evidence cannot bridge a private span or authorize a silent summary
   role.summary = "Email: demo@hidden.test";
   story.contribution = "demo@hidden.test";
   role.stories = [story];
-  const empty = checkSelection(draft,true);
-  expect(empty.task.items.some(item=>item.roleId===role.id)).toBe(false);
-  expect(empty.hiddenSummaries.has(role.id!)).toBe(true);
+  const current = checkSelection(draft,true).task;
+  expect(current.items[0].fields[0].text).toBe(role.summary);
+  expect(current.items[0].stories![0].fields[0].text).toBe(story.contribution);
 });
 
-test("masked evidence stays bounded across sequential batches, summary context and retry", () => {
+test("verbatim evidence stays bounded across sequential batches, summary context and retry", () => {
   const draft = fixture();
   const [first, second] = draft.companies[0].roles;
   first.summary = "Our team ran location search. Email: synthetic@hidden.test for account inquiries.";
@@ -1367,15 +1397,15 @@ test("masked evidence stays bounded across sequential batches, summary context a
   for (const request of [...requests,...retry]) {
     expect(checkRequest.safeParse(request).success).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(request))).toBeLessThanOrEqual(65536);
-    expect(checkMessage(request.task)).not.toMatch(/hidden.test|555-0185|Alex Rivera|Pacific/);
+    expect(checkMessage(request.task)).not.toMatch(/Alex Rivera|Pacific/);
   }
   const context = summaryCheck(selected.task,"summary", checkEnvelope)!;
   for (const projection of [context, rewriteCheck(selected.task, "summary", checkEnvelope, undefined, "I build tools.")!]) {
     expect(checkRequest.safeParse({...requests[0], task: projection}).success).toBe(true);
     expect(projection.document).toEqual(selected.task.document);
   }
-  expect(checkMessage(context)).not.toMatch(/hidden.test|555-0185|Alex Rivera|Pacific/);
-  expect(checkMessage(context)).toContain("for account inquiries.");
+  expect(checkMessage(context)).not.toMatch(/Alex Rivera|Pacific/);
+  expect(checkMessage(context)).toContain("synthetic@hidden.test for account inquiries.");
   expect(checkMessage(context)).toContain("for launch.");
   expect(checkMessage(context)).toContain("find orders.");
   const legacy = checkSelection(draft,true,undefined,4);
@@ -1428,7 +1458,7 @@ test("Refine Story 3 checks only its role and applies only the confirmed story",
     await region.getByRole("checkbox").check();
     const input = await start(page,"Approve and draft rewrite",count);
     expect(input).toMatchObject({kind:"resumeRewrite",section:"story",answer,recommendation:advice,
-      document:{version:4,markdown:guidance}, evaluation:{document:{version:7,markdown:evaluation},items:[role]}});
+      document:{version:4,markdown:guidance}, evaluation:{document:{version:8,markdown:evaluation},items:[role]}});
     expect(JSON.stringify(input)).not.toMatch(canary);
     expect(JSON.stringify(input)).not.toContain("Built the index.");
   };
@@ -1548,8 +1578,8 @@ for (const [kind,source] of [
   ["table", readFileSync("tests/fixtures/table.markdown","utf8").replace("Tuned queries. |","Tuned queries. |\n| Cedar Labs | Engineer | Search | 2020 - 2023 | " + architecture + " |")],
   ["clean", third],
   ["legacy", third],
-  ["masked sibling", third.replace("Built release tools.","Built release tools for ops-canary@work.test.")],
-  ["masked story", third.replace(architecture, architecture + " Shared designs with ops-canary@work.test.")],
+  ["contact in sibling", third.replace("Built release tools.","Built release tools for ops-canary@work.test.")],
+  ["contact in story", third.replace(architecture, architecture + " Shared designs with ops-canary@work.test.")],
 ] as const) {
   test("architecture guidance on fresh and reopened Story 3 " + kind, async ({page}) => {
     await upload(page,source);
@@ -1566,7 +1596,7 @@ for (const [kind,source] of [
     const region = page.locator(".role-review").first();
     const guide = region.getByRole("button",{name:/rewrite Story 3/});
     await expect(region).toContainText(architectureQuestion);
-    await expect(region).toContainText(kind.startsWith("masked") ? "Limited review" : "Role assessment");
+    await expect(region).toContainText("Role assessment");
     await expect(region.locator("a")).toHaveAttribute("href","#story-"+storyId);
     await expect(guide).toHaveText("Help me rewrite");
     await expect(guide).toBeEnabled();
@@ -1617,13 +1647,17 @@ for (const [kind,source] of [
     const input = await start(page,"Approve and draft rewrite");
     expect(input).toMatchObject({section:"story",recommendation:advice,answer,
       evaluation:{document:task.document, items:[role]}, document:{filename:"story-rewrite.md"}});
-    const privateText = /ops-canary|Alex Rivera|Casey Brook|alex@example|Northern Lights|Built the index/;
+    const privateText = /Alex Rivera|Casey Brook|alex@example|Northern Lights|Built the index/;
     expect(JSON.stringify(input)).not.toMatch(privateText);
     const shown = role.stories![2].fields[0].text;
     await complete({roleId:role.roleId,storyId,safe:true,question:null,passages:[shown,answer]});
     await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(2);
     const validation = await page.evaluate(() => (window as Harness & typeof globalThis).calls[1]);
     expect(JSON.stringify(validation)).not.toMatch(privateText);
+    if (kind.startsWith("contact")) {
+      expect(JSON.stringify(input)).toContain("ops-canary@work.test");
+      expect(JSON.stringify(validation)).toContain("ops-canary@work.test");
+    }
     expect(validation.document).toEqual(task.document);
     expect(validation.items[0].stories![2].fields.at(-1)).toEqual({fieldId:"wording",text:shown+" "+answer});
     await complete({records:[pass(role)]});
@@ -1876,7 +1910,7 @@ test("focused role summary accepts clear scope despite an independent story gap"
   expect(await page.evaluate(()=>(window as Harness & typeof globalThis).calls.length)).toBe(1);
   await field.fill("I helped.");
   const weak = await start(page,"Confirm and continue",2);
-  expect(JSON.stringify(weak)).not.toContain("sibling@work.test");
+  expect(JSON.stringify(weak)).toContain("sibling@work.test");
   expect(weak).toMatchObject({section:"role",pending:{index:1,operation:"summary",question,answer:"I helped."},evaluation:{items:[role]}});
   await card.getByText("Stop",{exact:true}).click();
   expect(await start(page,"Retry",3)).toEqual(weak);
@@ -1993,7 +2027,7 @@ test("immediate guide preserves evaluation order and a later summary question",a
   await expect(card.locator(".role-review")).toContainText(question);
 });
 
-for (const format of ["current", "grouped v4", "summary-only v4", "per-item v3"] as const) {
+for (const format of ["current", "grouped v5", "grouped v4", "summary-only v4", "per-item v3"] as const) {
   test("reopened role assessment layout " + format, async ({page}) => {
     await upload(page, readFileSync("tests/fixtures/assignments.markdown","utf8"));
     const task = await start(page);
@@ -2025,13 +2059,15 @@ for (const format of ["current", "grouped v4", "summary-only v4", "per-item v3"]
     const draft = await read();
     const saved = draft.evaluation;
     if (format !== "current") {
-      const version = format === "per-item v3" ? 3 : 4;
-      const file = {filename:evaluationFile,version:4,markdown:versions(undefined,evaluationFile)[3]} as const;
+      const version = format === "per-item v3" ? 3 : format === "grouped v5" ? 5 : 4;
+      const ruleVersion = version === 5 ? 6 : 4;
+      const file = {filename:evaluationFile,version:ruleVersion,markdown:versions(undefined,evaluationFile)[ruleVersion - 1]} as const;
       const old = checkSelection(draft,true,file,version).task;
       const rows = old.items.map((item):CheckRecord=>{
         const {itemId,roleId} = item;
         const index = roles.findIndex(r=>r.itemId===itemId);
         if (index<0) return {itemId,roleId,state:"pass",gap:null};
+        if (format==="grouped v5") return records[index];
         if (format==="grouped v4") {
           const row = structuredClone(records[index]);
           delete row.review!.summaryState;
@@ -2064,7 +2100,7 @@ for (const format of ["current", "grouped v4", "summary-only v4", "per-item v3"]
       await expect(card.locator(".role-review")).toContainText(questions[index]);
       await expect(card.locator(".check-gap")).toHaveCount(0);
       await expect(card.locator(".role-summary + ul")).toHaveCount(1);
-      if (format === "grouped v4" || format === "current") {
+      if (format === "grouped v4" || format === "grouped v5" || format === "current") {
         await expect(card.getByRole("button",{name:"Help me rewrite Story 1"})).toBeVisible();
       }
       const link = card.getByRole("link",{name:"Role summary"});
@@ -2099,40 +2135,7 @@ for (const format of ["current", "grouped v4", "summary-only v4", "per-item v3"]
   });
 }
 
-test("role evaluation masks titled references through initials", async ({ page }) => {
-  const source = rich.replace("Owned the release platform.",
-    "Built tools for sellers, References: Dr. Casey J. Brook; Dr. Morgan Lee | Prof. Robin Park • Sam Reed. Managed releases.");
-  await upload(page, source);
-  await page.getByRole("button", { name: /^Edit Role summary,/ }).first().click();
-  const field = page.getByLabel("Role summary", { exact: true });
-  await field.fill(await field.inputValue() + " References for this role: Dr. Avery Finch. References • Dr. Quinn Lake. Referees\tDr. Drew Hill.\n- Dr. Jordan Birch.\nDr. Morgan Vale. Dr. Jessie Grove.\nReferences\nDr. Taylor West.\nReferences (professional)\nDr. Cory Lake.\nClient references for this role\nAvery Finch");
-  await field.press("Enter");
-  const task = await start(page);
-  expect(checkMessage(task)).not.toMatch(/Avery Finch|Quinn Lake|Drew Hill|Jordan Birch|Morgan Vale|Jessie Grove|Taylor West|Cory Lake/);
-  expect(checkMessage(task)).toContain("Built tools for sellers");
-  expect(checkMessage(task)).not.toMatch(/Casey|Brook|Morgan|Lee|Robin|Park|Sam Reed/);
-  expect(checkMessage(task)).toContain("Managed releases.");
-});
-
-test("role fields keep private label separators out of retries and guidance", () => {
-  for (const separator of ["·", "•", "▪", "●", "◦", "\t", "  ", "-", "：", "＝", "|", " ◆ ", "\n", ": ",
-    " (professional)\n", " [work]**\n", "** (professional)\n", " details {work}\n", " （work）\n"]) {
-    const draft = fixture();
-    const role = draft.companies[0].roles[0];
-    const list = "References" + separator + "Dr. Avery Finch. 1. Dr. Casey Brook. 2. Dr. Morgan Lee.\n3. Sam Reed. ◆ Robin Park. ▪ Dr. Drew Hill. Dr. Jessie Grove.\nDr. Lane Hills.\nReferences\nDr. Morgan Vale.";
-    role.team = role.summary = role.stories[0].contribution = "Managed releases. " + list;
-    role.skills = ["Rust", list];
-    const selected = checkSelection(draft, true);
-    const { requests } = planChecks(selected, { provider: "codex", engine: "gpt-6.2-sol" });
-    const retry = retryChecks(requests, selected.task.items.filter(i => i.roleId).map(pass));
-    for (const task of [selected.task, ...retry.map(r => r.task), summaryCheck(selected.task, "summary", checkEnvelope)!]) {
-      expect(checkMessage(task)).toContain("Managed releases.");
-      expect(checkMessage(task)).not.toMatch(/Casey Brook|Morgan Lee|Sam Reed|Robin Park|Drew Hill|Jessie Grove|Lane Hills|Morgan Vale|Avery Finch/);
-    }
-  }
-});
-
-test("assignment skills keep the whole reference list private across import and legacy splits", () => {
+test("evaluation preserves assignment skills across import and legacy splits", () => {
   const source = readFileSync("tests/fixtures/assignments.markdown", "utf8")
     .replace("**Tech Stack:** TypeScript, CSS", "**Tech Stack:** Rust, References: Dr. Casey Brook; Dr. Morgan Lee");
   const { fields } = normalizeImport(source);
@@ -2155,13 +2158,13 @@ test("assignment skills keep the whole reference list private across import and 
     const { task } = checkSelection(draft, true);
     for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
       expect(checkMessage(request)).toContain("Rust");
-      expect(checkMessage(request)).not.toMatch(/Avery Finch|Casey Brook|Morgan Lee/);
+      for (const skill of skills!) expect(checkMessage(request)).toContain(skill);
     }
     expect(draft).toEqual(original);
   }
 });
 
-test("social media labels keep separate handles local", () => {
+test("scans keep separate handles local", () => {
   for (const label of ["Updated Social Media Handle", "Managed Social Media Account", "Updated Social Media User Name",
     "Updated the Email Delivery ID", "Preferred Social Media"]) {
     const source = "Skills\nCAD\n" + label + "\nmira-dev";
@@ -2171,11 +2174,11 @@ test("social media labels keep separate handles local", () => {
     draft.template.skills = normalizeImport(source).fields.template.skills;
     const { task } = checkSelection(draft, true);
     expect(checkMessage(task)).toContain("CAD");
-    expect(checkMessage(task)).not.toContain("mira-dev");
+    expect(task.items.find(i => i.section === "skills")?.fields.map(f => f.text)).toEqual(draft.template.skills.map(s => s.value));
   }
 });
 
-test("wrapped and standalone account labels keep skill values local", () => {
+test("wrapped and standalone account labels stay local only for scans", () => {
   for (const field of ["Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
     "Updated Social Media\nHandle mira-dev", "**Handle** mira-dev", "Username mira-dev", "Handle mira-dev",
     "Updated Social Media\n**Username:**\n  mira-dev", "Handle: mira-dev", "Account:\nmira-dev",
@@ -2189,12 +2192,12 @@ test("wrapped and standalone account labels keep skill values local", () => {
     const { task } = checkSelection(draft, true);
     for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
       expect(checkMessage(request)).toContain("CAD");
-      expect(checkMessage(request), field).not.toContain("mira-dev");
+      expect(checkMessage(request), field).toContain("mira-dev");
     }
   }
 });
 
-test("multi-field identifiers stay private across scan and evaluation", () => {
+test("multi-field identifiers are filtered only for scans", () => {
   for (const separator of [" | ", " / ", " • ", ", ", "; ", " + ", " & ", "\t", " "]) {
     for (const label of ["**Handle**", "__Username__", "Handle", "[User ID]", "**Account**"]) {
       const row = "CAD" + separator + label + " mira-dev";
@@ -2208,14 +2211,14 @@ test("multi-field identifiers stay private across scan and evaluation", () => {
       role.stories[0].context = row;
       const { task } = checkSelection(draft, true);
       for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-        expect(checkMessage(request), row).not.toContain("mira-dev");
+        expect(checkMessage(request), row).toContain("mira-dev");
         expect(checkMessage(request)).toContain("SQL");
       }
     }
   }
 });
 
-test("inline identifier labels stay private regardless of identifier spelling", () => {
+test("scans filter inline identifiers while evaluation preserves them", () => {
   for (const label of ["CAD Account", "CAD Accounts", "CAD ID", "CAD IDs", "CAD URL", "CAD URLs",
     "CAD Handle", "CAD Handles", "Built a service that handles:", "Built services which handle:"]) {
     for (const value of ["mira-dev", "mira_dev", "mira123", "miradev"]) {
@@ -2230,7 +2233,7 @@ test("inline identifier labels stay private regardless of identifier spelling", 
       role.stories[0].context = row;
       const { task } = checkSelection(draft, true);
       for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-        expect(checkMessage(request)).not.toContain(value);
+        expect(checkMessage(request)).toContain(value);
         expect(checkMessage(request)).toContain("SQL");
       }
     }
@@ -2239,7 +2242,7 @@ test("inline identifier labels stay private regardless of identifier spelling", 
 
 for (const row of ["CAD Account developer-123", "Account developer-123", "CAD Account Manager", "IT Handles mira-dev",
   "Our ID mira_dev", "The URL miradev", "The team handles mira-dev", "Built a service that handles mira-dev"]) {
-  test("ambiguous identifiers stay private in " + row, () => {
+  test("only scans filter ambiguous identifiers in " + row, () => {
     const source = "Skills\nSQL\n" + row;
     const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
     expect(scan.approval!.input.task.skills.map(skill => skill.value)).toEqual(["SQL"]);
@@ -2250,12 +2253,12 @@ for (const row of ["CAD Account developer-123", "Account developer-123", "CAD Ac
     role.stories[0].context = row;
     const { task } = checkSelection(draft, true);
     for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-      expect(checkMessage(request)).not.toContain(row.split(" ").at(-1)!);
+      expect(checkMessage(request)).toContain(row);
     }
   });
 }
 
-test("identifier columns stay private in skills and role evidence", () => {
+test("identifier columns stay out of scans and in role evidence", () => {
   for (const label of ["Account", "ID", "URL", "Handle", "Handles"]) {
     for (const separator of ["  ", "\t", " | ", " / ", " • ", "; ", " "]) {
       const row = label + separator + "mira-dev";
@@ -2268,8 +2271,8 @@ test("identifier columns stay private in skills and role evidence", () => {
       role.summary = row;
       role.stories[0].context = "Managed releases | " + row;
       const { task } = checkSelection(draft, true);
-      expect(checkMessage(task), row).not.toContain("mira-dev");
-      expect(checkMessage(summaryCheck(task, "summary", checkEnvelope)!), row).not.toContain("mira-dev");
+      expect(checkMessage(task), row).toContain("mira-dev");
+      expect(checkMessage(summaryCheck(task, "summary", checkEnvelope)!), row).toContain("mira-dev");
     }
   }
 });
@@ -2311,24 +2314,7 @@ test("account titles and address workflows remain eligible work evidence", () =>
   expect(checkMessage(task)).toContain("Built address workflows for staff.");
 });
 
-test("decorated standalone qualifiers hide values in editable role evidence", () => {
-  for (const label of ["**Handle**", "- __Username__", "### [Account]", "• `User ID`", "1. ~~Handle~~", "**User\nName**"]) {
-    for (const separator of [" ", ": ", "\n"]) {
-      const draft = fixture();
-      const role = draft.companies[0].roles[0];
-      const text = "Managed releases.\n" + label + separator + "mira-dev";
-      role.summary = text;
-      role.stories[0].context = text;
-      const { task } = checkSelection(draft, true);
-      for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-        expect(checkMessage(request), label).not.toContain("mira-dev");
-        expect(checkMessage(request)).toContain("Managed releases.");
-      }
-    }
-  }
-});
-
-test("resume skills retain label privacy in evaluation and summary guidance", () => {
+test("evaluation and summary guidance preserve skills excluded from scans", () => {
   const draft = fixture();
   const source = "## Skills\nCAD\nFull name (legal): Mira Vale";
   draft.template.skills = normalizeImport(source).fields.template.skills;
@@ -2342,7 +2328,8 @@ test("resume skills retain label privacy in evaluation and summary guidance", ()
   const { task } = checkSelection(draft, true);
   for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
     expect(checkMessage(request)).toContain("CAD");
-    expect(checkMessage(request)).not.toMatch(/Mira Vale|555-0131/);
+    expect(checkMessage(request)).toContain("Mira Vale");
+    expect(checkMessage(request)).toContain("555-0131");
   }
 });
 
@@ -2357,28 +2344,4 @@ test("saved Resume tools confirmations keep the applied wording in role evaluati
   const item = task.items.find(i => i.itemId === role.id)!;
   expect(item.stories![0].fields).toContainEqual({ fieldId: "wording", text: wording });
   expect(story).toMatchObject({ contribution, approved: false });
-});
-
-test("qualified private labels mask complete lists across role and rewrite requests", () => {
-  for (const label of ["Client contacts for this role", "Manager names", "Office addresses", "Alternate emails", "Client references for this role", "Client contact for this role", "Professional references for this role", "Personal referees for this role", "Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
-    const separators = ["\n", "-", ":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  ", ",", ""];
-    for (const separator of separators) {
-      const draft = fixture();
-      const role = draft.companies[0].roles[0];
-      const story = role.stories[0];
-      const list = label + separator + (separator === "-" ? "" : " ") + "Avery Finch; Casey Brook" +
-        (separator === "," || !separator ? ", " : "\n") + "Morgan Lee.";
-      const text = "Managed releases." + (separator === "\n" ? "\n" : " ") + list;
-      role.team = role.summary = story.contribution = story.context = story.outcome = story.wording = text;
-      role.skills = ["Rust", list];
-      const selected = checkSelection(draft, true);
-      const { requests } = planChecks(selected, { provider: "codex", engine: "gpt-6.2-sol" });
-      const retry = retryChecks(requests, selected.task.items.filter(i => i.roleId).map(pass));
-      for (const task of [selected.task, ...retry.map(r => r.task), summaryCheck(selected.task, "summary", checkEnvelope)!,
-        rewriteCheck(selected.task, role.id!, checkEnvelope, story.id)!]) {
-        expect(checkMessage(task)).toContain("Managed releases.");
-        expect(checkMessage(task)).not.toMatch(/Avery Finch|Casey Brook|Morgan Lee/);
-      }
-    }
-  }
 });

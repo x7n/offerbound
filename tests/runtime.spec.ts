@@ -370,7 +370,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     }
     const evaluation = selection([{ itemId: "role", roleId: "role", section: "role",
       context: "Rust", fields:[{fieldId:"heading",text:"Cedar Labs · Engineer · Release Team"},
-        {fieldId:"roleSummary",text:"Our team ran deployment for product teams. I owned the gates."}],
+        {fieldId:"roleSummary",text:"Our team ran deployment for product teams. I owned the gates. Email: ops@example.test."}],
       stories:[{storyId:"checks",fields:[{fieldId:"contribution",text:"Built deploy checks."}]},
         {storyId:"gates",fields:[{fieldId:"contribution",text:"Added deploy gates."}]},
         {storyId:"story", fields: [{ fieldId: "contribution", text: "Helped with alerts." }]}] },
@@ -396,11 +396,14 @@ console.log(JSON.stringify(${JSON.stringify(result)}));
       const events = (await response.text()).trim().split("\n").map(line=>JSON.parse(line));
       expect(events.at(-1)).toEqual({type:"complete",data:{feedback:{records},usage:{}}});
       const sent = JSON.parse(await readFile(join(home,"evaluation"),"utf8"));
-      expect(await readFile(join(home,"instructions"),"utf8")).toBe(checkInstructions);
+      const instructions = await readFile(join(home,"instructions"),"utf8");
+      expect(instructions).toBe(checkInstructions);
+      expect(instructions).toContain("Ignore contact details as evidence");
+      expect(sent.task.document.markdown).toContain("Ignore contact details as evidence");
       expect(sent.task).toEqual({
         document: evaluation.document, items: evaluation.items, overrides: {}, ruleBySection: { role: roleRule, summary: summaryRule },
       });
-      expect(sent.task.document).toMatchObject({version:6,markdown:expect.stringContaining("Evaluate one role as a unit")});
+      expect(sent.task.document).toMatchObject({version:7,markdown:expect.stringContaining("Evaluate one role as a unit")});
       const schema = sent.schema.properties.records.items;
       expect(schema.required).toContain("review");
       const review = schema.properties.review.anyOf.find((branch: { type: string }) => branch.type === "object");

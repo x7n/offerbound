@@ -8,7 +8,7 @@ import { changesFor, materialize, type Change } from "./roleChanges";
 import { readGuide, type GuideResult, type GuideTask, type Turn } from "./guideProtocol";
 import { boundary, maskContacts } from "./rolePrivacy";
 import { currentBullet, rewriteMessage, rewriteRequest } from "./rewrite";
-import { sharingFilter, workLine } from "./sharingFilter";
+import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import { currentRevision, type Resume, type Role } from "./store";
 
 type Step = {
@@ -24,7 +24,6 @@ type Props = {
   task: CheckTask;
   role: Role;
   review: NonNullable<CheckRecord["review"]>;
-  acceptsResult: (value: string) => boolean;
   assessment: ReactNode;
   children: (diff?: Diff) => ReactNode;
 };
@@ -45,7 +44,7 @@ const names = {
   add: "Add story",
 };
 
-export function RoleGuide({ session, task, role, review, acceptsResult, assessment, children }: Props) {
+export function RoleGuide({ session, task, role, review, assessment, children }: Props) {
   const { record, workspace, ready, activeRef, commitRewrite } = session;
   const model = defaultModel(workspace.plan)!;
   const document = activeDocument(workspace.plan.documents, rewriteFile);
@@ -86,8 +85,9 @@ export function RoleGuide({ session, task, role, review, acceptsResult, assessme
   const next = result?.next;
   const advice = next && review.recommendations[next.index];
   const filter = sharingFilter(record.draft.template);
+  const profile = privatePatterns(record.draft.template);
   const safe = (value: string) =>
-    !value.includes(boundary) && maskContacts(value) === value && acceptsResult(value);
+    !value.includes(boundary) && maskContacts(value, profile) === value;
   const valid = !!answer.trim() && safe(answer.trim()) && filter(answer.trim(), workLine);
   const disabled = !ready || calls >= limit;
   const context =
@@ -150,7 +150,6 @@ export function RoleGuide({ session, task, role, review, acceptsResult, assessme
         continue;
       const operation = r.action === "rework" ? "summary" : r.action === "omit" ? "remove" : r.action;
       const question = r.question ?? r.reason;
-      if (!safe(question) || !safe(r.reason)) continue;
       return {
         history: [],
         result: {
@@ -261,8 +260,6 @@ export function RoleGuide({ session, task, role, review, acceptsResult, assessme
             ) {
               target.question = guide.recommendations[target.index].question ?? target.question;
             }
-            if (!safe(step.result.message) || (step.result.next && !safe(step.result.next.question)))
-              throw Error();
             return {
               ...step,
               changes: step.result.edits.length
@@ -410,7 +407,7 @@ export function RoleGuide({ session, task, role, review, acceptsResult, assessme
   const disclosure = (
     <small>
       Send this role, recommendations, rules and confirmed answers to{" "}
-      {profileLabel(model.provider, model.profileName)}. Profile stays local. Charges may apply.
+      {profileLabel(model.provider, model.profileName)}. Profile stays local. Other evaluated text may contain personal details. Charges may apply.
     </small>
   );
   const cancel = (

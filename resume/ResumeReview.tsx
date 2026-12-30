@@ -153,12 +153,8 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
   const checks = useContext(Checks);
   if (!checks) return null;
   const excluded = itemId && checks.exclusion(itemId);
-  if (excluded) return <small className="check-result">Kept local · {excluded === "profile"
-    ? "Matches Profile. Remove or rephrase personal details."
-    : excluded === "contact" ? "Contact details only."
-    : "Too long. Shorten this text or its role details."}</small>;
-  const notice = itemId && checks.partial.has(itemId) ? <small className="check-result">Private details stayed local.</small> : null;
-  if (!checks.records) return notice;
+  if (excluded) return <small className="check-result">Kept local · Too long. Shorten this text or its role details.</small>;
+  if (!checks.records) return null;
   if (!checks.items.some(i=>i.itemId===itemId)) {
     return itemId && !Object.hasOwn(sections,itemId) ? <small className="check-result">Skipped</small> : null;
   }
@@ -167,7 +163,6 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
     const { verdict, recommendations, summaryState } = record.review;
     return <div className="role-review" data-state={record.state}>
       <strong>Role assessment</strong>
-      {notice && <small>Limited review · Private details stayed local.</small>}
       <p>{verdict}</p>
       {role?.summary && summaryState === undefined && !recommendations.some(r => r.evidence[0].fieldId === "roleSummary") && <small>No separate summary decision recorded.</small>}
       {!!recommendations.length && <ul>{recommendations.map(({action, evidence, reason, question}, index) =>
@@ -179,14 +174,12 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
                 : fieldId === "heading" ? "Heading" : "Role summary"}
             </a>
           </span>)} · {reason} {question}
-          {action === "rework" && itemId && checks.maskedSummaries.has(itemId) &&
-            <small>Private details in this summary stay local. Edit it directly.</small>}
           {action === "refine" && itemId && evidence[0].storyId && checks.rewrite(itemId, evidence[0].storyId)}
         </li>)}</ul>}
     </div>;
   }
   const gaps = record ? findings(record) : [];
-  return <>{notice}{gaps.length ? <aside className="check-gap">
+  return <>{gaps.length ? <aside className="check-gap">
     {gaps.map((gap, index) => <div key={gap.criterion} className="summary-finding">
       <strong>{findingLabel(gap)}</strong>
       {(!index || gap.quote !== gaps[0].quote || gap.fieldId !== gaps[0].fieldId) && <> · “{gap.quote}”</>}
@@ -239,7 +232,6 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
   const guide = role.id && checks?.guide(role.id);
   const saved = checks?.legacy || checks?.savedSummaries?.some(row => row.itemId === role.id);
   const outcome = saved ? <SavedStoryReview role={role} /> : <Outcome itemId={role.id} role={role} />;
-  const hidden = role.id && checks?.hiddenSummaries.get(role.id);
   function content(diff?: Diff) {
     const addition = diff?.(undefined,null);
     return <>
@@ -255,7 +247,6 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
             })
           }
         />}
-        {hidden && <small className="check-result">Kept local · {hidden === "profile" ? "Profile details" : "Contact details"}</small>}
       </div>
       <ul>
         {role.stories.map((story, index) => (

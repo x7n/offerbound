@@ -88,9 +88,8 @@ export function useReviewChecks(
     record.draft.receipts.some((r) => r.id === saved.requestId)
       ? saved
       : undefined;
-  const validation = {acceptsResult: selected.acceptsResult};
   const priorRecords = previous && validateChecks(historical ?? task, { records: previous.records }, false,
-    {...validation, savedVersion:previous.version})?.records.filter(row =>
+    {savedVersion:previous.version})?.records.filter(row =>
     !!historical || row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId));
   const records = live?.records ?? priorRecords;
   // A Settings change must not change coverage midway through a run.
@@ -105,7 +104,7 @@ export function useReviewChecks(
         items: historical.items.filter(i => i.section === "role").map(i => ({
           ...i, section: "roleSummary", fields: i.fields.filter(f => f.fieldId === "roleSummary"),
         })),
-      }, { records: previous.records }, false, validation)?.records.filter(r => r.gap?.fieldId === "roleSummary")
+      }, { records: previous.records })?.records.filter(r => r.gap?.fieldId === "roleSummary")
     : undefined;
   const retry = previous && priorRecords && priorRecords.length < items.length &&
     previous.version === task.version && JSON.stringify(previous.document) === JSON.stringify(task.document);
@@ -211,7 +210,7 @@ export function useReviewChecks(
           revision: record.draft.revision,
           snapshot,
           summary: true,
-          records: validateChecks(task, { records: accepted }, false, validation)!.records,
+          records: validateChecks(task, { records: accepted })!.records,
           unchecked: plannedItems.filter(i => !accepted.some(r => r.itemId === i.itemId)).map(i =>
             unchecked.find(u => u.itemId === i.itemId) ?? {
               itemId: i.itemId,
@@ -291,7 +290,7 @@ export function useReviewChecks(
           await guard();
           const validated = validateChecks(input.task, {
             records: update.records,
-          }, false, validation)!.records;
+          })!.records;
           accepted = prior.concat(restorePasses(validated));
           // Follow only the next actual provider target. Hold later rows until
           // the gap closes or this batch ends. Stop/failure keeps all valid rows.
@@ -320,7 +319,7 @@ export function useReviewChecks(
         if (!end) throw Error();
         receipt.usage = end.type === "complete" ? end.data.usage : end.usage;
         if (end.type === "failed") throw Error();
-        const final = validateChecks(input.task, end.data.feedback, true, validation);
+        const final = validateChecks(input.task, end.data.feedback, true);
         if (!final) throw Error();
         for (const item of input.task.items) {
           if (!final.records.some(r => r.itemId === item.itemId))
@@ -351,7 +350,6 @@ export function useReviewChecks(
   const gaps = records?.flatMap(findings).length ?? 0;
   const advice = records?.flatMap(r => r.review?.recommendations ?? []).length ?? 0;
   const roles = items.filter(i => i.section === "role");
-  const limitedRole = roles.some(i => selected.partial.has(i.itemId));
   const checkedRoles = records?.filter(r => r.review).length ?? 0;
   const status = live
     ? live.paused
@@ -383,7 +381,7 @@ export function useReviewChecks(
       return {
         identity: JSON.stringify([record.id,previous.requestId,roleId,record.draft.template,record.draft.companies,
           modelConsentKey(workspace.plan,model),task.document,activeDocument(workspace.plan.documents,rewriteFile)]),
-        props: {session:{...controls,record,workspace,ready,change},task,review:row.review,acceptsResult:selected.acceptsResult},
+        props: {session:{...controls,record,workspace,ready,change},task,review:row.review},
       };
     },
     rewrite(itemId: string, storyId?: string) {
@@ -402,25 +400,22 @@ export function useReviewChecks(
             ...review,
             summaryState: !target.fields.some(f => f.fieldId === "roleSummary") ? null :
               review.recommendations.some(r => r.action === "rework") ? "gap" : "pass",
-          }}]}, false, validation)?.records.length);
+          }}]})?.records.length);
         if (!grounded || !previous || stale) return <small className="check-result">
           The saved quote no longer matches shareable evidence. <a href={"#story-" + storyId}>Check this story</a> and evaluate again.
         </small>;
       }
       const question = advice ? advice.question ?? "What fact can you confirm to address this recommendation?" : row?.gap?.question;
       if (!previous || !question || live || stale || !model) return null;
-      if (!advice && (target?.section !== "summary" || historical || selected.partial.has(itemId))) return null;
+      if (!advice && (target?.section !== "summary" || historical)) return null;
       const document = task.document;
       if (!document) return null;
       return <ReviewInterview
         key={JSON.stringify([previous?.requestId, itemId, storyId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
         session={{...controls, record, workspace, ready, change}}
-        task={{...task, document}} itemId={itemId} question={question} advice={advice} acceptsResult={selected.acceptsResult}
+        task={{...task, document}} itemId={itemId} question={question} advice={advice}
       />;
     },
-    partial: selected.partial,
-    hiddenSummaries: selected.hiddenSummaries,
-    maskedSummaries: selected.maskedSummaries,
     incomplete(itemId: string) {
       const reason = previous?.unchecked?.find(u => u.itemId === itemId)?.reason;
       if (reason === "invalid") return "Result couldn’t be verified";
@@ -432,12 +427,7 @@ export function useReviewChecks(
       return "No verified result";
     },
     exclusion(itemId: string) {
-      return (
-        selected.excluded.get(itemId) ??
-        (oversized.includes(selected.labels.get(itemId) ?? "")
-          ? "size"
-          : undefined)
-      );
+      return selected.excluded.has(itemId) || oversized.includes(selected.labels.get(itemId) ?? "");
     },
     stop: () => job.current?.stop(),
     button: (
@@ -461,8 +451,7 @@ export function useReviewChecks(
                 {profileLabel(model.provider, model.profileName)} {retry
                   ? "checks only " + retryItems.length + " unchecked " + (retryItems.length === 1 ? "item" : "items")
                   : "evaluates eligible resume text"}
-                {requests.length > 1 && " in " + requests.length + " requests"}. Profile stays local.
-                {!!selected.partial.size && " Private details are masked."}
+                {requests.length > 1 && " in " + requests.length + " requests"}. Profile stays local. Other evaluated text may contain personal details.
                 {!retry && plannedItems.some(i => i.careerEvidence) && " Earlier role or skills evidence accompanies the overall Summary."}
                 {retry && (retryItems.some(i => i.earlierStories || i.careerEvidence)
                   ? " Supporting evidence is resent for summaries."
@@ -470,9 +459,9 @@ export function useReviewChecks(
               </small>
               <details>
                 <summary>Evaluation details</summary>
-                <small>{model.engine} · {task.document.filename} v{task.document.version}. Text may contain personal details. Provider charges may apply.</small>
+                <small>{model.engine} · {task.document.filename} v{task.document.version}. Provider charges may apply.</small>
                 <small>Up to 100 items and 14,000 characters of evidence per request. Each field can contain up to 8,000 characters.</small>
-                {omitted && <small>Privacy or section filters kept some text local.</small>}
+                {omitted && <small>Unsupported sections stay local.</small>}
                 {!!limited.length && <small>Supporting context is limited for {limited.join(" · ")}.</small>}
                 {!!oversized.length && <small>Too long to send · {oversized.join(" · ")}.</small>}
               </details>
@@ -497,7 +486,7 @@ export function useReviewChecks(
         {!!advice && " · " + advice + (advice === 1 ? " recommendation" : " recommendations")}
         {(!!gaps || legacy) && " · " + gaps + (gaps === 1 ? " gap" : " gaps")}
         {!legacy && !!oversized.length && " · Incomplete coverage"}
-        {!legacy && (!!limited.length || limitedRole) && " · Limited context"}
+        {!legacy && !!limited.length && " · Limited context"}
         {!!live?.buffered && " · " + live.buffered + " received out of order"}
         {previous && !live && legacy && " · Saved story review. Evaluate again for a role assessment."}
         {previous && !live && " · " + previous.rubric.version}

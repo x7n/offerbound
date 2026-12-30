@@ -3,9 +3,7 @@ import { type CheckTask } from "./checks";
 import { completeReviewStory } from "./evaluation";
 import { visibleStory, confirmedAnswers, supportedNumbers } from "./protocol";
 import { sameTarget, type GuideResult, type GuideTask, type Turn } from "./guideProtocol";
-import { maskContacts } from "./rolePrivacy";
 import { currentBullet, joinPassages } from "./rewrite";
-import { privatePatterns } from "./sharingFilter";
 import { newStory, type Resume } from "./store";
 
 export type Change = {
@@ -19,7 +17,6 @@ export function changesFor(record: Resume, task: GuideTask, edits: GuideResult["
   const [item] = task.evaluation.items;
   const company = record.draft.companies.find((c) => c.roles.some((r) => r.id === item.itemId))!;
   const role = company.roles.find((r) => r.id === item.itemId)!;
-  const profile = privatePatterns(record.draft.template);
   return edits.map((edit) => {
     const { operation, index, includeOriginal } = edit;
     const refs = task.recommendations[index].evidence;
@@ -39,11 +36,7 @@ export function changesFor(record: Resume, task: GuideTask, edits: GuideResult["
             const fields = item.stories!.find((s) => s.storyId === id)!.fields;
             if (
               !completeReviewStory(story, role, company.employer, record.source.text) ||
-              maskContacts(text, profile) !== currentBullet(fields) ||
-              ((!includeOriginal || operation === "combine") &&
-                [text, story.context, story.outcome, story.contribution].some(
-                  (v) => maskContacts(v, profile) !== v,
-                ))
+              text !== currentBullet(fields)
             )
               throw Error();
             return text;
@@ -54,8 +47,7 @@ export function changesFor(record: Resume, task: GuideTask, edits: GuideResult["
       wording.length > 1500 ||
       new Set(passages).size !== passages.length ||
       (wording &&
-        (wording === originals[0] || role.stories.some((s) => visibleStory(s, role.id) === wording))) ||
-      maskContacts(wording, profile) !== joinPassages(passages.map((p) => maskContacts(p, profile)))
+        (wording === originals[0] || role.stories.some((s) => visibleStory(s, role.id) === wording)))
     )
       throw Error();
     return { operation, ids, wording, answers };
