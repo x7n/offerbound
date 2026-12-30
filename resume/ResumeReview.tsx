@@ -181,7 +181,6 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
                 })
               }
             />
-            {story.sourceLine && <small>Original · Line {story.sourceLine}</small>}
           </li>
         ))}
       </ul>
