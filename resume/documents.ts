@@ -24,8 +24,7 @@ Review Work Experience role by role and story by story, then Skills and any sele
 - Impact: “Added keyboard checks to the release workflow.” Ask what the checks caught before release.
 - Scope: “Improved account setup.” Ask which step the candidate changed and what they personally did.`;
 
-export const defaults = {
-  [evaluationFile]: `# Resume evaluation
+const evaluationV2 = `# Resume evaluation
 
 ## Used when
 In Resume, after the candidate chooses Evaluate resume. Also used to validate a proposed story rewrite before Apply is available. Profile and contact details are excluded.
@@ -45,6 +44,32 @@ Review Work Experience role by role and story by story, then Skills and supporti
 ## Examples
 - Pass: “Built a shared component library adopted by four product teams.” The action and observed adoption are clear.
 - Impact: “Added keyboard checks to the release workflow.” Ask what the checks caught before release.
+- Scope and Impact: “Helped improve deployment reliability.” Ask which change the candidate owned and separately what changed for teams deploying releases.`;
+
+export const defaults = {
+  [evaluationFile]: `# Resume evaluation
+
+## Used when
+In Resume, after the candidate chooses Evaluate resume. Also used to validate a proposed story rewrite before Apply is available. Profile and contact details are excluded.
+
+## Scope
+Read each story in its role and team context. What was broken, slow, risky or costly before the work? What did the candidate personally change, decide or own, and how? Check for a specific workflow, tool or system when it clarifies the approach. Do not require a tool where irrelevant. Distinguish team outcomes from individual work. Never infer attribution or turn a duty into an invented achievement.
+
+## Impact
+What changed afterward, who benefited and what evidence shows the result? Prefer verified before-and-after measures such as time saved, revenue protected, fewer errors or reduced risk when available. A clear qualitative outcome is valid without a number. Preserve qualifications such as “in simulations” and “before launch.” Never invent a baseline, measure or result.
+
+## Role summaries
+Use Scope to check what product, platform or domain the role served and for whom, what system, workflow or boundary the team owned, and the candidate's own remit within that team. Read the role heading and summary together. A concise mandate is enough. Pass when the context is clear. For material ambiguity or overstatement, ask one precise question about the most useful missing detail. If a verified story from this role supplies it, point to that evidence in the reason instead of guessing or asking for the same fact again. Do not require metrics, a recap of achievement bullets or a summary for a role without one.
+
+## Overall
+Check prominent skills and summary claims against the experience provided. Flag material contradictions, unsupported claims and repetition. Do not assume unseen experience is missing. Skip absent sections.
+
+## Decision and output
+Review all Work Experience stories in role order, then present role summaries, then Skills and supporting sections, with overall Summary last. Check Scope and Impact independently for stories. Pass clear items. Lead with the most consequential gap. Include a second only for an independent material gap in the other story criterion. Give at most one Scope gap per role summary and one Overall gap per other section. Quote exact evidence for each gap. Ask one focused question about the missing baseline, action, method, scope or outcome. Never ask the candidate to repeat evidence already supplied. Skip stylistic preferences. Leave the resume unchanged.
+
+## Examples
+- Pass: “Automated release checks in CI, cutting reviewers’ manual checks from 30 minutes to 5 per release.” The method, beneficiary and observed change are clear.
+- Impact: “Maintained the release checklist.” Ask which issues the checklist caught, if any.
 - Scope and Impact: “Helped improve deployment reliability.” Ask which change the candidate owned and separately what changed for teams deploying releases.`,
   [rewriteFile]: `# Story rewrite
 
@@ -78,7 +103,7 @@ export function versions(files: Documents | undefined, filename: Filename) {
   return (
     files?.[filename] ??
     (filename === evaluationFile
-      ? [evaluationV1, defaults[evaluationFile]]
+      ? [evaluationV1, evaluationV2, defaults[evaluationFile]]
       : [defaults[filename]])
   );
 }

@@ -65,9 +65,11 @@ export function useReviewChecks(
     [record.draft, workspace.plan.documents],
   );
   const { task, omitted } = selected;
-  const { requests, oversized } = useMemo(
+  const { requests, oversized, limited } = useMemo(
     () =>
-      model ? planChecks(selected, model) : { requests: [], oversized: [] },
+      model
+        ? planChecks(selected, model)
+        : { requests: [], oversized: [], limited: [] },
     [selected, model],
   );
   const snapshot = JSON.stringify(task);
@@ -95,8 +97,11 @@ export function useReviewChecks(
   const active = live?.paused ? undefined : live?.active;
   const target = items.find((i) => i.itemId === active);
   const title = target?.roleId
-    ? "story " +
-      (items.filter((i) => i.roleId === target.roleId).indexOf(target) + 1) +
+    ? (target.section === "roleSummary"
+        ? "role summary"
+        : "story " +
+          (items.filter((i) => i.roleId === target.roleId).indexOf(target) +
+            1)) +
       " · " +
       target.context.split(" · ").slice(0, 2).join(" · ").slice(0, 80)
     : target?.context;
@@ -358,6 +363,9 @@ export function useReviewChecks(
             {available && (
               <small>
                 Evaluation sends eligible text
+                {items.some((i) => i.section === "roleSummary")
+                  ? " and role summaries with their story evidence"
+                  : ""}
                 {items.some((i) => i.section === "summary")
                   ? ", including Summary,"
                   : ""}{" "}
@@ -373,6 +381,12 @@ export function useReviewChecks(
             {omitted && (
               <small>
                 Some text was excluded by privacy or section filters.
+              </small>
+            )}
+            {!!limited.length && (
+              <small>
+                Only some story evidence fits for {limited.join(" · ")}. Shorten
+                long stories to include more context.
               </small>
             )}
             {!!oversized.length && (

@@ -173,7 +173,7 @@ function Outcome({itemId}:{itemId?:string}) {
 function Count({part}:{part:Section}) {
   const checks = useContext(Checks);
   if (!checks?.records || part==="profile") return null;
-  const items = checks.items.filter(i=>i.section===part);
+  const items = checks.items.filter(i=>i.section===part || (part==="experience" && i.section==="roleSummary"));
   const done = checks.records.filter(r=>items.some(i=>i.itemId===r.itemId)).length;
   const state = done===items.length ? "" : !checks.live ? "Incomplete" : checks.live.paused ? "Paused" :
     items.some(i=>i.itemId===checks.active) ? "Checking" : "Waiting";
@@ -208,17 +208,20 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         </div>
         {heading("dates", "Role dates")}
       </div>
-      <small>Role summary</small>
-      <Inline
-        multiline
-        label="Role summary"
-        value={role.summary ?? ""}
-        update={(value) =>
-          edit((r) => {
-            r.summary = value;
-          })
-        }
-      />
+      <div id={"role-summary-" + role.id} className={checks?.active && checks.active === role.id ? "role-summary checking" : "role-summary"}>
+        <small>Role summary</small>
+        <Inline
+          multiline
+          label="Role summary"
+          value={role.summary ?? ""}
+          update={(value) =>
+            edit((r) => {
+              r.summary = value;
+            })
+          }
+        />
+        {role.summary?.trim() && <Outcome itemId={role.id} />}
+      </div>
       <ul>
         {role.stories.map((story, index) => (
           <li key={story.id} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={"story-" + story.id}>
@@ -525,7 +528,8 @@ export function ResumeReview({
     (key) => key !== "sections" || document?.template.sections.length,
   );
   const target = showOriginal ? undefined : checks?.active;
-  const acceptedTarget = target ? (checks?.items.find(i=>i.itemId===target)?.section === "experience"
+  const targetSection = checks?.items.find(i=>i.itemId===target)?.section;
+  const acceptedTarget = target ? (targetSection === "roleSummary" ? "role-summary-"+target : targetSection === "experience"
     ? "story-"+target : target.startsWith("section-") ? target : "section-"+target)
     : activity?.paused ? undefined : activity?.target;
   useLayoutEffect(() => {

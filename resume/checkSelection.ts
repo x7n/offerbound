@@ -15,6 +15,7 @@ export function checkSelection(
   file?: CheckTask["document"],
 ) {
   const items: CheckItem[] = [];
+  const summaries: CheckItem[] = [];
   const safe = sharingFilter(t);
   let omitted = false;
   const oversized: string[] = [];
@@ -39,26 +40,45 @@ export function checkSelection(
       return;
     }
     labels.set(itemId, label);
-    items.push({ section, itemId, roleId, context, fields });
+    (section === "roleSummary" ? summaries : items).push({
+      section,
+      itemId,
+      roleId,
+      context,
+      fields,
+    });
   }
   for (const company of companies)
     for (const role of company.roles) {
       roleNumber++;
-      const context = [
+      const visible = (v: string | undefined) => {
+        if (!v) return false;
+        if (safe(v)) return true;
+        omitted = true;
+        return false;
+      };
+      const details = [
         company.employer,
         role.title,
         role.team,
         role.dates,
-        role.summary,
-        ...(role.skills ?? []),
-      ]
-        .filter((v) => {
-          if (!v) return false;
-          if (safe(v)) return true;
-          omitted = true;
-          return false;
-        })
-        .join(" · ");
+      ].filter(visible);
+      const skills = (role.skills ?? []).filter(visible);
+      if (role.id && role.summary?.trim()) {
+        add(
+          "roleSummary",
+          role.id,
+          [...details, ...skills].join(" · "),
+          [{ fieldId: "roleSummary", text: role.summary }],
+          role.id,
+          "Role " + roleNumber + " summary",
+        );
+      }
+      const context = [
+        ...details,
+        ...(visible(role.summary) ? [role.summary] : []),
+        ...skills,
+      ].join(" · ");
       for (const [index, story] of role.stories.entries()) {
         if (!story.id || !role.id || !story.contribution.trim()) continue;
         add(
@@ -82,6 +102,7 @@ export function checkSelection(
         );
       }
     }
+  items.push(...summaries);
   add(
     "skills",
     "skills",
@@ -127,6 +148,7 @@ export function planChecks(
   const { task, labels } = selection;
   const oversized = [...selection.oversized];
   const requests: CheckRequest[] = [];
+  const limited: string[] = [];
   function fit(items: CheckItem[]) {
     const input = checkRequest.safeParse({
       provider: model.provider,
@@ -138,17 +160,48 @@ export function planChecks(
       : undefined;
   }
   const single = fit(task.items);
-  if (single) return { requests: [single], oversized };
+  if (single) return { requests: [single], oversized, limited };
   if (new Set(task.items.map((i) => i.itemId)).size !== task.items.length)
-    return { requests, oversized };
+    return { requests, oversized, limited };
   let pending: CheckRequest | undefined;
+  // Stories already in this request are available by roleId. Carry only
+  // previously selected, privacy-filtered evidence across a batch boundary.
+  function earlierStories(summary: CheckItem, prior: CheckItem[]) {
+    return requests
+      .flatMap((r) => r.task.items)
+      .concat(prior)
+      .filter((i) => i.section === "experience" && i.roleId === summary.roleId)
+      .flatMap((i) => i.fields.map((f) => f.text));
+  }
+  function withContext(group: CheckItem[], prior: CheckItem[]) {
+    if (group[0].section !== "roleSummary") return group;
+    const evidence = earlierStories(group[0], prior);
+    return evidence.length
+      ? [{ ...group[0], earlierStories: evidence }]
+      : group;
+  }
   function append(group: CheckItem[]) {
-    const combined = fit([...(pending?.task.items ?? []), ...group]);
+    const combined = fit([
+      ...(pending?.task.items ?? []),
+      ...withContext(group, []),
+    ]);
     if (combined) {
       pending = combined;
       return;
     }
-    const separate = fit(group);
+    const separateGroup = withContext(group, pending?.task.items ?? []);
+    let separate = fit(separateGroup);
+    if (!separate && separateGroup[0].earlierStories) {
+      // Keep the summary intact. Only whole fields may accompany it.
+      const summary = group[0];
+      separate = fit(group);
+      for (const text of separateGroup[0].earlierStories) {
+        const prior = separate?.task.items[0].earlierStories ?? [];
+        separate =
+          fit([{ ...summary, earlierStories: [...prior, text] }]) ?? separate;
+      }
+      if (separate) limited.push(labels.get(summary.itemId)!);
+    }
     if (separate) {
       if (pending) requests.push(pending);
       pending = separate;
@@ -159,10 +212,15 @@ export function planChecks(
   for (let start = 0; start < task.items.length;) {
     const role = task.items[start].roleId;
     let end = start + 1;
-    while (role && task.items[end]?.roleId === role) end++;
+    while (
+      role &&
+      task.items[end]?.section === "experience" &&
+      task.items[end]?.roleId === role
+    )
+      end++;
     append(task.items.slice(start, end));
     start = end;
   }
   if (pending) requests.push(pending);
-  return { requests, oversized };
+  return { requests, oversized, limited };
 }
