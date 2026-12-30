@@ -4508,15 +4508,17 @@ test("supporting bullets preserve measurable parent achievements", () => {
 
 test("tool list dedents and nested actions preserve the exact scan contributions", () => {
   for (const gap of ["\n", "\n\n"]) {
-    for (const [label, action] of [
+    for (const [label, action, tool = "  - SQL"] of [
       ["Tools:", "Won a design award."],
+      ["Tools:", "Hired Senior Designer", "- SQL"],
+      ["**Technologies:**", "Deployed Kubernetes", "- SQL"],
       ["**Technologies:**", "Won a design award."],
       ["- Tools:", "Automated CI/CD"],
       ["- Tools:", "Deployed Kubernetes"],
       ["Tools:", "Optimized queries"],
       ["**Tools:** Ink", "Configured Docker"],
     ]) {
-      const block = ["Pine | Engineer", "- Built fixtures.", label, "  - SQL",
+      const block = ["Pine | Engineer", "- Built fixtures.", label, tool,
         "- " + action, "  - Shipped releases."].join(gap);
       const text = "Experience\n" + block;
       const claims = ["Built fixtures.", action, "Shipped releases."];

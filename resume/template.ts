@@ -280,7 +280,8 @@ function listLabel(row: string, tools: boolean) {
   const value = headingValue(raw);
   if (/\p{Sc}\s*\p{Nd}|\p{Nd}\s*[%％٪]/u.test(value)) return false;
   if (/\bfrom\s+\p{Nd}.*\bto\s+\p{Nd}|\bby\s+\p{Nd}/iu.test(value)) return false;
-  if (tools && /^\p{L}{2,}[Ee][Dd](?:\s+\p{Lu}[\p{L}\p{N}/+#-]*){1,2}$/u.test(value)) return true;
+  if (tools && /^(?:managed|automated)\s/i.test(value) &&
+      /^\S+(?:\s+\p{Lu}[\p{L}\p{N}/+#-]*){1,2}$/u.test(value)) return true;
   if (/^(?:managed|automated)\s+(?:services|[\p{L}-]+ing)$/iu.test(value)) return true;
   if (actionVerb.test(value) || /^(?:automated|configured|consolidated|deployed|optimi[sz]ed|won|drove|sold|brought)\s+\S/i.test(value)) return false;
   if (/^integrated\s+.+\s+(?:with|into)\s+\S/i.test(value)) return false;
