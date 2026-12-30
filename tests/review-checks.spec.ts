@@ -2295,6 +2295,22 @@ test("evaluation and summary context retain identifiers in supported fields", ()
   }
 });
 
+test("Account ID stays local during scans and remains verbatim in explicit evaluation", () => {
+  const source = "Skills\nRust\nAccount ID: mira-dev";
+  const { fields } = normalizeImport(source);
+  const destination = { provider: "codex" as const, engine: "gpt-6.2-sol", current: () => true, profile: false };
+  for (const scan of [prepare(source, destination), prepare(source, destination, fields.template, true)]) {
+    expect.soft(scan.approval!.input.task.skills).toEqual([{ label: "", value: "Rust" }]);
+    expect.soft(JSON.stringify(scan.approval!.input)).not.toContain("mira-dev");
+  }
+  const draft = fixture();
+  draft.template.skills = fields.template.skills;
+  draft.companies[0].roles[0].summary = "Account ID: mira-work";
+  const { task } = checkSelection(draft, true);
+  expect(task.items.find(item => item.section === "skills")!.fields.map(field => field.text)).toEqual(["Rust", "mira-dev"]);
+  expect(checkMessage(task)).toContain("Account ID: mira-work");
+});
+
 test("wrapped and standalone account labels stay local only for scans", () => {
   for (const field of ["Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
     "Updated Social Media\nHandle mira-dev", "**Handle** mira-dev", "Username mira-dev", "Handle mira-dev",
@@ -2338,8 +2354,9 @@ for (const [heading, title] of [
   const text = "Experience\n" + heading + "\n- Managed renewals.";
   const { fields } = normalizeImport(text);
   expect(fields.companies[0]?.roles[0]?.title).toBe(title);
-  const scan = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-  expect(scan.approval!.input.task.experience.join("\n")).toContain(title);
+  const destination = { provider: "codex" as const, engine: "gpt-6.2-sol", current: () => true, profile: false };
+  for (const scan of [prepare(text, destination), prepare(text, destination, fields.template, true)])
+    expect(scan.approval!.input.task.experience.join("\n")).toContain(title);
   const { task } = checkSelection({ ...fields, receipts: [], revision: 0, findings: [] }, false);
   expect(checkMessage(task)).toContain(title);
 });
