@@ -10,7 +10,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { type Receipt } from "../agents";
+import { profileLabel, type Receipt } from "../agents";
 import {
   modelConsentKey,
   defaultModel,
@@ -497,12 +497,19 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
   const [answer, setAnswer] = useState("");
   const [open, setOpen] = useState(false);
   const [approved, setApproved] = useState(false);
+  const [followUp, setFollowUp] = useState("");
+  const [retry, setRetry] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const prompt = followUp || question;
   const [running, setRunning] = useState("");
   const [message, setMessage] = useState("");
   const [verified, setProposal] = useState<{wording: string; row: CheckRecord; requestId: string; revision: number}>();
   const proposal = verified?.revision === record.draft.revision ? verified : undefined;
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (open && !running && !advice) field.current?.focus();
+  }, [open,running,advice]);
   const storyId = advice?.evidence[0].storyId ?? undefined;
   const evaluation = rewriteCheck(task, itemId, storyId);
   const company = storyId ? record.draft.companies.find(c => c.roles.some(r => r.id === itemId)) : undefined;
@@ -537,12 +544,12 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
     return restored;
   }
   const filter = sharingFilter(record.draft.template);
-  const safe = (value: string) => filter(value, workLine) && (!advice ||
-    (!value.includes(boundary) && maskContacts(value) === value && acceptsResult(value)));
-  const input = open && safe(answer) && rewriteRequest.safeParse({
+  const shareable = (value:string) => !value.includes(boundary) && maskContacts(value) === value && acceptsResult(value);
+  const safe = (value: string) => filter(value, workLine) && shareable(value);
+  const input = open && safe(answer) && (advice || (shareable(prompt) && shareable(document.markdown) && shareable(task.document.markdown))) && rewriteRequest.safeParse({
     provider: model.provider, engine: model.engine,
     task: advice ? {kind:"resumeRewrite", section:"story", evaluation, document, recommendation:advice, answer:answer.trim()} :
-      { kind: "resumeRewrite", section: item.section === "role" ? "roleSummary" : "summary", evaluation, document, question: safe(question) ? question : undefined, answer: answer.trim() },
+      { kind: "resumeRewrite", section: item.section === "role" ? "roleSummary" : "summary", evaluation, document, question: prompt, answer: answer.trim() },
   }).data;
   const label = document.filename + " v" + document.version + " · " +
     task.document.filename + " v" + task.document.version;
@@ -550,14 +557,17 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
     setProposal(undefined);
     setApproved(false);
     setOpen(false);
+    setFollowUp("");
+    setRetry(false);
     setMessage("");
     setAnswer("");
   }
   async function send() {
-    if (!input || !("section" in input.task) || input.task.section === "role" || !approved || !ready || activeRef.current) return;
+    if (!input || !("section" in input.task) || input.task.section === "role" || (advice && !approved) || !ready || activeRef.current || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setRunning("Drafting");
+    setRetry(false);
     setMessage("");
     const rewrite = input.task;
     try {
@@ -565,7 +575,10 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
         () => setRunning("Drafting"), async (feedback, recheck) => {
           const draft = rewrite.section === "story" ? composeRefinement(rewrite, feedback) : composeSummary(rewrite, feedback);
           if (!draft) throw Error();
-          if (draft.question) return {question: !story || safe(draft.question) ? draft.question : question};
+          if (draft.question) {
+            if (!shareable(draft.question)) throw Error();
+            return {question:draft.question};
+          }
           if (!draft.wording || (!story && !safe(draft.wording))) throw Error();
           if (story) {
             const wording = localWording(draft.wording);
@@ -580,16 +593,23 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
           const remaining = row.review?.recommendations.find(r => r.evidence.some(e => e.storyId === storyId));
           // A sibling can still need work. In a mixed result require an
           // explicit keep for this story before making Apply available.
-          if (row.state === "pass" || remaining?.action === "keep") return {wording: draft.wording, row};
+          // A targeted summary check can pass while a different story still has a gap.
+          if (row.state === "pass" || remaining?.action === "keep" ||
+              (rewrite.section === "roleSummary" && row.review?.summaryState === "pass")) return {wording: draft.wording, row};
           if (storyId) return {question: remaining?.question ?? remaining?.reason ??
             "This role still has gaps and the selected story was not verified."};
-          return {question: row.gap?.question ?? row.review?.recommendations.find(r => r.question)?.question ?? row.review?.verdict};
+          const followUp = row.gap?.question ?? row.review?.recommendations.find(r =>
+            r.action === "rework" && r.evidence[0].fieldId === "roleSummary")?.question;
+          if (!followUp || !shareable(followUp)) throw Error();
+          return {question:followUp};
         });
       if (result.wording) setProposal({wording: result.wording, row: result.row, requestId, revision: record.draft.revision + 1});
-      else setMessage(result.question || question);
+      else if (story) setMessage(result.question || question);
+      else setFollowUp(result.question || question);
     } catch {
+      setRetry(true);
       setMessage(controller.signal.aborted ? "Canceled. Sent text cannot be recalled." :
-        "No verified proposal. Check the facts and connection, then retry. " + question);
+        "No verified proposal. Check the facts and connection, then retry.");
     } finally {
       setApproved(false);
       request.current = null;
@@ -644,9 +664,42 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
   }
   if (!open) return <button disabled={!ready}
     aria-label={story ? "Guide me to rewrite Story " + (role!.stories.indexOf(story) + 1) : undefined}
-    onClick={() => setOpen(true)}>{story ? "Guide me to rewrite" : "Help me rewrite"}</button>;
+    onClick={() => setOpen(true)}>{story ? "Guide me to rewrite" :
+      item.section === "role" ? "Guide me through this role summary" : "Guide me through this summary"}</button>;
+  if (!story) return <div className="summary-rewrite focused-guide">
+    {message && <p role="status">{message}</p>}
+    {running ? <div className="actions">
+      <p role="status">{running}…</p>
+      <button onClick={()=>request.current?.abort()}>Stop</button>
+    </div> : proposal ? <>
+      <strong>Proposed wording</strong>
+      <div className="role-diff"><del>{original}</del><ins>{proposal.wording}</ins></div>
+      <div className="actions">
+        <button className="main" disabled={!ready} onClick={apply}>Apply to working draft</button>
+        <button onClick={()=>setProposal(undefined)}>Edit answer</button>
+        <button onClick={close}>Cancel</button>
+      </div>
+    </> : <>
+      <blockquote>{original}</blockquote>
+      <label>{prompt}
+        <textarea ref={field} rows={3} maxLength={1500} value={answer} onChange={e=>{
+          setAnswer(e.target.value);setRetry(false);setMessage("");
+        }}/>
+      </label>
+      <small>Use a complete sentence. Keep any qualifications.</small>
+      {answer.trim() && !input && <p role="alert">Check the length and remove private details from your answer or rules.</p>}
+      <small>Send this summary, your answer, rules and {item.section === "role" ? "this role’s evidence" : "career evidence and skills"} to {profileLabel(model.provider,model.profileName)} for drafting and checking. Profile stays local. Up to two calls may incur charges.</small>
+      <div className="actions">
+        <button className="main" disabled={!ready || !input} onClick={send}>{retry ? "Retry" : "Confirm and continue"}</button>
+        <button onClick={close}>Cancel</button>
+        <details><summary>Details</summary><small>{model.engine} · {label}</small>
+          {input && <pre className="source" tabIndex={0}>{rewriteMessage(input.task)}</pre>}
+        </details>
+      </div>
+    </>}
+  </div>;
   return <div className="summary-rewrite">
-    {story && !running && !proposal && JSON.stringify(record.draft.evaluation?.document) !== JSON.stringify(task.document) &&
+    {!running && !proposal && JSON.stringify(record.draft.evaluation?.document) !== JSON.stringify(task.document) &&
       <small>This earlier finding will be checked against {task.document.filename} v{task.document.version}.</small>}
     {masked && <small>Private details are hidden here and will stay unchanged in your draft.</small>}
     {message && <p role="status">{message}</p>}
@@ -662,21 +715,20 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
         <button onClick={close}>Dismiss proposal</button>
       </div>
     </> : <>
-      {story && <><strong>Current wording</strong><p>{original}</p></>}
-      <label>{story ? (advice?.question ? "Your answer" : question) :
-        "Your answer about this " + (item.section === "summary" ? "Summary" : "role summary")}
+      <strong>Current wording</strong><p>{original}</p>
+      <label>{advice?.question ? "Your answer" : question}
         <textarea aria-label={advice?.question ? "Your answer · " + question : undefined}
           rows={3} maxLength={1500} value={answer} onChange={e => {setAnswer(e.target.value); setApproved(false);}} />
       </label>
-      <small>{story ? "Add a complete, verifiable sentence." : "Write one complete, verifiable sentence per line."} Include any qualifications that still apply.</small>
+      <small>Add a complete, verifiable sentence. Include any qualifications that still apply.</small>
       <DefaultModel model={model} />
       {input ? <>
         <details><summary>Review exact request</summary>
           <pre className="source" tabIndex={0}>{rewriteMessage(input.task)}</pre>
         </details>
-        <small>Up to two calls send this {story ? "recommendation" : "summary"}, confirmed answer, {item.section === "summary" ? "career evidence and skills" : "this role’s evidence"} and {label}. The second checks the proposed text with the same evidence. Profile stays local. Usage may incur charges.</small>
+        <small>Up to two calls send this recommendation, confirmed answer, this role’s evidence and {label}. The second checks the proposed text with the same evidence. Profile stays local. Usage may incur charges.</small>
         <label className="choice"><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
-          I confirm these facts and reviewed the selected evidence{story && ", including the original story and its qualifications"}</label>
+          I confirm these facts and reviewed the selected evidence, including the original story and its qualifications</label>
       </> : answer.trim() && <p role="alert">Remove private details or shorten the evidence before sharing.</p>}
       <div className="actions">
         <button disabled={!ready || !approved || !input} onClick={send}>Approve and draft rewrite</button>

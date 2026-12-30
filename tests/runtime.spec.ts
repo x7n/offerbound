@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import { adapters, run } from "../local/runtime";
-import { selection, ruleBySection } from "../resume/checks";
+import { checkMessage, checkInstructions, selection, ruleBySection } from "../resume/checks";
 import { activeDocument, evaluationFile, rewriteFile } from "../resume/documents";
 import { runbook } from "../resume/rubric";
 
@@ -242,7 +242,12 @@ exit 1
     // Simulate the documented app-server protocol, using a fake home and no
     // login. Only the pinned thread's final answer may supply scan fields.
     const records = [{ itemId: "role", roleId: "role", state: "gap", gap:null,
-      review:{summaryState:null,verdict:"The remit is unclear.",recommendations:[{
+      review:{summaryState:"pass",verdict:"Deployment ownership is clear. Alert impact is missing.",recommendations:[{
+        action:"combine",evidence:[
+          {storyId:"checks",fieldId:"contribution",quote:"Built deploy checks."},
+          {storyId:"gates",fieldId:"contribution",quote:"Added deploy gates."}],
+        reason:"Both describe the same deployment safeguards.",question:null,
+      },{
         action:"refine",evidence:[{storyId:"story",fieldId:"contribution",quote:"Helped with alerts."}],
         reason:"Ownership is unclear.",question:"Which alert did you implement?",
       }]},
@@ -263,6 +268,7 @@ let answer = ${JSON.stringify(answer)};
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
   const {method,params,id} = JSON.parse(line);
   if (method==="initialize") send({id,result:{}});
+  if (method==="thread/start") require("node:fs").writeFileSync(process.env.HOME+"/instructions",params.baseInstructions);
   if (method==="thread/start") send({id,result:{
     model:"gpt-6.2-sol",modelProvider:"openai",sandbox:{type:"readOnly"},
     approvalPolicy:"never",instructionSources:[],thread:{id:"thread",ephemeral:true}
@@ -270,6 +276,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   if (method!=="turn/start") return;
   const task = JSON.parse(params.input[0].text);
   if(task.document?.filename==="resume-evaluation.md" && params.outputSchema.properties.records.items.required.includes("review")){
+    require("node:fs").writeFileSync(process.env.HOME+"/evaluation",JSON.stringify({task,schema:params.outputSchema}));
     answer=JSON.stringify({records:${JSON.stringify(records)}});
   }
   if(task.kind==="design"){
@@ -353,20 +360,39 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     }
     const { selection } = await import("../resume/checks");
     const evaluation = selection([{ itemId: "role", roleId: "role", section: "role",
-      context: "Engineer", fields:[], stories:[{storyId:"story", fields: [{ fieldId: "contribution", text: "Helped with alerts." }]}] }]);
+      context: "Rust", fields:[{fieldId:"heading",text:"Cedar Labs · Engineer · Release Team"},
+        {fieldId:"roleSummary",text:"Our team ran deployment for product teams. I owned the gates."}],
+      stories:[{storyId:"checks",fields:[{fieldId:"contribution",text:"Built deploy checks."}]},
+        {storyId:"gates",fields:[{fieldId:"contribution",text:"Added deploy gates."}]},
+        {storyId:"story", fields: [{ fieldId: "contribution", text: "Helped with alerts." }]}] }]);
     const result = { type: "result", subtype: "success", is_error: false,
       modelUsage: { "claude-sonnet-5-6": {} }, structured_output: { records } };
     await writeFile(join(bin, "claude"), `#!${process.execPath}
-process.stdin.resume();
-process.stdin.on("end",()=>console.log(JSON.stringify(${JSON.stringify(result)})));
+const fs = require("node:fs");
+const task = JSON.parse(fs.readFileSync(0,"utf8"));
+const schema = JSON.parse(process.argv[process.argv.indexOf("--json-schema")+1]);
+fs.writeFileSync(process.env.HOME+"/instructions",process.argv[process.argv.indexOf("--system-prompt")+1]);
+fs.writeFileSync(process.env.HOME+"/evaluation",JSON.stringify({task,schema}));
+console.log(JSON.stringify(${JSON.stringify(result)}));
 `, {mode:0o700});
     for (const [provider,engine] of [["codex","gpt-6.2-sol"],["claude","claude-sonnet-5-6"]]) {
+      await writeFile(join(home,"evaluation"),"");
+      await writeFile(join(home,"instructions"),"");
       const response = await request.post(origin + "/local-resume", {
         headers: { origin, "sec-fetch-site": "same-origin", Accept: "application/x-ndjson" },
         data: { provider, engine, task: evaluation },
       });
       const events = (await response.text()).trim().split("\n").map(line=>JSON.parse(line));
       expect(events.at(-1)).toEqual({type:"complete",data:{feedback:{records},usage:{}}});
+      const sent = JSON.parse(await readFile(join(home,"evaluation"),"utf8"));
+      expect(await readFile(join(home,"instructions"),"utf8")).toBe(checkInstructions);
+      expect(sent.task).toEqual(JSON.parse(checkMessage(evaluation)));
+      expect(sent.task.document).toMatchObject({version:6,markdown:expect.stringContaining("Evaluate one role as a unit")});
+      expect(sent.task.items).toEqual(evaluation.items);
+      expect(sent.task.ruleBySection).toEqual({role:ruleBySection.role});
+      const schema = sent.schema.properties.records.items;
+      expect(schema.required).toContain("review");
+      expect(JSON.stringify(schema.properties.review)).toContain("combine");
       if (provider === "codex") expect(events[1]).toEqual({
         type:"evaluation",records:[],active:{itemId:"role",roleId:"role"},
       });
@@ -560,6 +586,16 @@ if (input.section) {
     safe: true, section: input.section, itemId: input.evaluation.items[0].itemId,
     criterion: input.section === "summary" ? "Overall" : "Scope", passages: [input.answer], question: null,
   };
+  if(input.section==="role" && input.pending) {
+    const answer = input.pending.answer;
+    if(answer==="No response") process.exit(0);
+    if(answer==="Service error") process.exit(1);
+    if(answer==="Malformed") output.roleId="other";
+    if(answer==="I helped.") {
+      output.status="missing";
+      output.next.question="Which team used your tools?";
+    }
+  }
   if (records.at(-1).type === "result") records.at(-1).structured_output = output;
   else records.at(-2).item.text = JSON.stringify(output);
 }
@@ -591,14 +627,23 @@ for (const record of streaming ? records : records.slice(-1)) console.log(JSON.s
       }], runbook, file);
       const question = "Who used the tools?";
       const answer = "Operators used them.";
-      const guide = await run({provider,engine,task:{
-        kind:"resumeRewrite",section:"role",document,evaluation,history:[],pending:null,validationFeedback:null,
+      const guideTask = {
+        kind:"resumeRewrite",section:"role",document,evaluation,verdict:"Clarify the audience.",history:[],pending:null,validationFeedback:null,
         recommendations:[{action:"refine",reason:"Audience unclear.",question,
           evidence:[{storyId,fieldId:"contribution",quote:"Built tools."}]}],
-      }},AbortSignal.timeout(5000));
+      } as const;
+      const {guideTask:protocol} = await import("../resume/guideProtocol");
+      const sendGuide = (answer?:string)=>run({provider,engine,task:protocol.parse({...guideTask,
+        pending:answer ? {operation:"refine",index:0,question,choice:"answer",answer} : null})},
+        AbortSignal.timeout(5000),event=>events.push(event));
+      const guide = await sendGuide();
       expect(guide).toMatchObject({feedback:{roleId,status:"question",next:{question}}});
       const guidePrompt = await readFile(join(home,"prompt"),"utf8");
       for (const text of [file.markdown,document.markdown,question]) expect(guidePrompt).toContain(text);
+      expect(await sendGuide("I helped.")).toMatchObject({feedback:{status:"missing",next:{question:"Which team used your tools?"}}});
+      expect(await sendGuide("Malformed")).not.toHaveProperty("feedback");
+      for (const answer of ["No response","Service error"])
+        await expect(sendGuide(answer)).rejects.toThrow();
       const refined = await run({provider,engine,task:{
         kind:"resumeRewrite", section:"story", answer, document, evaluation,
         recommendation:{action:"refine", reason:"Audience unclear.", question,

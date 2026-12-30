@@ -178,8 +178,8 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
       {!!recommendations.length && <ul>{recommendations.map(({action, evidence, reason, question}, index) =>
         <li key={index}>
           <strong>{{keep:"Keep", refine:"Refine", combine:"Combine", omit:"Consider omitting", rework:"Rework"}[action]}</strong>{" "}
-          {evidence.map(({storyId, fieldId, quote}, i) => <span key={i}>{i > 0 && " + "}
-            <a title={quote} href={"#" + (storyId ? "story-" + storyId : (fieldId === "heading" ? "role-" : "role-summary-") + itemId)}>
+          {evidence.map(({storyId, fieldId}, i) => <span key={i}>{i > 0 && " + "}
+            <a href={"#" + (storyId ? "story-" + storyId : (fieldId === "heading" ? "role-" : "role-summary-") + itemId)}>
               {storyId ? "Story " + ((role?.stories.findIndex(s => s.id === storyId) ?? -1) + 1)
                 : fieldId === "heading" ? "Heading" : "Role summary"}
             </a>
@@ -190,7 +190,7 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
   }
   const gaps = record ? findings(record) : [];
   return <>{notice}{gaps.length ? <aside className="check-gap">
-    {gaps.map((gap, index) => <div key={gap.criterion}>
+    {gaps.map((gap, index) => <div key={gap.criterion} className="summary-finding">
       <strong>{findingLabel(gap)}</strong>
       {(!index || gap.quote !== gaps[0].quote || gap.fieldId !== gaps[0].fieldId) && <> · “{gap.quote}”</>}
       <p>{gap.reason} {gap.question}</p>
@@ -210,9 +210,9 @@ function RoleContext({id}: {id: string}) {
   if (!checks.records) return null;
   const review = checks.records.find(r => r.itemId === id)?.review;
   const finding = review?.recommendations.find(r => r.evidence[0].fieldId === "roleSummary");
-  if (finding) return <aside className="check-gap" title={finding.evidence[0].quote}>
-    {finding.reason} {finding.question}
-    {checks.rewrite(id)}
+  if (finding) return <aside className="check-gap">
+    <span className="summary-finding">{finding.reason} {finding.question}</span>
+    {checks.maskedSummaries.has(id) ? <small>Private details in this summary stay local. Edit it directly.</small> : checks.rewrite(id)}
   </aside>;
   if (review?.summaryState === "pass")
     return <small className="check-result">{checks.maskedSummaries.has(id) ? "Checked visible text only" : "Checked · Clear scope"}</small>;

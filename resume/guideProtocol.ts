@@ -17,12 +17,13 @@ export const guideTask = z
     section: z.literal("role"),
     document: documentSchema(rewriteFile),
     evaluation: checkTask,
+    verdict: line.max(220),
     recommendations: recommendation.array().min(1).max(6),
     history: turn.array().max(15),
     pending: turn.nullable(),
     validationFeedback: line.nullable(),
   })
-  .refine(({ evaluation, recommendations, history, pending }) => {
+  .refine(({ evaluation, verdict, recommendations, history, pending }) => {
     const [role] = evaluation.items;
     if (evaluation.items.length !== 1 || role.section !== "role") return false;
     const summaryState = !role.fields.some((f) => f.fieldId === "roleSummary")
@@ -35,7 +36,7 @@ export const guideTask = z
       roleId: role.roleId,
       state: "gap",
       gap: null,
-      review: { summaryState, recommendations, verdict: "Role refinement" },
+      review: { summaryState, recommendations, verdict },
     };
     return (
       !!validateChecks(evaluation, { records: [record] })?.records.length &&

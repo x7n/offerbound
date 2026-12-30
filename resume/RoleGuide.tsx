@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { DefaultModel } from "../DefaultModel";
+import { profileLabel } from "../agents";
 import { defaultModel } from "../plan";
 import { checkRequest, type CheckRecord, type CheckTask } from "./checks";
 import { activeDocument, rewriteFile } from "./documents";
@@ -63,6 +63,7 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState<Turn["choice"] | "check" | "start">();
   const [calls, setCalls] = useState(0);
   const [selected, setSelected] = useState<Change[]>([]);
   const [feedback, setFeedback] = useState("");
@@ -102,6 +103,7 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
   function clear() {
     setAnswer("");
     setError("");
+    setRetry(undefined);
     setFeedback("");
     setVerified(undefined);
     setSelected([]);
@@ -119,6 +121,7 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
       section: "role",
       evaluation: { ...task, items: [item] },
       document,
+      verdict: review.verdict,
       recommendations: review.recommendations,
       history,
       validationFeedback: feedback || null,
@@ -129,7 +132,14 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
     if (disabled || activeRef.current || request.current || (choice === "answer" && !valid)) return;
     const controller = new AbortController();
     request.current = controller;
-    setBusy(choice === "check" ? "Checking the selected role" : "Reviewing evidence");
+    setBusy(
+      choice === "check"
+        ? "Checking the selected role"
+        : choice === "answer"
+          ? "Checking your answer"
+          : "Reviewing this role",
+    );
+    setRetry(undefined);
     setError("");
     try {
       const engine = { provider: model.provider, engine: model.engine };
@@ -186,11 +196,20 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
         );
         clear();
         setSelected(proposal.changes ?? []);
-        setSteps([...steps.slice(0, -1), { ...steps.at(-1)!, answer:choice === "answer" ? answer : "" }, proposal]);
+        const current = steps.at(-1);
+        setSteps(
+          current
+            ? [...steps.slice(0, -1), { ...current, answer: choice === "answer" ? answer : "" }, proposal]
+            : [proposal],
+        );
       }
     } catch {
-      if (!controller.signal.aborted)
-        setError("Could not verify this step. Check the evidence and connection, then retry or go back.");
+      setError(
+        controller.signal.aborted
+          ? "Stopped. Sent text cannot be recalled."
+          : "Could not verify this step. Check the evidence and connection or retry.",
+      );
+      setRetry(choice ?? "start");
     } finally {
       request.current = null;
       setBusy("");
@@ -256,6 +275,7 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
                 setVerified(undefined);
                 setFeedback("");
                 setError("");
+                setRetry(undefined);
                 setSelected(included ? selected.filter((c) => c !== change) : [...selected, change]);
               }}
             />
@@ -275,13 +295,36 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
     );
   }
   const remaining = limit - calls;
+  const metadata = (
+    <details>
+      <summary>Details</summary>
+      <small>
+        {model.engine} · {label} · {remaining} calls left
+      </small>
+      {!changes && (!result || next) && (
+        <pre className="source" tabIndex={0}>
+          {rewriteMessage(inputFor(next && next.operation !== "remove" && valid ? "answer" : undefined))}
+        </pre>
+      )}
+    </details>
+  );
+  const retryAction = retry && (next?.operation !== "remove" || retry === "skip") && (
+    <button
+      className="main"
+      disabled={disabled || (retry === "answer" && !valid)}
+      onClick={() => send(retry === "start" ? undefined : retry)}
+    >
+      Retry
+    </button>
+  );
   const plan = review.recommendations
     .filter((r) => r.action !== "keep")
     .map((r) => {
       const positions = r.evidence.flatMap((ref) =>
         ref.storyId ? [role.stories.findIndex((s) => s.id === ref.storyId) + 1] : [],
       );
-      return [actionNames[r.action], positions.join(" + ")].filter(Boolean).join(" ");
+      const action = [actionNames[r.action], positions.join(" + ")].filter(Boolean).join(" ");
+      return r.action === "combine" ? action + " · " + r.reason : action;
     });
   const cancel = (
     <button
@@ -298,159 +341,135 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
   return (
     <>
       <aside className="role-guide summary-rewrite" ref={panel} aria-label="Role refinement">
-        {!steps.length ? (
+        {busy ? (
+          <div className="actions">
+            <p role="status">{busy}…</p>
+            {busy !== "Saving role" && <button onClick={() => request.current?.abort()}>Stop</button>}
+          </div>
+        ) : !steps.length ? (
           <>
-            <strong>Refinement recommended</strong>
+            <strong>Role assessment</strong>
             <p>{review.verdict}</p>
             <small>{plan.join(" · ")}</small>
+            <small>
+              Send this role, recommendations, rules and confirmed answers to{" "}
+              {profileLabel(model.provider, model.profileName)}. Profile stays local. Charges may apply.
+            </small>
+            {error && <p role="alert">{error}</p>}
             <div className="actions">
-              <button className="main" disabled={!ready} onClick={() => setSteps([{ history: [] }])}>
-                Guide me through this role
-              </button>
+              {retryAction ?? (
+                <button className="main" disabled={disabled} onClick={() => send()}>
+                  Guide me through this role
+                </button>
+              )}
+              {retry && cancel}
               <details>
                 <summary>See plan</summary>
                 {details}
               </details>
+              {metadata}
             </div>
           </>
         ) : (
           <>
-            {busy ? (
+            <strong tabIndex={-1}>
+              {next ? names[next.operation] : changes ? "Review changes in place" : "No changes proposed"}
+            </strong>
+            {result && <p role="status">{result.message}</p>}
+            {next && advice && (
               <>
-                <p role="status">{busy}</p>
-                {busy !== "Saving role" && cancel}
-              </>
-            ) : (
-              <>
-                <strong tabIndex={-1}>
-                  {next
-                    ? names[next.operation]
-                    : changes
-                      ? "Review changes in place"
-                      : result
-                        ? "No changes proposed"
-                        : "Review what you’ll share"}
-                </strong>
-                {result && <p role="status">{result.message}</p>}
-                {!result && (
+                {context?.map((text, i) => (
+                  <blockquote key={i}>{text}</blockquote>
+                ))}
+                {history
+                  .filter((t) => t.index === next.index && t.operation === next.operation && t.answer)
+                  .map((t, i) => (
+                    <blockquote key={i}>Confirmed · {t.answer}</blockquote>
+                  ))}
+                {next.operation === "remove" ? (
                   <>
-                    <DefaultModel model={model} />
-                    <p>
-                      Each step sends this role, its recommendations, confirmed answers and the rules below.
-                      Checks send the selected role for evaluation. Profile stays local. Usage may incur
-                      charges.
-                    </p>
+                    <p>{next.question}</p>
+                    <div className="actions">
+                      <button disabled={disabled} onClick={() => send("remove")}>
+                        {retry === "remove" ? "Retry: Agree to remove" : "Agree to remove"}
+                      </button>
+                      <button disabled={disabled} onClick={() => send("strengthen")}>
+                        {retry === "strengthen" ? "Retry: Add missing evidence" : "Add missing evidence"}
+                      </button>
+                      <button disabled={disabled} onClick={() => send("keep")}>
+                        {retry === "keep" ? "Retry: Keep unchanged" : "Keep unchanged"}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <label>
+                      {next.question}
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={answer}
+                        onChange={(e) => {
+                          setAnswer(e.target.value);
+                          setError("");
+                          setRetry(undefined);
+                        }}
+                      />
+                    </label>
+                    <small>Use a complete, verifiable sentence with any qualifications.</small>
+                    {answer.trim() && !valid && <p role="alert">Remove private details before sharing.</p>}
                   </>
                 )}
-                {next && advice && (
-                  <>
-                    {context?.map((text, i) => (
-                      <blockquote key={i}>{text}</blockquote>
-                    ))}
-                    {history
-                      .filter((t) => t.index === next.index && t.operation === next.operation && t.answer)
-                      .map((t, i) => (
-                        <blockquote key={i}>Confirmed · {t.answer}</blockquote>
-                      ))}
-                    {next.operation === "remove" ? (
-                      <>
-                        <p>{next.question}</p>
-                        <div className="actions">
-                          <button disabled={disabled} onClick={() => send("remove")}>
-                            Agree to remove
-                          </button>
-                          <button disabled={disabled} onClick={() => send("strengthen")}>
-                            Add missing evidence
-                          </button>
-                          <button disabled={disabled} onClick={() => send("keep")}>
-                            Keep unchanged
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <label>
-                          {next.question}
-                          <textarea
-                            rows={3}
-                            maxLength={1500}
-                            value={answer}
-                            onChange={(e) => setAnswer(e.target.value)}
-                          />
-                        </label>
-                        <small>Use a complete, verifiable sentence with any qualifications.</small>
-                        {answer.trim() && !valid && (
-                          <p role="alert">Remove private details before sharing.</p>
-                        )}
-                      </>
-                    )}
-                  </>
-                )}
-                <small>
-                  {label} · {remaining} calls left
-                </small>
-                {!changes && (!result || next) && (
-                  <details>
-                    <summary>Review request</summary>
-                    <pre className="source">
-                      {rewriteMessage(
-                        inputFor(next && next.operation !== "remove" && valid ? "answer" : undefined),
-                      )}
-                    </pre>
-                  </details>
-                )}
-                {changes && (
-                  <p>
-                    {checked
-                      ? "Selected role checked. Apply only the changes you approve."
-                      : "Uncheck changes to keep the original wording. Check the selected role before applying."}
-                  </p>
-                )}
-                {!remaining && !checked && (
-                  <p role="status">Call limit reached. Cancel to return to the original role.</p>
-                )}
-                {feedback && <p role="status">{feedback}</p>}
-                {error && <p role="alert">{error}</p>}
-                <div className="actions">
-                  {!result && (
-                    <button className="main" disabled={disabled} onClick={() => send()}>
-                      Approve and start
-                    </button>
-                  )}
-                  {next && next.operation !== "remove" && (
-                    <button className="main" disabled={disabled || !valid} onClick={() => send("answer")}>
-                      Confirm and continue
-                    </button>
-                  )}
-                  {next && (
-                    <button disabled={disabled} onClick={() => send("skip")}>
-                      Skip
-                    </button>
-                  )}
-                  {changes &&
-                    (checked ? (
-                      <button className="main" disabled={!ready} onClick={apply}>
-                        Apply selected changes
-                      </button>
-                    ) : (
-                      <button
-                        className="main"
-                        disabled={disabled || !selected.length}
-                        onClick={() => send("check")}
-                      >
-                        Check selected changes
-                      </button>
-                    ))}
-                  {feedback && (
-                    <button disabled={disabled} onClick={() => send()}>
-                      Follow up
-                    </button>
-                  )}
-                  <button onClick={back}>Back</button>
-                  {cancel}
-                </div>
               </>
             )}
+            {metadata}
+            {changes && (
+              <p>
+                {checked
+                  ? "Selected role checked. Apply only the changes you approve."
+                  : "Uncheck changes to keep the original wording. Check the selected role before applying."}
+              </p>
+            )}
+            {!remaining && !checked && (
+              <p role="status">Call limit reached. Cancel to return to the original role.</p>
+            )}
+            {feedback && <p role="status">{feedback}</p>}
+            {error && <p role="alert">{error}</p>}
+            <div className="actions">
+              {retryAction}
+              {retry !== "answer" && next && next.operation !== "remove" && (
+                <button className="main" disabled={disabled || !valid} onClick={() => send("answer")}>
+                  Confirm and continue
+                </button>
+              )}
+              {next && retry !== "skip" && (
+                <button disabled={disabled} onClick={() => send("skip")}>
+                  Skip
+                </button>
+              )}
+              {changes &&
+                retry !== "check" &&
+                (checked ? (
+                  <button className="main" disabled={!ready} onClick={apply}>
+                    Apply selected changes
+                  </button>
+                ) : (
+                  <button
+                    className="main"
+                    disabled={disabled || !selected.length}
+                    onClick={() => send("check")}
+                  >
+                    Check selected changes
+                  </button>
+                ))}
+              {feedback && retry !== "start" && (
+                <button disabled={disabled} onClick={() => send()}>
+                  Follow up
+                </button>
+              )}
+              {steps.length > 1 && <button onClick={back}>Back</button>}
+              {cancel}
+            </div>
           </>
         )}
       </aside>

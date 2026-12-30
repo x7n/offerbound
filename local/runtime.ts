@@ -74,6 +74,14 @@ function validated(
     cost: usage.shape.cost.safeParse(fields.cost).data,
   };
   if (task) {
+    if (task.kind === "resumeRewrite" && "section" in task && task.section === "role") {
+      try {
+        return {feedback:readGuide(task,value).result,usage:counts};
+      } catch {
+        // Untrusted output must not break the stream or discard metered usage.
+        return {usage:counts};
+      }
+    }
     const output =
       task.kind === "process" ||
       task.kind === "design" ||
@@ -85,8 +93,7 @@ function validated(
           : task.kind === "fit"
             ? validateFit(task, value)
             : task.kind === "resumeRewrite"
-              ? "section" in task && task.section === "role" ? readGuide(task, value).result
-              : (!("section" in task) ? compose(task, value) : task.section === "story" ? composeRefinement(task, value) : composeSummary(task, value))?.result
+              ? (!("section" in task) ? compose(task, value) : task.section === "story" ? composeRefinement(task, value) : composeSummary(task, value))?.result
               : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }

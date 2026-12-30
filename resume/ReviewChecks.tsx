@@ -399,8 +399,9 @@ export function useReviewChecks(
         r.action === "rework" && r.evidence[0].fieldId === "roleSummary")?.question ?? row?.gap?.question;
       if (!previous || !question || live || stale || !model ||
         (target?.section !== "role" && target?.section !== "summary")) return null;
-      if (!storyId && (historical || selected.partial.has(itemId))) return null;
-      const document = storyId ? task.document : previous.document;
+      if (!storyId && (historical || selected.maskedSummaries.has(itemId) ||
+        (target.section === "summary" && selected.partial.has(itemId)))) return null;
+      const document = task.document;
       if (!document) return null;
       return <ReviewInterview
         key={JSON.stringify([previous?.requestId, itemId, storyId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
@@ -489,6 +490,7 @@ export function useReviewChecks(
         {!legacy && !!oversized.length && " · Incomplete coverage"}
         {!legacy && (!!limited.length || limitedRole) && " · Limited context"}
         {!!live?.buffered && " · " + live.buffered + " received out of order"}
+        {previous && !live && legacy && " · Saved story review. Evaluate again for a role assessment."}
         {previous && !live && " · " + previous.rubric.version}
         {previous?.document &&
           !live &&
