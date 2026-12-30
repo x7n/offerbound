@@ -438,7 +438,7 @@ export function useUploadScan(
           if (saved && !edited.current && !signal.aborted) {
             const incomplete = job.omitted || job.partial ||
               result.stories.length < scanStoryCount(task.experience) ||
-              result.data.skills.length < task.skills.length || result.data.sections.length < task.sections.length ||
+              !result.pairsComplete ||
               (!!task.summary && !result.data.summary) || (!!task.education && !result.data.education);
             setCompletion(incomplete ? "partial" : "complete");
           }

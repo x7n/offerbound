@@ -104,7 +104,7 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
 function scanIdentifier(value: string, skill = false) {
   const fields = value.replace(bullet, "").replace(/[*_`~[\]]/g, "")
     .replace(/\buser[\s\p{Pd}]+(name|id)\b/giu, "user$1")
-    .split(/[|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
+    .split(/[()|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
   return fields.some(field => {
     const match = field.trim().match(/^(?:handle|username|userid|account(?=\s*[=＝]|$))(?:\s*[=＝]|\s+(.+)|$)/i);
     return !!match && (skill || !match[1] || !/\s/.test(match[1]));

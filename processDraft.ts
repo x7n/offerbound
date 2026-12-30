@@ -305,7 +305,7 @@ const correctionValue = String.raw`(?:between\s+${endpoint}\s+and\s+|${endpoint}
 const qualifiedCorrection = String.raw`(?:(?:uh|um|about|around|roughly|approximately|maybe|possibly|either)[\s,:;-]+)*${correctionValue}`;
 const correction = String.raw`(?:${cue}\b[\s,:;-]+${qualifiedCorrection}|${correctionValue}\s+instead)\b`;
 const timeFragment = String.raw`(?:${duration}|${perRoundTime})`;
-const tentativeTime = String.raw`(?<=\.\s*)(?:maybe|possibly)\s+${bareAmount}\s*${timeUnit}(?=\s*(?:[.,;!?]|$))`;
+const tentativeTime = String.raw`(?<=\.\s*)(?:maybe|possibly)\s+${correctionValue}(?=\s*(?:[.,;!?]|$))`;
 const alternativeTime = new RegExp(String.raw`\b(?:${correction}|or\s+(?:${timeFragment}|${qualifiedCorrection})|${tentativeTime})`, "gi");
 const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}|(?<correction>${alternativeTime.source})`, "gi");
 const attendance = String.raw`${cue}[\s,:;-]+${bareAmount}\s+(?:engineers?|people|interviewers?|panelists?|participants?|managers?|designers?)(?:\s+(?:will\s+)?attend)?`;

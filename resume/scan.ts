@@ -324,7 +324,20 @@ export function resolveScan(task: ScanTask, raw: unknown) {
       return task.experience.indexOf(a.block) - task.experience.indexOf(b.block);
     return a.index - b.index;
   });
-  return { data, stories };
+  const pairs: Accepted[] = [];
+  for (const part of ["skills", "sections"] as const) {
+    const used = new Set<number>();
+    for (const pair of data[part]) {
+      const index = task[part].findIndex((source, i) => !used.has(i) &&
+        source.label === pair.label && source.value === pair.value);
+      if (index >= 0) {
+        used.add(index);
+        pairs.push({ type: "accepted", part, index });
+      }
+    }
+  }
+  const pairsComplete = pairs.length === task.skills.length + task.sections.length;
+  return { data, stories, pairs, pairsComplete };
 }
 function asStory(item: ScanOutput["experience"][number]) {
   return {
@@ -360,17 +373,7 @@ export function acceptedRows(task: ScanTask, closed: unknown): Accepted[] {
     rows.push({ type: "accepted", part: "experience", index: task.experience.indexOf(block), story: index });
   for (const part of ["summary", "education"] as const)
     if (parsed[part]) rows.push({ type: "accepted", part, index: 0 });
-  for (const part of ["skills", "sections"] as const) {
-    const used = new Set<number>();
-    for (const pair of parsed[part] ?? []) {
-      const index = task[part].findIndex((source, i) => !used.has(i) &&
-        source.label === pair.label && source.value === pair.value);
-      if (index >= 0) {
-        used.add(index);
-        rows.push({ type: "accepted", part, index });
-      }
-    }
-  }
+  rows.push(...result.pairs);
   task.profile.forEach(({ field, value }, index) => {
     if (field !== "unassigned" && field !== "links" && field !== "custom" && parsed.profile?.[field] === value)
       rows.push({ type: "accepted", part: "profile", index });

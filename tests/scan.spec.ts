@@ -4,6 +4,7 @@ import { connectSyntheticAgents, manageConnections, setDefault, switchToClaude }
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
+  acceptedRows,
   validateScan,
   resolveScan,
   fieldsFor,
@@ -69,6 +70,25 @@ const result = {
   summary: task.summary,
   sections: [{ label: "Projects", value: "Atlas" }],
 };
+
+test("scan completion counts distinct source occurrences for skills and sections", () => {
+  for (const part of ["skills", "sections"] as const) {
+    const first = task[part][0];
+    const second = { ...first, value: part === "skills" ? "SQL" : "Beacon" };
+    const feedback = { ...result, [part]: [first, first] };
+    const distinct = { ...task, [part]: [first, second] };
+    const duplicate = { ...task, [part]: [first, first] };
+    const closed = { [part]: feedback[part] };
+    expect(acceptedRows(distinct, closed).map(row => row.index)).toEqual([0]);
+    expect(acceptedRows(duplicate, closed).map(row => row.index)).toEqual([0, 1]);
+    const missing = resolveScan(distinct, feedback);
+    expect(missing?.data).toEqual(feedback);
+    expect(missing?.pairsComplete).toBe(false);
+    const repeated = resolveScan(duplicate, feedback);
+    expect(repeated?.data).toEqual(feedback);
+    expect(repeated?.pairsComplete).toBe(true);
+  }
+});
 
 test("scan fields are section scoped and final evidence must match the same complete story", () => {
   expect(validateScan(task, result)).toEqual(result);
@@ -4701,7 +4721,8 @@ test("nested project labels provide context without adding to the story count", 
 });
 
 test("scan selection excludes inline identifiers from labels and values", () => {
-  for (const row of ["CAD | User-ID: mira-dev", "**Tools:** CAD | User-Name: mira-dev",
+  for (const row of ["CAD (User-ID: mira-dev)", "CAD (User Name: mira-dev)", "CAD (Username: mira-dev)",
+    "CAD (Handle: mira-dev)", "CAD (Account: mira-dev)", "CAD | User-ID: mira-dev", "**Tools:** CAD | User-Name: mira-dev",
     "CAD | User ID: mira-dev", "CAD\t**Handle:** mira-dev", "CAD  Username: mira-dev",
     "CAD • Account: mira-dev", "**Tools:** CAD | User ID: mira-dev", "Tools: CAD / **Handle**: mira-dev",
     "CAD | User ID mira-dev | SQL", "CAD\t**Username** mira-dev\tSQL", "CAD • Handle mira-dev • SQL"]) {
@@ -4728,7 +4749,7 @@ test("scan selection excludes account fields and continuations across sections",
     const source = "Skills\nCAD\n" + field + "\nmira-team\n**Tools:** SQL\nRust";
     expect(prepare(source, scanDestination).approval!.input.task.skills.map(row => row.value)).toEqual(["CAD", "SQL", "Rust"]);
   }
-  for (const prose of ["Handle support requests across regions.", "CAD | Handle support requests across regions | SQL"])
+  for (const prose of ["Handle support requests across regions.", "Support (handle requests across regions)", "CAD | Handle support requests across regions | SQL"])
     expect(prepare("Summary\n" + prose, scanDestination).approval!.input.task.summary).toBe(prose);
 });
 
