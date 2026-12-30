@@ -138,6 +138,7 @@ const original = z.object({
   name: z.string(),
   text: z.string(),
   blank: z.boolean().optional(),
+  imported: z.literal(true).optional(),
   file: z.instanceof(File).optional(),
   blocks: z.array(z.string()).optional(),
   lineCitations: z.array(z.object({ line: z.int().positive(), excerpt: z.string() })).optional(),
@@ -226,6 +227,13 @@ export function sourceChecks({ text, blocks, lineCitations }: Source) {
   let parsed: ReturnType<typeof sourceFacts> | undefined;
   const segment = () => parsed ??= sourceFacts(text);
 
+  let rows: string[] | undefined;
+  function containsLine(line: number, excerpt: string) {
+    if (blocks) return !!lineCitations?.some(c => c.line === line && c.excerpt === excerpt);
+    rows ??= text.split("\n");
+    return rows.slice(line - 1, line - 1 + excerpt.split("\n").length).join("\n") === excerpt;
+  }
+
   function contains(block: string) {
     if (!complete.has(block))
       complete.set(block, blocks ? blocks.includes(block) : segment().completeBlock(block));
@@ -274,11 +282,9 @@ export function sourceChecks({ text, blocks, lineCitations }: Source) {
         const mask = roleMasks.get(block);
         return !!mask && citedEvidence(block, item, mask);
       }
-      if (blocks) {
-        return !item.origin && !!lineCitations?.some(({ line, excerpt }) =>
-          line === item.sourceLine && excerpt === item.excerpt) &&
-          citedEvidence(item.excerpt, item, sourceMetrics(item.excerpt));
-      }
+      if (item.sourceLine && !containsLine(item.sourceLine, item.excerpt)) return false;
+      if (blocks) return !item.origin && !!item.sourceLine &&
+        citedEvidence(item.excerpt, item, sourceMetrics(item.excerpt));
       return citedEvidence(text, item, segment().metrics);
     }
 
@@ -297,7 +303,12 @@ export function sourceChecks({ text, blocks, lineCitations }: Source) {
     );
   }
 
-  return { contains, unique, supports };
+  return { contains, containsLine, unique, supports };
+}
+
+export function independentResume(source: Original) {
+  // Older backups have no import marker but can retain source citations.
+  return !source.blank || !!source.imported || !!source.blocks?.length || !!source.lineCitations?.length;
 }
 
 export function needsQualificationReview(source: Original, story: Story, sourceBlock?: string) {
@@ -908,7 +919,7 @@ export async function saveTailored(
     const original = await originals.get(from.resumeId);
     if (!base || !original || !edits.size ||
         !sameLifetime(await tx.objectStore("drafts").get(from.resumeId), lifetime)) throw Error();
-    const source = { name, text: original.text, blank: original.blank, blocks: original.blocks, lineCitations: original.lineCitations };
+    const source = { name, text: original.text, blank: original.blank, imported: original.imported, blocks: original.blocks, lineCitations: original.lineCitations };
     const stories = confirmedStories(base.companies, source);
     const retain = new Set<Story>();
     for (const [index, story] of stories.entries()) {

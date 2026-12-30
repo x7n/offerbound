@@ -81,10 +81,11 @@ function materialize({ drafts, versions }: Pick<Snapshot, "drafts" | "versions">
   const byId = new Map(saved.map(v => [JSON.stringify([v.resumeId, v.versionId]), v]));
   return {
     saved,
-    rows: drafts.map(({ resumeId, versions, ...content }) => {
+    rows: drafts.map(({ resumeId, versions, imported, ...content }) => {
       const history = versions.map(id => byId.get(JSON.stringify([resumeId, id]))!);
       const latestVersion = history.at(-1);
       const original = restoredOriginal([content, ...history]);
+      if (imported) original.imported = true;
       const draft = {
         ...content, lifetime: crypto.randomUUID(), receipts: [], findings: [],
         versions: history.map(({ versionId, name, savedAt }) => ({ versionId, name, savedAt })),

@@ -56,6 +56,7 @@ export const shared = z.object({
   revision: z.int().positive(),
 });
 export const draft = content.extend({
+  imported: z.literal(true).optional(),
   archived: z.boolean().optional(), revision: z.int().nonnegative(), versions: z.array(z.uuid()),
 }).refine(r => r.revision >= r.versions.length && (!r.tailoredFrom || r.versions.length > 0));
 export const version = content.extend({
@@ -78,9 +79,17 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
   const history = records.map(({ companies }) => {
     const groups = companies.map(({ roles }) => roles.flatMap(role => {
       if (!role.sourceBlock) {
-        for (const { sourceLine, excerpt, origin, proposal } of role.stories) {
-          if (sourceLine && excerpt && !origin && !proposal)
-            lines.set(sourceLine + ":" + excerpt, { line: sourceLine, excerpt });
+        for (const item of role.stories) {
+          const { sourceLine, excerpt, origin, proposal } = item;
+          if (!sourceLine || !excerpt || origin || proposal) continue;
+          if (checks && !checks.containsLine(sourceLine, excerpt)) {
+            // Export only. The IndexedDB snapshot is detached from stored records.
+            // Preserve edited text without attributing it to the original.
+            if (item.approved) throw new Error("Unverified line citation");
+            delete item.sourceLine;
+            continue;
+          }
+          lines.set(sourceLine + ":" + excerpt, { line: sourceLine, excerpt });
         }
       }
       const sources = new Set([role.sourceBlock, ...role.stories.map(item => item.origin?.block)]);
@@ -188,6 +197,7 @@ export async function readUnlocked() {
     return {
       shared: records,
       drafts: rows.map((row: Partial<Draft>, index) => ({
+        imported: sources[index].blank ? sources[index].imported : true,
         resumeId: ids[index], name: row.name, companies: row.companies,
         template: row.template === undefined ? legacyTemplate(row.contact) : row.template,
         archived: row.archived, targetCompany: row.targetCompany, targetRole: row.targetRole,

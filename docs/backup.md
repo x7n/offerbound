@@ -116,7 +116,7 @@ and its saved versions while those links exist.
   Full story labels must also match the employer, role and optional story
   title saved in that version. Older unnumbered labels remain valid.
   Inspection reads existing version 2 and 3 resume databases. A missing
-  database is empty. An older database requires opening Experience separately first.
+  database is empty. An older database requires opening Resume separately first.
   Older drafts keep their original resume IDs. For drafts without a template,
   the backup places a single email address in the email field and other
   contact text in a custom Contact details field. This conversion leaves
@@ -132,6 +132,10 @@ Downloads use version 2. It extends the five required version 1 arrays.
   checks only. Version 1 files cannot include this evidence.
   Separate rewrite answers and resume evaluation runbooks
   stay out of the snapshot, but saved wording can contain entire answers.
+- The optional `imported` flag on a draft keeps restored imports separate
+  from shared records, even when no roles were extracted. Earlier files
+  without the flag can still identify imports by retained source blocks
+  or cited lines. Without either, older drafts open as blank drafts.
 - The optional `shared` object holds one revision of the shared Profile
   and Work Experience library. A different revision or content under that
   single identity blocks restore. Shared records retain profile fields, roles
@@ -213,11 +217,14 @@ versions and extensions fail before any write.
 additions before confirmation. The browser plan and resume snapshot are
 checked again under the resume library's Web Lock. A changed preview must
 be inspected again. An existing application, answer or resume never gets
-replaced. The restored resume keeps only validated role and proposal blocks
-from the draft and its versions for citation checks. Clearing draft wording
-does not discard its source block or grant approval. Blocks and excerpts share
-the overall backup size limit. Each approved citation needs a matching
-source block. For an approved promotion that inherits its employer, the
+replaced. The restored resume keeps role and proposal blocks and cited lines
+from the draft and its versions. Table and assignment stories can cite a
+line or consecutive lines instead of a role block. Export checks those lines
+against the original. An edited excerpt that no longer matches keeps its
+text but loses its line attribution. Each approved citation must still
+support the story facts. Clearing draft wording does not discard its source
+block or grant approval. Blocks and excerpts share the overall backup size
+limit. For an approved promotion that inherits its employer, the
 draft or a saved version must show the promotion under that employer.
 Missing or conflicting employer evidence blocks restore.
 Manual approvals also need a contribution and wording with supported numbers.

@@ -139,10 +139,10 @@ support a number, review its wording and agree to keep the listed confirmed
 answers or restored metrics in the private tailored copy. See
 [what backups retain](docs/backup.md#version-2-and-compatibility).
 **Save tailored version** creates a
-separate resume in **Experience** linked to the opening and base version.
+separate resume in **Resume** linked to the opening and base version.
 The base and its working draft stay unchanged. The copy retains available
 source text for evidence checks, even if you delete the base. Restored
-resumes have only saved source blocks. The uploaded file stays out.
+resumes keep saved source blocks and cited lines. The uploaded file stays out.
 If you stay in the same review while saving, the copy is selected.
 Otherwise, select it under **Saved resume version**. For each version, review the
 exact evidence and select **Approve and send** to recheck it.
@@ -846,16 +846,16 @@ Check **Review exact request** for personal details. One call shares the
 story facts and current wording, quote, answer, role, level and versioned
 criteria. Profile fields and other stories stay local.
 
-Before rewriting or sharing an imported story, use **Show original resume**
+Before rewriting an imported story, use **Show original resume**
 to review the full import locally if available. Correct missing qualifications
-before sharing and confirm that the facts stand on their own. For a rewrite,
+and confirm that the facts stand on their own. For a rewrite,
 the facts must match complete, consecutive passages from the cited role.
 Keep context, contribution and outcome in source order. If you correct a
 fragment, rerun evaluation. Include any additional qualifications in your
 answer.
 
 Backups omit the full original. After restore, check your own document for
-missing qualifications before sharing or approving an imported story.
+missing qualifications before approving an imported story.
 Approve it again for approved text
 and save a new version for fit and tailoring. To rewrite it, add a new story
 with complete facts you can verify.

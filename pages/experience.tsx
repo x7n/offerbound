@@ -35,6 +35,7 @@ import {
   approvedText,
   type Change,
   type Resume,
+  independentResume,
 } from "../resume/store";
 import { DraftSharing } from "../resume/Reuse";
 import { ResumeReview } from "../resume/ResumeReview";
@@ -797,7 +798,7 @@ function Studio({
         )}
         {!source.blank && !upload.running && <SourceReview rows={document.rows} />}
         {source.blank ? (
-          <span className="pill">Blank draft</span>
+          <span className="pill">{independentResume(source) ? "Restored import" : "Blank draft"}</span>
         ) : (
           <details>
             <summary>Show original resume · {source.name}</summary>
@@ -849,7 +850,7 @@ function Studio({
               setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),
               stale: upload.stale, pending: upload.stale ? undefined : progress,
             }}>
-            <DraftSharing value={{ independent: !source.blank, setPendingCopies, record, canShare: state === "Saved" && !upload.stale }}>
+            <DraftSharing value={{ independent: independentResume(source), setPendingCopies, record, canShare: state === "Saved" && !upload.stale }}>
               <Editor
                 key={editorKey}
                 record={record}

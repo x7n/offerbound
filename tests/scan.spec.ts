@@ -2607,17 +2607,7 @@ test("restored metrics require review of qualifiers before a subsequent rewrite"
     const { stream, emit } = await mockAgent(restored);
     const complete = (feedback: unknown) =>
       emit([{ type: "complete", data: { feedback, usage: {} } }], true);
-    const dialog = restored.waitForEvent("dialog");
-    const sharing = restored.getByText("Save role to Work Experience").click();
-    const warning = await dialog;
-    const message = warning.message();
-    await warning.accept();
-    await sharing;
-    await expect(restored.getByText("Role added to Work Experience.")).toBeVisible();
-    expect(message).toContain(fragment);
-    expect(message).not.toContain(authored);
-    expect(message).toContain("missing qualifications");
-    expect(message).not.toContain("Show original resume");
+    await expect(restored.getByText(/Save role to Work Experience|Update shared profile|Copy from Work Experience/)).toHaveCount(0);
     const blocked = await openManualReview(restored, { stream, complete }, fragment);
     await expect(blocked.getByRole("alert")).toContainText("full original is unavailable");
     await expect(blocked.getByText("Approve and draft rewrite")).toHaveCount(0);

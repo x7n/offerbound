@@ -100,7 +100,7 @@ test("legacy resume contacts become template fields without changing stored draf
   const data = JSON.parse(raw);
   const template = { name: "", email: "", phone: "", location: "", authorization: "",
     links: [], custom: [], summary: "", skills: [], education: "", sections: [] };
-  const draft = { revision: 4, companies: [], versions: [] };
+  const draft = { revision: 4, companies: [], versions: [], imported: true };
   expect(data.drafts).toHaveLength(3);
   expect(data.drafts).toEqual(expect.arrayContaining([
     { ...draft, resumeId: "early", template: { ...template, email: "early@example.test" } },
@@ -2386,6 +2386,7 @@ for (const fixture of ["table", "assignments"]) {
     await page.goto("/agents");
     const raw = await download(page);
     const data = JSON.parse(raw);
+    expect(data.drafts[0].imported).toBe(true);
     const item = data.versions[0].companies[0].roles[0].stories[0];
     expect(item).toMatchObject({ approved: true, sourceLine: expect.any(Number) });
     const fresh = await browser.newPage();
@@ -2405,8 +2406,37 @@ for (const fixture of ["table", "assignments"]) {
       await expect(approval).not.toBeChecked();
       await approval.check();
       await expect(approval).toBeChecked();
+      await expect(fresh.getByText(/Update shared profile|Save role to Work Experience|Copy from Work Experience/)).toHaveCount(0);
     } finally {
       await fresh.close();
     }
   });
 }
+
+test("edited line excerpts stay unverified after restore", async ({ page, browser }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/table.markdown");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.locator(".company-head").first().click();
+  await page.getByText("Edit story", { exact: true }).first().click();
+  for (const name of ["Contribution", "Source excerpt", "Resume wording"])
+    await page.getByRole("textbox", { name, exact: true }).first().fill("Invented evidence.");
+  await page.getByText("Done editing", { exact: true }).first().click();
+  await expect(page.getByLabel(/verified the facts/).first()).toBeDisabled();
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await page.goto("/agents");
+  const raw = await download(page);
+  const fresh = await browser.newPage();
+  try {
+    await fresh.goto("/agents");
+    await inspect(fresh, raw);
+    await confirmRestore(fresh);
+    await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+    await fresh.goto("/experience");
+    await fresh.locator(".company-head").first().click();
+    await expect(fresh.getByLabel(/verified the facts/).first()).toBeDisabled();
+    await expect(fresh.getByText("Invented evidence.").first()).toBeVisible();
+  } finally {
+    await fresh.close();
+  }
+});
