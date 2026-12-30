@@ -43,7 +43,9 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   The link above Today's recommendation returns to the selected focus.
 - **Question Bank** lists each private question once. Filter by company,
   type or behavioral category. **Add question** defaults to all current and
-  future companies here and the current company in **Targets**. Edits apply
+  future companies here and the current company in **Targets**. Clear
+  **All companies** to select individual companies. Behavioral questions
+  can have optional categories. Edits apply
   wherever that question appears. Choose a prompt to practice independently,
   filter by company to save there, or choose an eligible role when required.
   Use **Back to questions** to return with the filters intact.
@@ -108,7 +110,7 @@ on a saved opening with a job description. The check uses the saved text
 without fetching the posting again. Select a specific saved version and
 check the tested default shown from **Settings**.
 If the version has no verified stories, confirm the
-evidence, approve wording in **Experience** and
+evidence, approve wording in **Resume** and
 [save a new version](#save-and-reopen-a-resume).
 
 Open **Preview exact evidence** before choosing **Approve and send**.
@@ -161,7 +163,8 @@ Edit the [interview drafting runbook](runbooks/interview-process.md) under
 The editor shows verified rounds as they arrive. Some agents return everything
 at once. Choose **Following draft** to pause automatic scrolling and
 **Follow draft** to resume. **Stop** returns to the description but cannot
-recall sent text.
+recall sent text. When **Use local draft** appears, choose it to stop
+the request and edit the rounds recognized locally.
 
 When drafting finishes, check for missing rounds, conflicting counts and
 estimated minutes. If the agent cannot finish, the editor can recover a clearly
@@ -189,7 +192,8 @@ The Overview role selection narrows preparation. Other company views
 include all roles unless you filter questions or browse from a round.
 Use **Runbook** for company-wide signals, sources, examples and private notes.
 
-In **Questions**, link a prompt to specific roles or leave it company-wide.
+In **Questions**, use **Roles at** the original company to limit a prompt
+to specific roles there. Other selected companies see it company-wide.
 Filter by **Type** and **Role** together. Company-wide prompts appear for
 every role. Choose **Practice question** to write a behavioral response or
 a [system design](docs/system-design-practice.md). You can also add and edit
@@ -274,7 +278,7 @@ complete** and save the debrief again.
 When recording or editing an application, optionally choose the saved
 resume version you sent, including a [tailored copy](#check-resume-fit-and-tailor-a-copy).
 Once saved, the link cannot be changed. Open it from the list or details
-to review the exact read-only version in Experience. Closing the preview
+to review the exact read-only version in Resume. Closing the preview
 restores the list and its filters or the application and selected interview.
 Archive a submitted resume to keep its versions accessible. A linked resume
 cannot be deleted, even after the application closes.
@@ -475,7 +479,7 @@ timestamps, connection choices, assessment copies and receipts there.
 The same plan holds signals, question links, interview processes, practice
 drafts and history (including diagrams), watch preferences, openings,
 pending URLs, applications and schedules.
-See [Resume studio](#resume-studio) for Experience storage. Anyone with
+See [Resume studio](#resume-studio) for resume storage. Anyone with
 access to the profile can read this data. Clearing site data erases browser
 records. First follow the [watch removal steps](#local-opening-watches)
 if you enabled monitoring.
@@ -547,9 +551,9 @@ See the [product foundation](docs/product-foundation.md),
 
 ## Resume studio
 
-Open **Resume**. If your library is empty, the import screen opens
-directly. Choose **Start a blank resume** there or **Start blank** from
-**Saved resumes**. Either way, the resume stays in memory until you save it.
+Open **Resume** at `/experience`. If your library is empty, the import screen
+opens directly. Choose **Start a blank resume** there or **Start blank**
+from **Saved resumes**. The blank resume stays in memory until you save it.
 If you haven't made changes, **Back** returns to the screen you came from.
 You can also navigate away without a prompt or a new library entry.
 
@@ -566,14 +570,15 @@ UTF-8 Markdown (.md or .markdown) or TXT file. To paste instead, choose
 **Paste text** if the text field is hidden.
 Check the agent, model and sharing notice **before** choosing a file,
 dropping it or choosing **Scan text** after pasting. Each action saves a
-local original. Without a [tested default](#scan-a-resume-with-a-connected-agent)
+local original for a separate resume. Edit recognized fields in **Structured**.
+Use **Original** to read the source text or choose **Download original**.
+Without a [tested default](#scan-a-resume-with-a-connected-agent)
 or with **Keep everything local** checked, the import stays private.
 Otherwise, the same action authorizes an immediate scan if the recognized
 text fits the scan limits.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
-legacy .doc files. A local worker reads files. Use the **Original** tab
-to inspect reading order. If extraction fails, paste readable text to
-keep alongside the attachment or choose **Remove attachment**.
+legacy .doc files. A local worker reads files. If extraction fails, paste
+readable text to keep with the attachment or choose **Remove attachment**.
 Profile links can come from labeled fields, visible URLs and Markdown
 link targets. Hidden hyperlink destinations in PDF and DOCX files are
 not imported.
@@ -605,14 +610,14 @@ browser library.
 Choose **Saved resumes** in Resume to see drafts and saved resumes.
 Resume opens this list if you have a saved version, a completed
 automatic review or an archived resume, unless a draft has pending edits.
-Choose **Continue review** to reopen an import and any saved findings
-without another agent call.
-From the scan screen, **Save resume** creates version 1 and returns
-you to the list with one entry for that resume. For a blank draft, add
+Choose **Continue review** for an unversioned import or **Open resume**
+for a versioned one. Reopening saved findings makes no agent call.
+On first save, **Save resume** creates version 1 and returns you to the
+list with one entry for that resume. For a blank draft, add
 content and choose **Save version** to create the first version. Saving
 does not approve wording or change shared Profile or Work Experience.
 
-Choose **Open resume** for an import or **Open and edit** for a blank resume.
+Choose **Open and edit** for a blank resume.
 Open **Resume tools** on an import for the version history and advanced editor.
 Edits save locally
 as you go. **Save version** captures a dated, read-only copy when the
@@ -694,15 +699,24 @@ before choosing **Save story**. Leaving the form discards unsaved wording.
 Scans show the [tested Settings default](#optional-local-agents).
 Check the model and scope under **Scan options and limits** before choosing
 a file, dropping it or selecting **Scan text**. Import uses one extraction
-request. Profile stays local. Choose **Evaluate resume** separately to check
-the reviewed content against the saved Markdown runbook. Before approving,
-check the displayed request count and review the text for personal details.
-The separate Profile section stays local. Supported sections are sent as
+request. Profile stays local. After extraction, open **Evaluation details**
+in **Structured** to check the model, runbook version and limits. Review the
+text and request count before choosing **Evaluate resume** to send it.
+Evaluation excludes Profile but sends eligible text from other sections as
 written, including email, phone or social details repeated there. The agent
 is instructed to ignore contact details and evaluate resume substance.
-Retries, guidance and rechecks use the same evidence within their scope.
-Change runbooks under **Settings > Runbooks**.
-Earlier findings keep their original rule version.
+**Retry unchecked** requests missing results and may resend supporting
+context. For role feedback, choose **Guide me through this role**.
+Review the sharing notice, confirm or skip questions, then choose
+**Check selected changes**. Review the result before choosing
+**Apply selected changes** to update the working draft.
+
+In **Settings > Runbooks**, edit **Resume evaluation** or **Story rewrite**
+in Markdown. Keep personal details out of the rules sent to the agent.
+**Save changes** creates a version for future requests. Earlier findings
+keep their original rules.
+
+#### Scan a saved original in Resume tools
 
 If the default changes, is retested or becomes unavailable while the
 form is open, sharing turns off and **Include Profile** resets. Review the
@@ -767,6 +781,8 @@ Oversized fields stay local. If the layout is unclear, check unassigned
 text and correct it locally.
 
 ### Edit and evaluate
+
+For an import, open **Resume tools** for the manual workflows below.
 
 Edit links and custom fields under Profile, or update Summary, Skills,
 Education and custom sections locally. In **Skills**, select a tag to edit
@@ -833,8 +849,9 @@ remaining requests again. If the default changes or is retested, choose
 
 ### Review a story and revise its wording
 
-Open **Resume evaluation runbook** to edit Scope, Impact and Overall for
-this draft. **Save new version** keeps the earlier rules and findings.
+In the advanced editor, open **Resume evaluation runbook** to edit Scope,
+Impact and Overall for this draft. **Save new version** keeps the earlier
+rules and findings.
 **Rerun evaluation** prepares a general review when there is no target.
 Each rerun starts with no stories selected. Select the stories to share,
 check the default and the exact prompts before sending.

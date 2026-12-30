@@ -89,8 +89,9 @@ and its saved versions while those links exist.
   format (Other accepts either session type). A finished round session
   requires a matching practice entry with the same ID. Independent logs
   remain separate.
-  Only one unfinished session may exist per question ID, format, role and
-  round. Each round allows one paused log, for New practice only.
+  Each company and the independent Question Bank have separate drafts.
+  Within each, only one unfinished session may exist per question ID,
+  format, role and round. Each round allows one paused log, for New practice only.
   Completed and paused independent logs must reference existing roles,
   rounds and any linked questions. Only explicit question version 1 proves
   the original role scope, format and prompt. Older questions without a
@@ -130,8 +131,8 @@ Downloads use version 2. It extends the five required version 1 arrays.
   as separate evidence only if it appears in the story's wording and the
   story facts alone cannot support it. Restored metrics support number
   checks only. Version 1 files cannot include this evidence.
-  Separate rewrite answers and resume evaluation runbooks
-  stay out of the snapshot, but saved wording can contain entire answers.
+  Saved wording can contain entire answers even though separate rewrite
+  answers stay out of the snapshot.
 - The optional `imported` flag on a draft keeps restored imports separate
   from shared records, even when no roles were extracted. Earlier files
   without the flag can still identify imports by retained source blocks
@@ -264,12 +265,13 @@ They never rewrite the plan. A failed restore write
 rolls back just the journaled additions. After interruption, the next library
 open checks that ID before showing any records. It keeps committed additions
 or removes uncommitted ones. Inspection stays read-only and stops if recovery
-is pending. Open Experience to finish recovery, then inspect again.
+is pending. Open Resume to finish recovery, then inspect again.
 
 ## Coverage limits
 
 The snapshot omits original documents, full source text, copy history,
-resume scans and fit reviews, logos, opening sources and descriptions,
+resume scans, resume evaluation findings, fit reviews, draft evaluation rules,
+Markdown runbooks from Settings, logos, opening sources and descriptions,
 practice source labels, pending links, watch dismissals and service reports.
 The service's watch database remains on the device. Agent profiles, connection
 tests, credentials, tenant tokens, device paths and authorization are excluded.
@@ -280,7 +282,7 @@ A local plan that would lose fields on save blocks restore.
 ## Synthetic walkthrough
 
 [Browser fixtures](../tests/backup.spec.ts) restore two versions, reopen both
-in Experience and verify a linked story still points to the first version.
+in Resume and verify a linked story still points to the first version.
 Reimporting the file yields no additions. A different company name under
 the same ID blocks restore. A broken story link or future schema fails
 inspection. Other cases exercise a quota failure, interrupted recovery
