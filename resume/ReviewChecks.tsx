@@ -36,6 +36,7 @@ type Live = {
   records: CheckRecord[];
   active?: string;
   paused: boolean;
+  buffered?: number;
 };
 type Job = {
   stop: () => void;
@@ -278,19 +279,30 @@ export function useReviewChecks(
             continue;
           }
           await guard();
-          accepted = prior.concat(
-            validateChecks(input.task, { records: update.records })!.records,
-          );
-          const target = input.task.items.find(
-            (i) =>
-              i.itemId === update.active?.itemId &&
-              i.roleId === update.active.roleId &&
-              !accepted.some((r) => r.itemId === i.itemId),
-          );
+          const validated = validateChecks(input.task, {
+            records: update.records,
+          })!.records;
+          accepted = prior.concat(validated);
+          // Follow only the next actual provider target. Hold later rows until
+          // the gap closes or this batch ends. Stop/failure keeps all valid rows.
+          let shown = 0;
+          while (
+            shown < validated.length &&
+            validated[shown].itemId === input.task.items[shown].itemId
+          )
+            shown++;
+          const next = input.task.items[shown];
+          const active =
+            next &&
+            next.itemId === update.active?.itemId &&
+            next.roleId === update.active.roleId
+              ? next.itemId
+              : undefined;
           setLive({
             ...progress,
-            records: accepted,
-            active: target?.itemId,
+            records: prior.concat(validated.slice(0, shown)),
+            buffered: validated.length - shown,
+            active,
             paused: false,
           });
         }
@@ -343,6 +355,14 @@ export function useReviewChecks(
     live,
     records,
     items,
+    exclusion(itemId: string) {
+      return (
+        selected.excluded.get(itemId) ??
+        (oversized.includes(selected.labels.get(itemId) ?? "")
+          ? "size"
+          : undefined)
+      );
+    },
     stop: () => job.current?.stop(),
     button: (
       <button
@@ -385,8 +405,8 @@ export function useReviewChecks(
             )}
             {!!limited.length && (
               <small>
-                Only some story evidence fits for {limited.join(" · ")}. Shorten
-                long stories to include more context.
+                Some supporting evidence could not fit for {limited.join(" · ")}
+                . Shorten long entries to include more context.
               </small>
             )}
             {!!oversized.length && (
@@ -409,6 +429,7 @@ export function useReviewChecks(
     status: records && (
       <span role="status">
         {status} · {count} · {gaps} {gaps === 1 ? "gap" : "gaps"}
+        {!!live?.buffered && " · " + live.buffered + " received out of order"}
         {previous && !live && " · " + previous.rubric.version}
         {previous?.document &&
           !live &&

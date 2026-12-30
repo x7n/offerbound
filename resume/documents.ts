@@ -46,8 +46,7 @@ Review Work Experience role by role and story by story, then Skills and supporti
 - Impact: “Added keyboard checks to the release workflow.” Ask what the checks caught before release.
 - Scope and Impact: “Helped improve deployment reliability.” Ask which change the candidate owned and separately what changed for teams deploying releases.`;
 
-export const defaults = {
-  [evaluationFile]: `# Resume evaluation
+const evaluationV3 = `# Resume evaluation
 
 ## Used when
 In Resume, after the candidate chooses Evaluate resume. Also used to validate a proposed story rewrite before Apply is available. Profile and contact details are excluded.
@@ -70,7 +69,36 @@ Review all Work Experience stories in role order, then present role summaries, t
 ## Examples
 - Pass: “Automated release checks in CI, cutting reviewers’ manual checks from 30 minutes to 5 per release.” The method, beneficiary and observed change are clear.
 - Impact: “Maintained the release checklist.” Ask which issues the checklist caught, if any.
-- Scope and Impact: “Helped improve deployment reliability.” Ask which change the candidate owned and separately what changed for teams deploying releases.`,
+- Scope and Impact: “Helped improve deployment reliability.” Ask which change the candidate owned and separately what changed for teams deploying releases.`;
+
+export const defaults = {
+  [evaluationFile]: `# Resume evaluation
+
+## Decision and output
+Use the item’s section to select its rule below. Within each role, review the stories in order and then that role’s present summary before moving to the next role. Review supporting sections next and the overall resume Summary last. Skip absent optional sections. Profile stays local. Leave the resume unchanged.
+
+Pass clear items. For a material gap, quote the exact item, give a brief reason and ask one precise question about the missing fact. Never ask the candidate to repeat evidence already provided. Point to verified evidence instead. Never invent facts, attribution or measures. Preserve qualifications such as “in simulations” and “before launch.”
+
+## Stories (experience)
+Check Scope and Impact independently. Lead with the most consequential gap. Include a second only if the other criterion needs a different material fact.
+
+- Scope: What was broken, slow, risky or costly before? What did the candidate personally change and how? Ask about a specific workflow, tool or system only when it clarifies the approach. Separate personal actions from team results.
+- Impact: What changed afterward and who benefited? Prefer verified before-and-after measures such as time saved, revenue protected, fewer errors or reduced risk where available. A clear qualitative outcome counts. A duty alone does not establish an achievement.
+
+## Role summaries (roleSummary)
+Check Scope only. Read the role heading and summary together against stories from this role alone. What product, platform or workflow did the role serve, and who used it? What system, workflow or boundary did the team own? What was the candidate’s own remit within the team? Mention scale only if evidenced and helpful. Flag materially missing context or conflicting scope. When the answer is already in a story, cite it and ask only about what remains unclear. A concise mandate is sufficient. Do not ask for before-and-after KPIs, metrics or a recap of achievement bullets. A role summary is optional.
+
+## Supporting sections (skills, education, sections)
+Check Overall. Flag a material inconsistency, unsupported claim or unnecessary repetition in the selected section. Check skills against available experience. Never infer a gap from evidence outside this request.
+
+## Overall resume Summary (summary)
+Check Overall. Does the summary convey a clear professional focus or strengths, level or scope, and the strongest supported themes across roles? Compare it with the available career evidence and skills. Identify generic or exaggerated claims and redundant bullets that could be removed. Keep a concise, credible positioning statement. Do not require a job target, a metric or a single-project narrative. Do not treat missing batches as missing experience.
+
+## Examples
+- Story pass: “Automated release checks in CI, cutting reviewers’ manual checks from 30 minutes to 5 per release.”
+- Story Impact: “Maintained the release checklist.” Ask what issues the checklist caught, if any.
+- Role Scope: “Worked on several projects.” Ask which workflow the team owned.
+- Overall Summary: “World-class innovator.” Ask which demonstrated strength should lead.`,
   [rewriteFile]: `# Story rewrite
 
 ## Used when
@@ -103,7 +131,7 @@ export function versions(files: Documents | undefined, filename: Filename) {
   return (
     files?.[filename] ??
     (filename === evaluationFile
-      ? [evaluationV1, evaluationV2, defaults[evaluationFile]]
+      ? [evaluationV1, evaluationV2, evaluationV3, defaults[evaluationFile]]
       : [defaults[filename]])
   );
 }

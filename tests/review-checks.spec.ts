@@ -50,9 +50,9 @@ test("only reviewed evidence in role order, eligible Summary last", () => {
   expect(task.items.map((i) => i.section)).toEqual([
     "experience",
     "experience",
-    "experience",
-    "experience",
     "roleSummary",
+    "experience",
+    "experience",
     "skills",
     "education",
     "sections",
@@ -64,7 +64,7 @@ test("only reviewed evidence in role order, eligible Summary last", () => {
     task,
   });
   expect(JSON.stringify(input)).not.toMatch(canary);
-  expect(task.items[0].roleId).not.toEqual(task.items[2].roleId);
+  expect(task.items[0].roleId).not.toEqual(task.items[3].roleId);
   expect(JSON.stringify(checkSelection(draft, false))).not.toContain(
     "accessible sites",
   );
@@ -86,7 +86,7 @@ test("only reviewed evidence in role order, eligible Summary last", () => {
 });
 test("unknown, duplicate, cross-story, ambiguous and ungrounded records cannot pass", () => {
   const { task } = checkSelection(fixture(), true);
-  const [first, second, third] = outcomes(task);
+  const [first, second, , third] = outcomes(task);
   const gap = first.gap!;
   for (const bad of [
     { ...first, itemId: "other" },
@@ -530,26 +530,26 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   await expect(field).toHaveValue(first.document.markdown);
   await field.fill(rule);
   await dialog.getByText("Save changes").click();
-  await expect(page.getByText("resume-evaluation.md saved as v4.")).toBeVisible();
+  await expect(page.getByText("resume-evaluation.md saved as v5.")).toBeVisible();
   await expect(row).toBeFocused();
   await page.goBack();
   await respond(first);
-  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v3");
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v4");
   await expect(page.locator(".check-gap")).toContainText("Which release step");
   const second = await start(page, "Evaluate again", 2);
   expect(second.items).toEqual(first.items);
-  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 4 });
+  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 5 });
   await respond(second);
   await expect(page.locator(".check-gap")).toContainText("Which teams adopted");
   await page.getByText("Save resume", { exact: true }).click();
   await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
   await page.reload();
   await page.getByText("Open resume", { exact: true }).click();
-  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v4");
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v5");
   await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText("Earlier evaluations (1)", { exact: true }).click();
   await page.locator("summary").filter({ hasText: /Resume review v1 · Revision/ }).click();
-  await expect(page.getByText("resume-evaluation.md · v3", { exact: true })).toBeVisible();
+  await expect(page.getByText("resume-evaluation.md · v4", { exact: true })).toBeVisible();
   await expect(page.getByText(/Which release step became easier/).first()).toBeVisible();
 });
 
@@ -632,10 +632,11 @@ test("independent validation retains only grounded, distinct story findings", ()
 });
 
 test("seeded gaps and clean items survive selection and validation under pinned guidance", () => {
-  const [original, previous, current] = versions(undefined, evaluationFile);
+  const [original, previous, v3, current] = versions(undefined, evaluationFile);
   expect(original).toContain("one consequential gap");
   expect(previous).toContain("Check Scope and Impact independently");
   expect(previous).not.toContain("## Role summaries");
+  expect(v3).toContain("Review all Work Experience stories in role order");
   expect(current).toContain("## Role summaries");
   const custom = [original, "Require just one gap."];
   expect(activeDocument({ [evaluationFile]: custom }, evaluationFile))
@@ -675,7 +676,7 @@ test("seeded gaps and clean items survive selection and validation under pinned 
   expect(checked.map(r => findings(r).length)).toEqual([2, 2, 0, 0, 0, 1, 0, 0, 1]);
 });
 
-test("role summaries follow all stories and stay with their own roles through reopen", async ({ page }) => {
+test("role summaries follow their own stories and stay with their own roles through reopen", async ({ page }) => {
   const weak = "Worked on several projects.";
   const strong = "Our team ran catalog search for shoppers. I owned the indexing pipeline.";
   const source = rich.replace("Owned the release platform.", weak)
@@ -688,23 +689,23 @@ test("role summaries follow all stories and stay with their own roles through re
   await expect(roles.nth(1)).toContainText(strong);
   const task = await start(page);
   expect(task.items.map(i => i.section)).toEqual([
-    ...Array(5).fill("experience"), "roleSummary", "roleSummary", "skills", "education", "summary",
+    "experience", "experience", "roleSummary", "experience", "experience", "roleSummary", "experience", "skills", "education", "summary",
   ]);
   expect(JSON.stringify(task)).not.toMatch(canary);
-  const [first, second] = task.items.slice(5);
-  expect(task.document.markdown).toContain("team owned");
+  const [first, second] = task.items.filter(i => i.section === "roleSummary");
+  expect(task.document.markdown).toContain("team own");
   expect(task.document.markdown).toContain("verified before-and-after measures");
   expect(first.roleId).toBe(task.items[0].roleId);
-  expect(second.roleId).toBe(task.items[2].roleId);
+  expect(second.roleId).toBe(task.items[3].roleId);
   const records = task.items.map<CheckRecord>(({ itemId, roleId }) => ({ itemId, roleId, state: "pass", gap: null }));
-  await push(page, { type: "evaluation", records: records.slice(0, 5), active: { itemId: first.itemId, roleId: first.roleId } });
+  await push(page, { type: "evaluation", records: records.slice(0, 2), active: { itemId: first.itemId, roleId: first.roleId } });
   await expect(page.locator(".check-bar")).toContainText("Checking role summary");
   await expect(roles.first().locator(".checking")).toContainText(weak);
-  await expect(page.locator("#section-experience .check-count")).toContainText("5/7");
+  await expect(page.locator("#section-experience .check-count")).toContainText("2/7");
   await expect(roles.first().locator(".checking")).toBeInViewport();
   await expect(page.locator(".checking")).toHaveCount(1);
   await expect(roles.nth(1).locator(".role-summary")).toContainText("Waiting");
-  records[5] = { ...records[5], state: "gap", gap: {
+  records[2] = { ...records[2], state: "gap", gap: {
     criterion: "Scope", fieldId: "roleSummary", quote: weak,
     reason: "“Built release tools” hints at a workflow but leaves its audience unclear.", question: "Which teams used your release tools?",
   }};
@@ -731,13 +732,14 @@ test("role context is carried across batches without another role's evidence or 
   const selected = checkSelection(draft, true);
   const destination = { provider: "codex", engine: "gpt-6.2-sol" } as const;
   const { requests, limited } = planChecks(selected, destination);
-  expect(limited).toEqual([]);
+  expect(limited).not.toContain("Role 1 summary");
   expect(requests.flatMap(r => r.task.items.map(i => i.itemId))).toEqual(selected.task.items.map(i => i.itemId));
   expect(requests.every(r => checkRequest.safeParse(r).success)).toBe(true);
   expect(JSON.stringify(requests)).not.toMatch(canary);
   const batch = requests.find(r => r.task.items.some(i => i.itemId === platform.id))!.task;
   const item = batch.items.find(i => i.itemId === platform.id)!;
-  expect(item.earlierStories).toContain(platform.stories[0].contribution);
+  expect(item.earlierStories).toBeUndefined();
+  expect(batch.items[0].fields[0].text).toBe(platform.stories[0].contribution);
   expect(JSON.stringify(item)).not.toContain("Built search tools.");
   const gap = { criterion: "Scope", fieldId: "roleSummary", quote: platform.summary,
     reason: "“Built release tools” suggests a product but leaves the audience unclear.",
@@ -767,9 +769,9 @@ test("before and after, a duty and role context use the same pinned Markdown", (
   duty.contribution = "Maintained the release checklist.";
   const { task } = checkSelection(draft, true);
   const { document, items } = JSON.parse(checkMessage(task));
-  expect(document.version).toBe(3);
+  expect(document.version).toBe(4);
   for (const phrase of ["broken, slow, risky or costly", "workflow, tool or system",
-    "who benefited", "qualitative outcome", "product, platform or domain", "team owned",
+    "who benefited", "qualitative outcome", "product, platform or workflow", "team own",
     "own remit", "Never ask the candidate to repeat"]) expect(document.markdown).toContain(phrase);
   expect(items[0].fields[0].text).toBe(clean.contribution);
   expect(items[1].fields[0].text).toBe(duty.contribution);
@@ -796,4 +798,104 @@ test("legacy story-only results stay attributable without passing a newly eligib
   expect(validateChecks(task, { records: saved.records })!.records).toHaveLength(task.items.length - 1);
   draft.companies[0].roles[0].summary = "Different mandate.";
   expect(matchesCheck(saved, checkSelection(draft, true).task)).toBe(false);
+});
+
+test("role order across companies, privacy, size, interruption and authoritative out-of-order results", async ({ page }) => {
+  const source = rich.replace("- Built the index.", "Role summary: Owned search for buyers.\n- Built the index.")
+    .replace("## Education", "### Maple Labs\n#### Associate Engineer | Support Team | 2017 - 2019\nRole summary: Served Pacific teams.\n- Built tools for support.\n\n## Education");
+  await upload(page, source);
+  const roles = page.locator(".review-role");
+  await expect(page.locator(".review-company")).toHaveCount(2);
+  const summaries = roles.locator(".role-summary");
+  await expect(summaries.nth(2)).toContainText("Privacy filter matched");
+  await summaries.nth(1).getByRole("button").click();
+  await page.getByLabel("Role summary", { exact: true }).fill("Owned search. ".repeat(600));
+  await page.getByLabel("Role summary", { exact: true }).press("Enter");
+  await expect(summaries.nth(1)).toContainText("Too long");
+  const initial = await start(page);
+  expect(initial.items.filter(i => i.section === "roleSummary")).toHaveLength(1);
+  expect(checkMessage(initial)).not.toMatch(canary);
+  await push(page, { type: "evaluation", records: outcomes(initial).slice(0, 2), active: null });
+  await expect(page.locator(".check-bar")).toContainText("2/9");
+  await page.getByText("Stop evaluation").click();
+  await expect(summaries.first()).toContainText("Not checked");
+  await expect(summaries.nth(1)).toContainText("Too long");
+  await summaries.nth(1).getByRole("button").click();
+  await page.getByLabel("Role summary", { exact: true }).fill("Owned search for buyers.");
+  await page.getByLabel("Role summary", { exact: true }).press("Enter");
+  const task = await start(page, "Evaluate resume", 2);
+  const records = outcomes(task);
+  const bar = page.locator(".check-bar");
+  expect(task.items.map(i => i.section)).toEqual(["experience", "experience", "roleSummary",
+    "experience", "experience", "roleSummary", "experience", "skills", "education", "summary"]);
+  expect(await roles.first().locator("ul + .role-summary").count()).toBe(1);
+  await push(page, { type: "evaluation", records: [records[3]], active: { itemId: records[4].itemId, roleId: records[4].roleId } });
+  await expect(bar).toContainText("1 received out of order");
+  await expect(page.locator(".checking")).toHaveCount(0);
+  await push(page, { type: "evaluation", records: [records[3], records[1], records[0]], active: { itemId: records[2].itemId, roleId: records[2].roleId } });
+  await expect(roles.first().locator(".role-summary.checking")).toBeInViewport();
+  await expect(roles.nth(1).locator("li").first()).toContainText("Waiting");
+  const final = records.filter((_, i) => i !== 3).reverse();
+  await push(page, { type: "complete", data: { feedback: { records: final }, usage: {} } }, true);
+  await expect(bar).toContainText("Partial evaluation · 9/10");
+  await expect(summaries.first()).toContainText("Checked · No gap found");
+  await expect(roles.nth(1).locator("li").first()).toContainText("Not checked");
+  await page.getByText("Save resume", { exact: true }).click();
+  await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(bar).toContainText("9/10");
+  await expect(summaries.nth(2)).toContainText("Privacy filter matched");
+});
+
+test("item kinds route to independent rule blocks and retain old all-stories snapshots", () => {
+  const { task } = checkSelection(fixture(), true);
+  const { ruleBySection, document } = JSON.parse(checkMessage(task));
+  const blocks = document.markdown.split("## ");
+  const rule = (section: string) => blocks.find((b: string) => b.startsWith(ruleBySection[section].split(" · ")[0]));
+  expect(rule("experience")).toContain("personally change and how");
+  expect(rule("roleSummary")).toContain("Do not ask for before-and-after KPIs");
+  expect(rule("summary")).toContain("strongest supported themes across roles");
+  expect(rule("summary")).toContain("Do not require a job target");
+  const records = outcomes(task);
+  const summary = task.items.at(-1)!;
+  const row = { itemId: summary.itemId, roleId: null, state: "gap", gap: {
+    criterion: "Overall", fieldId: "summary", quote: summary.fields[0].text,
+    reason: "The opening leaves the primary strength unclear.", question: "Which demonstrated strength should lead?",
+  }};
+  const validate = (gap: unknown) => validateChecks(task, { records: [{ ...row, gap }] })!.records;
+  expect(validate(row.gap)).toEqual([row]);
+  expect(validate({ ...row.gap, criterion: "Scope" })).toEqual([]);
+  expect(validate({ ...row.gap, fieldId: "roleSummary" })).toEqual([]);
+  expect(validateChecks(task, { records: [...records].reverse() })!.records).toEqual(records);
+  const items = [...task.items.filter(i => i.section === "experience"), task.items[2], ...task.items.filter(i => !i.roleId)];
+  const saved: SavedCheck = {
+    requestId: crypto.randomUUID(), revision: 0, snapshot: JSON.stringify({ ...task, items, version: 2 }),
+    guideId: task.guideId, version: 2, rubric: task.rubric, summary: true, records, status: "complete",
+  };
+  expect(matchesCheck(saved, task)).toBe(true);
+  expect(matchesCheck({ ...saved, version: 3 }, task)).toBe(false);
+});
+
+test("a split role ends with its summary before another role starts", () => {
+  const draft = fixture();
+  const [platform, search] = draft.companies[0].roles;
+  search.summary = "Search for buyers.";
+  const first = platform.stories[0];
+  platform.stories = Array.from({ length: 100 }, (_, index) => ({
+    ...first, id: "platform-" + index, contribution: "Gate " + index,
+  }));
+  const selected = checkSelection(draft, true);
+  const { requests } = planChecks(selected, { provider: "codex", engine: "gpt-6.2-sol" });
+  expect(requests).toHaveLength(2);
+  expect(requests[0].task.items).toHaveLength(100);
+  const second = requests[1].task;
+  expect(second.items.map(i => i.section)).toEqual([
+    "roleSummary", "experience", "experience", "roleSummary", "skills", "education", "sections", "summary",
+  ]);
+  expect(second.items[0].earlierStories).toEqual(platform.stories.map(s => s.contribution));
+  expect(second.items[3].earlierStories).toBeUndefined();
+  expect(requests.flatMap(r => r.task.items.map(i => i.itemId))).toEqual(selected.task.items.map(i => i.itemId));
+  expect(requests.every(r => checkRequest.safeParse(r).success)).toBe(true);
+  expect(JSON.stringify(requests)).not.toMatch(canary);
 });

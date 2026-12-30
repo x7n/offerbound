@@ -15,7 +15,7 @@ export function checkSelection(
   file?: CheckTask["document"],
 ) {
   const items: CheckItem[] = [];
-  const summaries: CheckItem[] = [];
+  const excluded = new Map<string, "privacy" | "size">();
   const safe = sharingFilter(t);
   let omitted = false;
   const oversized: string[] = [];
@@ -32,15 +32,17 @@ export function checkSelection(
     fields = fields.filter((f) => f.text.trim());
     if (!fields.length) return;
     if (fields.some((f) => f.text.length > scanFieldLimit)) {
+      excluded.set(itemId, "size");
       oversized.push(label);
       return;
     }
     if (!fields.every((f) => safe(f.text))) {
+      excluded.set(itemId, "privacy");
       omitted = true;
       return;
     }
     labels.set(itemId, label);
-    (section === "roleSummary" ? summaries : items).push({
+    items.push({
       section,
       itemId,
       roleId,
@@ -64,16 +66,6 @@ export function checkSelection(
         role.dates,
       ].filter(visible);
       const skills = (role.skills ?? []).filter(visible);
-      if (role.id && role.summary?.trim()) {
-        add(
-          "roleSummary",
-          role.id,
-          [...details, ...skills].join(" · "),
-          [{ fieldId: "roleSummary", text: role.summary }],
-          role.id,
-          "Role " + roleNumber + " summary",
-        );
-      }
       const context = [
         ...details,
         ...(visible(role.summary) ? [role.summary] : []),
@@ -101,8 +93,17 @@ export function checkSelection(
           "Role " + roleNumber + ", story " + (index + 1),
         );
       }
+      if (role.id && role.summary?.trim()) {
+        add(
+          "roleSummary",
+          role.id,
+          [...details, ...skills].join(" · "),
+          [{ fieldId: "roleSummary", text: role.summary }],
+          role.id,
+          "Role " + roleNumber + " summary",
+        );
+      }
     }
-  items.push(...summaries);
   add(
     "skills",
     "skills",
@@ -134,6 +135,7 @@ export function checkSelection(
   return {
     task: selection(items, runbooks?.at(-1), file),
     omitted,
+    excluded,
     labels,
     oversized,
   };
@@ -212,14 +214,44 @@ export function planChecks(
   for (let start = 0; start < task.items.length;) {
     const role = task.items[start].roleId;
     let end = start + 1;
-    while (
-      role &&
-      task.items[end]?.section === "experience" &&
-      task.items[end]?.roleId === role
-    )
-      end++;
+    while (role && task.items[end]?.roleId === role) end++;
     append(task.items.slice(start, end));
     start = end;
+  }
+  // Use spare room in the final request for career context. Prefer breadth
+  // across roles before adding more stories. Never start a call for context.
+  const last = pending?.task.items.at(-1);
+  if (pending && last?.section === "summary" && requests.length) {
+    const previous = requests.flatMap((r) => r.task.items);
+    const seen = new Set<string>();
+    const primary: CheckItem[] = [];
+    const rest: CheckItem[] = [];
+    for (const entry of previous) {
+      if (entry.section === "skills") primary.unshift(entry);
+      else if (entry.roleId) {
+        if (entry.section === "roleSummary" || !seen.has(entry.roleId))
+          primary.push(entry);
+        else rest.push(entry);
+        seen.add(entry.roleId);
+      }
+    }
+    const evidence: string[] = [];
+    let partial = false;
+    const others = pending.task.items.slice(0, -1);
+    for (const entry of [...primary, ...rest]) {
+      const text = [entry.context, ...entry.fields.map((f) => f.text)].join(
+        " · ",
+      );
+      const candidate = fit([
+        ...others,
+        { ...last, careerEvidence: [...evidence, text] },
+      ]);
+      if (candidate) {
+        evidence.push(text);
+        pending = candidate;
+      } else partial = true;
+    }
+    if (partial) limited.push("overall Summary");
   }
   if (pending) requests.push(pending);
   return { requests, oversized, limited };

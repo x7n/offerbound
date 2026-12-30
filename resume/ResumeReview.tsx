@@ -154,7 +154,12 @@ const Checks = createContext<ReviewChecks | undefined>(undefined);
 
 function Outcome({itemId}:{itemId?:string}) {
   const checks = useContext(Checks);
-  if (!checks?.records) return null;
+  if (!checks) return null;
+  const excluded = itemId && checks.exclusion(itemId);
+  if (excluded) return <small className="check-result">{excluded === "privacy"
+    ? "Kept local · Privacy filter matched. Remove personal details to include this text."
+    : "Kept local · Too long. Shorten this text or its role details to include it."}</small>;
+  if (!checks.records) return null;
   if (!checks.items.some(i=>i.itemId===itemId)) {
     return itemId && !Object.hasOwn(sections,itemId) ? <small className="check-result">Skipped</small> : null;
   }
@@ -167,7 +172,7 @@ function Outcome({itemId}:{itemId?:string}) {
       <p>{gap.reason} {gap.question}</p>
     </div>)}
   </aside> : <small className="check-result">{record ? "Checked · No gap found" :
-    !checks.live ? "Unchecked" : checks.active === itemId ? "Checking" : "Waiting"}</small>;
+    !checks.live ? "Not checked · Retry evaluation" : checks.active === itemId ? "Checking" : "Waiting"}</small>;
 }
 
 function Count({part}:{part:Section}) {
@@ -208,20 +213,6 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         </div>
         {heading("dates", "Role dates")}
       </div>
-      <div id={"role-summary-" + role.id} className={checks?.active && checks.active === role.id ? "role-summary checking" : "role-summary"}>
-        <small>Role summary</small>
-        <Inline
-          multiline
-          label="Role summary"
-          value={role.summary ?? ""}
-          update={(value) =>
-            edit((r) => {
-              r.summary = value;
-            })
-          }
-        />
-        {role.summary?.trim() && <Outcome itemId={role.id} />}
-      </div>
       <ul>
         {role.stories.map((story, index) => (
           <li key={story.id} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={"story-" + story.id}>
@@ -244,6 +235,20 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
           </li>
         ))}
       </ul>
+      <div id={"role-summary-" + role.id} className={checks?.active && checks.active === role.id ? "role-summary checking" : "role-summary"}>
+        <small>Role summary</small>
+        <Inline
+          multiline
+          label="Role summary"
+          value={role.summary ?? ""}
+          update={(value) =>
+            edit((r) => {
+              r.summary = value;
+            })
+          }
+        />
+        {role.summary?.trim() && <Outcome itemId={role.id} />}
+      </div>
       {!!role.skills?.length && (
         <>
           <small>Skills used</small>

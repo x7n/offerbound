@@ -47,7 +47,8 @@ test("request boundaries preserve whole roles, item IDs, wire bytes and indivisi
   const source = selected();
   const { requests } = planChecks(source, destination);
   expect(requests).toHaveLength(2);
-  expect(requests.flatMap((r) => r.task.items)).toEqual(source.task.items);
+  expect(requests.flatMap((r) => r.task.items)).toMatchObject(source.task.items);
+  expect(requests[1].task.items.at(-1)?.careerEvidence?.join(" ")).toContain("product group 0.0");
   for (const r of requests)
     expect(checkRequest.safeParse(r).success).toBe(true);
   expect(requests[0].task.items.at(-1)?.roleId).not.toBe(
