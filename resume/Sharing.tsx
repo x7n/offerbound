@@ -6,7 +6,7 @@ import { profileLabel, providers, type Provider } from "../agents";
 import { defaultModel, modelConsentKey, type Workspace } from "../plan";
 import { readTemplate } from "./template";
 import { sourceFacts } from "./protocol";
-import { safeLine, safeRoleLine } from "./roles";
+import { bullet, safeLine, safeRoleLine } from "./roles";
 import {
   scanFieldLimit,
   scanStoryCount,
@@ -101,9 +101,10 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
   return { destination, controls, disclosure };
 }
 
-function scanIdentifier(value: string) {
-  const field = value.replace(/[*_`~]/g, "").trim();
-  return field.match(/^(?:handle|user\s*(?:name|id)|account(?=\s*[:：=]|$))(?:\s*[:：=]\s*|\s+|$)(.*)$/is)?.[1];
+function scanIdentifier(value: string, skill = false) {
+  const field = value.replace(bullet, "").replace(/[*_`~]/g, "").trim();
+  const match = field.match(/^(?:handle|user\s*(?:name|id)|account(?=\s*[:：=]|$))(?:\s*[:：=]|\s+(.*)|$)/is);
+  return !!match && (skill || !match[1] || !/\s/.test(match[1]));
 }
 
 export function prepare(
@@ -133,7 +134,9 @@ export function prepare(
   };
   const { blocks, partial, headlineNames, factAt } = sourceFacts(text);
   let omitted = partial;
-  const safeValue = sharingFilter(t, headlineNames);
+  const filter = sharingFilter(t, headlineNames);
+  const safeValue = (value: string, check = safeLine) =>
+    filter(value, line => check(line) && !scanIdentifier(line));
   const eligible = (value: string) => safeValue(value) && text.includes(value);
   if (dest.profile && !extractOnly) {
     for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
@@ -168,17 +171,18 @@ export function prepare(
       }
     } else omitted = true;
   }
+  let identifierContinuation = false;
   for (const part of ["skills", "sections"] as const)
-    for (const [index, pair] of t[part].entries()) {
+    for (const pair of t[part]) {
       if (
         part === "sections" &&
         !/^(projects|awards|certifications|languages)$/i.test(pair.label)
       )
         continue;
       if (part === "skills") {
-        const previous = t.skills[index - 1];
-        const continuation = !pair.label && previous && !previous.label && scanIdentifier(previous.value) === "";
-        if (continuation || scanIdentifier(pair.label || pair.value) !== undefined) {
+        if (pair.label || !identifierContinuation)
+          identifierContinuation = scanIdentifier(pair.label || pair.value, true);
+        if (identifierContinuation) {
           omitted = true;
           continue;
         }

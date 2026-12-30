@@ -759,6 +759,22 @@ test("process progress requires grounded, ordered rounds and never emits raw pro
   expect(events).toHaveLength(2);
 });
 
+test("an immediate group member correction leaves sibling times intact", () => {
+  for (const [first, second, description, expected] of [
+    ["Coding", "Behavioral 30 minutes", "Onsite: Coding and Behavioral 30 minutes. Or maybe 45.", [undefined, undefined]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes and Behavioral 30 minutes. Or maybe 45.", [20, undefined]],
+    ["Coding 20 minutes", "Behavioral 30 minutes", "Onsite: Coding 20 minutes. Or maybe 45, and Behavioral 30 minutes.", [undefined, 30]],
+  ] as const) {
+    const draft = { stages: [{ name: "Onsite", rounds: [
+      { source: first, type: "Coding" }, { source: second, type: "Behavioral" },
+    ] }] };
+    for (const result of [resolveProcess(description, draft, true), resolveProcess(description, draft), recoverProcess(description)]) {
+      expect.soft(result?.stages[0].interviews.map(row => row.minutes), description).toEqual(expected);
+      expect.soft(result?.notes.join(" "), description).toContain("Check the duration");
+    }
+  }
+});
+
 test("a unitless alternative after a shared duration leaves both rounds unresolved", () => {
   const draft = { stages: [{ name: "Onsite", rounds: [
     { source: "Coding", type: "Coding" }, { source: "Design", type: "System design" },

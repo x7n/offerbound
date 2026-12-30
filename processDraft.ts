@@ -326,7 +326,8 @@ function sharedTiming(text: string, introduced = false) {
     if (match.index < end) continue;
     const declaration = match.groups?.declaration;
     const gap = text.slice(end, match.index);
-    if (!declaration && !end && !(introduced && match.groups?.correction)) continue;
+    if (!declaration && !end && !(match.groups?.correction &&
+        (introduced || suffix.test(gap.replace(/[.,;]\s*$/, ""))))) continue;
     if (end && separatesGroups(gap)) break;
     if (!declaration && separatesGroups(text.slice(match.index + match[0].length).replace(/^\s*for\s+/i, "").split(/[.,;!?\r\n]|\band\b/i, 1)[0])) break;
     const duration = declaration?.trim().match(sharedDuration);
@@ -599,6 +600,12 @@ export function resolveProcess(
         notes.push(unclearTime);
       timeCandidates.length = 0;
     }
+    function clearLastTime() {
+      const last = interviews.at(-1)!;
+      last.minutes = undefined;
+      if (timeCandidates.at(-1) === last) timeCandidates.pop();
+      notes.push(unclearTime);
+    }
     function applyTime(timing: NonNullable<ReturnType<typeof sharedTiming>>, estimated: boolean, skipped = false) {
       if (!timeCandidates.length) return;
       const { both, value } = timing;
@@ -627,6 +634,7 @@ export function resolveProcess(
       }
       timeCandidates.length = 0;
     }
+    let correctedMember = false;
     for (const [i, round] of stage.rounds.entries()) {
       let source = i === 0 ? first : round.source;
       const at = i === 0 ? start : description.indexOf(source, offset);
@@ -766,9 +774,12 @@ export function resolveProcess(
       if (grouped && i + 1 < stage.rounds.length) {
         const nextRound = description.indexOf(stage.rounds[i + 1].source, offset);
         if (nextRound < 0) return;
-        const local = sharedTiming(description.slice(offset, nextRound), !!groupAmount);
+        const local = sharedTiming(description.slice(offset, nextRound), !!groupAmount || duration !== undefined);
         if (local?.index === 0) {
-          applyTime(local, uncertain.test(headings));
+          if (local.correction && duration !== undefined) {
+            clearLastTime();
+            correctedMember = true;
+          } else applyTime(local, uncertain.test(headings));
           offset += local.end;
         }
       }
@@ -797,7 +808,8 @@ export function resolveProcess(
     // A partial draft can end before the qualified interview in this sentence.
     const choices = context.replace(participants, phrase => phrase.replace(" or ", " / "));
     const clause = firstClause(remainder);
-    const timing = sentence(description, groupStart, offset, durationBoundary);
+    const timingText = sentence(description, groupStart, offset, durationBoundary);
+    const timing = correctedMember ? timingText.replace(alternativeTime, "") : timingText;
     const local = timing.match(estimate);
     const beforeEstimate = timing.slice(0, local?.index).trimEnd().replace(/,$/, "").trimEnd();
     const scoped =
@@ -814,7 +826,7 @@ export function resolveProcess(
           uncertain.test(part),
       );
     if (
-      exclusion.test(groupAmount || sharedTime.test(choices) ? choices.replace(alternativeTime, "") : choices) ||
+      exclusion.test(correctedMember || groupAmount || sharedTime.test(choices) ? choices.replace(alternativeTime, "") : choices) ||
       exclusion.test(headings) ||
       reverseOrder.test(context) ||
       (interviews.length > 1 &&
@@ -830,8 +842,8 @@ export function resolveProcess(
         .next().value;
       if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
     }
-    const standalone = !grouped && interviews[0].minutes !== undefined;
-    const shared = sharedTiming(remainder, !!groupAmount || standalone);
+    const timedLast = interviews.at(-1)?.minutes !== undefined;
+    const shared = sharedTiming(remainder, !!groupAmount || timedLast);
     const beforeShared = remainder.slice(0, shared?.index);
     const siblings = firstItem && listBreak.test(beforeShared)
       ? skippedItems(beforeShared, firstItem)
@@ -850,9 +862,8 @@ export function resolveProcess(
           !sentenceEnd.test(skipped) &&
           !sequence.test(skipped) &&
           !omitted.otherHeading);
-    if (shared?.correction && standalone && inScope) {
-      interviews[0].minutes = undefined;
-      notes.push(unclearTime);
+    if (shared?.correction && timedLast && !skipped) {
+      clearLastTime();
       offset += shared.end;
     } else if (shared && (grouped || index === draft.stages.length - 1) && inScope) {
       offset += shared.end;

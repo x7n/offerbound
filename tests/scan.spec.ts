@@ -4700,6 +4700,23 @@ test("nested project labels provide context without adding to the story count", 
   }
 });
 
+test("scan selection excludes account fields and continuations across sections", () => {
+  for (const field of ["Summary", "Education", "Projects", "Awards", "Certifications", "Languages",
+    "Experience\nPine | Engineer\n- Built tools.\n-"]) {
+    const source = "Skills\nCAD\n" + field + (field.endsWith("-") ? " " : "\n") + "Handle: mira-dev";
+    for (const scan of [prepare(source, scanDestination), prepare(source, scanDestination, normalizeImport(source).fields.template, true)]) {
+      expect(scan.approval!.input.task.skills.map(row => row.value)).toEqual(["CAD"]);
+      expect.soft(JSON.stringify(scan.approval!.input), field).not.toContain("mira-dev");
+    }
+  }
+  for (const field of ["Handle:\nmira-dev", "Handle: mira-dev"]) {
+    const source = "Skills\nCAD\n" + field + "\nmira-team\n**Tools:** SQL\nRust";
+    expect(prepare(source, scanDestination).approval!.input.task.skills.map(row => row.value)).toEqual(["CAD", "SQL", "Rust"]);
+  }
+  const prose = "Handle support requests across regions.";
+  expect(prepare("Summary\n" + prose, scanDestination).approval!.input.task.summary).toBe(prose);
+});
+
 test("wrapped private labels stay local across scan sections", () => {
   for (const field of ["- Current work\n authorization: US citizen", "**Work\n authorisation:** US citizen",
     "**Work\n authorization:**\nUS citizen", "- Work\n  authorisation:\n\n- US citizen",
