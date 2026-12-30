@@ -1231,11 +1231,14 @@ for (const [body, eligible] of [["Built tools.", true], ["Built tools: dashboard
     const second = "X | Manager\n- " + body;
     const employers = eligible ? ["Acme", "X"] : ["Acme"];
     await page.goto("/experience");
+    await page.getByRole("button", { name: "Paste text", exact: true }).click();
     await page.getByLabel("Paste resume").fill(["Experience", first, second].join("\n"));
-    await page.getByText("Review input").click();
+    await page.getByText("Scan text").click();
+    await page.getByRole("button", { name: "Resume tools", exact: true }).click();
     await expect(page.locator(".company-head")).toHaveCount(employers.length);
     await page.getByText("Save as a resume", { exact: true }).click();
-    await page.getByText("Open and edit", { exact: true }).click();
+    await page.getByText("Open resume", { exact: true }).click();
+    await page.getByRole("button", { name: "Resume tools", exact: true }).click();
     for (const employer of employers) {
       const folder = page.locator(".folder").filter({ has: page.getByText(employer, { exact: true }) });
       await folder.locator(".company-head").click();
@@ -1413,7 +1416,7 @@ test("closing between IndexedDB and plan commit recovers before the library is r
   await confirmRestore(page);
   await expect(page.getByText(/Restore failed/)).toBeVisible();
   await page.goto("/experience");
-  await expect(page.getByLabel("Paste resume")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Paste text" })).toBeVisible();
   await page.goto("/agents");
   expect(JSON.parse(await download(page))).toMatchObject({ drafts: [], versions: [], companies: [] });
 });
@@ -1612,7 +1615,7 @@ for (const published of [false, true]) {
     await confirmRestore(page);
     await expect(page.getByText(published ? /Restore complete/ : /Restore failed/)).toBeVisible();
     await page.goto("/experience");
-    await expect(page.getByLabel("Paste resume")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Paste text" })).toBeVisible();
     await expect.poll(() => page.evaluate(() => localStorage.getItem("offerbound.plan.v2.pending"))).toBeNull();
     const active = await page.evaluate(() => localStorage.getItem("offerbound.plan.v2.generation"));
     expect(active === previous).toBe(!published);
@@ -2051,6 +2054,7 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.goto("/experience");
+  await page.getByText("Shared records", { exact: true }).click();
   await page.getByRole("button", { name: "Profile", exact: true }).click();
   await expect(page.getByText("Riley", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Work Experience", exact: true }).click();
@@ -2107,8 +2111,10 @@ test("General recovers unreadable legacy preferences and preserves future keys",
 
 test("same-tab restore refreshes Experience without replacing pasted text", async ({ page }) => {
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await paste.fill("Draft still in progress");
+  await page.getByText("Scan options and limits").click();
   await page.locator(".scope").getByRole("link", { name: "Settings" }).click();
   await inspect(page, legacyBackup());
   await confirmRestore(page);
@@ -2122,12 +2128,16 @@ test("same-tab restore refreshes Experience without replacing pasted text", asyn
 test("restoring shared records after deleting the last resume preserves the new intake", async ({ page }) => {
   const data = legacyBackup();
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await paste.fill("First local draft");
-  await page.getByText("Review input").click();
+  await page.getByText("Scan text").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.getByText("Delete resume").click();
   await page.getByText("Delete permanently").click();
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   await paste.fill("Replacement draft");
+  await page.getByText("Shared records", { exact: true }).click();
   await page.getByRole("button", { name: "Profile", exact: true }).click();
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
@@ -2137,7 +2147,7 @@ test("restoring shared records after deleting the last resume preserves the new 
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.goBack();
   await expect(page.getByText("Riley", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Saved resumes", exact: true }).click();
+  await page.getByText("Shared records", { exact: true }).click();
   await expect(paste).toHaveValue("Replacement draft");
   await page.getByText("Back to library").click();
   await expect(page.locator(".resume-row")).toContainText("Platform resume");
@@ -2146,6 +2156,7 @@ test("restoring shared records after deleting the last resume preserves the new 
 test("restoring an unrelated target preserves unfinished Work Experience stories", async ({ page }) => {
   await page.goto("/experience");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Work Experience");
   await click("Add company");
   await click("Add story");

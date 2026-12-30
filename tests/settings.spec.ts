@@ -616,7 +616,7 @@ async function openSavedScan(page: Page) {
   await page.getByText("Scan options and limits").click();
   await expect(page.getByLabel(/Include Profile/)).toHaveCount(0);
   await page.getByLabel("Keep everything local").check();
-  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.md");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.markdown");
   await page.getByText("Resume tools", { exact: true }).click();
 }
 

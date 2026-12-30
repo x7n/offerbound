@@ -238,9 +238,11 @@ async function setup(page: Page, upload = false, named = false) {
       buffer: Buffer.from(text),
     });
   } else {
+    await page.getByRole("button", { name: "Paste text", exact: true }).click();
     await page.getByLabel("Paste resume").fill(text);
-    await page.getByText("Review input").click();
+    await page.getByText("Scan text").click();
   }
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   async function approveStory(title: string, text: string, longOutcome = false) {
     const head = page.locator(".company-head");
     await expect(head).toBeVisible();
@@ -259,11 +261,13 @@ async function setup(page: Page, upload = false, named = false) {
   await approveStory("Release dashboards", wording, upload);
   if (upload) await page.getByLabel(/verified the facts/).nth(1).check();
   await page.getByText("Save as a resume", { exact: true }).click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.getByLabel("Resume name").fill("Second snapshot");
   await approveStory("Team dashboards", secondWording);
   await page.getByText("Save version", { exact: true }).click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.getByLabel("Resume name").fill("Private draft");
   await approveStory("Draft dashboards", draftWording);
   await expect(
@@ -474,7 +478,8 @@ test("review a saved version, confirm an edit and recheck only the separate copy
   const detail = page.url();
   await page.goto("/experience");
   const tailored = page.getByRole("article").filter({ hasText: /Tailored from Pasted resume/ });
-  await tailored.getByText("Open and edit").click();
+  await tailored.getByText("Open resume").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByLabel("Resume name").fill("Newer draft");
   await page.getByText("Save version", { exact: true }).click();
   await expect(page.getByText(/Version 2 saved/)).toBeVisible();
@@ -639,7 +644,8 @@ test("shorten crossed proposals before saving a text-only, edited copy", async (
   await expect(page.getByText("What to improve first")).toHaveCount(0);
   await page.goto("/experience");
   await page.locator(".resume-row").filter({ hasText: "Tailored from" })
-    .getByText("Open and edit").click();
+    .getByText("Open resume").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.getByLabel("Resume name")).toHaveValue("Engineer (tailored)");
   await expect(page.getByText("Scan saved original")).toHaveCount(0);
 });
@@ -803,7 +809,8 @@ test("deleting a resume discards its existing and late fit receipts only", async
   const other = await page.context().newPage();
   await other.goto("/experience");
   await other.locator(".resume-row").filter({ hasText: "Private draft" })
-    .getByText("Open and edit").click();
+    .getByText("Open resume").click();
+  await other.getByText("Resume tools", { exact: true }).click();
   const pending = Promise.withResolvers<void>();
   await page.route("**/local-resume", async (route) => {
     await pending.promise;
@@ -1024,7 +1031,8 @@ test("tailoring another story keeps confirmed answers locally and metrics after 
   await expect(preview).toContainText(verified);
   await expect(preview).not.toContainText("confirmation");
   await page.goto("/experience");
-  await page.getByRole("article").filter({ hasText: /Tailored from Pasted resume/ }).getByText("Open and edit").click();
+  await page.getByRole("article").filter({ hasText: /Tailored from Pasted resume/ }).getByText("Open resume").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Approved wording" }) }).locator(".source").last()).toContainText(verified);
 
   await page.goto("/agents");

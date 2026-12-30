@@ -17,7 +17,7 @@ import { normalizeImport } from "../resume/recognition";
 import { prepare } from "../resume/Sharing";
 import { project, observe } from "../local/progress";
 
-const rich = readFileSync("tests/fixtures/rich.md", "utf8");
+const rich = readFileSync("tests/fixtures/rich.markdown", "utf8");
 const canary =
   /Alex Rivera|alex@example|555-0131|Seattle|Pacific|US citizen|https:|Northern Lights/;
 function fixture() {
@@ -384,7 +384,7 @@ test("one connected extraction and one explicit evaluation, both including eligi
   await expect(page.getByLabel(/Include Summary/)).toHaveCount(0);
   await page
     .locator("input[type=file]")
-    .setInputFiles("tests/fixtures/rich.md");
+    .setInputFiles("tests/fixtures/rich.markdown");
   await expect(page.locator("#section-summary")).toContainText(
     "accessible sites",
   );
@@ -403,12 +403,12 @@ test("one connected extraction and one explicit evaluation, both including eligi
 test("mapped text, tables, stacked roles and assignments preserve every eligible story", () => {
   for (const file of [
     "plain.txt",
-    "table.md",
-    "stacked.md",
-    "comma.md",
-    "rows.md",
-    "assignments.md",
-    "compact-assignments.md",
+    "table.markdown",
+    "stacked.markdown",
+    "comma.markdown",
+    "rows.markdown",
+    "assignments.markdown",
+    "compact-assignments.markdown",
   ]) {
     const { fields } = normalizeImport(
       readFileSync("tests/fixtures/" + file, "utf8"),
@@ -1497,10 +1497,10 @@ test("cancel and edit invalidate a late story rewrite in a role without a summar
 const architecture = "Designed the membership architecture.";
 const third = rich.replace("- Reduced build time.", "- Reduced build time.\n- " + architecture);
 const architectureQuestion = "Which architecture decision did you make and why?";
-const nested = readFileSync("tests/fixtures/compact-assignments.md","utf8").replace("Added family passes.",architecture);
+const nested = readFileSync("tests/fixtures/compact-assignments.markdown","utf8").replace("Added family passes.",architecture);
 for (const [kind,source] of [
   ["nested", nested],
-  ["table", readFileSync("tests/fixtures/table.md","utf8").replace("Tuned queries. |","Tuned queries. |\n| Cedar Labs | Engineer | Search | 2020 - 2023 | " + architecture + " |")],
+  ["table", readFileSync("tests/fixtures/table.markdown","utf8").replace("Tuned queries. |","Tuned queries. |\n| Cedar Labs | Engineer | Search | 2020 - 2023 | " + architecture + " |")],
   ["clean", third],
   ["legacy", third],
   ["masked sibling", third.replace("Built release tools.","Built release tools for ops-canary@work.test.")],
@@ -1950,7 +1950,7 @@ test("immediate guide preserves evaluation order and a later summary question",a
 
 for (const format of ["current", "grouped v4", "summary-only v4", "per-item v3"] as const) {
   test("reopened role assessment layout " + format, async ({page}) => {
-    await upload(page, readFileSync("tests/fixtures/assignments.md","utf8"));
+    await upload(page, readFileSync("tests/fixtures/assignments.markdown","utf8"));
     const task = await start(page);
     const roles = task.items.filter(i => i.section === "role");
     expect(roles).toHaveLength(3);

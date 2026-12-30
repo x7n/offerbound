@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { sourceChecks, type Draft } from "../resume/store";
 import { normalizeImport, reviewDocument, placeStory, skillTokens } from "../resume/recognition";
 import { prepare } from "../resume/Sharing";
-const rich = readFileSync("tests/fixtures/rich.md", "utf8");
+const rich = readFileSync("tests/fixtures/rich.markdown", "utf8");
 const plain = readFileSync("tests/fixtures/plain.txt", "utf8");
 
 for (const source of [rich, plain]) {
@@ -130,7 +130,7 @@ test("upload, place exact evidence, save, reopen and keep pasted resume independ
   await page.goto("/experience");
   const before = await shared(page, true);
   await expect(page.getByRole("group", { name: "Resume views" })).toHaveCount(0);
-  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.md");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.markdown");
   const review = page.locator(".resume-review");
   await expect(review).toContainText("Resume workspace › Review");
   await expect(review).not.toContainText(/shared profile|Copy from Work Experience|private@example.test/i);
@@ -168,7 +168,7 @@ test("upload, place exact evidence, save, reopen and keep pasted resume independ
   await page.getByRole("button", { name: "Save resume", exact: true }).click();
   await expect(page.locator(".resume-row")).toHaveCount(2);
   await page.reload();
-  await page.locator(".resume-row").filter({ hasText: "rich.md" }).getByText("Open resume").click();
+  await page.locator(".resume-row").filter({ hasText: "rich.markdown" }).getByText("Open resume").click();
   await expect(review).toContainText("Coordinated Northern Lights.");
   await expect(review).not.toContainText("Original · Line");
   await expect(page.getByText(/Review source matches|Show original resume/)).toHaveCount(0);
@@ -278,7 +278,7 @@ test("repeated unassigned text stays separate after explicit placement and profi
 
 for (const name of ["rows", "comma", "stacked", "table", "tsv"]) {
   test("multi-row source mapping " + name, () => {
-    const raw = readFileSync("tests/fixtures/" + (name === "tsv" ? "table" : name) + ".md", "utf8");
+    const raw = readFileSync("tests/fixtures/" + (name === "tsv" ? "table" : name) + ".markdown", "utf8");
     const text = name === "tsv" ? raw.replace(/^\| ---.*\n/m, "").replace(/^\| (.*) \|$/gm,
       (_, line: string) => line.split(" | ").join("\t")) : raw;
     const { fields, matches } = normalizeImport(text);
@@ -312,7 +312,7 @@ for (const name of ["rows", "comma", "stacked", "table", "tsv"]) {
 
 test("multi-row table upload keeps incomplete evidence separate on reopen", async ({ page }) => {
   await page.goto("/experience");
-  await page.locator("input[type=file]").setInputFiles("tests/fixtures/table.md");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/table.markdown");
   const roles = page.locator(".review-role");
   await expect(roles).toHaveCount(2);
   await expect(roles.first().locator("li button")).toHaveText(["Built search.", "Tuned queries."]);
@@ -325,7 +325,7 @@ test("multi-row table upload keeps incomplete evidence separate on reopen", asyn
   await expect(page.locator(".needs-review summary")).toContainText("1 unassigned line");
 });
 
-const assignments = readFileSync("tests/fixtures/assignments.md", "utf8");
+const assignments = readFileSync("tests/fixtures/assignments.markdown", "utf8");
 test("dated assignments bind local context and exact evidence without filling gaps", () => {
   const { fields, matches } = normalizeImport(assignments);
   const { template, companies, rows } = reviewDocument({ text: assignments, matches }, fields);
@@ -366,7 +366,7 @@ test("dated assignments bind local context and exact evidence without filling ga
 
 test("dated assignments remain independently editable and cited after reopening", async ({ page }) => {
   await page.goto("/experience");
-  await page.locator("input[type=file]").setInputFiles("tests/fixtures/assignments.md");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/assignments.markdown");
   const review = page.locator(".resume-review");
   await expect(review.locator(".review-role")).toHaveCount(3);
   await expect(review.locator(".review-role li")).toHaveCount(6);
@@ -384,7 +384,7 @@ test("dated assignments remain independently editable and cited after reopening"
   await expect(review.locator(".running")).toHaveCount(0);
 });
 
-for (const [name, text, unmatched] of [["plain.txt", plain, 0], ["rich.md", rich, 1]] as const) {
+for (const [name, text, unmatched] of [["plain.txt", plain, 0], ["rich.markdown", rich, 1]] as const) {
   test("resume tabs preserve in-progress edits and original text " + name, async ({ page }) => {
     let requests = 0;
     await page.route("**/local-resume", route => { requests++; return route.abort(); });
@@ -431,7 +431,7 @@ for (const [name, text, unmatched] of [["plain.txt", plain, 0], ["rich.md", rich
 }
 
 test("compact dated groups preserve nested stories, optional metadata and private boundaries", () => {
-  const text = readFileSync("tests/fixtures/compact-assignments.md", "utf8");
+  const text = readFileSync("tests/fixtures/compact-assignments.markdown", "utf8");
   const { fields, matches } = normalizeImport(text);
   const { companies, rows, template } = reviewDocument({ text, matches }, fields);
   expect(companies.map(c => c.employer)).toEqual(["River Arts", "Prairie Studio", "Lake Arts"]);

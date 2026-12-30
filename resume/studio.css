@@ -734,23 +734,14 @@ html:has(.studio) {
   &[open] summary::before { content: "▾"; }
   &[open] summary span { display: block; }
 }
-.experience-views {
-  gap: 6px;
-  margin-bottom: 12px;
+.shared-records {
+  margin: 24px auto;
+  max-width: 960px;
 }
-.experience-views button {
-  font-size: .9rem;
-  padding-inline: 10px;
-}
-@media (max-width: 440px) {
-  .experience-views {
-    display: grid;
-    grid-template-columns: 1fr 1.15fr .8fr;
-    align-items: stretch;
-  }
-  .experience-views button {
-    padding-inline: 4px;
-  }
+.shared-records > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 12px;
 }
 
 .studio .story-feedback {

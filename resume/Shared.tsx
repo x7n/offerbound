@@ -4,38 +4,26 @@ import { sharedWrites } from "./sharedWrites";
 import { Profile } from "./Details";
 import { Work } from "./Editor";
 
-type Tab = "Saved resumes" | "Work Experience" | "Profile";
-
-export function ExperienceTabs({ children, busy, restoreId }: {
-  children: React.ReactNode;
+export function SharedRecords({ busy, restoreId }: {
   busy: boolean;
   restoreId?: string;
 }) {
-  const [tab, setTab] = useState<Tab>("Saved resumes");
+  const [editor, setEditor] = useState<"Work Experience" | "Profile">();
   return (
-    <>
-      <div
-        className="actions experience-views"
-        role="group"
-        aria-label="Resume views"
-      >
-        {(["Saved resumes", "Work Experience", "Profile"] as const).map(
-          (name) => (
-            <button
-              key={name}
-              disabled={busy}
-              aria-pressed={tab === name}
-              className={tab === name ? "main" : "quiet"}
-              onClick={() => setTab(name)}
-            >
-              {name}
-            </button>
-          ),
-        )}
+    <details className="shared-records" onToggle={event => {
+      if (!event.currentTarget.open) setEditor(undefined);
+    }}>
+      <summary>Shared records</summary>
+      <div className="actions">
+        {(["Work Experience", "Profile"] as const).map(name => (
+          <button key={name} disabled={busy} aria-pressed={editor === name}
+            className={editor === name ? "main" : "quiet"} onClick={() => setEditor(name)}>
+            {name}
+          </button>
+        ))}
       </div>
-      <div hidden={tab !== "Saved resumes"}>{children}</div>
-      {tab !== "Saved resumes" && <Shared restoreId={restoreId} profile={tab === "Profile"} />}
-    </>
+      {editor && <Shared restoreId={restoreId} profile={editor === "Profile"} />}
+    </details>
   );
 }
 
@@ -124,7 +112,7 @@ function Shared({ profile, restoreId }: { profile: boolean; restoreId?: string }
   return (
     <div className="studio">
       <div className="intro">
-        <h1>{profile ? "Profile" : "Work Experience"}</h1>
+        <h2>{profile ? "Profile" : "Work Experience"}</h2>
         <p>
           Shared in this browser. Changes here leave your resumes and
           submissions untouched.

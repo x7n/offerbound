@@ -16,8 +16,10 @@ const source = [
 
 async function create(page: Page, text = source) {
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   await page.getByLabel("Paste resume").fill(text);
-  await page.getByText("Review input").click();
+  await page.getByText("Scan text").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(
     page.getByText("Saved in this browser", { exact: true }),
   ).toBeVisible();
@@ -50,7 +52,8 @@ test("versions stay independent across edits, close, reopen and delete", async (
   await create(page);
   const plan = await page.evaluate(() => JSON.stringify(localStorage));
   await page.getByRole("button", { name: "Save as a resume" }).click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   const [first] = await keys(page);
   await expect(page.getByText("Save version", { exact: true })).toBeDisabled();
   await page.getByLabel("Resume name").fill("Temporary");
@@ -69,10 +72,12 @@ test("versions stay independent across edits, close, reopen and delete", async (
   const tab = await context.newPage();
   await tab.goto("/experience");
   await expect(tab.getByText(/Draft edited/)).toBeVisible();
-  await tab.getByText("Open and edit").click();
+  await tab.getByText("Open resume").click();
+  await tab.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(tab.getByText("Riley Taylor", { exact: true })).toBeVisible();
   await tab.getByText("Save version", { exact: true }).click();
-  await tab.getByText("Open and edit").click();
+  await tab.getByText("Open resume").click();
+  await tab.getByRole("button", { name: "Resume tools", exact: true }).click();
   const all = await keys(tab);
   expect(all).toHaveLength(2);
   expect(all).toContainEqual(first);
@@ -111,7 +116,8 @@ test("local and broadcast deletion open the latest surviving version", async ({
 }) => {
   await create(page);
   await page.getByText("Save as a resume").click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.getByText("Import another resume").click();
   await page.getByText("Start a blank resume").click();
   await page.getByRole("button", { name: "Save draft" }).click();
@@ -127,7 +133,8 @@ test("local and broadcast deletion open the latest surviving version", async ({
   const editor = await context.newPage();
   await editor.goto("/experience");
   await editor.getByRole("article").filter({ hasText: "Pasted resume" })
-    .getByText("Open and edit").click();
+    .getByText("Open resume").click();
+  await editor.getByRole("button", { name: "Resume tools", exact: true }).click();
   await editor.getByLabel("Resume name").fill("Updated resume");
   await editor.getByText("Save version", { exact: true }).click();
   await expect(editor.getByRole("heading", { name: "Updated resume" })).toBeVisible();
@@ -137,6 +144,7 @@ test("local and broadcast deletion open the latest surviving version", async ({
   await expect(page.getByText("Resume deleted from this browser.")).toBeVisible();
   await expect(observer.getByText("A resume was deleted in another tab.")).toBeVisible();
   for (const tab of [page, observer]) {
+    await tab.getByRole("button", { name: "Resume tools", exact: true }).click();
     await expect(tab.getByLabel("Resume name")).toHaveValue("Updated resume");
     await expect(tab.getByText("Draft matches version 2")).toBeVisible();
     await expect(tab.getByRole("button", { name: /^Version 2 ·/ })).toBeVisible();
@@ -149,7 +157,8 @@ test("local and broadcast deletion open the latest surviving version", async ({
 test("reverting imported role and story edits keeps version 1 current", async ({ page }) => {
   await create(page);
   await page.getByRole("button", { name: "Save as a resume" }).click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   const history = await keys(page);
   expect(history).toHaveLength(1);
   const save = page.getByRole("button", { name: "Save version" });
@@ -185,9 +194,10 @@ test("reverting imported role and story edits keeps version 1 current", async ({
   await page.getByText("Edit story").click();
   await revert("Story title", "Dashboard", "");
   await page.getByRole("button", { name: "Saved resumes" }).click();
-  await expect(page.getByText("Open and edit")).toBeVisible();
+  await expect(page.getByText("Open resume")).toBeVisible();
   await expect(page.getByText(/Draft edited/)).toHaveCount(0);
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(save).toBeDisabled();
   expect(await keys(page)).toEqual(history);
 });
@@ -203,7 +213,8 @@ test("reverting compact dates and ongoing roles preserves the saved version", as
     "Led reviews.",
   ].join("\n"));
   await page.getByRole("button", { name: "Save as a resume" }).click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.locator(".company-head").click();
   const save = page.getByRole("button", { name: "Save version" });
   for (const [index, original] of ["03/2024", "2024", "2025"].entries()) {
@@ -218,9 +229,10 @@ test("reverting compact dates and ongoing roles preserves the saved version", as
     await page.getByText("Done editing").click();
   }
   await page.getByRole("button", { name: "Saved resumes" }).click();
-  await expect(page.getByText("Open and edit")).toBeVisible();
+  await expect(page.getByText("Open resume")).toBeVisible();
   await expect(page.getByText(/Draft edited/)).toHaveCount(0);
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(save).toBeDisabled();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const preview = page.getByRole("article", { name: "Version 1" });
@@ -235,6 +247,7 @@ test("failed version transaction can retry once and stale tabs cannot duplicate 
   await create(page);
   const other = await context.newPage();
   await other.goto("/experience");
+  await other.getByRole("button", { name: "Resume tools", exact: true }).click();
   const save = (p: Page) => p.getByRole("button", { name: "Save as a resume" });
   await expect(save(other)).toBeEnabled();
   await page.evaluate(() => {
@@ -252,7 +265,7 @@ test("failed version transaction can retry once and stale tabs cannot duplicate 
   await expect(page.getByText(/Could not save a version/)).toBeVisible();
   expect(await keys(page)).toHaveLength(0);
   await save(page).click();
-  await expect(page.getByText("Open and edit")).toBeVisible();
+  await expect(page.getByText("Open resume")).toBeVisible();
   await save(other).click();
   await expect(other.getByText(/Could not save a version/)).toBeVisible();
   expect(await keys(page)).toHaveLength(1);
@@ -300,8 +313,10 @@ test("a v1 library retains its original, legacy contact and export when versione
       }),
   );
   await page.goto("/experience");
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.getByText("Save as a resume").click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   await expect(page.locator(".snapshot")).toContainText("early@example.test");
   await page.getByText(/Show original resume/).click();
@@ -318,15 +333,17 @@ test("saving and naming a local import preserves scan access and another tab ope
   await create(page);
   await page.getByLabel("Resume name").fill("Local resume");
   await page.getByText("Save as a resume").click();
-  await expect(page.getByText("Open and edit")).toBeVisible();
+  await expect(page.getByText("Open resume")).toBeVisible();
   const other = await context.newPage();
   await other.goto("/experience");
-  await other.getByText("Open and edit").click();
+  await other.getByText("Open resume").click();
+  await other.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(other.getByText("Scan saved original")).toBeVisible();
   await other.getByLabel("Resume name").fill("Renamed resume");
   await other.getByText("Save version", { exact: true }).click();
-  await expect(other.getByText("Open and edit")).toBeVisible();
-  await page.getByText("Open and edit").click();
+  await expect(other.getByText("Open resume")).toBeVisible();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(page.getByLabel("Resume name")).toHaveValue("Renamed resume");
   await expect(
     page.getByRole("button", { name: /^Version 2 ·/ }),
@@ -343,12 +360,13 @@ test("saving and naming a local import preserves scan access and another tab ope
 test("a closed application protects its exact earlier version through archive and restore", async ({ page }) => {
   await create(page);
   await page.getByText("Save as a resume").click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   const [[resumeId, versionId]] = await keys(page);
   await page.getByText("Edit profile").click();
   await page.getByLabel("Full name").fill("New Name");
   await page.getByText("Save version", {exact:true}).click();
-  await expect(page.getByText("Open and edit")).toBeVisible();
+  await expect(page.getByText("Open resume")).toBeVisible();
   const before = await keys(page);
   const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
   const company = {
@@ -375,7 +393,8 @@ test("a closed application protects its exact earlier version through archive an
   await page.getByText("Delete resume").click();
   await expect(page.getByText("Delete permanently")).toHaveCount(0);
   await page.getByText("Restore resume").click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await page.getByRole("button",{name:/^Version 1 ·.*Submitted/}).click();
   await expect(page.locator(".snapshot")).toContainText("Riley Chen");
   await expect(page.locator(".snapshot")).not.toContainText("New Name");
@@ -387,7 +406,8 @@ test("a closed application protects its exact earlier version through archive an
 async function submittedApplication(page: Page) {
   await create(page);
   await page.getByText("Save as a resume").click();
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   const [[resumeId, versionId]] = await keys(page);
   const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
   const other = { ...role, id: crypto.randomUUID(), title: "Designer" };
@@ -474,11 +494,12 @@ for (const first of ["deletion", "submission"]) {
   test(`older version selection when ${first} finishes first`, async ({ page, context }) => {
     await create(page);
     await page.getByText("Save as a resume").click();
-    await page.getByText("Open and edit").click();
+    await page.getByText("Open resume").click();
+    await page.getByRole("button", { name: "Resume tools", exact: true }).click();
     const [earlier] = await keys(page);
     await page.getByLabel("Resume name").fill("Second version");
     await page.getByText("Save version", { exact: true }).click();
-    await expect(page.getByText("Open and edit")).toBeVisible();
+    await expect(page.getByText("Open resume")).toBeVisible();
     const url = await page.evaluate(() => {
       const role = { id: crypto.randomUUID(), title: "Engineer", level: "", location: "" };
       const company = { id: crypto.randomUUID(), name: "Cedar", roles: [role] };
@@ -506,7 +527,7 @@ for (const first of ["deletion", "submission"]) {
     await page.getByText("Delete resume").click();
     if (first === "deletion") {
       await page.getByText("Delete permanently").click();
-      await expect(page.getByLabel("Paste resume")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Paste text" })).toBeVisible();
       await dialog.getByText("Save application").click();
       await expect(dialog.getByRole("alert")).toContainText("no longer available");
       expect(await applications()).toEqual([]);
@@ -599,7 +620,7 @@ test("formatted downloads use only the selected saved wording, including submitt
   await page.getByText("Edit profile").click();
   await page.getByLabel("Full name").fill("Newer candidate");
   await page.getByText("Save version", { exact: true }).click();
-  await expect(page.getByText("Open and edit")).toBeVisible();
+  await expect(page.getByText("Open resume")).toBeVisible();
   const { resumeId, versionId } = app.submitted;
   const identifier = "中".repeat(40) + "Ł" + "a".repeat(150) + "END";
   const awards = "Gold\u0085Silver\u2028Bronze\u2029Best in class" + "\u2028 \t\u0085\u2029\n".repeat(50);
@@ -635,7 +656,8 @@ test("formatted downloads use only the selected saved wording, including submitt
       tx.onabort = () => reject(tx.error);
     };
   }), { resumeId, versionId, heading, identifier, longNameLine, nonbreaking, marginName, awards });
-  await page.getByText("Open and edit").click();
+  await page.getByText("Open resume").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const preview = page.locator(".snapshot");
   await expect(preview).toContainText("Zoë");

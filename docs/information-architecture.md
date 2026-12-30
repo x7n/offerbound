@@ -25,7 +25,7 @@ people edit there. A summary elsewhere links to the same record.
 | Openings | Pipeline, Job detail | Review a posting and prepare to apply. |
 | Applications | Status list, Interviews, Offers | Track interview rounds. |
 | Resume | Saved resumes, [other areas](#experience) | Reuse evidence. |
-| Question Bank | Private questions, Infrastructure starter questions | Manage questions, practice and review attempts. |
+| Question Bank | Private and starter questions | Practice and review work. |
 | Settings | Personal agents, General | Manage connections and preferences. |
 
 ### Today

@@ -1,3 +1,4 @@
+import { rewriteFile, versions } from "../resume/documents";
 import { connectSyntheticAgents, manageConnections, setDefault, switchToClaude } from "./profiles";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -549,10 +550,11 @@ async function upload(
   const choose = page.getByLabel("Keep everything local");
   await expect(preview).toContainText("Default model · Codex · gpt-6.2-sol");
   await expect(preview.getByRole("combobox")).toHaveCount(0);
-  const consent = page.getByLabel(/Include Profile/);
-  if (profile) await consent.check();
+  // Import only extracts. Exercise the two-stage scan from Resume tools.
+  await page.getByText("Scan options and limits").click();
+  await expect(page.getByLabel(/Include Profile/)).toHaveCount(0);
+  if (method !== "oversize") await choose.check();
   if (method === "local") {
-    await choose.check();
     await page.getByText("Start a blank resume").click();
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(choose).toBeChecked();
@@ -566,15 +568,9 @@ async function upload(
       dt.items.add(new File([text], "ada.md", { type: "text/markdown" }));
       return dt;
     }, text);
-    await page.locator(".drop").dispatchEvent("drop", { dataTransfer });
+    await page.getByRole("region", { name: "Resume input" }).dispatchEvent("drop", { dataTransfer });
   } else if (method === "rawPaste") {
-    await page.getByLabel("Paste resume").evaluate((field, text) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData("text/plain", text);
-      field.dispatchEvent(new ClipboardEvent("paste", {
-        bubbles: true, cancelable: true, clipboardData,
-      }));
-    }, text);
+    await page.getByLabel("Paste resume").fill(text);
   } else if (method === "paste") {
     await page
       .context()
@@ -587,9 +583,16 @@ async function upload(
       mimeType: "text/markdown",
       buffer: Buffer.from(text),
     });
-  await expect(page.locator(".intro")).toBeVisible();
-  if (method !== "local" && method !== "oversize")
-    await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(1);
+  if (method === "paste" || method === "rawPaste") await page.getByText("Scan text", { exact: true }).click();
+  if (method !== "oversize") {
+    await page.getByText("Resume tools", { exact: true }).click();
+    await expect(page.locator(".intro")).toBeVisible();
+    if (method !== "local") {
+      if (profile) await page.getByLabel(/Include Profile/).check();
+      await page.getByRole("button", { name: "Start scan" }).click();
+      await expect.poll(() => stream.evaluate((s) => s.calls.length)).toBe(1);
+    }
+  }
   return { stream, preview, emit };
 }
 
@@ -748,6 +751,7 @@ test("file scan streams inside the editor before completion and protects focused
   await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Local edit", { exact: true })).toBeVisible();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText(/Show original resume/).click();
   await expect(page.locator(".intro .source")).toHaveText(source);
 });
@@ -779,6 +783,7 @@ for (const stop of ["cancel", "failure", "delete", "disconnect"]) {
         const other = await context.newPage();
         await other.goto("/experience");
         if (stop === "delete") {
+          await other.getByText("Resume tools", { exact: true }).click();
           await other.getByText("Delete resume").click();
           await other.getByText("Delete permanently").click();
           await expect(page.getByText(/deleted in another tab/)).toBeVisible();
@@ -807,7 +812,7 @@ for (const stop of ["cancel", "failure", "delete", "disconnect"]) {
       if (stop === "delete")
         await expect(page.getByText(/Choose file/)).toBeVisible();
       else
-        await expect(page.locator(".company-head")).toContainText("Cedar Labs");
+        await expect(page.locator(".resume-review")).toContainText("Cedar Labs");
       await expect(page.locator("[data-preview]")).toHaveCount(0);
     },
   );
@@ -932,13 +937,16 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
       await page.reload();
       if (finish === "complete") {
         await page.getByRole("button", { name: "Continue review" }).click();
+        await page.getByText("Resume tools", { exact: true }).click();
         await expect(page.locator(".evaluation")).toContainText("Resume review v1");
         await expect(page.getByText("Lead with this dashboard.")).toBeVisible();
         await page.getByRole("button", { name: "Save as a resume" }).click();
-        await expect(page.getByRole("button", { name: "Open and edit" })).toHaveCount(1);
+        await expect(page.getByRole("button", { name: "Open resume" })).toHaveCount(1);
         await expect(page.getByRole("button", { name: "Continue review" })).toHaveCount(0);
-        await page.getByRole("button", { name: "Open and edit" }).click();
+        await page.getByRole("button", { name: "Open resume" }).click();
+        await page.getByText("Resume tools", { exact: true }).click();
       } else {
+        await page.getByText("Resume tools", { exact: true }).click();
         await expect(page.getByText("Lead with this dashboard.")).toHaveCount(0);
       }
       await expect(page.locator(".company-head")).toContainText("Cedar Labs");
@@ -955,6 +963,7 @@ test("connected drop cannot review a stale draft after a concurrent edit", async
   const { stream, emit } = await upload(page, source, false, "drop");
   const other = await context.newPage();
   await other.goto("/experience");
+  await other.getByText("Resume tools", { exact: true }).click();
   await other.getByText("Edit profile").click();
   await other.getByLabel("Full name").fill("New Name");
   await expect(other.getByText("Saved in this browser")).toBeVisible();
@@ -1136,8 +1145,8 @@ test("retry fills missing proposals and reviews only safe stories in source orde
   await expect(page.locator(".evaluation")).toContainText("Partial review");
   await expect(page.locator(".evaluation")).toContainText("Some information may have stayed local");
   await page.locator(".company-head").click();
-  await expect(page.getByText(/Story \d+ · Proposal/i)).toHaveCount(2);
-  await expect(page.getByText(/Story 3 ·/)).toHaveCount(0);
+  await expect(page.getByText(/Story \d+ · From original/i)).toHaveCount(3);
+  expect(review).not.toContain("https://example.test");
 });
 
 test("a restarted extraction discards its one preliminary result", async ({ page }) => {
@@ -1273,7 +1282,7 @@ for (const [claim, qualification] of [
   ["Reduced latency by 40%", "in simulations only."],
   ["I never", "managed a team of 12."],
 ]) {
-  test("wrapped narrative stays intact for rewrite and role copy: " + claim, async ({ page }) => {
+  test("wrapped narrative stays intact and cannot be shared: " + claim, async ({ page }) => {
     const text = ["Experience", "Cedar Labs | Engineer", claim, qualification].join("\n");
     const role = localCompanies(text)[0].roles[0];
     expect(role.stories.map(s => s.contribution)).toEqual([claim, qualification]);
@@ -1281,14 +1290,10 @@ for (const [claim, qualification] of [
       expect(completeRewriteFacts(story, text, role.sourceBlock)).toBe(false);
     await upload(page, text, false, "local");
     await page.locator(".company-head").click();
-    const consent = page.waitForEvent("dialog");
-    const sharing = page.getByText("Save role to Work Experience").click();
-    const dialog = await consent;
-    const prompt = dialog.message();
-    await dialog.dismiss();
-    await sharing;
-    expect(prompt).toContain(claim);
-    expect(prompt).toContain(qualification);
+    await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+    await expect(page.getByText("Copy from Work Experience")).toHaveCount(0);
+    await page.getByText(/Show original resume/).click();
+    await expect(page.locator(".intro .source")).toHaveText(text);
   });
 }
 
@@ -1340,6 +1345,7 @@ test("local fragments need verification after edits while authored stories remai
   await expect(page.getByText(/Review complete/)).toBeVisible();
   expect(await stream.evaluate(s => s.calls.join(""))).not.toContain("https://example.test");
   await page.reload();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   const cards = page.locator(".story-feedback");
   await expect(cards).toHaveCount(3);
@@ -1353,19 +1359,8 @@ test("local fragments need verification after edits while authored stories remai
       await expect(card.getByRole("textbox")).toBeVisible();
     }
   }
-  const consent = page.waitForEvent("dialog");
-  const sharing = page.getByText("Save role to Work Experience").click();
-  const dialog = await consent;
-  const prompt = dialog.message();
-  await dialog.dismiss();
-  await sharing;
-  expect(prompt).toContain(fragment);
-  expect(prompt).toContain("Led hiring.");
-  expect(prompt).toContain("Show original resume");
-  expect(prompt).not.toContain("users at https://example.test");
-  expect(prompt).not.toContain("Designed alerts.");
-  await page.getByText("Copy from Work Experience").click();
-  await expect(page.getByText("No shared roles yet.")).toBeVisible();
+  await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+  await expect(page.getByText("Copy from Work Experience")).toHaveCount(0);
 });
 
 for (const phase of ["preliminary", "pending", "final"]) {
@@ -1390,10 +1385,12 @@ for (const phase of ["preliminary", "pending", "final"]) {
     await other.goto("/experience");
     if (phase === "final") {
       await other.getByText("Continue review").click();
+      await other.getByText("Resume tools", { exact: true }).click();
       await other.locator(".company-head").click();
       await other.getByText("Edit story", { exact: true }).click();
       await other.getByRole("textbox", { name: "Contribution", exact: true }).fill("Built tests.");
     } else {
+      await other.getByText("Resume tools", { exact: true }).click();
       await other.getByText("Edit profile").click();
       await other.getByLabel("Full name").fill("New Name");
     }
@@ -1797,7 +1794,8 @@ for (const target of ["", "Harbor Labs"]) {
     const {stream} = await upload(page, source, false, "local");
     await page.getByLabel("Resume name").fill("My local draft");
     await page.getByText("Save as a resume").click();
-    await page.getByText("Open and edit").click();
+    await page.getByText("Open resume").click();
+    await page.getByText("Resume tools", { exact: true }).click();
     if (target) {
       await page.getByText("Target company and role (optional)").click();
       await page.getByLabel("Target company", {exact:true}).fill(target);
@@ -1850,24 +1848,8 @@ test("an imported claim missing its negation cannot be sent for rewriting", asyn
   const share = page.getByText("Save role to Work Experience");
   await expect(share).toHaveCount(0);
   await page.getByLabel(/verified the facts/).last().check();
-  const prompts: string[] = [];
-  page.on("dialog", async dialog => {
-    prompts.push(dialog.message());
-    if (prompts.length === 1) await dialog.dismiss();
-    else await dialog.accept();
-  });
-  await share.click();
-  await page.getByText("Copy from Work Experience").click();
-  await expect(page.getByText("No shared roles yet.")).toBeVisible();
-  expect(prompts[0]).toContain("Confirm that each is complete and accurate");
-  expect(prompts[0]).toContain(excerpt);
-  await share.click();
-  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
-  await page.getByRole("button", { name: /^Copy Cedar Labs/ }).click();
-  await expect(page.locator(".story-summary")).toHaveCount(4);
-  await expect(page.locator(".story-summary").last()).toContainText(excerpt);
-  await expect(page.locator(".story-summary").last().getByText("View source excerpt")).toHaveCount(0);
-  await expect(page.getByLabel(/verified the facts/).last()).not.toBeChecked();
+  await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+  await expect(page.getByText("Copy from Work Experience")).toHaveCount(0);
   expect(await calls()).toBe(4);
 });
 
@@ -1962,12 +1944,13 @@ for (const edit of ["rename", "version"]) {
     await page.getByText("Preview requests").click();
     const other = await context.newPage();
     await other.goto("/experience");
+    await other.getByText("Resume tools", { exact: true }).click();
     if (edit === "rename") {
       await other.getByLabel("Resume name").fill("Changed elsewhere");
       await expect(other.getByText("Saved in this browser", { exact: true })).toBeVisible();
     } else {
       await other.getByText("Save as a resume", { exact: true }).click();
-      await expect(other.getByText("Open and edit", { exact: true })).toBeVisible();
+      await expect(other.getByText("Open resume", { exact: true })).toBeVisible();
     }
     await page.getByText("Approve and send").click();
     await expect(page.locator(".requests [role=status]")).toContainText("Stopped before");
@@ -2004,6 +1987,7 @@ for (const replaced of [false, true]) {
       await expect(page.getByText(/Import complete/)).toBeVisible();
     }
     await page.reload();
+    await page.getByText("Resume tools", { exact: true }).click();
     await expect(page.getByLabel("Resume name")).toHaveValue("My local edit");
     await expect(page.getByText(replaced ? "Agent receipts (1)" : "Agent receipts (2)")).toBeVisible();
     await page.locator(".company-head").first().click();
@@ -2045,6 +2029,7 @@ for (const mode of ["automatic", "manual"]) {
     await page.getByText("Retry save").click();
     await expect(page.getByText("Saved in this browser")).toBeVisible();
     await page.reload();
+    await page.getByText("Resume tools", { exact: true }).click();
     await expect(page.getByText("Morgan Lee", { exact: true })).toBeVisible();
     await page.locator(".company-head").click();
     await expect(page.getByText(/Story 1 · Proposal/)).toBeVisible();
@@ -2241,7 +2226,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
     expect(tasks.at(-1)).not.toHaveProperty("finding");
     expect(tasks.at(-1)).toMatchObject({
       kind: "resumeRewrite",
-      document: { filename: "story-rewrite.md", version: 2, markdown },
+      document: { filename: rewriteFile, version: versions(undefined, rewriteFile).length + 1, markdown },
       answer,
       rubric: tasks[2].rubric,
       contribution: result.experience[0].contribution,
@@ -2496,6 +2481,7 @@ test("rescanning archives a canceled answer only for the current session", async
   await expect(page.locator(".story-feedback textarea")).toHaveValue("");
   await page.reload();
   await page.getByText("Continue review").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await archive.locator("summary").click();
   await expect(answer).toHaveCount(0);
 });
@@ -2581,7 +2567,7 @@ test("restored metrics require review of qualifiers before a subsequent rewrite"
   await expect(page.locator(".story-summary").filter({ hasText: action })).toContainText(earlier);
   await page.getByLabel(/verified the facts/).last().check();
   await page.getByText("Save as a resume", { exact: true }).click();
-  await expect(page.getByText("Open and edit", { exact: true })).toBeVisible();
+  await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
   await page.goto("/agents");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download backup" }).click();
@@ -2794,6 +2780,7 @@ test("removing a story keeps baseline and manual answers separate and read-only"
   await expect(page.getByText("Approve and draft rewrite")).toHaveCount(0);
   await page.reload();
   await page.getByText("Continue review").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(answers).toHaveCount(0);
 });
 
@@ -2928,6 +2915,7 @@ test("a failed baseline write remains recoverable without a success message", as
   await expect(page.getByText(/Save failed/)).toHaveCount(0);
   await page.reload();
   await page.getByText("Continue review").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.locator(".evaluation")).toContainText("Explain the impact.");
 });
 
@@ -2942,10 +2930,12 @@ test("duplicated wording requires reconfirming qualifications before replacement
   await page.getByText("Apply to working draft").click();
   await page.getByLabel(/verified the facts/).check();
   await page.getByText("Save as a resume", { exact: true }).click();
-  await page.getByText("Open and edit", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   await page.getByText("Duplicate for a role").click();
   await page.getByText("Create draft", { exact: true }).click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   await expect(page.getByText("Confirmed evidence")).toHaveCount(0);
   const manual = await answerManualReview(page, agent);
@@ -3046,20 +3036,13 @@ for (const [scenario, before, after] of [
   ["an unassigned preceding qualification", "All metrics below are projections.\n\n", ""],
   ["a single imported bullet", "", ""],
 ]) {
-  test(scenario + " requires consent before sharing or rewriting", async ({ page }) => {
+  test(scenario + " stays private and requires consent before rewriting", async ({ page }) => {
     const excerpt = "Reduced latency by 40%.";
     const text = "Experience\n" + before + "Cedar Labs | Engineer\n- " + excerpt + after;
     const { stream, emit } = await upload(page, text, false, "local");
     await page.locator(".company-head").click();
-    const consent = page.waitForEvent("dialog");
-    const sharing = page.getByText("Save role to Work Experience").click();
-    const dialog = await consent;
-    const prompt = dialog.message();
-    await dialog.dismiss();
-    await sharing;
-    expect(prompt).toContain("accurate on its own");
-    expect(prompt).toContain("Show original resume");
-    expect(prompt).not.toMatch(/All metrics below|Built monitoring tools/);
+    await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+    await expect(page.getByText("Copy from Work Experience")).toHaveCount(0);
     await page.getByText(/^Show original resume ·/).click();
     await expect(page.locator(".intro .source")).toHaveText(text);
     await page.getByText(/Resume evaluation runbook/).click();
@@ -3142,7 +3125,7 @@ for (const scenario of [
     await card.getByText("Cancel rewrite").click();
   });
 
-  test("sharing a single remaining story requires reviewing " + scenario, async ({ page }) => {
+  test("a remaining imported story stays isolated with " + scenario, async ({ page }) => {
     const qualification = after + suffix;
     const text = "Experience\nCedar Labs | Engineer\n- " + claim + separator + qualification;
     await upload(page, text, false, "local");
@@ -3152,27 +3135,10 @@ for (const scenario of [
       page.once("dialog", dialog => dialog.accept());
       await page.getByText("Remove story", { exact: true }).click();
     }
-    const share = page.getByText("Save role to Work Experience");
-    const consent = page.waitForEvent("dialog");
-    const sharing = share.click();
-    const dialog = await consent;
-    const prompt = dialog.message();
-    await dialog.dismiss();
-    await sharing;
-    expect(prompt).toContain("accurate on its own");
-    expect(prompt).toContain("Show original resume");
-    expect(prompt).not.toContain(qualification);
-    await page.getByText("Copy from Work Experience").click();
-    await expect(page.getByText("No shared roles yet.")).toBeVisible();
-    page.once("dialog", dialog => dialog.accept());
-    await share.click();
-    await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
-    await page.getByRole("button", { name: /^Copy Cedar Labs/ }).click();
-    const stories = page.locator(".story-summary");
-    await expect(stories).toHaveCount(2);
-    await expect(stories.last()).toContainText(claim);
-    await expect(stories.last()).not.toContainText(qualification);
-    await expect(stories.last().getByText("View source excerpt")).toHaveCount(0);
+    await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+    await expect(page.getByText("Copy from Work Experience")).toHaveCount(0);
+    await page.getByText(/Show original resume/).click();
+    await expect(page.locator(".intro .source")).toHaveText(text);
   });
 }
 
@@ -3343,6 +3309,7 @@ for (const blank of [true, false]) {
       db.close();
     }, blank);
     await page.reload();
+    if (!blank) await page.getByText("Resume tools", { exact: true }).click();
     await page.locator(".company-head").click();
     await page.getByText("Edit story", { exact: true }).click();
     const citation = page.getByRole("textbox", { name: /Source excerpt/ });
@@ -3350,6 +3317,7 @@ for (const blank of [true, false]) {
     await expect(page.getByLabel(/verified the facts/)).toBeDisabled();
     await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
     await page.reload();
+    if (!blank) await page.getByText("Resume tools", { exact: true }).click();
     await page.locator(".company-head").click();
     await page.getByText("Edit story", { exact: true }).click();
     await citation.clear();
@@ -3357,15 +3325,15 @@ for (const blank of [true, false]) {
     await page.getByLabel(/verified the facts/).check();
     await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
     await page.reload();
+    if (!blank) await page.getByText("Resume tools", { exact: true }).click();
     const { stream, emit } = await mockAgent(page);
     await page.locator(".company-head").click();
-    const consent = page.waitForEvent("dialog");
-    const sharing = page.getByText("Save role to Work Experience").click();
-    const dialog = await consent;
-    const prompt = dialog.message();
-    await dialog.dismiss();
-    await sharing;
-    expect(prompt.includes("Show original resume")).toBe(!blank);
+    if (blank) {
+      page.once("dialog", dialog => dialog.dismiss());
+      await page.getByText("Save role to Work Experience").click();
+    } else {
+      await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+    }
     await page.getByText(/Resume evaluation runbook/).click();
     await rerunWithStories(page);
     await page.getByText("Preview requests").click();
@@ -3422,8 +3390,8 @@ for (const conflict of [true, false]) {
     await expect(preview).toContainText(rule);
     await expect(approve).toBeDisabled();
     await page.locator(".company-head").click();
-    await expect(page.getByText("Save role to Work Experience")).toBeDisabled();
-    await expect(page.getByText("Update shared profile")).toBeDisabled();
+    await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
+    await expect(page.getByText("Update shared profile")).toHaveCount(0);
     await expect(page.getByText("Start scan")).toHaveCount(0);
     await page.getByText("Retry save").click();
     await expect(impact).toHaveValue(rule);
@@ -3435,8 +3403,8 @@ for (const conflict of [true, false]) {
       return;
     }
     await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
-    await expect(page.getByText("Update shared profile")).toBeEnabled();
-    await expect(page.getByText("Save role to Work Experience")).toBeEnabled();
+    await expect(page.getByText("Update shared profile")).toHaveCount(0);
+    await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
     await approve.click();
     for (const count of [1, 2, 3]) {
       await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(count);
@@ -3545,7 +3513,7 @@ test("monetary bullets remain eligible for approval and backup restore", async (
   await page.getByText("Done editing", { exact: true }).click();
   await approval.check();
   await page.getByText("Save as a resume", { exact: true }).click();
-  await expect(page.getByText("Open and edit", { exact: true })).toBeVisible();
+  await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
   await page.goto("/agents");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download backup" }).click();
@@ -3573,7 +3541,17 @@ test("monetary bullets remain eligible for approval and backup restore", async (
 
 for (const action of ["Update shared profile", "Save role to Work Experience"]) {
   test(action + " rejects a source changed during confirmation", async ({ page, context }) => {
-    await upload(page, "Alex Chen\nalex@example.test\nExperience\nAcme | Engineer\n- Saved 20+ hours.", false, "local");
+    await page.goto("/experience");
+    await page.getByText("Start a blank resume").click();
+    await page.getByText("Edit profile").click();
+    await page.getByLabel("Full name").fill("Alex Chen");
+    await page.getByText("Done editing").click();
+    await page.getByText("Add company").click();
+    await page.getByText("Edit role").click();
+    await page.getByLabel("Company", { exact: true }).fill("Acme");
+    await page.getByLabel("Role title").fill("Engineer");
+    await page.getByText("Done editing").click();
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await page.locator(".company-head").click();
     const other = await context.newPage();
     await other.goto("/experience");
@@ -3615,6 +3593,7 @@ test("clearing an imported excerpt cannot authorize a clipped fact", async ({ pa
   await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
   await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
   await page.reload();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   await expect(approval).toBeDisabled();
   await page.getByText("Edit story", { exact: true }).click();
@@ -3641,7 +3620,7 @@ test("repairing an unavailable default retains the next resume and requires fres
   await page.getByText("Paste text", { exact: true }).click();
   const paste = page.getByLabel("Paste resume");
   await paste.fill(source);
-  await page.getByLabel(/Include Profile/).check();
+  await page.getByText("Scan options and limits").click();
   await page.locator(".scope").getByRole("link").click();
   await page.getByLabel("Default agent and model").selectOption("");
   await page.goBack();
@@ -3653,9 +3632,9 @@ test("repairing an unavailable default retains the next resume and requires fres
   await expect(paste).toHaveValue(source);
   await expect(page.getByLabel("Keep everything local")).toBeChecked();
   await page.getByLabel("Keep everything local").uncheck();
-  await expect(page.getByLabel(/Include Profile/)).not.toBeChecked();
+  await expect(page.getByLabel(/Include Profile/)).toHaveCount(0);
   expect(await stream.evaluate((s) => s.calls)).toHaveLength(0);
-  await page.getByText("Scan pasted text", { exact: true }).click();
+  await page.getByText("Scan text", { exact: true }).click();
   await expect.poll(() => stream.evaluate(s => s.calls.map(c => JSON.parse(c)))).toEqual([
     { provider: "claude", engine: "claude-sonnet-5-6", task: { ...task, profile: [] } },
   ]);
@@ -4868,7 +4847,7 @@ test("validated rows alone advance Follow during a delayed upload", async ({ pag
   await connectSyntheticAgents(page);
   await page.reload();
   const { stream, emit } = await mockAgent(page);
-  await page.locator("input[type=file]").setInputFiles("tests/fixtures/comma.md");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/comma.markdown");
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
   const task: ScanTask = JSON.parse(await stream.evaluate(s => s.calls[0])).task;
   expect(task.experience).toHaveLength(2);
@@ -4942,7 +4921,7 @@ for (const outcome of ["failed", "canceled"]) {
     await connectSyntheticAgents(page);
     await page.reload();
     const { stream, emit } = await mockAgent(page);
-    await page.locator("input[type=file]").setInputFiles("tests/fixtures/rows.md");
+    await page.locator("input[type=file]").setInputFiles("tests/fixtures/rows.markdown");
     await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
     await emit([{ type: "started" }, { type: "field", part: "experience", index: 0,
       field: "contribution", value: "Built deployment" }]);
@@ -4956,7 +4935,7 @@ for (const outcome of ["failed", "canceled"]) {
 }
 
 test("only closed, exact, same-role rows trigger acceptance with dotted periods", async () => {
-  const text = (await readFile("tests/fixtures/comma.md", "utf8"))
+  const text = (await readFile("tests/fixtures/comma.markdown", "utf8"))
     .replace("2023 - Present", "2023.02–Present").replace("2020 - 2023", "2020.01–2023.01");
   const input = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true,
     profile: false }).approval!.input.task;
@@ -4984,7 +4963,7 @@ test("ordered scan buffers later sections and verifies local assignments before 
   await connectSyntheticAgents(page);
   await page.reload();
   const { stream, emit } = await mockAgent(page);
-  await page.locator("input[type=file]").setInputFiles("tests/fixtures/assignments.md");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/assignments.markdown");
   await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
   const task: ScanTask = JSON.parse(await stream.evaluate(s => s.calls[0])).task;
   expect(task.profile).toEqual([]);

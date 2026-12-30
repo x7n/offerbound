@@ -61,14 +61,16 @@ test("discarding a blank leaves the next import and its review independent", asy
   await back(page);
   await page.getByRole("dialog").getByText("Leave without saving").click();
   expect(await counts(page)).toEqual([0, 0, 0]);
+  await page.getByRole("button", { name: "Paste text", exact: true }).click();
   await page.getByLabel("Paste resume").fill("Experience\nCedar Labs | Engineer\n- Built release dashboards.");
-  await page.getByText("Review input", { exact: true }).click();
+  await page.getByText("Scan text", { exact: true }).click();
+  await page.getByRole("button", { name: "Resume tools", exact: true }).click();
   await expect(page.getByText(/Resume evaluation runbook/)).toBeVisible();
   await page.locator(".company-head").click();
   await expect(page.locator(".story-summary")).toContainText("Built release dashboards.");
   await expect(page.getByLabel("Resume name")).not.toHaveValue("Discard this blank");
   await page.getByText("Save as a resume", { exact: true }).click();
-  await expect(page.getByText("Open and edit", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Open resume", { exact: true })).toHaveCount(1);
   expect(await counts(page)).toEqual([1, 1, 1]);
 });
 

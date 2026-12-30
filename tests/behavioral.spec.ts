@@ -1119,7 +1119,7 @@ for (const kind of ["criterion", "rewrite"]) {
     }
     const other = await page.context().newPage();
     await other.goto(page.url());
-    await other.getByRole("button", { name: "Resume practice" }).click();
+    await expect(other.getByLabel("Your response")).toHaveValue(answer);
     await click("Approve and send");
     await expect(page.getByText("Cancel request")).toBeVisible();
     await other.getByLabel("Your response").fill("Newer saved answer.");

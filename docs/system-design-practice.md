@@ -21,7 +21,8 @@ outside this workflow.
   Functional and non-functional requirements and exclusions are separate
   fields. Deep dives repeats the non-functional targets for reference.
   Optional capacity estimates retain their own assessment category.
-- SD-2. High-level design (Architecture in assessments) opens the bundled Excalidraw editor. Edits to shapes
+- SD-2. High-level design (Architecture in assessments) opens the bundled
+  Excalidraw editor. Edits to shapes
   and text save locally without contacting a model. Earlier free-form notes
   appear as Design notes. Watch for Unsaved if local storage fills up. Retry
   saving before leaving. Invisible elements stay editable but cannot

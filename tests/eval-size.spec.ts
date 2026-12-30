@@ -180,7 +180,7 @@ for (const cancel of [false, true])
       await page.getByText("Save resume", { exact: true }).click();
       await page.getByText("Open resume", { exact: true }).click();
       await expect(page.locator(".check-bar")).toContainText(status);
-      await expect(page.locator(".check-gap")).toHaveCount(cancel ? 1 : 2);
+      await expect(page.getByText(/Adoption is unclear[.] Who used the tools[?]/)).toHaveCount(cancel ? 1 : 2);
       expect(calls).toHaveLength(2);
     },
   );
@@ -295,7 +295,7 @@ test("oversized item stays local with recovery guidance and Save still available
   await page.getByLabel("Keep everything local").check();
   await page
     .locator("input[type=file]")
-    .setInputFiles("tests/fixtures/rich.md");
+    .setInputFiles("tests/fixtures/rich.markdown");
   await page.getByRole("button", { name: "Edit Story 1" }).first().click();
   await page
     .getByLabel("Story 1", { exact: true })

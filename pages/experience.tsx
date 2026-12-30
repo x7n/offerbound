@@ -40,6 +40,7 @@ import { DraftSharing } from "../resume/Reuse";
 import { ResumeReview } from "../resume/ResumeReview";
 import { reviewDocument } from "../resume/recognition";
 import { BlankEditor, ResumeFields } from "../resume/BlankEditor";
+import { SharedRecords } from "../resume/Shared";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
@@ -285,6 +286,7 @@ function ExperienceLibrary(workspace: Workspace) {
               }}
             />
           )}
+          <SharedRecords busy={libraryBusy || !!importStatus} restoreId={workspace.plan.restoreId} />
         </div>
       </>
     );
@@ -847,7 +849,7 @@ function Studio({
               setAnswer: (id, value) => setAnswers(previous => ({ ...previous, [id]: value })),
               stale: upload.stale, pending: upload.stale ? undefined : progress,
             }}>
-            <DraftSharing value={{ independent: true, setPendingCopies, record, canShare: state === "Saved" && !upload.stale }}>
+            <DraftSharing value={{ independent: !source.blank, setPendingCopies, record, canShare: state === "Saved" && !upload.stale }}>
               <Editor
                 key={editorKey}
                 record={record}

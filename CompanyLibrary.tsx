@@ -245,7 +245,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
     }
     if (!open || (open.role && !context))
       return <p>Draft unavailable. <button onClick={close}>Back to questions</button></p>;
-    return <PracticeWorkspace company={context} plan={plan} initial={open} label={open.label}
+    return <PracticeWorkspace company={context} plan={plan} initial={open} label={round ? label : open.label}
       close={close} persist={(sessions, practice) => context
         ? updateCompany({ ...context, sessions, practice })
         : save({ ...plan, sessions })} />;

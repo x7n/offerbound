@@ -154,8 +154,10 @@ In **Overview**, choose a role and find **Interview process**. Choose
 **Build manually** or type a description and choose **Draft with AI**.
 Drafting requires a tested default model in
 [local agent settings](#optional-local-agents). Check the displayed agent and model
-before clicking. **Draft with AI** sends the description and active interview runbook immediately.
-Edit the [interview drafting runbook](runbooks/interview-process.md) under **Settings > Runbooks**. Saved changes apply to future drafts.
+before clicking. **Draft with AI** sends the description and active
+interview runbook immediately.
+Edit the [interview drafting runbook](runbooks/interview-process.md) under
+**Settings > Runbooks**. Saved changes apply to future drafts.
 The editor shows verified rounds as they arrive. Some agents return everything
 at once. Choose **Following draft** to pause automatic scrolling and
 **Follow draft** to resume. **Stop** returns to the description but cannot
@@ -545,7 +547,7 @@ See the [product foundation](docs/product-foundation.md),
 
 ## Resume studio
 
-Open **Experience**. If your library is empty, the import screen opens
+Open **Resume**. If your library is empty, the import screen opens
 directly. Choose **Start a blank resume** there or **Start blank** from
 **Saved resumes**. Either way, the resume stays in memory until you save it.
 If you haven't made changes, **Back** returns to the screen you came from.
@@ -557,19 +559,19 @@ them and leave. Save or cancel any unfinished story or skill before saving
 the resume. Choosing **Save draft** at the top of the editor keeps it open
 and turns on autosave.
 
-To import from **Saved resumes**, choose **Upload or paste resume**.
-From an open draft, choose **Import another resume**.
+To import from **Saved resumes**, choose **Import resume**.
+From an imported draft, open **Resume tools** and choose **Import another resume**.
 Drop or choose a text PDF (up to 50 pages), Word DOCX,
 UTF-8 Markdown (.md or .markdown) or TXT file. To paste instead, choose
 **Paste text** if the text field is hidden.
 Check the agent, model and sharing notice **before** choosing a file,
-dropping it or pasting into the empty resume field. Each action saves a
+dropping it or choosing **Scan text** after pasting. Each action saves a
 local original. Without a [tested default](#scan-a-resume-with-a-connected-agent)
 or with **Keep everything local** checked, the import stays private.
 Otherwise, the same action authorizes an immediate scan if the recognized
 text fits the scan limits.
 Files are limited to 5 MB and text to 100,000 characters. Paste text for
-legacy .doc files. A local worker reads files. Use **Show original resume**
+legacy .doc files. A local worker reads files. Use the **Original** tab
 to inspect reading order. If extraction fails, paste readable text to
 keep alongside the attachment or choose **Remove attachment**.
 Profile links can come from labeled fields, visible URLs and Markdown
@@ -600,17 +602,19 @@ browser library.
 
 ### Save and reopen a resume
 
-Choose **Saved resumes** in Experience to see drafts and saved resumes.
-Experience opens this list if you have a saved version, a completed
+Choose **Saved resumes** in Resume to see drafts and saved resumes.
+Resume opens this list if you have a saved version, a completed
 automatic review or an archived resume, unless a draft has pending edits.
 Choose **Continue review** to reopen an import and any saved findings
 without another agent call.
-From the scan screen, **Save as a resume** creates version 1 and returns
+From the scan screen, **Save resume** creates version 1 and returns
 you to the list with one entry for that resume. For a blank draft, add
 content and choose **Save version** to create the first version. Saving
 does not approve wording or change shared Profile or Work Experience.
 
-Choose **Open and edit** and update the working draft. Edits save locally
+Choose **Open resume** for an import or **Open and edit** for a blank resume.
+Open **Resume tools** on an import for the version history and advanced editor.
+Edits save locally
 as you go. **Save version** captures a dated, read-only copy when the
 resume name, target company, target role or content differs from the
 latest version.
@@ -662,11 +666,13 @@ facts and new approval. Delete duplicates separately.
 
 ### Shared Profile and Work Experience
 
-From the library, choose **Profile** or **Work Experience** to edit reusable
+From the library or the import screen, expand **Shared records**.
+Choose **Profile** or **Work Experience** to edit reusable
 records stored in this browser. Select a field to edit it. **Edit profile**
 also lets you add custom fields and links. Within a company, choose
 **Add role or team** for each position. Changes leave existing resumes
-intact. In a draft, **Use current shared profile** lets you review and
+intact. Imported resumes have no shared copy or update actions.
+In a blank resume, **Use current shared profile** lets you review and
 replace the draft profile, including links and custom fields. **Copy from
 Work Experience** adds a role and its stories. To copy in the other direction,
 choose **Update shared profile** or **Save role to Work Experience**.
@@ -686,18 +692,23 @@ before choosing **Save story**. Leaving the form discards unsaved wording.
 ### Scan a resume with a connected agent
 
 Scans show the [tested Settings default](#optional-local-agents).
-Check the model and scope before choosing, dropping or pasting a resume.
+Check the model and scope under **Scan options and limits** before choosing
+a file, dropping it or selecting **Scan text**. Import uses one extraction
+request. Profile stays local. Choose **Evaluate resume** separately to check
+the reviewed content against the saved Markdown runbook. The request count
+is shown before evaluation. Change runbooks under **Settings > Runbooks**.
+Earlier findings keep their original rule version.
 
 If the default changes, is retested or becomes unavailable while the
 form is open, sharing turns off and **Include Profile** resets. Review the
 new destination before clearing **Keep everything local**.
-To scan a saved original,
+To scan a saved original from **Resume tools**,
 open **Scan saved original** or **Connect or resume scan**. Test a
 connection in Settings if needed, set the default and return with Back.
 Clear **Keep everything local** if checked, review the scope and choose
 **Start scan**.
 
-Each scan can use up to two calls against your allowance, one for
+This saved-original scan can use up to two calls against your allowance, one for
 extraction and one for review. Scanning sends recognized skills,
 experience, education, summary, projects,
 awards, certifications and languages. Personal details embedded in those
