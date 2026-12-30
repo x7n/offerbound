@@ -4433,6 +4433,17 @@ test("flat occupational headings stop attribution even without a nested bullet",
   }
 });
 
+test("supporting bullets preserve measurable parent achievements", () => {
+  for (const gap of ["\n", "\n\n"]) {
+    const claims = ["Saved $2M annually", "Consolidated vendor contracts."];
+    const block = "Pine | Engineer\n- " + claims[0] + gap + "  - " + claims[1];
+    const text = "Experience\n" + block;
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(claims);
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(scanStoryCount([block])).toBe(2);
+  }
+});
+
 test("supporting bullets preserve hiring and mentoring contributions", () => {
   for (const action of ["Mentored junior engineer", "Hired Senior Designer", "Designed fixtures:"]) {
     for (const gap of ["\n", "\n\n"]) {
@@ -4471,6 +4482,8 @@ test("nested project labels provide context without adding to the story count", 
 
 test("wrapped private labels stay local across scan sections", () => {
   for (const field of ["- Current work\n authorization: US citizen", "**Work\n authorisation:** US citizen",
+    "**Work\n authorization:**\nUS citizen", "- Work\n  authorisation:\n\n- US citizen",
+    "Full\n name:\nMira Vale", "**Full\n  name:**\n- Mira Vale",
     "Full\n name: Mira Vale", "Authorization: US citizen"]) {
     const text = ["## Skills", "CAD", field, "**Tools:** SQL", "## Summary", field,
       "## Education", field, "## Projects", field, "## Experience", "Pine | Engineer", "- Built tools.", field].join("\n");

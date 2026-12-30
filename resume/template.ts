@@ -214,16 +214,17 @@ export function readTemplate(text: string) {
     const wrapped = fieldRow && following && !markdownHeading(following) && wrappedPrivateLabel(line, following);
     if (fieldRow && (wrapped || !safeLine(line))) {
       const indent = raw.search(/\S/);
-      let end = wrapped ? index + 1 : index;
-      const empty = emptyPrivateLabel(wrapped ? line + " " + lines[end].trim() : line);
-      for (let next = end + 1; next < lines.length; next++) {
+      const labelEnd = wrapped ? index + 1 : index;
+      const empty = emptyPrivateLabel(wrapped ? line + " " + following.trim() : line);
+      let end = labelEnd;
+      for (let next = labelEnd + 1; next < lines.length; next++) {
         const child = lines[next];
         if (!child.trim()) continue;
         if (knownHeading(child) || markdownHeading(child) || work.has(next)) break;
         const depth = child.search(/\S/);
         if (depth <= indent) {
           if ((!empty && technologySkill.test(clean(child.replace(bullet, "")))) ||
-              (end !== index && depth < lines[end].search(/\S/)) ||
+              (end > labelEnd && depth < lines[end].search(/\S/)) ||
               (!safeLine(child) && emptyPrivateLabel(child))) break;
           const field = child.replace(bullet, "").match(/^([^:：=＝]+)[:：=＝]/);
           if (field && skillLabel.test(field[1])) break;
@@ -271,6 +272,12 @@ function listContext(row: string) {
   return !!label && contextLabel.test(label[1]);
 }
 
+function projectHeading(row: string) {
+  const value = headingValue(row.replace(bullet, ""));
+  return !narrative(value) && (contextLabel.test(value) || /^project\s+/i.test(value) ||
+    /^\p{Lu}[\p{L}/-]*(?:\s+\p{Lu}[\p{L}/-]*)+$/u.test(value));
+}
+
 export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {
   const { title, dates, count } = describe(lines, start);
   if (!title) return;
@@ -299,7 +306,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     }
     if (bullet.test(row)) {
       if (roleInList(lines, i)) break;
-      if (hasNestedBullet(lines, i) && !narrative(headingValue(row.replace(bullet, "")))) {
+      if (hasNestedBullet(lines, i) && projectHeading(row)) {
         structured = true;
         continue;
       }
