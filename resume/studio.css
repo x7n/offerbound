@@ -922,7 +922,7 @@ html:has(.studio) {
     a { display: inline; white-space: nowrap; text-decoration: underline; text-underline-offset: 2px; }
     li > button { display: block; margin-top: 6px; }
   }
-  .review-role :target { scroll-margin-top: 6rem; background: var(--accent-bg); }
+  .review-role :target { scroll-margin-top: 6rem; box-shadow: -3px 0 var(--accent); }
   .check-gap {
     > button, .summary-rewrite { margin-top: 8px; }
     > div + div { margin-top: 10px; }
@@ -997,7 +997,7 @@ html:has(.studio) {
   > ul { list-style: none; padding: 0; margin: 8px 0 0; }
   li + li { border-top: 1px solid var(--line); padding-top: 7px; margin-top: 7px; }
   li > button { min-height: 32px; padding: 4px 10px; font-size: var(--compact); }
-  &.check-gap, .check-gap { background: transparent; border: 0; padding: 0; margin: 0; }
+  li > p { margin: 3px 0; }
 }
 .studio .resume-review .review-role > .role-review {
   padding: 10px 12px;

@@ -172,11 +172,11 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
   const record = checks.records.find(r=>r.itemId===itemId);
   if (record?.review) {
     const { verdict, recommendations, summaryState } = record.review;
-    return <div className={record.state === "gap" ? "role-review check-gap" : "role-review"}>
+    return <div className="role-review" data-state={record.state}>
       <strong>Role assessment</strong>
       {notice && <small>Limited review · Private details stayed local.</small>}
       <p>{verdict}</p>
-      {role?.summary && summaryState === undefined && <small>No separate summary decision recorded.</small>}
+      {role?.summary && summaryState === undefined && !recommendations.some(r => r.evidence[0].fieldId === "roleSummary") && <small>No separate summary decision recorded.</small>}
       {!!recommendations.length && <ul>{recommendations.map(({action, evidence, reason, question}, index) =>
         <li key={index}>
           <strong>{{keep:"Keep", refine:"Refine", combine:"Combine", omit:"Consider omitting", rework:"Clarify"}[action]}</strong>{" "}
@@ -208,17 +208,24 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
 // without inventing a role verdict or transferring a pass to a new summary.
 function SavedStoryReview({role}: {role: Role}) {
   const checks = useContext(Checks);
-  const items = checks?.items.filter(item => item.roleId === role.id);
-  if (!items?.length) return null;
-  return <aside className="role-review">
-    <strong>Saved story review</strong>
-    <ul>{items.map(({itemId,section}) => {
-      const summary = section === "roleSummary";
+  if (!checks || !role.id) return null;
+  const rows = checks.legacy ? checks.records : checks.savedSummaries;
+  const items = checks.items.filter(item => item.roleId === role.id);
+  if (!items.length) return null;
+  return <aside className="role-review" data-state="saved">
+    <strong>{checks.legacy ? "Saved story review" : "Saved role summary review"}</strong>
+    <ul>{items.map(({itemId}) => {
+      const summary = itemId === role.id;
+      const row = rows?.find(r => r.itemId === itemId);
+      const gaps = row ? findings(row) : [];
       return <li key={itemId}>
         <a href={"#" + (summary ? "role-summary-" : "story-") + itemId}>
           {summary ? "Role summary" : "Story " + (role.stories.findIndex(s => s.id === itemId) + 1)}
         </a>
-        <Outcome itemId={itemId} />
+        {gaps.map(gap => <p key={gap.criterion}>
+          <strong>{findingLabel(gap)}</strong> · “{gap.quote}” {gap.reason} {gap.question}
+        </p>)}
+        {!gaps.length && <small>{row ? "Checked · No gap found" : "Not checked · " + checks.incomplete(itemId)}</small>}
       </li>;
     })}</ul>
   </aside>;
@@ -237,7 +244,8 @@ function Count({part}:{part:Section}) {
 function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {
   const checks = useContext(Checks);
   const guide = role.id && checks?.guide(role.id);
-  const outcome = checks?.legacy ? <SavedStoryReview role={role} /> : <Outcome itemId={role.id} role={role} />;
+  const saved = checks?.legacy || checks?.savedSummaries?.some(row => row.itemId === role.id);
+  const outcome = saved ? <SavedStoryReview role={role} /> : <Outcome itemId={role.id} role={role} />;
   const hidden = role.id && checks?.hiddenSummaries.get(role.id);
   function content(diff?: Diff) {
     const addition = diff?.(undefined,null);

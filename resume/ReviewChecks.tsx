@@ -97,6 +97,16 @@ export function useReviewChecks(
   const plannedItems = model ? planned.flatMap(request => request.task.items) : task.items;
   const legacy = !!(historical && previous && previous.version < 4 && !live);
   const items = legacy ? historical.items : live?.items ?? plannedItems;
+  // A saved summary gap without a role verdict can be displayed only against
+  // its exact historical field. Never promote it to a role check or guide input.
+  const savedSummaries = !live && previous?.version === 4 && historical
+    ? validateChecks({
+        ...historical,
+        items: historical.items.filter(i => i.section === "role").map(i => ({
+          ...i, section: "roleSummary", fields: i.fields.filter(f => f.fieldId === "roleSummary"),
+        })),
+      }, { records: previous.records }, false, validation)?.records.filter(r => r.gap?.fieldId === "roleSummary")
+    : undefined;
   const retry = previous && priorRecords && priorRecords.length < items.length &&
     previous.version === task.version && JSON.stringify(previous.document) === JSON.stringify(task.document);
   const requests = retry ? retryChecks(planned, priorRecords) : planned;
@@ -361,6 +371,7 @@ export function useReviewChecks(
   const available = requests.length > 0;
   return {
     legacy,
+    savedSummaries,
     active,
     live,
     records,

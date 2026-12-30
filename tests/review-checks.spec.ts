@@ -283,11 +283,11 @@ test("upload, follow one real item, pause, complete, save, reopen, edit", async 
   await page.getByRole("button", { name: "Edit Full name" }).click();
   await page.getByLabel("Full name", { exact: true }).fill("New Name");
   await page.getByLabel("Full name", { exact: true }).press("Enter");
-  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await expect(page.locator('.role-review[data-state="gap"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Edit Story 1" }).first().click();
   await page.getByLabel("Story 1", { exact: true }).fill("Updated tools.");
   await page.getByLabel("Story 1", { exact: true }).press("Enter");
-  await expect(page.locator(".check-gap")).toHaveCount(0);
+  await expect(page.locator('.role-review[data-state="gap"]')).toHaveCount(0);
 });
 test("partial, retry, cancellation and save while running keep validated results only", async ({
   page,
@@ -303,12 +303,12 @@ test("partial, retry, cancellation and save while running keep validated results
   );
   await start(page, "Retry unchecked", 2);
   await push(page, { type: "evaluation", records, active: null });
-  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await expect(page.locator('.role-review[data-state="gap"]')).toHaveCount(1);
   await page.getByText("Stop evaluation").click();
   await expect(page.locator(".check-bar")).toContainText("stopped · 1/5");
   await start(page, "Retry unchecked", 3);
   await push(page, { type: "evaluation", records, active: null });
-  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await expect(page.locator('.role-review[data-state="gap"]')).toHaveCount(1);
   await page.getByText("Save resume", { exact: true }).click();
   await page.getByText("Open resume", { exact: true }).click();
   await expect(page.locator(".check-bar")).toContainText("stopped · 1/5");
@@ -325,7 +325,7 @@ test("edits discard late streams and stopping paused updates does not hang", asy
     records: records.slice(0, 1),
     active: null,
   });
-  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await expect(page.locator('.role-review[data-state="gap"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Edit Story 1" }).first().click();
   await page.getByLabel("Story 1", { exact: true }).fill("Changed evidence.");
   await page.getByLabel("Story 1", { exact: true }).press("Enter");
@@ -335,7 +335,7 @@ test("edits discard late streams and stopping paused updates does not hang", asy
     { type: "complete", data: { feedback: { records }, usage: {} } },
     true,
   );
-  await expect(page.locator(".check-gap")).toHaveCount(0);
+  await expect(page.locator('.role-review[data-state="gap"]')).toHaveCount(0);
   await start(page, "Evaluate resume", 2);
   await page.getByText("Pause updates").click();
   await push(page, { type: "evaluation", records, active: null });
@@ -396,7 +396,7 @@ test("one connected extraction and one explicit evaluation, both including eligi
   await expect(page.locator(".check-bar")).toContainText("5/5");
   await page.getByText("Save resume", { exact: true }).click();
   await page.getByText("Open resume", { exact: true }).click();
-  await expect(page.locator(".check-gap")).toHaveCount(1);
+  await expect(page.locator('.role-review[data-state="gap"]')).toHaveCount(1);
   expect(calls).toEqual(["scan", "evaluate"]);
 });
 
@@ -455,7 +455,7 @@ test("changing one rubric criterion pins a new request and keeps earlier finding
   }
   const first = await start(page);
   await respond(first);
-  await expect(page.locator(".check-gap")).toContainText(
+  await expect(page.locator('.role-review[data-state="gap"]')).toContainText(
     "Which release step became easier?",
   );
   await page.getByText("Resume tools", { exact: true }).click();
@@ -465,7 +465,7 @@ test("changing one rubric criterion pins a new request and keeps earlier finding
   await page.getByRole("textbox", { name: "Impact", exact: true }).fill(rule);
   await page.getByText("Save new version", { exact: true }).click();
   await page.getByText("Back to review", { exact: true }).click();
-  await expect(page.locator(".check-gap")).toHaveCount(0);
+  await expect(page.locator('.role-review[data-state="gap"]')).toHaveCount(0);
   const second = await start(page, "Evaluate resume", 2);
   expect(second.items).toEqual(first.items);
   expect(second.rubric).toEqual({
@@ -477,7 +477,7 @@ test("changing one rubric criterion pins a new request and keeps earlier finding
     await page.evaluate(() => (window as Harness & typeof globalThis).engines),
   ).toEqual(["gpt-6.2-sol", "gpt-6.2-sol"]);
   await respond(second);
-  await expect(page.locator(".check-gap")).toContainText(
+  await expect(page.locator('.role-review[data-state="gap"]')).toContainText(
     "Which teams adopted the release tools?",
   );
   await page.getByText("Save resume", { exact: true }).click();
@@ -526,7 +526,7 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   await page.goBack();
   await respond(first);
   await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v6");
-  await expect(page.locator(".check-gap")).toContainText("Which release step");
+  await expect(page.locator('.role-review[data-state="gap"]')).toContainText("Which release step");
   const earlier = page.locator(".role-review").first();
   await earlier.getByText("Help me rewrite").click();
   await expect(earlier).toContainText("This earlier finding will be checked against resume-evaluation.md v7");
@@ -535,7 +535,7 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   expect(second.items).toEqual(first.items);
   expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 7 });
   await respond(second);
-  await expect(page.locator(".check-gap")).toContainText("Which teams adopted");
+  await expect(page.locator('.role-review[data-state="gap"]')).toContainText("Which teams adopted");
   await page.getByText("Save resume", { exact: true }).click();
   await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
   await page.reload();
@@ -591,8 +591,8 @@ test("legacy per-story findings reopen under the original Markdown", async ({pag
   await controlProvider(page);
   await page.getByText("Open resume",{exact:true}).click();
   await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v4");
-  await expect(page.locator(".check-gap")).toContainText("Which deployment change");
-  await expect(page.locator(".check-gap")).toContainText("Which release step");
+  await expect(page.locator('.role-review[data-state="saved"]').first()).toContainText("Which deployment change");
+  await expect(page.locator('.role-review[data-state="saved"]').first()).toContainText("Which release step");
   await expect(page.locator(".check-bar")).toContainText("Saved story review");
   await expect(page.locator(".review-role").first().locator(".role-review + .role-summary + ul")).toHaveCount(1);
   await expect(page.locator(".role-summary .check-gap, .role-summary + ul .check-gap")).toHaveCount(0);
@@ -941,7 +941,7 @@ for (const section of ["roleSummary", "summary"] as const) {
     const checked = role ? "Clear remit" : "Checked · No gap found";
     const original = page.locator(".review-role li .inline-value");
     const stories = await original.allTextContents();
-    await expect(region.locator(".check-gap")).toContainText(role ? "Who used the platform?" : "Professional positioning");
+    await expect(region.locator(role ? ".role-review" : ".check-gap")).toContainText(role ? "Who used the platform?" : "Professional positioning");
     if (role) {
       await expect(region.getByRole("button",{name:/Guide me through/})).toHaveCount(1);
       await region.getByText("Guide me through this role",{exact:true}).click();
@@ -1229,7 +1229,7 @@ test("masked summaries and stories keep distinct context and contribution findin
   expect(retry.items[0]).toEqual(first);
   expect(checkMessage(retry)).not.toMatch(privateData);
   await complete([records[0]]);
-  await expect(roles.first().locator(".role-review.check-gap")).toContainText("Which search component");
+  await expect(roles.first().locator(".role-review")).toContainText("Which search component");
   await expect(roles.first().locator(".role-review li")).toHaveCount(3);
   const overview = await start(page,"Retry unchecked",3);
   expect(overview.items[0].careerEvidence?.join(" ")).toContain(github);
@@ -1245,7 +1245,7 @@ test("masked summaries and stories keep distinct context and contribution findin
   await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
   await page.reload();
   await page.getByText("Open resume",{exact:true}).click();
-  await expect(roles.first().locator(".role-review.check-gap")).toContainText("Which search component");
+  await expect(roles.first().locator(".role-review")).toContainText("Which search component");
   await expect(roles.first().locator(".role-review li")).toHaveCount(3);
   for (const [index,story] of first.stories!.entries())
     await expect(roles.first().locator('.role-review a[href^="#story-"]').nth(index)).toHaveAttribute("href","#story-"+story.storyId);
@@ -1945,5 +1945,111 @@ test("immediate guide preserves evaluation order and a later summary question",a
   await expect(card.locator("blockquote")).toHaveText(role.fields[0].text);
   await expect(card.locator(".role-summary + ul > li")).toHaveCount(2);
   await card.getByText("Cancel guide").click();
-  await expect(card.locator(".role-review.check-gap")).toContainText(question);
+  await expect(card.locator(".role-review")).toContainText(question);
 });
+
+for (const format of ["current", "grouped v4", "summary-only v4", "per-item v3"] as const) {
+  test("reopened role assessment layout " + format, async ({page}) => {
+    await upload(page, readFileSync("tests/fixtures/assignments.md","utf8"));
+    const task = await start(page);
+    const roles = task.items.filter(i => i.section === "role");
+    expect(roles).toHaveLength(3);
+    const questions = ["Which part of check-in did you own?", "Which archive feature did you own?", "Which planning step did you own?"];
+    const records = task.items.map(pass);
+    for (const [i, role] of roles.entries()) {
+      const summary = role.fields.find(f=>f.fieldId==="roleSummary")!;
+      const story = role.stories![0];
+      records[i] = {...records[i],state:"gap",review:{summaryState:"gap",verdict:"Clarify personal remit and results.",recommendations:[
+        {action:"rework",reason:"The summary describes the product only.",question:questions[i],
+          evidence:[{storyId:null,fieldId:"roleSummary",quote:summary.text}]},
+        {action:"refine",reason:"Clarify the outcome.",question:"What changed for users?",
+          evidence:[{storyId:story.storyId,fieldId:story.fields[0].fieldId,quote:story.fields[0].text}]}
+      ]}};
+    }
+    await push(page,{type:"complete",data:{feedback:{records},usage:{}}},true);
+    await expect(page.locator(".role-review")).toHaveCount(3);
+    await page.getByText("Save resume",{exact:true}).click();
+    await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
+    const read = () => page.evaluate(async () => new Promise<ReturnType<typeof fixture> & {evaluation: SavedCheck}>(resolve=>{
+      const db = indexedDB.open("offerbound-resumes");
+      db.onsuccess=()=>{
+        const request = db.result.transaction("drafts").objectStore("drafts").getAll();
+        request.onsuccess=()=>{resolve(request.result[0]);db.result.close();};
+      };
+    }));
+    const draft = await read();
+    const saved = draft.evaluation;
+    if (format !== "current") {
+      const version = format === "per-item v3" ? 3 : 4;
+      const file = {filename:evaluationFile,version:4,markdown:versions(undefined,evaluationFile)[3]} as const;
+      const old = checkSelection(draft,true,file,version).task;
+      const rows = old.items.map((item):CheckRecord=>{
+        const {itemId,roleId} = item;
+        const index = roles.findIndex(r=>r.itemId===itemId);
+        if (index<0) return {itemId,roleId,state:"pass",gap:null};
+        if (format==="grouped v4") {
+          const row = structuredClone(records[index]);
+          delete row.review!.summaryState;
+          return row;
+        }
+        return {itemId,roleId,state:"gap",gap:{criterion:"Scope",fieldId:"roleSummary",quote:item.fields[0].text,
+          reason:"The summary describes the product only.",question:questions[index]}};
+      });
+      Object.assign(saved,{version,document:file,snapshot:JSON.stringify({...old,version}),records:rows});
+      await page.evaluate(async saved=>new Promise<void>(resolve=>{
+        const db = indexedDB.open("offerbound-resumes");
+        db.onsuccess=()=>{
+          const tx=db.result.transaction("drafts","readwrite");
+          const request=tx.objectStore("drafts").openCursor();
+          request.onsuccess=()=>request.result!.update({...request.result!.value,evaluation:saved});
+          tx.oncomplete=()=>{db.result.close();resolve();};
+        };
+      }),saved);
+    }
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send("Network.setCacheDisabled",{cacheDisabled:true});
+    await page.reload();
+    await controlProvider(page);
+    await page.getByText("Open resume",{exact:true}).click();
+    const cards = page.locator(".review-role");
+    await expect(cards).toHaveCount(3);
+    for (const [index, role] of roles.entries()) {
+      const card = cards.nth(index);
+      await card.screenshot({path:test.info().outputPath("role-"+index+".png")});
+      await expect(card.locator(".role-review")).toContainText(questions[index]);
+      await expect(card.locator(".check-gap")).toHaveCount(0);
+      await expect(card.locator(".role-summary + ul")).toHaveCount(1);
+      if (format === "grouped v4" || format === "current") {
+        await expect(card.getByRole("button",{name:"Help me rewrite Story 1"})).toBeVisible();
+      }
+      const link = card.getByRole("link",{name:"Role summary"});
+      await expect(link).toHaveAttribute("href","#role-summary-"+role.itemId);
+      await link.click();
+      await expect(card.locator(".role-summary")).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+    }
+    await page.getByText("Resume tools",{exact:true}).click();
+    await page.getByRole("button",{name:/^Version 1 ·/}).click();
+    const version = page.getByRole("article",{name:"Version 1"});
+    await expect(version).toContainText("Delivered accessible check-in");
+    await expect(version.locator(".check-gap")).toHaveCount(0);
+    await page.getByText("Back to review",{exact:true}).click();
+    await expect(cards.first().locator(".role-review")).toContainText(questions[0]);
+    expect((await read()).evaluation).toEqual(saved);
+    if (format === "grouped v4") {
+      const first = cards.first();
+      await first.locator(".role-summary .inline-value").click();
+      const field = first.getByRole("textbox",{name:"Role summary",exact:true});
+      await field.fill("I owned the check-in workflow.");
+      await field.press("Enter");
+      await expect(first.locator(".role-review")).toHaveCount(0);
+      await expect(page.getByText("Evaluate resume",{exact:true})).toBeEnabled();
+      await page.getByText("Resume tools",{exact:true}).click();
+      await page.getByText("Earlier evaluations (1)",{exact:true}).click();
+      await page.locator("summary").filter({hasText:/Resume review v1 · Revision/}).click();
+      await expect(page.getByText(/Which part of check-in did you own/)).toBeVisible();
+      await page.getByText("Back to review",{exact:true}).click();
+      await expect(first).not.toContainText(questions[0]);
+    }
+    expect(await page.evaluate(()=>(window as Harness & typeof globalThis).calls)).toEqual([]);
+  });
+}
