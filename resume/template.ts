@@ -292,8 +292,15 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
   for (let i = end; i < lines.length; i++) {
     const row = lines[i];
     if (!row.trim()) continue;
-    if (knownHeading(row) || (eligible && !eligible(row))) break;
+    if (eligible && !eligible(row)) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
+    const context = listContext(row);
+    if (knownHeading(row)) {
+      if (depth || context !== "tools" || !/[:：]/.test(row)) break;
+      let next = i + 1;
+      while (lines[next]?.trim() === "") next++;
+      if (!bullet.test(lines[next] ?? "")) break;
+    }
     if (depth) {
       if (!level || depth <= level || row.includes("|") || possibleJob(row)) break;
       toolIndent = undefined;
@@ -305,20 +312,29 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       continue;
     }
     const indent = row.search(/\S/);
-    if (toolIndent !== undefined && indent <= toolIndent) toolIndent = undefined;
-    const context = listContext(row);
+    if (toolIndent !== undefined && indent < toolIndent) toolIndent = undefined;
     if (context) {
-      if (context === "tools") toolIndent ??= indent;
+      if (context === "tools") {
+        const standalone = !bullet.test(row) && contextLabel.test(headingValue(row));
+        toolIndent ??= standalone ? indent : indent + 1;
+      } else toolIndent = undefined;
       structured = true;
       end = i + 1;
       continue;
     }
     if (bullet.test(row)) {
-      if (roleInList(lines, i)) break;
       if (toolIndent !== undefined) {
-        end = i + 1;
-        continue;
+        const value = headingValue(row.replace(bullet, ""));
+        if (!narrative(value) && !/\p{Sc}\s*\d|\d\s*%/u.test(value) &&
+            !continuesBullet(row, lines[i + 1] ?? "")) {
+          const nested = hasNestedBullet(lines, i);
+          if (value.split(/[,，]/).some(part => possibleJob(part, nested))) break;
+          end = i + 1;
+          continue;
+        }
+        toolIndent = undefined;
       }
+      if (roleInList(lines, i)) break;
       if (hasNestedBullet(lines, i) && projectHeading(row)) {
         structured = true;
         continue;

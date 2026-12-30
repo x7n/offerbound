@@ -4525,6 +4525,37 @@ test("nested tool lists stay out of stories until the next peer contribution", (
   }
 });
 
+test("tool lists keep peer achievements and stop at new employers", () => {
+  for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
+    "**Technologies:**\n\n- Python, SQL\n\n- CAD", "Technologies:\n- CAD",
+    "Tech stack:\n  - Python, SQL", "- **Tools:** Ink\n  - Python, SQL"]) {
+    const prefix = "Pine | Engineer\n- Built fixtures.\n" + tools;
+    for (const action of ["Shipped releases.", "Saved $2M annually"]) {
+      const block = prefix + "\n- " + action;
+      const text = "Experience\n" + block;
+      const selected = prepare(text, scanDestination).approval!.input.task;
+      expect(selected.experience).toEqual([block]);
+      expect(selected.skills).toEqual([]);
+      expect(roleBlocks(block)).toEqual([block]);
+      expect(scanStoryCount([block])).toBe(2);
+      const stories = localCompanies(text)[0].roles[0].stories;
+      expect(stories.map(s => s.contribution)).toEqual(["Built fixtures.", action]);
+      expect(completeRewriteFacts(stories[1], text, block)).toBe(true);
+    }
+    for (const job of ["Oak, Designer", "Project Manager: Oak", "Oak | Engineer"]) {
+      const block = prefix + "\n  - " + job + "\n    - Led hiring.";
+      const text = "Experience\n" + block;
+      expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Built fixtures."]);
+      expect(prepare(text, scanDestination).approval!.input.task.experience).toEqual([prefix]);
+      expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(false);
+    }
+  }
+  for (const skills of ["## Technologies\n- CAD", "Technologies:\nCAD"]) {
+    expect(readTemplate("Experience\nPine | Engineer\n- Built fixtures.\n" + skills).skills)
+      .toEqual([{ label: "", value: "CAD" }]);
+  }
+});
+
 test("nested project labels provide context without adding to the story count", () => {
   for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**", "**Project Atlas**:",
     "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:",
