@@ -2194,6 +2194,38 @@ test("wrapped and standalone account labels keep skill values local", () => {
   }
 });
 
+test("multi-field identifiers stay private across scan and evaluation", () => {
+  for (const separator of [" | ", " / ", " • ", ", ", "; ", " + ", " & ", "\t", " "]) {
+    for (const label of ["**Handle**", "__Username__", "Handle", "[User ID]", "**Account**"]) {
+      const row = "CAD" + separator + label + " mira-dev";
+      const source = "Skills\nSQL\n" + row;
+      const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
+      expect(scan.approval!.input.task.skills.map(skill => skill.value), row).toEqual(["SQL"]);
+      const draft = fixture();
+      draft.template.skills = normalizeImport(source).fields.template.skills;
+      const role = draft.companies[0].roles[0];
+      role.summary = row;
+      role.stories[0].context = row;
+      const { task } = checkSelection(draft, true);
+      for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
+        expect(checkMessage(request), row).not.toContain("mira-dev");
+        expect(checkMessage(request)).toContain("SQL");
+      }
+    }
+  }
+});
+
+test("account titles and address workflows remain eligible work evidence", () => {
+  const text = "Experience\nCedar Labs | Account Manager\n- Built address workflows for staff.";
+  const { fields } = normalizeImport(text);
+  expect(fields.companies[0]?.roles[0]?.title).toBe("Account Manager");
+  const scan = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
+  expect(scan.approval!.input.task.experience).toEqual(["Cedar Labs | Account Manager\n- Built address workflows for staff."]);
+  const { task } = checkSelection({ ...fields, receipts: [], revision: 0, findings: [] }, false);
+  expect(checkMessage(task)).toContain("Account Manager");
+  expect(checkMessage(task)).toContain("Built address workflows for staff.");
+});
+
 test("decorated standalone qualifiers hide values in editable role evidence", () => {
   for (const label of ["**Handle**", "- __Username__", "### [Account]", "• `User ID`", "1. ~~Handle~~", "**User\nName**"]) {
     for (const separator of [" ", ": ", "\n"]) {
