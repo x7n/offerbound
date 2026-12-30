@@ -4560,6 +4560,9 @@ test("nested tool lists stay out of stories until the next peer contribution", (
 
 test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
+    "- Tools:\n - Managed Kubernetes\n - SQL", "Tools:\n  - Managed Kubernetes\n\n  - SQL",
+    "- **Tools:** Ink\n  - CAD\n    - Managed Kubernetes\n  - SQL",
+    "Tools:\n- CAD\n  - Managed Kubernetes\n- SQL",
     "- Tools:\n - Embedded C\n - SQL", "Tools:\n- Embedded software\n- SQL",
     "- Tools:\n - Embedded Linux for ARM\n - SQL", "Tools:\n- Encrypted data storage.\n- SQL",
     "Tools:\n- Distributed tracing with agents.\n- SQL",

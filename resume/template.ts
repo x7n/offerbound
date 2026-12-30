@@ -296,7 +296,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
   const level = lines[start].trim().match(/^#+(?=\s)/)?.[0].length;
   const body: string[] = [];
   let end = start + count;
-  let toolIndent: number | undefined;
+  let tools: { labelIndent: number; childIndent: number } | undefined;
   let structured = lines.slice(start, end).some(line => !line.trim());
   for (let i = end; i < lines.length; i++) {
     const row = lines[i];
@@ -308,7 +308,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (section && (depth || context !== "tools" || !/[:：]/.test(row))) break;
     if (depth) {
       if (!level || depth <= level || row.includes("|") || possibleJob(row)) break;
-      toolIndent = undefined;
+      tools = undefined;
       let date = i + 1;
       while (lines[date]?.trim() === "") date++;
       if (markdownHeading(lines[date] ?? "") || !withinPeriod(dates, lines[date] ?? "")) break;
@@ -317,8 +317,8 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       continue;
     }
     const indent = row.search(/\S/);
-    if (toolIndent !== undefined && indent < toolIndent) toolIndent = undefined;
-    if (context) {
+    if (tools && indent < tools.childIndent) tools = undefined;
+    if (context && (!tools || indent === tools.labelIndent)) {
       if (context === "tools") {
         const standalone = !bullet.test(row) && contextLabel.test(headingValue(row));
         let next = i + 1;
@@ -326,24 +326,26 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
         const child = lines[next];
         if (child && bullet.test(child)) {
           const childIndent = child.search(/\S/);
-          if (childIndent > indent || (standalone && childIndent === indent)) toolIndent ??= childIndent;
+          if (childIndent > indent || (standalone && childIndent === indent)) {
+            tools = { labelIndent: indent, childIndent };
+          }
         } else if (section) break;
-      } else toolIndent = undefined;
+      } else tools = undefined;
       structured = true;
       end = i + 1;
       continue;
     }
-    if (toolIndent !== undefined) {
+    if (tools) {
       if (!bullet.test(row) && (i !== end || listContext(lines[i - 1]) ||
           !continuesBullet(lines[i - 1], row) || startsRole(lines, start, i))) break;
-      if (listLabel(row, true)) {
+      if (indent > tools.labelIndent || listLabel(row, true)) {
         const value = headingValue(row.replace(bullet, ""));
         const nested = hasNestedBullet(lines, i);
         if (value.split(/[,，]/).some(part => possibleJob(part, nested))) break;
         end = i + 1;
         continue;
       }
-      toolIndent = undefined;
+      tools = undefined;
     }
     if (bullet.test(row)) {
       if (roleInList(lines, i)) break;
