@@ -36,7 +36,7 @@ export function Backup(workspace: Workspace) {
       setMessage("Restore complete. Existing records and agent connections were kept.");
     } catch (error) {
       setMessage(error instanceof BackupError ? error.message :
-        "Restore failed. Open Experience to check storage and recover any interrupted restore.");
+        "Restore failed. Open Resume to check storage and recover any interrupted restore.");
     } finally {
       setReview(undefined);
       setBusy(false);
@@ -69,7 +69,7 @@ export function Backup(workspace: Workspace) {
       }
     } catch (error) {
       setMessage(error instanceof BackupError ? error.message :
-        "Cannot verify local records. Check browser storage and open Experience to review saved resumes, then retry.");
+        "Cannot verify local records. Check browser storage and open Resume to review saved resumes, then retry.");
     } finally {
       setBusy(false);
     }
@@ -110,7 +110,7 @@ export function Backup(workspace: Workspace) {
         </p>
         <p>
           Excludes original files, source documents, copy history, resume scans and reviews,
-          resume evaluation runbooks, diagram files and links, logos,
+          Markdown runbooks, resume evaluation runbooks, diagram files and links, logos,
           opening descriptions and source links,
           watch results and dismissals, public questions, connections, credentials and agent authorization.
           Authorize agents separately on a new device. Check your notes and resume text for

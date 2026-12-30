@@ -5,6 +5,7 @@ import Link from "next/link";
 import NameLookup, { normalizeName } from "../NameLookup";
 import type { Workspace, Company, Role } from "../plan";
 import {
+  practiceUrl,
   targetLink,
   targetUrl,
   readiness,
@@ -141,8 +142,8 @@ function Shortlist({
       return;
     }
     void router
-      .push("/practice")
-      .catch(() => navigationError("Could not open Practice."));
+      .push(selected ? practiceUrl(plan.companies.find(c => c.id === selected)) : "/practice")
+      .catch(() => navigationError("Could not open Question Bank."));
   }
   function add(data: FormData) {
     if (saving) return;

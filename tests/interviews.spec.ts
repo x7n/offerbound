@@ -1,3 +1,4 @@
+import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList } from "./dictation";
 import { expectControlEdge, luminance } from "./controlEdge";
 import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
@@ -1056,7 +1057,7 @@ test("a typed description uses the displayed default immediately and needs a sep
   expect(await processSiblings(page)).toBe(siblings);
   await expect(description).toHaveValue(text);
   await expect(page.getByRole("alert").getByRole("link")).toHaveCount(0);
-  await expect(page.getByText(/Sends only this description to Codex · gpt-6.2-sol/)).toBeVisible();
+  await expect(page.getByText(/Sends this description and interview-process.md v1 to Codex · gpt-6.2-sol/)).toBeVisible();
   expect(requests).toEqual([]);
   await click("Draft with AI");
   await expect(page.getByLabel("Stage name").first()).toHaveValue("Recruiter call");
@@ -1262,6 +1263,10 @@ const onsite63 = {
 
 async function startDraft(page: Page) {
   await seed(page);
+  return connectDraft(page);
+}
+
+async function connectDraft(page: Page) {
   await page.goto("/agents");
   await page.route("**/local-assessment", route => route.fulfill({
     json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
@@ -1298,22 +1303,30 @@ for (const appearance of ["light", "dark"]) {
     await expect(form).toContainText("Waiting for the agent");
     await expect(form).toContainText("0 stages · 0 rounds");
     await expect(form.getByText("1 round", { exact: true })).toHaveCount(0);
-    await expect(form.getByText("Save process")).toHaveCount(0);
+    await expect(form.getByText("Save process")).toBeDisabled();
     const names = page.getByLabel("Round name");
-    await expect(names).toHaveValue("");
+    await expect(names).toHaveCount(0);
     await stream.evaluate((send, first) => send(0, { type: "process", draft: { stages: [first] } }), screen63);
     await expect(names).toHaveValue("Recruiter screen");
     await expect(form.locator(".scan-active")).toHaveCSS("animation-name", "beam");
+    await expect(form).toContainText("1 stage · 1 round ready");
+    await expect(form.locator(".scan-active")).toHaveAttribute("aria-label", "Stage 1");
     await click("Following draft");
+    const paused = await page.evaluate(() => window.scrollY);
     await expect(form.getByText("Follow draft")).toHaveAttribute("aria-pressed", "false");
     const stages = [screen63, onsite63];
     await stream.evaluate((send, stages) => send(0, { type: "process", draft: { stages } }), stages);
     await expect(names).toHaveCount(7);
+    await expect(form).toContainText("2 stages · 7 rounds ready");
+    expect(await page.evaluate(() => window.scrollY)).toBe(paused);
     await expect(form.locator(".scan-active")).toHaveAttribute("aria-label", "Stage 2");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(form.locator(".scan-active")).toHaveCSS("animation-name", "none");
     await click("Follow draft");
     await expect(form.getByText("Following draft")).toBeVisible();
+    await expect(names.last()).toBeInViewport({ ratio: 1 });
+    await page.mouse.wheel(0, -80);
+    await expect(form.getByText("Follow draft")).toHaveAttribute("aria-pressed", "false");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await stream.evaluate((send, stages) => send(0, {
       type: "complete", data: { feedback: { stages }, usage: {} },
@@ -1366,7 +1379,12 @@ test("stopped, invalid and stale interview drafts preserve the source and manual
   await page.getByLabel("Stage name").fill("Keep this");
   await click("Back to description");
   await click("Draft with AI");
+  await stream.evaluate((send, first) => send(0, {
+    type: "process", draft: { stages: [first] },
+  }), screen63);
+  await expect(page.getByLabel("Round name")).toHaveValue("Recruiter screen");
   await click("Stop");
+  await expect(page.getByLabel("Round name")).toHaveCount(0);
   await click("Draft with AI");
   const complete = { type: "complete", data: { feedback: { stages: [screen63] }, usage: {} } };
   await stream.evaluate((send, event) => send(0, event, true), complete);
@@ -1436,4 +1454,225 @@ test("streamed custom minutes stay visible and editable", async ({ page }) => {
   await expect(select).toHaveValue("custom");
   await custom.first().clear();
   await expect(custom.first()).toHaveValue("");
+});
+
+test("dictated rounds reset on redraft and retain distinct IDs on save", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await page.getByLabel("Describe the interview process").fill(dictation.description);
+  const names = page.getByLabel("Round name");
+  for (const index of [0, 1]) {
+    await click("Draft with AI");
+    await stream.evaluate((send, { index, draft }) => {
+      send(index, { type: "process", draft: { stages: draft.stages.slice(0, 1) } });
+      send(index, { type: "process", draft });
+      send(index, { type: "complete", data: { feedback: draft, usage: {} } }, true);
+    }, { index, draft: dictatedDraft });
+    await expect(names).toHaveCount(6);
+    await expect(names.nth(4)).toHaveValue("unclear, interview with Project Dive Deep");
+    await expect(page.getByText(/Confirm the estimate/)).toBeVisible();
+    expect((await state()).roles[0].stages).toBeUndefined();
+    if (!index) {
+      await names.nth(4).fill("Edited");
+      await click("Back to description");
+    }
+  }
+  await click("Save process");
+  await page.reload();
+  const [screen, onsite] = (await state()).roles[0].stages;
+  expect(screen.interviews[0].minutes).toBe(30);
+  expect(new Set(onsite.interviews.map((row: { id: string }) => row.id)).size).toBe(5);
+  expect(onsite.interviews.map((row: { minutes: number }) => row.minutes)).toEqual([60, 60, 60, 60, 60]);
+  await click("Edit process");
+  await expect(names).toHaveCount(6);
+  await expect(names.last()).toHaveValue("cross team collaboration with XY or designer");
+});
+
+test("only the saved interview Markdown travels with a draft", async ({ page }) => {
+  await seed(page);
+  const roleUrl = page.url();
+  const { click } = controls(page);
+  await page.goto("/agents");
+  await page.route("**/local-assessment", route => route.fulfill({
+    json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
+  }), { times: 1 });
+  await click("Connect Codex");
+  await setDefault(page, "Codex");
+  const dialog = page.getByRole("dialog");
+  const field = dialog.getByRole("textbox", { name: "Markdown", exact: true });
+  const documents = () => page.evaluate(
+    key => JSON.parse(localStorage.getItem(key)!).documents, key,
+  );
+  for (const file of ["resume-evaluation.md", "story-rewrite.md"]) {
+    await page.getByRole("button", { name: new RegExp(file) }).click();
+    await field.fill("Private resume rule for " + file);
+    await click("Save changes");
+    await expect(dialog).toHaveCount(0);
+  }
+  const prior = await documents();
+  const row = page.getByRole("button", { name: /interview-process.md/ });
+  await row.click();
+  await expect(dialog).toContainText("Used in Targets");
+  const original = await field.inputValue();
+  expect(original).toContain("## Stages and rounds");
+  const markdown = original + "\n\nPreserve synthetic panel wording.";
+  await field.fill(markdown);
+  await click("Save changes");
+  await expect(page.getByText("interview-process.md saved as v2.")).toBeVisible();
+  await page.reload();
+  await row.click();
+  await expect(field).toHaveValue(markdown);
+  await click("Load defaults");
+  await expect(field).toHaveValue(original);
+  await dialog.getByText("Version history").click();
+  await expect(dialog).toContainText("Version 2 · Active");
+  await click("Close");
+  expect(await documents()).toEqual({ ...prior, "interview-process.md": [original, markdown] });
+  await page.goto(roleUrl);
+  await page.getByLabel("Describe the interview process").fill(dictation.description);
+  await expect(page.getByText(/interview-process.md v2 to Codex/)).toBeVisible();
+  await page.route("**/local-assessment", route => route.fulfill({
+    contentType: "application/x-ndjson",
+    body: JSON.stringify({ type: "complete", data: { feedback: dictatedDraft, usage: {} } }) + "\n",
+  }));
+  const request = page.waitForRequest("**/local-assessment");
+  await click("Draft with AI");
+  expect((await request).postDataJSON()).toEqual({
+    provider: "codex", engine: "gpt-6.2-sol",
+    coach: { ...dictation, runbook: { version: 2, markdown } },
+  });
+  await expect(page.getByLabel("Round name")).toHaveCount(6);
+});
+
+test("an unusable agent result recovers listed rounds and saves only manual timing edits", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await page.getByLabel("Describe the interview process").fill(unclearDuration);
+  const first = { stages: listedDraft.stages.slice(0, 1) };
+  const cases = [
+    { type: "failed", usage: {} },
+    { type: "process", draft: first },
+    { type: "complete", data: { feedback: first, usage: {} } },
+    { type: "complete", data: { feedback: { stages: [] }, usage: {} } },
+  ];
+  const times = page.getByLabel("Round duration", { exact: true });
+  for (const [index, event] of cases.entries()) {
+    await click("Draft with AI");
+    await expect(page.getByText("Following draft")).toBeVisible();
+    await stream.evaluate((send, { index, event }) => send(index, event, true), { index, event });
+    await expect(page.getByText(/extracted locally/)).toBeVisible();
+    await expect(times).toHaveCount(6);
+    await expect(times.first()).toHaveValue("30");
+    await expect(page.locator("option:checked").filter({ hasText: "Add duration" })).toHaveCount(5);
+    expect((await state()).roles[0].stages).toBeUndefined();
+    if (index < cases.length - 1) await click("Back to description");
+  }
+  await times.nth(2).selectOption("custom");
+  await page.getByLabel("Custom round duration in minutes").fill("52");
+  expect((await state()).roles[0].stages).toBeUndefined();
+  await click("Save process");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Draft with AI" })).toHaveCount(0);
+  await click("Edit process");
+  await expect(page.getByLabel("Custom round duration in minutes")).toHaveValue("52");
+  await expect(times.last()).toHaveValue("");
+});
+
+test("accepted interview cells stay mounted through review", async ({ page }) => {
+  await seed(page);
+  await page.goto("/targets");
+  await page.getByRole("link", { name: /Harbor Labs/ }).first().click();
+  await controls(page).view("Role: Platform");
+  const stream = await connectDraft(page);
+  await controls(page).click("Draft with AI");
+  await stream.evaluate((send, first) => send(0, {
+    type: "process", draft: { stages: [first] },
+  }), screen63);
+  const row = page.getByLabel("Round name").first();
+  await expect(row).toHaveValue("Recruiter screen");
+  const input = await row.elementHandle();
+  const stage = await page.getByLabel("Stage name").first().elementHandle();
+  await expect(row).toBeDisabled();
+  await stream.evaluate((send, stages) => send(0, {
+    type: "complete", data: { feedback: { stages }, usage: {} },
+  }, true), [screen63, onsite63]);
+  await expect(page.getByRole("button", { name: "Save process" })).toBeEnabled();
+  await expect(row).toBeEditable();
+  await expect(page.getByLabel("Stage name").first()).not.toBeFocused();
+  expect(await input!.evaluate(node => node.isConnected)).toBe(true);
+  expect(await stage!.evaluate(node => node.isConnected)).toBe(true);
+});
+
+test("stalled provider can be replaced by the grounded local list", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await page.getByLabel("Describe the interview process").fill(unclearDuration);
+  await click("Draft with AI");
+  await stream.evaluate((send, draft) => send(0, {
+    type: "process", draft: { stages: draft.stages.slice(0, 1) },
+  }), listedDraft);
+  await expect(page.getByText("1 stage · 1 round ready")).toBeVisible();
+  await click("Use local draft");
+  await expect(page.getByText(/extracted locally/)).toBeVisible();
+  await expect(page.getByText("2 stages · 6 rounds ready")).toBeVisible();
+  await expect(page.getByText("5 rounds have no duration.")).toBeVisible();
+  await stream.evaluate(send => send(0, { type: "failed", usage: {} }, true));
+  await expect(page.getByLabel("Round name")).toHaveCount(6);
+  expect((await state()).roles[0].stages).toBeUndefined();
+});
+
+test("final-only interview draft shows no speculative rows", async ({ page }) => {
+  const stream = await startDraft(page);
+  await page.getByLabel("Describe the interview process").fill(unclearDuration);
+  await controls(page).click("Draft with AI");
+  await stream.evaluate(send => send(0, { type: "started" }));
+  await expect(page.getByText("0 stages · 0 rounds ready")).toBeVisible();
+  await expect(page.getByLabel("Round name")).toHaveCount(0);
+  await stream.evaluate((send, feedback) => send(0, {
+    type: "complete", data: { feedback, usage: {} },
+  }, true), listedDraft);
+  await expect(page.getByText("Draft ready to review")).toBeVisible();
+  await expect(page.getByText("2 stages · 6 rounds ready")).toBeVisible();
+  await expect(page.getByLabel("Round name").last()).toBeEditable();
+  await expect(page.getByLabel("Stage name").first()).not.toBeFocused();
+});
+
+test("a conflicting sentence list remains editable after streaming or recovery", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await page.getByLabel("Describe the interview process").fill(sentenceList);
+  const names = page.getByLabel("Round name");
+  const times = page.getByLabel("Round duration", { exact: true });
+  const original = await state();
+  for (const index of [0, 1, 2]) {
+    await click("Draft with AI");
+    await expect(page.getByText("Following draft")).toBeVisible();
+    await stream.evaluate((send, { index, stages }) =>
+      send(index, { type: "process", draft: { stages: stages.slice(0, 1) } }),
+      { index, stages: sentenceDraft.stages });
+    await expect(names).toHaveValue("Screening");
+    await expect(times).toHaveValue("30");
+    const event = index === 1 ? { type: "failed", usage: {} } : {
+      type: "complete", data: {
+        feedback: index === 0 ? sentenceDraft : { stages: sentenceDraft.stages.slice(0, 1) }, usage: {},
+      },
+    };
+    await stream.evaluate((send, { index, event }) => send(index, event, true), { index, event });
+    await expect(page.getByText(/extracted locally/)).toHaveCount(index === 0 ? 0 : 1);
+    await expect(page.getByText("Description says five onsite rounds; six are listed. Review the draft.")).toBeVisible();
+    await expect(names).toHaveCount(7);
+    await expect(names.nth(5)).toHaveValue(/PM or designer/);
+    await expect(names.last()).toHaveValue("Product deep dive");
+    for (let i = 1; i <= 6; i++) await expect(times.nth(i)).toHaveValue("60");
+    if (index < 2) await click("Back to description");
+  }
+  await page.getByLabel("Remove round Behavioral interview").last().click();
+  await names.last().fill("Product review");
+  expect(await state()).toEqual(original);
+  await click("Save process");
+  await page.reload();
+  await click("Edit process");
+  await expect(names).toHaveCount(6);
+  await expect(names.last()).toHaveValue("Product review");
+  await expect(times.last()).toHaveValue("60");
 });

@@ -22,6 +22,7 @@ export const DraftSharing = createContext<{
   setPendingCopies: Dispatch<SetStateAction<number>>;
   record: Resume | null;
   canShare: boolean;
+  independent?: boolean;
 } | null>(null);
 
 type Operation = "load" | "copy" | "share";
@@ -86,6 +87,7 @@ export function useSharedPicker(companies?: Draft["companies"]) {
   }
 
   return {
+    independent: sharing?.independent,
     shared,
     status,
     busy: !!operation,
@@ -208,6 +210,7 @@ export function CopyProfile({
   change: Change;
   data: Draft["template"];
 }) {
+  if (useContext(DraftSharing)?.independent) return null;
   const profile = profileFields(data);
   return <ProfileActions key={JSON.stringify(profile)} profile={profile} change={change} />;
 }

@@ -52,6 +52,7 @@ const schema = z.object({
 });
 const fullSession = company.shape.sessions.unwrap().element.safeExtend(history);
 const v2 = schema.extend({
+  questions: z.array(prompt).optional(), sessions: z.array(fullSession).optional(),
   versions: z.array(version.safeExtend({ savedAt: z.iso.datetime({ precision: 3 }) })),
   schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
   companies: z.array(company.extend({
@@ -237,6 +238,10 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   }
   for (const r of data.standaloneRoles) target(r, null);
   const companies = new Map(data.companies.map(c => [c.id, c]));
+  const prompts = new Map(data.companies.flatMap(c =>
+    (c.questions ?? []).map(q => [q.id, { owner: c.id, q }] as const)));
+  for (const q of data.questions ?? []) prompts.set(q.id, { owner: "", q });
+  const snapshots = new Map<string, string>();
   const logs = new Map(data.companies.flatMap(c =>
     (c.practice ?? []).map(p => [p.id, { company: c.id, practice: p }] as const)));
   const historical = new Set<string>();
@@ -245,6 +250,100 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     historical.add(id);
   }
   const attempts = new Set(data.attempts.map(a => a.id));
+  function practiceRecords(
+    c: Pick<typeof data.companies[number], "questions" | "sessions" | "signals" | "runbookVersion">,
+    ownerId: string,
+    roles: Set<string>,
+  ) {
+    function question(q: z.infer<typeof prompt>, session = false) {
+      const current = prompts.get(q.id);
+      check(current && (q.version ?? 1) <= (current.q.version ?? 1), "practice question versions");
+      const scope = q.companies ?? [current.owner];
+      check(current.owner || q.companies, "private question companies");
+      check(scope === "all" || (new Set(scope).size === scope.length &&
+        scope.every(id => companies.has(id)) && (!session || !ownerId || scope.includes(ownerId))), "private question companies");
+      if (q.categoryIds)
+        check(q.type === "Behavioral" && new Set(q.categoryIds).size === q.categoryIds.length, "private question categories");
+      const local = current.owner === ownerId;
+      check(local || !q.roles.length, "private question roles");
+      check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)), "private question roles");
+      if (q.criteria?.length) {
+        check((q.type === "Behavioral" || q.companies !== undefined) && new Set(q.criteria).size === q.criteria.length &&
+          q.criteria.every(name => Object.hasOwn(criteria, name)), "private question criteria");
+      }
+      const version = q.version ?? 1;
+      const key = q.id + "/" + version;
+      // Shared practice snapshots omit role IDs from the original company.
+      const activeCriteria = q.type === "Behavioral" ? q.criteria : undefined;
+      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds]);
+      if (local) {
+        const rolesKey = key + "/roles";
+        const ids = JSON.stringify(q.roles);
+        check(!snapshots.has(rolesKey) || snapshots.get(rolesKey) === ids, "private question roles");
+        snapshots.set(rolesKey, ids);
+      }
+      check(!snapshots.has(key) || snapshots.get(key) === value, "private question versions");
+      snapshots.set(key, value);
+    }
+    for (const q of c.questions ?? []) {
+      question(q);
+      add("Private questions", q.id, [ownerId, q]);
+    }
+    const { check: checkSignals, requestsFit } = runbookHistory(c);
+    const drafts = new Set<string>();
+    for (const s of c.sessions ?? []) {
+      question(s.question, true);
+      check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))), "practice session roles");
+      if (s.round) {
+        const type = expected.get(s.round);
+        check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type), "practice session rounds");
+      }
+      if (!s.finished) {
+        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round]);
+        check(!drafts.has(scope), "practice drafts");
+        drafts.add(scope);
+      }
+      const log = logs.get(s.id);
+      if (s.finished && s.round) {
+        check(log && log.company === ownerId, "completed practice logs");
+        const p = log.practice;
+        check(p.role === s.role && p.round === s.round && p.question === s.question.id &&
+          p.prompt === promptText(s.question) && (s.evaluated === undefined || p.assistance === practiceAssistance(s)) &&
+          p.name === s.label && p.notes === s.answer && p.date === s.finished &&
+          p.kind === "New practice" && !p.paused, "completed practice logs");
+      } else check(!log, "practice logs");
+      const evaluations = s.evaluations ?? [];
+      const changes = s.changes ?? [];
+      const session = { ...s, evaluations, changes };
+      check(consistentStatus(session, c), "practice assessment status");
+      check(consistentDesign(session, checkSignals, !ownerId), "design revisions");
+      check(s.question.type === "Behavioral" ? consistentBehavior(session, checkSignals, promptText(s.question)) :
+        !evaluations.length && !changes.length && !s.rewritten, "evaluation history");
+      for (const e of evaluations) {
+        uniqueHistory(e.id);
+        for (const f of e.findings) uniqueHistory(f.receipt.id);
+      }
+      for (const change of changes) uniqueHistory(change.receipt.id);
+      for (const r of s.design?.reports ?? []) {
+        for (const card of r.cards) uniqueHistory(card.receipt.id);
+      }
+      for (const { origin, story: wording } of [s, ...evaluations]) {
+        if (!origin) continue;
+        const saved = versions.get(key(origin));
+        const story = saved?.stories.get(origin.storyId);
+        check(saved && story && wording && story.text === wording, "practice stories and their linked resume versions");
+        const { label } = origin;
+        if (label !== saved.name.trim() && / · Version \d+(?: · |$)/.test(label)) {
+          const prefix = saved.name + " · Version " + saved.number;
+          check(label === prefix.trim() ||
+            label === [prefix, story.employer, story.role, story.title].filter(Boolean).join(" · ").trim(), "practice stories and their linked resume versions");
+        }
+      }
+      add("Practice sessions", s.id, [ownerId, s]);
+    }
+    check(requestsFit(), "assessment request limits");
+  }
+  practiceRecords(data, "", new Set());
   for (const c of data.companies) {
     const name = normalized(c.name);
     check(!companyNames.has(name), "duplicate company names");
@@ -258,26 +357,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     if (c.monitor) add("Watches", c.id, c.monitor);
     const roles = new Set(c.roles.map(r => r.id));
     for (const r of c.roles) target(r, c.id);
-    const prompts = new Map(c.questions?.map(q => [q.id, {
-      version: q.version, type: q.type, roles: new Set(q.roles), text: promptText(q),
-    }]));
-    const snapshots = new Map<string, string>();
-    function question(q: z.infer<typeof prompt>) {
-      check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)), "private question roles");
-      if (q.criteria?.length) {
-        check(q.type === "Behavioral" && new Set(q.criteria).size === q.criteria.length &&
-          q.criteria.every(name => Object.hasOwn(criteria, name)), "private question criteria");
-      }
-      const version = q.version ?? 1;
-      const key = q.id + "/" + version;
-      const value = JSON.stringify([q.text, q.detail, q.type, q.roles, q.criteria, q.focus]);
-      check(!snapshots.has(key) || snapshots.get(key) === value, "private question versions");
-      snapshots.set(key, value);
-    }
-    for (const q of c.questions ?? []) {
-      question(q);
-      add("Private questions", q.id, [c.id, q]);
-    }
+    practiceRecords(c, c.id, roles);
     const sources = new Map<string, string>();
     for (const o of c.openings ?? []) {
       check(roles.has(o.role), "saved opening roles");
@@ -301,61 +381,6 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       }
       add("Applications", a.id, [c.id, a]);
     }
-    const { check: checkSignals, requestsFit } = runbookHistory(c);
-    const drafts = new Set<string>();
-    for (const s of c.sessions ?? []) {
-      const q = prompts.get(s.question.id);
-      check(q && (s.question.version ?? 1) <= (q.version ?? 1), "practice question versions");
-      question(s.question);
-      check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))), "practice session roles");
-      if (s.round) {
-        const type = expected.get(s.round);
-        check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type), "practice session rounds");
-      }
-      if (!s.finished) {
-        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round]);
-        check(!drafts.has(scope), "practice drafts");
-        drafts.add(scope);
-      }
-      const log = logs.get(s.id);
-      if (s.finished && s.round) {
-        check(log?.company === c.id, "completed practice logs");
-        const p = log.practice;
-        check(p.role === s.role && p.round === s.round && p.question === s.question.id &&
-          p.prompt === promptText(s.question) && (s.evaluated === undefined || p.assistance === practiceAssistance(s)) &&
-          p.name === s.label && p.notes === s.answer && p.date === s.finished &&
-          p.kind === "New practice" && !p.paused, "completed practice logs");
-      } else check(!log, "practice logs");
-      const evaluations = s.evaluations ?? [];
-      const changes = s.changes ?? [];
-      const session = { ...s, evaluations, changes };
-      check(consistentStatus(session, c), "practice assessment status");
-      check(consistentDesign(session, checkSignals), "design revisions");
-      check(s.question.type === "Behavioral" ? consistentBehavior(session, checkSignals, promptText(s.question)) :
-        !evaluations.length && !changes.length && !s.rewritten, "evaluation history");
-      for (const e of evaluations) {
-        uniqueHistory(e.id);
-        for (const f of e.findings) uniqueHistory(f.receipt.id);
-      }
-      for (const change of changes) uniqueHistory(change.receipt.id);
-      for (const r of s.design?.reports ?? []) {
-        for (const card of r.cards) uniqueHistory(card.receipt.id);
-      }
-      for (const { origin, story: wording } of [s, ...evaluations]) {
-        if (!origin) continue;
-        const saved = versions.get(key(origin));
-        const story = saved?.stories.get(origin.storyId);
-        check(saved && story && wording && story.text === wording, "practice stories and their linked resume versions");
-        const { label } = origin;
-        if (label !== saved.name.trim() && / · Version \d+(?: · |$)/.test(label)) {
-          const prefix = saved.name + " · Version " + saved.number;
-          check(label === prefix.trim() ||
-            label === [prefix, story.employer, story.role, story.title].filter(Boolean).join(" · ").trim(), "practice stories and their linked resume versions");
-        }
-      }
-      add("Practice sessions", s.id, [c.id, s]);
-    }
-    check(requestsFit(), "assessment request limits");
     for (const link of c.reuse ?? []) {
       const log = logs.get(link.attempt)?.practice;
       check(roles.has(rounds.get(link.round) ?? "") &&
@@ -370,12 +395,15 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       }
       check(roles.has(p.role) && rounds.get(p.round) === p.role, "interview practice rounds");
       if (p.question) {
-        const q = prompts.get(p.question);
-        check(q, "interview practice questions");
+        const record = prompts.get(p.question);
+        check(record, "interview practice questions");
+        const { owner, q } = record;
+        const scope = q.companies ?? [owner];
+        check(scope === "all" || scope.includes(c.id) || (q.companies && (q.version ?? 1) > 1), "interview practice questions");
         if (q.version === 1) {
           const type = expected.get(p.round) ?? "Other";
           check((type === "Other" || type === q.type) &&
-            (!q.roles.size || q.roles.has(p.role)) && p.prompt === q.text, "interview practice questions");
+            (owner !== c.id || !q.roles.length || q.roles.includes(p.role)) && p.prompt === promptText(q), "interview practice questions");
         }
       }
       add("Interview practice", p.id, [c.id, p]);
@@ -411,15 +439,19 @@ export async function snapshot(plan: Plan) {
   return project(plan, await readResumes());
 }
 
+function exportSession(s: NonNullable<Plan["sessions"]>[number]) {
+  return { ...s, evaluations: s.evaluations.length ? s.evaluations : undefined,
+    changes: s.changes.length ? s.changes : undefined };
+}
+
 export function project(plan: Plan, resumes: { drafts: unknown[]; versions: unknown[]; shared?: unknown }) {
   const data = v2.parse({
     ...header, schemaVersion: 2,
+    questions: plan.questions,
+    sessions: plan.sessions?.map(exportSession),
     companies: plan.companies.map(c => ({
       ...c, monitor: c.monitor ?? c.restoredWatch,
-      sessions: c.sessions?.map(s => ({
-        ...s, evaluations: s.evaluations.length ? s.evaluations : undefined,
-        changes: s.changes.length ? s.changes : undefined,
-      })),
+      sessions: c.sessions?.map(exportSession),
     })),
     standaloneRoles: plan.standaloneRoles ?? [],
     attempts: plan.attempts.map(a => ({
@@ -458,7 +490,7 @@ export function inspect(raw: unknown) {
   if (!parsed.success || !unchanged(raw, parsed.data))
     throw new BackupError("Invalid or unknown records. Choose an unedited export.");
   const data = parsed.data.schemaVersion === 1 ? migrateV1(parsed.data) : parsed.data;
-  for (const company of data.companies) {
+  for (const company of [data, ...data.companies]) {
     for (const session of company.sessions ?? []) {
       if (!session.evaluations?.length) delete session.evaluations;
       if (!session.changes?.length) delete session.changes;

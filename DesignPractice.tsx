@@ -1,3 +1,4 @@
+import { PracticePrompt } from "./PracticePrompt";
 import dynamic from "next/dynamic";
 import { DefaultModel } from "./DefaultModel";
 import { useEffect, useRef, useState } from "react";
@@ -158,13 +159,27 @@ function summary(cards: Card[], history = false) {
 function optional(n: Section) {
   return n === "Capacity" || n === "Data flow";
 }
+// Capacity remains a separate scoring category within requirements.
+const steps = names.filter(n => n !== "Capacity");
+function stepName(n: Section) {
+  return n === "Architecture" ? "High-level design" : n;
+}
+const guidance: Record<Section, string> = {
+  Requirements: "5 min · List the main user actions and measurable targets. Note what you’ll leave out.",
+  Capacity: expectations.Capacity,
+  "Core entities": "2 min · Name the objects you store, their owners and relationships.",
+  API: "5 min · For each user action, show the input, response and retry behavior.",
+  "Data flow": "5 min · Trace the stages of a request or event. Skip this for a simple path.",
+  Architecture: "10-15 min · Draw the components and trace one request from start to finish.",
+  "Deep dives": "10 min · Explain how you meet your toughest targets. Consider failures, bottlenecks and trade-offs.",
+};
 function slug(n: Section) {
   return "design-" + n.replaceAll(" ", "-");
 }
 export type PracticeProps = {
   role?: Company["roles"][number];
   s: Session;
-  company: Company;
+  company?: Company;
   plan: Plan;
   label: string;
   save: (s: Session) => boolean;
@@ -188,7 +203,7 @@ export function DesignPractice({
   role,
 }: PracticeProps) {
   const q = s.question;
-  const target = designTarget(company.name, role?.title ?? "", role?.level ?? "", label);
+  const target = designTarget(company?.name ?? "Independent practice", role?.title ?? "", role?.level ?? "", label);
   const answer: Answer = s.design?.answer ?? {
     fields: { "Design notes": s.answer },
     scene: "",
@@ -199,7 +214,7 @@ export function DesignPractice({
       ) ?? "General",
   };
   const reports = s.design?.reports ?? [],
-    runbook = company.runbookVersion ?? 1;
+    runbook = company?.runbookVersion ?? 1;
   const date = useLocalDate();
   const agent = defaultModel(plan);
   const [review, setReview] = useState<{ check?: Section; key: string }>();
@@ -219,7 +234,7 @@ export function DesignPractice({
     version: q.version ?? 1,
     rubric,
     runbook,
-    company: company.name,
+    company: company?.name ?? "",
     role: role?.title ?? "",
     level: answer.level,
     anchor: anchors[answer.level],
@@ -229,7 +244,7 @@ export function DesignPractice({
     section,
     values: evidence(answer, section),
   }));
-  const documented = documentedSignals(company);
+  const documented = company ? documentedSignals(company) : [];
   function tasks(check?: Section): DesignTask[] {
     const result: DesignTask[] = [];
     for (const { section, values } of inputs) {
@@ -462,16 +477,7 @@ export function DesignPractice({
   const signals = shown.filter((c) => c.task.mode === "Company");
   return (
     <section className="studio practice-session design">
-      <div className="actions spread">
-        <span className="cap">System design · Question v{q.version ?? 1}</span>
-        <button disabled={!!running} onClick={close}>
-          {unsaved
-            ? "Discard local copy and return to questions"
-            : "Back to questions"}
-        </button>
-      </div>
-      <h2 className="response">{q.text}</h2>
-      <p className="response">{q.detail}</p>
+      <PracticePrompt question={q} busy={!!running} unsaved={unsaved} close={close} />
       <small>
         {target} ·{" "}
         {unsaved
@@ -488,39 +494,16 @@ export function DesignPractice({
       {unsaved && !conflict && (
         <button onClick={retry}>Retry saving</button>
       )}
-      <div className="bank-filters">
-        <label>
-          Target level
-          <select
-            disabled={locked}
-            value={answer.level}
-            onChange={(e) =>
-              edit({ ...answer, level: level.parse(e.target.value) })
-            }
-          >
-            {level.options.map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </select>
-        </label>
-        <DefaultModel model={agent} />
-      </div>
-      <small>
-        {brief.length ? "Question focus" : "General rubric"} · Rubric v{rubric}{" "}
-        · Runbook v{runbook} · {shared.anchor}
-      </small>
-      {brief.map((f) => (
-        <p key={f.topic}>
-          {f.priority} · {f.topic} · {f.check} · {f.anchor}
-        </p>
-      ))}
-      <div className="actions">
-        {names.map((n) => (
+      <nav className="design-steps" aria-label="Design steps">
+        {steps.map((n, index) => (
           <a key={n} href={"#" + slug(n)}>
-            {n}
+            <span aria-hidden>
+              {inputs.find(input => input.section === n)?.values.length ? "✓" : index + 1}
+            </span>
+            {stepName(n)}
           </a>
         ))}
-      </div>
+      </nav>
       {running && (
         <button onClick={() => control.current?.abort()}>Cancel request</button>
       )}
@@ -529,22 +512,30 @@ export function DesignPractice({
       {!full && reports.some((r) => !r.check && r.complete) && (
         <p>Evaluation is out of date. Evaluate again.</p>
       )}
-      {names.map((n, i) => {
+      {names.map((n) => {
+        const next = n === "Capacity" ? undefined : steps[steps.indexOf(n) + 1];
         const check = reports.findLast((r) => r.check === n && r.complete);
         const active = running?.section === n;
         const card = shown.find((c) => c.task.section === n);
         return (
           <article
             className={"section" + (active ? " running" : "")}
+            tabIndex={-1}
             id={slug(n)}
             key={n}
           >
             <h3 className="actions">
               {active && <span className="orb3" aria-hidden />}
-              {i + 1}. {n}
+              {n !== "Capacity" && `${steps.indexOf(n) + 1}. `}{stepName(n)}
               {optional(n) ? " · Optional" : ""}
             </h3>
-            <small>{expectations[n]}</small>
+            <small>{guidance[n]}</small>
+            {n === "Deep dives" && answer.fields["Non-functional requirements"]?.trim() && (
+              <aside>
+                <strong>Non-functional requirements</strong>
+                <p className="response">{answer.fields["Non-functional requirements"]}</p>
+              </aside>
+            )}
             {n === "Architecture" && (
               <div className="drawing">
                 <Drawing
@@ -597,6 +588,7 @@ export function DesignPractice({
                 <p>Check out of date. Check again.</p>
               ))}
             {card && <Finding card={card} />}
+            {next && <a href={"#" + slug(next)}>Next · {stepName(next)}</a>}
           </article>
         );
       })}
@@ -604,6 +596,33 @@ export function DesignPractice({
         className={"section" + (running?.mode === "Company" ? " running" : "")}
       >
         <h3>Full evaluation</h3>
+        <div className="bank-filters">
+          <label>
+            Target level
+            <select
+              disabled={locked}
+              value={answer.level}
+              onChange={(e) =>
+                edit({ ...answer, level: level.parse(e.target.value) })
+              }
+            >
+              {level.options.map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
+          </label>
+          <DefaultModel model={agent} />
+        </div>
+        <small>
+          {brief.length ? "Question focus" : "General rubric"} · Rubric v{rubric}{" "}
+          · Runbook v{runbook} · {shared.anchor}
+        </small>
+        {brief.map((f) => (
+          <p key={f.topic}>
+            {f.priority} · {f.topic} · {f.check} · {f.anchor}
+          </p>
+        ))}
+
         <p>
           Checks offer coaching only. Evaluate to score answered sections at{" "}
           {answer.level} level.
@@ -618,7 +637,7 @@ export function DesignPractice({
         {signals.map((c) => (
           <Finding key={c.receipt.id} card={c} />
         ))}
-        {full && !documented.length && <p>No documented company signal.</p>}
+        {company && full && !documented.length && <p>No documented company signal.</p>}
         <div className="actions">
           <button
             disabled={disabled || !inputs.some((row) => row.values.length)}

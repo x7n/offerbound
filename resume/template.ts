@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -164,7 +164,7 @@ function readContact(result: Template, line: string, first: boolean) {
   }
 }
 
-const skillLabel = /\b(?:skills|technical|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
+const skillLabel = /\b(?:skills|technical|leadership|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
 
 const formattedSkill = /^\*\*([^:*]+):\*\*\s+(.+)$/;
 
@@ -175,9 +175,10 @@ export function skillPair(row: string) {
 }
 
 // Only copy explicit values. Unrecognized text stays in the immutable source.
-export function readTemplate(text: string) {
+export function readTemplate(text: string, segment = segmentExperience(text)) {
   const result = emptyTemplate();
-  const ranges = experienceRanges(text);
+  const { blocks, assignments } = segment;
+  const ranges = [...blocks, ...assignments];
   const work = new Map(ranges.map(({ start, end }) => [start, end]));
   let section = "profile";
   let content: string[] = [];
@@ -256,7 +257,13 @@ export function readTemplate(text: string) {
       continue;
     }
     if (!line) continue;
-    readContact(result, line, index === first);
+    const emphasis = line.match(/^\*\*([^*]+)\*\*$/)?.[1];
+    if (emphasis && !result.authorization &&
+        /\b(permanent resident|citizen|authorized to work|work authorization)\b/i.test(emphasis) &&
+        !/[|@]/.test(emphasis)) result.authorization = emphasis;
+    else if (emphasis && result.name && emphasis.includes("|") && hasRole(emphasis) && safeLine(emphasis))
+      result.custom.push({ label: "Headline", value: emphasis });
+    else readContact(result, line, index === first);
   }
   flush();
   return result;
@@ -294,6 +301,13 @@ function listLabel(row: string, tools: boolean, supportingAction = false) {
     /^\p{Lu}[\p{L}/-]*(?:\s+(?:(?:for|with|on|in|of)\s+)?\p{Lu}[\p{L}/-]*)+$/u.test(value));
 }
 
+// Explicit role context is neither a contribution nor a resume-level section.
+export function roleDetail(row: string) {
+  const match = row.trim().match(/^(?:\*\*)?(role summary|skills used|role skills|tools|technologies|tech stack)(?:\*\*)?:(?:\*\*)?\s*(.+)$/i);
+  if (!match || !match[2].replace(/\*/g, "").trim() || (!safeLine(row) && !/^role summary$/i.test(match[1])) || contextJob(match[2])) return;
+  return { field: /^role summary$/i.test(match[1]) ? "summary" : "skills", value: match[2].trim() };
+}
+
 export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {
   const { title, dates, count } = describe(lines, start);
   if (!title) return;
@@ -308,6 +322,11 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (eligible && !eligible(row)) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     const context = listContext(row);
+    if (!context && roleDetail(row)) {
+      structured = true;
+      end = i + 1;
+      continue;
+    }
     if (context === "job") break;
     const section = knownHeading(row);
     if (section && (depth || context !== "tools" || !/[:：]/.test(row))) break;
@@ -378,10 +397,142 @@ export function experienceRanges(source: string) {
   return segmentExperience(source).blocks;
 }
 
-export function segmentExperience(source: string, section = "") {
+// A dated Markdown assignment can carry its own domain, stack and bullets.
+// Keep this local: the parent heading and a later assignment are not one
+// contiguous provider block. Record physical lines instead of rebuilding prose.
+function datedAssignments(lines: string[], start: number) {
+  const heading = lines[start].trim().match(/^(#{2,4})\s+([^|]+)\|([^|]+)$/);
+  if (!heading || !safeRoleLine(lines[start])) return;
+  const { employer, title } = describe(lines, start);
+  if (!employer || !title || clean(heading[2]) !== employer || clean(heading[3]) !== title) return;
+  const next = (i: number) => {
+    while (lines[i]?.trim() === "") i++;
+    return i;
+  };
+  const period = next(start + 1);
+  const [tenure, place = "", extra] = clean(lines[period] ?? "").split("|").map(v => v.trim());
+  if (!dateRange(tenure) || extra !== undefined || !safeRoleLine(lines[period]) ||
+      (place && (hasRole(place) || dateRange(place) || isAction(place)))) return;
+  const first = next(period + 1);
+  const child = heading[1] + "# ";
+  const nested = !!lines[first]?.trim().startsWith(child);
+  const roles = [];
+  let localContext = false;
+  let i = first;
+  do {
+    const metadata = [start, period];
+    let team = "", dates = tenure;
+    if (nested) {
+      team = clean(lines[i]);
+      const subperiod = next(i + 1);
+      dates = clean(lines[subperiod] ?? "");
+      if (!team || knownHeading(lines[i]) || contextJob(team) || companySuffix.test(team) || team.includes("|") || !safeLine(team) ||
+          !withinPeriod(tenure, dates)) return;
+      metadata.push(i, subperiod);
+      i = next(subperiod + 1);
+    }
+    // Compact exports can omit either context row. Never consume the first
+    // bullet or the next heading in place of an absent field.
+    const summary = lines[i]?.trim().match(/^\*\*Product(?:\s*\/\s*Domain)?:\*\*\s+(.+)$/i)?.[1];
+    if (summary) {
+      if (contextJob(summary) && !narrative(summary)) return;
+      metadata.push(i);
+      i = next(i + 1);
+    }
+    const tools = lines[i]?.trim().match(/^\*\*Tech Stack:\*\*\s+(.+)$/i)?.[1];
+    if (tools) {
+      if (contextJob(tools)) return;
+      metadata.push(i);
+      i = next(i + 1);
+    }
+    localContext ||= !!summary || !!tools;
+    const stories = [];
+    while (i < lines.length && !/^#+\s/.test(lines[i].trim())) {
+      const row = lines[i];
+      if (!bullet.test(row)) break;
+      const body = row.replace(bullet, "").trim();
+      if (!body || listContext(row) || (roleInList(lines, i) && !narrative(body)) ||
+          /^(?:email|phone|references?|address|contact|location|authorization)\s*:/i.test(body)) break;
+      // A nested list heading can be a project or tool label. Only keep
+      // complete sentences as parent stories, with each child cited separately.
+      if (nestedBullet(lines, i) && (!narrative(body) || /[:：]$/.test(body))) return;
+      if (!safeLine(row)) {
+        if (!narrative(body) || /@|https?:/i.test(body)) break;
+        localContext = true;
+      }
+      const from = i++;
+      while (lines[i]?.trim() && !bullet.test(lines[i]) && !/^#+\s/.test(lines[i].trim()) &&
+             continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i)) i++;
+      const excerpt = lines.slice(from, i).join("\n");
+      stories.push({ excerpt, sourceLine: from + 1, contribution: excerpt.replace(bullet, "").trim() });
+      i = next(i);
+    }
+    if (!stories.length || stories.length > 80) return;
+    roles.push({
+      title, team, dates, location: place, stories,
+      ...(summary && { summary }),
+      ...(tools && { skills: tools.split(/[,;，•]/).map(value => value.trim()).filter(Boolean) }),
+      assignment: { lines: metadata.map(index => index + 1), ...(nested && { tenure }) },
+    });
+  } while (nested && lines[i]?.trim().startsWith(child));
+  // Bare dated project lists retain their existing single-role scope.
+  if (!localContext && (roles.length < 2 || !lines[period].trim().startsWith("**"))) return;
+  return { start, end: i, employer, roles };
+}
+
+// Keep physical rows intact. A missing cell must never shift ownership or
+// inherit a value from the row above. Only explicit column names opt in.
+function workTable(lines: string[], start: number) {
+  const separator = lines[start].includes("|") ? "|" : "\t";
+  if (!lines[start].includes(separator)) return;
+  const cells = (line: string) => (separator === "|" ? line.trim().replace(/^\||\|$/g, "") : line)
+    .split(separator).map(cell => cell.trim());
+  const labels = cells(lines[start]).map(cell => clean(cell).toLowerCase());
+  const aliases = [
+    /^(company|employer)$/, /^(title|role|job title)$/, /^team$/, /^(period|dates)$/,
+    /^((contribution|achievement|bullet|accomplishment)s?|stor(y|ies)|responsibilit(y|ies))$/,
+  ];
+  const columns = labels.map(label => aliases.findIndex(pattern => pattern.test(label)));
+  if (columns.includes(-1) || new Set(columns).size !== columns.length ||
+      ![0, 1, 4].every(index => columns.includes(index))) return;
+  const rule = cells(lines[start + 1] ?? "");
+  const divider = rule.length === labels.length && rule.every(cell => /^:?-{3,}:?$/.test(cell));
+  const first = start + (divider ? 2 : 1);
+  const rows = [];
+  let end = first;
+  while (end < lines.length && lines[end].includes(separator) && !/^#/.test(lines[end].trim())) {
+    const row = lines[end];
+    const values = cells(row);
+    if (values.every((value, i) => clean(value).toLowerCase() === labels[i]) &&
+        values.length === labels.length) break;
+    if (!row.trim().startsWith("|") && hasRole(row) && (values.length !== labels.length || /\bTeam:/i.test(row))) break;
+    end++;
+    if (values.length !== labels.length || !safeLine(row) || row.includes("\\|")) continue;
+    const [employer, title, team, dates, contribution] = aliases.map((_, i) => values[columns.indexOf(i)] ?? "");
+    if (!employer || !title || !contribution || (dates && !dateRange(dates)) ||
+        isAction(employer) || isAction(title) || hasRole(contribution)) continue;
+    rows.push({ employer, title, team, dates, contribution, line: end, row });
+  }
+  if (end > first) return { start, first, end, rows };
+}
+
+// Local intake may recognize explicit work prose even when the scan adapter
+// cannot share it. Header, section and competing role checks still apply.
+export function localWorkLine(line: string) {
+  if (localRoleHeading(line)) return true;
+  if (roleDetail(line)?.field === "summary") return true;
+  const body = line.replace(bullet, "").trim();
+  return bullet.test(line) && narrative(body) &&
+    !/^(?:contact|e-?mail|phone|address|location|authorization|references?|github|linkedin)\s*[:：=]/i.test(body);
+}
+
+export function segmentExperience(source: string, section = "", local = false) {
+  const eligible = local ? localWorkLine : safeRoleLine;
   let partial = false;
   const headlineNames: string[] = [];
   const roleBoundaries = new Set<number>();
+  const assignments: NonNullable<ReturnType<typeof datedAssignments>>[] = [];
+  const tables: NonNullable<ReturnType<typeof workTable>>[] = [];
   let inferred = false;
   // An ambiguous subsection stops assignment until a sibling role appears.
   let roleDepth: number | undefined;
@@ -400,7 +551,7 @@ export function segmentExperience(source: string, section = "") {
     const body = rows.slice(count);
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
-      rows.every(safeRoleLine)
+      rows.every(eligible)
     ) {
       let scanText = text;
       let contextEnd = end;
@@ -436,6 +587,22 @@ export function segmentExperience(source: string, section = "") {
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
+    const group = section === "experience" && datedAssignments(lines, i);
+    if (group) {
+      flush(i);
+      assignments.push(group);
+      partial = true;
+      i = group.end - 1;
+      continue;
+    }
+    const table = section === "experience" && workTable(lines, i);
+    if (table) {
+      flush(i);
+      tables.push(table);
+      partial = true; // Tables stay local. Never send flattened cells as role prose.
+      i = table.end - 1;
+      continue;
+    }
     const hasTitle = titleIndex(lines, i) !== undefined;
     const depth = line.match(/^#+(?=\s)/)?.[0].length;
     if (roleDepth && depth && depth <= roleDepth) {
@@ -474,7 +641,7 @@ export function segmentExperience(source: string, section = "") {
       }
     }
     if (section !== "experience") continue;
-    if (!line || !safeRoleLine(line)) {
+    if (!line || !eligible(line)) {
       if (line) partial = true;
       flush(i, !!line);
       continue;
@@ -490,7 +657,7 @@ export function segmentExperience(source: string, section = "") {
     }
     if (start === undefined && !inferred && (job || employer)) {
       roleDepth = depth;
-      const list = listedRole(lines, i, safeLine);
+      const list = listedRole(lines, i, local ? localWorkLine : safeLine);
       if (list) {
         start = i;
         i = list.end - 1;
@@ -503,5 +670,5 @@ export function segmentExperience(source: string, section = "") {
     start ??= i;
   }
   flush(lines.length);
-  return { blocks, partial, headlineNames, roleBoundaries };
+  return { blocks, tables, assignments, partial, headlineNames, roleBoundaries };
 }

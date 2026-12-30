@@ -1,15 +1,22 @@
+import { shippedProcessRunbook } from "../local/processRunbook";
+import { Runbooks } from "../resume/Runbooks";
 import { Backup } from "../backup/Backup";
 import Link from "next/link";
 import { Connections, type Agent } from "../AgentControls";
 import { General } from "../LocalDate";
 import type { Workspace } from "../plan";
 
+export function getStaticProps() {
+  return { props: { interviewDefault: shippedProcessRunbook().markdown } };
+}
+
 export default function Settings({
+  interviewDefault,
   plan,
   isCurrent,
   save,
   agent,
-}: Workspace & { agent: Agent }) {
+}: Workspace & { agent: Agent; interviewDefault: string }) {
   return (
     <div className="settings">
       <h1 tabIndex={-1}>Settings</h1>
@@ -17,6 +24,7 @@ export default function Settings({
         <section className="panel" aria-labelledby="agents-title">
           <Connections plan={plan} save={save} agent={agent} />
         </section>
+        <Runbooks plan={plan} save={save} interviewDefault={interviewDefault} />
         <General />
         <Backup plan={plan} save={save} isCurrent={isCurrent} />
       </div>

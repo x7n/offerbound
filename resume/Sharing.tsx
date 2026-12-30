@@ -1,11 +1,12 @@
+import { sharingFilter } from "./sharingFilter";
 import { DefaultModel } from "../DefaultModel";
 import type { Rubric } from "./rubric";
 import { useState } from "react";
-import { providers, type Provider } from "../agents";
+import { profileLabel, providers, type Provider } from "../agents";
 import { defaultModel, modelConsentKey, type Workspace } from "../plan";
 import { readTemplate } from "./template";
 import { sourceFacts } from "./protocol";
-import { safeLine, safeRoleLine } from "./roles";
+import { bullet, safeLine, safeRoleLine } from "./roles";
 import {
   scanFieldLimit,
   scanStoryCount,
@@ -30,15 +31,16 @@ type Destination = {
   current: () => boolean;
 };
 export type Approval = {
+  extractOnly?: boolean;
   input: ScanRequest;
   localBlocks: Map<string, string>;
   current: () => boolean;
   omitted: boolean;
   partial: boolean;
 };
-export type Entry = { approval?: Approval; message: string };
+export type Entry = { approval?: Approval; message: string; warning?: boolean };
 
-export function useScope(workspace: Workspace, intake = false) {
+export function useScope(workspace: Workspace, intake = false, extractOnly = intake) {
   const { plan } = workspace;
   const model = defaultModel(plan);
   const key = modelConsentKey(plan, model);
@@ -70,7 +72,7 @@ export function useScope(workspace: Workspace, intake = false) {
       )}
       {selected ? (
         <>
-          <label className="choice">
+          {!extractOnly && <label className="choice">
             <input
               type="checkbox"
               checked={profile}
@@ -78,28 +80,46 @@ export function useScope(workspace: Workspace, intake = false) {
             />
             Include Profile for extraction only
             {profile && " (name, email, phone, location, work authorization and links)"}
-          </label>
+          </label>}
           <p>
-            {intake ? "Choosing, dropping or pasting sends" : "Scanning sends"} recognized
+            {intake ? "Choosing a file, dropping it or scanning text sends" : "Scanning sends"} recognized
             skills, experience, education, summary, projects, awards, certifications
             and languages{profile ? " plus Profile" : ""} to {providers[selected.provider].name} to scan.
             {!profile && " Profile stays local."}
           </p>
           <small>
-            Text may contain personal details. Only validated experience goes to
-            review. Up to two calls. The file stays here.
+            Text may contain personal details. {extractOnly ? "One extraction request." :
+              "Only validated experience goes to review. Up to two calls."} The file stays here.
           </small>
         </>
       ) : model && <p>Nothing is sent. Clear “Keep everything local” to scan.</p>}
     </div>
   );
-  return { destination, controls };
+  const disclosure = selected
+    ? `Choosing a file, dropping it or scanning text sends recognized resume text to ${profileLabel(selected.provider, selected.profileName)} (${selected.engine}). Summary is included when present. ${profile ? "Profile included for extraction only." : "Profile stays local."}`
+    : "Your resume stays on this device. Nothing is sent.";
+  return { destination, controls, disclosure };
+}
+
+function scanIdentifier(value: string, skill = false) {
+  const line = value.split("\n").map(row => row.replace(bullet, "")).join("\n")
+    .replace(/[*`~]/g, "")
+    .replace(/account[\s_\p{Pd}]+id/giu, "accountid")
+    .replace(/_/g, "")
+    .replace(/\buser[\s\p{Pd}]+(name|id)\b/giu, "user$1");
+  if (/\b(?:handle|username|userid|account(?:id)?)\s*[:：=＝]/i.test(line)) return true;
+  const fields = line.split(/[\p{Ps}\p{Pe}|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
+  return fields.some(field => {
+    const match = field.trim().match(/^(?:account|(?:handle|username|userid|accountid)(?:\s+(.+))?)$/i);
+    return !!match && (skill || !match[1] || !/\s/.test(match[1]));
+  });
 }
 
 export function prepare(
   text: string,
   dest?: Destination,
   detected?: ReturnType<typeof readTemplate>,
+  extractOnly = false,
 ): Entry {
   if (!dest)
     return {
@@ -107,6 +127,7 @@ export function prepare(
     };
   if (!dest.current())
     return {
+      warning: true,
       message: "Connection changed. Review your agent and start again.",
     };
   const t = detected ?? readTemplate(text);
@@ -121,32 +142,11 @@ export function prepare(
   };
   const { blocks, partial, headlineNames, factAt } = sourceFacts(text);
   let omitted = partial;
-  const privateValues = [
-    ...headlineNames,
-    t.name,
-    t.email,
-    t.phone,
-    t.location,
-    t.authorization,
-    ...t.links.map((r) => r.value),
-    ...t.custom.map((r) => r.value),
-  ].filter((value) => value && value.length <= scanFieldLimit).map((value) =>
-    new RegExp(
-      String.raw`(?<![\p{L}\p{N}\p{M}])` +
-        value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-        String.raw`(?![\p{L}\p{N}\p{M}])`,
-      "iu",
-    ),
-  );
-  function safeValue(value: string, check = safeLine) {
-    return (
-      value.length <= scanFieldLimit &&
-      value.split("\n").every(check) &&
-      !privateValues.some((pattern) => pattern.test(value))
-    );
-  }
+  const filter = sharingFilter(t, headlineNames);
+  const safeValue = (value: string, check = safeLine) =>
+    filter(value, check) && !scanIdentifier(value);
   const eligible = (value: string) => safeValue(value) && text.includes(value);
-  if (dest.profile) {
+  if (dest.profile && !extractOnly) {
     for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
       const value = t[field];
       if (!value) continue;
@@ -179,19 +179,37 @@ export function prepare(
       }
     } else omitted = true;
   }
+  let identifierContinuation = false;
   for (const part of ["skills", "sections"] as const)
-    for (const pair of t[part]) {
+    for (let i = 0; i < t[part].length; i++) {
+      const pair = t[part][i];
       if (
         part === "sections" &&
         !/^(projects|awards|certifications|languages)$/i.test(pair.label)
       )
         continue;
+      if (part === "skills") {
+        const next = t.skills[i + 1];
+        const prefix = pair.value.replace(/[*_`~]/g, "");
+        const suffix = next && (next.label || next.value).replace(/[*_`~]/g, "");
+        if (suffix && ((/\buser\s*$/i.test(prefix) && /^\s*(?:id|name)\b/i.test(suffix)) ||
+            (/\baccount\s*$/i.test(prefix) && /^\s*id\b/i.test(suffix)))) {
+          i++;
+          identifierContinuation = true;
+        } else if (pair.label || !identifierContinuation)
+          identifierContinuation = scanIdentifier(pair.label + ":", true) || scanIdentifier(pair.value, true);
+        if (identifierContinuation) {
+          omitted = true;
+          continue;
+        }
+      }
       if (eligible(pair.label) && safeLine(pair.label + ":") && eligible(pair.value)) task[part].push(pair);
       else omitted = true;
     }
   const count = scanStoryCount(task.experience);
   if (count > scanStoryLimit)
     return {
+      warning: true,
       message:
         "Saved locally. This resume has " +
         count +
@@ -206,11 +224,13 @@ export function prepare(
   }).data;
   if (!input || new Blob([JSON.stringify(input)]).size > 65536)
     return {
+      warning: true,
       message:
         "Saved locally. No supported selection fits this scan. Check unassigned text, shorten the source or edit manually.",
     };
   return {
     approval: {
+      extractOnly,
       input,
       localBlocks,
       current: dest.current,
@@ -229,10 +249,10 @@ export function ResumeScan({
 }: {
   workspace: Workspace;
   source: string;
-  book: Rubric;
+  book?: Rubric;
   start: (entry: Entry) => void;
 }) {
-  const { destination, controls } = useScope(workspace);
+  const { destination, controls } = useScope(workspace, false, !book);
   return (
     <section className="section resume-scan">
       <h2>Scan the saved original</h2>
@@ -240,7 +260,7 @@ export function ResumeScan({
         Scanning uses the original text. Existing approved stories stay intact.
       </small>
       {controls}
-      {destination && (
+      {destination && book && (
         <div>
           <strong>Overall review · {book.version}</strong>
           {Object.entries(book.criteria).map(([name, rule]) => (
@@ -251,7 +271,7 @@ export function ResumeScan({
       <button
         className="main"
         disabled={!destination}
-        onClick={() => start(prepare(source, destination))}
+        onClick={() => start(prepare(source, destination, undefined, !book))}
       >
         Start scan
       </button>

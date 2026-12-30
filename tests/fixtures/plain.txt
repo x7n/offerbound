@@ -1,0 +1,9 @@
+Morgan Lee
+morgan@example.test
+Experience
+Cedar Labs | Senior Software Engineer | Platform Team | 2022 - Present
+• Shipped alerts.
+• Improved testing.
+Cedar Labs | Software Engineer | Search Team | 2019 - 2022
+• Built search.
+• Tuned queries.

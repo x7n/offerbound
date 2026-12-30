@@ -65,7 +65,7 @@ function StoryCard({
         Story {index + 1} ·{" "}
         {approved
           ? "Approved"
-          : story.detected
+          : story.detected && (!review || eligible)
             ? "From original"
             : story.proposal
               ? "Proposal"
@@ -266,7 +266,7 @@ export function Work({
         >
           Add company
         </button>
-        {!shared && <UseRole change={change} picker={picker} />}
+        {!shared && !picker.independent && <UseRole change={change} picker={picker} />}
         {suggestions.length > 0 && (
           <button
             disabled={!!scan}
@@ -440,6 +440,14 @@ function RoleSheets({
         </label>
       );
     }
+    function multiline(label: string, value: string, update: (text: string) => void) {
+      return inline ? <Field multiline {...{ label, value, update }} /> : (
+        <label>
+          {label}
+          <textarea value={value} onChange={event => update(event.target.value)} />
+        </label>
+      );
+    }
     const labels = { title: "Role title", team: "Team", location: "Role location" };
     const dates = (
       <>
@@ -458,6 +466,10 @@ function RoleSheets({
           ),
         )}
         {inline ? dates : <div className="fields">{dates}</div>}
+        {!shared && role.summary !== undefined && multiline("Role summary", role.summary, value =>
+          editDetails(r => { r.summary = value; }))}
+        {!shared && role.skills && multiline("Role skills", role.skills.join("\n"), value =>
+          editDetails(r => { r.skills = value ? value.split("\n") : []; }))}
       </>
     );
   }
@@ -516,7 +528,7 @@ function RoleSheets({
               const story = r.stories[k];
               if (evidenceFields.some(key => key in patch && patch[key] !== story[key]))
                 delete story.confirmation;
-              if (story.detected) story.detected = !(patch.excerpt ?? story.excerpt);
+              if (story.detected && (!source.blocks || story.sourceLine || r.sourceBlock)) story.detected = !(patch.excerpt ?? story.excerpt);
               else if (story.detected === false && r.sourceBlock && !story.proposal && !story.origin) {
                 if (!story.excerpt && patch.excerpt) story.legacyAuthored = true;
                 if (story.excerpt && patch.excerpt === "") {
@@ -531,7 +543,7 @@ function RoleSheets({
       ))}
       <Sheet>
         <AddStory save={(story) => updateRole((r) => r.stories.push(story))} />
-        {!shared &&
+        {!shared && !picker.independent &&
           (stories.some(
             ({ story, eligible, review }) =>
               (story.proposal && (!story.approved || review)) ||

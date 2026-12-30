@@ -1,4 +1,6 @@
-import { processInstructions, type ProcessTask } from "../processDraft.ts";
+import { checkMessage, checkInstructions, type CheckTask } from "../resume/checks.ts";
+import { processInstructions, processInput } from "./processRunbook.ts";
+import type { ProcessTask } from "../processDraft.ts";
 import { designInstructions, type DesignTask } from "../design.ts";
 import { spawn } from "node:child_process";
 import { mkdir, symlink } from "node:fs/promises";
@@ -30,7 +32,7 @@ export const disabledTools = [
 export async function codexScan(
   root: string,
   model: string,
-  task: ScanTask | FitTask | DesignTask | ProcessTask,
+  task: CheckTask | ScanTask | FitTask | DesignTask | ProcessTask,
   format: string,
   signal: AbortSignal,
   send: Send,
@@ -136,11 +138,11 @@ export async function codexScan(
               sandbox: "read-only",
               cwd,
               baseInstructions:
-                task.kind === "process" ? processInstructions : task.kind === "design"
+                task.kind === "process" ? processInstructions(task) : task.kind === "design"
                   ? designInstructions
                   : task.kind === "fit"
                     ? fitInstructions
-                    : scanInstructions,
+                    : task.kind === "evaluate" ? checkInstructions : scanInstructions,
             },
             2,
           );
@@ -163,7 +165,13 @@ export async function codexScan(
               threadId: thread,
               model,
               input: [
-                { type: "text", text: JSON.stringify(task), text_elements: [] },
+                {
+                  type: "text",
+                  text: task.kind === "process" ? processInput(task)
+                    : task.kind === "evaluate" ? checkMessage(task)
+                    : JSON.stringify(task),
+                  text_elements: [],
+                },
               ],
               outputSchema: JSON.parse(format),
             },

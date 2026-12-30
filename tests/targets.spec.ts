@@ -106,9 +106,9 @@ test("keyboard lookup, private names and searchable shortlist preserve legacy ID
   await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
   await page.getByRole("button", { name: /Practice for Cedar Harbor/ }).click();
   await expect(
-    page.getByRole("heading", { name: "Choose a question" }),
+    page.getByRole("heading", { name: "Question Bank" }),
   ).toBeVisible();
-  await expect(page).toHaveURL("/practice");
+  await expect(page).toHaveURL("/practice?company=" + id);
   await page.goBack();
   await expect(search).toHaveValue("harb");
   await expect(page.getByText("Lakefield Labs")).toHaveCount(0);
@@ -242,8 +242,9 @@ test("Today and Practice follow explicit scope switches, including after a faile
     await link("Today").click();
     await expect(link(company + " · Switch")).toBeVisible();
     await expect(link(focus + " · View readiness")).toBeVisible();
-    await link("Practice").click();
-    await expect(page.getByText(company, { exact: true })).toBeVisible();
+    await link("Question Bank").click();
+    await page.getByRole("link", { name: "Practice for " + company }).click();
+    await expect(page.locator(".caption").filter({ hasText: company })).toBeVisible();
     await link(focus + " · General practice").click();
     await expect(link(focus)).toHaveAttribute("aria-current", "page");
   }
@@ -384,7 +385,7 @@ test("unscoped Practice follows other tabs without moving an open draft", async 
   await targets.getByText("Save target").click();
   await targets.getByRole("heading", { name: "Cedar" }).waitFor();
   await page.goto("/practice");
-  await expect(page.getByText("Cedar", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", {name: "Practice for Cedar"})).toBeVisible();
   const draft = await context.newPage();
   await draft.goto("/practice?question=incident");
   await draft.getByLabel("Your response").fill("Pause rollout.");
@@ -395,7 +396,7 @@ test("unscoped Practice follows other tabs without moving an open draft", async 
   await targets.getByText("Save target").click();
   await addRole(targets, "Engineer");
   await goal(targets, "2030-03-01", "3");
-  await expect(page.getByText("Lakefield", { exact: true })).toBeVisible();
+  await page.getByRole("link", {name: /Practice for Lakefield/}).click();
   await expect(page.getByText("Role: Engineer · Goal 2030-03-01")).toBeVisible();
   await page.getByText("A stalled rollout").click();
   await expect(page.getByLabel("Your response")).toBeVisible();

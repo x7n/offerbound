@@ -52,6 +52,7 @@ test("blank template, role groups, guided stories and approved copies stay indep
 }, info) => {
   const { button, click, fill, field } = controls(page);
   await page.goto("/experience");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Profile");
   await field("Full name", "Riley Chen");
   await click("Edit profile");
@@ -65,7 +66,7 @@ test("blank template, role groups, guided stories and approved copies stay indep
   await expect(
     page.getByText("Saved in this browser", { exact: true }),
   ).toBeVisible();
-  await click("Saved resumes");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Start a blank resume");
   await expect(page.locator("details.component[open]")).toHaveCount(4);
   await expect(button("Save version")).toBeDisabled();
@@ -107,6 +108,7 @@ test("blank template, role groups, guided stories and approved copies stay indep
   await click("Save role to Work Experience");
   await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
   await click("Save version");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Work Experience");
   await page.locator(".company-head").click();
   await click("Add role or team");
@@ -125,6 +127,7 @@ test("blank template, role groups, guided stories and approved copies stay indep
     page.getByText("Saved in this browser", { exact: true }),
   ).toBeVisible();
   await page.reload();
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Work Experience");
   await expect(page.locator(".company-head")).toHaveCount(1);
   await page.locator(".company-head").click();
@@ -139,7 +142,7 @@ test("blank template, role groups, guided stories and approved copies stay indep
   });
   await click("Profile");
   await expect(page.getByText("Riley Chen")).toBeVisible();
-  await click("Saved resumes");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Open and edit");
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   await expect(page.locator(".snapshot")).toContainText("Riley Taylor");
@@ -176,10 +179,13 @@ test("long imported snapshot, duplicate, compare, restore, archive and scoped de
     "Education",
     "Coast College",
   ].join("\n");
+  await page.getByText("Paste text", { exact: true }).click();
   await fill("Paste resume", source);
-  await click("Review input");
+  await click("Scan text");
+  await page.getByText("Resume tools", { exact: true }).click();
   await click("Save as a resume");
-  await click("Open and edit");
+  await click("Open resume");
+  await page.getByText("Resume tools", { exact: true }).click();
   await click("Go to Skills");
   await expect(page.getByText("Python", { exact: true })).toBeVisible();
   await page.locator(".company-head").click();
@@ -206,15 +212,18 @@ test("long imported snapshot, duplicate, compare, restore, archive and scoped de
     .getByLabel("Target role")
     .fill("Staff Platform Engineer");
   await click("Create draft");
+  await page.getByText("Resume tools", { exact: true }).click();
   await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue(
     "Staff copy",
   );
   await click("Save as a resume");
   const row = page.locator(".resume-row").filter({ hasText: "Staff copy" });
-  await row.getByText("Open and edit").click();
+  await row.getByText("Open resume").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await field("Full name", "Riley Taylor");
   await click("Save version");
-  await row.getByText("Open and edit").click();
+  await row.getByText("Open resume").click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await version(1);
   await click("Compare versions");
   await expect(page.locator(".fields .response").first()).toContainText(
@@ -250,7 +259,8 @@ test("long imported snapshot, duplicate, compare, restore, archive and scoped de
   await row.getByText("Delete resume").click();
   await click("Delete permanently");
   await expect(row).toHaveCount(0);
-  await click("Open and edit");
+  await click("Open resume");
+  await page.getByText("Resume tools", { exact: true }).click();
   await version(1);
   await expect(page.locator(".snapshot")).toContainText("Riley Chen");
 });
@@ -258,9 +268,11 @@ test("long imported snapshot, duplicate, compare, restore, archive and scoped de
 test("tab switches preserve local imports and failed shared writes can retry", async ({
   page,
 }) => {
-  const { click, field, fill } = controls(page);
+  const { click, field, fill, button } = controls(page);
   await page.goto("/experience");
+  await page.getByText("Paste text", { exact: true }).click();
   await fill("Paste resume", "Private local input");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Profile");
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
@@ -275,20 +287,17 @@ test("tab switches preserve local imports and failed shared writes can retry", a
   });
   await field("Full name", "Riley Chen");
   await expect(page.getByText(/Save failed/)).toBeVisible();
-  await click("Saved resumes");
+  await page.getByText("Shared records", { exact: true }).click();
   await expect(page.getByLabel("Paste resume")).toHaveValue(
     "Private local input",
   );
-  await click("Review input");
-  await click("Use current shared profile");
-  const blocked = page.getByText(/Finish saving shared edits/);
-  await expect(blocked).toBeVisible();
-  await expect(page.getByText("Replace draft profile")).toHaveCount(0);
-  await click("Copy from Work Experience");
-  await expect(blocked).toHaveCount(2);
-  await expect(page.getByText("No shared roles yet.")).toHaveCount(0);
+  await click("Scan text");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await expect(button("Use current shared profile")).toHaveCount(0);
+  await expect(button("Copy from Work Experience")).toHaveCount(0);
   await field("Full name", "Draft name");
   await click("Save as a resume");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Profile");
   await expect(page.getByText("Riley Chen")).toBeVisible();
   await click("Retry save");
@@ -296,22 +305,23 @@ test("tab switches preserve local imports and failed shared writes can retry", a
     page.getByText("Saved in this browser", { exact: true }),
   ).toBeVisible();
   await page.reload();
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Profile");
   await expect(page.getByText("Riley Chen")).toBeVisible();
-  await click("Saved resumes");
-  await click("Open and edit");
-  await click("Use current shared profile");
-  await click("Replace draft profile");
-  await expect(page.getByText("Riley Chen", { exact: true })).toBeVisible();
-  await click("Copy from Work Experience");
-  await expect(page.getByText("No shared roles yet.")).toBeVisible();
+  await page.getByText("Shared records", { exact: true }).click();
+  await click("Open resume");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await expect(page.getByText("Draft name", { exact: true })).toBeVisible();
+  await expect(page.getByText("Riley Chen", { exact: true })).toHaveCount(0);
 });
 
 test("skill edits preserve imported rows and sibling wording", async ({ page }) => {
   const { click, fill } = controls(page);
   await page.goto("/experience");
+  await page.getByText("Paste text", { exact: true }).click();
   await fill("Paste resume", "Riley Chen\nSkills\nLanguages: Python, TypeScript\nTools: Git; Docker; Vim");
-  await click("Review input");
+  await click("Scan text");
+  await page.getByText("Resume tools", { exact: true }).click();
   await click("Go to Skills");
   await click("Add skill");
   await fill("Skill", "Rust");
@@ -321,7 +331,8 @@ test("skill edits preserve imported rows and sibling wording", async ({ page }) 
   await click("Save skill");
   await click("Remove Git");
   await click("Save as a resume");
-  await click("Open and edit");
+  await click("Open resume");
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const download = page.waitForEvent("download");
   await click("Download full resume (.txt)");
@@ -386,8 +397,10 @@ test("label-only rows survive snapshots and company and role compare separately"
 test("clearing imported education keeps focus for replacement", async ({ page }) => {
   const { click, fill, field } = controls(page);
   await page.goto("/experience");
+  await page.getByText("Paste text", { exact: true }).click();
   await fill("Paste resume", "Sam Reed\nEducation\nCoast College");
-  await click("Review input");
+  await click("Scan text");
+  await page.getByText("Resume tools", { exact: true }).click();
   await click("Go to Education");
   await click("Add education");
   await field("School", "Lake University");
@@ -398,7 +411,8 @@ test("clearing imported education keeps focus for replacement", async ({ page })
   await page.keyboard.insertText("Hill College");
   await click("Done");
   await click("Save as a resume");
-  await click("Open and edit");
+  await click("Open resume");
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   await expect(page.locator(".snapshot")).toContainText("Hill College Lake University");
 });
@@ -459,6 +473,7 @@ test("shared pickers refresh contributions and recheck other tabs before copying
   page.once("dialog", (dialog) => dialog.accept());
   await click("Update shared profile");
   await expect(page.locator(".card .response").filter({ hasText: "Riley Chen" })).toBeVisible();
+  await other.getByText("Shared records", { exact: true }).click();
   await edit.click("Profile");
   await edit.field("Full name", "Taylor Reed");
   const saved = other.getByText("Saved in this browser", { exact: true });
@@ -483,7 +498,9 @@ test("shared pickers refresh contributions and recheck other tabs before copying
   await click("Save role to Work Experience");
   const copy = button("Copy Cedar Labs · Engineer (1 stories)");
   await expect(copy).toBeVisible();
-  await edit.click("Saved resumes");
+  await other.getByText("Shared records", { exact: true }).click();
+  await expect(other.locator(".shared-records h2")).toHaveCount(0);
+  await other.getByText("Shared records", { exact: true }).click();
   await edit.click("Work Experience");
   await other.locator(".company-head").click();
   await edit.click("Edit story");
@@ -541,10 +558,11 @@ test("unavailable storage blocks deletion without claiming a submission", async 
 test("Present disables both end date editors for shared and draft roles", async ({ page }) => {
   const { click, field, fill } = controls(page);
   await page.goto("/experience");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Work Experience");
   for (const view of ["shared", "draft"]) {
     if (view === "draft") {
-      await click("Saved resumes");
+      await page.getByText("Shared records", { exact: true }).click();
       await click("Start a blank resume");
       await click("Save draft");
     }
@@ -570,8 +588,9 @@ test("Present disables both end date editors for shared and draft roles", async 
 });
 
 test("snapshots wait for both incoming copies and their draft writes", async ({ page }) => {
-  const { click, field, fill, button, delaySelection } = controls(page);
+  const { click, field, button, delaySelection } = controls(page);
   await page.goto("/experience");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Profile");
   await field("Full name", "Taylor Reed");
   await click("Work Experience");
@@ -580,12 +599,13 @@ test("snapshots wait for both incoming copies and their draft writes", async ({ 
   await field("Role title", "Engineer");
   const saved = page.getByText("Saved in this browser", { exact: true });
   await expect(saved).toBeVisible();
-  await click("Saved resumes");
-  await fill("Paste resume", "Riley Chen");
-  await click("Review input");
+  await page.getByText("Shared records", { exact: true }).click();
+  await click("Start a blank resume");
+  await field("Full name", "Riley Chen");
+  await click("Save draft");
   await click("Use current shared profile");
   await click("Copy from Work Experience");
-  const save = button("Save as a resume");
+  const save = button("Save version");
   await expect(save).toBeEnabled();
   const role = await delaySelection("Copy Cedar Labs · Engineer (0 stories)");
   await expect(save).toBeDisabled();
@@ -608,12 +628,13 @@ test("snapshots wait for both incoming copies and their draft writes", async ({ 
 test("delayed shared selections apply once and respect cancel and restore", async ({ page }) => {
   const { click, field, button, delaySelection } = controls(page);
   await page.goto("/experience");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Work Experience");
   await click("Add company");
   await field("Company", "Cedar Labs");
   await field("Role title", "Engineer");
   await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
-  await click("Saved resumes");
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Start a blank resume");
   await field("Full name", "Riley Chen");
   await click("Save version");
@@ -688,12 +709,14 @@ test("delayed shared selections apply once and respect cancel and restore", asyn
   await expect(button("Save version")).toBeEnabled();
 });
 
-test("source review tracks exact lines moved to structured education", async ({ page }) => {
+test("source review preserves original education lines after edits", async ({ page }) => {
   const { click, field, fill } = controls(page);
   await page.goto("/experience");
   const lines = "Coast College\nBS\nComputing\n2018 - 2022\nSeattle, WA\nHonors\nDean's list";
+  await page.getByText("Paste text", { exact: true }).click();
   await fill("Paste resume", "Sam Reed\nEducation\n" + lines);
-  await click("Review input");
+  await click("Scan text");
+  await page.getByText("Resume tools", { exact: true }).click();
   await click("Go to Education");
   await page.locator(".resume-field").filter({ hasText: "Coast College" }).click();
   await page.getByRole("textbox", { name: "Education", exact: true }).clear();
@@ -710,7 +733,7 @@ test("source review tracks exact lines moved to structured education", async ({ 
   await expect(row.locator("small")).toHaveText("Education · Line 3");
   await expect(row.locator("p")).toHaveText(lines);
   await click("Remove education");
-  await expect(row.locator("small")).toHaveText("Unassigned · Line 3");
+  await expect(row.locator("small")).toHaveText("Education · Line 3");
 });
 
 for (const action of ["close preview", "save edit", "fail edit"]) {
@@ -808,6 +831,7 @@ test("leaving during the shared read never prompts for a role contribution", asy
   await click("Save version");
   await expect(page.getByText("Open and edit")).toBeVisible();
   await release();
+  await page.getByText("Shared records", { exact: true }).click();
   await click("Work Experience");
   await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
   expect(prompts).toEqual([]);
@@ -898,6 +922,7 @@ test("delayed role contributions recheck the employer, role and stories before c
 test("pending file import protects shared editors until cancellation", async ({ page }) => {
   const { button, click, fill } = controls(page);
   await page.goto("/experience");
+  await page.getByText("Shared records", { exact: true }).click();
   await expect(button("Work Experience")).toBeEnabled();
   await page.evaluate(() => {
     const post = Worker.prototype.postMessage;
@@ -908,10 +933,10 @@ test("pending file import protects shared editors until cancellation", async ({ 
   await page.locator('input[type="file"]').setInputFiles({
     name: "local.txt", mimeType: "text/plain", buffer: Buffer.from("Riley Chen"),
   });
-  await expect(button("Cancel import")).toBeVisible();
+  await expect(button("Stop scan")).toBeVisible();
   await expect(button("Work Experience")).toBeDisabled();
   await expect(button("Profile")).toBeDisabled();
-  await click("Cancel import");
+  await click("Stop scan");
   await click("Work Experience");
   await click("Add company");
   await click("Add story");

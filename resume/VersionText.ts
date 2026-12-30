@@ -40,6 +40,8 @@ export function resumeSections({ template: t, companies }: ResumeVersion) {
     line(employer, "company"),
     ...roles.flatMap(r => [
       line(join([r.title, r.team, r.dates, r.location]), "role"),
+      line(r.summary),
+      line(join(r.skills ?? [], ", ")),
       ...r.stories.flatMap(s => [line(s.title, "story"), line(s.wording)]),
     ]),
   ]));

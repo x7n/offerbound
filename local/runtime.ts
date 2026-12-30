@@ -1,6 +1,9 @@
+import { guideOutput, readGuide } from "../resume/guideProtocol.ts";
+import { checkMessage, checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
+import { processInstructions, processInput } from "./processRunbook.ts";
 import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
-import { compose, rewriteInstructions, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
+import { compose, composeRefinement, refineOutput, composeSummary, instructionsForRewrite, rewriteMessage, summaryOutput, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
 import {
   fitInstructions,
   fitOutput,
@@ -62,7 +65,7 @@ const probe = {
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
-  task?: Task | ScanTask | FitTask | RewriteTask | Coaching["coach"],
+  task?: Task | CheckTask | ScanTask | FitTask | RewriteTask | Coaching["coach"],
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -72,18 +75,26 @@ function validated(
     cost: usage.shape.cost.safeParse(fields.cost).data,
   };
   if (task) {
+    if (task.kind === "resumeRewrite" && "section" in task && task.section === "role") {
+      try {
+        return {feedback:readGuide(task,value).result,usage:counts};
+      } catch {
+        // Untrusted output must not break the stream or discard metered usage.
+        return {usage:counts};
+      }
+    }
     const output =
       task.kind === "process" ||
       task.kind === "design" ||
       task.kind === "criterion" ||
       task.kind === "rewrite"
         ? validateCoach(task, value)
-        : task.kind === "scan"
+        : task.kind === "evaluate" ? validateChecks(task, value) : task.kind === "scan"
           ? validateScan(task, value)
           : task.kind === "fit"
             ? validateFit(task, value)
             : task.kind === "resumeRewrite"
-              ? compose(task, value)?.result
+              ? (!("section" in task) ? compose(task, value) : task.section === "story" ? composeRefinement(task, value) : composeSummary(task, value))?.result
               : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }
@@ -98,7 +109,7 @@ interface Adapter {
   parse(
     stdout: string,
     engine: string,
-    task?: Task | ScanTask | FitTask | RewriteTask | Coaching["coach"],
+    task?: Task | CheckTask | ScanTask | FitTask | RewriteTask | Coaching["coach"],
   ): ReturnType<typeof validated>;
 }
 
@@ -244,6 +255,7 @@ export async function run(
     | Coaching
     | ResumeRequest
     | RewriteRequest
+    | CheckRequest
     | ScanRequest
     | z.infer<typeof fitRequest>,
   signal: AbortSignal,
@@ -253,13 +265,15 @@ export async function run(
   const task = "task" in input ? input.task : "coach" in input ? input.coach : undefined;
   const message =
     "task" in input
-      ? input.task.kind === "scan" || input.task.kind === "fit"
+      ? input.task.kind === "evaluate" ? checkMessage(input.task) : input.task.kind === "scan" || input.task.kind === "fit"
         ? JSON.stringify(input.task)
         : input.task.kind === "resumeRewrite"
-          ? rewriteInstructions + "\n" + JSON.stringify(input.task)
+          ? rewriteMessage(input.task)
           : prompt(input.task)
       : "coach" in input
-        ? coachPrompt(input.coach)
+        ? input.coach.kind === "process"
+          ? processInput(input.coach)
+          : coachPrompt(input.coach)
         : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
   const format = task
     ? JSON.stringify(
@@ -270,14 +284,14 @@ export async function run(
               ? judgment
               : task.kind === "rewrite"
                 ? proposal
-                : task.kind === "scan"
+                : task.kind === "evaluate" ? checkOutput : task.kind === "scan"
                   ? scanOutput
                   : task.kind === "fit"
                     ? fitOutput
                     : task.kind === "import"
                       ? section
                       : task.kind === "resumeRewrite"
-                        ? rewriteOutput
+                        ? (!("section" in task) ? rewriteOutput : task.section === "story" ? refineOutput : task.section === "role" ? guideOutput : summaryOutput)
                         : finding,
           {
             target: "draft-7",
@@ -291,7 +305,7 @@ export async function run(
     if (
       (task?.kind === "process" ||
         task?.kind === "design" ||
-        task?.kind === "scan" ||
+        task?.kind === "evaluate" || task?.kind === "scan" ||
         task?.kind === "fit") &&
       provider === "codex"
     ) {
@@ -316,17 +330,18 @@ export async function run(
         : undefined;
     const args = adapter.args(
       engine,
-      task?.kind === "process" ||
-        task?.kind === "design" ||
+      task?.kind === "process"
+        ? processInstructions(task)
+        : task?.kind === "design" ||
         task?.kind === "criterion" ||
         task?.kind === "rewrite"
         ? coachPrompt(task).split("\n")[0]
-        : task?.kind === "scan"
+        : task?.kind === "evaluate" ? checkInstructions : task?.kind === "scan"
           ? scanInstructions
           : task?.kind === "fit"
             ? fitInstructions
             : task?.kind === "resumeRewrite"
-              ? rewriteInstructions
+              ? instructionsForRewrite(task)
               : task
                 ? instructionsFor(task)
                 : instructions,
@@ -366,7 +381,7 @@ export async function run(
       signal.addEventListener("abort", stop, { once: true });
       child.stdout.setEncoding("utf8").on("data", (chunk) => {
         if (!stopped) output += chunk;
-        if (output.length > (task?.kind === "scan" ? scanOutputLimit : 256000))
+        if (output.length > (task?.kind === "scan" || task?.kind === "evaluate" ? scanOutputLimit : 256000))
           return stop();
         if (!stopped) {
           try {

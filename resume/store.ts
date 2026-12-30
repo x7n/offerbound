@@ -1,3 +1,4 @@
+import { savedCheck } from "./checks";
 import { revisions, sameRunbook } from "./rubric";
 import { isImportedStory, requiresCitation, reviewLink } from "./evaluation";
 import { settlePlan, readWorkspace, type Plan } from "../plan";
@@ -10,13 +11,15 @@ import {
   template,
   emptyTemplate,
   readTemplate,
-  experienceRanges,
+  segmentExperience,
+  roleDetail,
 } from "./template";
 import { receipt } from "../agents";
 import {
   citedEvidence,
   confirmation,
   sourceFacts,
+  sourceMetrics,
   containsFact,
   finding,
   matchingBlock,
@@ -36,6 +39,8 @@ const story = z.object({
   contribution: z.string(),
   outcome: z.string(),
   excerpt: z.string(),
+  sourceLine: z.int().positive().optional(),
+  unverifiedExcerpt: z.literal(true).optional(),
   wording: z.string(),
   approved: z.boolean(),
   reviewedAfterRestore: z.literal(true).optional(),
@@ -52,12 +57,16 @@ const story = z.object({
     })
     .optional(),
 });
+export const assignment = z.object({ lines: z.array(z.int().positive()), tenure: z.string().optional() });
 const role = z.object({
+  assignment: assignment.optional(),
   id: z.string().optional(),
   title: z.string(),
   team: z.string(),
   dates: z.string(),
   location: z.string().optional(),
+  summary: z.string().optional(),
+  skills: z.array(z.string()).optional(),
   sourceBlock: z.string().optional(),
   sourceEmployer: z.string().optional(),
   period: z
@@ -94,6 +103,8 @@ const baseline = z.object({
     changed: z.boolean().optional(),
 });
 const draft = z.object({
+  evaluation: savedCheck.optional(),
+  earlierEvaluations: savedCheck.array().optional(),
   lifetime: z.uuid().optional(),
   archived: z.boolean().optional(),
   targetCompany: z.string().optional(),
@@ -121,11 +132,17 @@ const draft = z.object({
   ),
 });
 const original = z.object({
+  // Line ranges refer only to this immutable text, never to edited wording.
+  matches: z.array(z.object({
+    line: z.int().positive(), end: z.int().positive(), label: z.string(),
+  })).optional(),
   name: z.string(),
   text: z.string(),
   blank: z.boolean().optional(),
+  imported: z.literal(true).optional(),
   file: z.instanceof(File).optional(),
   blocks: z.array(z.string()).optional(),
+  lineCitations: z.array(z.object({ line: z.int().positive(), excerpt: z.string() })).optional(),
 });
 
 export type Story = z.infer<typeof story>;
@@ -185,7 +202,7 @@ export function newRole(): Role {
 
 type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
-type Source = Pick<Original, "text" | "blocks">;
+type Source = Pick<Original, "text" | "blocks" | "lineCitations">;
 
 function savedHeading(block: string) {
   const citation = savedCitation(block);
@@ -204,12 +221,19 @@ export function promotionSource(blocks: string[], block: string) {
   }
 }
 
-export function sourceChecks({ text, blocks }: Source) {
+export function sourceChecks({ text, blocks, lineCitations }: Source) {
   const complete = new Map<string, boolean>();
   const distinct = new Map<string, boolean>();
   const roleMasks = new Map<string, ReturnType<typeof roleMetrics> | undefined>();
   let parsed: ReturnType<typeof sourceFacts> | undefined;
   const segment = () => parsed ??= sourceFacts(text);
+
+  let rows: string[] | undefined;
+  function containsLine(line: number, excerpt: string) {
+    if (blocks) return !!lineCitations?.some(c => c.line === line && c.excerpt === excerpt);
+    rows ??= text.split("\n");
+    return rows.slice(line - 1, line - 1 + excerpt.split("\n").length).join("\n") === excerpt;
+  }
 
   function contains(block: string) {
     if (!complete.has(block))
@@ -241,11 +265,17 @@ export function sourceChecks({ text, blocks }: Source) {
 
   function supports(item: Story, role: StoryRole) {
     if (
+      item.unverifiedExcerpt ||
       !item.contribution.trim() ||
       !item.wording.trim() ||
       !supportedNumbers(item)
     )
       return false;
+    if (item.sourceLine) {
+      if (item.origin || item.proposal || !item.excerpt || !containsLine(item.sourceLine, item.excerpt)) return false;
+      return blocks ? citedEvidence(item.excerpt, item, sourceMetrics(item.excerpt))
+        : citedEvidence(text, item, segment().metrics);
+    }
     if (!item.proposal) {
       const block = role.sourceBlock;
       if (!item.excerpt)
@@ -277,7 +307,12 @@ export function sourceChecks({ text, blocks }: Source) {
     );
   }
 
-  return { contains, unique, supports };
+  return { contains, containsLine, unique, supports };
+}
+
+export function independentResume(source: Original) {
+  // Older backups have no import marker but can retain source citations.
+  return !source.blank || !!source.imported || !!source.blocks?.length || !!source.lineCitations?.length;
 }
 
 export function needsQualificationReview(source: Original, story: Story, sourceBlock?: string) {
@@ -315,7 +350,7 @@ export function hasResumeContent({ template, companies }: Recognition) {
   return Object.values(template).some((field) =>
     typeof field === "string" ? field.trim() : field?.some((row) => Object.values(row).some((value) => value.trim())),
   ) || companies.some(({ employer, roles }) => employer.trim() || roles.some((role) =>
-    role.title.trim() || role.team.trim() || role.location?.trim() || role.dates.trim() ||
+    role.summary?.trim() || role.skills?.some(skill => skill.trim()) || role.title.trim() || role.team.trim() || role.location?.trim() || role.dates.trim() ||
     role.stories.some((story) => story.title?.trim() || story.context.trim() ||
       story.contribution.trim() || story.outcome.trim() || story.wording.trim()),
   ));
@@ -334,6 +369,8 @@ function versionCompanies(companies: Company[]) {
         title: role.title,
         team: role.team,
         location: role.location ?? "",
+        summary: role.summary,
+        skills: role.skills,
         sourceBlock: role.sourceBlock,
         sourceEmployer: role.sourceEmployer,
         period: { start, end: present ? "" : end, present },
@@ -343,6 +380,8 @@ function versionCompanies(companies: Company[]) {
           contribution: story.contribution,
           outcome: story.outcome,
           excerpt: story.excerpt,
+          sourceLine: story.sourceLine,
+          unverifiedExcerpt: story.unverifiedExcerpt,
           legacyAuthored: story.legacyAuthored,
           wording: story.wording,
           confirmation: story.confirmation,
@@ -474,18 +513,61 @@ export async function library() {
 
 export function localCompanies(text: string) {
   const groups: Company[] = [];
-  let previous: { company: Company; end: number } | undefined;
-  for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
+  const sourceLines = text.split("\n");
+  let previous: { company: Company; end: number; childDepth?: number } | undefined;
+  const { blocks, tables, assignments } = segmentExperience(text, "", true);
+  const entries = [...blocks, ...tables, ...assignments].sort((a, b) => a.start - b.start);
+  for (const entry of entries.slice(0, 100)) {
+    if ("roles" in entry) {
+      previous = undefined;
+      let company = groups.find(c => c.employer === entry.employer);
+      if (!company) {
+        company = { id: crypto.randomUUID(), employer: entry.employer, roles: [] };
+        groups.push(company);
+      }
+      for (const { stories, ...role } of entry.roles)
+        company.roles.push({
+          ...role, id: crypto.randomUUID(),
+          stories: stories.map(item => ({ ...newStory(), ...item, detected: true, wording: item.contribution })),
+        });
+      continue;
+    }
+    if ("rows" in entry) {
+      previous = undefined;
+      const roles = new Map<string, Role>();
+      for (const { employer, title, team, dates, contribution, row, line } of entry.rows) {
+        const key = JSON.stringify([employer, title, team, dates]);
+        let role = roles.get(key);
+        if (!role) {
+          let company = groups.find(c => c.employer === employer);
+          if (!company) {
+            company = { id: crypto.randomUUID(), employer, roles: [] };
+            groups.push(company);
+          }
+          role = { ...newRole(), title, team, dates, stories: [] };
+          roles.set(key, role);
+          company.roles.push(role);
+        }
+        role.stories.push({ ...newStory(), detected: true, contribution, wording: contribution,
+          excerpt: row, sourceLine: line });
+      }
+      continue;
+    }
+    const { text: block, start, end } = entry;
     const lines = block.split("\n");
-    const { employer, canInherit, title, dates, team, location } = describe(lines);
-    if (!title || !clearRole(block)) continue;
+    const { employer, canInherit, title, dates, team, location, count } = describe(lines);
+    const depth = (line: string) => line.trim().match(/^#+(?=\s)/)?.[0].length;
+    const childDepth = depth(lines[0]) && count > 1 ? depth(lines.slice(1, count).find(line => line.trim()) ?? "") : undefined;
+    const sibling = previous?.childDepth && previous.childDepth === depth(lines[0]) &&
+      sourceLines.slice(previous.end, start).every(line => !line.trim());
+    if (!title || !clearRole(block, true)) continue;
     const bodies = storyRows(roleLines(block).slice(1));
     if (bodies.length > 80) continue;
     // A second title immediately below the first role can be a promotion.
     // Only carry the company inside the same uninterrupted source group.
     const company = employer
       ? groups.find((c) => c.employer === employer)
-      : canInherit && previous?.end === start
+      : canInherit && previous && (previous.end === start || sibling)
         ? previous.company
         : undefined;
     const group: Company = company ?? {
@@ -494,8 +576,14 @@ export function localCompanies(text: string) {
       roles: [],
     };
     if (!company) groups.push(group);
+    const details = lines.slice(count).flatMap(line => roleDetail(line) ?? []);
+    const summary = details.find(item => item.field === "summary")?.value;
+    const skills = details.filter(item => item.field === "skills")
+      .flatMap(item => item.value.split(/[,;，]/).map(token => token.trim()).filter(Boolean));
     group.roles.push({
       ...newRole(),
+      ...(summary && { summary }),
+      ...(skills.length && { skills }),
       title,
       dates,
       team,
@@ -513,12 +601,16 @@ export function localCompanies(text: string) {
         };
       }),
     });
-    previous = { company: group, end };
+    previous = { company: group, end, childDepth: childDepth || (sibling ? previous?.childDepth : undefined) };
   }
   return groups;
 }
 
 export type Recognition = Pick<Draft, "companies" | "template">;
+
+export function recognize(text: string): Recognition {
+  return { template: readTemplate(text), companies: localCompanies(text) };
+}
 
 function copyCompanies(companies: Company[], retain = new Set<Story>()) {
   const copy = structuredClone({ companies, retain });
@@ -546,6 +638,7 @@ export async function create(source: Original, detected?: Recognition,
 function newRecord(source: Original, detected?: Recognition,
   duplicate?: { fields: Pick<Draft, "name" | "targetRole" | "targetCompany"> }): Resume {
   const id = Date.now() + "-" + crypto.randomUUID();
+  const fields = detected ?? recognize(source.text);
   const initial: Draft = {
     ...duplicate?.fields,
     lifetime: crypto.randomUUID(),
@@ -553,8 +646,8 @@ function newRecord(source: Original, detected?: Recognition,
     revision: duplicate ? 1 : 0,
     companies: duplicate && detected
       ? copyCompanies(detected.companies)
-      : detected?.companies ?? localCompanies(source.text),
-    template: detected?.template ?? readTemplate(source.text),
+      : fields.companies,
+    template: fields.template,
     receipts: [],
     findings: [],
   };
@@ -831,7 +924,7 @@ export async function saveTailored(
     const original = await originals.get(from.resumeId);
     if (!base || !original || !edits.size ||
         !sameLifetime(await tx.objectStore("drafts").get(from.resumeId), lifetime)) throw Error();
-    const source = { name, text: original.text, blank: original.blank, blocks: original.blocks };
+    const source = { name, text: original.text, blank: original.blank, imported: original.imported, blocks: original.blocks, lineCitations: original.lineCitations };
     const stories = confirmedStories(base.companies, source);
     const retain = new Set<Story>();
     for (const [index, story] of stories.entries()) {

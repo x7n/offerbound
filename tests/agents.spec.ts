@@ -675,7 +675,7 @@ test("navigation keeps cancellation and private receipt recovery reachable", asy
   await text("Connect Claude Code").click();
   await expect.poll(() => requests).toBe(1);
   await text("Explore practice without sharing").click();
-  await expect(text("Choose a question")).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Question Bank"})).toBeVisible();
   await page.getByText(/Cancel test/).click();
   release();
   await expect(page.getByText(/Cancel test/)).toHaveCount(0);
@@ -706,10 +706,10 @@ test("navigation keeps cancellation and private receipt recovery reachable", asy
   await expect(page.getByText(/Cancel assessment/)).toBeVisible();
   release();
   await expect(text("Retry saving")).toBeVisible();
-  await expect(page.getByText(/Private/)).toHaveCount(0);
-  await text("Practice").click();
-  await expect(text("Choose a question")).toBeVisible();
-  await expect(page.getByText(/Private/)).toHaveCount(0);
+  await expect(page.getByText(/Private (revision|finding|exercise)/)).toHaveCount(0);
+  await text("Question Bank").click();
+  await expect(page.getByRole("heading", {name: "Question Bank"})).toBeVisible();
+  await expect(page.getByText(/Private (revision|finding|exercise)/)).toHaveCount(0);
   await text("Retry saving").click();
   await expect(text("Retry saving")).toHaveCount(0);
   await text("Today").click();

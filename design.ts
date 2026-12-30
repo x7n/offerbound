@@ -4,7 +4,7 @@ import { receipt } from "./agents.ts";
 
 export const rubric = 1;
 export const sections = {
-  Requirements: ["Functional requirements", "Non-functional requirements"],
+  Requirements: ["Functional requirements", "Non-functional requirements", "Out of scope"],
   Capacity: ["Average RPS", "Peak RPS", "Raw storage", "Assumptions"],
   "Core entities": ["Core entities"],
   API: ["API"],
