@@ -124,12 +124,15 @@ test("applications keep exact parallel interviews, other companies and practice 
     expect(starts).toHaveLength(4);
     expect(new Set(starts).size).toBe(1);
   }
-  for (const [label, color] of [
-    ["Interviewing", "rgb(24, 89, 150)"],
-    ["Applied", "rgb(146, 86, 0)"],
-    ["Closed", "rgb(131, 75, 91)"],
+  for (const [label, color, background] of [
+    ["Interviewing", "rgb(24, 89, 150)", "rgb(230, 241, 253)"],
+    ["Next · Scheduled", "rgb(24, 89, 150)", "rgb(230, 241, 253)"],
+    ["Applied", "rgb(146, 86, 0)", "rgb(255, 240, 201)"],
+    ["Closed", "rgb(131, 75, 91)", "rgb(246, 232, 235)"],
   ]) {
-    await expect(rows.getByText(label, { exact: true })).toHaveCSS("color", color);
+    const state = rows.getByText(label, { exact: true });
+    await expect(state).toHaveCSS("color", color);
+    await expect(state).toHaveCSS("background-color", background);
   }
   await expect(rows.first()).toContainText("Next · Scheduled");
   await expect(rows.first()).toContainText("10:00 · Behavioral");
@@ -184,6 +187,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   await expect(history).toBeInViewport();
   await expect(history).toContainText("10:00 · Payments");
   await expect(history).toContainText("Behavioral · Scheduled · Interviewing");
+  await expect(history.getByText("Interviewing", { exact: true })).toHaveCSS("color", "rgb(24, 89, 150)");
   await history.locator("summary").click();
   await expect(history).toContainText("Team example");
   await page.goBack();
@@ -249,6 +253,34 @@ test("applications keep exact parallel interviews, other companies and practice 
     untimed,
   ]);
   expect(stored.companies[1].applications[0].schedule[0].name).toBe("Intro");
+});
+
+test("offers use success colors only in Light and keep the original Dark chip", async ({ page }) => {
+  const role = { id: id(), title: "Platform", level: "", location: "" };
+  const company = {
+    id: id(),
+    name: "Harbor",
+    roles: [role],
+    applications: [
+      { id: id(), role: role.id, title: "Core", status: "Offer", next: "", notes: "", schedule: [] },
+    ],
+  };
+  await page.goto("/agents");
+  await page.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] })],
+  );
+  for (const [theme, color, background] of [
+    ["light", "rgb(22, 97, 65)", "rgb(227, 242, 233)"],
+    ["dark", "rgb(210, 183, 250)", "rgb(53, 39, 69)"],
+  ]) {
+    await page.getByLabel("Appearance").selectOption(theme);
+    await page.goto("/applications");
+    const offer = page.getByText("Offer", { exact: true });
+    await expect(offer).toHaveCSS("color", color);
+    await expect(offer).toHaveCSS("background-color", background);
+    await page.getByRole("link", { name: "Settings" }).click();
+  }
 });
 
 test("completion advances Applications, Today and Overview together", async ({

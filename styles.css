@@ -771,19 +771,25 @@ main > .watch-report { margin: 14px 0; }
   line-height: 1.125rem;
   padding: 3px 7px;
 }
-.application-table .status[data-state] {
+[data-outcome] {
+  color: light-dark(var(--state-ink, var(--progress)), currentColor);
+}
+small[data-outcome] {
+  color: light-dark(var(--state-ink, var(--progress)), var(--muted));
+}
+.status[data-outcome] {
   color: light-dark(var(--state-ink, var(--progress)), var(--accent));
   background: light-dark(var(--state-bg, var(--progress-bg)), var(--accent-bg));
 }
-.status[data-state="Applied"] {
+[data-outcome="Applied"] {
   --state-ink: var(--caution);
   --state-bg: var(--caution-bg);
 }
-.status:is([data-state="Offer"], [data-state="Accepted"], [data-state="Completed"]) {
+:is([data-outcome="Offer"], [data-outcome="Accepted"], [data-outcome="Completed"]) {
   --state-ink: var(--success);
   --state-bg: var(--success-bg);
 }
-.status:is([data-state="Closed"], [data-state="Cancelled"]) {
+:is([data-outcome="Closed"], [data-outcome="Cancelled"]) {
   --state-ink: var(--closed);
   --state-bg: var(--closed-bg);
 }
