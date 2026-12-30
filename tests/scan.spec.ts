@@ -4514,9 +4514,12 @@ test("tool list dedents and nested actions preserve the exact scan contributions
   }
 });
 
+const listActions = ["Streamlined deployments across regions", "Streamlined deployments across regions.",
+  "Integrated Stripe with Salesforce", "Consolidated vendor contracts."];
+
 test("supporting bullets preserve hiring and mentoring contributions", () => {
   for (const action of ["Mentored junior engineer", "Hired Senior Designer", "Designed fixtures:",
-    "Optimized queries", "Streamlined deployments across regions"]) {
+    "Optimized queries", ...listActions]) {
     for (const gap of ["\n", "\n\n"]) {
       const block = "Pine | Engineer\n- " + action + gap + "  - Reviewed pull requests.";
       const text = "Experience\n" + block;
@@ -4557,6 +4560,7 @@ test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
     "- Tools:\n - Embedded C\n - SQL", "Tools:\n- Embedded software\n- SQL",
     "- Tools:\n - Embedded Linux for ARM\n - SQL", "Tools:\n- Encrypted data storage.\n- SQL",
+    "Tools:\n- Distributed tracing with agents.\n- SQL",
     "**Tech stack:**\n- **Distributed tracing with agents**\n- SQL",
     "Tools:\n- Managed Services\n- SQL", "- Tools:\n - Automated testing\n - SQL",
     "Tools:\n- Unified communications\n- Shared storage\n- SQL",
@@ -4577,7 +4581,7 @@ test("tool lists keep peer achievements and stop at new employers", () => {
     expect(validateScan(input, { ...result, experience: [{ ...claim, contribution: "SQL" }] })).toBeUndefined();
     for (const action of ["Shipped releases.", "Saved $2M annually", "Deployed Kubernetes to production.",
       "Optimized query latency from 500 ms to 100 ms.", "Shortened builds from 12 minutes to 4 minutes",
-      "Consolidated vendor contracts."]) {
+      ...listActions]) {
       const block = prefix + "\n- " + action;
       const text = "Experience\n" + block;
       const selected = prepare(text, scanDestination).approval!.input.task;
@@ -4608,6 +4612,7 @@ test("nested project labels provide context without adding to the story count", 
     "Distributed Systems", "**Embedded Systems**", "Embedded Linux", "Encrypted Storage",
     "Embedded C", "Embedded software", "**embedded software:**",
     "Embedded Linux for ARM", "**Embedded Linux for ARM:**", "Encrypted data storage.",
+    "Distributed tracing with agents.",
     "Managed Services", "**Automated testing:**", "Shared storage",
     "Embedded systems", "Distributed systems", "**Encrypted storage:**",
     "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:",
