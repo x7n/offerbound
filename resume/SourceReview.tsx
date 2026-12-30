@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { heading, profileMatcher } from "./template";
+import { heading, profileMatcher, skillPair } from "./template";
 import type { Resume } from "./store";
 
 function parseSource(source: string) {
@@ -10,7 +10,7 @@ function parseSource(source: string) {
     return {
       row, text, matches: profileMatcher(text, index === first),
       title: heading(text, index === first),
-      skill: text.replace(/^[^:]{1,60}:\s*/, ""),
+      skill: skillPair(text).value,
     };
   });
 }

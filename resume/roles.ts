@@ -1,11 +1,14 @@
 // Keep offsets implicit by returning exact contiguous source blocks. Do not
 // synthesize a heading for a promotion or borrow facts from another role.
-const title =
-  /\b(?:engineer|developer|manager|product owner|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)(?:\s+(?:i{1,3}|iv|[1-5]))?$/i;
+const occupation =
+  /\b(?:engineer|developer|manager|product owner|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)\b/i;
+const titleStem = occupation.source + String.raw`(?:\s+(?:i{1,3}|iv|[1-5]))?`;
+const legacyTitle = new RegExp(titleStem + "$", "i");
+const title = new RegExp(titleStem + String.raw`(?:\s*\([^()\n]{1,40}\))?$`, "i");
 const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-/]\d{1,2})?`;
 const ongoing = ["present", "now", "current"];
 const period = new RegExp(
-  String.raw`\b(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})\b`,
+  String.raw`(?<![a-z0-9])(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})(?![a-z0-9])`,
   "i",
 );
 const phoneCandidate = /\+?\d(?:[ ().+-]*\d){9,}/g;
@@ -29,8 +32,41 @@ export function readPeriod(dates: string) {
 export const cityState = /^([\p{L} .'-]+),\s*[A-Z]{2}$/u;
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
 export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
+export const profileKeys = new Map<
+  string,
+  "name" | "email" | "phone" | "location" | "authorization"
+>([
+  ["name", "name"],
+  ["full name", "name"],
+  ["email", "email"],
+  ["phone", "phone"],
+  ["location", "location"],
+  ["work authorization", "authorization"],
+  ["work authorisation", "authorization"],
+]);
+
+export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
+
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "authori[sz]ation", "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
+const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
+const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
+const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
+export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
+const privateToken = new RegExp(
+  String.raw`\b(?!${technologyReference})(?:${privateLabels})\b`,
+  "giu",
+);
+const qualifiedLabel = new RegExp(
+  String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
+  "iu",
+);
+const privateLabel = new RegExp(
+  String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
+  "iu",
+);
+const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${privateLabels})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "iu");
 const privateLine =
-  /@|https?:|!\[[^\]]*\]\(|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i;
+  /@|https?:|!\[[^\]]*\]\(|\b\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 const markdownImage = new RegExp("!" + markdownLink.source, "g");
 export function extractUrls(text: string) {
@@ -65,6 +101,44 @@ export function clean(line: string) {
     .replace(/^\*\*([^*]+)\*\*$/, "$1")
     .trim();
 }
+const experienceHeading =
+  /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
+export function knownHeading(line: string) {
+  const title = clean(line.trim().replace(/:$/, ""))
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/:$/, "")
+    .trim();
+  if (/^(?:about me|career summary|executive summary|overview)$/i.test(title))
+    return "Summary";
+  if (
+    /^(?:competencies|core competencies|core skills|tools & technologies|technologies|skills & tools)$/i.test(
+      title,
+    )
+  )
+    return "Skills";
+  if (
+    /^(?:academic background|education & training|academic qualifications)$/i.test(
+      title,
+    )
+  )
+    return "Education";
+  if (experienceHeading.test(title)) return "experience";
+  if (/^(?:personal |professional )?(?:references?|referees?)\b/i.test(title))
+    return "References";
+  if (/^(?:contact|personal|basic) (?:details|information|info)$/i.test(title))
+    return "contact";
+  if (
+    /^(?:summary|professional summary|skills|technical skills|education|certifications|awards|projects|languages|community|references|referees|volunteering|interests|custom|contact|profile|additional information)$/i.test(
+      title,
+    )
+  )
+    return title;
+}
+
+export function sectionBoundary(line: string) {
+  return /^#{1,6}\s/.test(line.trim()) || !!knownHeading(line);
+}
+
 export function parts(line: string) {
   return clean(line)
     .split(/\s*(?:[|·•]|\t)\s*|\s+(?:[-–]|at)\s+|\s{2,}/i)
@@ -73,10 +147,11 @@ export function parts(line: string) {
 }
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
 const percentage = /^[+＋−－-]?\s*(?:\p{Nd}*[.,٫．，])?\p{Nd}+\s*[%％٪]/u;
+export const actionVerb = /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i;
 export function isAction(text: string) {
   return (
     percentage.test(text) ||
-    /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|responsible|i|we|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i.test(text) ||
+    actionVerb.test(text) || /^(?:responsible|i|we)\b/i.test(text) ||
     /^[a-zA-Z]+ed\s+[\p{Ll}\p{Nd}]/u.test(text)
   );
 }
@@ -88,15 +163,19 @@ function isPlace(value: string) {
     (!value.endsWith(".") || /,\s*\p{Lu}[\p{L}. ]*\.$/u.test(value))
   );
 }
-function isName(s: string) {
+function nameField(s: string, safe: (line: string) => boolean) {
   return (
     !!s &&
     s.length <= 90 &&
     !bullet.test(s) &&
-    safeLine(s) &&
+    safe(s) &&
     !/[!?;:]/.test(s) &&
     !narrative(s)
   );
+}
+const nameText = /[\p{L}\p{N}]/u;
+function isName(s: string) {
+  return nameText.test(s) && nameField(s, safeLine);
 }
 export function hasRole(s: string) {
   return (
@@ -127,9 +206,17 @@ function employerCandidate(value: string) {
   return isName(value) && (value === "3M" || !standaloneNumber(value));
 }
 
-export function employerBeforeTitle(line: string, next: string) {
-  return (
-    !/^#\s/.test(line.trim()) &&
+export function titleIndex(lines: string[], start: number) {
+  const line = lines[start] ?? "";
+  const depth = line.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
+  let index = start + 1;
+  if (depth) while (lines[index]?.trim() === "") index++;
+  const next = lines[index] ?? "";
+  const child = next.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
+  if (index > start + 1 && !child) return;
+  if (
+    depth !== 1 && !knownHeading(line) && !knownHeading(next) &&
+    (!child || (depth !== undefined && child > depth)) &&
     employerCandidate(clean(line)) &&
     !hasRole(line) &&
     !metadata(line) &&
@@ -137,7 +224,7 @@ export function employerBeforeTitle(line: string, next: string) {
     parts(next.replace(period, "")).every(
       (part) => title.test(part) || metadataOnly(part),
     )
-  );
+  ) return index;
 }
 
 function startsNumber(value: string) {
@@ -160,11 +247,11 @@ const connective = /and|or|from|to|for|with|using|by|across|through|throughout|w
 const leadingConnective = new RegExp(String.raw`^\s*(?:${connective.source})\s+`);
 const trailingConnective = new RegExp(String.raw`(?:,|\b(?:${connective.source}))\s*$`, "i");
 
-function connects(previous: string, line: string) {
+function connects(previous: string, line: string, role = hasRole) {
   return leadingConnective.test(line) || trailingConnective.test(previous) ||
     /\b(?:that|which|who)\s*$/.test(previous) ||
     /^\s*\p{Ll}+ed\s+by\s+/u.test(line) ||
-    (/\b(?:a|an|the)\s*$/i.test(previous) && hasRole(line) && !period.test(line)) ||
+    (/\b(?:a|an|the)\s*$/i.test(previous) && role(line) && !period.test(line)) ||
     (compactAmount.test(line) && followsMeasurementVerb(previous, line));
 }
 
@@ -182,9 +269,10 @@ function continuationPhrase(value: string) {
   return !!prefix && trailingConnective.test(prefix);
 }
 
-export function continuesBullet(previous: string, line: string) {
+export function continuesBullet(previous: string, line: string, legacy = false) {
+  const role = legacy ? legacyRole : hasRole;
   const value = clean(line);
-  const connected = connects(clean(previous), value);
+  const connected = connects(clean(previous), value, role);
   const wrapped = connected || /^\s/.test(line);
   const afterAbbreviation =
     /\b(?:(?:[a-z]\.){2,}|(?:etc|vs|inc|corp|ltd)\.)\s*$/i.test(previous) &&
@@ -194,26 +282,38 @@ export function continuesBullet(previous: string, line: string) {
   return (
     (!/[.!?]\s*$/.test(previous) || afterAbbreviation) &&
     (wrappedNumber || /^\p{Ll}/u.test(value) || (wrapped && /^\p{Lu}/u.test(value)) || continuationPhrase(value)) &&
-    !bullet.test(line) && safeLine(line) &&
+    !bullet.test(line) && (legacy ? legacySafe(line) : !sectionBoundary(line)) &&
     (!metadataOnly(line) ||
       (connected && value.includes(",") && isPlace(value) && !cityState.test(value))) &&
-    (!hasRole(line) || (connected && !period.test(line) && parts(line).length === 1)) &&
+    (!role(line) || (connected && !period.test(line) && parts(line).length === 1)) &&
     (connected || wrappedNumber || !isAction(value))
   );
 }
 
+function datedMetadata(line: string) {
+  const [range, suffix, extra] = clean(line).split(/\s*\|\s*/);
+  return extra === undefined && dateRange(range) &&
+    !!suffix && /^[\p{Lu}][\p{L} .'’-]{0,60}$/u.test(suffix) &&
+    safeLine(suffix) && !isAction(suffix) && !hasRole(suffix);
+}
+
+export function competingPeriods(header: string, first: string) {
+  return period.test(header.replace(period, "")) ||
+    (period.test(header) && metadataRow(first) && period.test(first));
+}
+
 function metadataRow(line: string) {
-  return !!line.trim() && !bullet.test(line) && metadataOnly(line);
+  return !!line.trim() && !bullet.test(line) && (metadataOnly(line) || datedMetadata(line));
 }
 
 export function startsRole(lines: string[], start: number, index: number) {
   const line = lines[index].trim();
   if (bullet.test(line)) return false;
-  if (index === start + 1 && employerBeforeTitle(lines[start], line)) return false;
+  if (titleIndex(lines, start) === index) return false;
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
   if (role && metadataRow(next)) return true;
-  const employer = employerBeforeTitle(line, next);
+  const employer = titleIndex(lines, index) !== undefined;
   const name = clean(line);
   const connected = connects(clean(lines[index - 1]), name);
   if (employer && !connected) {
@@ -222,7 +322,7 @@ export function startsRole(lines: string[], start: number, index: number) {
     const last = words[words.length - 1];
     const properName = /^(?:AG|LLC|Inc|Corp|Ltd|Labs)$/.test(last) ||
       (/\p{Lu}/u.test(words[0]) && (/\p{Lu}/u.test(last) || !/\p{L}/u.test(last)));
-    if (properName && !continuationPhrase(name) && describe(lines.slice(index, index + 5)).dates) return true;
+    if (properName && !continuationPhrase(name) && describe(lines, index).dates) return true;
   }
   if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;
@@ -234,61 +334,225 @@ export function startsRole(lines: string[], start: number, index: number) {
   return true;
 }
 
-export function describe(lines: string[]) {
+export function legacySafe(line: string) {
+  const text = clean(line).replace(bullet, "");
+  return !/@|https?:|!\[[^\]]*\]\(|^\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b|^(?:email|contact|phone|address|work authori[sz]ation|visa|references?|linkedin|github|portfolio)\b/i.test(text) &&
+    !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
+}
+
+export function legacyRole(line: string) {
+  return line.length < 240 && !bullet.test(line) &&
+    parts(line.replace(period, "")).some(part => legacyTitle.test(part) && nameField(part, legacySafe));
+}
+
+export function legacyHeader(lines: string[]) {
+  const [first, second = ""] = lines;
+  const company = (line: string) => nameField(clean(line), legacySafe) &&
+    (clean(line) === "3M" || !standaloneNumber(clean(line))) && !legacyRole(line) && !metadata(line);
+  const meta = (line: string) => !!line?.trim() && !bullet.test(line) && metadataOnly(line);
+  let count = 1;
+  if ((!/^#\s/.test(first.trim()) && company(first) && legacyRole(second) &&
+      parts(second.replace(period, "")).every(part => legacyTitle.test(part) || metadataOnly(part))) ||
+      (legacyRole(first) && parts(first).length === 1 && company(second) && meta(lines[2])))
+    count++;
+  while (count < 5 && meta(lines[count]) && !legacyRole(lines[count]) && legacySafe(lines[count])) count++;
+  return count;
+}
+
+export function describe(source: string[], start = 0) {
+  const child = titleIndex(source, start);
+  const limit = 5 + (child === undefined ? 0 : child - start - 1);
+  const lines = source.slice(start, start + limit);
   const head = lines[0] ?? "";
   const second = lines[1] ?? "";
   let count = 1;
-  if (employerBeforeTitle(head, second)) count++;
+  if (child !== undefined) count = child - start + 1;
   else if (
     hasRole(head) &&
     parts(head).length === 1 &&
-    employerCandidate(clean(second)) &&
+    !sectionBoundary(second) && employerCandidate(clean(second)) &&
     !hasRole(second) &&
     !metadata(second) &&
-    metadataRow(lines[2] ?? "")
+    !sectionBoundary(lines[2] ?? "") && metadataRow(lines[2] ?? "")
   )
     count++;
-  while (
-    count < lines.length &&
-    count < 5 &&
-    metadataRow(lines[count]) &&
-    !hasRole(lines[count]) &&
-    safeLine(lines[count])
-  )
-    count++;
+  let dates = lines.slice(0, count).map(row => row.match(period)?.[0]).find(Boolean) ?? "";
+  while (count < lines.length) {
+    let index = count;
+    while (lines[index]?.trim() === "") index++;
+    const row = lines[index];
+    if (!row || sectionBoundary(row) || !metadataRow(row) || hasRole(row) || !safeRoleLine(row)) break;
+    const range = row.match(period)?.[0];
+    if (range && dates) break;
+    dates ||= range ?? "";
+    count = index + 1;
+  }
+  return describeHeading(lines.slice(0, count), dates, false);
+}
+
+export function describeHeading(lines: string[], dates: string, legacy: boolean) {
+  const roleTitle = legacy ? legacyTitle : title;
+  const safe = legacy ? legacySafe : safeLine;
+  const role = legacy ? legacyRole : hasRole;
   let canInherit = true;
   let employer = "",
     job = "",
-    dates = "",
     location = "",
     team = "";
-  for (const row of lines.slice(0, count)) {
+  for (const row of lines) {
     const date = row.match(period)?.[0];
-    if (date) dates = date;
-    for (const part of parts(date ? row.replace(date, "") : row)) {
+    for (const part of parts(date ? clean(row).replace(date, "") : row)) {
       const label = part.match(metadataLabel);
       const key = label?.[1].toLowerCase();
       const value = label ? part.slice(label[0].length) : part;
+      if (!nameText.test(value)) continue;
       if (key === "team") team = value;
       else if (key === "location") location = value;
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
-      else if (title.test(part) && isName(part)) job = part;
+      else if (roleTitle.test(part) && nameField(part, safe)) job = part;
       else if (startsNumber(part) && part !== "3M") canInherit = false;
-      else if (!employer && isName(part) && (!metadata(row) || hasRole(row)))
+      else if (!employer && nameField(part, safe) && (!metadata(row) || role(row)))
         employer = part;
     }
   }
-  return { employer, canInherit, title: job, dates, location, team, count };
+  return { employer, canInherit, title: job, dates, location, team, count: lines.length };
 }
+
+function plainLabel(text: string) {
+  return text.replace(/[*~`]/g, "").replace(/(?<=\p{L})_+(?=\p{L})/gu, " ").replace(/_/g, "").trim();
+}
+
+export function wrappedPrivateLabel(line: string, next: string) {
+  const pair = plainLabel(clean(line)) + "\n" + plainLabel(clean(next));
+  return [...pair.matchAll(privateToken)].some(match => match[0].includes("\n"));
+}
+
+export function emptyPrivateLabel(line: string) {
+  const label = plainLabel(clean(line).replace(bullet, ""));
+  if (/[:：=＝|·•▪●◦\p{Pd}]$/u.test(label)) return true;
+  const start = label.search(privateToken);
+  return start >= 0 && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label.slice(start));
+}
+
 export function safeLine(line: string) {
   const text = clean(line).replace(bullet, "");
-  return !privateLine.test(text) && !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
+  const plain = plainLabel(text);
+  const normalized = plain.replace(/\s+/g, " ");
+  for (const match of plain.matchAll(privateToken)) {
+    const before = plain.slice(0, match.index);
+    const after = plain.slice(match.index + match[0].length);
+    const predicate = before.replace(/^(?:i|we) /i, "");
+    if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
+    if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&
+        (actionVerb.test(predicate) || /^used\b/i.test(predicate))) continue;
+    if (!isAction(plain)) return false;
+    if (/^(?:email campaigns?|social media|phone support|contact cent(?:er|re))\b/.test(plain.slice(match.index))) continue;
+    if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
+    if (/\bto $/i.test(before) && match[0] === "address" && /^ \p{Ll}/u.test(after)) continue;
+    return false;
+  }
+  return !privateLine.test(normalized) &&
+    !privateLabel.test(plain) && !qualifiedLabel.test(plain) &&
+    !formattedLabel.test(text.replace(/\s+/g, " ")) &&
+    !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }
+
+export function safeRoleLine(line: string) {
+  if (/location\s*:/i.test(line) && !bullet.test(line) && (metadataOnly(line) || hasRole(line)))
+    return safeLine(line.replace(/(^|\|)\s*location\s*:/gi, "$1"));
+  return safeLine(line);
+}
+
 export function narrative(value: string) {
   const text = clean(value);
   return (
     isAction(text) ||
     (/[.!?]$/.test(text) && !corporateSuffix.test(text) && !isPlace(text))
   );
+}
+
+function dateRange(line: string) {
+  const value = clean(line);
+  return value.match(period)?.[0] === value;
+}
+
+// Compare only explicitly supplied precision. A year-only endpoint spans
+// its whole year. An open end is valid only inside another open stretch.
+function monthIndex(value: string, end: boolean) {
+  if (ongoing.includes(value.toLowerCase())) return Infinity;
+  const year = value.match(/(?:19|20)\d{2}/)?.[0];
+  if (!year) return NaN;
+  const name = value.match(/^[a-z]{3}/i)?.[0].toLowerCase();
+  const numeric = value.match(/^([0-9]{1,2})\//)?.[1] ?? value.match(/[-/]([0-9]{1,2})$/)?.[1];
+  const month = name ? "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(name) + 1
+    : numeric ? Number(numeric) : end ? 12 : 1;
+  return month >= 1 && month <= 12 ? Number(year) * 12 + month : NaN;
+}
+
+export function withinPeriod(parent: string, child: string) {
+  const dates = clean(child);
+  if (!dateRange(parent) || !dateRange(dates)) return false;
+  const [, from, to] = parent.match(period)!;
+  const [, began, ended] = dates.match(period)!;
+  const start = monthIndex(began, false);
+  const end = monthIndex(ended, true);
+  return monthIndex(from, false) <= start && start <= end && end <= monthIndex(to, true);
+}
+
+export const companySuffix =
+  /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies|GmbH|PLC|LLP|AG)\.?$/i;
+
+const leadershipTitle = /\b(?:head|chief)\s+of\s+\p{L}/iu;
+
+export function headingValue(label: string) {
+  return clean(label).replace(/[:：]+$/, "").replace(/^([*_~`]{1,3})([^*_~`]+)\1$/, "$2").replace(/[:：]+$/, "").trim();
+}
+
+// A nested label can start a different job. Check each heading fragment
+// without interpreting the title or company as a new structured field.
+export function possibleJob(label: string, nested = false) {
+  const value = headingValue(label);
+  if (/^(?:distributed|embedded|operating) systems$/i.test(value)) return false;
+  const heading = value !== label.trim();
+  const action = isAction(value);
+  const fields = parts(value).flatMap(field =>
+    field.split(/[▪●◦◆‣►▸○■✓✔]|\s+\/|\/\s+/).map(clean).filter(Boolean));
+  const fragments = fields.flatMap(field => field.split(/[,，()（）/:：]/).map(headingValue).filter(Boolean));
+  const prose = /\b(?:with|for|from|by|a|an|the|our|their|your|my|using|not|never)\b/i;
+  if (fragments.some((part, index) => {
+    const subject = part.split(prose, 1)[0].trim();
+    const role = subject.split(/\s+of\s+/i, 1)[0];
+    if (!leadershipTitle.test(subject) && !title.test(role) && !title.test(subject)) return false;
+    if (action && /^(?:mentored|hired)\s/i.test(part)) return false;
+    if (fragments.length > 1) return fragments.some((other, i) => i !== index && isName(other));
+    if (/[.!?]$/.test(part)) return false;
+    if (!action || /^managed\s+services\s+/i.test(subject)) return true;
+    return (heading || nested) && !/\b(?:as|to)\b/i.test(part);
+  })) return true;
+  if (action || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
+  if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;
+  const projectPhase = fields.length === 1 && fragments.length === 2 &&
+    /^project\s+.+[(（]\s*phase\s+[^()（）]+[)）]$/i.test(value);
+  if (fragments.length > 1 && !projectPhase && !prose.test(value) &&
+      (fields.length > 1 || /[,，()（）]/.test(value)) && fragments.every(isName)) return true;
+  return fragments.some(fragment =>
+    (occupation.test(fragment) && !prose.test(fragment) && isName(fragment)) ||
+    (companySuffix.test(fragment) && /\p{Lu}\S*\s+\p{Lu}\S*$/u.test(fragment)));
+}
+
+export function contextJob(value: string) {
+  return (occupation.test(value) || leadershipTitle.test(value)) && possibleJob(value);
+}
+
+export function nestedBullet(lines: string[], index: number) {
+  let next = index + 1;
+  while (lines[next]?.trim() === "") next++;
+  const child = lines[next];
+  if (child && bullet.test(child) && child.search(/\S/) > lines[index].search(/\S/)) return child;
+}
+
+export function roleInList(lines: string[], index: number) {
+  const line = lines[index];
+  return bullet.test(line) && possibleJob(line.split("\n")[0].replace(bullet, ""), !!nestedBullet(lines, index));
 }

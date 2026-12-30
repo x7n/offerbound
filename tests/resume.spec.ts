@@ -714,7 +714,7 @@ test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await page.goto("/");
   const today = page.getByRole("heading", { name: "Today" });
   const enter = page.getByRole("link", { name: "Experience" });
-  const importer = page.getByRole("heading", { name: /Bring your/ });
+  const importer = page.getByRole("heading", { name: "Upload a resume" });
   const studio = page.getByRole("heading", { name: "Your resume" });
   await expect(today).toBeVisible();
   await enter.press("Enter");
@@ -1759,6 +1759,14 @@ for (const mode of ["locally", "in another tab", "after navigating away"]) {
     })).toEqual([0,0,0]);
   });
 }
+
+test("source review attributes exact bullet and Markdown rows to saved skills", async ({ page }) => {
+  const rows = "- Python\n**Tools:** CAD\n1. **Languages:** SQL";
+  await start(page, false, "## Skills\n" + rows);
+  await page.getByText("Review source matches and unassigned text").click();
+  const skills = page.locator("article").filter({ hasText: "Skills · Line 2" });
+  await expect(skills.locator(".response")).toHaveJSProperty("textContent", rows);
+});
 
 test("source review retains unassigned lines without a story action", async ({ page }) => {
   await start(page, false, "Sam Rivera\nSenior Engineer\nSeattle, WA\nsam@example.test");

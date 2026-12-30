@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { prepare, useScope, type Entry } from "./Sharing";
 import type { Workspace } from "../plan";
-import { FileUp } from "lucide-react";
 import { create, type Recognition, type Resume } from "./store";
 
 export default function Import({
@@ -19,9 +18,11 @@ export default function Import({
   onCreate: (r: Resume, entry?: Entry) => void;
   onCancel?: () => void;
 }) {
-  const { destination, controls } = useScope(workspace);
+  const { destination, controls } = useScope(workspace, true);
+  const [pasting, setPasting] = useState(false);
   const [paste, setPaste] = useState("");
   const [file, setFile] = useState<File>();
+  const showPaste = pasting || !!paste || !!file || !destination;
   const [error, setError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
@@ -129,12 +130,7 @@ export default function Import({
   return (
     <div className="studio">
       <div className="intake-wrap">
-        <span className="cap">Resume studio</span>
-        <h1 tabIndex={-1}>
-          Bring your <em>resume.</em>
-        </h1>
-        {!destination && <p>Choose a file or paste text to fill your resume template.</p>}
-        <fieldset disabled={!!status}>{controls}</fieldset>
+        <h1 tabIndex={-1}>Upload a resume</h1>
         <input
           hidden
           ref={picker}
@@ -170,13 +166,10 @@ export default function Import({
             extract(e.dataTransfer.files, destination);
           }}
         >
-          {status ? (
-            <span className="orb3" aria-hidden="true" />
-          ) : (
-            <span className="symbol">
-              <FileUp aria-hidden="true" />
-            </span>
-          )}
+          <h2>Drop your resume here</h2>
+          <small>Text PDF, Word (.docx), Markdown or TXT</small>
+          <fieldset disabled={!!status}>{controls}</fieldset>
+          {status && <span className="orb3" aria-hidden="true" />}
           <div role="status">{status}</div>
           {file && (
             <>
@@ -192,64 +185,83 @@ export default function Import({
               </button>
             </>
           )}
-          <label>
-            Drop a file or paste your resume
-            <textarea
-              aria-label="Paste resume"
-              spellCheck={false}
-              placeholder="Paste resume text here"
-              rows={paste ? 5 : 2}
-              className="intake"
-              disabled={!!status}
-              value={paste}
-              onPaste={(e) => {
-                const text = e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
-                if (!paste && text.trim()) {
-                  e.preventDefault();
-                  void start(text, file, undefined, destination);
-                }
-              }}
-              onChange={(e) => {
-                setPaste(e.target.value);
-                setError("");
-              }}
-            />
-          </label>
+          {showPaste && (
+            <label>
+              Resume text
+              <textarea
+                autoFocus={pasting}
+                aria-label="Paste resume"
+                spellCheck={false}
+                placeholder="Paste resume text here"
+                rows={paste ? 5 : 2}
+                className="intake"
+                disabled={!!status}
+                value={paste}
+                onPaste={(e) => {
+                  const text = e.clipboardData
+                    .getData("text/plain")
+                    .replace(/\r\n?/g, "\n");
+                  if (!paste && text.trim()) {
+                    e.preventDefault();
+                    void start(text, file, undefined, destination);
+                  }
+                }}
+                onChange={(e) => {
+                  setPaste(e.target.value);
+                  setError("");
+                }}
+              />
+            </label>
+          )}
           {error && <p role="alert">{error}</p>}
           {status ? (
             status !== "Saving original" && (
               <button onClick={cancel}>Cancel import</button>
             )
           ) : (
-            <button
-              className="main"
-              disabled={paste.length > 100000 || (!!file && !paste.trim())}
-              onClick={() => {
-                if (paste.trim())
-                  void start(paste, file, undefined, destination);
-                else {
-                  picker.current?.click();
+            <div className="actions">
+              <button
+                className="main"
+                disabled={
+                  paste.length > 100000 ||
+                  ((!!file || pasting) && !paste.trim())
                 }
-              }}
-            >
-              {paste.trim() || file
-                ? destination
-                  ? "Scan resume"
-                  : "Review input"
-                : destination
-                  ? "Choose file and scan"
-                  : "Choose file"}
-            </button>
+                onClick={() => {
+                  if (paste.trim())
+                    void start(paste, file, undefined, destination);
+                  else {
+                    picker.current?.click();
+                  }
+                }}
+              >
+                {paste.trim() || file || pasting
+                  ? destination
+                    ? "Scan pasted text"
+                    : "Review input"
+                  : destination
+                    ? "Choose file and scan"
+                    : "Choose file"}
+              </button>
+              {!showPaste && (
+                <button onClick={() => setPasting(true)}>Paste text</button>
+              )}
+              {pasting && (
+                <button
+                  onClick={() => {
+                    setPaste("");
+                    setPasting(false);
+                    setError("");
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           )}
-          <small>PDF, Word (.docx), Markdown or TXT</small>
           <small>Up to 5 MB · 50 PDF pages · 100,000 characters</small>
         </section>
         {!paste.trim() && !file && !status && (
-          <button
-            className="link"
-            disabled={!onBlank}
-            onClick={onBlank}
-          >
+          <button className="link" disabled={!onBlank} onClick={onBlank}>
             Start a blank resume
           </button>
         )}

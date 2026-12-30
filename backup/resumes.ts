@@ -1,8 +1,8 @@
 import { openDB } from "idb";
 import { z } from "zod";
-import { sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
+import { promotionSource, sourceChecks, libraryLock, hasResumeContent, type Original, type Draft, type ResumeVersion } from "../resume/store";
 import { requiresCitation } from "../resume/evaluation";
-import { backupConfirmation, clearRole, confirmation } from "../resume/protocol";
+import { backupConfirmation, savedRole, confirmation } from "../resume/protocol";
 import { emptyTemplate, template } from "../resume/template";
 
 const text = z.string();
@@ -62,35 +62,58 @@ export const version = content.extend({
 
 export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], original?: Original): Original {
   const checks = original && sourceChecks(original);
-  const blocks = new Set<string>();
-  const retained = new Map<string | undefined, ReturnType<typeof sourceChecks>["supports"]>();
-  function retain(block?: string) {
-    if (!block || blocks.has(block) || !clearRole(block)) return;
+  const blocks = new Map<string, string[]>();
+  const promotions = new Map<string, string>();
+  function retain(block: string) {
+    if (blocks.has(block)) return;
     if (checks && !checks.contains(block))
       throw new Error("Missing source block");
-    blocks.add(block);
+    blocks.set(block, []);
   }
-  for (const { companies } of records) {
-    for (const { employer, roles } of companies) {
-      for (const role of roles) {
-        retain(role.sourceBlock);
-        for (const item of role.stories) {
-          retain(item.origin?.block);
-          if (!item.approved) continue;
-          const cited = requiresCitation(item);
-          const block = item.proposal ? item.origin?.block : role.sourceBlock;
-          if (!retained.has(block))
-            retained.set(block, sourceChecks({ text: "", blocks: block ? [block] : [] }).supports);
-          const supports = retained.get(block)!;
-          if ((cited && (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
-              !supports(item, { employer, ...role }) ||
-              (checks && !checks.supports(item, { employer, ...role })))
-            throw new Error("Unverified resume citation");
-        }
+  const history = records.map(({ companies }) => {
+    const groups = companies.map(({ roles }) => roles.flatMap(role => {
+      const sources = new Set([role.sourceBlock, ...role.stories.map(item => item.origin?.block)]);
+      return [...sources].filter((block): block is string => !!block && savedRole(block));
+    }));
+    const citations = groups.flat();
+    citations.forEach(retain);
+    return { groups, citations };
+  });
+  const approved = records.flatMap(({ companies }) => companies.flatMap(({ employer, roles }) =>
+    roles.flatMap(role => role.stories.filter(item => item.approved).map(item => ({
+      item, role, employer, block: item.proposal ? item.origin?.block : role.sourceBlock,
+    })))));
+  for (const { item, role, employer, block } of approved) {
+    if (!block || !item.proposal || item.origin?.employer || !role.sourceEmployer) continue;
+    if (promotions.has(block)) {
+      if (promotions.get(block) !== employer) throw new Error("Ambiguous promotion");
+      continue;
+    }
+    let parentBlock: string | undefined;
+    for (const { groups, citations } of history) {
+      if (!citations.includes(block)) continue;
+      if (citations.filter(row => row.includes(block)).length !== 1)
+        throw new Error("Ambiguous promotion");
+      for (const group of groups) {
+        const parent = promotionSource(group, block);
+        if (!parent) continue;
+        if (parent.employer !== employer) throw new Error("Ambiguous promotion");
+        parentBlock ??= parent.block;
       }
     }
+    if (!parentBlock) throw new Error("Missing promotion source");
+    blocks.get(parentBlock)!.push(block);
+    promotions.set(block, employer);
   }
-  return { name: "Untitled resume", blank: true, text: "", blocks: [...blocks] };
+  const ordered = [...blocks].flatMap(([block, children]) => promotions.has(block) ? [] : [block, ...children]);
+  const retained = sourceChecks({ text: "", blocks: ordered });
+  for (const { item, role, employer, block } of approved) {
+    if ((requiresCitation(item) && (!block || !blocks.has(block) || !item.excerpt || !!item.proposal !== !!item.origin)) ||
+        !retained.supports(item, { employer, ...role }) ||
+        (checks && !checks.supports(item, { employer, ...role })))
+      throw new Error("Unverified resume citation");
+  }
+  return { name: "Untitled resume", blank: true, text: "", blocks: ordered };
 }
 
 function legacyTemplate(value: unknown) {

@@ -132,12 +132,21 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   type Story = { text: string; employer: string; role: string; title?: string };
   const versions = new Map<string, { name: string; number: number; stories: Map<string, Story> }>();
   const key = (r: { resumeId: string; versionId: string }) => JSON.stringify([r.resumeId, r.versionId]);
-  for (const r of [...data.drafts, ...data.versions]) {
+  const records = [...data.drafts, ...data.versions];
+  const histories = new Map<string, typeof records>();
+  for (const record of records) {
+    const history = histories.get(record.resumeId) ?? [];
+    history.push(record);
+    histories.set(record.resumeId, history);
+  }
+  for (const history of histories.values()) {
     try {
-      restoredOriginal([r]);
+      restoredOriginal(history);
     } catch {
       throw new BackupError("Cannot verify approved resume evidence. Check contributions, wording, numbers and cited role or proposal blocks. Original documents are excluded.");
     }
+  }
+  for (const r of records) {
     const ids = new Set<string>();
     const stories = new Map<string, Story>();
     function unique(id: string) {

@@ -5,7 +5,7 @@ import { providers, type Provider } from "../agents";
 import { defaultModel, modelConsentKey, type Workspace } from "../plan";
 import { readTemplate } from "./template";
 import { sourceFacts } from "./protocol";
-import { safeLine } from "./roles";
+import { safeLine, safeRoleLine } from "./roles";
 import {
   scanFieldLimit,
   scanStoryCount,
@@ -38,7 +38,7 @@ export type Approval = {
 };
 export type Entry = { approval?: Approval; message: string };
 
-export function useScope(workspace: Workspace) {
+export function useScope(workspace: Workspace, intake = false) {
   const { plan } = workspace;
   const model = defaultModel(plan);
   const key = modelConsentKey(plan, model);
@@ -76,21 +76,18 @@ export function useScope(workspace: Workspace) {
               checked={profile}
               onChange={(e) => setProfile(e.target.checked)}
             />
-            Include Profile for extraction only (name, email, phone, location,
-            work authorization and links)
+            Include Profile for extraction only
+            {profile && " (name, email, phone, location, work authorization and links)"}
           </label>
           <p>
-            Choosing, dropping, pasting or starting a scan sends recognized
-            skills, experience, education, summary,
-            projects, awards, certifications and languages
-            {profile ? " plus Profile" : ""} to{" "}
-            {providers[selected.provider].name}.{" "}
-            {profile ? "" : "Profile stays local. "}These sections may contain personal details.
+            {intake ? "Choosing, dropping or pasting sends" : "Scanning sends"} recognized
+            skills, experience, education, summary, projects, awards, certifications
+            and languages{profile ? " plus Profile" : ""} to {providers[selected.provider].name} to scan.
+            {!profile && " Profile stays local."}
           </p>
           <small>
-            Local scope and impact checks precede one overall review of validated
-            experience only. Unrecognized experience may be omitted. Up to two
-            calls may use your allowance. The file stays here.
+            Text may contain personal details. Only validated experience goes to
+            review. Up to two calls. The file stays here.
           </small>
         </>
       ) : model && <p>Nothing is sent. Clear “Keep everything local” to scan.</p>}
@@ -141,10 +138,10 @@ export function prepare(
       "iu",
     ),
   );
-  function safeValue(value: string) {
+  function safeValue(value: string, check = safeLine) {
     return (
       value.length <= scanFieldLimit &&
-      value.split("\n").every(safeLine) &&
+      value.split("\n").every(check) &&
       !privateValues.some((pattern) => pattern.test(value))
     );
   }
@@ -167,7 +164,7 @@ export function prepare(
     .filter(row => !factAt(row.text, row.offset))
     .map(row => row.text));
   for (const { text: block, scanText, offset } of blocks) {
-    if (safeValue(block) && scanRole(block) && !incomplete.has(block) &&
+    if (safeValue(block, safeRoleLine) && scanRole(block) && !incomplete.has(block) &&
         (scanText === block || (scanRole(scanText) && factAt(scanText, offset)))) {
       task.experience.push(scanText);
       if (scanText !== block) localBlocks.set(scanText, block);
@@ -175,7 +172,12 @@ export function prepare(
   }
   for (const part of ["education", "summary"] as const) {
     if (eligible(t[part])) task[part] = t[part];
-    else omitted = true;
+    else if (part === "summary" && safeValue(t.summary)) {
+      for (const value of t.summary.split("\n").filter(line => line.trim())) {
+        if (eligible(value)) task.sections.push({ label: "Summary", value });
+        else omitted = true;
+      }
+    } else omitted = true;
   }
   for (const part of ["skills", "sections"] as const)
     for (const pair of t[part]) {
@@ -184,7 +186,7 @@ export function prepare(
         !/^(projects|awards|certifications|languages)$/i.test(pair.label)
       )
         continue;
-      if (eligible(pair.label) && eligible(pair.value)) task[part].push(pair);
+      if (eligible(pair.label) && safeLine(pair.label + ":") && eligible(pair.value)) task[part].push(pair);
       else omitted = true;
     }
   const count = scanStoryCount(task.experience);

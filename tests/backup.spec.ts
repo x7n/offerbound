@@ -2174,3 +2174,48 @@ test("restoring an unrelated target preserves unfinished Work Experience stories
   await click("Save story");
   await expect(page.getByText("Saved in this browser")).toBeVisible();
 });
+
+for (const missing of ["promotions", "parents", "intermediate roles"])
+test("history-only " + missing + " retain the verified employer through restore and another backup", async ({ page }) => {
+  const data = legacyBackup();
+  const cedar = data.drafts[0].companies[0];
+  const first = cedar.roles[0];
+  Object.assign(first, { sourceBlock: "Cedar | Engineer\n- Built a dashboard" });
+  first.stories[0].excerpt = first.stories[0].contribution;
+  const oak = { id: crypto.randomUUID(), employer: "Oak", roles: [{
+    ...first, id: crypto.randomUUID(), sourceBlock: "Oak | Engineer\n- Built a dashboard",
+    stories: [{ ...first.stories[0], id: crypto.randomUUID() }],
+  }] };
+  data.drafts[0].companies.push(oak);
+  data.drafts[0].companies = structuredClone(data.drafts[0].companies);
+  const block = "Senior Engineer\n- Led hiring.";
+  const promotion = {
+    ...first, id: crypto.randomUUID(), title: "Senior Engineer", sourceEmployer: "Cedar", sourceBlock: block,
+    stories: [{ ...first.stories[0], id: crypto.randomUUID(), wording: "Led hiring.", contribution: "Led hiring.",
+      excerpt: "Led hiring.", proposal: "Led hiring.",
+      origin: { block, employer: "", title: "Senior Engineer", team: "", dates: "" } }],
+  };
+  cedar.roles.push(promotion);
+  const conflict = structuredClone(data);
+  const other = { ...promotion, sourceEmployer: "Oak" };
+  conflict.drafts[0].companies[1].roles.push(other);
+  await page.goto("/agents");
+  await inspect(page, conflict);
+  await expect(page.getByText(/Cannot verify approved resume evidence/)).toBeVisible();
+  if (missing === "parents") data.drafts[0].companies[0].roles = [promotion];
+  if (missing === "intermediate roles") {
+    data.drafts[0].companies[0].roles.push(promotion);
+    const intermediate = {
+      ...first, id: crypto.randomUUID(), title: "Designer",
+      sourceBlock: "Cedar | Designer\n- Built a dashboard",
+      stories: [{ ...first.stories[0], id: crypto.randomUUID() }],
+    };
+    cedar.roles.splice(1, 0, intermediate);
+  }
+  await inspect(page, data);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const saved = JSON.parse(await download(page));
+  expect(saved.versions).toContainEqual(data.versions[0]);
+  expect(saved.drafts[0].companies).toEqual(data.drafts[0].companies);
+});

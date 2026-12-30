@@ -4,8 +4,8 @@ import { settlePlan, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
-import { bullet, describe, readPeriod } from "./roles";
-import { clearRole, storyRows } from "./protocol";
+import { bullet, describe, describeHeading, readPeriod } from "./roles";
+import { clearRole, savedCitation, storyRows } from "./protocol";
 import {
   template,
   emptyTemplate,
@@ -187,11 +187,27 @@ type StoryRole = Association & Pick<Role, "sourceBlock" | "sourceEmployer">;
 
 type Source = Pick<Original, "text" | "blocks">;
 
+function savedHeading(block: string) {
+  const citation = savedCitation(block);
+  return citation.valid && citation.structured && citation.legacy
+    ? describeHeading(citation.header.split("\n"), "", true)
+    : describe(block.split("\n"));
+}
+
+export function promotionSource(blocks: string[], block: string) {
+  const matches = blocks.filter(row => row.includes(block));
+  if (matches.length !== 1 || matches[0] !== block) return;
+  for (let i = blocks.indexOf(block) - 1; i >= 0; i--) {
+    const heading = savedHeading(blocks[i]);
+    if (heading.employer) return { block: blocks[i], employer: heading.employer };
+    if (!heading.canInherit) return;
+  }
+}
+
 export function sourceChecks({ text, blocks }: Source) {
   const complete = new Map<string, boolean>();
   const distinct = new Map<string, boolean>();
   const roleMasks = new Map<string, ReturnType<typeof roleMetrics> | undefined>();
-  const employers = new Map<string, boolean>();
   let parsed: ReturnType<typeof sourceFacts> | undefined;
   const segment = () => parsed ??= sourceFacts(text);
 
@@ -210,6 +226,19 @@ export function sourceChecks({ text, blocks }: Source) {
     return distinct.get(block)!;
   }
 
+  function inheritedCitation(block: string, employer: string) {
+    const promotion = savedHeading(block);
+    if (!promotion.canInherit || promotion.employer || !promotion.title) return false;
+    if (blocks) return promotionSource(blocks, block)?.employer === employer;
+    const start = text.indexOf(block);
+    if (start < 0 || start !== text.lastIndexOf(block)) return false;
+    const end = start + block.length;
+    const following = text.indexOf("\n", end);
+    return !text.slice(text.lastIndexOf("\n", start - 1) + 1, start).trim() &&
+      !text.slice(end, following < 0 ? text.length : following).trim() &&
+      containsFact(text.slice(0, start), employer, segment().metrics);
+  }
+
   function supports(item: Story, role: StoryRole) {
     if (
       !item.contribution.trim() ||
@@ -224,8 +253,8 @@ export function sourceChecks({ text, blocks }: Source) {
       if (block) {
         if (!contains(block)) return false;
         if (!roleMasks.has(block)) {
-          const valid = describe(block.split("\n")).title && clearRole(block);
-          roleMasks.set(block, valid ? roleMetrics(block, roleLines(block)[0]) : undefined);
+          const { valid, structured, header } = savedCitation(block);
+          roleMasks.set(block, valid && structured ? roleMetrics(block, header) : undefined);
         }
         const mask = roleMasks.get(block);
         return !!mask && citedEvidence(block, item, mask);
@@ -236,12 +265,8 @@ export function sourceChecks({ text, blocks }: Source) {
     const { origin } = item;
     if (!origin) return false;
     const inherited = !origin.employer && role.sourceEmployer;
-    if (inherited) {
-      if (role.sourceBlock !== origin.block || !unique(origin.block)) return false;
-      if (!employers.has(inherited))
-        employers.set(inherited, containsFact(text, inherited, segment().metrics));
-      if (!employers.get(inherited)) return false;
-    }
+    if (inherited && (role.sourceBlock !== origin.block ||
+        !inheritedCitation(origin.block, inherited))) return false;
     return (
       role.employer === (inherited || origin.employer) &&
       role.title === origin.title &&
@@ -452,9 +477,9 @@ export function localCompanies(text: string) {
   let previous: { company: Company; end: number } | undefined;
   for (const { text: block, start, end } of experienceRanges(text).slice(0, 100)) {
     const lines = block.split("\n");
-    const { employer, canInherit, title, dates, team, location, count } = describe(lines);
+    const { employer, canInherit, title, dates, team, location } = describe(lines);
     if (!title || !clearRole(block)) continue;
-    const bodies = storyRows(lines.slice(count));
+    const bodies = storyRows(roleLines(block).slice(1));
     if (bodies.length > 80) continue;
     // A second title immediately below the first role can be a promotion.
     // Only carry the company inside the same uninterrupted source group.
@@ -664,7 +689,9 @@ export function appendSection(
   selection: string,
   checks: ReturnType<typeof sourceChecks>,
 ) {
-  for (const { employer, title, team, dates, ...item } of output.stories) {
+  const applied: Story[] = [];
+  for (const row of output.stories) {
+    const { employer, title, team, dates, ...item } = row;
     const association = { employer, title, team, dates };
     const block = matchingBlock(selection, item, association);
     if (!block || !checks.contains(block)) throw new Error("Missing source role");
@@ -700,7 +727,7 @@ export function appendSection(
         !role.location &&
         sameRole(role) &&
         role.stories.every(
-          (s) => !s.origin || roleLines(s.origin.block)[0] === heading,
+          (s) => !s.origin || savedCitation(s.origin.block).header === heading,
         ),
     );
     if (!job) {
@@ -714,17 +741,27 @@ export function appendSection(
           (item.excerpt.includes(s.contribution) &&
             s.contribution.includes(item.contribution))),
     );
-    const proposal = {
-      ...item,
-      id: crypto.randomUUID(),
-      origin: { block, ...association },
-      proposal: item.wording,
-      approved: false,
-    };
-    if (detected)
-      Object.assign(detected, proposal, { id: detected.id, detected: false });
-    else job.stories.push(proposal);
+    applied.push(applyProposal(job, block, row, detected));
   }
+  return applied;
+}
+
+export function applyProposal(
+  job: Role,
+  block: string,
+  { employer, title, team, dates, ...item }: Extract<Output, { stories: unknown }>["stories"][number],
+  detected?: Story,
+) {
+  const proposal = {
+    ...item,
+    id: detected?.id ?? crypto.randomUUID(),
+    origin: { block, employer, title, team, dates },
+    proposal: item.wording,
+    approved: false,
+  };
+  if (detected) return Object.assign(detected, proposal, { detected: false });
+  job.stories.push(proposal);
+  return proposal;
 }
 
 export type Change = (edit: (draft: Draft) => void) => void;
