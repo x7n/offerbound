@@ -36,12 +36,27 @@ export const signal = z.object({
   source: z.string(),
   notes: z.string(),
 });
+export const categoryLabels = {
+  ownership: "Ownership & initiative",
+  results: "Delivering results",
+  collaboration: "Collaboration",
+  influence: "Communication & influence",
+  conflict: "Conflict & feedback",
+  judgment: "Judgment & trade-offs",
+  customer: "Customer focus",
+  learning: "Learning & adaptability",
+  lead: "Leadership & coaching",
+  problems: "Problem solving",
+};
+const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]);
 export const prompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
   version: z.number().int().positive().optional(),
   focus: z.array(focus).optional(),
   criteria: z.array(z.string()).optional(),
+  categoryIds: z.array(category).optional(),
+  companies: z.union([z.literal("all"), z.array(z.uuid()).min(1)]).optional(),
   text: nonblank,
   detail: z.string(),
   roles: z.array(z.uuid()),
@@ -348,6 +363,19 @@ export function comparePreparation(a: PreparationCandidate, b: PreparationCandid
   );
 }
 
+// The original company owns the record and its role restrictions. Other
+// targets practice the same question with their own roles and history.
+export function companyQuestions(plan: Plan, company: Company) {
+  return plan.companies.flatMap(owner =>
+    (owner.questions ?? []).flatMap(original => {
+      const scope = original.companies ?? [owner.id];
+      if (scope !== "all" && !scope.includes(company.id)) return [];
+      const question = owner.id === company.id ? original : { ...original, roles: [] };
+      return [{ owner, original, question }];
+    }),
+  );
+}
+
 export function preparation(
   company: Company,
   role: Role,
@@ -356,6 +384,7 @@ export function preparation(
   now: string,
 ) {
   const records = history(plan);
+  const library = companyQuestions(plan, company).map(entry => entry.question);
   const dates = (company.applications ?? [])
     .filter((a) => a.role === role.id)
     .flatMap((a) =>
@@ -392,7 +421,7 @@ export function preparation(
     const schedule = dates
       .filter((s) => (s.expected ?? s.id) === r.id && s.active)
       .sort(compareSlots)[0];
-    const questions = (company.questions ?? []).filter(
+    const questions = library.filter(
       (q) =>
         (q.type === r.type || r.type === "Other") &&
         (!q.roles.length || q.roles.includes(role.id)),

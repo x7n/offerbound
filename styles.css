@@ -1017,3 +1017,52 @@ span.agent-chip { background: var(--canvas); }
 .runbook-dialog h2 { margin: 0; }
 .runbook-dialog textarea { height: min(300px, 42dvh); font: 0.875rem/1.55 ui-monospace, monospace; }
 .runbook-dialog .book-line { margin-block: 6px; }
+
+.question-field { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.question-field legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
+.question-field legend small { display: inline; margin-left: 6px; }
+.question-field .check { margin: 4px 0 0; }
+.question-picker { position: relative; }
+.question-picker > input { margin: 0; }
+.question-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.question-tags:not(:empty) { margin-block: 6px 10px; }
+.question-tags > span { min-width: 0; }
+.question-tags button, .question-tags small {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: var(--compact);
+}
+.question-tags button span { font-size: 1rem; line-height: 1; }
+.question-options {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  z-index: 1;
+  max-height: min(30vh, 15rem);
+  overflow: auto;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--control-radius);
+  box-shadow: 0 6px 16px #0002;
+}
+.question-options button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  color: var(--ink);
+  background: transparent;
+}
+.question-options button:is(:hover, [aria-selected="true"]) { background: var(--accent-bg); color: var(--accent); }
+.question-options small { display: block; padding: 8px; }
+.question-roles { padding: 0; margin-bottom: 12px; }
+.question-roles summary { padding-block: 10px; }
+.question-picker[data-name="companies"] .question-options { inset: auto 0 calc(100% + 4px); }

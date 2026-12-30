@@ -4,11 +4,11 @@ import { useRouter } from "next/router";
 import Link from "next/link";
 import { matchesDraft, roundLabel, type Session } from "./interviews";
 import { targetUrl } from "./readiness";
-import { criteria } from "./runbook";
+import { QuestionTags } from "./QuestionTags";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
-import { formats, provenance, type Prompt } from "./interviews";
+import { categoryLabels, companyQuestions, formats, provenance, type Prompt } from "./interviews";
 import { roleLabel, roleName } from "./readiness";
 import type { Company } from "./plan";
 
@@ -90,12 +90,17 @@ export function Runbook({ company, update }: Context) {
     </section>
   );
 }
+const categoryNames = new Map(Object.entries(categoryLabels));
 const labels = {
-  Behavioral: ["Prompt", "Competency or signal"],
+  Behavioral: ["Prompt"],
   "System design": ["Design prompt", "Constraints or areas to probe"],
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
-function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
+function QuestionFields({ company, q, names }: { company: Company; q?: Prompt; names: Map<string, string> }) {
+  const [categories, setCategories] = useState<string[]>(q?.categoryIds ?? []);
+  const [all, setAll] = useState(q?.companies === "all");
+  const [companies, setCompanies] = useState(Array.isArray(q?.companies) ? q.companies : [company.id]);
+  const [roles, setRoles] = useState(q?.roles ?? []);
   const [items, setItems] = useState(q?.focus ?? []);
   const [prompt, setPrompt] = useState(q?.text ?? "");
   const [detail, setDetail] = useState(q?.detail ?? "");
@@ -118,19 +123,20 @@ function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
         {labels[type][0]}
         <textarea
           name="text"
+          placeholder="Write the question you want to practice"
           required
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />
       </label>
-      <label>
+      {type !== "Behavioral" && <label>
         {labels[type][1]}
         <textarea
           name="detail"
           value={detail}
           onChange={(e) => setDetail(e.target.value)}
         />
-      </label>
+      </label>}
       {type === "System design" && (
         <DesignFocus
           items={items}
@@ -140,33 +146,34 @@ function QuestionFields({ company, q }: { company: Company; q?: Prompt }) {
         />
       )}
       {type === "Behavioral" && (
-        <fieldset>
-          <legend>Evaluate these criteria (leave blank for all)</legend>
-          {Object.keys(criteria).map((name) => (
-            <label className="check" key={name}>
-              <input
-                type="checkbox"
-                name="criteria"
-                value={name}
-                defaultChecked={q?.criteria?.includes(name)}
-              />
-              {name}
-            </label>
-          ))}
+        <fieldset className="question-field">
+          <legend>Categories <small>Optional</small></legend>
+          <QuestionTags name="categoryIds" options={categoryNames}
+            selected={categories} onChange={setCategories} />
         </fieldset>
       )}
-      <p>Leave roles unchecked for company-wide use.</p>
-      {company.roles.map((r) => (
-        <label key={r.id} className="check">
-          <input
-            type="checkbox"
-            name="roles"
-            value={r.id}
-            defaultChecked={q?.roles.includes(r.id)}
-          />
-          {roleName(r)}
+      <fieldset className="question-field">
+        <legend>Companies</legend>
+        {!all && <QuestionTags name="companies" options={names} selected={companies} onChange={setCompanies} />}
+        <label className="check">
+          <input type="checkbox" name="all" checked={all} onChange={event => setAll(event.target.checked)} />
+          All companies
         </label>
-      ))}
+        {all && <small>Includes companies you add later.</small>}
+      </fieldset>
+      {!!company.roles.length && (all || companies.includes(company.id)) && (
+        <details className="question-roles" open={type !== "Behavioral" || !!q?.roles.length}>
+          <summary>Roles at {company.name}</summary>
+          <small>Leave unchecked for company-wide use.</small>
+          {company.roles.map(r => (
+            <label key={r.id} className="check">
+              <input type="checkbox" name="roles" value={r.id} checked={roles.includes(r.id)}
+                onChange={event => setRoles(event.target.checked ? [...roles, r.id] : roles.filter(id => id !== r.id))} />
+              {roleName(r)}
+            </label>
+          ))}
+        </details>
+      )}
     </>
   );
 }
@@ -227,7 +234,8 @@ export function Questions(props: Context) {
     );
   }
 
-  function editor(q?: Prompt) {
+  const names = new Map(props.plan.companies.map(c => [c.id, c.name]));
+  function editor(owner: Company, q?: Prompt) {
     return (
       <Editor
         title={q ? "Edit question" : "Add question"}
@@ -239,17 +247,23 @@ export function Questions(props: Context) {
             .array()
             .safeParse(JSON.parse(get("focus") || "[]"));
           if (!brief.success) return "Enter a check for each focus area.";
+          const companies = data.has("all") ? "all" : data.getAll("companies").map(String);
+          if (!companies.length) return "Choose at least one company or All companies.";
+          const type = get("type") as Prompt["type"];
           const saved = update({
-            ...company,
-            questions: put(company.questions, {
+            ...owner,
+            questions: put(owner.questions, {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
               focus: brief.data.length ? brief.data : undefined,
-              criteria: data.getAll("criteria").map(String),
-              type: get("type") as Prompt["type"],
+              criteria: q?.criteria,
+              companies,
+              categoryIds: type === "Behavioral" ? data.getAll("categoryIds") as Prompt["categoryIds"] : undefined,
+              type,
               text: get("text"),
-              detail: get("detail"),
-              roles: data.getAll("roles").map(String),
+              detail: type === "Behavioral" ? q?.detail ?? "" : get("detail"),
+              roles: companies === "all" || companies.includes(owner.id)
+                ? data.getAll("roles").map(String) : q?.roles ?? [],
             }),
           });
           if (saved && !round) {
@@ -259,12 +273,12 @@ export function Questions(props: Context) {
           return saved;
         }}
       >
-        <QuestionFields company={company} q={q} />
+        <QuestionFields company={owner} q={q} names={names} />
       </Editor>
     );
   }
-  const visible = company.questions?.filter(
-    (q) =>
+  const visible = companyQuestions(props.plan, company).filter(
+    ({ question: q }) =>
       (!type || type === q.type) &&
       (!role || !q.roles.length || q.roles.includes(role)),
   );
@@ -272,7 +286,7 @@ export function Questions(props: Context) {
     <section className="panel">
       <div className="actions spread">
         <h2>Company questions</h2>
-        {editor()}
+        {editor(company)}
       </div>
       {round ? (
         <>
@@ -326,7 +340,7 @@ export function Questions(props: Context) {
           (s) =>
             (!role || s.role === role) &&
             (!type || type === s.question.type) &&
-            !visible?.some((q) => matchesDraft(s, scope(q))),
+            !visible.some(({ question }) => matchesDraft(s, scope(question))),
         )
         .map((s) => (
           <button key={s.id} className="quiet" onClick={() => setOpen(s)}>
@@ -335,7 +349,7 @@ export function Questions(props: Context) {
           </button>
         ))}
       {!visible?.length && <p>No questions in this view.</p>}
-      {visible?.map((q) => {
+      {visible.map(({ owner, original, question: q }) => {
         const past = company.practice?.filter(
           (p) =>
             !p.paused &&
@@ -352,17 +366,18 @@ export function Questions(props: Context) {
           <article className="record" key={q.id}>
             <div className="actions spread">
               <span className="caption">{q.type}</span>
-              {editor(q)}
+              {editor(owner, original)}
             </div>
             <strong className="response">{q.text}</strong>
-            <p className="response">{q.detail}</p>
+            {q.detail && <p className="response">{q.detail}</p>}
+            {!!q.categoryIds?.length && <div className="question-tags">
+              {q.categoryIds.map(id => <small key={id}>{categoryLabels[id]}</small>)}
+            </div>}
             <small>
-              {q.roles.length
-                ? company.roles
-                    .filter((r) => q.roles.includes(r.id))
-                    .map(roleName)
-                    .join(" / ")
-                : "Company-wide"}
+              {q.companies === "all" ? "All companies"
+                : q.companies?.map(id => names.get(id)).join(", ") ?? (q.roles.length ? "" : "Company-wide")}
+              {!!q.roles.length && (q.companies ? " · " : "") + company.roles
+                .filter(r => q.roles.includes(r.id)).map(roleName).join(" / ")}
             </small>
             {q.type !== "Coding" && (
               <div className="actions">

@@ -237,6 +237,9 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   }
   for (const r of data.standaloneRoles) target(r, null);
   const companies = new Map(data.companies.map(c => [c.id, c]));
+  const prompts = new Map(data.companies.flatMap(c =>
+    (c.questions ?? []).map(q => [q.id, { owner: c.id, q }] as const)));
+  const snapshots = new Map<string, string>();
   const logs = new Map(data.companies.flatMap(c =>
     (c.practice ?? []).map(p => [p.id, { company: c.id, practice: p }] as const)));
   const historical = new Set<string>();
@@ -258,19 +261,31 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     if (c.monitor) add("Watches", c.id, c.monitor);
     const roles = new Set(c.roles.map(r => r.id));
     for (const r of c.roles) target(r, c.id);
-    const prompts = new Map(c.questions?.map(q => [q.id, {
-      version: q.version, type: q.type, roles: new Set(q.roles), text: promptText(q),
-    }]));
-    const snapshots = new Map<string, string>();
-    function question(q: z.infer<typeof prompt>) {
+    function question(q: z.infer<typeof prompt>, session = false) {
+      const current = prompts.get(q.id);
+      check(current && (q.version ?? 1) <= (current.q.version ?? 1), "practice question versions");
+      const scope = q.companies ?? [current.owner];
+      check(scope === "all" || (new Set(scope).size === scope.length &&
+        scope.every(id => companies.has(id)) && (!session || scope.includes(c.id))), "private question companies");
+      if (q.categoryIds)
+        check(q.type === "Behavioral" && new Set(q.categoryIds).size === q.categoryIds.length, "private question categories");
+      const local = current.owner === c.id;
+      check(local || !q.roles.length, "private question roles");
       check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)), "private question roles");
       if (q.criteria?.length) {
-        check(q.type === "Behavioral" && new Set(q.criteria).size === q.criteria.length &&
+        check((q.type === "Behavioral" || q.companies !== undefined) && new Set(q.criteria).size === q.criteria.length &&
           q.criteria.every(name => Object.hasOwn(criteria, name)), "private question criteria");
       }
       const version = q.version ?? 1;
       const key = q.id + "/" + version;
-      const value = JSON.stringify([q.text, q.detail, q.type, q.roles, q.criteria, q.focus]);
+      // Shared practice snapshots omit role IDs from the original company.
+      const value = JSON.stringify([q.text, q.detail, q.type, q.criteria, q.focus, q.companies, q.categoryIds]);
+      if (local) {
+        const rolesKey = key + "/roles";
+        const ids = JSON.stringify(q.roles);
+        check(!snapshots.has(rolesKey) || snapshots.get(rolesKey) === ids, "private question roles");
+        snapshots.set(rolesKey, ids);
+      }
       check(!snapshots.has(key) || snapshots.get(key) === value, "private question versions");
       snapshots.set(key, value);
     }
@@ -304,9 +319,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     const { check: checkSignals, requestsFit } = runbookHistory(c);
     const drafts = new Set<string>();
     for (const s of c.sessions ?? []) {
-      const q = prompts.get(s.question.id);
-      check(q && (s.question.version ?? 1) <= (q.version ?? 1), "practice question versions");
-      question(s.question);
+      question(s.question, true);
       check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))), "practice session roles");
       if (s.round) {
         const type = expected.get(s.round);
@@ -370,12 +383,15 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       }
       check(roles.has(p.role) && rounds.get(p.round) === p.role, "interview practice rounds");
       if (p.question) {
-        const q = prompts.get(p.question);
-        check(q, "interview practice questions");
+        const record = prompts.get(p.question);
+        check(record, "interview practice questions");
+        const { owner, q } = record;
+        const scope = q.companies ?? [owner];
+        check(scope === "all" || scope.includes(c.id) || (q.companies && (q.version ?? 1) > 1), "interview practice questions");
         if (q.version === 1) {
           const type = expected.get(p.round) ?? "Other";
           check((type === "Other" || type === q.type) &&
-            (!q.roles.size || q.roles.has(p.role)) && p.prompt === q.text, "interview practice questions");
+            (owner !== c.id || !q.roles.length || q.roles.includes(p.role)) && p.prompt === promptText(q), "interview practice questions");
         }
       }
       add("Interview practice", p.id, [c.id, p]);
