@@ -1,4 +1,4 @@
-import { dictatedDraft, dictation, listedDraft, unclearDuration } from "./dictation";
+import { dictatedDraft, dictation, listedDraft, unclearDuration, sentenceDraft, sentenceList } from "./dictation";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -281,7 +281,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     answer=JSON.stringify({records:${JSON.stringify(records)}});
   }
   if(task.kind==="process"){
-    answer=JSON.stringify(task.description===${JSON.stringify(unclearDuration)}
+    answer=JSON.stringify(task.description===${JSON.stringify(sentenceList)}
+      ? ${JSON.stringify(sentenceDraft)} : task.description===${JSON.stringify(unclearDuration)}
       ? ${JSON.stringify(listedDraft)} : ${JSON.stringify(dictatedDraft)});
     require("node:fs").writeFileSync(process.env.HOME+"/codex.stdin",params.input[0].text);
   }
@@ -405,16 +406,18 @@ console.log(JSON.stringify(${JSON.stringify(result)}));
       else expect(events).toHaveLength(1);
     }
     const engine = "claude-sonnet-5-6";
-    const listed = await request.post(origin + "/local-assessment", {
-      headers: { origin, "sec-fetch-site": "same-origin", Accept: "application/x-ndjson" },
-      data: {
-        provider: "codex", engine: "gpt-6.2-sol",
-        coach: { kind: "process", description: unclearDuration },
-      },
-    });
-    const stream = (await listed.text()).trim().split("\n").map(line => JSON.parse(line));
-    expect(stream).toContainEqual({ type: "process", draft: listedDraft });
-    expect(stream.at(-1)).toMatchObject({ type: "complete", data: { feedback: listedDraft } });
+    for (const [description, draft] of [[unclearDuration, listedDraft], [sentenceList, sentenceDraft]] as const) {
+      const listed = await request.post(origin + "/local-assessment", {
+        headers: { origin, "sec-fetch-site": "same-origin", Accept: "application/x-ndjson" },
+        data: {
+          provider: "codex", engine: "gpt-6.2-sol",
+          coach: { kind: "process", description },
+        },
+      });
+      const stream = (await listed.text()).trim().split("\n").map(line => JSON.parse(line));
+      expect(stream).toContainEqual({ type: "process", draft });
+      expect(stream.at(-1)).toMatchObject({ type: "complete", data: { feedback: draft } });
+    }
     const processEvents = [
       { type: "stream_event", event: {
         type: "content_block_start", index: 0,

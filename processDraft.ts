@@ -250,9 +250,9 @@ function numberOf(word: string) {
 }
 // A dictated group can qualify the duration before listing its interviews.
 // Keep the entire amount so adjacent numbers never become a single endpoint.
-const groupTiming = String.raw`each(?:\s+(?:one|round|interview))?\s+(?:(?:with|is|lasts)\s+)?(?<amount>[\w–-]+(?:\s+[\w–-]+){0,3})\s+(?:minutes?|mins?)\s*,\s*(?=including\b)`;
+const groupTiming = String.raw`(?:and\s+)?each(?:\s+(?:one|round|interview))?\s+(?:(?:with|is|lasts|will be)\s+)?(?<amount>[\w–-]+(?:\s+[\w–-]+){0,3})\s+(?:minutes?|mins?)(?=\s*(?:,\s*including|\.\s*there (?:are|is))\b)`;
 const groupIntro = new RegExp(
-  String.raw`^\s*,?\s*(?::|(?:with|including|includes|comprising)\b)\s*(?:(?:(?:(?:a|the)\s+)?${totalPrefix})?${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:${groupTiming})?(?:including\b)?\s*:?\s*`,
+  String.raw`^\s*,?\s*(?::|(?:with|including|includes|comprising)\b)\s*(?:(?:(?:(?:a|the)\s+)?${totalPrefix})?${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:${groupTiming})?\s*(?:,?\s*including\b|(?<listing>\.\s*there (?:are|is)\b))?\s*:?\s*`,
   "i",
 );
 const estimate = new RegExp(
@@ -326,9 +326,23 @@ function precedingCount(text: string, source: string) {
   return token && countedRound(parseRound(token + source).name) ? token : "";
 }
 
+const relativeTime = /^\s+which (?:is|lasts) ([\w-]+) minutes?(?=,|\.|\s+(?:then|followed by)\b|$)/i;
+const uncertainScreen = /^(?:recorder|recorded|recruiter) screaming$/i;
+
+function dictatedLabel(name: string) {
+  if (uncertainScreen.test(name)) return { name: "Screening", type: "Other" } as const;
+  if (/^this behaviou?r(?:al)? interviews?$/i.test(name))
+    return { name: "Behavioral interview", type: "Behavioral" } as const;
+  if (/^business partner interviews?(?: with [\w -]+)?$/i.test(name))
+    return { name: name.replace(/interviews\b/i, "interview"), type: "Cross-functional" } as const;
+  const topic = name.match(/^(?:inexperienced |experience )?interview,? (?:to )?dive deep into (?:the )?(product|project)$/i);
+  if (topic) return { name: /^product$/i.test(topic[1]) ? "Product deep dive" : "Project deep dive", type: "Other" } as const;
+}
+
+// Keep a purpose clause with the interview it qualifies, even after a pause.
 function roundParts(text: string) {
   return text
-    .split(/[,;]|\band\b/i)
+    .split(/,(?!\s+(?:to )?dive deep into\b)|;|\band\b/i)
     .map((part) => part.trim())
     .filter(Boolean);
 }
@@ -444,6 +458,7 @@ export function resolveProcess(
     }
     unquoted.push(description.slice(offset, groupStart));
     let start = groupStart;
+    let sentenceList = false;
     let stated: number | undefined;
     let groupAmount: string | undefined;
     let missed = false;
@@ -485,6 +500,7 @@ export function resolveProcess(
       }
       if (intro[1]) stated = numberOf(intro[1]);
       groupAmount = intro.groups?.amount;
+      sentenceList = !!intro.groups?.listing;
     }
     const before = description.slice(0, groupStart);
     const headings = listHeadings(before);
@@ -644,6 +660,14 @@ export function resolveProcess(
             draft.stages.some(({ rounds }) => rounds.some(row => part.endsWith(row.source))),
           ));
       let duration = unresolved ? undefined : parsed.minutes;
+      const relative = !grouped && !timed && !budget && !unresolved &&
+        description.slice(offset).match(relativeTime);
+      if (relative) {
+        duration = minuteValue(relative[1]);
+        offset += relative[0].length;
+        hasDuration ||= duration !== undefined;
+        if (!duration) notes.push(unclearTime);
+      }
       if (approx) {
         const amount = approx[1].toLowerCase();
         const value = minutes.safeParse(words[amount] ?? Number(amount)).data;
@@ -655,8 +679,13 @@ export function resolveProcess(
           );
         }
       }
+      // A quote may stop at the pause before the purpose of the interview.
+      const purpose = description.slice(offset).match(/^,? (?:to )?dive deep into (?:the )?(?:product|project)(?=[.,;]|$)/i);
+      const display = dictatedLabel(name + (purpose?.[0] ?? "")) ?? { name, type: round.type };
+      if (!partial && uncertainScreen.test(name))
+        notes.push(`Confirm the screening format. The description says “${name}”.`);
       for (let n = 0; n < copies; n++) {
-        const row = { name, type: round.type, minutes: duration };
+        const row = { ...display, minutes: duration };
         interviews.push(row);
         if (!unresolved) timeCandidates.push(row);
       }
@@ -781,9 +810,11 @@ export function resolveProcess(
       interviews.length !== stated
     )
       notes.push(
-        `The original description stated ${stated} rounds for ${stage.name}. The initial draft had ${interviews.length}. Check the count.`,
+        sentenceList && /\bon[ -]?site$/i.test(stage.name)
+          ? `Description says ${counts[stated] ?? stated} onsite ${stated === 1 ? "round" : "rounds"}; ${counts[interviews.length] ?? interviews.length} ${interviews.length === 1 ? "is" : "are"} listed. Review the draft.`
+          : `The original description stated ${stated} rounds for ${stage.name}. The initial draft had ${interviews.length}. Check the count.`,
       );
-    stages.push({ name: stage.name, interviews });
+    stages.push({ name: uncertainScreen.test(stage.name) ? "Screening" : stage.name, interviews });
   }
   const tail = description.slice(offset);
   if (!partial && hasRoundTime && hasTime.test(tail)) return;
@@ -802,6 +833,8 @@ export function validateProcess(description: string, value: unknown) {
 // Recovery is intentionally narrower than agent-assisted drafting. Accept a
 // complete, recognizable list only, then run the same source and timing checks.
 function listedType(label: string): (typeof kinds)[number] | undefined {
+  const dictated = dictatedLabel(label);
+  if (dictated) return dictated.type;
   if (/^systems? designs?(?: (?:rounds?|interviews?))?$/i.test(label)) return "System design";
   if (/^behaviou?r(?:al)?(?: (?:questions?|interviews?|rounds?))?$/i.test(label)) return "Behavioral";
   if (/^coding(?: (?:interviews?|rounds?))?$/i.test(label)) return "Coding";
@@ -815,7 +848,7 @@ function listedType(label: string): (typeof kinds)[number] | undefined {
 
 export function recoverProcess(description: string) {
   const match = description.match(
-    /^(?:(.+?)(?:,?\s+(?:followed by|then)\s+(?:a |the )?))?((?:virtual )?on[ -]?site)\b(.+)$/i,
+    /^(?:(.+?)(?:,?\s+(?:(?:then\s+)?followed by|then)\s+(?:a |the )?))?((?:virtual )?on[ -]?site)\b(.+)$/i,
   );
   if (!match) return;
   const [, screen, name, rest] = match;
@@ -823,7 +856,8 @@ export function recoverProcess(description: string) {
   if (!intro) return;
   const stages: ProcessOutput["stages"] = [];
   if (screen) {
-    const source = screen.replace(/^(?:one|a)\s+/i, "");
+    const label = screen.replace(/^(?:one|a|first round is)\s+/i, "");
+    const source = label.replace(/\s+which (?:is|lasts) [\w-]+ minutes?$/i, "");
     const { name } = parseRound(source);
     const type = listedType(name);
     if (!type) return;
@@ -840,6 +874,9 @@ export function recoverProcess(description: string) {
   }
   stages.push({ name, rounds });
   const resolved = resolveProcess(description, { stages });
-  if (intro[1] && resolved?.stages.at(-1)?.interviews.length !== numberOf(intro[1])) return;
+  // Never fill a short list with invented rows. Surplus named rounds are
+  // independently grounded and the resolver flags the discrepancy for review.
+  if (!resolved) return;
+  if (intro[1] && resolved.stages[stages.length - 1].interviews.length < numberOf(intro[1])) return;
   return resolved;
 }

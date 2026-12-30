@@ -1,4 +1,4 @@
-import { dictation, dictatedDraft, listedDraft, unclearDuration } from "./dictation";
+import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList } from "./dictation";
 import { project } from "../local/progress";
 import { test, expect } from "@playwright/test";
 import { coaching, validateCoach } from "../coaching";
@@ -1702,4 +1702,32 @@ test("uncertain timing before a list never supplies an endpoint or erases other 
     unclearDuration.replace("two system designs", "two to three system designs"),
     unclearDuration.replace("one project dive deep", "skip one project dive deep"),
   ]) expect(recoverProcess(text)).toBeUndefined();
+});
+
+test("sentence lists retain named rounds, scoped times and participant alternatives", () => {
+  const result = resolveProcess(sentenceList, sentenceDraft);
+  expect(recoverProcess(sentenceList)).toEqual(result);
+  expect(result?.stages[0]).toEqual({
+    name: "Screening", interviews: [{ name: "Screening", type: "Other", minutes: 30 }],
+  });
+  const rows = result?.stages[1].interviews;
+  expect(rows?.map(row => row.type)).toEqual([
+    "System design", "System design", "Behavioral", "Behavioral", "Cross-functional", "Other",
+  ]);
+  expect(rows?.map(row => row.minutes)).toEqual(Array(6).fill(60));
+  expect(rows?.[4].name).toContain("PM or designer");
+  expect(rows?.[5].name).toBe("Product deep dive");
+  const shortened = structuredClone(sentenceDraft);
+  shortened.stages[1].rounds[3].source = "one inexperienced interview";
+  expect(resolveProcess(sentenceList, shortened)?.stages).toEqual(result?.stages);
+  expect(result?.notes).toContain("Description says five onsite rounds; six are listed. Review the draft.");
+  const variant = sentenceList.replace("five", "six").replace("recorder screaming", "phone screen")
+    .replace("thirty", "15").replace("sixty", "45").replace("this behavior", "behavioral")
+    .replace("product", "project");
+  const match = recoverProcess(variant);
+  expect(match?.notes.join(" ")).not.toContain("onsite rounds");
+  expect(match?.stages[1].interviews.at(-1)?.name).toBe("Project deep dive");
+  expect(match?.stages.flatMap(stage => stage.interviews.map(row => row.minutes))).toEqual([15, 45, 45, 45, 45, 45, 45]);
+  expect(recoverProcess(variant.replace("45", "30 60"))?.stages[1].interviews.map(row => row.minutes))
+    .toEqual(Array(6).fill(undefined));
 });

@@ -37,3 +37,15 @@ Behavioral for behavior questions and Cross-functional for cross-team
 interviews. Keep the participant wording, including initials. A recorded screen
 alone does not identify a recruiter. Keep grounded rounds even if another
 detail is unclear. Do not add commentary or review fields to the JSON.
+
+A group can continue across sentences. “Each round will be ... minutes.
+There are ...” introduces the same list. Keep the shared timing outside
+the quotes. For a standalone screen followed by “which is ... minutes”,
+quote just the screen label. When the stated total differs from the list,
+quote every counted phrase once so the editor can flag the discrepancy.
+
+For noisy dictation, quote the uncertain screening words literally and use
+Other rather than choosing recruiter or recorded. Preserve filler words inside
+a counted behavioral phrase. Keep a business partner's alternatives together,
+and include a trailing purpose clause such as “to dive deep into the product”
+in the same interview quote. Do not substitute a project for a product.

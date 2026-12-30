@@ -1,4 +1,4 @@
-import { dictation, dictatedDraft, listedDraft, unclearDuration } from "./dictation";
+import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList } from "./dictation";
 import { expectControlEdge, luminance } from "./controlEdge";
 import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
@@ -1635,4 +1635,44 @@ test("final-only interview draft shows no speculative rows", async ({ page }) =>
   await expect(page.getByText("2 stages · 6 rounds ready")).toBeVisible();
   await expect(page.getByLabel("Round name").last()).toBeEditable();
   await expect(page.getByLabel("Stage name").first()).not.toBeFocused();
+});
+
+test("a conflicting sentence list remains editable after streaming or recovery", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await page.getByLabel("Describe the interview process").fill(sentenceList);
+  const names = page.getByLabel("Round name");
+  const times = page.getByLabel("Round duration", { exact: true });
+  const original = await state();
+  for (const index of [0, 1, 2]) {
+    await click("Draft with AI");
+    await expect(page.getByText("Following draft")).toBeVisible();
+    await stream.evaluate((send, { index, stages }) =>
+      send(index, { type: "process", draft: { stages: stages.slice(0, 1) } }),
+      { index, stages: sentenceDraft.stages });
+    await expect(names).toHaveValue("Screening");
+    await expect(times).toHaveValue("30");
+    const event = index === 1 ? { type: "failed", usage: {} } : {
+      type: "complete", data: {
+        feedback: index === 0 ? sentenceDraft : { stages: sentenceDraft.stages.slice(0, 1) }, usage: {},
+      },
+    };
+    await stream.evaluate((send, { index, event }) => send(index, event, true), { index, event });
+    await expect(page.getByText(/extracted locally/)).toHaveCount(index === 0 ? 0 : 1);
+    await expect(page.getByText("Description says five onsite rounds; six are listed. Review the draft.")).toBeVisible();
+    await expect(names).toHaveCount(7);
+    await expect(names.nth(5)).toHaveValue(/PM or designer/);
+    await expect(names.last()).toHaveValue("Product deep dive");
+    for (let i = 1; i <= 6; i++) await expect(times.nth(i)).toHaveValue("60");
+    if (index < 2) await click("Back to description");
+  }
+  await page.getByLabel("Remove round Behavioral interview").last().click();
+  await names.last().fill("Product review");
+  expect(await state()).toEqual(original);
+  await click("Save process");
+  await page.reload();
+  await click("Edit process");
+  await expect(names).toHaveCount(6);
+  await expect(names.last()).toHaveValue("Product review");
+  await expect(times.last()).toHaveValue("60");
 });

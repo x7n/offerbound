@@ -44,3 +44,24 @@ export const listedDraft = {
     },
   ],
 };
+
+export const sentenceList =
+  "First round is recorder screaming which is thirty minutes, then followed by virtual on site " +
+  "With five rounds and each round will be sixty minutes. There are two system design interviews, " +
+  "two this behavior interviews, and one business partner interviews with PM or designer, " +
+  "and one inexperienced interview, to dive deep into the product.";
+
+export const sentenceDraft = {
+  stages: [
+    { name: "recorder screaming", rounds: [{ source: "recorder screaming", type: "Other" }] },
+    {
+      name: "virtual on site",
+      rounds: [
+        { source: "two system design interviews", type: "System design" },
+        { source: "two this behavior interviews", type: "Behavioral" },
+        { source: "one business partner interviews with PM or designer", type: "Cross-functional" },
+        { source: "one inexperienced interview, to dive deep into the product", type: "Other" },
+      ],
+    },
+  ],
+};
