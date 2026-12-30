@@ -367,6 +367,7 @@ export function retryChecks(batches: CheckRequest[], completed: CheckRecord[]) {
 export function summaryCheck(
   task: CheckTask,
   itemId: string,
+  envelope: (evaluation: CheckTask) => unknown,
   wording?: string,
 ) {
   const target = task.items.find((i) => i.itemId === itemId);
@@ -380,7 +381,7 @@ export function summaryCheck(
     if (wording) item.fields = [{fieldId: "summary", text: wording}];
     const result = withCareerEvidence(item, task.items, candidate => {
       const input = { ...task, items: [candidate] };
-      return checkTask.safeParse(input).success && new Blob([JSON.stringify(input)]).size <= 65536;
+      return checkTask.safeParse(input).success && new Blob([JSON.stringify(envelope(input))]).size <= 65536;
     });
     return { ...task, items: [result.item] };
   } else return;
@@ -388,8 +389,14 @@ export function summaryCheck(
 }
 
 // Recheck the complete role with exactly one replacement wording field.
-export function rewriteCheck(task: CheckTask, itemId: string, storyId?: string, wording?: string) {
-  if (!storyId) return summaryCheck(task, itemId, wording);
+export function rewriteCheck(
+  task: CheckTask,
+  itemId: string,
+  envelope: (evaluation: CheckTask) => unknown,
+  storyId?: string,
+  wording?: string,
+) {
+  if (!storyId) return summaryCheck(task, itemId, envelope, wording);
   const role = task.items.find(i => i.section === "role" && i.itemId === itemId && i.roleId === itemId);
   if (!role?.stories?.some(s => s.storyId === storyId)) return;
   const stories = role.stories.map(s => s.storyId !== storyId || !wording ? s : {
@@ -409,20 +416,20 @@ export function pinnedRewrites(
   let hasStory = false;
   for (const saved of [draft.evaluation, ...(draft.earlierEvaluations ?? [])]) {
     const pin = saved?.validatedRewrite;
+    const receipt = draft.receipts.find(r => r.id === saved?.requestId && r.outcome === "Completed");
     if (
       !saved ||
       !pin ||
       passes.has(pin.itemId) ||
       JSON.stringify(pin.document) !== JSON.stringify(rewrite) ||
-      !draft.receipts.some(
-        (r) => r.id === saved.requestId && r.outcome === "Completed",
-      )
+      !receipt
     )
       continue;
     // A guided role may have no summary. Its pin covers the entire position.
+    const envelope = (task: CheckTask) => ({ provider: receipt.provider, engine: receipt.engine, task });
     const projected = (input: CheckTask) => {
       const role = input.items.find(i => i.itemId === pin.itemId && i.section === "role");
-      return role && !pin.storyId ? {...input,items:[role]} : rewriteCheck(input, pin.itemId, pin.storyId);
+      return role && !pin.storyId ? {...input,items:[role]} : rewriteCheck(input, pin.itemId, envelope, pin.storyId);
     };
     const current = projected(task);
     if (!current) continue;

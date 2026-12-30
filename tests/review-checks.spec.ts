@@ -20,6 +20,9 @@ import { project, observe } from "../local/progress";
 const rich = readFileSync("tests/fixtures/rich.markdown", "utf8");
 const canary =
   /Alex Rivera|alex@example|555-0131|Seattle|Pacific|US citizen|https:|Northern Lights/;
+function checkEnvelope(task: CheckTask) {
+  return { provider: "codex", engine: "gpt-6.2-sol", task };
+}
 function fixture() {
   const { fields } = normalizeImport(rich);
   fields.template.sections.push({
@@ -907,14 +910,16 @@ test("many short stories stay inside their position", () => {
 
 for (const section of ["roleSummary", "summary"] as const) {
   test("inline validated rewrite and history for " + section, async ({ page }) => {
-    await upload(page);
     const role = section === "roleSummary";
+    const longStory = "界".repeat(5500);
+    await upload(page, role ? rich : rich.replace("Built the index.", "Built the index. " + longStory)
+      .replace("Maintained search.", "Maintained search. " + longStory));
     const criterion = role ? "Scope" : "Overall";
     const answer = role ? "I owned the release platform for engineering teams." :
       "Senior software engineer focused on release tooling and search.";
     const evaluation = activeDocument(undefined, evaluationFile).markdown +
       "\n\nCheck the selected " + section + " evidence.";
-    const guidance = "# Rewrite\nPreserve the candidate’s " + section + " vocabulary.";
+    const guidance = role ? "# Rewrite\nPreserve the candidate’s " + section + " vocabulary." : "文".repeat(12000);
     await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
     for (const [filename, text] of [[evaluationFile, evaluation], ["story-rewrite.md", guidance]]) {
       await page.getByRole("button", { name: new RegExp(filename) }).click();
@@ -983,12 +988,14 @@ for (const section of ["roleSummary", "summary"] as const) {
       const send = async (count: number) => {
         return start(page, count===3 || count===4 ? "Retry" : "Confirm and continue", count);
       };
+      await expect(region.getByText("Confirm and continue")).toBeEnabled();
       const input = await send(2);
       expect(input).toMatchObject({kind: "resumeRewrite", section, answer,
         document: {version: 4, markdown: guidance},
         evaluation: {document: {version: 7, markdown: evaluation}, items: [{itemId, section:target.section}]}});
       expect(JSON.stringify(input)).not.toMatch(canary);
-      expect(JSON.stringify(input).includes("Built the index.")).toBe(!role);
+      expect(JSON.stringify(input)).toContain("Built release tools.");
+      expect(JSON.stringify(input)).not.toContain("Built the index.");
       const response = {itemId, section, criterion, safe: true, passages: [answer], question: null};
       await complete({...response, section: "roleSummary"});
       await expect(region.getByText(/No verified proposal/)).toBeVisible();
@@ -1003,6 +1010,7 @@ for (const section of ["roleSummary", "summary"] as const) {
         await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(count + 1);
         const request = await page.evaluate(() => (window as Harness & typeof globalThis).calls.at(-1)!);
         expect(request.kind).toBe("evaluate");
+        expect(request.items[0].careerEvidence?.join(" ")).toContain("Built the index.");
         expect(request.document.markdown).toBe(evaluation);
         expect(request.items).toHaveLength(1);
         expect(request.items[0]).toMatchObject({section:target.section, itemId, roleId});
@@ -1328,8 +1336,8 @@ test("masked evidence stays bounded across sequential batches, summary context a
     expect(Buffer.byteLength(JSON.stringify(request))).toBeLessThanOrEqual(65536);
     expect(checkMessage(request.task)).not.toMatch(/hidden.test|555-0185|Alex Rivera|Pacific/);
   }
-  const context = summaryCheck(selected.task,"summary")!;
-  for (const projection of [context, rewriteCheck(selected.task, "summary", undefined, "I build tools.")!]) {
+  const context = summaryCheck(selected.task,"summary", checkEnvelope)!;
+  for (const projection of [context, rewriteCheck(selected.task, "summary", checkEnvelope, undefined, "I build tools.")!]) {
     expect(checkRequest.safeParse({...requests[0], task: projection}).success).toBe(true);
     expect(projection.document).toEqual(selected.task.document);
   }
@@ -1454,7 +1462,7 @@ test("story projection follows identity after reordering and rejects a move acro
   const [a,b] = draft.companies[0].roles;
   const story = a.stories.pop()!;
   a.stories.unshift(story);
-  const project = () => rewriteCheck(checkSelection(draft,true).task, a.id!, story.id, "Updated.");
+  const project = () => rewriteCheck(checkSelection(draft,true).task, a.id!, checkEnvelope, story.id, "Updated.");
   const selected = project()!.items[0].stories!;
   expect(selected[0]).toMatchObject({storyId:story.id, fields:[{text:story.contribution},{text:"Updated."}]});
   expect(selected[1].fields).toHaveLength(1);
@@ -2062,8 +2070,30 @@ test("role evaluation masks titled references through initials", async ({ page }
   const source = rich.replace("Owned the release platform.",
     "Built tools for sellers, References: Dr. Casey J. Brook; Dr. Morgan Lee | Prof. Robin Park • Sam Reed. Managed releases.");
   await upload(page, source);
+  await page.getByRole("button", { name: /^Edit Role summary,/ }).first().click();
+  const field = page.getByLabel("Role summary", { exact: true });
+  await field.fill(await field.inputValue() + " References • Dr. Quinn Lake. Referees\tDr. Drew Hill.");
+  await field.press("Enter");
   const task = await start(page);
+  expect(checkMessage(task)).not.toMatch(/Quinn Lake|Drew Hill/);
   expect(checkMessage(task)).toContain("Built tools for sellers");
   expect(checkMessage(task)).not.toMatch(/Casey|Brook|Morgan|Lee|Robin|Park|Sam Reed/);
   expect(checkMessage(task)).toContain("Managed releases.");
+});
+
+test("role fields keep private label separators out of retries and guidance", () => {
+  for (const separator of ["·", "•", "▪", "●", "◦", "\t", "  ", "-", "：", "＝", "|"]) {
+    const draft = fixture();
+    const role = draft.companies[0].roles[0];
+    const list = "References" + separator + "Dr. Casey Brook. ▪ Dr. Morgan Lee.";
+    role.team = role.summary = role.stories[0].contribution = "Managed releases. " + list;
+    role.skills = ["Rust", list];
+    const selected = checkSelection(draft, true);
+    const { requests } = planChecks(selected, { provider: "codex", engine: "gpt-6.2-sol" });
+    const retry = retryChecks(requests, selected.task.items.filter(i => i.roleId).map(pass));
+    for (const task of [selected.task, ...retry.map(r => r.task), summaryCheck(selected.task, "summary", checkEnvelope)!]) {
+      expect(checkMessage(task)).toContain("Managed releases.");
+      expect(checkMessage(task)).not.toMatch(/Casey Brook|Morgan Lee/);
+    }
+  }
 });

@@ -440,6 +440,14 @@ function RoleSheets({
         </label>
       );
     }
+    function multiline(label: string, value: string, update: (text: string) => void) {
+      return inline ? <Field multiline {...{ label, value, update }} /> : (
+        <label>
+          {label}
+          <textarea value={value} onChange={event => update(event.target.value)} />
+        </label>
+      );
+    }
     const labels = { title: "Role title", team: "Team", location: "Role location" };
     const dates = (
       <>
@@ -458,6 +466,10 @@ function RoleSheets({
           ),
         )}
         {inline ? dates : <div className="fields">{dates}</div>}
+        {!shared && role.summary !== undefined && multiline("Role summary", role.summary, value =>
+          editDetails(r => { r.summary = value; }))}
+        {!shared && role.skills && multiline("Role skills", role.skills.join("\n"), value =>
+          editDetails(r => { r.skills = value ? value.split("\n") : []; }))}
       </>
     );
   }

@@ -1,14 +1,14 @@
 import { useState } from "react";
 import type { SourceRow } from "./recognition";
 
-export function SourceReview({ rows, compact }: { rows: SourceRow[]; compact?: boolean }) {
+export function SourceReview({ rows }: { rows: SourceRow[] }) {
   const [open, setOpen] = useState(false);
   const unassigned = rows.some((row) => row.label === "Unassigned");
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         Review source matches and unassigned text
-        {!compact && unassigned && (
+        {unassigned && (
           <small>Unassigned text found · Check the order and add missing details manually.</small>
         )}
       </summary>

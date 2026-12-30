@@ -511,7 +511,14 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
     if (open && !running && !advice) field.current?.focus();
   }, [open,running,advice]);
   const storyId = advice?.evidence[0].storyId ?? undefined;
-  const evaluation = rewriteCheck(task, itemId, storyId);
+  const destination = { provider: model?.provider, engine: model?.engine };
+  const validationRequest = (task: CheckTask) => ({ ...destination, task });
+  const draftRequest = (evaluation: CheckTask) => ({
+    ...destination,
+    task: advice ? {kind:"resumeRewrite", section:"story", evaluation, document, recommendation:advice, answer:answer.trim()} :
+      { kind: "resumeRewrite", section: "summary", evaluation, document, question: prompt, answer: answer.trim() },
+  });
+  const evaluation = rewriteCheck(task, itemId, draftRequest, storyId);
   const company = storyId ? record.draft.companies.find(c => c.roles.some(r => r.id === itemId)) : undefined;
   const role = company?.roles.find(r => r.id === itemId);
   const story = storyId ? role?.stories.find(s => s.id === storyId) : undefined;
@@ -546,11 +553,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
   const filter = sharingFilter(record.draft.template);
   const shareable = (value:string) => !value.includes(boundary) && maskContacts(value) === value && acceptsResult(value);
   const safe = (value: string) => filter(value, workLine) && shareable(value);
-  const input = open && safe(answer) && (advice || (shareable(prompt) && shareable(document.markdown) && shareable(task.document.markdown))) && rewriteRequest.safeParse({
-    provider: model.provider, engine: model.engine,
-    task: advice ? {kind:"resumeRewrite", section:"story", evaluation, document, recommendation:advice, answer:answer.trim()} :
-      { kind: "resumeRewrite", section: "summary", evaluation, document, question: prompt, answer: answer.trim() },
-  }).data;
+  const input = open && safe(answer) && (advice || (shareable(prompt) && shareable(document.markdown) && shareable(task.document.markdown))) && rewriteRequest.safeParse(draftRequest(evaluation)).data;
   const label = document.filename + " v" + document.version + " · " +
     task.document.filename + " v" + task.document.version;
   function close() {
@@ -587,7 +590,9 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
             }})) throw Error();
           }
           setRunning("Checking " + (item.section === "summary" ? "professional positioning" : "role context"));
-          const validation = checkRequest.parse({ ...input, task: rewriteCheck(task, itemId, storyId, draft.wording) });
+          const checked = rewriteCheck(task, itemId, validationRequest, storyId, draft.wording);
+          if (!checked) throw Error();
+          const validation = checkRequest.parse(validationRequest(checked));
           if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
           const row = await recheck(validation);
           const remaining = row.review?.recommendations.find(r => r.evidence.some(e => e.storyId === storyId));
@@ -639,7 +644,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
       const records = prior.version === task.version && JSON.stringify(prior.document) === JSON.stringify(task.document)
         ? prior.records.filter(r => r.itemId !== itemId && r.roleId !== itemId && r.itemId !== "summary")
         : [];
-      if (JSON.stringify(rewriteCheck(next, itemId, storyId)) !== JSON.stringify(rewriteCheck(task, itemId, storyId, proposal.wording))) throw Error();
+      if (JSON.stringify(rewriteCheck(next, itemId, validationRequest, storyId)) !== JSON.stringify(rewriteCheck(task, itemId, validationRequest, storyId, proposal.wording))) throw Error();
       records.push(proposal.row);
       d.evaluation = {
         requestId: proposal.requestId, revision: d.revision, snapshot: JSON.stringify(next),

@@ -794,7 +794,7 @@ export function resolveProcess(
       if (trailing.missed && !trailing.otherHeading && !trailing.unverified)
         offset += rest.length;
     }
-    if (groupAmount) {
+    if (groupAmount && !(partial && !next && shared && skipped)) {
       if (!groupMinutes || budget) {
         if (!partial) notes.push(`“${groupAmount} minutes” is unclear. Confirm the duration for ${stage.name}.`);
       } else {

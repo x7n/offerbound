@@ -2461,3 +2461,57 @@ test("edited line excerpts stay unverified after restore", async ({ page, browse
     await fresh.close();
   }
 });
+
+test("restored imports can edit and clear role details without changing prior versions", async ({ page, browser }) => {
+  await page.goto("/experience");
+  await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.markdown");
+  await page.getByText("Save resume", { exact: true }).click();
+  await expect(page.getByText("Open resume")).toBeVisible();
+  await page.goto("/agents");
+  const backup = JSON.parse(await download(page));
+  const fresh = await browser.newPage();
+  await fresh.goto("/agents");
+  await inspect(fresh, backup);
+  await confirmRestore(fresh);
+  await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+  await fresh.goto("/experience");
+  await fresh.getByText("Open and edit").click();
+  await expect(fresh.getByText("Restored import", { exact: true })).toBeVisible();
+  await fresh.locator(".company-head").first().click();
+  await expect(fresh.getByText(/Copy from Work Experience|Save role to Work Experience|Use current shared profile|Update shared profile/)).toHaveCount(0);
+  await fresh.getByText("Edit role", { exact: true }).first().click();
+  const summary = fresh.getByRole("textbox", { name: "Role summary", exact: true });
+  const skills = fresh.getByRole("textbox", { name: "Role skills", exact: true });
+  await expect(summary).toHaveValue("Owned the release platform.");
+  await expect(skills).toHaveValue("Rust\nSQL");
+  await summary.fill("Managed releases.");
+  await skills.fill("Go\nSQL");
+  await fresh.getByText("Done editing", { exact: true }).click();
+  await fresh.getByText("Save version", { exact: true }).click();
+  await expect(fresh.getByText(/Version 2 saved/)).toBeVisible();
+  await fresh.getByText("Open and edit").click();
+  await fresh.locator(".company-head").first().click();
+  for (const label of ["Role summary", "Role skills"]) {
+    await fresh.getByRole("button", { name: new RegExp("^" + label) }).first().click();
+    await fresh.getByRole("textbox", { name: label, exact: true }).clear();
+    await fresh.getByText("Done", { exact: true }).click();
+  }
+  await fresh.getByText("Save version", { exact: true }).click();
+  await expect(fresh.getByText(/Version 3 saved/)).toBeVisible();
+  await fresh.getByText("Open and edit").click();
+  await fresh.getByRole("button", { name: /^Version 2 ·/ }).click();
+  await expect(fresh.locator(".snapshot")).toContainText("Managed releases.");
+  await expect(fresh.locator(".snapshot")).toContainText("Go, SQL");
+  await fresh.getByRole("button", { name: /^Version 3 ·/ }).click();
+  const cleared = fresh.getByRole("article", { name: "Version 3" });
+  await expect(cleared).toContainText("Built release tools.");
+  await expect(cleared).not.toContainText(/Managed releases|Go, SQL/);
+  await fresh.goto("/agents");
+  const saved = JSON.parse(await download(fresh));
+  expect(saved.versions).toContainEqual(backup.versions[0]);
+  const roles = saved.drafts[0].versions.map((id: string) =>
+    saved.versions.find((v: {versionId: string}) => v.versionId === id).companies[0].roles[0]);
+  expect(roles[1]).toMatchObject({ summary: "Managed releases.", skills: ["Go", "SQL"] });
+  expect(roles[2]).toMatchObject({ summary: "", skills: [] });
+  await fresh.close();
+});

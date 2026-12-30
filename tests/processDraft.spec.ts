@@ -733,7 +733,18 @@ test("shared durations must agree across the introduction and list", () => {
   ] }] };
   for (const [amount, minutes] of [["sixty", undefined], ["thirty", 30]] as const) {
     const description = "Onsite with two rounds, each round is thirty minutes, including coding and behavioral. Each round is " + amount + " minutes.";
-    for (const result of [resolveProcess(description, draft, true), resolveProcess(description, draft), recoverProcess(description)]) {
+    const prefixes: unknown[] = [];
+    const emit = project({ kind: "process", description }, event => {
+      if (event.type === "process") prefixes.push(event.draft);
+    });
+    const json = JSON.stringify(draft);
+    emit(json.slice(0, json.indexOf(',"type":"Behavioral"')));
+    emit(json);
+    expect(prefixes).toHaveLength(2);
+    const first = resolveProcess(description, prefixes[0], true);
+    expect(first?.stages[0].interviews).toHaveLength(1);
+    if (!minutes) expect(first?.stages[0].interviews[0].minutes).toBeUndefined();
+    for (const result of [resolveProcess(description, prefixes[1], true), resolveProcess(description, draft), recoverProcess(description)]) {
       expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([minutes, minutes]);
       if (!minutes) expect(result?.notes.join(" ")).toContain("Check the duration");
     }
