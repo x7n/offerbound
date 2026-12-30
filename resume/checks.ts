@@ -243,11 +243,16 @@ export function matchesCheck(saved: SavedCheck, task: CheckTask) {
   }
 }
 
-// Validate slots independently so a bad anchor cannot hide a grounded sibling.
 const candidate = record.extend({
   gap: z.unknown(),
   secondGap: z.unknown().optional(),
 });
+function visibleQuote(text: string | undefined, quote: string) {
+  return !!text && !quote.includes(boundary) && quote.trim().length >= Math.min(6, text.trim().length) &&
+    quote.length <= 300 && text.includes(quote) && text.indexOf(quote) === text.lastIndexOf(quote);
+}
+
+// Validate slots independently so a bad anchor cannot hide a grounded sibling.
 function grounded(task: CheckTask, target: CheckItem, value: unknown) {
   const gap = finding.safeParse(value).data;
   if (!gap) return;
@@ -258,10 +263,7 @@ function grounded(task: CheckTask, target: CheckItem, value: unknown) {
     (target.section === "roleSummary"
       ? criterion !== "Scope"
       : (criterion === "Overall") !== (target.section !== "experience")) ||
-    quote.trim().length < Math.min(6, text.trim().length) ||
-    quote.length > 300 ||
-    !text.includes(quote) ||
-    text.indexOf(quote) !== text.lastIndexOf(quote) ||
+    !visibleQuote(text, quote) ||
     !reason.trim() ||
     reason.length > 220 ||
     question.length > 180 ||
@@ -312,8 +314,7 @@ function groundedReview(target: CheckItem, row: z.infer<typeof candidate>, legac
       used.add(storyId);
       const fields = storyId === null ? target.fields : target.stories?.find(s => s.storyId === storyId)?.fields;
       const text = fields?.find(f => f.fieldId === fieldId)?.text;
-      if (!text || quote.trim().length < Math.min(6, text.trim().length) || quote.length > 300 ||
-        !text.includes(quote) || text.indexOf(quote) !== text.lastIndexOf(quote)) return;
+      if (!visibleQuote(text, quote)) return;
     }
   }
   return result;
@@ -348,11 +349,13 @@ export function validateChecks(
     if (!target || target.roleId !== result.roleId) continue;
     const { itemId, roleId, state } = result;
     const legacy = (options.savedVersion ?? task.version) < 5;
-    const gapText = result.review ? undefined : finding.safeParse(result.gap).data;
     const content = result.review
       ? [result.review.verdict, ...result.review.recommendations.flatMap(r =>
-          [r.reason, r.question, ...r.evidence.map(e => e.quote)])]
-      : gapText ? [gapText.reason, gapText.question, gapText.quote] : [];
+          [r.reason, r.question])]
+      : [result.gap, result.secondGap].flatMap(value => {
+          const gap = finding.safeParse(value).data;
+          return gap ? [gap.reason, gap.question] : [];
+        });
     if (!legacy && content.some(text => text && (text.includes(boundary) ||
       maskContacts(text) !== text || options.acceptsResult?.(text) === false))) continue;
     if (target.section === "role") {

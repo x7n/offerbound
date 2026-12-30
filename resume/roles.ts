@@ -47,18 +47,18 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const privateLabels = [...profileKeys.keys(), ...linkLabels, "authori[sz]ation", "contact", "address", "visa", "reference", "referee"]
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "mobile", "authori[sz]ation", "contact", "address", "visa", "reference", "referee"]
   .map(label => label === "address" ? "address(?:es)?" : label.replace("email", "e-?mail") + "s?")
   .join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
 const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
-const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
+const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[.,;!?)]|(?:and|or|for|to|with)\s+))`;
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
 export const privateToken = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}])`,
   "giu",
 );
-const qualifiedLabel = new RegExp(
+export const qualifiedLabel = new RegExp(
   String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
   "iu",
 );
@@ -476,7 +476,7 @@ export function safeLine(line: string) {
     if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&
         (actionVerb.test(predicate) || /^used\b/i.test(predicate))) continue;
     if (!isAction(plain)) return false;
-    if (/^(?:email campaigns?|social media|phone support|contact cent(?:er|re))\b/.test(plain.slice(match.index))) continue;
+    if (/^(?:email campaigns?|social media|phone support|mobile (?:apps?|calendar)|contact cent(?:er|re))\b/.test(plain.slice(match.index))) continue;
     if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
     if (/\bto $/i.test(before) && match[0] === "address" && /^ \p{Ll}/u.test(after)) continue;
     return false;

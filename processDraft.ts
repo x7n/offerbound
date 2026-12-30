@@ -295,12 +295,13 @@ const sharedTimes = new RegExp(sharedTime.source, "gi");
 const bareAmount = String.raw`(?:\d+(?:\.\d+)?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:${counts.slice(1, 10).join("|")}))?|${counts.join("|")})\b`;
 const cue = String.raw`(?:make\s+that|instead|correction|i\s+meant|actually|sorry)`;
 const perInterview = String.raw`(?:per[ -](?:round|interview)|(?:for\s+)?each(?:\s+(?:round|interview|one))?|apiece)`;
-const correctedAmount = String.raw`${bareAmount}(?:\s+(?:minutes?|mins?|hours?|hrs?)\b(?:\s+${perInterview})?|\s+${perInterview}|(?=\s*(?:$|[.,;!?？\r\n]|\b(?:and|instead)\b|${sequence.source})))`;
-const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately)[\s,:;-]+)*${correctedAmount}(?:\s+instead)?|${correctedAmount}\s+instead)\b`;
+const endpoint = String.raw`${bareAmount}(?:\s*(?:minutes?|mins?|hours?|hrs?)\b)?`;
+const correctedAmount = String.raw`(?:between\s+${endpoint}\s+and\s+|(?:${endpoint}\s*(?:[-–\u2014]|\b(?:to|or)\b)\s*)?)${endpoint}(?:\s+${perInterview}|(?=\s*(?:$|[.,;!?？\r\n]|\b(?:and|instead)\b|${sequence.source})))`;
+const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately|maybe|possibly|either)[\s,:;-]+)*${correctedAmount}(?:\s+instead)?|${correctedAmount}\s+instead)\b[?？]?`;
 const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<correction>${correction}))`;
 const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}`, "gi");
 const clockNote = new RegExp(String.raw`^[.,;]\s*(?:we\s+)?(?:starts?|ends?)\s+at\s+(?:${clockTime.source}|[01]?\d|2[0-3])(?:\s*[ap]m)?(?=\s*(?:[.,;!?]|$))`, "i");
-const alternativeTime = new RegExp(String.raw`\bor\s+${timeFragment}(?=\s*(?:[.,;!?]|$))`, "gi");
+const alternativeTime = new RegExp(String.raw`\b(?:${correction}|or\s+${timeFragment}(?=\s*(?:[.,;!?]|$)))`, "gi");
 
 function separatesGroups(text: string) {
   return roundParts(text.replace(/[.!?\r\n]+/g, ",")).some(part => {
@@ -798,7 +799,7 @@ export function resolveProcess(
           uncertain.test(part),
       );
     if (
-      exclusion.test(sharedTime.test(choices) ? choices.replace(alternativeTime, "") : choices) ||
+      exclusion.test(groupAmount || sharedTime.test(choices) ? choices.replace(alternativeTime, "") : choices) ||
       exclusion.test(headings) ||
       reverseOrder.test(context) ||
       (interviews.length > 1 &&

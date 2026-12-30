@@ -1121,6 +1121,10 @@ test("work product labels remain eligible while identity and contact canaries st
     expect(checkMessage(request.task)).toContain("Managed releases");
     expect(checkMessage(request.task)).not.toMatch(/Avery Finch|Casey Brook/);
   }
+  for (const label of ["social media", "email delivery infrastructure", "location-based alerts", "GitHub Actions", "GitHub checks"]) {
+    const request = check("Managed releases, " + label + ": hidden-handle");
+    expect(checkMessage(request.task)).not.toContain("hidden-handle");
+  }
   const partial = check(product + "\nEmail: private@example.test");
   expect(partial.partial.has(role.id!)).toBe(true);
   expect(checkMessage(partial.task)).not.toContain("private@example.test");
@@ -1287,6 +1291,19 @@ test("masked summaries and stories keep distinct context and contribution findin
   await page.getByRole("tab",{name:"Original"}).click();
   await expect(page.getByLabel("Original resume text")).toContainText("scope-canary@work.test");
   await expect(page.getByLabel("Original resume text")).toContainText("555-9876");
+});
+
+test("masked evidence accepts a visible work phrase without its verb", () => {
+  const draft = fixture();
+  draft.companies[0].roles[0].stories[0].contribution = "Owned email delivery infrastructure for merchants.";
+  const selected = checkSelection(draft, true);
+  const [record] = outcomes(selected.task);
+  const recommendation = record.review!.recommendations[0];
+  recommendation.evidence[0].quote = "email delivery infrastructure";
+  const validate = () => validateChecks(selected.task, { records: [record] }, false, selected)!.records;
+  expect(validate()).toHaveLength(1);
+  recommendation.reason = "Social media: hidden-handle";
+  expect(validate()).toHaveLength(0);
 });
 
 test("masked evidence cannot bridge a private span or authorize a silent summary pass", () => {
@@ -2135,12 +2152,19 @@ test("assignment skills keep the whole reference list private across import and 
 
 test("resume skills retain label privacy in evaluation and summary guidance", () => {
   const draft = fixture();
-  draft.template.skills = normalizeImport("## Skills\nCAD\nFull name (legal): Mira Vale").fields.template.skills;
+  const source = "## Skills\nCAD\nFull name (legal): Mira Vale";
+  draft.template.skills = normalizeImport(source).fields.template.skills;
+  const mobile = "## Skills\nCAD\nMobile: 555-0131";
+  const skills = normalizeImport(mobile).fields.template.skills;
+  expect(skills.map(row => row.value)).toContain("555-0131");
+  draft.template.skills.push(...skills);
+  const scan = prepare(mobile, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
+  expect(scan.approval!.input.task.skills.map(row => row.value)).toEqual(["CAD"]);
   expect(draft.template.skills.map(s => s.value)).toContain("Mira Vale");
   const { task } = checkSelection(draft, true);
   for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
     expect(checkMessage(request)).toContain("CAD");
-    expect(checkMessage(request)).not.toContain("Mira Vale");
+    expect(checkMessage(request)).not.toMatch(/Mira Vale|555-0131/);
   }
 });
 
