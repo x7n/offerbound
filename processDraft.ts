@@ -292,9 +292,12 @@ const sharedDuration = new RegExp(
 );
 
 const sharedTimes = new RegExp(sharedTime.source, "gi");
-const bareAmount = String.raw`(?:\d+(?:\.\d+)?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:${counts.slice(1, 10).join("|")}))?|${counts.join("|")})\b(?=\s*(?:$|[.,;!?？\r\n]|\band\b|${sequence.source}))`;
-const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<bare>${bareAmount}))`;
+const bareAmount = String.raw`(?:\d+(?:\.\d+)?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:${counts.slice(1, 10).join("|")}))?|${counts.join("|")})\b`;
+const cue = String.raw`(?:make\s+that|instead|correction|i\s+meant|actually|sorry)`;
+const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately)[\s,:;-]+)*${bareAmount}(?:\s+instead)?|${bareAmount}\s+instead)(?=\s*(?:$|[.,;!?？\r\n]|\band\b|${sequence.source}))`;
+const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<correction>${correction}))`;
 const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}`, "gi");
+const clockNote = new RegExp(String.raw`^[.,;]\s*(?:we\s+)?(?:starts?|ends?)\s+at\s+(?:${clockTime.source}|[01]?\d|2[0-3])(?:\s*[ap]m)?(?=\s*(?:[.,;!?]|$))`, "i");
 const alternativeTime = new RegExp(String.raw`\bor\s+${timeFragment}(?=\s*(?:[.,;!?]|$))`, "gi");
 
 function separatesGroups(text: string) {
@@ -311,10 +314,8 @@ function sharedTiming(text: string, introduced = false) {
   for (const match of text.matchAll(timingFragments)) {
     const declaration = match.groups?.declaration;
     const gap = text.slice(end, match.index);
-    if (!declaration && !end && !(introduced && match.groups?.bare && /[.!?;][^.!?;]*[a-z]/i.test(gap))) continue;
+    if (!declaration && !end && !(introduced && match.groups?.correction)) continue;
     if (end && separatesGroups(gap)) break;
-    if (match.groups?.bare && listMarker.test(text.slice(0, match.index + match[0].length + 2))) break;
-    if (match.groups?.bare && /\b(?:stage|round|interview|total|day|step|part|number)s?\s*(?:is|of|:|#)?\s*$/i.test(gap)) continue;
     if (!declaration && separatesGroups(text.slice(match.index + match[0].length).split(/[.,;!?\r\n]|\band\b/i, 1)[0])) break;
     const duration = declaration?.trim().match(sharedDuration);
     const amount = (duration?.[1] ?? duration?.[2] ?? duration?.[3] ?? "").toLowerCase();
@@ -324,6 +325,7 @@ function sharedTiming(text: string, introduced = false) {
       (!estimate && uncertain.test(match[0])) || /(?:hours?|hrs?)\b/i.test(match[0]);
     declarations.push({ value: invalid ? undefined : minuteValue(amount), estimate, both: /\bboth\b/i.test(match[0]), index: match.index });
     end = match.index + match[0].length;
+    end += text.slice(end).match(clockNote)?.[0].length ?? 0;
   }
   if (!declarations.length) return;
   const { index, value } = declarations[0];

@@ -733,7 +733,7 @@ test("shared durations must agree across the introduction and list", () => {
   ] }] };
   for (const [amount, minutes, correction] of [["sixty minutes.", undefined], ["thirty minutes.", 30],
     ["sixty minutes.", undefined, "Actually, Each round is "],
-    ["Make that forty-five.", undefined, ""],
+    ["Make that forty-five.", undefined, ""], ["Make that 45 instead.", undefined, ""],
     ["45 minutes?", undefined], ["about thirty minutes?", undefined], ["TBD.", undefined],
     ["thirty minutes. Each interview will be", undefined], ["thirty minutes. Each round is 30?", undefined]] as const) {
     const description = "Onsite with two rounds, each round is thirty minutes, including coding and behavioral. " + (correction ?? "Each round is ") + amount;
@@ -1768,6 +1768,8 @@ test("repeated shared declarations agree before a timed group is published", () 
     ["Each round is 45 minutes?", undefined], ["Each round is TBD", undefined], ["Each round is thirty sixty minutes", undefined],
     ["Each round is 30 60 minutes", undefined], ["Each round will be about thirty sixty minutes", undefined],
     ["Sorry, 60 minutes", undefined], ["Actually about sixty minutes", undefined],
+    ["We start at 10", 30], ["Make that 45 instead", undefined], ["I meant sixty", undefined],
+    ["45 instead", undefined], ["Instead, forty five", undefined], ["Sorry, 45", undefined],
     ["Make that 45", undefined], ["Sorry, make that forty five", undefined],
     ["Actually, uh, sixty", undefined], ["Correction: forty-five", undefined],
     ["Or one hour", undefined], ["Make that 45 min", undefined],

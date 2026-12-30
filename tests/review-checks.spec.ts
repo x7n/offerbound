@@ -2105,7 +2105,10 @@ test("assignment skills keep the whole reference list private across import and 
   const { fields } = normalizeImport(source);
   const role = fields.companies[0].roles[0];
   expect(role.skills?.join(" ")).toContain("Morgan Lee");
-  for (const skills of [role.skills, ["Rust", "References: Dr. Casey Brook", "Dr. Morgan Lee"],
+  const client = normalizeImport(source.replace("References: Dr. Casey Brook; Dr. Morgan Lee", "Client references for this role, Avery Finch, Casey Brook"));
+  const imported = client.fields.companies[0].roles[0].skills;
+  expect(imported?.join(" ")).toContain("Avery Finch");
+  for (const skills of [role.skills, imported, ["Rust", "References: Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "References", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Contact", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Client references for this role.", "Dr. Casey Brook", "Dr. Morgan Lee"],
@@ -2118,7 +2121,7 @@ test("assignment skills keep the whole reference list private across import and 
     const { task } = checkSelection(draft, true);
     for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
       expect(checkMessage(request)).toContain("Rust");
-      expect(checkMessage(request)).not.toMatch(/Casey Brook|Morgan Lee/);
+      expect(checkMessage(request)).not.toMatch(/Avery Finch|Casey Brook|Morgan Lee/);
     }
     expect(draft).toEqual(original);
   }
@@ -2150,11 +2153,14 @@ test("saved Resume tools confirmations keep the applied wording in role evaluati
 
 test("qualified private labels mask complete lists across role and rewrite requests", () => {
   for (const label of ["Client references for this role", "Client contact for this role", "Professional references for this role", "Personal referees for this role", "Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
-    for (const separator of ["\n", "-", ":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  "]) {
+    const separators = ["\n", "-", ":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  "];
+    if (/references|referees/i.test(label)) separators.push(",", "");
+    for (const separator of separators) {
       const draft = fixture();
       const role = draft.companies[0].roles[0];
       const story = role.stories[0];
-      const list = label + separator + (separator === "-" ? "" : " ") + "Avery Finch; Casey Brook\nMorgan Lee.";
+      const list = label + separator + (separator === "-" ? "" : " ") + "Avery Finch; Casey Brook" +
+        (separator === "," || !separator ? ", " : "\n") + "Morgan Lee.";
       const text = "Managed releases." + (separator === "\n" ? "\n" : " ") + list;
       role.team = role.summary = story.contribution = story.context = story.outcome = story.wording = text;
       role.skills = ["Rust", list];
