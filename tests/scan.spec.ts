@@ -4493,6 +4493,7 @@ test("tool list dedents and nested actions preserve the exact scan contributions
       ["Tools:", "Won a design award."],
       ["**Technologies:**", "Won a design award."],
       ["- Tools:", "Automated CI/CD"],
+      ["- Tools:", "Deployed Kubernetes"],
       ["**Tools:** Ink", "Configured Docker"],
     ]) {
       const block = ["Pine | Engineer", "- Built fixtures.", label, "  - SQL",
@@ -4553,7 +4554,8 @@ test("nested tool lists stay out of stories until the next peer contribution", (
 test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
     "Tools:\n - Embedded Linux\n - SQL", "- **Tools:**\n  - Embedded Linux\n  - SQL",
-    "Tech stack:\n- Distributed Systems\n- SQL",
+    "Tech stack:\n- Distributed Systems\n- SQL", "Tools:\n- Embedded systems\n- SQL",
+    "Tools:\n- Embedded linux\n- SQL", "Tools:\n- Encrypted storage\n- SQL",
     "- Tools:\n - Python.\n - SQL", "- Tools:\n - Python,\n SQL",
     "Tools:\n- Python.\n- SQL", "- **Tools:** Ink\n  - Python,\n    SQL\n  - CAD",
     "**Technologies:**\n\n- Python, SQL\n\n- CAD", "Technologies:\n- CAD",
@@ -4566,7 +4568,7 @@ test("tool lists keep peer achievements and stop at new employers", () => {
     const input = { ...task, experience: [prefix] };
     expect(validateScan(input, { ...result, experience: [claim] })).toBeDefined();
     expect(validateScan(input, { ...result, experience: [{ ...claim, contribution: "SQL" }] })).toBeUndefined();
-    for (const action of ["Shipped releases.", "Saved $2M annually"]) {
+    for (const action of ["Shipped releases.", "Saved $2M annually", "Deployed Kubernetes to production."]) {
       const block = prefix + "\n- " + action;
       const text = "Experience\n" + block;
       const selected = prepare(text, scanDestination).approval!.input.task;
@@ -4595,6 +4597,7 @@ test("tool lists keep peer achievements and stop at new employers", () => {
 test("nested project labels provide context without adding to the story count", () => {
   for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**", "**Project Atlas**:",
     "Distributed Systems", "**Embedded Systems**", "Embedded Linux", "Encrypted Storage",
+    "Embedded systems", "Distributed systems", "**Encrypted storage:**",
     "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:",
     "**Gallery:**", "**Gallery**:", "__Gallery__"]) {
     const block = "Pine | Engineer\n- " + label + "\n  - Shipped releases.";

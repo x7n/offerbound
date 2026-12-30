@@ -273,14 +273,14 @@ function listContext(row: string) {
   return /\b(?:tools|technologies|tech(?:nology)? stack)\b/i.test(label) ? "tools" : "context";
 }
 
-function listAction(value: string) {
-  return isAction(value) || /^(?:automated|configured)\s+\S/i.test(value);
-}
-
-function projectHeading(row: string) {
+function listLabel(row: string, tools: boolean) {
   const raw = row.replace(bullet, "").trim();
   const value = headingValue(raw);
-  return !listAction(value) && !/[.!?]$/.test(value) && (/^project\s+/i.test(value) ||
+  if (/^(?:(?:embedded|distributed|operating) systems|embedded linux|encrypted storage)\s*(?:[.,，]|$)/i.test(value))
+    return true;
+  if (isAction(value) || /\p{Sc}\s*\d|\d\s*%/u.test(value) ||
+      /^[a-zA-Z]{2,}ed\s+\p{Lu}\S*(?:$|\s+\p{Ll})/u.test(value)) return false;
+  return tools || !/[.!?]$/.test(value) && (/^project\s+/i.test(value) ||
     (raw !== value && /^\p{L}[\p{L}/-]*$/u.test(value)) ||
     /^\p{Lu}[\p{L}/-]*(?:\s+\p{Lu}[\p{L}/-]*)+$/u.test(value));
 }
@@ -331,8 +331,8 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (toolIndent !== undefined) {
       if (!bullet.test(row) && (i !== end || listContext(lines[i - 1]) ||
           !continuesBullet(lines[i - 1], row) || startsRole(lines, start, i))) break;
-      const value = headingValue(row.replace(bullet, ""));
-      if (!listAction(value) && !/\p{Sc}\s*\d|\d\s*%/u.test(value)) {
+      if (listLabel(row, true)) {
+        const value = headingValue(row.replace(bullet, ""));
         const nested = hasNestedBullet(lines, i);
         if (value.split(/[,，]/).some(part => possibleJob(part, nested))) break;
         end = i + 1;
@@ -342,7 +342,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     }
     if (bullet.test(row)) {
       if (roleInList(lines, i)) break;
-      if (hasNestedBullet(lines, i) && projectHeading(row)) {
+      if (hasNestedBullet(lines, i) && listLabel(row, false)) {
         structured = true;
         continue;
       }
