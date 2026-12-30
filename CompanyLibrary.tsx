@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import Link from "next/link";
 import { matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
 import { targetUrl } from "./readiness";
+import { criteria } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useState } from "react";
@@ -161,6 +162,24 @@ function QuestionFields({ company, q, names }: { company?: Company; q?: Prompt; 
         </label>
         {all && <small>Includes companies you add later.</small>}
       </fieldset>
+      {q?.type === "Behavioral" && type === "Behavioral" && (
+        <details className="question-roles">
+          <summary>Evaluation details</summary>
+          <label>
+            Competency or signal
+            <textarea name="detail" value={detail} onChange={event => setDetail(event.target.value)} />
+          </label>
+          <fieldset className="question-field">
+            <legend>Evaluate these criteria (leave blank for all)</legend>
+            {Object.keys(criteria).map(name => (
+              <label className="check" key={name}>
+                <input type="checkbox" name="criteria" value={name} defaultChecked={q.criteria?.includes(name)} />
+                {name}
+              </label>
+            ))}
+          </fieldset>
+        </details>
+      )}
       {!!company?.roles.length && (all || companies.includes(company.id)) && (
         <details className="question-roles" open={type !== "Behavioral" || !!q?.roles.length}>
           <summary>Roles at {company.name}</summary>
@@ -272,16 +291,20 @@ export function Questions({ company, plan, save, update }: BankProps) {
           const companies = data.has("all") ? "all" : data.getAll("companies").map(String);
           if (!companies.length) return "Choose at least one company or All companies.";
           const type = get("type") as Prompt["type"];
+          const selected = data.getAll("criteria").map(String);
+          const criteriaChanged = selected.length !== (q?.criteria?.length ?? 0) ||
+            selected.some(name => !q?.criteria?.includes(name));
           const questions = put((owner ?? plan).questions, {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
               focus: data.has("focus") ? (brief.data.length ? brief.data : undefined) : q?.focus,
-              criteria: q?.criteria,
+              criteria: type === "Behavioral" && q?.type === "Behavioral" && criteriaChanged
+                ? selected : q?.criteria,
               companies,
               categoryIds: type === "Behavioral" ? data.getAll("categoryIds") as Prompt["categoryIds"] : undefined,
               type,
               text: get("text"),
-              detail: type === "Behavioral" ? q?.detail ?? "" : get("detail"),
+              detail: data.has("detail") ? get("detail") : q?.detail ?? "",
               roles: owner && (companies === "all" || companies.includes(owner.id))
                 ? data.getAll("roles").map(String) : q?.roles ?? [],
           });

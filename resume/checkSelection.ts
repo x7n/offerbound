@@ -1,6 +1,7 @@
 import { appliedStoryWording } from "./protocol";
 import {
   checkRequest,
+  checkTask,
   checkVersion,
   type CheckRequest,
   selection,
@@ -262,6 +263,27 @@ function evidenceText(item: CheckItem) {
     ...(item.stories ?? []).flatMap(s => s.fields.map(f => f.text))].filter(Boolean);
 }
 
+function careerItem(item: CheckItem) {
+  return !!item.roleId || item.section === "skills";
+}
+
+function withCareerEvidence(
+  summary: CheckItem,
+  items: CheckItem[],
+  fits: (candidate: CheckItem) => boolean,
+) {
+  let item = summary;
+  let limited = false;
+  for (const entry of items) {
+    if (!careerItem(entry)) continue;
+    const text = evidenceText(entry).join(" · ");
+    const candidate = { ...item, careerEvidence: [...(item.careerEvidence ?? []), text] };
+    if (fits(candidate)) item = candidate;
+    else limited = true;
+  }
+  return { item, limited };
+}
+
 // A position is indivisible. Never certify a subset of an oversized role.
 export function planChecks(
   selection: ReturnType<typeof checkSelection>,
@@ -302,22 +324,10 @@ export function planChecks(
   const last = pending?.task.items.at(-1);
   if (pending && last?.section === "summary" && requests.length) {
     const previous = requests.flatMap((r) => r.task.items);
-    const primary = previous.filter(i => i.roleId || i.section === "skills");
-    const evidence: string[] = [];
-    let partial = false;
     const others = pending.task.items.slice(0, -1);
-    for (const entry of primary) {
-      const text = evidenceText(entry).join(" · ");
-      const candidate = fit([
-        ...others,
-        { ...last, careerEvidence: [...evidence, text] },
-      ]);
-      if (candidate) {
-        evidence.push(text);
-        pending = candidate;
-      } else partial = true;
-    }
-    if (partial) limited.push("overall Summary");
+    const result = withCareerEvidence(last, previous, candidate => !!fit([...others, candidate]));
+    pending.task.items = [...others, result.item];
+    if (result.limited) limited.push("overall Summary");
   }
   if (pending) requests.push(pending);
   return { requests, oversized, limited };
@@ -334,7 +344,7 @@ export function retryChecks(batches: CheckRequest[], completed: CheckRecord[]) {
     const items = remaining.map((item) => {
       if (item.section === "summary") {
         const texts = prior
-          .filter((i) => i.roleId || i.section === "skills")
+          .filter(careerItem)
           .flatMap(evidenceText)
           .filter(Boolean);
         if (texts.length)
@@ -367,10 +377,12 @@ export function summaryCheck(
     if (wording) item.fields = target.fields.map(f =>
       f.fieldId === "roleSummary" ? { ...f, text: wording } : f);
   } else if (target.section === "summary") {
-    const evidence = task.items.filter(i => i.roleId || i.section === "skills")
-      .map(i => evidenceText(i).join(" · "));
     if (wording) item.fields = [{fieldId: "summary", text: wording}];
-    if (evidence.length) item.careerEvidence = evidence;
+    const result = withCareerEvidence(item, task.items, candidate => {
+      const input = { ...task, items: [candidate] };
+      return checkTask.safeParse(input).success && new Blob([JSON.stringify(input)]).size <= 65536;
+    });
+    return { ...task, items: [result.item] };
   } else return;
   return { ...task, items: [item] };
 }
@@ -415,7 +427,10 @@ export function pinnedRewrites(
     const current = projected(task);
     if (!current) continue;
     try {
-      const prior = projected(JSON.parse(saved.snapshot));
+      const snapshot: CheckTask = JSON.parse(saved.snapshot);
+      if (current.items[0].section === "summary" &&
+          JSON.stringify(snapshot.items.filter(careerItem)) !== JSON.stringify(task.items.filter(careerItem))) continue;
+      const prior = projected(snapshot);
       const row = saved.records.find((r) => r.itemId === pin.itemId);
       if (
         row?.state === "pass" &&

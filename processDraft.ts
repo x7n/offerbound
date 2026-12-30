@@ -510,6 +510,7 @@ export function resolveProcess(
       minutes?: number;
     }[] = [];
     let hasDuration = false;
+    const groupMinutes = groupAmount ? minuteValue(groupAmount) : undefined;
     const timeCandidates: typeof interviews = [];
     let pairStart = 0;
     const unclearTime = `The original description was unclear about timing for ${stage.name}. Check the duration.`;
@@ -527,12 +528,15 @@ export function resolveProcess(
         (skipped || interviews.length - pairStart < 2 || rows.some(row => !timeCandidates.includes(row)))
       )
         return clearAmbiguousTime();
+      if (both && groupMinutes && !budget)
+        for (const row of timeCandidates.slice(0, -2)) row.minutes ??= groupMinutes;
       const amount = (match[1] ?? match[2] ?? match[3]).toLowerCase();
       const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
       const perInterviewEstimate = !!match[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
       const value = minuteValue(amount);
       if (
         !value ||
+        (groupAmount && groupMinutes !== value) ||
         budget ||
         (restart && (!/^[a-z]+$/.test(restart) || !amount.startsWith(restart))) ||
         (!perInterviewEstimate && uncertain.test(match[0])) ||
@@ -698,15 +702,6 @@ export function resolveProcess(
         }
       }
     }
-    if (groupAmount) {
-      const value = minuteValue(groupAmount);
-      if (!value || budget) {
-        if (!partial) notes.push(`“${groupAmount} minutes” is unclear. Confirm the duration for ${stage.name}.`);
-      } else {
-        for (const row of timeCandidates) row.minutes ??= value;
-      }
-      timeCandidates.length = 0;
-    }
     const next = anchors[index + 1];
     const end = next ? description.indexOf(next, offset) : description.length;
     if (end < 0) return;
@@ -799,6 +794,13 @@ export function resolveProcess(
       if (trailing.missed && !trailing.otherHeading && !trailing.unverified)
         offset += rest.length;
     }
+    if (groupAmount) {
+      if (!groupMinutes || budget) {
+        if (!partial) notes.push(`“${groupAmount} minutes” is unclear. Confirm the duration for ${stage.name}.`);
+      } else {
+        for (const row of timeCandidates) row.minutes ??= groupMinutes;
+      }
+    }
     if (!partial && grouped && (missed || trailing.missed))
       notes.push(
         `Some listed rounds may be missing from the initial draft for ${stage.name}. Compare it with the original description.`,
@@ -864,7 +866,10 @@ export function recoverProcess(description: string) {
     stages.push({ name, rounds: [{ source, type }] });
   }
   const rounds: ProcessOutput["stages"][number]["rounds"] = [];
-  for (const source of roundParts(rest.slice(intro[0].length).replace(/\.$/, ""))) {
+  const list = rest.slice(intro[0].length).replace(/\.$/, "");
+  const trailing = list.match(sharedTime);
+  const names = trailing && list.endsWith(trailing[0]) ? list.slice(0, trailing.index) : list;
+  for (const source of roundParts(names)) {
     const parsed = parseRound(source);
     const count = countedRound(parsed.name);
     if (count?.ambiguous) return;

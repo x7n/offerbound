@@ -274,7 +274,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
               update={(value) =>
                 edit((r) => {
                   const item = r.stories[index];
-                  if (appliedStoryWording(item, r.id) || (!item.proposal && item.wording === item.contribution)) item.wording = value;
+                  if (appliedStoryWording(item, r.id) || item.wording === item.contribution) item.wording = value;
                   item.contribution = value;
                   item.approved = false;
                   item.detected = false;

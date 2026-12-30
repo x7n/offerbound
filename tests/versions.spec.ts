@@ -646,7 +646,7 @@ test("formatted downloads use only the selected saved wording, including submitt
         });
         const story = { title: "Reliability", wording: "Reduced latency by 25% – “fast” isn’t enough.", context: "Private context", contribution: "", outcome: "" };
         version.companies = [{ employer: "Cedar Labs", roles: [
-          { title: heading, team: "Platform", dates: "2020–2025", location: "Zürich", stories: [story] },
+          { title: heading, team: "Platform", dates: "2020–2025", location: "Zürich", summary: "Owned releases.", skills: ["Rust", "Go"], stories: [story] },
           { title: "Engineer", team: "", dates: "2012–2020", location: "Oslo",
             stories: Array.from({ length: 72 }, (_, i) => ({ ...story, title: "", wording: "Project " + i + ". " + story.wording })) },
         ] }];
@@ -661,6 +661,8 @@ test("formatted downloads use only the selected saved wording, including submitt
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   const preview = page.locator(".snapshot");
   await expect(preview).toContainText("Zoë");
+  await expect(preview).toContainText("Owned releases.");
+  await expect(preview).toContainText("Rust, Go");
   const state = async () => (await page.context().storageState({ indexedDB: true })).origins;
   const before = await state();
   expect(JSON.stringify(before)).toContain("offerbound-resumes");
@@ -749,7 +751,7 @@ test("formatted downloads use only the selected saved wording, including submitt
   const expected = [
     "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 京都",
     "", "Summary", "東京", "Łódź", identifier, longNameLine, nonbreaking, marginName, "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
-    heading + " · Platform · 2020–2025 · Zürich", "Reliability", wording,
+    heading + " · Platform · 2020–2025 · Zürich", "Owned releases.", "Rust, Go", "Reliability", wording,
     "Engineer · 2012–2020 · Oslo",
     ...Array.from({ length: 72 }, (_, i) => "Project " + i + ". " + wording),
     "", "Education", "Pacific College", "Université · BS · Math · 2012 · Paris · Honors",

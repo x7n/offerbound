@@ -58,8 +58,10 @@ Public changes belong in
   with readable progress even when animation is disabled.
 - RB-1 through RB-3. The [versioned rubric](../runbook.ts) selects an
   engineering expectation by role title and level, falling back to a labeled
-  general baseline. Select criteria per question or leave the selection
-  empty to use them all. Each finding gives an
+  general baseline. After saving a private behavioral question, open Edit
+  question and expand Evaluation details to edit or clear the competency
+  and criteria. An empty selection uses all criteria. Category tags only
+  organize questions. Each finding gives an
   expectation, verbatim evidence when present, judgment, explanation and
   follow-up. Below bar requires contrary evidence. Missing evidence warrants
   Insufficient evidence. Core requests exclude company signals. Each documented

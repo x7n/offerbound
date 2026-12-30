@@ -1329,6 +1329,10 @@ test("masked evidence stays bounded across sequential batches, summary context a
     expect(checkMessage(request.task)).not.toMatch(/hidden.test|555-0185|Alex Rivera|Pacific/);
   }
   const context = summaryCheck(selected.task,"summary")!;
+  for (const projection of [context, rewriteCheck(selected.task, "summary", undefined, "I build tools.")!]) {
+    expect(checkRequest.safeParse({...requests[0], task: projection}).success).toBe(true);
+    expect(projection.document).toEqual(selected.task.document);
+  }
   expect(checkMessage(context)).not.toMatch(/hidden.test|555-0185|Alex Rivera|Pacific/);
   expect(checkMessage(context)).toContain("for account inquiries.");
   expect(checkMessage(context)).toContain("for launch.");
@@ -2056,10 +2060,10 @@ for (const format of ["current", "grouped v4", "summary-only v4", "per-item v3"]
 
 test("role evaluation masks titled references through initials", async ({ page }) => {
   const source = rich.replace("Owned the release platform.",
-    "Built tools for sellers, Reference: Dr. Casey J. Brook. Managed releases.");
+    "Built tools for sellers, References: Dr. Casey J. Brook; Dr. Morgan Lee | Prof. Robin Park • Sam Reed. Managed releases.");
   await upload(page, source);
   const task = await start(page);
   expect(checkMessage(task)).toContain("Built tools for sellers");
-  expect(checkMessage(task)).not.toMatch(/Casey|Brook/);
+  expect(checkMessage(task)).not.toMatch(/Casey|Brook|Morgan|Lee|Robin|Park|Sam Reed/);
   expect(checkMessage(task)).toContain("Managed releases.");
 });

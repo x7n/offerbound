@@ -396,10 +396,6 @@ export function questionBank(plan: Plan, company?: Company) {
   return [...records.values()];
 }
 
-export function companyQuestions(plan: Plan, company: Company) {
-  return questionBank(plan, company);
-}
-
 export function preparation(
   company: Company,
   role: Role,
@@ -408,7 +404,7 @@ export function preparation(
   now: string,
 ) {
   const records = history(plan);
-  const library = companyQuestions(plan, company).map(entry => entry.question);
+  const library = questionBank(plan, company).map(entry => entry.question);
   const dates = (company.applications ?? [])
     .filter((a) => a.role === role.id)
     .flatMap((a) =>

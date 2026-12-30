@@ -253,9 +253,14 @@ test("connected file scan stays in place and reopening sends no additional reque
   await expect(page.locator(".resume-review")).toContainText("Resume workspace › Review");
   expect(await section!.evaluate((el) => el.isConnected)).toBe(true);
   expect((await records(page))[0].receipts[0]).toMatchObject({ outcome: "Completed" });
+  await page.getByRole("button", { name: "Edit Story 1, Shipped alerts." }).click();
+  await page.getByLabel("Story 1", { exact: true }).fill("Delivered alerts.");
   await page.getByText("Save resume", { exact: true }).click();
   await page.getByText("Open resume", { exact: true }).click();
   await expect(page.locator(".resume-review")).toContainText("Tuned queries.");
+  expect((await records(page))[0].companies[0].roles[0].stories[0]).toMatchObject({
+    contribution: "Delivered alerts.", wording: "Delivered alerts.", proposal: "Shipped alerts.",
+  });
   expect(calls).toHaveLength(1);
   await page.getByText("Resume tools", { exact: true }).click();
   await expect(

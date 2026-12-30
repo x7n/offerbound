@@ -13,6 +13,8 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const label = /\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*\s*(?:[:：=＝|]|\p{Pd}\s)\s*[*_~\x60]*/giu;
+const references = /^(?:references?|referees?)(?![a-z])/i;
+const referenceList = /^[^!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z]))\.(?!\s*[;|•·])(?:\s|$)|[!?]|$)/iu;
 const labeledValue = /^[^\n;|•·!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z]))\.(?:\s|$)|[\n;|•·!?]|$)/iu;
 
 // Match concrete spans in work prose. The more conservative safeLine rules
@@ -44,7 +46,12 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
   for (const match of text.matchAll(label)) {
     const start = match.index + match[0].length;
     spans.push([match.index, start]);
-    if (!starts.has(start)) add(start, text.slice(start).match(labeledValue)?.[0].trimEnd() ?? "");
+    if (references.test(match[0])) {
+      const list = text.slice(start).match(referenceList)?.[0] ?? "";
+      add(start, list);
+      for (const entry of list.split(/[;|•·\n]/))
+        if (entry.trim()) hidden?.add(entry.trim().toLowerCase());
+    } else if (!starts.has(start)) add(start, text.slice(start).match(labeledValue)?.[0].trimEnd() ?? "");
   }
   if (!spans.length) return text;
   let end = 0, result = "";

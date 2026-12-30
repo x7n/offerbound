@@ -727,6 +727,19 @@ test("process progress requires grounded, ordered rounds and never emits raw pro
   expect(events).toHaveLength(2);
 });
 
+test("shared durations must agree across the introduction and list", () => {
+  const draft = { stages: [{ name: "Onsite", rounds: [
+    { source: "coding", type: "Coding" }, { source: "behavioral", type: "Behavioral" },
+  ] }] };
+  for (const [amount, minutes] of [["sixty", undefined], ["thirty", 30]] as const) {
+    const description = "Onsite with two rounds, each round is thirty minutes, including coding and behavioral. Each round is " + amount + " minutes.";
+    for (const result of [resolveProcess(description, draft, true), resolveProcess(description, draft), recoverProcess(description)]) {
+      expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([minutes, minutes]);
+      if (!minutes) expect(result?.notes.join(" ")).toContain("Check the duration");
+    }
+  }
+});
+
 test("round counts, participants, missing groups and per-round time stay distinct", () => {
   const group = (...sources: string[]) => ({
     stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],

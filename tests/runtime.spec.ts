@@ -7,10 +7,13 @@ import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import { adapters, run } from "../local/runtime";
-import { checkMessage, checkInstructions, selection, ruleBySection } from "../resume/checks";
+import { checkInstructions, selection } from "../resume/checks";
 import { activeDocument, evaluationFile, rewriteFile } from "../resume/documents";
 import { runbook } from "../resume/rubric";
 
+const roleRule = "Work Experience · one verdict per position";
+const contextRule = "Work Experience · Role context (Scope key)";
+const summaryRule = "Overall resume Summary (summary) · Professional positioning (Overall key)";
 const feedback = { finding: "Pause.", exercise: "Explain." };
 test("Claude requires a successful result for exactly the requested engine", () => {
   const engine = "claude-sonnet-5-6";
@@ -252,7 +255,7 @@ exit 1
         action:"refine",evidence:[{storyId:"story",fieldId:"contribution",quote:"Helped with alerts."}],
         reason:"Ownership is unclear.",question:"Which alert did you implement?",
       }]},
-    }];
+    }, { itemId: "summary", roleId: null, state: "pass", gap: null }];
     const answer = JSON.stringify({
       profile: { name: "Ada Moreno", email: "", phone: "", location: "", authorization: "" },
       links: [], custom: [], skills: [], experience: [], education: "", summary: "", sections: [],
@@ -365,13 +368,14 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
         { type: "failed", usage: { input: 42, output: 0, cacheRead: 3 } },
       ]);
     }
-    const { selection } = await import("../resume/checks");
     const evaluation = selection([{ itemId: "role", roleId: "role", section: "role",
       context: "Rust", fields:[{fieldId:"heading",text:"Cedar Labs · Engineer · Release Team"},
         {fieldId:"roleSummary",text:"Our team ran deployment for product teams. I owned the gates."}],
       stories:[{storyId:"checks",fields:[{fieldId:"contribution",text:"Built deploy checks."}]},
         {storyId:"gates",fields:[{fieldId:"contribution",text:"Added deploy gates."}]},
-        {storyId:"story", fields: [{ fieldId: "contribution", text: "Helped with alerts." }]}] }]);
+        {storyId:"story", fields: [{ fieldId: "contribution", text: "Helped with alerts." }]}] },
+      { itemId: "summary", roleId: null, section: "summary", context: "Summary",
+        fields: [{ fieldId: "summary", text: "I build deployment tools." }] }]);
     const result = { type: "result", subtype: "success", is_error: false,
       modelUsage: { "claude-sonnet-5-6": {} }, structured_output: { records } };
     await writeFile(join(bin, "claude"), `#!${process.execPath}
@@ -393,13 +397,14 @@ console.log(JSON.stringify(${JSON.stringify(result)}));
       expect(events.at(-1)).toEqual({type:"complete",data:{feedback:{records},usage:{}}});
       const sent = JSON.parse(await readFile(join(home,"evaluation"),"utf8"));
       expect(await readFile(join(home,"instructions"),"utf8")).toBe(checkInstructions);
-      expect(sent.task).toEqual(JSON.parse(checkMessage(evaluation)));
+      expect(sent.task).toEqual({
+        document: evaluation.document, items: evaluation.items, overrides: {}, ruleBySection: { role: roleRule, summary: summaryRule },
+      });
       expect(sent.task.document).toMatchObject({version:6,markdown:expect.stringContaining("Evaluate one role as a unit")});
-      expect(sent.task.items).toEqual(evaluation.items);
-      expect(sent.task.ruleBySection).toEqual({role:ruleBySection.role});
       const schema = sent.schema.properties.records.items;
       expect(schema.required).toContain("review");
-      expect(JSON.stringify(schema.properties.review)).toContain("combine");
+      const review = schema.properties.review.anyOf.find((branch: { type: string }) => branch.type === "object");
+      expect(review.properties.recommendations.items.properties.action.enum).toContain("combine");
       if (provider === "codex") expect(events[1]).toEqual({
         type:"evaluation",records:[],active:{itemId:"role",roleId:"role"},
       });
@@ -728,8 +733,16 @@ for (const record of streaming ? records : records.slice(-1)) console.log(JSON.s
         const prompt = await readFile(join(home, "prompt"), "utf8");
         expect(prompt).toContain(file.markdown);
         expect(prompt).toContain(document.markdown);
-        expect(prompt.split("\n")[0]).toContain(ruleBySection[section]);
-        expect(prompt.split("\n")[0]).not.toContain(ruleBySection[role ? "summary" : "roleSummary"]);
+        const [instructions, payload] = prompt.split("\n");
+        expect(instructions).toContain(role ? contextRule : summaryRule);
+        expect(instructions).not.toContain(role ? summaryRule : contextRule);
+        expect(JSON.parse(payload)).toEqual({
+          kind: "resumeRewrite", section, answer, document,
+          evaluation: {
+            document: file, items: evaluation.items, overrides: {},
+            ruleBySection: role ? { role: roleRule } : { summary: summaryRule },
+          },
+        });
         expect(prompt).not.toContain(runbook.criteria.Impact);
       }
     } finally {
