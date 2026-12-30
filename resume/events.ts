@@ -1,3 +1,4 @@
+import { guideOutput } from "./guideProtocol.ts";
 import { designFinding } from "../design.ts";
 import { refineOutput, rewriteOutput, summaryOutput } from "./rewrite.ts";
 import { z } from "zod";
@@ -27,7 +28,7 @@ export const update = z.union([
     type: z.literal("complete"),
     data: response.or(
       z.strictObject({
-        feedback: scanOutput.or(fitOutput).or(designFinding).or(rewriteOutput).or(summaryOutput).or(refineOutput),
+        feedback: scanOutput.or(fitOutput).or(designFinding).or(rewriteOutput).or(summaryOutput).or(refineOutput).or(guideOutput),
         usage,
       }),
     ),

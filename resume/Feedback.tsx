@@ -131,11 +131,11 @@ export function Feedback({ story }: { story: Story }) {
   );
 }
 
-type RewriteSession = Pick<Session, "workspace" | "busy" | "setBusy" | "activeRef" | "record" | "change" | "ready">;
+export type RewriteSession = Pick<Session, "workspace" | "busy" | "setBusy" | "activeRef" | "record" | "change" | "ready">;
 
-async function runRewrite<T>(
+export async function runRewrite<T>(
   session: RewriteSession,
-  input: RewriteRequest,
+  input: RewriteRequest | CheckRequest,
   label: string,
   controller: AbortController,
   started: () => void,
@@ -163,7 +163,7 @@ async function runRewrite<T>(
   }
   async function recheck(request: CheckRequest) {
     await check();
-    receipts[0].outcome = "Completed";
+    if (receipts.length) receipts[0].outcome = "Completed";
     const row = receipt("Resume evaluation · " + label);
     const response = await postResume(request, signal);
     let end: z.infer<typeof terminal> | undefined;
@@ -189,6 +189,13 @@ async function runRewrite<T>(
   }
   try {
     await check();
+    if (input.task.kind === "evaluate") {
+      const proposal = await verify(await recheck({...input, task:input.task}), recheck);
+      await check();
+      await save();
+      await check(record.draft.revision + 1);
+      return {proposal, requestId:receipts[0].id};
+    }
     const row = receipt("Resume rewrite · " + label);
     const response = await postResume(input, signal);
     const data = await readResult(response, event => {
@@ -547,7 +554,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
     setAnswer("");
   }
   async function send() {
-    if (!input || !("section" in input.task) || !approved || !ready || activeRef.current) return;
+    if (!input || !("section" in input.task) || input.task.section === "role" || !approved || !ready || activeRef.current) return;
     const controller = new AbortController();
     request.current = controller;
     setRunning("Drafting");

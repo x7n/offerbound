@@ -364,6 +364,16 @@ export function useReviewChecks(
     live,
     records,
     items,
+    guide(roleId:string) {
+      const row = priorRecords?.find(r => r.itemId === roleId);
+      if (!model || !previous || live || stale || legacy || row?.state !== "gap" || !row.review ||
+          !task.items.some(i => i.itemId === roleId && i.section === "role")) return;
+      return {
+        identity: JSON.stringify([record.id,previous.requestId,roleId,record.draft.template,record.draft.companies,
+          modelConsentKey(workspace.plan,model),task.document,activeDocument(workspace.plan.documents,rewriteFile)]),
+        props: {session:{...controls,record,workspace,ready,change},task,review:row.review,acceptsResult:selected.acceptsResult},
+      };
+    },
     rewrite(itemId: string, storyId?: string) {
       const target = items.find(i => i.itemId === itemId);
       const row = priorRecords?.find(r => r.itemId === itemId);

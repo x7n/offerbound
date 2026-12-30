@@ -1,3 +1,5 @@
+import { visibleStory } from "./roleChanges";
+import { RoleGuide, type Diff } from "./RoleGuide";
 import { appliedStoryWording } from "./protocol";
 import { findingLabel, findings } from "./checks";
 import { CircleCheck, Pencil } from "lucide-react";
@@ -230,6 +232,50 @@ function Count({part}:{part:Section}) {
 
 function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {
   const checks = useContext(Checks);
+  const guide = role.id && checks?.guide(role.id);
+  const outcome = !checks?.legacy && <Outcome itemId={role.id} role={role} />;
+  function content(diff?: Diff) {
+    const addition = diff?.(undefined,null);
+    return <>
+      <div id={"role-summary-" + role.id} className="role-summary">
+        <small>Role summary</small>
+        {diff ? diff(role.id,role.summary) : <Inline
+          multiline
+          label="Role summary"
+          value={role.summary ?? ""}
+          update={(value) =>
+            edit((r) => {
+              r.summary = value;
+            })
+          }
+        />}
+        {!diff && role.id && role.summary?.trim() && <RoleContext id={role.id} />}
+      </div>
+      <ul>
+        {role.stories.map((story, index) => (
+          <li key={story.id} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={"story-" + story.id}>
+            {diff ? diff(story.id,visibleStory(story,role)) : <Inline
+              multiline
+              label={"Story " + (index + 1)}
+              value={appliedStoryWording(story, role.id) ? story.wording : story.contribution}
+              update={(value) =>
+                edit((r) => {
+                  const item = r.stories[index];
+                  if (appliedStoryWording(item, r.id) || (!item.proposal && item.wording === item.contribution)) item.wording = value;
+                  item.contribution = value;
+                  item.approved = false;
+                  item.detected = false;
+                  delete item.confirmation;
+                })
+              }
+            />}
+            {(checks?.legacy || (story.id && checks?.exclusion(story.id))) && <Outcome itemId={story.id} />}
+          </li>
+        ))}
+        {addition && <li>{addition}</li>}
+      </ul>
+    </>;
+  }
   function heading(key: "title" | "team" | "dates" | "location", label: string) {
     return (
       <Inline
@@ -256,43 +302,8 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         </div>
         {heading("dates", "Role dates")}
       </div>
-      <div id={"role-summary-" + role.id} className="role-summary">
-        <small>Role summary</small>
-        <Inline
-          multiline
-          label="Role summary"
-          value={role.summary ?? ""}
-          update={(value) =>
-            edit((r) => {
-              r.summary = value;
-            })
-          }
-        />
-        {role.id && role.summary?.trim() && <RoleContext id={role.id} />}
-      </div>
-      <ul>
-        {role.stories.map((story, index) => (
-          <li key={story.id} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={"story-" + story.id}>
-            <Inline
-              multiline
-              label={"Story " + (index + 1)}
-              value={appliedStoryWording(story, role.id) ? story.wording : story.contribution}
-              update={(value) =>
-                edit((r) => {
-                  const item = r.stories[index];
-                  if (appliedStoryWording(item, r.id) || (!item.proposal && item.wording === item.contribution)) item.wording = value;
-                  item.contribution = value;
-                  item.approved = false;
-                  item.detected = false;
-                  delete item.confirmation;
-                })
-              }
-            />
-            {(checks?.legacy || (story.id && checks?.exclusion(story.id))) && <Outcome itemId={story.id} />}
-          </li>
-        ))}
-      </ul>
-      {!checks?.legacy && <Outcome itemId={role.id} role={role} />}
+      {guide ? <RoleGuide key={guide.identity} {...guide.props} role={role} details={outcome}>{content}</RoleGuide> :
+        <>{content()}{outcome}</>}
       {!!role.skills?.length && (
         <>
           <small>Skills used</small>

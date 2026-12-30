@@ -407,10 +407,15 @@ export function pinnedRewrites(
       )
     )
       continue;
-    const current = rewriteCheck(task, pin.itemId, pin.storyId);
+    // A guided role may have no summary. Its pin covers the entire position.
+    const projected = (input: CheckTask) => {
+      const role = input.items.find(i => i.itemId === pin.itemId && i.section === "role");
+      return role && !pin.storyId ? {...input,items:[role]} : rewriteCheck(input, pin.itemId, pin.storyId);
+    };
+    const current = projected(task);
     if (!current) continue;
     try {
-      const prior = rewriteCheck(JSON.parse(saved.snapshot), pin.itemId, pin.storyId);
+      const prior = projected(JSON.parse(saved.snapshot));
       const row = saved.records.find((r) => r.itemId === pin.itemId);
       if (
         row?.state === "pass" &&

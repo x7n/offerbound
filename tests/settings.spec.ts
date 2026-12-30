@@ -1023,5 +1023,5 @@ test("Markdown history and defaults are drafts until saved", async ({ page }) =>
   await expect(field).toHaveValue(original);
   expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
   await dialog.getByText("Save changes").click();
-  await expect(page.getByText("story-rewrite.md saved as v4.")).toBeVisible();
+  await expect(page.getByText("story-rewrite.md saved as v5.")).toBeVisible();
 });

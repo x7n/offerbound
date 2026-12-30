@@ -18,7 +18,7 @@ const files: { filename: Filename; name: string; usage: string }[] = [
     filename: rewriteFile,
     name: "Story rewrite",
     usage:
-      "Used in Help me rewrite to check confirmed wording. Guided questions are coming later.",
+      "Guides role interviews, follow-up questions and proposed edits, including single-story rewrites.",
   },
 ];
 

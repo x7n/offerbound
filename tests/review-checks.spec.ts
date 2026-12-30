@@ -522,6 +522,7 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v6");
   await expect(page.locator(".check-gap")).toContainText("Which release step");
   const earlier = page.locator(".role-review").first();
+  await page.getByText("See plan",{exact:true}).first().click();
   await earlier.getByText("Guide me to rewrite").click();
   await expect(earlier).toContainText("This earlier finding will be checked against resume-evaluation.md v7");
   await earlier.getByText("Cancel",{exact:true}).click();
@@ -890,7 +891,7 @@ for (const section of ["roleSummary", "summary"] as const) {
     };
     const input = await send(2);
     expect(input).toMatchObject({kind: "resumeRewrite", section, answer,
-      document: {version: 3, markdown: guidance},
+      document: {version: 4, markdown: guidance},
       evaluation: {document: {version: 7, markdown: evaluation}, items: [{itemId, section:target.section}]}});
     expect(JSON.stringify(input)).not.toMatch(canary);
     expect(JSON.stringify(input).includes("Built the index.")).toBe(!role);
@@ -1258,6 +1259,7 @@ test("Refine Story 3 checks only its role and applies only the confirmed story",
   records[0].review!.recommendations = [advice];
   const complete = (feedback: unknown) => push(page, {type:"complete",data:{feedback,usage:{}}}, true);
   await complete({records});
+  await page.getByText("See plan",{exact:true}).first().click();
   const region = page.locator(".role-review li").filter({hasText:"Story 3"});
   await expect(region).toContainText(question);
   await expect(region.getByText("Guide me to rewrite")).toBeVisible();
@@ -1280,7 +1282,7 @@ test("Refine Story 3 checks only its role and applies only the confirmed story",
     await region.getByRole("checkbox").check();
     const input = await start(page,"Approve and draft rewrite",count);
     expect(input).toMatchObject({kind:"resumeRewrite",section:"story",answer,recommendation:advice,
-      document:{version:3,markdown:guidance}, evaluation:{document:{version:7,markdown:evaluation},items:[role]}});
+      document:{version:4,markdown:guidance}, evaluation:{document:{version:7,markdown:evaluation},items:[role]}});
     expect(JSON.stringify(input)).not.toMatch(canary);
     expect(JSON.stringify(input)).not.toContain("Built the index.");
   };
@@ -1370,6 +1372,7 @@ test("cancel and edit invalidate a late story rewrite in a role without a summar
   const region = page.locator(".review-role").last();
   const answer = "I supported the operations team.";
   const response = {roleId:role.roleId, storyId:story.storyId, safe:true, question:null, passages:[original, answer]};
+  await region.getByText("See plan",{exact:true}).click();
   await region.getByText("Guide me to rewrite").click();
   await region.getByRole("textbox").fill(answer);
   await region.getByRole("checkbox").check();
@@ -1416,6 +1419,7 @@ for (const [kind,source] of [
     const complete = (feedback:unknown) => push(page,{type:"complete",data:{feedback,usage:{}}},true);
     await complete({records});
     const region = page.locator(".role-review").first();
+    await page.getByText("See plan",{exact:true}).first().click();
     const guide = region.getByRole("button",{name:/rewrite Story 3/});
     await expect(region).toContainText(architectureQuestion);
     await expect(region).toContainText(kind.startsWith("masked") ? "Limited review" : "Checked");
@@ -1453,6 +1457,7 @@ for (const [kind,source] of [
     await controlProvider(page);
     await page.getByText("Open resume",{exact:true}).click();
     await expect(region).toContainText(architectureQuestion);
+    await page.getByText("See plan",{exact:true}).first().click();
     if (kind === "legacy") await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v5");
     const bullets = page.locator(".review-role li .inline-value");
     const before = await bullets.allTextContents();
@@ -1504,7 +1509,176 @@ test("incomplete sources explain recovery beside the recommendation without shar
   await push(page,{type:"complete",data:{feedback:{records},usage:{}}},true);
   const card = page.locator(".role-review");
   await expect(card).toContainText("The full source passage could not be verified");
+  await page.getByText("See plan",{exact:true}).click();
   await expect(card.getByText("this story")).toHaveAttribute("href","#story-"+task.items[0].stories![0].storyId);
   await expect(card.getByRole("button")).toHaveCount(0);
   expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(1);
+});
+
+test("guided role checks selected changes and preserves the prior version", async ({page}) => {
+  const stories = ["Migrated checkout, cutting wait time in half.", "Built deployment checks.",
+    "Added release gates.", "Attended weekly meetings.", "Automated rollback."];
+  const source = rich.replace("- Built release tools.\n- Reduced build time.",stories.map(s=>"- "+s).join("\n"));
+  await upload(page,source);
+  const guidance = "# Role interview\nAsk about personal deployment remit first.";
+  await page.getByRole("navigation").getByRole("link",{name:"Settings"}).click();
+  await page.getByRole("button",{name:/story-rewrite.md/}).click();
+  await page.getByRole("dialog").getByRole("textbox").fill(guidance);
+  await page.getByText("Save changes",{exact:true}).click();
+  await page.goBack();
+  const task = await start(page);
+  const [role,other] = task.items;
+  const refs = role.stories!.map(s=>({storyId:s.storyId,fieldId:"contribution",quote:s.fields[0].text}));
+  const records = outcomes(task);
+  records[0].review = {summaryState:"gap",verdict:"Clarify remit and consolidate deployment work.",recommendations:[
+    {action:"rework",evidence:[{storyId:null,fieldId:"roleSummary",quote:"Owned the release platform."}],reason:"Personal remit is unclear.",question:"Which part was yours?"},
+    {action:"combine",evidence:refs.slice(1,3),reason:"These describe one release process.",question:null},
+    {action:"omit",evidence:[refs[3]],reason:"A generic duty adds little.",question:null},
+    {action:"refine",evidence:[refs[4]],reason:"Clarify the result for users.",question:"What improved?"},
+  ]};
+  const complete = (feedback:unknown)=>push(page,{type:"complete",data:{feedback,usage:{}}},true);
+  await complete({records});
+  const card = page.locator(".review-role").first();
+  const bullets = card.locator(".role-summary + ul li .inline-value");
+  await expect(bullets).toHaveText(stories);
+  await page.getByText("Save resume",{exact:true}).click();
+  await page.getByText("Open resume",{exact:true}).click();
+  await card.screenshot({path:test.info().outputPath("role-plan.png")});
+  const stored = () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>(resolve=>{
+      const request = indexedDB.open("offerbound-resumes");
+      request.onsuccess = ()=>resolve(request.result);
+    });
+    function all(store:string) {
+      return new Promise<unknown[]>(resolve=>{
+        const request = db.transaction(store).objectStore(store).getAll();
+        request.onsuccess = ()=>resolve(request.result);
+      });
+    }
+    const snapshot = {versions:await all("versions"),originals:await all("originals")};
+    db.close();
+    return snapshot;
+  });
+  const before = await stored();
+  expect(before.versions).toHaveLength(1);
+  const open = ()=>card.getByText("Guide me through this role").click();
+  await open();
+  await card.getByText("Cancel guide").click();
+  await expect(bullets).toHaveText(stories);
+  await open();
+  await card.screenshot({path:test.info().outputPath("role-consent.png")});
+  const first = await start(page,"Approve and start",2);
+  expect(first).toMatchObject({section:"role",document:{version:4,markdown:guidance},evaluation:{document:task.document,items:[role]}});
+  expect(JSON.stringify(first)).not.toMatch(canary);
+  expect(JSON.stringify(first)).not.toContain(other.roleId!);
+  const ask = (operation:string,index:number,question:string,status="question")=>complete({
+    roleId:role.roleId,status,message:"Explain the missing evidence.",next:{operation,index,question},edits:[]});
+  const field = card.getByRole("textbox");
+  const answer = async (value:string,n:number)=>{
+    await field.fill(value);
+    return start(page,"Confirm and continue",n);
+  };
+  await ask("summary",0,"What was your personal deployment remit?");
+  await expect(card.locator("blockquote")).toHaveText("Owned the release platform.");
+  await field.fill("Alex Rivera");
+  await expect(card.getByText("Confirm and continue")).toBeDisabled();
+  await answer("I helped.",3);
+  await ask("summary",0,"Which deployment step did you own?","missing");
+  await expect(field).toHaveAccessibleName("Which deployment step did you own?");
+  await card.screenshot({path:test.info().outputPath("role-question.png")});
+  const summary = "I owned deployment gates for checkout engineers.";
+  expect(JSON.stringify(await answer(summary,4))).not.toContain("I helped.");
+  await ask("remove",2,"Should this duty stay?");
+  await start(page,"Add missing evidence",5);
+  await ask("refine",2,"Which decision did you make?");
+  await card.getByText("Back",{exact:true}).click();
+  await start(page,"Keep unchanged",6);
+  await ask("refine",3,"What improved for users?");
+  await card.getByText("Back",{exact:true}).click();
+  await start(page,"Agree to remove",7);
+  await ask("refine",3,"What improved for users?");
+  const result = "Releases recovered without manual intervention.";
+  await answer(result,8);
+  await ask("add",0,"What separate launch problem did you solve?");
+  const action = "When releases stalled, I built a queue inspector.";
+  await answer(action,9);
+  await ask("add",0,"What changed for operators?");
+  const outcome = "Operators could identify stuck jobs.";
+  await answer(outcome,10);
+  await complete({roleId:role.roleId,status:"proposal",message:"Review the supported changes.",next:null,
+    edits:[{index:0,operation:"summary",includeOriginal:false,support:null},{index:1,operation:"combine",includeOriginal:true,support:null},
+      {index:2,operation:"remove",includeOriginal:false,support:null},{index:3,operation:"refine",includeOriginal:true,support:null},
+      {index:0,operation:"add",includeOriginal:false,support:{situation:3,action:3,result:4}}]});
+  await expect(card.locator(".role-diff input")).toHaveCount(5);
+  await expect(card.locator("ins")).toHaveText([summary,stories[1]+" "+stories[2],stories[4]+" "+result,action+" "+outcome]);
+  expect(await card.locator(".role-diff .choice").evaluateAll(labels=>labels.every(l=>l.scrollWidth<=l.clientWidth))).toBe(true);
+  await card.screenshot({path:test.info().outputPath("role-diff.png")});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const full = await start(page,"Check selected changes",11);
+  expect(full.items).toHaveLength(1);
+  expect(full.items[0].stories!.map(s=>s.storyId)).toEqual([refs[0].storyId,refs[1].storyId,refs[4].storyId,expect.any(String)]);
+  await complete({records:[pass(full.items[0])]});
+  await expect(card.getByText("Apply selected changes")).toBeVisible();
+  await card.getByLabel(/Remove from this draft/).uncheck();
+  await expect(card.getByText("Apply selected changes")).toHaveCount(0);
+  const partial = await start(page,"Check selected changes",12);
+  expect(partial.items[0].stories![2].storyId).toBe(refs[3].storyId);
+  await complete({records:[pass(partial.items[0])]});
+  await card.getByText("Apply selected changes").click();
+  const expected = [stories[0],stories[1]+" "+stories[2],stories[3],stories[4]+" "+result,action+" "+outcome];
+  await expect(bullets).toHaveText(expected);
+  await card.screenshot({path:test.info().outputPath("role-applied.png")});
+  await expect(card.locator(".role-diff")).toHaveCount(0);
+  await expect(card.locator(".role-summary")).toContainText(summary);
+  await expect(page.locator(".review-role").last()).toContainText("Built the index.");
+  await page.getByText("Save resume",{exact:true}).click();
+  await expect(page.getByText("Version 2",{exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByText("Open resume",{exact:true}).click();
+  await expect(bullets).toHaveText(expected);
+  const after = await stored();
+  expect(after.originals).toEqual(before.originals);
+  expect(after.versions).toHaveLength(2);
+  expect(after.versions).toContainEqual(before.versions[0]);
+});
+
+test("one-role guide skips unsupported examples, rejects overlapping edits and cancels late replies", async ({page})=>{
+  await upload(page,"Experience\nCedar Labs | Engineer | 2022 - Present\n- Built release tools.\n- Coordinated releases.");
+  const task = await start(page);
+  expect(task.items).toHaveLength(1);
+  const [role] = task.items;
+  const records = outcomes(task);
+  const complete = (feedback:unknown)=>push(page,{type:"complete",data:{feedback,usage:{}}},true);
+  await complete({records});
+  const card = page.locator(".review-role");
+  const open = ()=>card.getByText("Guide me through this role").click();
+  await open();
+  const first = await start(page,"Approve and start",2);
+  expect(first.document).toMatchObject({version:3,markdown:expect.stringContaining("## Guide a role")});
+  const question = {roleId:role.roleId,status:"question",message:"Consider a separate project.",edits:[],
+    next:{index:0,operation:"add",question:"What problem led to another change?"}};
+  await complete(question);
+  await start(page,"Skip",3);
+  const edit = {operation:"add",index:0,includeOriginal:false,support:{action:0,result:0,situation:0}};
+  const proposal = {...question,status:"proposal",next:null,edits:[edit]};
+  await complete(proposal);
+  await expect(card.getByRole("alert")).toContainText("Could not verify");
+  await start(page,"Skip",4);
+  await complete({...question,status:"complete",next:null,message:"No more supported changes."});
+  await expect(card.getByText("No changes proposed")).toBeVisible();
+  await card.getByText("Cancel guide").click();
+  await open();
+  await start(page,"Approve and start",5);
+  await complete({...question,next:{operation:"refine",index:0,question:"Who used the tools?"}});
+  await card.getByRole("textbox").fill("Operators used the tools.");
+  await start(page,"Confirm and continue",6);
+  const update = {index:0,operation:"refine",includeOriginal:true,support:null};
+  await complete({...proposal,edits:[update,update]});
+  await expect(card.getByRole("alert")).toContainText("Could not verify");
+  await start(page,"Confirm and continue",7);
+  await card.getByText("Cancel guide").click();
+  await complete({...proposal,edits:[update]});
+  await expect(card.getByText("Guide me through this role")).toBeEnabled();
+  await expect(card.locator(".role-diff")).toHaveCount(0);
+  await expect(card.locator(".role-summary + ul li .inline-value")).toHaveText(["Built release tools.","Coordinated releases."]);
 });

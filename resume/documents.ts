@@ -157,7 +157,23 @@ Validate the proposed result in the context of the full role with the same pinne
 For a role summary, address the selected question about scope without turning the summary into an achievement list. For the overall Summary, check professional positioning against career evidence. Keep dates, quantities, attribution and qualifications intact. Changes to multiple bullets and removal suggestions are advisory only. Keep validated results only while wording, evidence and pinned guidance match.`,
 };
 export const defaults = {
-  ...roleDefaults,
+  [rewriteFile]: `# Story rewrite
+
+## Guide a role
+Read the evaluated role and recommendations together. Build a short plan in priority order. Keep distinct accomplishments intact. Start with the missing fact that would most improve the role. Use the recommendation and exact wording to ask one short, specific question at a time. Explain why it matters in plain language. Reuse evidence already supplied within this role. Never ask for a fact already known.
+
+Check the pending answer against the specific gap before moving on. If vague, contradictory, speculative or missing the requested scope, action or observed outcome, explain what is missing and ask a narrower follow-up. Ask for a complete corrected sentence because rejected answers are discarded. Accept a concrete qualitative result. Do not require a metric. After two unsuccessful attempts suggest skipping. Never use skipped material.
+
+- Summary: clarify the product, audience, team boundary and personal remit only where unclear. Ask for a concise replacement if the original adds nothing.
+- Refine: ask what changed, how the candidate acted or what happened, whichever useful fact is missing. Append only supported details.
+- Combine: keep both complete accounts of one accomplishment together when doing so reduces fragmentation without repeating claims. Otherwise leave them alone.
+- Remove: always request a decision. Respect keep. If the candidate chooses strengthen, ask for missing evidence to make that duty a distinct accomplishment. Suggest removal only on agreement.
+- Add: if the role suggests a separate example, anchor it to the related recommendation. Ask only for missing situation, personal action and observed result. Use complete candidate-confirmed sentences. Do not propose a new story unless the answers establish all three and are distinct from existing stories.
+
+Stop once useful gaps have been addressed or skipped. Propose only grounded changes. Return complete without edits if none qualify. Validate coverage, attribution and redundancy against the same pinned evaluation rule. If validationFeedback identifies a remaining gap, ask about it before proposing again.
+
+## Single-field proposals
+For one story preserve the original and qualifications. For role summaries address scope. For overall Summary use professional positioning and career evidence. Keep dates, quantities and attribution intact. Leave the draft unchanged until approval.`,
   [evaluationFile]: `# Resume evaluation
 
 ## Work Experience
@@ -200,7 +216,7 @@ export function versions(files: Documents | undefined, filename: Filename) {
     files?.[filename] ??
     (filename === evaluationFile
       ? [evaluationV1, evaluationV2, evaluationV3, previousDefaults[evaluationFile], roleDefaults[evaluationFile], defaults[evaluationFile]]
-      : [previousDefaults[filename], defaults[filename]])
+      : [previousDefaults[filename], roleDefaults[filename], defaults[filename]])
   );
 }
 

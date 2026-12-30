@@ -550,7 +550,10 @@ fs.writeFileSync(process.env.HOME + "/prompt", prompt);
 const records = ${JSON.stringify(records)};
 const input = JSON.parse(prompt.slice(prompt.indexOf("\\n") + 1));
 if (input.section) {
-  const output = input.section === "story" ? {
+  const output = input.section === "role" ? {
+    roleId: input.evaluation.items[0].roleId, status:"question", edits:[],
+    message:"Confirm the audience.", next:{operation:"refine", index:0, question:input.recommendations[0].question}
+  } : input.section === "story" ? {
     roleId: input.evaluation.items[0].roleId, storyId: input.recommendation.evidence[0].storyId,
     safe: true, passages: ["Built tools.", input.answer], question: null,
   } : {
@@ -588,6 +591,14 @@ for (const record of streaming ? records : records.slice(-1)) console.log(JSON.s
       }], runbook, file);
       const question = "Who used the tools?";
       const answer = "Operators used them.";
+      const guide = await run({provider,engine,task:{
+        kind:"resumeRewrite",section:"role",document,evaluation,history:[],pending:null,validationFeedback:null,
+        recommendations:[{action:"refine",reason:"Audience unclear.",question,
+          evidence:[{storyId,fieldId:"contribution",quote:"Built tools."}]}],
+      }},AbortSignal.timeout(5000));
+      expect(guide).toMatchObject({feedback:{roleId,status:"question",next:{question}}});
+      const guidePrompt = await readFile(join(home,"prompt"),"utf8");
+      for (const text of [file.markdown,document.markdown,question]) expect(guidePrompt).toContain(text);
       const refined = await run({provider,engine,task:{
         kind:"resumeRewrite", section:"story", answer, document, evaluation,
         recommendation:{action:"refine", reason:"Audience unclear.", question,

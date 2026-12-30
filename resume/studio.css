@@ -842,7 +842,7 @@ html:has(.studio) {
       &.skill-tag { margin: 3px 0; padding-inline: 10px; border-radius: 16px; background: var(--accent-bg); color: var(--accent); }
       &:hover, &:focus-visible { border-color: var(--control-edge); background: var(--accent-bg); text-decoration: none; }
     }
-    textarea, input { width: 100%; min-width: 0; margin: 0; }
+    textarea, input:not([type=checkbox]) { width: 100%; min-width: 0; margin: 0; }
     textarea { min-height: 66px; }
     .waiting { height: 42px; background: var(--canvas); border-radius: var(--control-radius); }
     [inert] { opacity: .72; }
@@ -951,4 +951,29 @@ html:has(.studio) {
     gap: 6px;
     button { justify-content: center; font-size: var(--compact); padding: 6px; }
   }
+}
+
+.studio .resume-review .role-guide {
+  border: 1px solid var(--control-edge);
+  border-radius: var(--control-radius);
+  padding: 12px;
+  margin-block: 10px 14px;
+  line-height: 1.5;
+  font-size: .92rem;
+  p, blockquote { margin: 0; }
+  blockquote { border-left: 3px solid var(--accent); background: var(--canvas); padding: 8px 12px; white-space: pre-wrap; }
+  summary { color: var(--accent); cursor: pointer; }
+  details[open] { flex-basis: 100%; min-width: 0; }
+  button { white-space: normal; height: auto; min-height: 36px; max-width: 100%; }
+  :focus { scroll-margin-top: 7rem; }
+}
+.studio .role-diff {
+  display: grid;
+  gap: 4px;
+  margin-block: 8px;
+  overflow-wrap: anywhere;
+  .choice { align-items: center; font-weight: 600; min-height: 32px; margin: 0; }
+  ins, del { display: block; padding: 4px 8px; white-space: pre-wrap; }
+  del { background: color-mix(in srgb, #e35454 12%, transparent); }
+  ins { background: color-mix(in srgb, #27ae73 14%, transparent); text-decoration: none; border-left: 2px solid #27ae73; }
 }

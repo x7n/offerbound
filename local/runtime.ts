@@ -1,3 +1,4 @@
+import { guideOutput, readGuide } from "../resume/guideProtocol.ts";
 import { checkMessage, checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
 import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
@@ -84,7 +85,8 @@ function validated(
           : task.kind === "fit"
             ? validateFit(task, value)
             : task.kind === "resumeRewrite"
-              ? (!("section" in task) ? compose(task, value) : task.section === "story" ? composeRefinement(task, value) : composeSummary(task, value))?.result
+              ? "section" in task && task.section === "role" ? readGuide(task, value).result
+              : (!("section" in task) ? compose(task, value) : task.section === "story" ? composeRefinement(task, value) : composeSummary(task, value))?.result
               : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }
@@ -279,7 +281,7 @@ export async function run(
                     : task.kind === "import"
                       ? section
                       : task.kind === "resumeRewrite"
-                        ? (!("section" in task) ? rewriteOutput : task.section === "story" ? refineOutput : summaryOutput)
+                        ? (!("section" in task) ? rewriteOutput : task.section === "story" ? refineOutput : task.section === "role" ? guideOutput : summaryOutput)
                         : finding,
           {
             target: "draft-7",
