@@ -5029,6 +5029,11 @@ test("ordered scan buffers later sections and verifies local assignments before 
   await expect(beam).toHaveAttribute("id", "section-summary");
   await expect(beam).toBeInViewport({ ratio: 0.95 });
   expect(await beam.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("beam");
+  const gradient = await beam.evaluate(el => getComputedStyle(el, "::before").backgroundImage);
+  const stops = appearance === "light"
+    ? ["rgb(160, 68, 47)", "rgb(213, 150, 82)", "rgb(186, 102, 56)"]
+    : ["rgb(144, 101, 247)", "rgb(67, 202, 250)", "rgb(209, 136, 255)"];
+  for (const stop of stops) expect(gradient).toContain(stop);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(() => beam.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("none");
   await page.getByText("Pause scan", { exact: true }).click();

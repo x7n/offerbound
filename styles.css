@@ -20,6 +20,9 @@
   --beam-start: light-dark(var(--accent), #936af8);
   --beam-center: light-dark(#d59652, #a4dcff);
   --beam-end: light-dark(#ba6638, #f4bdff);
+  --review-beam-start: light-dark(var(--beam-start), #9065f7);
+  --review-beam-center: light-dark(var(--beam-center), #43cafa);
+  --review-beam-end: light-dark(var(--beam-end), #d188ff);
   --orbit: #582d20 #a0442f #ba6638 #97601e;
   --orbit-dark: #50d2ff #c2b1ff #ec9aff #fff;
   --compact: .8125rem;
