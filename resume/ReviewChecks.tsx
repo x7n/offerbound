@@ -369,16 +369,33 @@ export function useReviewChecks(
       const row = priorRecords?.find(r => r.itemId === itemId);
       const advice = storyId ? row?.review?.recommendations.find(r =>
         r.action === "refine" && r.evidence[0].storyId === storyId) : undefined;
-      if (storyId && (!advice || target?.section !== "role" ||
-        JSON.stringify(previous?.document) !== JSON.stringify(task.document))) return null;
+      if (storyId) {
+        if (live) return <small className="check-result">Guidance is available when the review finishes.</small>;
+        if (!model) return <small className="check-result">Choose a tested model in <Link href="/agents">Settings</Link> to guide this rewrite.</small>;
+        // Current rows already passed validateChecks. Older role reviews lack
+        // summaryState, so infer that field only for the local anchor check.
+        const review = row?.review;
+        const grounded = target?.section === "role" && advice && review && (!historical ||
+          validateChecks(task, {records:[{...row, review:{
+            ...review,
+            summaryState: !target.fields.some(f => f.fieldId === "roleSummary") ? null :
+              review.recommendations.some(r => r.action === "rework") ? "gap" : "pass",
+          }}]}, false, validation)?.records.length);
+        if (!grounded || !previous || stale) return <small className="check-result">
+          The saved quote no longer matches shareable evidence. <a href={"#story-" + storyId}>Check this story</a> and evaluate again.
+        </small>;
+      }
       const question = advice ? advice.question ?? "What fact can you confirm to address this recommendation?" : row?.review?.recommendations.find(r =>
         r.action === "rework" && r.evidence[0].fieldId === "roleSummary")?.question ?? row?.gap?.question;
-      if (!previous?.document || historical || selected.partial.has(itemId) || !question || live || stale || !model ||
+      if (!previous || !question || live || stale || !model ||
         (target?.section !== "role" && target?.section !== "summary")) return null;
+      if (!storyId && (historical || selected.partial.has(itemId))) return null;
+      const document = storyId ? task.document : previous.document;
+      if (!document) return null;
       return <ReviewInterview
         key={JSON.stringify([previous?.requestId, itemId, storyId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
         session={{...controls, record, workspace, ready, change}}
-        task={{...task, document: previous.document}} itemId={itemId} question={question} advice={advice} acceptsResult={selected.acceptsResult}
+        task={{...task, document}} itemId={itemId} question={question} advice={advice} acceptsResult={selected.acceptsResult}
       />;
     },
     partial: selected.partial,

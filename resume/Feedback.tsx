@@ -5,6 +5,7 @@ import {
   createContext,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -18,17 +19,18 @@ import {
 } from "../plan";
 import { currentRevision, type Resume, type Story, type Change } from "./store";
 import {
+  completeReviewStory,
   completeRewriteFacts,
   isImportedStory,
   matchesSelection,
   type ReviewLink,
   type ReviewStory,
 } from "./evaluation";
-import { confirmedAnswers, supportedNumbers, storyFacts, type Confirmation } from "./protocol";
+import { appliedStoryWording, confirmedAnswers, supportedNumbers, storyFacts, type Confirmation } from "./protocol";
 import { z } from "zod";
 import { checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
 import { checkSelection, rewriteCheck } from "./checkSelection";
-import { sharingFilter, workLine } from "./sharingFilter";
+import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import { postResume, readResult, readEvents, terminal } from "./events";
 import { compose, composeRefinement, currentBullet, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
 import { activeDocument, rewriteFile } from "./documents";
@@ -496,12 +498,37 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
   useLayoutEffect(() => () => request.current?.abort(), []);
   const storyId = advice?.evidence[0].storyId ?? undefined;
   const evaluation = rewriteCheck(task, itemId, storyId);
-  if (!evaluation || !model) return null;
-  const [item] = evaluation.items;
-  const role = record.draft.companies.flatMap(c => c.roles).find(r => r.id === itemId);
+  const company = storyId ? record.draft.companies.find(c => c.roles.some(r => r.id === itemId)) : undefined;
+  const role = company?.roles.find(r => r.id === itemId);
   const story = storyId ? role?.stories.find(s => s.id === storyId) : undefined;
-  if (advice && (!story || !completeRewriteFacts(story, record.source.text, role?.sourceBlock))) return null;
+  const complete = useMemo(() => story && role && company &&
+    completeReviewStory(story, role, company.employer, record.source.text),
+    [story, role, company, record.source.text]);
+  if (!evaluation || !model) return advice ? <small className="check-result">Check this story and evaluate again to refresh its evidence.</small> : null;
+  const [item] = evaluation.items;
+  if (advice && !complete) return <small className="check-result">
+    The full source passage could not be verified. Check <a href={"#story-" + storyId}>this story</a> against the original. Restore the complete bullet and evaluate again, or edit it manually.
+  </small>;
   const original = storyId ? currentBullet(item.stories!.find(s => s.storyId === storyId)!.fields) : item.fields[0].text;
+  const local = story && (story.approved || appliedStoryWording(story, itemId)) ? story.wording : story?.contribution;
+  const profile = privatePatterns(record.draft.template);
+  if (story && (!local || maskContacts(local, profile) !== original)) return <small className="check-result">
+    A private line cannot be preserved safely. Separate private details from <a href={"#story-" + storyId}>this story</a> and evaluate again.
+  </small>;
+  const masked = !!story && original !== local;
+  // The adapter accepts only the intact public bullet and confirmed answer.
+  // Keep protected spans at their original offsets locally. Only a byte-for-byte
+  // match after masking can use the result of the role recheck.
+  function localWording(wording: string) {
+    if (!masked) {
+      if (maskContacts(wording, profile) !== wording) throw Error();
+      return wording;
+    }
+    if (!wording.startsWith(original.trim())) throw Error();
+    const restored = local! + wording.slice(original.trim().length);
+    if (restored.length > 1500 || maskContacts(restored, profile) !== wording) throw Error();
+    return restored;
+  }
   const filter = sharingFilter(record.draft.template);
   const safe = (value: string) => filter(value, workLine) && (!advice ||
     (!value.includes(boundary) && maskContacts(value) === value && acceptsResult(value)));
@@ -532,7 +559,13 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
           const draft = rewrite.section === "story" ? composeRefinement(rewrite, feedback) : composeSummary(rewrite, feedback);
           if (!draft) throw Error();
           if (draft.question) return {question: !story || safe(draft.question) ? draft.question : question};
-          if (!draft.wording || !safe(draft.wording)) throw Error();
+          if (!draft.wording || (!story && !safe(draft.wording))) throw Error();
+          if (story) {
+            const wording = localWording(draft.wording);
+            if (!supportedNumbers({...story, wording, confirmation:{
+              wording, answer:rewrite.answer, previousAnswers:confirmedAnswers(story),
+            }})) throw Error();
+          }
           setRunning("Checking " + (item.section === "summary" ? "professional positioning" : "role context"));
           const validation = checkRequest.parse({ ...input, task: rewriteCheck(task, itemId, storyId, draft.wording) });
           if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
@@ -569,8 +602,8 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
         const target = d.companies.flatMap(c => c.roles).find(r => r.id === itemId)?.stories.find(s => s.id === storyId);
         if (!target) throw Error();
         const previousAnswers = confirmedAnswers(target);
-        target.wording = proposal.wording;
-        target.confirmation = {roleId:itemId, wording:proposal.wording, answer:answer.trim(), previousAnswers};
+        target.wording = localWording(proposal.wording);
+        target.confirmation = {roleId:itemId, wording:target.wording, answer:answer.trim(), previousAnswers};
         if (target.detected) target.detected = false;
         target.approved = false;
         if (!supportedNumbers(target)) throw Error();
@@ -580,7 +613,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
       (d.earlierEvaluations ??= []).push(prior);
       // A role change affects its stories' context and the career overview.
       // Never transfer a pass to changed evidence.
-      const records = JSON.stringify(prior.document) === JSON.stringify(task.document)
+      const records = prior.version === task.version && JSON.stringify(prior.document) === JSON.stringify(task.document)
         ? prior.records.filter(r => r.itemId !== itemId && r.roleId !== itemId && r.itemId !== "summary")
         : [];
       if (JSON.stringify(rewriteCheck(next, itemId, storyId)) !== JSON.stringify(rewriteCheck(task, itemId, storyId, proposal.wording))) throw Error();
@@ -603,9 +636,12 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
     }
   }
   if (!open) return <button disabled={!ready}
-    aria-label={story ? "Help me rewrite Story " + (role!.stories.indexOf(story) + 1) : undefined}
-    onClick={() => setOpen(true)}>Help me rewrite</button>;
+    aria-label={story ? "Guide me to rewrite Story " + (role!.stories.indexOf(story) + 1) : undefined}
+    onClick={() => setOpen(true)}>{story ? "Guide me to rewrite" : "Help me rewrite"}</button>;
   return <div className="summary-rewrite">
+    {story && !running && !proposal && JSON.stringify(record.draft.evaluation?.document) !== JSON.stringify(task.document) &&
+      <small>This earlier finding will be checked against {task.document.filename} v{task.document.version}.</small>}
+    {masked && <small>Private details are hidden here and will stay unchanged in your draft.</small>}
     {message && <p role="status">{message}</p>}
     {running ? <>
       <p role="status">{running} · {label}</p>
@@ -620,8 +656,10 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
       </div>
     </> : <>
       {story && <><strong>Current wording</strong><p>{original}</p></>}
-      <label>{story ? question : "Your answer about this " + (item.section === "summary" ? "Summary" : "role summary")}
-        <textarea rows={3} maxLength={1500} value={answer} onChange={e => {setAnswer(e.target.value); setApproved(false);}} />
+      <label>{story ? (advice?.question ? "Your answer" : question) :
+        "Your answer about this " + (item.section === "summary" ? "Summary" : "role summary")}
+        <textarea aria-label={advice?.question ? "Your answer · " + question : undefined}
+          rows={3} maxLength={1500} value={answer} onChange={e => {setAnswer(e.target.value); setApproved(false);}} />
       </label>
       <small>{story ? "Add a complete, verifiable sentence." : "Write one complete, verifiable sentence per line."} Include any qualifications that still apply.</small>
       <DefaultModel model={model} />

@@ -147,6 +147,22 @@ async function upload(page: Page, source = rich) {
   await page.goto("/experience");
   await connectSyntheticAgents(page);
   await page.reload();
+  await controlProvider(page);
+  await page.getByText("Scan options and limits").click();
+  await page.getByLabel("Keep everything local").check();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({ name: "rich.md", mimeType: "text/markdown", buffer: Buffer.from(source) });
+  await expect(
+    page.getByText("Evaluate resume", { exact: true }),
+  ).toBeEnabled();
+  expect(
+    await page.evaluate(
+      () => (window as Harness & typeof globalThis).calls.length,
+    ),
+  ).toBe(0);
+}
+async function controlProvider(page: Page) {
   await page.evaluate(() => {
     const w = window as Harness & typeof globalThis;
     w.calls = [];
@@ -172,19 +188,6 @@ async function upload(page: Page, source = rich) {
       );
     };
   });
-  await page.getByText("Scan options and limits").click();
-  await page.getByLabel("Keep everything local").check();
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({ name: "rich.md", mimeType: "text/markdown", buffer: Buffer.from(source) });
-  await expect(
-    page.getByText("Evaluate resume", { exact: true }),
-  ).toBeEnabled();
-  expect(
-    await page.evaluate(
-      () => (window as Harness & typeof globalThis).calls.length,
-    ),
-  ).toBe(0);
 }
 async function push(page: Page, event: unknown, close = false) {
   await page.evaluate(
@@ -518,6 +521,10 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   await respond(first);
   await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v6");
   await expect(page.locator(".check-gap")).toContainText("Which release step");
+  const earlier = page.locator(".role-review").first();
+  await earlier.getByText("Guide me to rewrite").click();
+  await expect(earlier).toContainText("This earlier finding will be checked against resume-evaluation.md v7");
+  await earlier.getByText("Cancel",{exact:true}).click();
   const second = await start(page, "Evaluate again", 2);
   expect(second.items).toEqual(first.items);
   expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 7 });
@@ -1137,6 +1144,7 @@ test("masked summaries and stories keep distinct context and contribution findin
   await expect(page.locator(".check-bar")).toContainText("5/5 checked");
   await expect(page.locator(".check-bar")).toContainText("Limited context");
   await expect(roles.first().getByText("Help me rewrite")).toHaveCount(0);
+  await expect(roles.first().getByText("Guide me to rewrite")).toHaveCount(2);
   await expect(roles.last().locator(".role-summary")).toContainText("Checked · Clear scope");
   await expect(roles.last().locator(".role-review li")).toHaveCount(0);
   await page.getByText("Save resume",{exact:true}).click();
@@ -1146,7 +1154,7 @@ test("masked summaries and stories keep distinct context and contribution findin
   await expect(roles.first().locator(".role-summary .check-gap")).toContainText("Which search component");
   await expect(roles.first().locator(".role-review li")).toHaveCount(2);
   for (const [index,story] of first.stories!.entries())
-    await expect(roles.first().locator(".role-review a").nth(index)).toHaveAttribute("href","#story-"+story.storyId);
+    await expect(roles.first().locator(".role-review a[title]").nth(index)).toHaveAttribute("href","#story-"+story.storyId);
   await expect(roles.first().locator(".role-review")).not.toContainText(privateData);
   const history = await page.evaluate(async () => new Promise<string>(resolve=>{
     const db = indexedDB.open("offerbound-resumes");
@@ -1252,13 +1260,13 @@ test("Refine Story 3 checks only its role and applies only the confirmed story",
   await complete({records});
   const region = page.locator(".role-review li").filter({hasText:"Story 3"});
   await expect(region).toContainText(question);
-  await expect(region.getByText("Help me rewrite")).toBeVisible();
+  await expect(region.getByText("Guide me to rewrite")).toBeVisible();
   const bullets = page.locator(".review-role li .inline-value");
   const before = await bullets.allTextContents();
   const after = [...before];
   after[2] = original + " " + answer;
   const open = async () => {
-    await region.getByText("Help me rewrite").click();
+    await region.getByText("Guide me to rewrite").click();
     await expect(region).toContainText(original);
     await expect(region.getByText("Approve and draft rewrite")).toBeDisabled();
     const field = region.getByRole("textbox",{name:question});
@@ -1362,7 +1370,7 @@ test("cancel and edit invalidate a late story rewrite in a role without a summar
   const region = page.locator(".review-role").last();
   const answer = "I supported the operations team.";
   const response = {roleId:role.roleId, storyId:story.storyId, safe:true, question:null, passages:[original, answer]};
-  await region.getByText("Help me rewrite").click();
+  await region.getByText("Guide me to rewrite").click();
   await region.getByRole("textbox").fill(answer);
   await region.getByRole("checkbox").check();
   await start(page,"Approve and draft rewrite",2);
@@ -1377,8 +1385,126 @@ test("cancel and edit invalidate a late story rewrite in a role without a summar
   await field.press("Enter");
   await complete(response);
   await expect(page.getByText("Evaluate resume",{exact:true})).toBeEnabled();
-  await expect(region.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(region.getByText("Guide me to rewrite")).toHaveCount(0);
   await expect(region.getByText("Apply to working draft")).toHaveCount(0);
   await expect(region.locator("li .inline-value").last()).toHaveText("Maintained product search.");
   expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(3);
+});
+
+const architecture = "Designed the membership architecture.";
+const third = rich.replace("- Reduced build time.", "- Reduced build time.\n- " + architecture);
+const architectureQuestion = "Which architecture decision did you make and why?";
+const nested = readFileSync("tests/fixtures/compact-assignments.md","utf8").replace("Added family passes.",architecture);
+for (const [kind,source] of [
+  ["nested", nested],
+  ["table", readFileSync("tests/fixtures/table.md","utf8").replace("Tuned queries. |","Tuned queries. |\n| Cedar Labs | Engineer | Search | 2020 - 2023 | " + architecture + " |")],
+  ["clean", third],
+  ["legacy", third],
+  ["masked sibling", third.replace("Built release tools.","Built release tools for ops-canary@work.test.")],
+  ["masked story", third.replace(architecture, architecture + " Shared designs with ops-canary@work.test.")],
+] as const) {
+  test("architecture guidance on fresh and reopened Story 3 " + kind, async ({page}) => {
+    await upload(page,source);
+    const task = await start(page);
+    const [role] = task.items;
+    const {storyId} = role.stories![2];
+    const records = outcomes(task);
+    const advice = {action:"refine" as const, evidence:[{storyId,fieldId:"contribution",quote:architecture}],
+      reason:"Clarify the architectural trade-off.", question:architectureQuestion};
+    records[0].review!.verdict = "The system design is clear, but the key decision is missing.";
+    records[0].review!.recommendations = [advice];
+    const complete = (feedback:unknown) => push(page,{type:"complete",data:{feedback,usage:{}}},true);
+    await complete({records});
+    const region = page.locator(".role-review").first();
+    const guide = region.getByRole("button",{name:/rewrite Story 3/});
+    await expect(region).toContainText(architectureQuestion);
+    await expect(region).toContainText(kind.startsWith("masked") ? "Limited review" : "Checked");
+    await expect(region.locator("a")).toHaveAttribute("href","#story-"+storyId);
+    await expect(guide).toHaveText("Guide me to rewrite");
+    await expect(guide).toBeEnabled();
+    await region.screenshot({path:test.info().outputPath("guide.png")});
+    await guide.click();
+    await expect(region.getByRole("textbox",{name:architectureQuestion})).toBeVisible();
+    await region.getByText("Cancel",{exact:true}).click();
+    await page.getByText("Save resume",{exact:true}).click();
+    await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
+    if (kind === "legacy") {
+      const document = {filename:evaluationFile,version:5,markdown:versions(undefined,evaluationFile)[4]};
+      await page.evaluate(async document => new Promise<void>(resolve => {
+        const db = indexedDB.open("offerbound-resumes");
+        db.onsuccess = () => {
+          const tx = db.result.transaction("drafts","readwrite");
+          const cursor = tx.objectStore("drafts").openCursor();
+          cursor.onsuccess = () => {
+            const entry = cursor.result!;
+            const value = entry.value;
+            const review = value.evaluation;
+            review.version = 4;
+            review.document = document;
+            review.snapshot = JSON.stringify({...JSON.parse(review.snapshot),document,version:4});
+            for (const row of review.records) if (row.review) delete row.review.summaryState;
+            entry.update(value);
+          };
+          tx.oncomplete = () => resolve();
+        };
+      }),document);
+    }
+    await page.reload();
+    await controlProvider(page);
+    await page.getByText("Open resume",{exact:true}).click();
+    await expect(region).toContainText(architectureQuestion);
+    if (kind === "legacy") await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v5");
+    const bullets = page.locator(".review-role li .inline-value");
+    const before = await bullets.allTextContents();
+    const summaries = page.locator("#section-summary .inline-value, .role-summary .inline-value");
+    const unchanged = await summaries.allTextContents();
+    await guide.click();
+    const answer = "I isolated renewal processing to keep signups available.";
+    const field = region.getByRole("textbox",{name:architectureQuestion});
+    await field.fill("Contact ops-canary@work.test.");
+    await expect(region.getByRole("checkbox")).toHaveCount(0);
+    await field.fill(answer);
+    await expect(region.getByText("Approve and draft rewrite")).toBeDisabled();
+    await region.getByRole("checkbox").check();
+    const input = await start(page,"Approve and draft rewrite");
+    expect(input).toMatchObject({section:"story",recommendation:advice,answer,
+      evaluation:{document:task.document, items:[role]}, document:{filename:"story-rewrite.md"}});
+    const privateText = /ops-canary|Alex Rivera|Casey Brook|alex@example|Northern Lights|Built the index/;
+    expect(JSON.stringify(input)).not.toMatch(privateText);
+    const shown = role.stories![2].fields[0].text;
+    await complete({roleId:role.roleId,storyId,safe:true,question:null,passages:[shown,answer]});
+    await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(2);
+    const validation = await page.evaluate(() => (window as Harness & typeof globalThis).calls[1]);
+    expect(JSON.stringify(validation)).not.toMatch(privateText);
+    expect(validation.document).toEqual(task.document);
+    expect(validation.items[0].stories![2].fields.at(-1)).toEqual({fieldId:"wording",text:shown+" "+answer});
+    await complete({records:[pass(role)]});
+    await expect(region.getByText("Proposed wording")).toBeVisible();
+    await expect(region).not.toContainText(privateText);
+    expect(await bullets.allTextContents()).toEqual(before);
+    await region.getByText("Apply to working draft").click();
+    const after = [...before];
+    after[2] += " " + answer;
+    await expect(bullets).toHaveText(after);
+    await page.getByText("Save resume",{exact:true}).click();
+    await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
+    await page.reload();
+    await page.getByText("Open resume",{exact:true}).click();
+    await expect(bullets).toHaveText(after);
+    expect(await summaries.allTextContents()).toEqual(unchanged);
+    await expect(page.getByText(/Keeping 1 validated rewrite/)).toBeVisible();
+  });
+}
+
+test("incomplete sources explain recovery beside the recommendation without sharing", async ({page}) => {
+  const source = "Experience\nCedar Labs | Engineer\n- Built a dashboard for\n users at https://example.test";
+  await upload(page,source);
+  const task = await start(page);
+  const records = outcomes(task);
+  await push(page,{type:"complete",data:{feedback:{records},usage:{}}},true);
+  const card = page.locator(".role-review");
+  await expect(card).toContainText("The full source passage could not be verified");
+  await expect(card.getByText("this story")).toHaveAttribute("href","#story-"+task.items[0].stories![0].storyId);
+  await expect(card.getByRole("button")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(1);
 });
