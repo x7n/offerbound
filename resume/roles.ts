@@ -511,12 +511,13 @@ export function possibleJob(label: string, nested = false) {
     if (fragments.length > 1) return fragments.some((other, i) => i !== index && isName(other));
     if (/[.!?]$/.test(part)) return false;
     if (!action) return true;
-    return !/\b(?:as|to)\b/i.test(part) &&
-      (heading || nested);
+    return (heading || nested) && !/^(?:mentored|hired)\s|\b(?:as|to)\b/i.test(part);
   })) return true;
   if (action || (/^[a-z]+ed\s/i.test(value) && narrative(value))) return false;
   if (fields.length > 1 && fields.some(field => occupation.test(field))) return true;
-  if (fragments.length > 1 && !prose.test(value) &&
+  const projectPhase = fields.length === 1 && fragments.length === 2 &&
+    /^project\s+.+[(（]\s*phase\s+[^()（）]+[)）]$/i.test(value);
+  if (fragments.length > 1 && !projectPhase && !prose.test(value) &&
       (fields.length > 1 || /[,，()（）]/.test(value)) && fragments.every(isName)) return true;
   return fragments.some(fragment =>
     (occupation.test(fragment) && !prose.test(fragment) && isName(fragment)) ||

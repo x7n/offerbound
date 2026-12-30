@@ -3745,6 +3745,7 @@ test("formatted private labels and list-item roles never become prior employer e
     "**Tools:** Ruby · **Work authorization:** US citizen",
     "#### Oak GmbH\n**2021 - 2022**\n- Managed teams.",
     "#### Project A\n**Feb 2020 - May 2020**\n- Managed teams.",
+    "#### Project Atlas (Phase 2)\n2018 - 2019\n- Managed teams.",
     "- **Work authorization** US citizen", "* __Visa__ unrestricted",
     "- **Work   authorization** US citizen", "- Oak | Senior Engineer, Platform\n  - Managed teams.",
     "#### Oak GmbH\n**2018 - 2020**\n- Managed teams.",
@@ -3922,7 +3923,7 @@ test("technology names survive skills and list context without sharing profile l
 test("nested job titles stay out of the preceding role regardless of case", () => {
   const block = "Pine | Engineer\n\n- Built tools.";
   for (const title of [
-    "Managed Services Engineer:", "**Managed Services Engineer**:", "**Managed Services Engineer:**",
+    "Project Atlas (Senior Engineer)", "Managed Services Engineer:", "**Managed Services Engineer**:", "**Managed Services Engineer:**",
     "Managed Services Engineer", "**Managed Services Engineer**", "Managed Services Director of Operations",
     "Managed services engineer for Oak", "Senior engineer for Oak", "senior engineer for Oak",
     "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
@@ -4420,8 +4421,22 @@ test("contact words in action prose keep the complete role and its metrics", () 
   }
 });
 
+test("supporting bullets preserve hiring and mentoring contributions", () => {
+  for (const action of ["Mentored junior engineer", "Hired Senior Designer"]) {
+    for (const gap of ["\n", "\n\n"]) {
+      const block = "Pine | Engineer\n- " + action + gap + "  - Reviewed pull requests.";
+      const text = "Experience\n" + block;
+      expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution))
+        .toEqual([action, "Reviewed pull requests."]);
+      expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+      expect(scanTask.safeParse({ ...task, experience: [block] }).success).toBe(true);
+    }
+  }
+});
+
 test("compound project names retain dated and nested work under the explicit role", () => {
-  for (const heading of ["#### CI/CD Migration\n2021 - 2022", "- CI/CD Migration"]) {
+  for (const heading of ["#### CI/CD Migration\n2021 - 2022", "- CI/CD Migration",
+    "#### Project Atlas (Phase 2)\n2021 - 2022", "- Project Atlas (Phase 2)"]) {
     const block = "### Pine | Engineer\n2020 - 2024\n\n" + heading + "\n  - Shipped releases.";
     const text = "## Experience\n" + block;
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
