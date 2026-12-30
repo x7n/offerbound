@@ -2064,7 +2064,18 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   page,
 }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  let { stream, emit } = await upload(page);
+  await page.goto("/experience");
+  await connectSyntheticAgents(page);
+  await page.reload();
+  await page.getByText("Scan options and limits").click();
+  await page.getByLabel("Keep everything local").check();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "ada.md", mimeType: "text/markdown", buffer: Buffer.from(source),
+  });
+  await page.getByText("Resume tools", { exact: true }).click();
+  let { stream, emit } = await mockAgent(page);
+  await page.getByText("Start scan", { exact: true }).click();
+  await expect.poll(() => stream.evaluate(s => s.calls.length)).toBe(1);
   const calls = () =>
     stream.evaluate((s) => s.calls.map((body) => JSON.parse(body).task));
   const complete = (feedback: unknown) =>
@@ -2079,11 +2090,10 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   ).toBeVisible();
   await page.locator(".company-head").click();
   await page.getByLabel(/verified the facts/).check();
-  page.on("dialog", dialog => dialog.accept());
-  await page.getByText("Save role to Work Experience").click();
-  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
+  await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
   await page.getByText("Save as a resume", { exact: true }).click();
-  await page.getByText("Open and edit", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   const card = page.locator(".story-feedback").first();
   await expect(card).toContainText("Resume review v1");
@@ -2146,21 +2156,28 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
     return {
       versions: await read("offerbound-resumes", "versions"),
       originals: await read("offerbound-resumes", "originals"),
-      shared: await read("offerbound-experience", "records"),
+      shared: (await indexedDB.databases()).some(db => db.name === "offerbound-experience") ? await read("offerbound-experience", "records") : [],
       submitted: JSON.parse(localStorage.getItem("offerbound.plan.v2")!).companies[0].applications[0].submitted,
     };
   });
   const before = await preserved();
-  expect(before.shared).toMatchObject([{ companies: [{ employer: "Cedar Labs" }] }]);
+  expect(before.shared).toEqual([]);
   expect(before.originals).toMatchObject([{ text: source }]);
   expect(before.versions).toHaveLength(1);
   expect(before.submitted).toEqual(submitted);
   await page.reload();
   ({ stream, emit } = await mockAgent(page));
   await expect(page.getByText("Submitted · Version 1")).toBeVisible();
-  await page.getByText("Open and edit", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   await page.getByText(/Resume evaluation runbook/).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("button", { name: /story-rewrite.md/ }).click();
+  const markdown = "# Rewrite\nPreserve release team attribution.";
+  await page.getByRole("dialog").getByRole("textbox").fill(markdown);
+  await page.getByText("Save changes", { exact: true }).click();
+  await page.goBack();
   await rerunWithStories(page);
   await page.getByText("Preview requests").click();
   expect(await calls()).toHaveLength(0);
@@ -2216,6 +2233,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
     expect(tasks.at(-1)).not.toHaveProperty("finding");
     expect(tasks.at(-1)).toMatchObject({
       kind: "resumeRewrite",
+      document: { filename: "story-rewrite.md", version: 2, markdown },
       answer,
       rubric: tasks[2].rubric,
       contribution: result.experience[0].contribution,
@@ -2249,7 +2267,8 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   await expect(page.getByLabel(/verified the facts/)).not.toBeChecked();
   await expect(page.getByText("Save version", { exact: true })).toBeEnabled();
   await page.reload();
-  await page.getByText("Open and edit", { exact: true }).click();
+  await page.getByText("Open resume", { exact: true }).click();
+  await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   await expect(page.locator(".story-summary")).toContainText(answer);
   await expect(page.getByText(/Resume evaluation runbook/)).toContainText("v2");
@@ -2258,17 +2277,8 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   await expect(page.locator(".snapshot")).toContainText(excerpt);
   await expect(page.locator(".snapshot")).not.toContainText(answer);
   await page.getByLabel(/verified the facts/).check();
-  await page.getByText("Save role to Work Experience").click();
-  await expect(page.getByText("Role added to Work Experience.")).toBeVisible();
-  const copied = (await preserved()).shared;
-  expect(copied).toMatchObject([{ companies: [{ roles: [
-    expect.anything(), { stories: [{ wording: expect.stringContaining(answer) }] },
-  ] }] }]);
-  expect(copied[0]).not.toHaveProperty("companies.0.roles.1.stories.0.confirmation");
-  await page.getByText("Copy from Work Experience").click();
-  await page.getByRole("button", { name: /^Copy Cedar Labs/ }).last().click();
-  await expect(page.locator(".story-summary").last()).toContainText(answer);
-  await expect(page.getByLabel(/verified the facts/).last()).toBeDisabled();
+  await expect(page.getByText("Copy from Work Experience")).toHaveCount(0);
+  expect(await preserved()).toEqual(before);
   await page.getByText("Edit story", { exact: true }).first().click();
   await page
     .getByRole("textbox", { name: "Outcome", exact: true })

@@ -1,3 +1,4 @@
+import { documents } from "./resume/documents";
 import { defaults } from "./preferences";
 import { followedRole, identity, preferences, projection, syncBody } from "./watches";
 import { useState, useSyncExternalStore } from "react";
@@ -115,6 +116,7 @@ const attempt = z.object({
 });
 const schema = z
   .object({
+    documents: documents.optional(),
     monitor: identity.optional(),
     restoreId: z.uuid().optional(),
     defaults: defaults.extend({ generation: z.uuid() }).optional(),

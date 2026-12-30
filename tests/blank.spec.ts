@@ -129,7 +129,7 @@ test("a cancelled navigation releases the blank start only after settling", asyn
 for (const direction of ["back", "forward"] as const) {
   test(`an untouched blank cannot accept edits during browser ${direction}`, async ({ page }) => {
     await page.goto("/targets");
-    await page.getByRole("link", { name: "Experience" }).click();
+    await page.getByRole("link", { name: "Resume", exact: true }).click();
     await expect(page.getByText("Start a blank resume")).toBeVisible();
     if (direction === "forward") {
       await targets(page);
@@ -198,7 +198,7 @@ test("saving a blank restores ordinary skill editing", async ({ page }) => {
 
 test("browser history protects unfinished skill text", async ({ page }) => {
   await page.goto("/targets");
-  await page.getByRole("link", { name: "Experience" }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
   await start(page);
   await page.getByRole("button", { name: "Add skill" }).click();
   const skill = page.getByRole("textbox", { name: "Skill", exact: true });
@@ -261,7 +261,7 @@ test("history without the Navigation API returns to the original entry", async (
   await expect(
     page.getByRole("heading", { name: "Where would you like to work?" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Experience" }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
   await start(page);
   await page.getByLabel("Resume name").fill("Synthetic draft");
   await page.evaluate(() => history.back());
@@ -286,7 +286,7 @@ test("legacy Forward and multi-entry Back keep their direction after cancellatio
     name: "Where would you like to work?",
   });
   await expect(target).toBeVisible();
-  await page.getByRole("link", { name: "Experience" }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
   await expect(page.getByText("Start a blank resume")).toBeVisible();
   await targets(page);
   await expect(target).toBeVisible();
@@ -320,7 +320,7 @@ test("legacy Back and Forward count native fragment entries", async ({ page }) =
   await page.getByRole("link", { name: "Today", exact: true }).click();
   const today = page.getByRole("heading", { name: "Today" });
   await expect(today).toBeVisible();
-  await page.getByRole("link", { name: "Experience" }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
 
   for (const distance of [-3, 3]) {
     await start(page);
@@ -351,7 +351,7 @@ test("legacy history branches from a repeated Experience entry after untouched B
     Object.defineProperty(window, "navigation", { value: undefined }),
   );
   await page.goto("/targets");
-  const experience = page.getByRole("link", { name: "Experience" });
+  const experience = page.getByRole("link", { name: "Resume", exact: true });
   const target = page.getByRole("heading", { name: "Where would you like to work?" });
   await experience.click();
   await expect(page.getByText("Start a blank resume")).toBeVisible();
@@ -392,7 +392,7 @@ test("the first traversal can revisit a previous Experience entry", async ({
   await expect(
     page.getByRole("heading", { name: "Where would you like to work?" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Experience" }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
   await start(page);
   await page.getByLabel("Resume name").fill("Synthetic draft");
   await page.evaluate(() => history.go(-2));

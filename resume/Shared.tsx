@@ -17,7 +17,7 @@ export function ExperienceTabs({ children, busy, restoreId }: {
       <div
         className="actions experience-views"
         role="group"
-        aria-label="Experience views"
+        aria-label="Resume views"
       >
         {(["Saved resumes", "Work Experience", "Profile"] as const).map(
           (name) => (

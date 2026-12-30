@@ -4,6 +4,7 @@ import { connectSyntheticAgents } from "./profiles";
 import { checkSelection } from "../resume/checkSelection";
 import {
   checkRequest,
+  checkMessage,
   validateChecks,
   type CheckTask,
   type CheckRecord,
@@ -520,7 +521,52 @@ test("changing one rubric criterion pins a new request and keeps earlier finding
     })
     .last();
   await prior.locator("summary").click();
-  await expect(prior).toContainText(first.rubric.criteria.Impact);
+  await expect(prior).toContainText(first.document.markdown);
   await expect(prior).toContainText("Which release step became easier?");
   await expect(prior).not.toContainText(rule);
+});
+
+test("Settings pins Markdown for each explicit request and retains prior evidence", async ({ page }) => {
+  await upload(page);
+  const first = await start(page);
+  const rule = "# Resume evaluation\n\nAsk which teams adopted release tools.";
+  const respond = async (task: CheckTask) => {
+    const instruction = JSON.parse(checkMessage(task)).document.markdown;
+    const records = outcomes(task);
+    if (instruction === rule)
+      records[0].gap!.question = "Which teams adopted release tools?";
+    await push(page, { type: "complete", data: { feedback: { records }, usage: {} } }, true);
+  };
+  expect(first.document.markdown).toContain("## Decision and output");
+  expect(checkMessage(first)).not.toContain(first.rubric.criteria.Impact);
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  const row = page.getByRole("button", { name: /resume-evaluation.md/ });
+  await row.click();
+  const dialog = page.getByRole("dialog", { name: "Resume evaluation" });
+  const field = dialog.getByRole("textbox", { name: "Markdown", exact: true });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(first.document.markdown);
+  await field.fill(rule);
+  await dialog.getByText("Save changes").click();
+  await expect(page.getByText("resume-evaluation.md saved as v2.")).toBeVisible();
+  await expect(row).toBeFocused();
+  await page.goBack();
+  await respond(first);
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v1");
+  await expect(page.locator(".check-gap")).toContainText("Which release step");
+  const second = await start(page, "Evaluate again", 2);
+  expect(second.items).toEqual(first.items);
+  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 2 });
+  await respond(second);
+  await expect(page.locator(".check-gap")).toContainText("Which teams adopted");
+  await page.getByText("Save resume", { exact: true }).click();
+  await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v2");
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.getByText("Earlier evaluations (1)", { exact: true }).click();
+  await page.locator("summary").filter({ hasText: /Resume review v1 · Revision/ }).click();
+  await expect(page.getByText("resume-evaluation.md · v1", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Which release step became easier/).first()).toBeVisible();
 });

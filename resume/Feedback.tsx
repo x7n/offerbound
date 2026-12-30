@@ -26,6 +26,7 @@ import {
 import { confirmedAnswers, storyFacts, type Confirmation } from "./protocol";
 import { readResult } from "./events";
 import { compose, rewriteInstructions, rewriteRequest } from "./rewrite";
+import { activeDocument, rewriteFile } from "./documents";
 import { criteria, sameRunbook, type Rubric } from "./rubric";
 
 type Finding = {
@@ -142,7 +143,8 @@ function Interview({
   const { link, excerpt, finding } = item;
   const { story } = row;
   const model = defaultModel(plan);
-  const consent = modelConsentKey(plan, model);
+  const document = activeDocument(plan.documents, rewriteFile);
+  const consent = JSON.stringify([modelConsentKey(plan, model), document]);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState(consent);
   const [approved, setApproved] = useState(false);
@@ -185,6 +187,7 @@ function Interview({
       engine: model.engine,
       task: {
         kind: "resumeRewrite",
+        document,
         rubric: link.rubric,
         criterion: link.criterion,
         role: link.role,
@@ -225,7 +228,7 @@ function Interview({
       outcome: "Failed",
     };
     function saveReceipt() {
-      return change((d) => d.receipts.push({ ...receipt, task: "Resume rewrite" }));
+      return change((d) => d.receipts.push({ ...receipt, task: "Resume rewrite · " + document.filename + " v" + document.version + " · " + link.rubric.version }));
     }
     async function check(revision = record.draft.revision) {
       if (
@@ -390,7 +393,7 @@ function Interview({
                 </pre>
               </details>
               <small>
-                One call sends these story fields, quote, answer and runbook.
+                One call sends these story fields, quote, answer, pinned rubric and {document.filename} v{document.version}.
                 Profile stays local. Usage may incur charges.
               </small>
               {needsReview && (

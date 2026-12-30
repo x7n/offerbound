@@ -1,4 +1,4 @@
-import { checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
+import { checkMessage, checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
 import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
 import { compose, rewriteInstructions, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
@@ -255,7 +255,7 @@ export async function run(
   const task = "task" in input ? input.task : "coach" in input ? input.coach : undefined;
   const message =
     "task" in input
-      ? input.task.kind === "evaluate" || input.task.kind === "scan" || input.task.kind === "fit"
+      ? input.task.kind === "evaluate" ? checkMessage(input.task) : input.task.kind === "scan" || input.task.kind === "fit"
         ? JSON.stringify(input.task)
         : input.task.kind === "resumeRewrite"
           ? rewriteInstructions + "\n" + JSON.stringify(input.task)

@@ -1,4 +1,5 @@
 import { useReviewChecks } from "../resume/ReviewChecks";
+import { matchesCheck, overrides } from "../resume/checks";
 import { checkSelection } from "../resume/checkSelection";
 import { flushSync } from "react-dom";
 import { EarlierFinding, Evaluation } from "../resume/Feedback";
@@ -461,7 +462,7 @@ function Studio({
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
-    if (draft.evaluation && draft.evaluation.snapshot !== JSON.stringify(checkSelection(draft, draft.evaluation.summary).task)) {
+    if (draft.evaluation && !matchesCheck(draft.evaluation, checkSelection(draft, draft.evaluation.summary).task)) {
       (draft.earlierEvaluations ??= []).push(draft.evaluation);
       delete draft.evaluation;
     }
@@ -675,7 +676,7 @@ function Studio({
             ? source.name
             : scan
               ? "Resume scan"
-              : "Experience · Resume studio"}
+              : "Resume studio"}
         </span>
         <h1 tabIndex={-1}>
           {upload.running ? (
@@ -947,7 +948,11 @@ function Studio({
               {draft.earlierEvaluations.map(result => (
                 <details key={result.requestId}>
                   <summary>{result.rubric.version} · Revision {result.revision} · {result.records.length} checked</summary>
-                  {Object.entries(result.rubric.criteria).map(([key,text]) => <p key={key}>{key} · {text}</p>)}
+                  {result.document && <>
+                    <strong>{result.document.filename} · v{result.document.version}</strong>
+                    <pre className="source">{result.document.markdown}</pre>
+                  </>}
+                  {Object.entries(result.document ? overrides(result.rubric) : result.rubric.criteria).map(([key,text]) => <p key={key}>{key} · {text}</p>)}
                   {result.records.map(({itemId,gap}) => gap && <p key={itemId}>
                     <strong>{gap.criterion}</strong> · “{gap.quote}” {gap.reason} {gap.question}
                   </p>)}

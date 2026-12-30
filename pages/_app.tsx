@@ -19,7 +19,7 @@ const sections = {
   "/targets": "Targets",
   "/openings": "Openings",
   "/applications": "Applications",
-  "/experience": "Experience",
+  "/experience": "Resume",
   "/practice": "Practice",
   "/agents": "Settings",
 };

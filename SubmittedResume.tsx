@@ -60,7 +60,7 @@ export function VersionPicker({ opening }: { opening?: string }) {
           : !rows
             ? "Loading versions…"
             : !options?.length
-              ? "Save a version in Experience to link it here."
+              ? "Save a version in Resume to link it here."
               : "Choose the saved version you sent. This link stays fixed."}
       </small>
     </label>

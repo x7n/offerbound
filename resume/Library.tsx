@@ -186,7 +186,7 @@ export function Library({
   return (
     <div className="studio" inert={busy}>
       <div className="intro">
-        <span className="cap">Experience · Resume studio</span>
+        <span className="cap">Resume studio</span>
         <h1 tabIndex={-1}>
           Saved <em>resumes</em>
         </h1>

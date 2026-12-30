@@ -1,10 +1,18 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { profileLabel, usage, type Receipt } from "../agents";
-import { defaultModel, subscribeExternalPlan, type Workspace } from "../plan";
+import {
+  defaultModel,
+  readWorkspace,
+  subscribeExternalPlan,
+  type Workspace,
+} from "../plan";
 import { currentRevision, type Change, type Resume } from "./store";
+import { activeDocument, evaluationFile } from "./documents";
 import { checkSelection } from "./checkSelection";
 import {
+  matchesCheck,
+  overrides,
   checkEvent,
   checkRequest,
   validateChecks,
@@ -50,15 +58,20 @@ export function useReviewChecks(
   const job = useRef<Job | null>(null);
   const model = defaultModel(workspace.plan);
   const { task, omitted } = useMemo(
-    () => checkSelection(record.draft, summary),
-    [record.draft, summary],
+    () =>
+      checkSelection(
+        record.draft,
+        summary,
+        activeDocument(workspace.plan.documents, evaluationFile),
+      ),
+    [record.draft, summary, workspace.plan.documents],
   );
   const snapshot = JSON.stringify(task);
   const saved = record.draft.evaluation;
   const previous =
     !stale &&
     saved &&
-    saved.snapshot === snapshot &&
+    matchesCheck(saved, task) &&
     saved.revision < record.draft.revision &&
     record.draft.receipts.some((r) => r.id === saved.requestId)
       ? saved
@@ -89,10 +102,12 @@ export function useReviewChecks(
       engine: model.engine,
       task,
     }).data;
-  useLayoutEffect(
-    () => () => job.current?.discard(),
-    [record, stale, workspace.plan],
+  // A Settings edit affects the next request. Keep an in-flight run pinned.
+  const planKey = useMemo(
+    () => JSON.stringify({ ...workspace.plan, documents: undefined }),
+    [workspace.plan],
   );
+  useLayoutEffect(() => () => job.current?.discard(), [record, stale, planKey]);
 
   async function start() {
     if (
@@ -101,6 +116,7 @@ export function useReviewChecks(
       !input ||
       !ready ||
       current() !== record ||
+      !workspace.isCurrent() ||
       stale
     )
       return;
@@ -120,8 +136,16 @@ export function useReviewChecks(
     let skip = false;
     const included = (r: CheckRecord) => !skip || r.itemId !== "summary";
     let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+    function stillCurrent() {
+      if (workspace.isCurrent()) return true;
+      const current = readWorkspace();
+      return (
+        current &&
+        JSON.stringify({ ...current.plan, documents: undefined }) === planKey
+      );
+    }
     const unsubscribe = subscribeExternalPlan(() => {
-      if (!workspace.isCurrent()) discard();
+      if (!stillCurrent()) discard();
     });
     function discard() {
       if (signal.aborted) return;
@@ -135,7 +159,7 @@ export function useReviewChecks(
     function finish(status: SavedCheck["status"]) {
       if (signal.aborted) return;
       discard();
-      if (current() !== record || !workspace.isCurrent()) return;
+      if (current() !== record || !stillCurrent()) return;
       receipt.outcome =
         status === "complete"
           ? "Completed"
@@ -145,12 +169,19 @@ export function useReviewChecks(
       void change((d) => {
         d.receipts.push({
           ...receipt,
-          task: "Resume evaluation · " + task.rubric.version,
+          task:
+            "Resume evaluation · " +
+            task.rubric.version +
+            " · " +
+            task.document.filename +
+            " v" +
+            task.document.version,
         });
         if (d.evaluation) (d.earlierEvaluations ??= []).push(d.evaluation);
         d.evaluation = {
           requestId: receipt.id,
           rubric: task.rubric,
+          document: task.document,
           guideId: task.guideId,
           version: task.version,
           revision: record.draft.revision,
@@ -189,7 +220,7 @@ export function useReviewChecks(
       if (
         !(await currentRevision(record)) ||
         current() !== record ||
-        !workspace.isCurrent()
+        !stillCurrent()
       ) {
         discard();
         setError("Draft or connection changed. Reopen before evaluating.");
@@ -302,7 +333,8 @@ export function useReviewChecks(
         {model ? (
           <>
             <small>
-              Evaluation sends the selected text and role details to{" "}
+              Evaluation sends {task.document.filename} v{task.document.version}
+              , selected text and role details to{" "}
               {profileLabel(model.provider, model.profileName)} · {model.engine}{" "}
               once. Profile stays local. Text may contain personal details.
             </small>
@@ -338,15 +370,21 @@ export function useReviewChecks(
         )}
         <details>
           <summary>Evaluation criteria{model && " and selected text"}</summary>
-          <strong>{task.rubric.version}</strong>
-          {Object.entries(task.rubric.criteria).map(([key, value]) => (
+          <strong>
+            {task.document.filename} · v{task.document.version}
+          </strong>
+          <pre className="source">{task.document.markdown}</pre>
+          <strong>
+            {task.rubric.version}
+            {Object.keys(overrides(task.rubric)).length > 0 &&
+              " · Resume overrides"}
+          </strong>
+          {Object.entries(overrides(task.rubric)).map(([key, value]) => (
             <p key={key}>
               <strong>{key}</strong> · {value}
             </p>
           ))}
-          {task.guidance.map((line) => (
-            <p key={line}>{line}</p>
-          ))}
+
           {model &&
             task.items.map((i) => (
               <p key={i.itemId}>
@@ -355,6 +393,16 @@ export function useReviewChecks(
               </p>
             ))}
         </details>
+        {previous?.document &&
+          previous.document.markdown !== task.document.markdown && (
+            <details>
+              <summary>
+                Rules used for these findings · {previous.document.filename} v
+                {previous.document.version}
+              </summary>
+              <pre className="source">{previous.document.markdown}</pre>
+            </details>
+          )}
         {error && <p role="alert">{error}</p>}
       </div>
     ),
@@ -363,6 +411,9 @@ export function useReviewChecks(
         {status} · {count} · {gaps} {gaps === 1 ? "gap" : "gaps"}
         {skipped && " · Summary skipped"}
         {previous && !live && " · " + previous.rubric.version}
+        {previous?.document &&
+          !live &&
+          " · " + previous.document.filename + " v" + previous.document.version}
       </span>
     ),
     controls: live && (

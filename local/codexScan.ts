@@ -1,4 +1,4 @@
-import { checkInstructions, type CheckTask } from "../resume/checks.ts";
+import { checkMessage, checkInstructions, type CheckTask } from "../resume/checks.ts";
 import { processInstructions, type ProcessTask } from "../processDraft.ts";
 import { designInstructions, type DesignTask } from "../design.ts";
 import { spawn } from "node:child_process";
@@ -164,7 +164,7 @@ export async function codexScan(
               threadId: thread,
               model,
               input: [
-                { type: "text", text: JSON.stringify(task), text_elements: [] },
+                { type: "text", text: task.kind === "evaluate" ? checkMessage(task) : JSON.stringify(task), text_elements: [] },
               ],
               outputSchema: JSON.parse(format),
             },

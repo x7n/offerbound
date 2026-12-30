@@ -129,7 +129,7 @@ test("upload, place exact evidence, save, reopen and keep pasted resume independ
   });
   await page.goto("/experience");
   const before = await shared(page, true);
-  await expect(page.getByRole("group", { name: "Experience views" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Resume views" })).toHaveCount(0);
   await page.locator("input[type=file]").setInputFiles("tests/fixtures/rich.md");
   const review = page.locator(".resume-review");
   await expect(review).toContainText("Resume workspace › Review");

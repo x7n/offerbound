@@ -1,10 +1,11 @@
-import { selection, type CheckItem } from "./checks";
+import { selection, type CheckTask, type CheckItem } from "./checks";
 import { sharingFilter } from "./sharingFilter";
 import type { Draft } from "./store";
 
 export function checkSelection(
   { template: t, companies, runbooks }: Draft,
   summary: boolean,
+  file?: CheckTask["document"],
 ) {
   const items: CheckItem[] = [];
   const safe = sharingFilter(t);
@@ -91,5 +92,5 @@ export function checkSelection(
     add("summary", "summary", "Summary", [
       { fieldId: "summary", text: t.summary },
     ]);
-  return { task: selection(items, runbooks?.at(-1)), omitted };
+  return { task: selection(items, runbooks?.at(-1), file), omitted };
 }

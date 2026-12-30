@@ -713,7 +713,7 @@ async function start(page: Page, connected = false, original = source) {
 test("keyboard entry focuses each Experience view once", async ({ page }) => {
   await page.goto("/");
   const today = page.getByRole("heading", { name: "Today" });
-  const enter = page.getByRole("link", { name: "Experience" });
+  const enter = page.getByRole("link", { name: "Resume", exact: true });
   const importer = page.getByRole("heading", { name: "Upload a resume" });
   const studio = page.getByRole("heading", { name: "Your resume" });
   await expect(today).toBeVisible();
@@ -1300,7 +1300,7 @@ test("concurrent tabs preserve the unsaved draft through navigation", async ({
   await other.getByLabel("Email", { exact: true }).fill("Private local note");
   await expect(other.locator("main [role=alert]")).toContainText("Save failed");
   await other.getByRole("link", { name: "Today" }).click();
-  await other.getByRole("link", { name: "Experience" }).click();
+  await other.getByRole("link", { name: "Resume", exact: true }).click();
   await expect(other.getByText("Private local note")).toBeVisible();
   await page.reload();
   await expect(
@@ -1625,7 +1625,7 @@ test("delete affects one resume across tabs and preserves settings after reload"
     connections: ["codex", "claude"],
     companies: [{ name: "Cedar Beacon" }],
   });
-  await page.getByRole("link", { name: "Experience" }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
   await page.getByText("Import another resume").click();
   await page.getByText("Start a blank resume").click();
   await page.getByRole("button", { name: "Save draft" }).click();

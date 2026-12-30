@@ -987,3 +987,33 @@ span.agent-chip { background: var(--canvas); }
   .unsupported { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings .backup .actions button { font-size: var(--compact); padding-inline: 8px; }
 }
+
+.runbook-row, .book-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.runbook-row {
+  color: var(--ink);
+  width: 100%;
+  text-align: left;
+  padding: 9px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.runbook-row:hover strong { text-decoration: underline; }
+.runbook-row + .runbook-row { border-top: 1px solid var(--line); }
+.runbook-row code, .runbook-row small {
+  display: block;
+  font-size: var(--compact);
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.runbook-row > span:last-child { color: var(--accent); white-space: nowrap; }
+.runbook-dialog { width: min(36rem, 100% - 24px); max-height: 85dvh; padding: clamp(12px, 3vw, 20px); }
+.runbook-dialog h2 { margin: 0; }
+.runbook-dialog textarea { height: min(300px, 42dvh); font: 0.875rem/1.55 ui-monospace, monospace; }
+.runbook-dialog .book-line { margin-block: 6px; }

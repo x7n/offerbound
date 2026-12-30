@@ -1188,7 +1188,7 @@ test("a pending retry cannot overwrite a restored resume with the same ID and re
   await inspect(other, data);
   await confirmRestore(other);
   await expect(other.getByText(/Restore complete/)).toBeVisible();
-  await page.getByRole("link", { name: "Experience", exact: true }).click();
+  await page.getByRole("link", { name: "Resume", exact: true }).click();
   await expect(page.getByLabel("Resume name", { exact: true })).toHaveValue("Stale edit");
   await page.getByText("Retry save").click();
   await expect(page.getByText("Retry save")).toBeVisible();
