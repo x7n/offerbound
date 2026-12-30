@@ -173,7 +173,8 @@ async function runRewrite<T>(
     row.usage = end.type === "complete" ? end.data.usage : end.usage;
     if (end.type !== "complete") throw Error();
     const raw = z.strictObject({records: z.array(z.unknown()).length(1)}).parse(end.data.feedback);
-    const result = validateChecks(request.task, raw)?.records[0];
+    const { acceptsResult } = checkSelection(record.draft, true);
+    const result = validateChecks(request.task, raw, false, { acceptsResult })?.records[0];
     if (!result) throw Error();
     row.outcome = "Completed";
     return result;

@@ -73,8 +73,8 @@ export function useReviewChecks(
     [record.draft, task, workspace.plan.documents]);
   const snapshot = JSON.stringify(task);
   const saved = record.draft.evaluation;
-  const historical = saved && saved.version < 4
-    ? checkSelection(record.draft, saved.summary, saved.document, true).task : undefined;
+  const historical = saved && saved.version < task.version
+    ? checkSelection(record.draft, saved.summary, saved.document, saved.version).task : undefined;
   const previous =
     !stale &&
     saved &&
@@ -88,12 +88,14 @@ export function useReviewChecks(
     record.draft.receipts.some((r) => r.id === saved.requestId)
       ? saved
       : undefined;
-  const priorRecords = previous && validateChecks(historical ?? task, { records: previous.records })?.records.filter(row =>
+  const validation = {acceptsResult: selected.acceptsResult};
+  const priorRecords = previous && validateChecks(historical ?? task, { records: previous.records }, false,
+    {...validation, savedVersion:previous.version})?.records.filter(row =>
     !!historical || row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId));
   const records = live?.records ?? priorRecords;
   // A Settings change must not change coverage midway through a run.
   const plannedItems = model ? planned.flatMap(request => request.task.items) : task.items;
-  const legacy = !!(historical && previous && !live);
+  const legacy = !!(historical && previous && previous.version < 4 && !live);
   const items = legacy ? historical.items : live?.items ?? plannedItems;
   const retry = previous && priorRecords && priorRecords.length < items.length &&
     previous.version === task.version && JSON.stringify(previous.document) === JSON.stringify(task.document);
@@ -198,7 +200,7 @@ export function useReviewChecks(
           revision: record.draft.revision,
           snapshot,
           summary: true,
-          records: validateChecks(task, { records: accepted })!.records,
+          records: validateChecks(task, { records: accepted }, false, validation)!.records,
           unchecked: plannedItems.filter(i => !accepted.some(r => r.itemId === i.itemId)).map(i =>
             unchecked.find(u => u.itemId === i.itemId) ?? {
               itemId: i.itemId,
@@ -278,7 +280,7 @@ export function useReviewChecks(
           await guard();
           const validated = validateChecks(input.task, {
             records: update.records,
-          })!.records;
+          }, false, validation)!.records;
           accepted = prior.concat(restorePasses(validated));
           // Follow only the next actual provider target. Hold later rows until
           // the gap closes or this batch ends. Stop/failure keeps all valid rows.
@@ -307,7 +309,7 @@ export function useReviewChecks(
         if (!end) throw Error();
         receipt.usage = end.type === "complete" ? end.data.usage : end.usage;
         if (end.type === "failed") throw Error();
-        const final = validateChecks(input.task, end.data.feedback, true);
+        const final = validateChecks(input.task, end.data.feedback, true, validation);
         if (!final) throw Error();
         for (const item of input.task.items) {
           if (!final.records.some(r => r.itemId === item.itemId))
@@ -367,7 +369,7 @@ export function useReviewChecks(
       const row = priorRecords?.find(r => r.itemId === itemId);
       const question = row?.review?.recommendations.find(r =>
         r.action === "rework" && r.evidence[0].fieldId === "roleSummary")?.question ?? row?.gap?.question;
-      if (!previous?.document || legacy || selected.partial.has(itemId) || !question || live || stale || !model ||
+      if (!previous?.document || historical || selected.partial.has(itemId) || !question || live || stale || !model ||
         (target?.section !== "role" && target?.section !== "summary")) return null;
       return <SummaryInterview
         key={JSON.stringify([previous?.requestId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
@@ -377,6 +379,7 @@ export function useReviewChecks(
     },
     partial: selected.partial,
     hiddenSummaries: selected.hiddenSummaries,
+    maskedSummaries: selected.maskedSummaries,
     incomplete(itemId: string) {
       const reason = previous?.unchecked?.find(u => u.itemId === itemId)?.reason;
       if (reason === "invalid") return "Result couldn’t be verified";
@@ -418,6 +421,7 @@ export function useReviewChecks(
                   ? "checks only " + retryItems.length + " unchecked " + (retryItems.length === 1 ? "item" : "items")
                   : "evaluates eligible resume text"}
                 {requests.length > 1 && " in " + requests.length + " requests"}. Profile stays local.
+                {!!selected.partial.size && " Private details are masked."}
                 {!retry && plannedItems.some(i => i.careerEvidence) && " Earlier role or skills evidence accompanies the overall Summary."}
                 {retry && (retryItems.some(i => i.earlierStories || i.careerEvidence)
                   ? " Supporting evidence is resent for summaries."

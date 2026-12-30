@@ -242,7 +242,7 @@ exit 1
     // Simulate the documented app-server protocol, using a fake home and no
     // login. Only the pinned thread's final answer may supply scan fields.
     const records = [{ itemId: "role", roleId: "role", state: "gap", gap:null,
-      review:{verdict:"The remit is unclear.",recommendations:[{
+      review:{summaryState:null,verdict:"The remit is unclear.",recommendations:[{
         action:"refine",evidence:[{storyId:"story",fieldId:"contribution",quote:"Helped with alerts."}],
         reason:"Ownership is unclear.",question:"Which alert did you implement?",
       }]},

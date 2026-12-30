@@ -492,7 +492,7 @@ export function localCompanies(text: string) {
   const groups: Company[] = [];
   const sourceLines = text.split("\n");
   let previous: { company: Company; end: number; childDepth?: number } | undefined;
-  const { blocks, tables, assignments } = segmentExperience(text);
+  const { blocks, tables, assignments } = segmentExperience(text, "", true);
   const entries = [...blocks, ...tables, ...assignments].sort((a, b) => a.start - b.start);
   for (const entry of entries.slice(0, 100)) {
     if ("roles" in entry) {
@@ -537,7 +537,7 @@ export function localCompanies(text: string) {
     const childDepth = depth(lines[0]) && count > 1 ? depth(lines.slice(1, count).find(line => line.trim()) ?? "") : undefined;
     const sibling = previous?.childDepth && previous.childDepth === depth(lines[0]) &&
       sourceLines.slice(previous.end, start).every(line => !line.trim());
-    if (!title || !clearRole(block)) continue;
+    if (!title || !clearRole(block, true)) continue;
     const bodies = storyRows(roleLines(block).slice(1));
     if (bodies.length > 80) continue;
     // A second title immediately below the first role can be a promotion.

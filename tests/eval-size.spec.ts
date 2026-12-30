@@ -128,7 +128,7 @@ for (const cancel of [false, true])
                 records: (task as CheckTask).items.map(
                   ({ itemId, roleId, stories }, index) => ({
                     itemId, roleId, state: index || !roleId ? "pass" : "gap", gap:null,
-                    review: roleId ? {verdict:"Release tooling is the focus.",recommendations:index ? [] : [
+                    review: roleId ? {summaryState:null,verdict:"Release tooling is the focus.",recommendations:index ? [] : [
                       {action:"refine",evidence:[{storyId:stories![0].storyId,fieldId:"contribution",quote:"Built release tools"}],
                        reason:"Adoption is unclear.",question:"Who used the tools?"},
                     ]} : null,
@@ -238,7 +238,7 @@ for (const follow of [true, false])
                   ({ itemId, roleId }) => ({
                     itemId,
                     roleId,
-                    review: {verdict:"Clear role.",recommendations:[]},
+                    review: {summaryState:null,verdict:"Clear role.",recommendations:[]},
                     state: "pass",
                     gap: null,
                   }),

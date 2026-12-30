@@ -159,16 +159,17 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
   const excluded = itemId && checks.exclusion(itemId);
   if (excluded) return <small className="check-result">Kept local · {excluded === "profile"
     ? "Matches Profile. Remove or rephrase personal details."
-    : excluded === "contact" ? "Possible contact details. Review this text."
+    : excluded === "contact" ? "Contact details only."
     : "Too long. Shorten this text or its role details."}</small>;
-  const notice = itemId && checks.partial.has(itemId) ? <small className="check-result">Some private text stayed local. Review the remaining evidence.</small> : null;
+  const notice = itemId && checks.partial.has(itemId) ? <small className="check-result">Private details stayed local.</small> : null;
   if (!checks.records) return notice;
   if (!checks.items.some(i=>i.itemId===itemId)) {
     return itemId && !Object.hasOwn(sections,itemId) ? <small className="check-result">Skipped</small> : null;
   }
   const record = checks.records.find(r=>r.itemId===itemId);
   if (record?.review) {
-    const { verdict, recommendations } = record.review;
+    const { verdict } = record.review;
+    const recommendations = record.review.recommendations.filter(r => r.evidence[0].fieldId !== "roleSummary");
     return <>{notice}<aside className={recommendations.length ? "check-gap role-review" : "check-result role-review"}>
       <strong>{notice ? "Limited review" : "Checked"}</strong> · {verdict}
       {!!recommendations.length && <ul>{recommendations.map(({action, evidence, reason, question}, index) =>
@@ -180,7 +181,6 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
                 : fieldId === "heading" ? "Heading" : "Role summary"}
             </a>
           </span>)} · {reason} {question}
-          {action === "rework" && itemId && checks.rewrite(itemId)}
         </li>)}</ul>}
     </aside></>;
   }
@@ -194,6 +194,26 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
     {itemId && checks.rewrite(itemId)}
   </aside> : <small className="check-result">{record ? "Checked · No gap found" :
     !checks.live ? "Not checked · " + checks.incomplete(itemId!) : checks.active === itemId ? "Checking" : "Waiting"}</small>}</>;
+}
+
+function RoleContext({id}: {id: string}) {
+  const checks = useContext(Checks);
+  if (!checks) return null;
+  if (checks.legacy) return <Outcome itemId={id} />;
+  const hidden = checks.hiddenSummaries.get(id);
+  if (hidden) return <small className="check-result">Kept local · {hidden === "profile" ? "Profile details" : "Contact details"}</small>;
+  if (checks.exclusion(id) === "size") return <small className="check-result">Not checked · Role exceeds the request limit</small>;
+  if (!checks.records) return null;
+  const review = checks.records.find(r => r.itemId === id)?.review;
+  const finding = review?.recommendations.find(r => r.evidence[0].fieldId === "roleSummary");
+  if (finding) return <aside className="check-gap" title={finding.evidence[0].quote}>
+    {finding.reason} {finding.question}
+    {checks.rewrite(id)}
+  </aside>;
+  if (review?.summaryState === "pass")
+    return <small className="check-result">{checks.maskedSummaries.has(id) ? "Checked visible text only" : "Checked · Clear scope"}</small>;
+  if (checks.live) return null;
+  return <small className="check-result">Not checked · {review ? "No separate summary decision recorded" : checks.incomplete(id)}</small>;
 }
 
 function Count({part}:{part:Section}) {
@@ -246,10 +266,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
             })
           }
         />
-        {checks?.legacy && role.summary?.trim() && <Outcome itemId={role.id} />}
-        {role.id && checks?.hiddenSummaries.has(role.id) && <small className="check-result">
-          Kept local · {checks.hiddenSummaries.get(role.id) === "profile" ? "Matches Profile" : "Possible contact details"}
-        </small>}
+        {role.id && role.summary?.trim() && <RoleContext id={role.id} />}
       </div>
       <ul>
         {role.stories.map((story, index) => (

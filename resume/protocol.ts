@@ -1,5 +1,6 @@
-import { listedRole, segmentExperience } from "./template.ts";
-import { legacyHeader, legacySafe, legacyRole, competingPeriods, sectionBoundary, safeLine, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
+import { maskContacts } from "./rolePrivacy.ts";
+import { listedRole, localWorkLine, segmentExperience } from "./template.ts";
+import { legacyHeader, legacySafe, legacyRole, competingPeriods, sectionBoundary, safeLine, localRoleHeading, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -383,13 +384,14 @@ export function storyRows(body: string[], legacy = false) {
   return rows;
 }
 
-export function clearRole(block: string) {
+export function clearRole(block: string, local = false) {
+  const eligible = local ? localWorkLine : safeLine;
   const [header, ...body] = roleLines(block);
   const rows = storyRows(body);
-  return !competingPeriods(header, body[0] ?? "") && header.split("\n").every(safeRoleLine) &&
-    block.trim().slice(header.length).split("\n").every(safeLine) &&
-    rows.every((line, i) => !sectionBoundary(line) && safeLine(line) && !hasRole(line) && !roleInList(rows, i)) &&
-    roleStructure(header, rows);
+  return !competingPeriods(header, body[0] ?? "") && header.split("\n").every(local ? localRoleHeading : safeRoleLine) &&
+    block.trim().slice(header.length).split("\n").every(eligible) &&
+    rows.every((line, i) => !sectionBoundary(line) && eligible(line) && !hasRole(line) && !roleInList(rows, i)) &&
+    roleStructure(header, local ? rows.map(row => maskContacts(row)) : rows);
 }
 
 export function savedCitation(block: string) {

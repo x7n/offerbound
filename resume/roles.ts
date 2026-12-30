@@ -485,6 +485,13 @@ export function safeRoleLine(line: string) {
   return safeLine(line);
 }
 
+// A named team in a structured position heading is not a contact label.
+// Keep the stricter scan boundary for the entire original header.
+export function localRoleHeading(line: string) {
+  return safeRoleLine(line) ||
+    (hasRole(line) && parts(line).every(part => teamName(part) || safeRoleLine(part)));
+}
+
 export function narrative(value: string) {
   const text = clean(value);
   return (

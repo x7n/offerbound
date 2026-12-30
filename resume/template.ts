@@ -1,4 +1,4 @@
-import { narrative, dateRange, knownHeading, profileKeys, linkLabels, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -304,7 +304,7 @@ function listLabel(row: string, tools: boolean, supportingAction = false) {
 // Explicit role context is neither a contribution nor a resume-level section.
 export function roleDetail(row: string) {
   const match = row.trim().match(/^(?:\*\*)?(role summary|skills used|role skills|tools|technologies|tech stack)(?:\*\*)?:(?:\*\*)?\s*(.+)$/i);
-  if (!match || !match[2].replace(/\*/g, "").trim() || !safeLine(row) || contextJob(match[2])) return;
+  if (!match || !match[2].replace(/\*/g, "").trim() || (!safeLine(row) && !/^role summary$/i.test(match[1])) || contextJob(match[2])) return;
   return { field: /^role summary$/i.test(match[1]) ? "summary" : "skills", value: match[2].trim() };
 }
 
@@ -516,7 +516,18 @@ function workTable(lines: string[], start: number) {
   if (end > first) return { start, first, end, rows };
 }
 
-export function segmentExperience(source: string, section = "") {
+// Local intake may recognize explicit work prose even when the scan adapter
+// cannot share it. Header, section and competing role checks still apply.
+export function localWorkLine(line: string) {
+  if (localRoleHeading(line)) return true;
+  if (roleDetail(line)?.field === "summary") return true;
+  const body = line.replace(bullet, "").trim();
+  return bullet.test(line) && narrative(body) &&
+    !/^(?:contact|e-?mail|phone|address|location|authorization|references?|github|linkedin)\s*[:：=]/i.test(body);
+}
+
+export function segmentExperience(source: string, section = "", local = false) {
+  const eligible = local ? localWorkLine : safeRoleLine;
   let partial = false;
   const headlineNames: string[] = [];
   const roleBoundaries = new Set<number>();
@@ -540,7 +551,7 @@ export function segmentExperience(source: string, section = "") {
     const body = rows.slice(count);
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
-      rows.every(safeRoleLine)
+      rows.every(eligible)
     ) {
       let scanText = text;
       let contextEnd = end;
@@ -630,7 +641,7 @@ export function segmentExperience(source: string, section = "") {
       }
     }
     if (section !== "experience") continue;
-    if (!line || !safeRoleLine(line)) {
+    if (!line || !eligible(line)) {
       if (line) partial = true;
       flush(i, !!line);
       continue;
@@ -646,7 +657,7 @@ export function segmentExperience(source: string, section = "") {
     }
     if (start === undefined && !inferred && (job || employer)) {
       roleDepth = depth;
-      const list = listedRole(lines, i, safeLine);
+      const list = listedRole(lines, i, local ? localWorkLine : safeLine);
       if (list) {
         start = i;
         i = list.end - 1;

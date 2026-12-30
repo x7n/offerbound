@@ -462,7 +462,7 @@ function Studio({
     if (retired.current) return false;
     const draft = structuredClone(latest.current.draft);
     edit(draft);
-    if (draft.evaluation && !matchesCheck(draft.evaluation, checkSelection(draft, draft.evaluation.summary, undefined, draft.evaluation.version < 4).task)) {
+    if (draft.evaluation && !matchesCheck(draft.evaluation, checkSelection(draft, draft.evaluation.summary, undefined, draft.evaluation.version).task)) {
       (draft.earlierEvaluations ??= []).push(draft.evaluation);
       delete draft.evaluation;
     }

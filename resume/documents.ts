@@ -119,7 +119,7 @@ Keep the validated result for the same wording, evidence, and rule versions. Ask
 ## Example
 When the candidate confirms that keyboard checks caught a checkout focus trap and the team fixed it before launch, propose: “Added keyboard checks to the release workflow, catching a checkout focus trap that the team fixed before launch.”`,
 };
-export const defaults = {
+const roleDefaults = {
   [evaluationFile]: `# Resume evaluation
 
 ## Work Experience
@@ -156,6 +156,37 @@ Validate the proposed result in the context of the full role with the same pinne
 
 For a role summary, address the selected question about scope without turning the summary into an achievement list. For the overall Summary, check professional positioning against career evidence. Keep dates, quantities, attribution and qualifications intact. Changes to multiple bullets and removal suggestions are advisory only. Keep validated results only while wording, evidence and pinned guidance match.`,
 };
+export const defaults = {
+  ...roleDefaults,
+  [evaluationFile]: `# Resume evaluation
+
+## Work Experience
+
+Evaluate one role as a unit. Read the heading, role summary and stories together as a recruiter or hiring manager would. Can a quick read tell you what the product or domain is, who uses it, what the team owns, what the candidate personally owns, and which accomplishments substantiate that scope?
+
+Give one short verdict about what comes through and what most limits understanding. Check a present role summary in context. A clear team mission can still leave personal remit unclear. When the distinction matters, cite the summary and ask for the highest-value missing fact. If the stories already establish the answer, suggest bringing that supported context forward. Pass a clear summary without advice.
+
+Surface distinct story gaps that materially affect this reading, even alongside a role-context finding. Suggest leading with the strongest evidence or adding supported context where useful. Avoid repeating the verdict or filling a quota. A clear, well-supported role can pass without recommendations.
+
+When a change would help, point to the exact story or summary and recommend an action:
+- **Keep** when a story adds distinct and useful evidence.
+- **Refine** when a story is valuable but lacks the problem, candidate's action or approach, or an observed outcome.
+- **Combine** when two stories describe the same accomplishment and one bullet could preserve the useful facts.
+- **Omit** when a story repeats stronger evidence or names a duty already covered by the summary.
+- **Rework the role** when its remit or most important accomplishments are unclear across the section. Say which facts would resolve the uncertainty before proposing a rewrite.
+
+Ask about the highest-value missing fact first. Reuse answers already present in another story from this role. Prefer verified before-and-after results when available. A concrete qualitative result counts. Preserve individual and team attribution, qualifiers, and exact numbers. Do not treat missing or excluded evidence as evidence of a gap.
+
+Check Scope and Impact within each story. What was broken, slow, risky or costly before? What did the candidate personally change and how? What changed afterward and who benefited? Ask about a workflow, tool or scale only when useful. A duty alone does not establish an achievement. A role summary is optional.
+
+Link every recommendation to exact evidence. Prioritize material changes. Skip stylistic preferences. Profile stays local. Leave the resume unchanged.
+
+## Supporting sections (skills, education, sections)
+Check Overall. Flag a material inconsistency, unsupported claim or unnecessary repetition in the selected section. Check skills against available experience. Never infer a gap from evidence outside this request.
+
+## Overall resume Summary (summary)
+Check Overall. Does the summary convey a clear professional focus or strengths, level or scope, and the strongest supported themes across roles? Compare it with the available career evidence and skills. Identify generic or exaggerated claims and redundant bullets that could be removed. Keep a concise, credible positioning statement. Do not require a job target, a metric or a single-project narrative. Do not treat missing batches as missing experience.`,
+};
 export type Filename = keyof typeof defaults;
 const markdown = z.string().max(12000).regex(/\S/);
 const history = z.array(markdown).min(1);
@@ -168,7 +199,7 @@ export function versions(files: Documents | undefined, filename: Filename) {
   return (
     files?.[filename] ??
     (filename === evaluationFile
-      ? [evaluationV1, evaluationV2, evaluationV3, previousDefaults[evaluationFile], defaults[evaluationFile]]
+      ? [evaluationV1, evaluationV2, evaluationV3, previousDefaults[evaluationFile], roleDefaults[evaluationFile], defaults[evaluationFile]]
       : [previousDefaults[filename], defaults[filename]])
   );
 }

@@ -1,5 +1,6 @@
 import {
   checkRequest,
+  checkVersion,
   type CheckRequest,
   selection,
   type CheckTask,
@@ -8,20 +9,43 @@ import {
   type SavedCheck,
 } from "./checks";
 import { scanFieldLimit } from "./scan";
-import { sharingFilter, workLine } from "./sharingFilter";
+import { maskContacts } from "./rolePrivacy";
+import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import type { Draft } from "./store";
 
 export function checkSelection(
   { template: t, companies, runbooks }: Draft,
   summary: boolean,
   file?: CheckTask["document"],
-  historical = false,
+  version: number = checkVersion,
 ) {
+  const historical = version < 5; // v4 grouped roles but excluded a whole field on any contact match.
   const items: CheckItem[] = [];
   const excluded = new Map<string, "profile" | "contact" | "size">();
   const partial = new Set<string>();
   const hiddenSummaries = new Map<string, "profile" | "contact">();
   const safe = sharingFilter(t);
+  const profile = privatePatterns(t);
+  const protectedSpans = new Set<string>();
+  const maskedSummaries = new Set<string>();
+  function project(text: string, id: string) {
+    const projected = maskContacts(text, profile, protectedSpans);
+    if (projected === text) return text;
+    omitted = true;
+    partial.add(id);
+    // A fully hidden leading/trailing line can be removed. Interior masks
+    // stay in place so a quote never bridges two disjoint source passages.
+    const lines = projected.split("\n");
+    const visible = (line: string) => /[\p{L}\p{N}]/u.test(line);
+    const start = lines.findIndex(visible);
+    if (start < 0) return "";
+    return lines.slice(start, lines.findLastIndex(visible) + 1).join("\n");
+  }
+  function acceptsResult(text: string) {
+    const lower = text.toLowerCase();
+    for (const span of protectedSpans) if (lower.includes(span)) return false;
+    return !profile.some(pattern => text.search(pattern) !== -1);
+  }
   let omitted = false;
   const oversized: string[] = [];
   const labels = new Map<string, string>();
@@ -39,6 +63,18 @@ export function checkSelection(
     if (fields.some((f) => f.text.length > scanFieldLimit)) {
       excluded.set(itemId, "size");
       oversized.push(label);
+      return;
+    }
+    if (!historical && roleId) {
+      const original = fields;
+      fields = fields.map(f => ({...f, text:project(f.text, itemId)})).filter(f => f.text.trim());
+      if (section === "roleSummary" && fields[0]?.text !== original[0].text) maskedSummaries.add(itemId);
+      if (!fields.length || (section === "experience" && !fields.some(f => f.fieldId === "contribution"))) {
+        excluded.set(itemId, original.some(f => !safe(f.text, () => true)) ? "profile" : "contact");
+        return;
+      }
+      labels.set(itemId, label);
+      items.push({ section, itemId, roleId, context:"", fields });
       return;
     }
     const work =
@@ -105,13 +141,17 @@ export function checkSelection(
         role.title,
         role.team,
         role.dates,
-      ].filter(visible);
-      const skills = (role.skills ?? []).filter(visible);
-      const context = [
-        ...details,
+      ];
+      const projectDetails = (values: string[]) => historical || !role.id
+        ? values.filter(visible)
+        : values.map(value => project(value, role.id!)).filter(Boolean);
+      const headingParts = projectDetails(details);
+      const skills = projectDetails(role.skills ?? []);
+      const context = historical ? [
+        ...headingParts,
         ...(role.summary && safe(role.summary, workLine) ? [role.summary] : []),
         ...skills,
-      ].join(" · ");
+      ].join(" · ") : "";
       for (const [index, story] of role.stories.entries()) {
         if (!story.id || !role.id || !story.contribution.trim()) continue;
         add(
@@ -138,13 +178,13 @@ export function checkSelection(
         add(
           "roleSummary",
           role.id,
-          [...details, ...skills].join(" · "),
+          [...headingParts, ...skills].join(" · "),
           [{ fieldId: "roleSummary", text: role.summary }],
           role.id,
           "Role " + roleNumber + " summary",
         );
       }
-      if (!historical && role.id) {
+      if (version >= 4 && role.id) {
         const parts = items.splice(start);
         const label = "Role " + roleNumber;
         labels.set(role.id, label);
@@ -154,18 +194,22 @@ export function checkSelection(
           continue;
         }
         if (ids.some(id => excluded.has(id) || partial.has(id)) ||
-          details.length !== [company.employer, role.title, role.team, role.dates].filter(Boolean).length ||
+          headingParts.length !== details.filter(Boolean).length ||
           skills.length !== (role.skills ?? []).length) partial.add(role.id);
         const hidden = excluded.get(role.id);
         if (hidden && hidden !== "size") {
           hiddenSummaries.set(role.id, hidden);
           excluded.delete(role.id);
         }
-        const heading = details.join(" · ");
+        const heading = headingParts.join(" · ");
         const fields = parts.find(i => i.section === "roleSummary")?.fields ?? [];
         if (heading) fields.push({fieldId: "heading", text: heading});
         const stories = parts.filter(i => i.section === "experience")
           .map(i => ({ storyId: i.itemId, fields: i.fields }));
+        if (!historical && !stories.length && !fields.some(f => f.fieldId === "roleSummary") && partial.has(role.id)) {
+          excluded.set(role.id, hidden ?? "contact");
+          continue;
+        }
         if (!stories.length && !fields.length) continue;
         items.push({section: "role", itemId: role.id, roleId: role.id,
           context: skills.join(" · "), fields, stories});
@@ -204,6 +248,8 @@ export function checkSelection(
     omitted,
     excluded,
     hiddenSummaries,
+    maskedSummaries,
+    acceptsResult,
     partial,
     labels,
     oversized,
