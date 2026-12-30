@@ -293,12 +293,20 @@ const sharedDuration = new RegExp(
 
 const sharedTimes = new RegExp(sharedTime.source, "gi");
 
+function separatesGroups(text: string) {
+  return roundParts(text.replace(/[.!?\r\n]+/g, ",")).some(part => {
+    const { name } = parseRound(part.replace(stageTransition, ""));
+    return countedRound(name) || listedType(name) || kinds.some(kind => kind.toLowerCase() === name.toLowerCase()) ||
+      /^(?:leadership|design|(?:virtual )?on[ -]?site)(?: rounds?| interviews?)?$/i.test(name);
+  });
+}
+
 function sharedTiming(text: string) {
   const declarations = [];
   let end = 0;
   for (const match of text.matchAll(sharedTimes)) {
     const gap = text.slice(end, match.index);
-    if (end && (namesInterview(gap) || omissions(gap).missed)) break;
+    if (end && separatesGroups(gap)) break;
     const duration = match.groups!.declaration.trim().match(sharedDuration);
     const amount = (duration?.[1] ?? duration?.[2] ?? duration?.[3] ?? "").toLowerCase();
     const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
@@ -312,7 +320,7 @@ function sharedTiming(text: string) {
   const { index, value } = declarations[0];
   const lead = text.slice(0, index).match(/(?<!\d)[.!?;][^.!?;\r\n]*$/);
   return {
-    index: lead && !namesInterview(lead[0]) && !hasTime.test(lead[0]) ? lead.index! : index,
+    index: lead && !separatesGroups(lead[0]) && !hasTime.test(lead[0]) ? lead.index! : index,
     end,
     value: declarations.every(d => d.value === value) ? value : undefined,
     estimate: declarations.some(d => d.estimate),

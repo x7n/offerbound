@@ -1,4 +1,4 @@
-import { actionVerb, bullet, extractUrls, formattedLabel, phoneText, qualifiedLabel } from "./roles.ts";
+import { actionVerb, bullet, extractUrls, formattedLabel, phoneText, privateLabel, privateToken, qualifiedLabel } from "./roles.ts";
 
 // Every run between boundaries is a verbatim slice of the same source field.
 // Keep boundaries in place through batching, retries and quote validation.
@@ -18,10 +18,11 @@ const suffix = String.raw`[*_~\x60\]]*(?:[ _-]+(?:user[ _-]*name|handle|account|
 const separator = String.raw`(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|\t|\s{2,})`;
 const heading = String.raw`${references.source}${suffix}(?:${separator}|\s*[,，;\p{Pd}]|(?=[ \t]*(?:[\r\n]|$))|(?=${marker}))`;
 const contact = String.raw`(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa)${suffix}${separator}`;
-const label = new RegExp(String.raw`(?:${heading}|\b${contact}|${qualifiedLabel.source}|${formattedLabel.source})\s*[*_~\x60]*`, "iu");
+const fieldStart = String.raw`(?:^|[,，;|·•▪●◦])[ \t]*(?:#{1,6}[ \t]+|${marker})?${privateToken.source}(?=[^\r\n.:：=＝|·•▪●◦]*?[,，;\p{Pd}\r\n])`;
+const label = new RegExp(String.raw`(?:${heading}|\b${contact}|${qualifiedLabel.source}|${formattedLabel.source}|(?!location-based\b)(?:${privateLabel.source}|${fieldStart}))\s*[*_~\x60]*`, "imu");
 
 export function hasPrivateLabel(value: string) {
-  return references.test(value) || label.test(value);
+  return references.test(value) || label.test(value + "\n");
 }
 
 function privateList(text: string) {
@@ -54,7 +55,7 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
   }
   const known = new Map(spans);
   const labels = [];
-  const matches = new RegExp(label.source, "giu");
+  const matches = new RegExp(label.source, label.flags + "g");
   for (const sentence of text.matchAll(/.+?(?:[.!?](?=\s)|$)/gs)) {
     for (const match of sentence[0].matchAll(matches)) {
       const index = sentence.index + match.index;

@@ -1767,6 +1767,8 @@ test("repeated shared declarations agree before a timed group is published", () 
     ["Each round is 45 minutes?", undefined], ["Each round is TBD", undefined], ["Each round is thirty sixty minutes", undefined],
     ["Each round is 30 60 minutes", undefined], ["Each round will be about thirty sixty minutes", undefined],
     ["Actually, each round is sixty minutes", undefined],
+    ["The recruiter says each round is sixty minutes", undefined],
+    ["The hiring manager confirms each round is thirty minutes", 30],
     ["Wait a moment - every interview is 60 minutes", undefined],
     ["On second thought each round is thirty minutes", 30],
   ] as const) {

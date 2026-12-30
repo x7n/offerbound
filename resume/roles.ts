@@ -52,7 +52,7 @@ const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
-const privateToken = new RegExp(
+export const privateToken = new RegExp(
   String.raw`\b(?!${technologyReference})(?:${privateLabels})\b`,
   "giu",
 );
@@ -60,7 +60,7 @@ export const qualifiedLabel = new RegExp(
   String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
   "iu",
 );
-const privateLabel = new RegExp(
+export const privateLabel = new RegExp(
   String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
   "iu",
 );

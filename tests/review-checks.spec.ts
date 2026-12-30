@@ -2107,6 +2107,7 @@ test("assignment skills keep the whole reference list private across import and 
   expect(role.skills?.join(" ")).toContain("Morgan Lee");
   for (const skills of [role.skills, ["Rust", "References: Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "References", "Dr. Casey Brook", "Dr. Morgan Lee"],
+    ["Rust", "Contact", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Contact person: Dr. Casey Brook", "Dr. Morgan Lee"]]) {
     role.skills = skills;
     const draft = { ...fields, revision: 0, receipts: [], findings: [] };
@@ -2145,13 +2146,13 @@ test("saved Resume tools confirmations keep the applied wording in role evaluati
 });
 
 test("qualified private labels mask complete lists across role and rewrite requests", () => {
-  for (const label of ["References for this role", "Contact person", "Referees for project", "Name of manager"]) {
-    for (const separator of [":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  "]) {
+  for (const label of ["Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
+    for (const separator of ["\n", "-", ":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  "]) {
       const draft = fixture();
       const role = draft.companies[0].roles[0];
       const story = role.stories[0];
-      const list = label + separator + " Avery Finch; Casey Brook\nMorgan Lee.";
-      const text = "Managed releases. " + list;
+      const list = label + separator + (separator === "-" ? "" : " ") + "Avery Finch; Casey Brook\nMorgan Lee.";
+      const text = "Managed releases." + (separator === "\n" ? "\n" : " ") + list;
       role.team = role.summary = story.contribution = story.context = story.outcome = story.wording = text;
       role.skills = ["Rust", list];
       const selected = checkSelection(draft, true);
