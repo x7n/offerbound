@@ -4494,6 +4494,7 @@ test("tool list dedents and nested actions preserve the exact scan contributions
       ["**Technologies:**", "Won a design award."],
       ["- Tools:", "Automated CI/CD"],
       ["- Tools:", "Deployed Kubernetes"],
+      ["Tools:", "Optimized queries"],
       ["**Tools:** Ink", "Configured Docker"],
     ]) {
       const block = ["Pine | Engineer", "- Built fixtures.", label, "  - SQL",
@@ -4514,7 +4515,8 @@ test("tool list dedents and nested actions preserve the exact scan contributions
 });
 
 test("supporting bullets preserve hiring and mentoring contributions", () => {
-  for (const action of ["Mentored junior engineer", "Hired Senior Designer", "Designed fixtures:"]) {
+  for (const action of ["Mentored junior engineer", "Hired Senior Designer", "Designed fixtures:",
+    "Optimized queries", "Streamlined deployments across regions"]) {
     for (const gap of ["\n", "\n\n"]) {
       const block = "Pine | Engineer\n- " + action + gap + "  - Reviewed pull requests.";
       const text = "Experience\n" + block;
@@ -4554,6 +4556,8 @@ test("nested tool lists stay out of stories until the next peer contribution", (
 test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
     "- Tools:\n - Embedded C\n - SQL", "Tools:\n- Embedded software\n- SQL",
+    "Tools:\n- Managed Services\n- SQL", "- Tools:\n - Automated testing\n - SQL",
+    "Tools:\n- Unified communications\n- Shared storage\n- SQL",
     "Tools:\n - Embedded Linux\n - SQL", "- **Tools:**\n  - Embedded Linux\n  - SQL",
     "Tech stack:\n- Distributed Systems\n- SQL", "Tools:\n- Embedded systems\n- SQL",
     "Tools:\n- Embedded linux\n- SQL", "Tools:\n- Encrypted storage\n- SQL",
@@ -4569,7 +4573,9 @@ test("tool lists keep peer achievements and stop at new employers", () => {
     const input = { ...task, experience: [prefix] };
     expect(validateScan(input, { ...result, experience: [claim] })).toBeDefined();
     expect(validateScan(input, { ...result, experience: [{ ...claim, contribution: "SQL" }] })).toBeUndefined();
-    for (const action of ["Shipped releases.", "Saved $2M annually", "Deployed Kubernetes to production."]) {
+    for (const action of ["Shipped releases.", "Saved $2M annually", "Deployed Kubernetes to production.",
+      "Optimized query latency from 500 ms to 100 ms.", "Shortened builds from 12 minutes to 4 minutes",
+      "Consolidated vendor contracts."]) {
       const block = prefix + "\n- " + action;
       const text = "Experience\n" + block;
       const selected = prepare(text, scanDestination).approval!.input.task;
@@ -4599,6 +4605,7 @@ test("nested project labels provide context without adding to the story count", 
   for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**", "**Project Atlas**:",
     "Distributed Systems", "**Embedded Systems**", "Embedded Linux", "Encrypted Storage",
     "Embedded C", "Embedded software", "**embedded software:**",
+    "Managed Services", "**Automated testing:**", "Shared storage",
     "Embedded systems", "Distributed systems", "**Encrypted storage:**",
     "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:",
     "**Gallery:**", "**Gallery**:", "__Gallery__"]) {
