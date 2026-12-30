@@ -4577,6 +4577,22 @@ test("nested tool lists stay out of stories until the next peer contribution", (
   }
 });
 
+test("flat tool lists keep technical names and subsequent tools out of scan evidence", () => {
+  for (const tools of ["Tools:\n- Managed Kubernetes\n- SQL", "**Tech stack:**\n- **Managed Kubernetes**\n\n- SQL"]) {
+    const block = "Pine | Engineer\n- Built tools.\n" + tools;
+    const text = "Experience\n" + block;
+    const input = { ...task, experience: prepare(text, scanDestination).approval!.input.task.experience };
+    expect(input.experience).toEqual([block]);
+    expect(scanStoryCount(input.experience)).toBe(1);
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Built tools."]);
+    const claim = { employer: "Pine", title: "Engineer", team: "", dates: "", contribution: "Built tools." };
+    expect(validateScan(input, { ...result, experience: [claim] })).toBeDefined();
+    for (const contribution of ["Managed Kubernetes", "SQL"]) {
+      expect(validateScan(input, { ...result, experience: [{ ...claim, contribution }] })).toBeUndefined();
+    }
+  }
+});
+
 test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
     "- Tools:\n - Managed Kubernetes\n - SQL", "Tools:\n  - Managed Kubernetes\n\n  - SQL",
