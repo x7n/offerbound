@@ -61,10 +61,8 @@ const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
 const formattedQualifier = new RegExp(String.raw`[*_~\x60\[(]+[ \t]*${qualifierName}[ \t]*[*_~\x60\])]+`, "iu");
 const fieldQualifier = String.raw`^[ \t>]*(?:${bullet.source.slice(1)})?[ \t#*_~\x60\[(]*${qualifierName}[ \t#*_~\x60\])]*$`;
-const identifierField = String.raw`(?<!\b(?:for|the|an|our|their) )(?:account(?! ${occupation.source})|id|url)s?\b`;
-const handleLabel = String.raw`(?<!\b(?:that|which|who|to|i|we|you|they|can|could|will|would|must|should) )handle\b|(?<!\b(?:that|which|who|it|he|she|(?:the|a|an|our|their) [\p{L}-]+) )handles\b`;
 export const privateToken = new RegExp(
-  String.raw`${qualifiedProduct}|${fieldQualifier}|${formattedQualifier.source}|(?<![\p{L}\p{N}])(?:${identifierField}|${username}|${handleLabel}|${qualifierName}(?=[*_~\x60\]]* *${fieldBreak})|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
+  String.raw`${qualifiedProduct}|${fieldQualifier}|${formattedQualifier.source}|(?<![\p{L}\p{N}])(?:(?:account|id|url|handle)s?\b|${username}|${qualifierName}(?=[*_~\x60\]]* *${fieldBreak})|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
   "gimu",
 );
 const workProduct = new RegExp(`^${productPhrase}\\b`, "i");
@@ -477,10 +475,19 @@ function workPredicate(before: string) {
   return actionVerb.test(predicate) || /^(?:automated|optimized|updated|operated|scaled)\b/i.test(predicate);
 }
 
+const accountTitle = new RegExp(String.raw`^account ${titleStem}(?= *$| *[|·•\t\r\n]| {2}| (?:[-–]|at) )`, "i");
+
 export function workProse(before: string, rest: string) {
+  if (/(?:^|[|·•\t\r\n]| {2}| (?:[-–]|at) ) *$/i.test(before) && accountTitle.test(rest)) return true;
+  if (/\bfor $/i.test(before) && /^account inquiries[.!?]?$/i.test(rest)) return true;
   if (!prosePrefix.test(before) || qualifiedLabel.test(rest)) return false;
   if (/\baccess to $/i.test(before) && /^contacts[.!?]?$/i.test(rest)) return true;
+  if (/^handles? (?:\d+(?: (?:thousand|million|billion))? )?(?:sign-ins?|requests?)(?: (?:per|across|for|from|in)(?: \p{L}+)+)?[.!?]?$/iu.test(rest)) {
+    return /^(?:i|we) $/i.test(before) || /^(?:the|a|an|our) [\p{L}-]+ $/iu.test(before) ||
+      (workPredicate(before) && /\b(?:to|that|which|who) $/i.test(before));
+  }
   if (!workPredicate(before)) return false;
+  if (/^account recovery workflows?[.!?]?$/i.test(rest)) return true;
   const product = rest.match(workProduct)?.[0];
   if (product) return proseTail.test(rest.slice(product.length));
   return (/\bthe $/i.test(before) && /^website to\b/i.test(rest) ||
