@@ -902,6 +902,7 @@ html:has(.studio) {
   .check-count { font-size: .8rem; font-weight: 500; margin-left: auto; }
   .check-result { display: block; margin-bottom: 8px; }
   .check-gap {
+    > div + div { margin-top: 10px; }
     background: var(--accent-bg);
     border-left: 3px solid var(--accent);
     padding: 10px 14px;

@@ -1,5 +1,5 @@
 import { useReviewChecks } from "../resume/ReviewChecks";
-import { matchesCheck, overrides } from "../resume/checks";
+import { findings as checkFindings, matchesCheck, overrides } from "../resume/checks";
 import { checkSelection } from "../resume/checkSelection";
 import { flushSync } from "react-dom";
 import { EarlierFinding, Evaluation } from "../resume/Feedback";
@@ -953,9 +953,9 @@ function Studio({
                     <pre className="source">{result.document.markdown}</pre>
                   </>}
                   {Object.entries(result.document ? overrides(result.rubric) : result.rubric.criteria).map(([key,text]) => <p key={key}>{key} · {text}</p>)}
-                  {result.records.map(({itemId,gap}) => gap && <p key={itemId}>
+                  {result.records.map(row => checkFindings(row).map(gap => <p key={row.itemId + gap.criterion}>
                     <strong>{gap.criterion}</strong> · “{gap.quote}” {gap.reason} {gap.question}
-                  </p>)}
+                  </p>))}
                 </details>
               ))}
             </details>

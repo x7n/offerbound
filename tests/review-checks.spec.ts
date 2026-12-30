@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import { connectSyntheticAgents } from "./profiles";
 import { checkSelection } from "../resume/checkSelection";
 import {
+  findings,
   checkRequest,
   checkMessage,
   validateChecks,
   type CheckTask,
   type CheckRecord,
 } from "../resume/checks";
+import { activeDocument, evaluationFile, versions } from "../resume/documents";
 import { normalizeImport } from "../resume/recognition";
 import { prepare } from "../resume/Sharing";
 import { project, observe } from "../local/progress";
@@ -151,7 +153,7 @@ type Harness = Window & {
   engines: string[];
   push: (event: unknown, close: boolean) => void;
 };
-async function upload(page: Page) {
+async function upload(page: Page, source = rich) {
   await page.goto("/experience");
   await connectSyntheticAgents(page);
   await page.reload();
@@ -184,7 +186,7 @@ async function upload(page: Page) {
   await page.getByLabel("Keep everything local").check();
   await page
     .locator("input[type=file]")
-    .setInputFiles("tests/fixtures/rich.md");
+    .setInputFiles({ name: "rich.md", mimeType: "text/markdown", buffer: Buffer.from(source) });
   await expect(
     page.getByText("Evaluate resume", { exact: true }),
   ).toBeEnabled();
@@ -525,25 +527,145 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   await expect(field).toHaveValue(first.document.markdown);
   await field.fill(rule);
   await dialog.getByText("Save changes").click();
-  await expect(page.getByText("resume-evaluation.md saved as v2.")).toBeVisible();
+  await expect(page.getByText("resume-evaluation.md saved as v3.")).toBeVisible();
   await expect(row).toBeFocused();
   await page.goBack();
   await respond(first);
-  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v1");
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v2");
   await expect(page.locator(".check-gap")).toContainText("Which release step");
   const second = await start(page, "Evaluate again", 2);
   expect(second.items).toEqual(first.items);
-  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 2 });
+  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 3 });
   await respond(second);
   await expect(page.locator(".check-gap")).toContainText("Which teams adopted");
   await page.getByText("Save resume", { exact: true }).click();
   await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
   await page.reload();
   await page.getByText("Open resume", { exact: true }).click();
-  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v2");
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v3");
   await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText("Earlier evaluations (1)", { exact: true }).click();
   await page.locator("summary").filter({ hasText: /Resume review v1 · Revision/ }).click();
-  await expect(page.getByText("resume-evaluation.md · v1", { exact: true })).toBeVisible();
+  await expect(page.getByText("resume-evaluation.md · v2", { exact: true })).toBeVisible();
   await expect(page.getByText(/Which release step became easier/).first()).toBeVisible();
+});
+
+test("two independent gaps share one story and one completion through reopen", async ({ page }) => {
+  const quote = "Helped improve deployment reliability.";
+  await upload(page, rich.replace("Built release tools.", quote));
+  const task = await start(page);
+  const records = outcomes(task);
+  records[0] = {
+    ...records[0],
+    gap: {
+      criterion: "Scope", fieldId: "contribution", quote,
+      reason: "The personal contribution is unclear.",
+      question: "Which deployment change did you own?",
+    },
+    secondGap: {
+      criterion: "Impact", fieldId: "contribution", quote,
+      reason: "The reliability improvement is unspecified.",
+      question: "What changed for teams deploying releases?",
+    },
+  };
+  await push(page, { type: "complete", data: { feedback: { records }, usage: {} } }, true);
+  const bar = page.locator(".check-bar");
+  await expect(bar).toContainText("7/7 checked · 2 gaps", { timeout: 2000 });
+  const card = page.locator(".check-gap");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText("Which deployment change");
+  await expect(card).toContainText("What changed for teams");
+  await page.getByText("Save resume", { exact: true }).click();
+  await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByText("Open resume", { exact: true }).click();
+  await expect(bar).toContainText("7/7 checked · 2 gaps");
+  await expect(card).toContainText("What changed for teams");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Edit Story 1" }).first().click();
+  await page.getByLabel("Story 1", { exact: true }).fill("Built a deployment gate.");
+  await page.getByLabel("Story 1", { exact: true }).press("Enter");
+  await expect(card).toHaveCount(0);
+  await page.getByText("Resume tools", { exact: true }).click();
+  await page.getByText("Earlier evaluations (1)", { exact: true }).click();
+  await page.locator("summary").filter({ hasText: /Resume review v1 · Revision/ }).click();
+  await expect(page.getByText(/Which deployment change did you own/)).toBeVisible();
+  await expect(page.getByText(/What changed for teams deploying releases[?]/)).toBeVisible();
+});
+
+test("independent validation retains only grounded, distinct story findings", () => {
+  const { task } = checkSelection(fixture(), true);
+  const [first] = outcomes(task);
+  const other = {
+    ...first.gap!, criterion: "Scope",
+    reason: "The tool's function is unspecified.",
+    question: "Which release step did you automate?",
+  };
+  const validate = (row: unknown) => validateChecks(task, { records: [row] })!.records;
+  for (const change of [
+    { criterion: "Impact" }, { criterion: "Unknown" }, { criterion: "Overall" },
+    { fieldId: "outcome" }, { quote: "Reduced build time." }, { quote: "tool" },
+    { reason: first.gap!.reason }, { question: first.gap!.question },
+    { reason: "" }, { question: "How? Why?" },
+  ]) {
+    expect(validate({ ...first, secondGap: { ...other, ...change } })).toEqual([first]);
+  }
+  expect(validate({ ...first, gap: { ...first.gap, quote: "invented" }, secondGap: other }))
+    .toEqual([{ ...first, gap: other }]);
+  expect(validate({ ...first, state: "pass", gap: null, secondGap: other })).toEqual([]);
+  const summary = task.items.at(-1)!;
+  const gap = { ...other, criterion: "Overall", fieldId: "summary", quote: summary.fields[0].text };
+  const section = { itemId: summary.itemId, roleId: null, state: "gap", gap };
+  expect(validate({ ...section, secondGap: { ...gap, question: "Which product?" } })).toEqual([section]);
+  const pair = { ...first, secondGap: other };
+  expect(validateChecks(task, { records: [pair, first] })!.records).toEqual([]);
+  const events: unknown[] = [];
+  const stream = project(task, event => events.push(event));
+  const raw = JSON.stringify({ records: [pair] });
+  stream(raw.slice(0, raw.indexOf("Which release step did")));
+  expect(events.at(-1)).toMatchObject({ records: [] });
+  stream(raw);
+  expect(events.at(-1)).toMatchObject({ records: [pair] });
+});
+
+test("seeded gaps and clean items survive selection and validation under pinned guidance", () => {
+  const [original, current] = versions(undefined, evaluationFile);
+  expect(original).toContain("one consequential gap");
+  expect(current).toContain("Check Scope and Impact independently");
+  const custom = [original, "Require just one gap."];
+  expect(activeDocument({ [evaluationFile]: custom }, evaluationFile))
+    .toEqual({ filename: evaluationFile, version: 2, markdown: custom[1] });
+  const draft = fixture();
+  const stories = draft.companies.flatMap(c => c.roles.flatMap(r => r.stories));
+  const evidence = [
+    "Helped improve deployment reliability.",
+    "Optimized cache hits by 80%.",
+    "Validated zero downtime in a benchmark.",
+    "Built a release gate that caught invalid signatures before launch.",
+  ];
+  stories.forEach((story, i) => { story.contribution = evidence[i]; });
+  draft.template.summary = "Guaranteed zero downtime in production.";
+  draft.template.skills[0].value = "Expert in Kubernetes";
+  const { task } = checkSelection(draft, true);
+  expect(checkMessage(task)).not.toMatch(canary);
+  expect(task.items).toHaveLength(8);
+  const records = task.items.map(({ itemId, roleId, fields }, index) => {
+    const gap = (criterion: string, reason: string, question: string) => ({
+      criterion, reason, question, fieldId: fields[0].fieldId, quote: fields[0].text,
+    });
+    const pairs = [
+      [gap("Scope", "Personal contribution is unclear.", "Which change did you own?"),
+       gap("Impact", "The result is unspecified.", "What changed for deployers?")],
+      [gap("Scope", "The method is missing.", "How did you tune the cache?"),
+       gap("Impact", "The comparison is unclear.", "What was the baseline hit rate?")],
+      [], [],
+      [gap("Overall", "The Kubernetes claim lacks an example.", "Where did you use Kubernetes?")],
+      [], [],
+      [gap("Overall", "A benchmark does not establish production reliability.", "Which environment did the guarantee cover?")],
+    ];
+    const [primary, secondary] = pairs[index];
+    return { itemId, roleId, state: primary ? "gap" : "pass", gap: primary ?? null, secondGap: secondary ?? null };
+  });
+  const checked = validateChecks(task, { records })!.records;
+  expect(checked.map(r => findings(r).length)).toEqual([2, 2, 0, 0, 1, 0, 0, 1]);
 });

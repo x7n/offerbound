@@ -2,8 +2,7 @@ import { z } from "zod";
 
 export const evaluationFile = "resume-evaluation.md";
 export const rewriteFile = "story-rewrite.md";
-export const defaults = {
-  [evaluationFile]: `# Resume evaluation
+const evaluationV1 = `# Resume evaluation
 
 ## Used when
 In Resume, after the candidate chooses Evaluate resume. Also used to validate a proposed story rewrite before Apply is available. Evaluate only the selected resume and sections. Profile and contact details are excluded.
@@ -23,7 +22,30 @@ Review Work Experience role by role and story by story, then Skills and any sele
 ## Examples
 - Pass: “Built a shared component library adopted by four product teams.” The action and observed adoption are clear.
 - Impact: “Added keyboard checks to the release workflow.” Ask what the checks caught before release.
-- Scope: “Improved account setup.” Ask which step the candidate changed and what they personally did.`,
+- Scope: “Improved account setup.” Ask which step the candidate changed and what they personally did.`;
+
+export const defaults = {
+  [evaluationFile]: `# Resume evaluation
+
+## Used when
+In Resume, after the candidate chooses Evaluate resume. Also used to validate a proposed story rewrite before Apply is available. Profile and contact details are excluded.
+
+## Scope
+Read each story in its role and team context. What problem did the candidate tackle, and what did they personally change, decide or own? Distinguish team results from individual actions. Ask about a missing method, workflow, tool or scale only if it would clarify the contribution.
+
+## Impact
+What was broken, slow or costly before? What changed, for whom, or what issue did the work prevent? A task alone is not an outcome. Qualitative results count. For an unclear metric or claim, ask about the baseline, attribution or missing qualification (for example, simulation versus production). Preserve stated qualifiers. Never require a number for a clear result or invent one.
+
+## Overall
+Check prominent skills and summary claims against the experience provided. Flag material contradictions, unsupported claims and repetition. Do not assume unseen experience is missing. Skip absent sections.
+
+## Decision and output
+Review Work Experience role by role and story by story, then Skills and supporting sections, with Summary last. Check Scope and Impact independently. Pass clear stories. Lead with the most consequential gap. Include a second only when the other criterion has an independent material gap requiring a different fact. Give at most one Overall gap per section. Quote exact evidence for each gap and ask one focused question per gap. Skip stylistic preferences. Leave the resume unchanged.
+
+## Examples
+- Pass: “Built a shared component library adopted by four product teams.” The action and observed adoption are clear.
+- Impact: “Added keyboard checks to the release workflow.” Ask what the checks caught before release.
+- Scope and Impact: “Helped improve deployment reliability.” Ask which change the candidate owned and separately what changed for teams deploying releases.`,
   [rewriteFile]: `# Story rewrite
 
 ## Used when
@@ -53,7 +75,12 @@ export const documents = z.strictObject({
 });
 type Documents = z.infer<typeof documents>;
 export function versions(files: Documents | undefined, filename: Filename) {
-  return files?.[filename] ?? [defaults[filename]];
+  return (
+    files?.[filename] ??
+    (filename === evaluationFile
+      ? [evaluationV1, defaults[evaluationFile]]
+      : [defaults[filename]])
+  );
 }
 
 export function documentSchema<T extends Filename>(filename: T) {

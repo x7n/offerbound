@@ -125,11 +125,15 @@ for (const cancel of [false, true])
               }
             : {
                 records: (task as CheckTask).items.map(
-                  ({ itemId, roleId }) => ({
+                  ({ itemId, roleId }, index) => ({
                     itemId,
                     roleId,
-                    state: "pass",
-                    gap: null,
+                    state: index ? "pass" : "gap",
+                    gap: index ? null : {
+                      criterion: "Impact", fieldId: "contribution", quote: "Built release tools",
+                      reason: "Adoption is unclear.", question: "Who used the tools?",
+                    },
+                    secondGap: null,
                   }),
                 ),
               };
@@ -178,6 +182,7 @@ for (const cancel of [false, true])
       await page.getByText("Save resume", { exact: true }).click();
       await page.getByText("Open resume", { exact: true }).click();
       await expect(page.locator(".check-bar")).toContainText(status);
+      await expect(page.locator(".check-gap")).toHaveCount(cancel ? 1 : 2);
       expect(calls).toHaveLength(2);
     },
   );

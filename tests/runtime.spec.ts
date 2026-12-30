@@ -239,6 +239,12 @@ exit 1
     }
     // Simulate the documented app-server protocol, using a fake home and no
     // login. Only the pinned thread's final answer may supply scan fields.
+    const records = [{ itemId: "story", roleId: "role", state: "gap",
+      gap: { criterion: "Scope", fieldId: "contribution", quote: "Helped with alerts.",
+        reason: "Ownership is unclear.", question: "Which alert did you implement?" },
+      secondGap: { criterion: "Impact", fieldId: "contribution", quote: "Helped with alerts.",
+        reason: "No outcome is stated.", question: "Which incidents did the alerts prevent?" },
+    }];
     const answer = JSON.stringify({
       profile: { name: "Ada Moreno", email: "", phone: "", location: "", authorization: "" },
       links: [], custom: [], skills: [], experience: [], education: "", summary: "", sections: [],
@@ -261,8 +267,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   }});
   if (method!=="turn/start") return;
   const task = JSON.parse(params.input[0].text);
-  if(task.kind==="evaluate"){
-    answer=JSON.stringify({records:task.items.map(({itemId,roleId})=>({itemId,roleId,state:"pass",gap:null}))});
+  if(task.document?.filename==="resume-evaluation.md" && params.outputSchema.properties.records.items.required.includes("secondGap")){
+    answer=JSON.stringify({records:${JSON.stringify(records)}});
   }
   if(task.kind==="design"){
     answer=JSON.stringify({evidence:"Queue",strength:"Queued",judgment:"Supported",next:"What bounds retries?",score:0});
@@ -289,7 +295,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   delta("private",{turnId:"other"});
   delta("private",{itemId:"other"});
   send({method:"item/reasoning/textDelta",params:{...frame,delta:"private"}});
-  const split=task.kind==="evaluate" ? answer.indexOf('"state"') : answer.indexOf(" Moreno");
+  const split=task.document ? answer.indexOf('"state"') : answer.indexOf(" Moreno");
   delta(answer.slice(0,split));
   delta(answer.slice(split));
   send({method:"item/completed",params:{...frame,item:{...item,text:answer}}});
@@ -345,8 +351,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     }
     const { selection } = await import("../resume/checks");
     const evaluation = selection([{ itemId: "story", roleId: "role", section: "experience",
-      context: "Engineer", fields: [{ fieldId: "contribution", text: "Shipped alerts." }] }]);
-    const records = [{ itemId: "story", roleId: "role", state: "pass", gap: null }];
+      context: "Engineer", fields: [{ fieldId: "contribution", text: "Helped with alerts." }] }]);
     const result = { type: "result", subtype: "success", is_error: false,
       modelUsage: { "claude-sonnet-5-6": {} }, structured_output: { records } };
     await writeFile(join(bin, "claude"), `#!${process.execPath}

@@ -1,3 +1,4 @@
+import { findings } from "./checks";
 import { CircleCheck } from "lucide-react";
 import type { ReviewChecks } from "./ReviewChecks";
 import {
@@ -158,10 +159,13 @@ function Outcome({itemId}:{itemId?:string}) {
     return itemId && !Object.hasOwn(sections,itemId) ? <small className="check-result">Skipped</small> : null;
   }
   const record = checks.records.find(r=>r.itemId===itemId);
-  const gap = record?.gap;
-  return gap ? <aside className="check-gap">
-    <strong>{gap.criterion}</strong> · “{gap.quote}”
-    <p>{gap.reason} {gap.question}</p>
+  const gaps = record ? findings(record) : [];
+  return gaps.length ? <aside className="check-gap">
+    {gaps.map((gap, index) => <div key={gap.criterion}>
+      <strong>{gap.criterion}</strong>
+      {(!index || gap.quote !== gaps[0].quote || gap.fieldId !== gaps[0].fieldId) && <> · “{gap.quote}”</>}
+      <p>{gap.reason} {gap.question}</p>
+    </div>)}
   </aside> : <small className="check-result">{record ? "Checked · No gap found" :
     !checks.live ? "Unchecked" : checks.active === itemId ? "Checking" : "Waiting"}</small>;
 }

@@ -11,6 +11,7 @@ import { currentRevision, type Change, type Resume } from "./store";
 import { activeDocument, evaluationFile } from "./documents";
 import { checkSelection, planChecks } from "./checkSelection";
 import {
+  findings,
   matchesCheck,
   checkEvent,
   validateChecks,
@@ -315,7 +316,7 @@ export function useReviewChecks(
   }
   const checked = records?.length ?? 0;
   const count = checked + "/" + items.length + " checked";
-  const gaps = records?.filter((r) => r.gap).length ?? 0;
+  const gaps = records?.flatMap(findings).length ?? 0;
   const status = live
     ? live.paused
       ? "Updates paused. The provider may still be working."
