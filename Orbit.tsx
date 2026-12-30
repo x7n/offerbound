@@ -5,7 +5,7 @@ const { PI, sin, cos } = Math;
 const turn = 2 * PI;
 
 // Each strand follows the same three-lobed ring, offset around its tube.
-function drawOrbit(ctx: CanvasRenderingContext2D, phase: number) {
+function drawOrbit(ctx: CanvasRenderingContext2D, phase: number, colors: string[]) {
   const canvas = ctx.canvas;
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -25,10 +25,10 @@ function drawOrbit(ctx: CanvasRenderingContext2D, phase: number) {
   const y = height / 2;
   const size = Math.min(width * 0.35, height * 0.378);
   const gradient = ctx.createLinearGradient(-size, -size, size, size);
-  ["#50d2ff", "#c2b1ff", "#ec9aff", "#ffffff"].forEach((color, index) =>
+  colors.forEach((color, index) =>
     gradient.addColorStop(index / 3, color),
   );
-  ctx.fillStyle = "#c2b1ff";
+  ctx.fillStyle = colors[1];
   for (let i = 1; i < 92; i++) {
     ctx.globalAlpha = 0.26 + 0.22 * sin(i + phase * 3);
     const side = i % 7 ? 1 : 2;
@@ -67,7 +67,7 @@ function drawOrbit(ctx: CanvasRenderingContext2D, phase: number) {
   ctx.stroke();
   for (let i = 0; i < 3; i++) {
     const angle = phase + (i * turn) / 3;
-    ctx.fillStyle = i === 1 ? "#50d2ff" : "#c2b1ff";
+    ctx.fillStyle = i === 1 ? colors[0] : colors[1];
     ctx.beginPath();
     ctx.arc(ring * cos(angle), ring * sin(angle), i ? 2 : 3.5, 0, turn);
     ctx.fill();
@@ -86,7 +86,17 @@ export default function Orbit() {
     let frame = 0;
     let last = 0;
     let visible = false;
-    const render = () => drawOrbit(ctx, phase.current);
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    const palette = () => getComputedStyle(canvas).getPropertyValue("--orbit").trim().split(/\s+/);
+    let colors = palette();
+    const render = () => drawOrbit(ctx, phase.current, colors);
+    const recolor = () => {
+      colors = palette();
+      render();
+    };
+    const appearance = new MutationObserver(recolor);
+    appearance.observe(document.documentElement, { attributeFilter: ["data-appearance"] });
+    scheme.addEventListener("change", recolor);
     const tick = (time: number) => {
       if (time - last >= 45) {
         phase.current += Math.min(time - last, 100) * 0.00025;
@@ -111,6 +121,8 @@ export default function Orbit() {
     reduced.addEventListener("change", update);
     return () => {
       cancelAnimationFrame(frame);
+      appearance.disconnect();
+      scheme.removeEventListener("change", recolor);
       visibility.disconnect();
       resize.disconnect();
       reduced.removeEventListener("change", update);

@@ -124,6 +124,13 @@ test("applications keep exact parallel interviews, other companies and practice 
     expect(starts).toHaveLength(4);
     expect(new Set(starts).size).toBe(1);
   }
+  for (const [label, color] of [
+    ["Interviewing", "rgb(24, 89, 150)"],
+    ["Applied", "rgb(146, 86, 0)"],
+    ["Closed", "rgb(131, 75, 91)"],
+  ]) {
+    await expect(rows.getByText(label, { exact: true })).toHaveCSS("color", color);
+  }
   await expect(rows.first()).toContainText("Next · Scheduled");
   await expect(rows.first()).toContainText("10:00 · Behavioral");
   await expect(rows.first()).toContainText("Onsite · Parallel");
