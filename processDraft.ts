@@ -250,7 +250,8 @@ function numberOf(word: string) {
 }
 // A dictated group can qualify the duration before listing its interviews.
 // Keep the entire amount so adjacent numbers never become a single endpoint.
-const sharedPrefix = String.raw`(?:each|every)(?:\s+(?:one|round|interview))?\s+(?:(?:with|is|lasts|will\s+be)\s+)?`;
+const sharedHead = String.raw`(?:each|every)\b(?:\s+(?:one|round|interview)\b)?`;
+const sharedPrefix = String.raw`${sharedHead}\s+(?:(?:with|is|lasts|will\s+be)\s+)?`;
 const sharedAmount = String.raw`[\w–-]+(?:\s+[\w–-]+){0,3}?`;
 const groupTiming = String.raw`(?:and\s+)?${sharedPrefix}(?<amount>${sharedAmount})\s+(?:minutes?|mins?)(?=\s*(?:,\s*including|\.\s*there (?:are|is))\b)`;
 const groupIntro = new RegExp(
@@ -282,7 +283,11 @@ const spokenPrefix = new RegExp(
 // prefixes of the completed words. Conflicting numbers stay unresolved.
 const dictatedTime = String.raw`${sharedPrefix}(?:(?:about|around|roughly|approximately) )?(?:\w+ (?:mi|min|minu|minut) )?(${sharedAmount})\s+(?:minutes?|mins?)`;
 const sharedTime = new RegExp(
-  String.raw`(?:^|[.,;\r\n]|\band\b)\s*(?:and\s+)?(?:${dictatedTime}|(?:${sharedPrefix}|(?:both\s+)?last\s+)${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.,;!\r\n]|\band\b|${sequence.source}))`,
+  String.raw`(?:^|[.,;!?？\r\n]|(?<=[!?？])|\band\b)\s*(?:and\s+)?(?<declaration>(?:${sharedHead}|both\s+last\b)[^.,;!?？\r\n]*?|last\s+${perRoundTime}|${perRoundTime}\s+each)(?:\s*[!?？]+|(?=\s*(?:$|[.,;\r\n]|\band\b|${sequence.source})))`,
+  "i",
+);
+const sharedDuration = new RegExp(
+  String.raw`^(?:${dictatedTime}|(?:${sharedPrefix}|(?:both\s+)?last\s+)${perRoundTime}|${perRoundTime}\s+each)$`,
   "i",
 );
 
@@ -293,10 +298,11 @@ function sharedTiming(text: string) {
   let end = 0;
   for (const match of text.matchAll(sharedTimes)) {
     if (end && text.slice(end, match.index).trim()) break;
-    const amount = (match[1] ?? match[2] ?? match[3]).toLowerCase();
+    const duration = match.groups!.declaration.trim().match(sharedDuration);
+    const amount = (duration?.[1] ?? duration?.[2] ?? duration?.[3] ?? "").toLowerCase();
     const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
-    const estimate = !!match[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
-    const invalid = (restart && (!/^[a-z]+$/.test(restart) || !amount.startsWith(restart))) ||
+    const estimate = !!duration?.[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
+    const invalid = !amount || /[?？]/.test(match[0]) || (restart && (!/^[a-z]+$/.test(restart) || !amount.startsWith(restart))) ||
       (!estimate && uncertain.test(match[0])) || /(?:hours?|hrs?)\b/i.test(match[0]);
     declarations.push({ value: invalid ? undefined : minuteValue(amount), estimate, both: /\bboth\b/i.test(match[0]), index: match.index });
     end = match.index + match[0].length;

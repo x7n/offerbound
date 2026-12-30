@@ -13,8 +13,12 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const marker = bullet.source.slice(1);
-const label = new RegExp(String.raw`\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|(?<=references?|referees?)[*_~\x60\]]*(?:\s*[,，;\p{Pd}]|(?=\s*(?:\r?\n|$))|(?=${marker}))|\t|\s{2,})\s*[*_~\x60]*`, "giu");
-export const references = /\b(?:references?|referees?)\b/i;
+export const references = /\b_*(?:references?|referees?)(?=\b|_)/i;
+const suffix = String.raw`[*_~\x60\]]*(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*`;
+const separator = String.raw`(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|\t|\s{2,})`;
+const heading = String.raw`(?<reference>${references.source}${suffix}(?:${separator}|\s*[,，;\p{Pd}]|(?=[ \t]*(?:[\r\n]|$))|(?=${marker})))`;
+const contact = String.raw`(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa)${suffix}${separator}`;
+const label = new RegExp(String.raw`(?:${heading}|\b${contact})\s*[*_~\x60]*`, "giu");
 function referenceList(text: string) {
   const sentence = text.match(/(?<=[.!?])\s+([A-Za-z]+[ \t]+[\p{Ll} \t-]+[.!?])\s*$/u);
   return sentence && actionVerb.test(sentence[1]) ? text.slice(0, sentence.index) : text;
@@ -52,9 +56,9 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
   for (const [index, match] of labels.entries()) {
     const start = match.index + match[0].length;
     spans.push([match.index, start]);
-    if (references.test(match[0])) {
+    if (match.groups?.reference) {
       const next = labels[index + 1];
-      const list = referenceList(text.slice(start, next && references.test(next[0]) ? next.index : undefined));
+      const list = referenceList(text.slice(start, next?.groups?.reference ? next.index : undefined));
       add(start, list);
       for (const entry of list.split(referenceSeparator)) {
         const name = entry.trim().replace(/\.$/, "");

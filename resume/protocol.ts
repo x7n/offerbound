@@ -144,8 +144,8 @@ export function visibleStory(
   { wording, confirmation, approved, contribution }: Wording & { approved: boolean; contribution: string },
   roleId?: string,
 ) {
-  if (approved || !confirmation || ("roleId" in confirmation &&
-      confirmation.roleId === roleId && confirmation.wording === wording)) return wording;
+  if (approved || !confirmation || (confirmation.wording === wording &&
+      (!("roleId" in confirmation) || confirmation.roleId === undefined || confirmation.roleId === roleId))) return wording;
   return contribution;
 }
 

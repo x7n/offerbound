@@ -2262,6 +2262,7 @@ test("inline resume review asks for facts, checks a proposal and keeps the saved
   await expect(page.getByText("Save version", { exact: true })).toBeEnabled();
   await page.reload();
   await page.getByText("Open resume", { exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Edit Story 1,/ }).first()).toContainText(answer);
   await page.getByText("Resume tools", { exact: true }).click();
   await page.locator(".company-head").click();
   await expect(page.locator(".story-summary")).toContainText(answer);

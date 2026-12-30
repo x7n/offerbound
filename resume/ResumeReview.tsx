@@ -1,4 +1,5 @@
 import { RoleGuide, type Diff } from "./RoleGuide";
+import { labels } from "./Sharing";
 import { visibleStory } from "./protocol";
 import { findingLabel, findings } from "./checks";
 import { CircleCheck, Pencil } from "lucide-react";
@@ -10,13 +11,6 @@ import {
 import { skillTokens, placeStory, type ReviewDocument, type SourceRow } from "./recognition";
 import type { Recognition, Role } from "./store";
 
-const profile = {
-  name: "Full name",
-  email: "Email",
-  phone: "Phone",
-  location: "Location",
-  authorization: "Work authorization",
-};
 const sections = {
   profile: "Profile",
   summary: "Summary",
@@ -405,11 +399,11 @@ function Fields({ document, change, part }: { document: ReviewDocument; change: 
     case "profile":
       return (
         <div className="review-grid">
-          {(Object.keys(profile) as (keyof typeof profile)[]).map((key) => (
+          {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
             <div key={key}>
-              <small>{profile[key]}</small>
+              <small>{labels[key]}</small>
               <Inline
-                label={profile[key]}
+                label={labels[key]}
                 value={template[key]}
                 update={(value) =>
                   change((d) => {
