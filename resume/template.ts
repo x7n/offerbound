@@ -268,13 +268,16 @@ const contextLabel = /^(?:products?|domains?|projects?|tools|technologies|tech(?
 
 function listContext(row: string) {
   const value = row.replace(bullet, "").trim();
-  const label = value.match(/^(?:\*\*)?([^:*]+)(?:\*\*)?:(?:\*\*)?\s+\S/);
-  return !!label && contextLabel.test(label[1]);
+  const label = value.match(/^[*_~`]{0,3}([^:：*_~`]+)[*_~`]{0,3}[:：]/)?.[1] ?? headingValue(value);
+  if (!contextLabel.test(label)) return;
+  return /\b(?:tools|technologies|tech(?:nology)? stack)\b/i.test(label) ? "tools" : "context";
 }
 
 function projectHeading(row: string) {
-  const value = headingValue(row.replace(bullet, ""));
-  return !narrative(value) && (contextLabel.test(value) || /^project\s+/i.test(value) ||
+  const raw = row.replace(bullet, "").trim();
+  const value = headingValue(raw);
+  return !narrative(value) && (/^project\s+/i.test(value) ||
+    (raw !== value && /^\p{L}[\p{L}/-]*$/u.test(value)) ||
     /^\p{Lu}[\p{L}/-]*(?:\s+\p{Lu}[\p{L}/-]*)+$/u.test(value));
 }
 
@@ -284,6 +287,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
   const level = lines[start].trim().match(/^#+(?=\s)/)?.[0].length;
   const body: string[] = [];
   let end = start + count;
+  let toolIndent: number | undefined;
   let structured = lines.slice(start, end).some(line => !line.trim());
   for (let i = end; i < lines.length; i++) {
     const row = lines[i];
@@ -292,6 +296,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     if (depth) {
       if (!level || depth <= level || row.includes("|") || possibleJob(row)) break;
+      toolIndent = undefined;
       let date = i + 1;
       while (lines[date]?.trim() === "") date++;
       if (markdownHeading(lines[date] ?? "") || !withinPeriod(dates, lines[date] ?? "")) break;
@@ -299,13 +304,21 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       i = date;
       continue;
     }
-    if (listContext(row)) {
+    const indent = row.search(/\S/);
+    if (toolIndent !== undefined && indent <= toolIndent) toolIndent = undefined;
+    const context = listContext(row);
+    if (context) {
+      if (context === "tools") toolIndent ??= indent;
       structured = true;
       end = i + 1;
       continue;
     }
     if (bullet.test(row)) {
       if (roleInList(lines, i)) break;
+      if (toolIndent !== undefined) {
+        end = i + 1;
+        continue;
+      }
       if (hasNestedBullet(lines, i) && projectHeading(row)) {
         structured = true;
         continue;
@@ -317,7 +330,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     } else break;
     end = i + 1;
   }
-  if (structured && body.length) return { end, body };
+  if (structured && end > start + count) return { end, body };
 }
 
 // Segment on explicit section boundaries and repeated role headings. Preserve

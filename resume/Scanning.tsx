@@ -200,15 +200,23 @@ export function applyScan(
       story.origin?.block === block && story.contribution === item.contribution;
     const existing = before.filter(sameOrigin);
     if (existing.length && !before[index]?.detected) {
-      const [prior] = existing;
       const targets = after.filter(sameOrigin);
-      if (existing.length === 1 && targets.length === 1 &&
-          JSON.stringify(prior) === JSON.stringify(targets[0]) &&
+      const claims = contributionsFor(block);
+      const occurrences = claims.filter(value => value === item.contribution).length;
+      if (existing.length !== occurrences || targets.length !== occurrences) continue;
+      if (occurrences > 1 && (before.length !== claims.length ||
+          new Set(before.map(story => story.id)).size !== claims.length ||
+          JSON.stringify(before) !== JSON.stringify(after) ||
+          !before.every((story, i) => story.origin?.block === block && story.contribution === claims[i]) ||
+          stories.filter(s => s.block === block && s.item.contribution === item.contribution).length !== occurrences))
+        continue;
+      if (existing.every((prior, i) =>
+          JSON.stringify(prior) === JSON.stringify(targets[i]) &&
           prior.origin?.employer === item.employer &&
           prior.proposal === item.wording && prior.wording === item.wording &&
           prior.excerpt === item.excerpt && !prior.title && !prior.context && !prior.outcome &&
-          checks.supports(prior, { employer: current.employer, ...job }))
-        mapped.add(targets[0]);
+          checks.supports(prior, { employer: current.employer, ...job })))
+        mapped.add(occurrences === 1 ? targets[0] : after[index]);
       continue;
     }
     const prior = before[index];

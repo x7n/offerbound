@@ -3896,6 +3896,20 @@ test("dated projects consume identical bullets once per occurrence in source ord
     expect(stories.map(s => s.proposal)).toEqual([protect ? "" : repeated.contribution, "Built tools.", repeated.contribution]);
     expect(stories[0].approved).toBe(protect);
   }
+  const { draft: initial, apply } = scanDraft([block], rows);
+  apply();
+  const resolved = resolveScan(input, { ...result, experience: rows })!;
+  for (const state of ["unchanged", "extra", "removed", "edited", "reordered", "changed origin"]) {
+    const draft = structuredClone(initial);
+    const current = draft.companies[0].roles[0].stories;
+    if (state === "extra") current.push({ ...current[0], id: crypto.randomUUID() });
+    if (state === "removed") current.pop();
+    if (state === "edited") current[0].wording = "Saved edit";
+    if (state === "reordered") current.reverse();
+    if (state === "changed origin") current[0].origin!.employer = "Other";
+    const mapped = applyScan(draft, initial, input, resolved, "Experience\n" + block);
+    expect([...mapped]).toEqual(state === "unchanged" ? current : [current[1]]);
+  }
 });
 
 test("inline skills preserve summary prose as separate exact scan excerpts", () => {
@@ -4469,9 +4483,23 @@ test("compound project names retain dated and nested work under the explicit rol
   }
 });
 
+test("nested tool lists stay out of stories until the next peer contribution", () => {
+  for (const label of ["**Tools:**", "**Tools:** Ink", "Tech stack: Ink", "**Technologies**:"]) {
+    const tools = "- " + label + "\n  - CAD\n\n  - SQL\n    - SQLite";
+    const block = "Pine | Engineer\n- Built fixtures.\n" + tools + "\n- Shipped releases.";
+    const text = "Experience\n" + block;
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
+    expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution))
+      .toEqual(["Built fixtures.", "Shipped releases."]);
+    expect(scanStoryCount([block])).toBe(2);
+    expect(localCompanies("Experience\nPine | Engineer\n" + tools)).toEqual([]);
+  }
+});
+
 test("nested project labels provide context without adding to the story count", () => {
   for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**", "**Project Atlas**:",
-    "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:"]) {
+    "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:",
+    "**Gallery:**", "**Gallery**:", "__Gallery__"]) {
     const block = "Pine | Engineer\n- " + label + "\n  - Shipped releases.";
     const text = "Experience\n" + block;
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
