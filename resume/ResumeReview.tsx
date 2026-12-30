@@ -171,22 +171,26 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
   }
   const record = checks.records.find(r=>r.itemId===itemId);
   if (record?.review) {
-    const { verdict } = record.review;
-    const recommendations = record.review.recommendations.filter(r => r.evidence[0].fieldId !== "roleSummary");
-    return <>{notice}<aside className={recommendations.length ? "check-gap role-review" : "check-result role-review"}>
-      <strong>{notice ? "Limited review" : "Checked"}</strong> · {verdict}
+    const { verdict, recommendations, summaryState } = record.review;
+    return <div className={record.state === "gap" ? "role-review check-gap" : "role-review"}>
+      <strong>Role assessment</strong>
+      {notice && <small>Limited review · Private details stayed local.</small>}
+      <p>{verdict}</p>
+      {role?.summary && summaryState === undefined && <small>No separate summary decision recorded.</small>}
       {!!recommendations.length && <ul>{recommendations.map(({action, evidence, reason, question}, index) =>
         <li key={index}>
-          <strong>{{keep:"Keep", refine:"Refine", combine:"Combine", omit:"Consider omitting", rework:"Rework"}[action]}</strong>{" "}
+          <strong>{{keep:"Keep", refine:"Refine", combine:"Combine", omit:"Consider omitting", rework:"Clarify"}[action]}</strong>{" "}
           {evidence.map(({storyId, fieldId}, i) => <span key={i}>{i > 0 && " + "}
             <a href={"#" + (storyId ? "story-" + storyId : (fieldId === "heading" ? "role-" : "role-summary-") + itemId)}>
               {storyId ? "Story " + ((role?.stories.findIndex(s => s.id === storyId) ?? -1) + 1)
                 : fieldId === "heading" ? "Heading" : "Role summary"}
             </a>
           </span>)} · {reason} {question}
+          {action === "rework" && itemId && checks.maskedSummaries.has(itemId) &&
+            <small>Private details in this summary stay local. Edit it directly.</small>}
           {action === "refine" && itemId && evidence[0].storyId && checks.rewrite(itemId, evidence[0].storyId)}
         </li>)}</ul>}
-    </aside></>;
+    </div>;
   }
   const gaps = record ? findings(record) : [];
   return <>{notice}{gaps.length ? <aside className="check-gap">
@@ -200,24 +204,24 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
     !checks.live ? "Not checked · " + checks.incomplete(itemId!) : checks.active === itemId ? "Checking" : "Waiting"}</small>}</>;
 }
 
-function RoleContext({id}: {id: string}) {
+// Earlier evaluations checked individual items. Keep those decisions together
+// without inventing a role verdict or transferring a pass to a new summary.
+function SavedStoryReview({role}: {role: Role}) {
   const checks = useContext(Checks);
-  if (!checks) return null;
-  if (checks.legacy) return <Outcome itemId={id} />;
-  const hidden = checks.hiddenSummaries.get(id);
-  if (hidden) return <small className="check-result">Kept local · {hidden === "profile" ? "Profile details" : "Contact details"}</small>;
-  if (checks.exclusion(id) === "size") return <small className="check-result">Not checked · Role exceeds the request limit</small>;
-  if (!checks.records) return null;
-  const review = checks.records.find(r => r.itemId === id)?.review;
-  const finding = review?.recommendations.find(r => r.evidence[0].fieldId === "roleSummary");
-  if (finding) return <aside className="check-gap">
-    <span className="summary-finding">{finding.reason} {finding.question}</span>
-    {checks.maskedSummaries.has(id) ? <small>Private details in this summary stay local. Edit it directly.</small> : null}
+  const items = checks?.items.filter(item => item.roleId === role.id);
+  if (!items?.length) return null;
+  return <aside className="role-review">
+    <strong>Saved story review</strong>
+    <ul>{items.map(({itemId,section}) => {
+      const summary = section === "roleSummary";
+      return <li key={itemId}>
+        <a href={"#" + (summary ? "role-summary-" : "story-") + itemId}>
+          {summary ? "Role summary" : "Story " + (role.stories.findIndex(s => s.id === itemId) + 1)}
+        </a>
+        <Outcome itemId={itemId} />
+      </li>;
+    })}</ul>
   </aside>;
-  if (review?.summaryState === "pass")
-    return <small className="check-result">{checks.maskedSummaries.has(id) ? "Checked visible text only" : "Checked · Clear scope"}</small>;
-  if (checks.live) return null;
-  return <small className="check-result">Not checked · {review ? "No separate summary decision recorded" : checks.incomplete(id)}</small>;
 }
 
 function Count({part}:{part:Section}) {
@@ -233,7 +237,8 @@ function Count({part}:{part:Section}) {
 function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {
   const checks = useContext(Checks);
   const guide = role.id && checks?.guide(role.id);
-  const outcome = !checks?.legacy && <Outcome itemId={role.id} role={role} />;
+  const outcome = checks?.legacy ? <SavedStoryReview role={role} /> : <Outcome itemId={role.id} role={role} />;
+  const hidden = role.id && checks?.hiddenSummaries.get(role.id);
   function content(diff?: Diff) {
     const addition = diff?.(undefined,null);
     return <>
@@ -249,7 +254,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
             })
           }
         />}
-        {!diff && role.id && role.summary?.trim() && <RoleContext id={role.id} />}
+        {hidden && <small className="check-result">Kept local · {hidden === "profile" ? "Profile details" : "Contact details"}</small>}
       </div>
       <ul>
         {role.stories.map((story, index) => (
@@ -269,7 +274,7 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
                 })
               }
             />}
-            {(checks?.legacy || (story.id && checks?.exclusion(story.id))) && <Outcome itemId={story.id} />}
+            {story.id && checks?.exclusion(story.id) && <Outcome itemId={story.id} />}
           </li>
         ))}
         {addition && <li>{addition}</li>}
@@ -302,8 +307,8 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         </div>
         {heading("dates", "Role dates")}
       </div>
-      {guide ? <RoleGuide key={guide.identity} {...guide.props} role={role} details={outcome}>{content}</RoleGuide> :
-        <>{content()}{outcome}</>}
+      {guide ? <RoleGuide key={guide.identity} {...guide.props} role={role} assessment={outcome}>{content}</RoleGuide> :
+        <>{outcome}{content()}</>}
       {!!role.skills?.length && (
         <>
           <small>Skills used</small>

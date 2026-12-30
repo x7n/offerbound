@@ -528,8 +528,7 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v6");
   await expect(page.locator(".check-gap")).toContainText("Which release step");
   const earlier = page.locator(".role-review").first();
-  await page.getByText("See plan",{exact:true}).first().click();
-  await earlier.getByText("Guide me to rewrite").click();
+  await earlier.getByText("Help me rewrite").click();
   await expect(earlier).toContainText("This earlier finding will be checked against resume-evaluation.md v7");
   await earlier.getByText("Cancel",{exact:true}).click();
   const second = await start(page, "Evaluate again", 2);
@@ -595,6 +594,8 @@ test("legacy per-story findings reopen under the original Markdown", async ({pag
   await expect(page.locator(".check-gap")).toContainText("Which deployment change");
   await expect(page.locator(".check-gap")).toContainText("Which release step");
   await expect(page.locator(".check-bar")).toContainText("Saved story review");
+  await expect(page.locator(".review-role").first().locator(".role-review + .role-summary + ul")).toHaveCount(1);
+  await expect(page.locator(".role-summary .check-gap, .role-summary + ul .check-gap")).toHaveCount(0);
   const fresh = await start(page,"Evaluate again");
   const message = JSON.parse(checkMessage(fresh));
   expect(message.document).toEqual(activeDocument(undefined,evaluationFile));
@@ -614,10 +615,9 @@ test("legacy per-story findings reopen under the original Markdown", async ({pag
   ]};
   await push(page,{type:"complete",data:{feedback:{records:current},usage:{}}},true);
   const card = page.locator(".review-role").first();
-  await expect(card.locator(".role-guide > p")).toHaveText(verdict);
-  await expect(card.locator(".role-guide > small").first()).toContainText("Combine stories 1 + 2 · Both describe deployment safeguards.");
+  await expect(card.locator(".role-review > p")).toHaveText(verdict);
+  await expect(card.locator(".role-review li").first()).toContainText("Both describe deployment safeguards.");
   await expect(card).not.toContainText("Which deployment change");
-  await card.getByText("See plan",{exact:true}).click();
   await expect(card.locator(".role-review li").first().locator("a")).toHaveText(["Story 1","Story 2"]);
   await expect(card.locator(".role-review li").last()).toContainText("What improved for merchants?");
   await card.getByText("Guide me through this role",{exact:true}).click();
@@ -757,9 +757,15 @@ test("two positions share one employer, one role has linked advice and the other
   await expect(page.locator("#section-experience .check-count")).toContainText("1/2");
   await push(page,{type:"complete",data:{feedback:{records:records.reverse()},usage:{}}},true);
   await expect(page.locator(".check-bar")).toContainText("2/2 roles");
-  await expect(roles.first().locator(".role-summary .check-gap")).toContainText("Which part of deployment");
-  await expect(roles.first().locator(".role-review li")).toHaveCount(2);
-  await expect(roles.last().locator(".role-summary")).toContainText("Checked · Clear scope");
+  const assessment = roles.first().locator(".role-review");
+  await expect(assessment).toBeVisible();
+  await expect(assessment).toContainText("Which part of deployment");
+  await expect(assessment.getByRole("link",{name:"Role summary"})).toHaveAttribute("href","#role-summary-"+role.itemId);
+  await expect(roles.locator(".role-summary :is(.check-gap,.check-result), .role-summary + ul .check-gap")).toHaveCount(0);
+  await expect(roles.first().locator(".role-guide + .role-summary + ul")).toHaveCount(1);
+  await expect(roles.last().locator(".role-review + .role-summary + ul")).toHaveCount(1);
+  await expect(roles.first().locator(".role-review li")).toHaveCount(3);
+  await expect(roles.last().locator(".role-review")).toContainText("Clear remit");
   await expect(roles.last().locator(".role-review li")).toHaveCount(0);
   await expect(roles.last()).toContainText("Clear remit");
   await expect(roles.first().locator(".role-review button")).toHaveCount(0);
@@ -932,7 +938,7 @@ for (const section of ["roleSummary", "summary"] as const) {
     await complete({records});
     const region = page.locator(role ? ".review-role" : "#section-summary").first();
     const wording = region.locator(role ? ".role-summary .inline-value" : ".inline-value");
-    const checked = role ? "Checked · Clear remit" : "Checked · No gap found";
+    const checked = role ? "Clear remit" : "Checked · No gap found";
     const original = page.locator(".review-role li .inline-value");
     const stories = await original.allTextContents();
     await expect(region.locator(".check-gap")).toContainText(role ? "Who used the platform?" : "Professional positioning");
@@ -1169,7 +1175,7 @@ test("normal intake keeps location, contact products and GitHub work without a p
   expect(task.items[0].stories!.map(s=>s.fields[0].text)).toEqual([first,second]);
   expect(checkMessage(task)).not.toMatch(canary);
   await push(page,{type:"complete",data:{feedback:{records:task.items.map(pass)},usage:{}}},true);
-  await expect(role.locator(".role-summary")).toContainText("Checked · Clear scope");
+  await expect(role.locator(".role-review")).toContainText("Clear remit");
   await expect(page.locator(".check-bar")).not.toContainText("Limited context");
   await expect(page.locator(".review-role").last().locator(".role-summary .check-result")).toHaveCount(0);
 });
@@ -1216,15 +1222,15 @@ test("masked summaries and stories keep distinct context and contribution findin
   await push(page,{type:"evaluation",records:[untrusted],active:null});
   await expect(page.locator(".check-bar")).toContainText("0/5 checked");
   await complete([untrusted,...records.slice(1,-1)]);
-  await expect(roles.first().locator(".role-summary")).toContainText("couldn’t be verified");
+  await expect(roles.first()).toContainText("couldn’t be verified");
   await expect(roles.first().locator(".role-review")).toHaveCount(0);
   const retry = await start(page,"Retry unchecked",2);
   expect(retry.items.map(i=>i.section)).toEqual(["role","summary"]);
   expect(retry.items[0]).toEqual(first);
   expect(checkMessage(retry)).not.toMatch(privateData);
   await complete([records[0]]);
-  await expect(roles.first().locator(".role-summary .check-gap")).toContainText("Which search component");
-  await expect(roles.first().locator(".role-review li")).toHaveCount(2);
+  await expect(roles.first().locator(".role-review.check-gap")).toContainText("Which search component");
+  await expect(roles.first().locator(".role-review li")).toHaveCount(3);
   const overview = await start(page,"Retry unchecked",3);
   expect(overview.items[0].careerEvidence?.join(" ")).toContain(github);
   expect(checkMessage(overview)).not.toMatch(privateData);
@@ -1232,17 +1238,17 @@ test("masked summaries and stories keep distinct context and contribution findin
   await expect(page.locator(".check-bar")).toContainText("5/5 checked");
   await expect(page.locator(".check-bar")).toContainText("Limited context");
   await expect(roles.first().getByText("Guide me through this role summary")).toHaveCount(0);
-  await expect(roles.first().getByText("Guide me to rewrite")).toHaveCount(2);
-  await expect(roles.last().locator(".role-summary")).toContainText("Checked · Clear scope");
+  await expect(roles.first().getByText("Help me rewrite")).toHaveCount(2);
+  await expect(roles.last().locator(".role-review")).toContainText("Clear remit");
   await expect(roles.last().locator(".role-review li")).toHaveCount(0);
   await page.getByText("Save resume",{exact:true}).click();
   await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
   await page.reload();
   await page.getByText("Open resume",{exact:true}).click();
-  await expect(roles.first().locator(".role-summary .check-gap")).toContainText("Which search component");
-  await expect(roles.first().locator(".role-review li")).toHaveCount(2);
+  await expect(roles.first().locator(".role-review.check-gap")).toContainText("Which search component");
+  await expect(roles.first().locator(".role-review li")).toHaveCount(3);
   for (const [index,story] of first.stories!.entries())
-    await expect(roles.first().locator(".role-review a[href]").nth(index)).toHaveAttribute("href","#story-"+story.storyId);
+    await expect(roles.first().locator('.role-review a[href^="#story-"]').nth(index)).toHaveAttribute("href","#story-"+story.storyId);
   await expect(roles.first().locator(".role-review")).not.toContainText(privateData);
   const history = await page.evaluate(async () => new Promise<string>(resolve=>{
     const db = indexedDB.open("offerbound-resumes");
@@ -1355,16 +1361,15 @@ test("Refine Story 3 checks only its role and applies only the confirmed story",
   records[0].review!.recommendations = [advice];
   const complete = (feedback: unknown) => push(page, {type:"complete",data:{feedback,usage:{}}}, true);
   await complete({records});
-  await page.getByText("See plan",{exact:true}).first().click();
   const region = page.locator(".role-review li").filter({hasText:"Story 3"});
   await expect(region).toContainText(question);
-  await expect(region.getByText("Guide me to rewrite")).toBeVisible();
+  await expect(region.getByText("Help me rewrite")).toBeVisible();
   const bullets = page.locator(".review-role li .inline-value");
   const before = await bullets.allTextContents();
   const after = [...before];
   after[2] = original + " " + answer;
   const open = async () => {
-    await region.getByText("Guide me to rewrite").click();
+    await region.getByText("Help me rewrite").click();
     await expect(region).toContainText(original);
     await expect(region.getByText("Approve and draft rewrite")).toBeDisabled();
     const field = region.getByRole("textbox",{name:question});
@@ -1468,8 +1473,7 @@ test("cancel and edit invalidate a late story rewrite in a role without a summar
   const region = page.locator(".review-role").last();
   const answer = "I supported the operations team.";
   const response = {roleId:role.roleId, storyId:story.storyId, safe:true, question:null, passages:[original, answer]};
-  await region.getByText("See plan",{exact:true}).click();
-  await region.getByText("Guide me to rewrite").click();
+  await region.getByText("Help me rewrite").click();
   await region.getByRole("textbox").fill(answer);
   await region.getByRole("checkbox").check();
   await start(page,"Approve and draft rewrite",2);
@@ -1484,7 +1488,7 @@ test("cancel and edit invalidate a late story rewrite in a role without a summar
   await field.press("Enter");
   await complete(response);
   await expect(page.getByText("Evaluate resume",{exact:true})).toBeEnabled();
-  await expect(region.getByText("Guide me to rewrite")).toHaveCount(0);
+  await expect(region.getByText("Help me rewrite")).toHaveCount(0);
   await expect(region.getByText("Apply to working draft")).toHaveCount(0);
   await expect(region.locator("li .inline-value").last()).toHaveText("Maintained product search.");
   expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(3);
@@ -1515,12 +1519,11 @@ for (const [kind,source] of [
     const complete = (feedback:unknown) => push(page,{type:"complete",data:{feedback,usage:{}}},true);
     await complete({records});
     const region = page.locator(".role-review").first();
-    await page.getByText("See plan",{exact:true}).first().click();
     const guide = region.getByRole("button",{name:/rewrite Story 3/});
     await expect(region).toContainText(architectureQuestion);
-    await expect(region).toContainText(kind.startsWith("masked") ? "Limited review" : "Checked");
+    await expect(region).toContainText(kind.startsWith("masked") ? "Limited review" : "Role assessment");
     await expect(region.locator("a")).toHaveAttribute("href","#story-"+storyId);
-    await expect(guide).toHaveText("Guide me to rewrite");
+    await expect(guide).toHaveText("Help me rewrite");
     await expect(guide).toBeEnabled();
     await region.screenshot({path:test.info().outputPath("guide.png")});
     await guide.click();
@@ -1553,7 +1556,6 @@ for (const [kind,source] of [
     await controlProvider(page);
     await page.getByText("Open resume",{exact:true}).click();
     await expect(region).toContainText(architectureQuestion);
-    await page.getByText("See plan",{exact:true}).first().click();
     if (kind === "legacy") await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v5");
     const bullets = page.locator(".review-role li .inline-value");
     const before = await bullets.allTextContents();
@@ -1605,7 +1607,6 @@ test("incomplete sources explain recovery beside the recommendation without shar
   await push(page,{type:"complete",data:{feedback:{records},usage:{}}},true);
   const card = page.locator(".role-review");
   await expect(card).toContainText("The full source passage could not be verified");
-  await page.getByText("See plan",{exact:true}).click();
   await expect(card.getByText("this story")).toHaveAttribute("href","#story-"+task.items[0].stories![0].storyId);
   await expect(card.getByRole("button")).toHaveCount(0);
   expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(1);
@@ -1639,7 +1640,19 @@ test("guided role checks selected changes and preserves the prior version", asyn
   await expect(bullets).toHaveText(stories);
   await page.getByText("Save resume",{exact:true}).click();
   await page.getByText("Open resume",{exact:true}).click();
+  await expect(card.locator(".role-review")).toHaveCount(1);
+  await expect(card.locator(".role-summary .check-gap, .role-summary + ul .check-gap")).toHaveCount(0);
+  await expect(card.locator(".role-review").getByText(/Which part was yours/)).toBeVisible();
+  await expect(card.getByRole("button",{name:"Help me rewrite Story 5"})).toBeVisible();
+  await expect(card.locator(".role-review a")).toHaveText(["Role summary","Story 2","Story 3","Story 4","Story 5"]);
   await card.screenshot({path:test.info().outputPath("role-plan.png")});
+  await card.getByRole("button",{name:"Help me rewrite Story 5"}).click();
+  await expect(card.getByRole("textbox",{name:"What improved?"})).toBeVisible();
+  await expect(card.locator(".role-review .summary-rewrite")).toContainText(stories[4]);
+  await expect(card.getByRole("button",{name:"Guide me through this role"})).toHaveCount(0);
+  await card.getByText("Cancel",{exact:true}).click();
+  await expect(bullets).toHaveText(stories);
+  expect(await page.evaluate(()=>(window as Harness & typeof globalThis).calls.length)).toBe(1);
   const stored = () => page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>(resolve=>{
       const request = indexedDB.open("offerbound-resumes");
@@ -1671,6 +1684,7 @@ test("guided role checks selected changes and preserves the prior version", asyn
   await expect(field).toHaveAccessibleName("Which part was yours?");
   await expect(card.getByText("Which part was yours?",{exact:true})).toHaveCount(1);
   await expect(card.locator("blockquote")).toHaveText("Owned the release platform.");
+  await expect(card.locator(".role-review, .check-gap")).toHaveCount(0);
   await field.fill("Alex Rivera");
   await expect(card.getByText("Confirm and continue")).toBeDisabled();
   const first = await answer("I helped.",2);
@@ -1931,5 +1945,5 @@ test("immediate guide preserves evaluation order and a later summary question",a
   await expect(card.locator("blockquote")).toHaveText(role.fields[0].text);
   await expect(card.locator(".role-summary + ul > li")).toHaveCount(2);
   await card.getByText("Cancel guide").click();
-  await expect(card.locator(".role-summary .check-gap")).toContainText(question);
+  await expect(card.locator(".role-review.check-gap")).toContainText(question);
 });

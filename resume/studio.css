@@ -989,3 +989,22 @@ html:has(.studio) {
 .studio .resume-review #section-summary > div:has(> .check-gap .focused-guide :is(blockquote, .role-diff)) > .inline-value {
   display: none;
 }
+
+.studio .resume-review .role-review {
+  line-height: 1.5;
+  > small, li > small { display: block; }
+  > p { margin: 3px 0; }
+  > ul { list-style: none; padding: 0; margin: 8px 0 0; }
+  li + li { border-top: 1px solid var(--line); padding-top: 7px; margin-top: 7px; }
+  li > button { min-height: 32px; padding: 4px 10px; font-size: var(--compact); }
+  &.check-gap, .check-gap { background: transparent; border: 0; padding: 0; margin: 0; }
+}
+.studio .resume-review .review-role > .role-review {
+  padding: 10px 12px;
+  margin: 10px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+.studio .resume-review .role-guide:has(.role-review .summary-rewrite) {
+  > .actions, > small, .role-review li > button { display: none; }
+}

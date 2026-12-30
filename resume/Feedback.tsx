@@ -660,8 +660,8 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
     }
   }
   if (!open) return <button disabled={!ready}
-    aria-label={story ? "Guide me to rewrite Story " + (role!.stories.indexOf(story) + 1) : undefined}
-    onClick={() => setOpen(true)}>{story ? "Guide me to rewrite" :
+    aria-label={story ? "Help me rewrite Story " + (role!.stories.indexOf(story) + 1) : undefined}
+    onClick={() => setOpen(true)}>{story ? "Help me rewrite" :
       "Guide me through this summary"}</button>;
   if (!story) return <div className="summary-rewrite focused-guide">
     {message && <p role="status">{message}</p>}

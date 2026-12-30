@@ -25,7 +25,7 @@ type Props = {
   role: Role;
   review: NonNullable<CheckRecord["review"]>;
   acceptsResult: (value: string) => boolean;
-  details: ReactNode;
+  assessment: ReactNode;
   children: (diff?: Diff) => ReactNode;
 };
 export type Diff = (id: string | undefined, original: ReactNode) => ReactNode;
@@ -45,7 +45,7 @@ const names = {
   add: "Add story",
 };
 
-export function RoleGuide({ session, task, role, review, acceptsResult, details, children }: Props) {
+export function RoleGuide({ session, task, role, review, acceptsResult, assessment, children }: Props) {
   const { record, workspace, ready, activeRef, commitRewrite } = session;
   const model = defaultModel(workspace.plan)!;
   const document = activeDocument(workspace.plan.documents, rewriteFile);
@@ -435,9 +435,7 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
           </div>
         ) : !steps.length ? (
           <>
-            <strong>Role assessment</strong>
-            <p>{review.verdict}</p>
-            <small>{plan.join(" · ")}</small>
+            {assessment}
             {!currentRules && (
               <small>Rules changed. The agent will use the current rules to prepare a question.</small>
             )}
@@ -450,12 +448,6 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
                 </button>
               )}
               {retry && cancel}
-              {review.recommendations.some((r) => r.evidence[0].fieldId !== "roleSummary") && (
-                <details>
-                  <summary>See plan</summary>
-                  {details}
-                </details>
-              )}
               {metadata}
             </div>
           </>
