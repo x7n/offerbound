@@ -4516,7 +4516,8 @@ test("tool list dedents and nested actions preserve the exact scan contributions
 
 const listActions = ["Streamlined deployments across regions", "Streamlined deployments across regions.",
   "Integrated Stripe with Salesforce", "Consolidated vendor contracts.",
-  "Consolidated 12 warehouses", "Consolidated infrastructure"];
+  "Consolidated 12 warehouses", "Consolidated infrastructure", "Managed teams", "Automated releases",
+  "Won a design award.", "Drove adoption", "Sold subscriptions", "Brought services online"];
 
 test("supporting bullets preserve hiring and mentoring contributions", () => {
   for (const action of ["Mentored junior engineer", "Hired Senior Designer", "Designed fixtures:",
