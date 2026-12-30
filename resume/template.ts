@@ -1,4 +1,4 @@
-import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, hasNestedBullet, headingValue, narrative, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { knownHeading, profileKeys, linkLabels, safeRoleLine, possibleJob, roleInList, hasNestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -273,10 +273,14 @@ function listContext(row: string) {
   return /\b(?:tools|technologies|tech(?:nology)? stack)\b/i.test(label) ? "tools" : "context";
 }
 
+function listAction(value: string) {
+  return isAction(value) || /^[a-zA-Z]{2,}ed\s+\p{Lu}/u.test(value);
+}
+
 function projectHeading(row: string) {
   const raw = row.replace(bullet, "").trim();
   const value = headingValue(raw);
-  return !narrative(value) && (/^project\s+/i.test(value) ||
+  return !listAction(value) && !/[.!?]$/.test(value) && (/^project\s+/i.test(value) ||
     (raw !== value && /^\p{L}[\p{L}/-]*$/u.test(value)) ||
     /^\p{Lu}[\p{L}/-]*(?:\s+\p{Lu}[\p{L}/-]*)+$/u.test(value));
 }
@@ -295,12 +299,8 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (eligible && !eligible(row)) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     const context = listContext(row);
-    if (knownHeading(row)) {
-      if (depth || context !== "tools" || !/[:：]/.test(row)) break;
-      let next = i + 1;
-      while (lines[next]?.trim() === "") next++;
-      if (!bullet.test(lines[next] ?? "")) break;
-    }
+    const section = knownHeading(row);
+    if (section && (depth || context !== "tools" || !/[:：]/.test(row))) break;
     if (depth) {
       if (!level || depth <= level || row.includes("|") || possibleJob(row)) break;
       toolIndent = undefined;
@@ -316,7 +316,13 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (context) {
       if (context === "tools") {
         const standalone = !bullet.test(row) && contextLabel.test(headingValue(row));
-        toolIndent ??= standalone ? indent : indent + 1;
+        let next = i + 1;
+        while (lines[next]?.trim() === "") next++;
+        const child = lines[next];
+        if (child && bullet.test(child)) {
+          const childIndent = child.search(/\S/);
+          if (childIndent > indent || (standalone && childIndent === indent)) toolIndent ??= childIndent;
+        } else if (section) break;
       } else toolIndent = undefined;
       structured = true;
       end = i + 1;
@@ -326,7 +332,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       if (!bullet.test(row) && (i !== end || listContext(lines[i - 1]) ||
           !continuesBullet(lines[i - 1], row) || startsRole(lines, start, i))) break;
       const value = headingValue(row.replace(bullet, ""));
-      if (!isAction(value) && !/\p{Sc}\s*\d|\d\s*%/u.test(value)) {
+      if (!listAction(value) && !/\p{Sc}\s*\d|\d\s*%/u.test(value)) {
         const nested = hasNestedBullet(lines, i);
         if (value.split(/[,，]/).some(part => possibleJob(part, nested))) break;
         end = i + 1;

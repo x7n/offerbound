@@ -4487,6 +4487,31 @@ test("supporting bullets preserve measurable parent achievements", () => {
   }
 });
 
+test("tool list dedents and nested actions preserve the exact scan contributions", () => {
+  for (const gap of ["\n", "\n\n"]) {
+    for (const [label, action] of [
+      ["Tools:", "Won a design award."],
+      ["**Technologies:**", "Won a design award."],
+      ["- Tools:", "Automated CI/CD"],
+      ["**Tools:** Ink", "Configured Docker"],
+    ]) {
+      const block = ["Pine | Engineer", "- Built fixtures.", label, "  - SQL",
+        "- " + action, "  - Shipped releases."].join(gap);
+      const text = "Experience\n" + block;
+      const claims = ["Built fixtures.", action, "Shipped releases."];
+      const input = prepare(text, scanDestination).approval!.input.task;
+      expect(input.experience).toEqual([block]);
+      expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(claims);
+      expect(scanStoryCount(input.experience)).toBe(3);
+      const experience = claims.map(contribution => ({
+        employer: "Pine", title: "Engineer", team: "", dates: "", contribution,
+      }));
+      expect(resolveScan({ ...task, experience: [block] }, { ...result, experience })?.stories
+        .map(s => s.item.contribution)).toEqual(claims);
+    }
+  }
+});
+
 test("supporting bullets preserve hiring and mentoring contributions", () => {
   for (const action of ["Mentored junior engineer", "Hired Senior Designer", "Designed fixtures:"]) {
     for (const gap of ["\n", "\n\n"]) {
