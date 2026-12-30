@@ -1,5 +1,5 @@
 import { useReviewChecks } from "../resume/ReviewChecks";
-import { findings as checkFindings, matchesCheck, overrides } from "../resume/checks";
+import { findingLabel, findings as checkFindings, matchesCheck, overrides } from "../resume/checks";
 import { checkSelection } from "../resume/checkSelection";
 import { flushSync } from "react-dom";
 import { EarlierFinding, Evaluation } from "../resume/Feedback";
@@ -638,7 +638,7 @@ function Studio({
       stop: () => request.current?.abort(),
     } : undefined;
     return <div className="studio" inert={committing}>
-      <ResumeReview completion={!upload.running && !upload.stale && state!=="Unsaved" ? upload.completion : undefined} checks={shown && !upload.running ? checks : undefined} follow={follow} setFollow={setFollow} name={resumeName(record)} document={shown} change={change}
+      <ResumeReview completion={!upload.running && !upload.stale && state!=="Unsaved" ? upload.completion : undefined} checks={shown && !upload.running ? checks : undefined} follow={follow} setFollow={setFollow} name={resumeName(record)} rename={value => change(d => { d.name = value; })} document={shown} change={change}
         original={source.text && <>
           <strong>{source.name}</strong>
           <div className="source" tabIndex={0} aria-label="Original resume text">{source.text}</div>
@@ -957,7 +957,7 @@ function Studio({
                   </>}
                   {Object.entries(result.document ? overrides(result.rubric) : result.rubric.criteria).map(([key,text]) => <p key={key}>{key} · {text}</p>)}
                   {result.records.map(row => checkFindings(row).map(gap => <p key={row.itemId + gap.criterion}>
-                    <strong>{gap.criterion}</strong> · “{gap.quote}” {gap.reason} {gap.question}
+                    <strong>{findingLabel(gap)}</strong> · “{gap.quote}” {gap.reason} {gap.question}
                   </p>))}
                 </details>
               ))}

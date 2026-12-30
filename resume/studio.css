@@ -877,7 +877,13 @@ html:has(.studio) {
 .studio .resume-review {
   .check-options small { display: block; }
   .check-options small a { display: inline; }
-  .check-options { margin: 4px 0 16px; }
+  .check-options { margin: 4px 0 8px; }
+  .check-options details { margin: 0; padding: 0; border: 0; }
+  .check-options summary { padding: 4px 0; font-size: .82rem; color: var(--muted); cursor: pointer; width: fit-content; }
+  h1 { flex: 1 1 18rem; min-width: 0; max-width: 100%; text-wrap: wrap; }
+  h1 button.inline-value, h1 input { font: inherit; letter-spacing: inherit; max-width: 100%; color: inherit; }
+  h1 button.inline-value { width: max-content; display: inline-flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+  h1 svg { width: 16px; color: var(--muted); }
   .review-ready {
     display: flex;
     align-items: flex-start;

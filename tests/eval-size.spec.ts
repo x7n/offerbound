@@ -160,7 +160,7 @@ for (const cancel of [false, true])
       );
       await expect(page.locator(".check-options")).toContainText("2 requests");
       await expect(
-        page.locator(".check-options details, .check-options input"),
+        page.locator(".check-options details[open], .check-options input"),
       ).toHaveCount(0);
       expect(calls).toHaveLength(0);
       await page.getByText("Evaluate resume", { exact: true }).click();

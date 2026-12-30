@@ -277,6 +277,6 @@ function projectChecks(task: CheckTask, send: Send) {
     if (key === previous) return;
     previous = key;
     const checked = validateChecks(task,{records:rows});
-    if (checked) send({type:"evaluation",...checked,active});
+    if (checked) send({type:"evaluation",records:checked.records,active});
   };
 }

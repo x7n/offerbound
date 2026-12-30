@@ -306,12 +306,12 @@ test("partial, retry, cancellation and save while running keep validated results
   await expect(page.locator(".check-bar")).toContainText(
     "Partial evaluation · 1/8",
   );
-  await start(page, "Retry evaluation", 2);
+  await start(page, "Retry unchecked", 2);
   await push(page, { type: "evaluation", records, active: null });
   await expect(page.locator(".check-gap")).toHaveCount(1);
   await page.getByText("Stop evaluation").click();
   await expect(page.locator(".check-bar")).toContainText("stopped · 1/8");
-  await start(page, "Retry evaluation", 3);
+  await start(page, "Retry unchecked", 3);
   await push(page, { type: "evaluation", records, active: null });
   await expect(page.locator(".check-gap")).toHaveCount(1);
   await page.getByText("Save resume", { exact: true }).click();
@@ -808,7 +808,7 @@ test("role order across companies, privacy, size, interruption and authoritative
   const roles = page.locator(".review-role");
   await expect(page.locator(".review-company")).toHaveCount(2);
   const summaries = roles.locator(".role-summary");
-  await expect(summaries.nth(2)).toContainText("Privacy filter matched");
+  await expect(summaries.nth(2)).toContainText("Matches Profile");
   await summaries.nth(1).getByRole("button").click();
   await page.getByLabel("Role summary", { exact: true }).fill("Owned search. ".repeat(600));
   await page.getByLabel("Role summary", { exact: true }).press("Enter");
@@ -846,7 +846,7 @@ test("role order across companies, privacy, size, interruption and authoritative
   await page.reload();
   await page.getByText("Open resume", { exact: true }).click();
   await expect(bar).toContainText("9/10");
-  await expect(summaries.nth(2)).toContainText("Privacy filter matched");
+  await expect(summaries.nth(2)).toContainText("Matches Profile");
 });
 
 test("item kinds route to independent rule blocks and retain old all-stories snapshots", () => {
@@ -931,6 +931,7 @@ for (const section of ["roleSummary", "summary"] as const) {
     const region = page.locator(role ? ".role-summary" : "#section-summary").first();
     const original = page.locator(".review-role li .inline-value");
     const stories = await original.allTextContents();
+    await expect(region.locator(".check-gap strong").first()).toHaveText(role ? "Role context" : "Professional positioning");
     await region.getByText("Help me rewrite").click();
     const field = region.getByRole("textbox");
     await field.fill("Alex Rivera");
@@ -981,8 +982,11 @@ for (const section of ["roleSummary", "summary"] as const) {
     expect(await original.allTextContents()).toEqual(stories);
     await expect(page.locator(role ? "#section-summary" : ".role-summary").first()).toContainText(role ? "I build accessible sites." : "Owned the release platform.");
     await expect(page.getByText(/Keeping 1 validated summary/)).toBeVisible();
-    const again = await start(page, role ? "Retry evaluation" : "Evaluate again", 8);
-    expect(again.items.find(i => i.itemId === itemId)?.fields[0].text).toBe(answer);
+    const again = await start(page, role ? "Retry unchecked" : "Evaluate again", 8);
+    if (role) {
+      expect(again.items.map(i => i.section)).toEqual(["experience", "experience", "summary"]);
+      expect(again.items[0].context).toContain(answer);
+    } else expect(again.items.find(i => i.itemId === itemId)?.fields[0].text).toBe(answer);
     await complete({records: records.map(r => r.itemId === itemId ? {...r, gap: {...gap, quote: answer}} : r)});
     await expect(page.locator(".check-bar")).toContainText("Evaluation complete");
     await expect(region).toContainText("Checked · No gap found");
@@ -1038,4 +1042,127 @@ test("summary rewrite cancellation and a changed draft reject late results", asy
   await expect(region.locator(".inline-value")).toHaveText("I design search systems.");
   await expect(region.getByText("Apply to working draft")).toHaveCount(0);
   expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(3);
+});
+
+test("role context, professional positioning and story results survive unchecked-only retries", async ({page}) => {
+  await upload(page, rich.replace("## Education", "### Maple Labs\n#### Associate Engineer | Support Team | 2017 - 2019\nRole summary: Supported internal teams.\n- Built tools for support.\n\n## Education"));
+  const summaries = page.locator(".role-summary");
+  await summaries.nth(1).getByRole("button").click();
+  const work = "Our team owned email delivery infrastructure for merchants.";
+  await page.getByLabel("Role summary", {exact:true}).fill(work);
+  await page.getByLabel("Role summary", {exact:true}).press("Enter");
+  const options = page.locator(".check-options");
+  await expect(options).toContainText("Codex");
+  await expect(options.locator("details")).not.toHaveAttribute("open");
+  const task = await start(page);
+  const targets = task.items.filter(i => i.section === "roleSummary");
+  expect(targets.map(i=>i.fields[0].text)).toEqual(["Owned the release platform.", work, "Supported internal teams."]);
+  expect(checkMessage(task)).not.toMatch(canary);
+  const records = outcomes(task);
+  const gap = {criterion:"Scope" as const,fieldId:"roleSummary",quote:targets[0].fields[0].text,
+    reason:"The team boundary is unclear.",question:"Where did the team mandate end?"};
+  records[2] = {...records[2], state:"gap", gap};
+  records[5] = {...records[5], state:"gap", gap:{...gap,quote:"Wrong role."}};
+  records[records.length-1] = {...records.at(-1)!,state:"gap",gap:{criterion:"Overall",fieldId:"summary",
+    quote:"I build accessible sites.",reason:"The opening leaves the primary strength unclear.",question:"Which professional strength should lead?"}};
+  const complete = (rows: CheckRecord[]) => push(page, {type:"complete",data:{feedback:{records:rows},usage:{}}},true);
+  await complete(records.filter(r => r.itemId !== targets[2].itemId));
+  await expect(summaries.first().locator(".check-gap strong")).toHaveText("Role context");
+  await expect(page.locator("#section-summary .check-gap strong")).toHaveText("Professional positioning");
+  await expect(page.locator(".review-role li .check-gap strong").first()).toHaveText("Impact");
+  await expect(summaries.nth(1)).toContainText("couldn’t be verified");
+  await expect(summaries.nth(2)).toContainText("No result returned");
+  await expect(options).toContainText("Supporting evidence is resent");
+  await page.getByText("Save resume",{exact:true}).click();
+  await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByText("Open resume",{exact:true}).click();
+  await expect(summaries.nth(1)).toContainText("couldn’t be verified");
+  await expect(summaries.nth(2)).toContainText("No result returned");
+  // Restore the synthetic transport after reloading the saved draft.
+  const calls: CheckTask[] = [];
+  await page.route("**/local-resume", async route => {
+    const {task} = route.request().postDataJSON();
+    calls.push(task);
+    const records = task.items.map(({itemId,roleId}: CheckTask["items"][number])=>({itemId,roleId,state:"pass",gap:null}));
+    await route.fulfill({ contentType: "application/x-ndjson", body: JSON.stringify({type:"complete",data:{feedback:{records},usage:{}}})+"\n" });
+  });
+  await page.getByText("Retry unchecked",{exact:true}).click();
+  await expect(page.locator(".check-bar")).toContainText("11/11 checked · 3 gaps");
+  expect(calls).toHaveLength(1);
+  expect(calls[0].items.map(i=>i.itemId)).toEqual(targets.slice(1).map(i=>i.itemId));
+  expect(calls[0].items[0].earlierStories).toContain("Built the index.");
+  expect(calls[0].items[1].earlierStories).toEqual(["Built tools for support."]);
+  expect(JSON.stringify(calls)).not.toMatch(/Built release tools|Alex Rivera|alex@example/);
+  await expect(summaries.first().locator(".check-gap strong")).toHaveText("Role context");
+  await expect(summaries.nth(1)).toContainText("Checked · No gap found");
+});
+
+test("work product labels remain eligible while identity and contact canaries stay local", () => {
+  const draft = fixture();
+  const role = draft.companies[0].roles[0];
+  const check = (text: string) => {
+    role.summary = text;
+    return checkSelection(draft,true);
+  };
+  for (const line of ["Our team owned email delivery infrastructure for merchants.",
+    "Built location search tools for shoppers.", "Managed address verification services for sellers."]) {
+    expect(check(line).task.items.find(i=>i.section==="roleSummary")?.fields[0].text).toBe(line);
+  }
+  const product = "Owned email delivery infrastructure for merchants.";
+  for (const value of ["Alex Rivera", "alex@example.test", "Pacific", "US citizen", "Seattle, WA",
+    "https://example.test/private", "Phone: 415-555-0131", "Email: private@example.test", "Name: Secret Person", "Location: Private City", "Address: 12 Example Street"]) {
+    const result = check(product + " " + value);
+    expect(result.task.items.some(i=>i.section==="roleSummary")).toBe(false);
+    expect(checkMessage(result.task)).not.toContain(value);
+  }
+  const partial = check(product + "\nEmail: private@example.test");
+  expect(partial.partial.has(role.id!)).toBe(true);
+  expect(checkMessage(partial.task)).not.toContain("private@example.test");
+  expect(partial.task.items.find(i=>i.section==="roleSummary")?.fields[0].text).toBe(product);
+});
+
+test("save an uploaded resume under its own name without creating extra versions", async ({page}) => {
+  await upload(page);
+  const title = page.getByRole("button", {name:/Edit Resume name/});
+  await expect(title).toContainText("rich.md");
+  await title.click();
+  const name = page.getByLabel("Resume name",{exact:true});
+  await expect(name).toHaveValue("rich.md");
+  await name.fill("discard me");
+  await name.press("Escape");
+  await expect(title).toContainText("rich.md");
+  await title.click();
+  await name.fill("  ");
+  await name.press("Enter");
+  await expect(title).toContainText("rich.md");
+  await title.click();
+  await name.fill("Platform engineer");
+  await page.getByText("Save resume",{exact:true}).click();
+  await expect(page.getByText("Platform engineer",{exact:true})).toBeVisible();
+  await expect(page.getByText("Open resume",{exact:true})).toHaveCount(1);
+  await page.reload();
+  await page.getByText("Open resume",{exact:true}).click();
+  await expect(title).toContainText("Platform engineer");
+  await page.getByRole("tab",{name:"Original"}).click();
+  await expect(page.locator(".review-original")).toContainText("rich.md");
+  await page.getByRole("tab",{name:"Structured"}).click();
+  await page.getByText("Save resume",{exact:true}).click();
+  await expect(page.getByText("Open resume",{exact:true})).toHaveCount(1);
+  await expect(page.getByText("Version 1",{exact:true})).toBeVisible();
+});
+
+test("rejected result metadata distinguishes omissions without relaying provider prose or legacy summary overrides", () => {
+  const {task} = checkSelection(fixture(),true);
+  const summary = task.items.find(i=>i.section==="roleSummary")!;
+  const only = {...task, items:[summary]};
+  only.rubric.criteria.Scope = "Ask every story for a metric.";
+  expect(checkMessage(only)).not.toContain(only.rubric.criteria.Scope);
+  expect(checkMessage(task)).toContain(only.rubric.criteria.Scope);
+  const malformed = {itemId:summary.itemId,roleId:summary.roleId,state:"gap",gap:{reason:"private rejected prose"}};
+  const filtered = validateChecks(only,{records:[malformed]});
+  expect(filtered).toEqual({records:[],rejected:[summary.itemId]});
+  expect(validateChecks(only,filtered,true)).toEqual(filtered);
+  expect(validateChecks(only,{records:[]})).toEqual({records:[]});
+  expect(validateChecks(only,{records:[{...malformed,itemId:"unknown"}]})).toEqual({records:[]});
 });

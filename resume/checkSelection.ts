@@ -8,7 +8,7 @@ import {
   type SavedCheck,
 } from "./checks";
 import { scanFieldLimit } from "./scan";
-import { sharingFilter } from "./sharingFilter";
+import { sharingFilter, workLine } from "./sharingFilter";
 import type { Draft } from "./store";
 
 export function checkSelection(
@@ -17,7 +17,8 @@ export function checkSelection(
   file?: CheckTask["document"],
 ) {
   const items: CheckItem[] = [];
-  const excluded = new Map<string, "privacy" | "size">();
+  const excluded = new Map<string, "profile" | "contact" | "size">();
+  const partial = new Set<string>();
   const safe = sharingFilter(t);
   let omitted = false;
   const oversized: string[] = [];
@@ -38,10 +39,45 @@ export function checkSelection(
       oversized.push(label);
       return;
     }
-    if (!fields.every((f) => safe(f.text))) {
-      excluded.set(itemId, "privacy");
+    const work =
+      section === "experience" ||
+      section === "roleSummary" ||
+      section === "summary";
+    const allowed = (text: string) => safe(text, work ? workLine : undefined);
+    const blocked = fields.find((f) => !allowed(f.text));
+    if (blocked) {
       omitted = true;
-      return;
+      // Keep intact source fields or whole lines only. Never join across a
+      // hidden span or send a partial summary for a rewrite.
+      if (section === "skills" || section === "education") {
+        fields = fields.filter((f) => allowed(f.text));
+      } else if (
+        (section === "roleSummary" || section === "summary") &&
+        fields.length === 1
+      ) {
+        const lines = blocked.text.split("\n").filter((line) => line.trim());
+        const retained = lines.filter(allowed);
+        const contactsOnly = lines.every(
+          (line) =>
+            allowed(line) ||
+            /^\s*(?:email|phone|linkedin|github)\s*:\s*\S+\s*$/i.test(line),
+        );
+        fields =
+          contactsOnly &&
+          retained.length === 1 &&
+          blocked.text.indexOf(retained[0]) ===
+            blocked.text.lastIndexOf(retained[0])
+            ? [{ ...blocked, text: retained[0] }]
+            : [];
+      } else fields = [];
+      if (!fields.length) {
+        excluded.set(
+          itemId,
+          safe(blocked.text, () => true) ? "contact" : "profile",
+        );
+        return;
+      }
+      partial.add(itemId);
     }
     labels.set(itemId, label);
     items.push({
@@ -70,7 +106,7 @@ export function checkSelection(
       const skills = (role.skills ?? []).filter(visible);
       const context = [
         ...details,
-        ...(visible(role.summary) ? [role.summary] : []),
+        ...(role.summary && safe(role.summary, workLine) ? [role.summary] : []),
         ...skills,
       ].join(" · ");
       for (const [index, story] of role.stories.entries()) {
@@ -138,6 +174,7 @@ export function checkSelection(
     task: selection(items, runbooks?.at(-1), file),
     omitted,
     excluded,
+    partial,
     labels,
     oversized,
   };
@@ -259,17 +296,74 @@ export function planChecks(
   return { requests, oversized, limited };
 }
 
+// A retry keeps the original batch boundaries. Already checked items can
+// supply evidence for an unchecked summary, never another result slot.
+export function retryChecks(batches: CheckRequest[], completed: CheckRecord[]) {
+  const done = new Set(completed.map((r) => r.itemId));
+  return batches.flatMap((input) => {
+    const remaining = input.task.items.filter((i) => !done.has(i.itemId));
+    if (!remaining.length) return [];
+    const prior = input.task.items.filter((i) => done.has(i.itemId));
+    const roles = new Set(remaining.filter(i => i.section === "roleSummary").map(i => i.roleId));
+    const items = remaining.map((item) => {
+      if (item.section === "roleSummary") {
+        const texts = prior
+          .filter((i) => i.section === "experience" && i.roleId === item.roleId)
+          .flatMap((i) => i.fields.map((f) => f.text));
+        if (texts.length)
+          return {
+            ...item,
+            earlierStories: [...(item.earlierStories ?? []), ...texts],
+          };
+      }
+      if (item.section === "summary") {
+        const texts = prior
+          .filter((i) => (i.roleId && !roles.has(i.roleId)) || i.section === "skills")
+          .flatMap((i) => [i.context, ...i.fields.map((f) => f.text)])
+          .filter(Boolean);
+        if (texts.length)
+          return {
+            ...item,
+            careerEvidence: [...(item.careerEvidence ?? []), ...texts],
+          };
+      }
+      return item;
+    });
+    // The overview can use the role context already carried by other
+    // pending summaries. Never duplicate those fields in the same request.
+    const next = { ...input, task: { ...input.task, items } };
+    if (checkRequest.safeParse(next).success && new Blob([JSON.stringify(next)]).size <= 65536)
+      return [next];
+    return [{ ...input, task: { ...input.task, items: remaining } }];
+  });
+}
+
 // Project the same privacy-filtered evidence into a single-item recheck.
 // No other role or Profile fields travel with a role summary.
-export function summaryCheck(task: CheckTask, itemId: string, wording?: string) {
-  const target = task.items.find(i => i.itemId === itemId);
-  if (!target || (target.section !== "roleSummary" && target.section !== "summary")) return;
+export function summaryCheck(
+  task: CheckTask,
+  itemId: string,
+  wording?: string,
+) {
+  const target = task.items.find((i) => i.itemId === itemId);
+  if (
+    !target ||
+    (target.section !== "roleSummary" && target.section !== "summary")
+  )
+    return;
   const role = target.section === "roleSummary";
-  const evidence = task.items.flatMap(i => {
-    if (role) return i.section === "experience" && i.roleId === itemId
-      ? i.fields.map(f => f.text) : [];
+  const evidence = task.items.flatMap((i) => {
+    if (role)
+      return i.section === "experience" && i.roleId === itemId
+        ? i.fields.map((f) => f.text)
+        : [];
     return i.roleId || i.section === "skills"
-      ? [[i.context, ...i.fields.map(f => f.text)].filter(Boolean).join(" · ")] : [];
+      ? [
+          [i.context, ...i.fields.map((f) => f.text)]
+            .filter(Boolean)
+            .join(" · "),
+        ]
+      : [];
   });
   const item = { ...target };
   if (wording) item.fields = [{ fieldId: target.section, text: wording }];
@@ -282,20 +376,35 @@ export function summaryCheck(task: CheckTask, itemId: string, wording?: string) 
 
 // Only a completed rewrite recheck can pin a pass. A role's evidence is
 // independent of edits elsewhere. The overview depends on every role.
-export function pinnedSummaries(draft: Draft, task: CheckTask, rewrite: NonNullable<SavedCheck["validatedRewrite"]>["document"]) {
+export function pinnedSummaries(
+  draft: Draft,
+  task: CheckTask,
+  rewrite: NonNullable<SavedCheck["validatedRewrite"]>["document"],
+) {
   const passes = new Map<string, CheckRecord>();
   for (const saved of [draft.evaluation, ...(draft.earlierEvaluations ?? [])]) {
     const pin = saved?.validatedRewrite;
-    if (!saved || !pin || passes.has(pin.itemId) ||
+    if (
+      !saved ||
+      !pin ||
+      passes.has(pin.itemId) ||
       JSON.stringify(pin.document) !== JSON.stringify(rewrite) ||
-      !draft.receipts.some(r => r.id === saved.requestId && r.outcome === "Completed")) continue;
+      !draft.receipts.some(
+        (r) => r.id === saved.requestId && r.outcome === "Completed",
+      )
+    )
+      continue;
     const current = summaryCheck(task, pin.itemId);
     if (!current) continue;
     try {
       const prior = summaryCheck(JSON.parse(saved.snapshot), pin.itemId);
-      const row = saved.records.find(r => r.itemId === pin.itemId);
-      if (row?.state === "pass" && row.roleId === current.items[0].roleId &&
-        JSON.stringify(prior) === JSON.stringify(current)) passes.set(pin.itemId, row);
+      const row = saved.records.find((r) => r.itemId === pin.itemId);
+      if (
+        row?.state === "pass" &&
+        row.roleId === current.items[0].roleId &&
+        JSON.stringify(prior) === JSON.stringify(current)
+      )
+        passes.set(pin.itemId, row);
     } catch {
       // Unreadable historical snapshots cannot authorize a pass.
     }

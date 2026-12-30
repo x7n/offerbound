@@ -11,7 +11,7 @@ import {
 import { currentRevision, type Change, type Resume } from "./store";
 import { SummaryInterview } from "./Feedback";
 import { activeDocument, evaluationFile, rewriteFile } from "./documents";
-import { checkSelection, planChecks, pinnedSummaries } from "./checkSelection";
+import { checkSelection, planChecks, pinnedSummaries, retryChecks } from "./checkSelection";
 import {
   findings,
   matchesCheck,
@@ -62,7 +62,7 @@ export function useReviewChecks(
     [record.draft, workspace.plan.documents],
   );
   const { task, omitted } = selected;
-  const { requests, oversized, limited } = useMemo(
+  const { requests: planned, oversized, limited } = useMemo(
     () =>
       model
         ? planChecks(selected, model)
@@ -86,14 +86,17 @@ export function useReviewChecks(
     record.draft.receipts.some((r) => r.id === saved.requestId)
       ? saved
       : undefined;
-  const records =
-    live?.records ??
-    (previous && validateChecks(task, { records: previous.records })?.records.filter(row =>
-      row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId)));
+  const priorRecords = previous && validateChecks(task, { records: previous.records })?.records.filter(row =>
+    row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId));
+  const records = live?.records ?? priorRecords;
   // A Settings change must not change coverage midway through a run.
   const items =
     live?.items ??
-    (model ? requests.flatMap((request) => request.task.items) : task.items);
+    (model ? planned.flatMap((request) => request.task.items) : task.items);
+  const retry = previous && priorRecords && priorRecords.length < items.length &&
+    previous.version === task.version && JSON.stringify(previous.document) === JSON.stringify(task.document);
+  const requests = retry ? retryChecks(planned, priorRecords) : planned;
+  const retryItems = retry ? requests.flatMap(r => r.task.items) : [];
   const active = live?.paused ? undefined : live?.active;
   const target = items.find((i) => i.itemId === active);
   const title = target?.roleId
@@ -127,7 +130,7 @@ export function useReviewChecks(
     const controller = new AbortController();
     const { signal } = controller;
     const receipts: Receipt[] = [];
-    const batches: NonNullable<SavedCheck["batches"]> = [];
+    const batches: NonNullable<SavedCheck["batches"]> = retry ? [...(previous.batches ?? [])] : [];
     function newReceipt(): Receipt {
       return {
         id: crypto.randomUUID(),
@@ -141,7 +144,9 @@ export function useReviewChecks(
       };
     }
     const restorePasses = (rows: CheckRecord[]) => rows.map(row => pins.get(row.itemId) ?? row);
-    let accepted: CheckRecord[] = [];
+    let accepted: CheckRecord[] = retry ? priorRecords : [];
+    const unchecked: NonNullable<SavedCheck["unchecked"]> = [];
+    let inFlight: CheckItem[] = [];
     let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     function stillCurrent() {
       if (workspace.isCurrent()) return true;
@@ -197,7 +202,13 @@ export function useReviewChecks(
           revision: record.draft.revision,
           snapshot,
           summary: true,
-          records: accepted,
+          records: validateChecks(task, { records: accepted })!.records,
+          unchecked: items.filter(i => !accepted.some(r => r.itemId === i.itemId)).map(i =>
+            unchecked.find(u => u.itemId === i.itemId) ?? {
+              itemId: i.itemId,
+              reason: status === "stopped" ? "stopped" :
+                inFlight.some(target => target.itemId === i.itemId) ? "failed" : "pending",
+            }),
           status,
         };
       });
@@ -215,7 +226,7 @@ export function useReviewChecks(
     };
     setLive({
       items,
-      records: [],
+      records: accepted,
       paused: false,
       batch: 1,
       total: requests.length,
@@ -253,6 +264,7 @@ export function useReviewChecks(
         const prior = accepted;
         const progress = { items, batch: index + 1, total: requests.length };
         setLive({ ...progress, records: prior, paused: false });
+        inFlight = input.task.items;
         const response = await postResume(input, signal);
         let end: z.infer<typeof terminal> | undefined;
         for await (const value of readEvents(response)) {
@@ -299,8 +311,13 @@ export function useReviewChecks(
         if (!end) throw Error();
         receipt.usage = end.type === "complete" ? end.data.usage : end.usage;
         if (end.type === "failed") throw Error();
-        const final = validateChecks(input.task, end.data.feedback);
+        const final = validateChecks(input.task, end.data.feedback, true);
         if (!final) throw Error();
+        for (const item of input.task.items) {
+          if (!final.records.some(r => r.itemId === item.itemId))
+            unchecked.push({ itemId: item.itemId, reason: final.rejected?.includes(item.itemId) ? "invalid" : "missing" });
+        }
+        inFlight = [];
         accepted = prior.concat(restorePasses(final.records));
         receipt.outcome =
           final.records.length === input.task.items.length
@@ -334,7 +351,7 @@ export function useReviewChecks(
     : previous?.status === "stopped"
       ? "Evaluation stopped"
       : previous?.status === "failed"
-        ? "Evaluation failed. Check your connection and retry."
+        ? "Evaluation failed. No verified results."
         : previous?.status === "partial" || checked < items.length
           ? "Partial evaluation"
           : "Evaluation complete";
@@ -347,12 +364,23 @@ export function useReviewChecks(
     rewrite(itemId: string) {
       const target = items.find(i => i.itemId === itemId);
       const gap = previous?.records.find(r => r.itemId === itemId)?.gap;
-      if (!gap || live || stale || !model || (target?.section !== "roleSummary" && target?.section !== "summary")) return null;
+      if (selected.partial.has(itemId) || !gap || live || stale || !model || (target?.section !== "roleSummary" && target?.section !== "summary")) return null;
       return <SummaryInterview
         key={JSON.stringify([previous?.requestId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
         session={{...controls, record, workspace, ready, change}}
         task={task} itemId={itemId} question={gap.question}
       />;
+    },
+    partial: selected.partial,
+    incomplete(itemId: string) {
+      const reason = previous?.unchecked?.find(u => u.itemId === itemId)?.reason;
+      if (reason === "invalid") return "Result couldn’t be verified";
+      if (reason === "missing") return "No result returned";
+      if (reason === "failed") return "Request failed";
+      if (reason === "pending") return "Request didn’t start";
+      if (previous?.status === "stopped") return "Evaluation stopped";
+      if (previous?.validatedRewrite) return "Evidence changed";
+      return "No verified result";
     },
     exclusion(itemId: string) {
       return (
@@ -369,8 +397,8 @@ export function useReviewChecks(
         onClick={start}
       >
         {previous
-          ? checked < items.length
-            ? "Retry evaluation"
+          ? retry
+            ? "Retry unchecked"
             : "Evaluate again"
           : "Evaluate resume"}
       </button>
@@ -379,42 +407,26 @@ export function useReviewChecks(
       <div className="check-options">
         {model ? (
           <>
-            {available && (
+            {available && <>
               <small>
-                Evaluation sends eligible text
-                {items.some((i) => i.section === "roleSummary")
-                  ? " and role summaries with their story evidence"
-                  : ""}
-                {items.some((i) => i.section === "summary")
-                  ? ", including Summary,"
-                  : ""}{" "}
-                and {task.document.filename} v{task.document.version} to{" "}
-                {profileLabel(model.provider, model.profileName)} ·{" "}
-                {model.engine} in{" "}
-                {requests.length === 1
-                  ? "one request"
-                  : requests.length + " requests"}
-                . Profile stays local. Text may contain personal details.
+                {profileLabel(model.provider, model.profileName)} {retry
+                  ? "checks only " + retryItems.length + " unchecked " + (retryItems.length === 1 ? "item" : "items")
+                  : "evaluates eligible resume text"}
+                {requests.length > 1 && " in " + requests.length + " requests"}. Profile stays local.
+                {retry && (retryItems.some(i => i.earlierStories || i.careerEvidence)
+                  ? " Supporting evidence is resent for summaries."
+                  : retryItems.some(i => i.roleId) && " Role context is resent.")}
               </small>
-            )}
-            {!!pins.size && <small>Keeping {pins.size} validated summary {pins.size === 1 ? "result" : "results"} while wording, evidence and runbooks match.</small>}
-            {omitted && (
-              <small>
-                Some text was excluded by privacy or section filters.
-              </small>
-            )}
-            {!!limited.length && (
-              <small>
-                Some supporting evidence could not fit for {limited.join(" · ")}
-                . Shorten long entries to include more context.
-              </small>
-            )}
-            {!!oversized.length && (
-              <small>
-                Too long to send · {oversized.join(" · ")}. Shorten the listed
-                content or role details, then evaluate again.
-              </small>
-            )}
+              <details>
+                <summary>Evaluation details</summary>
+                <small>{model.engine} · {task.document.filename} v{task.document.version}. Text may contain personal details. Provider charges may apply.</small>
+                <small>Up to 100 items and 14,000 characters of evidence per request. Each field can contain up to 8,000 characters.</small>
+                {omitted && <small>Privacy or section filters kept some text local.</small>}
+                {!!limited.length && <small>Supporting context is limited for {limited.join(" · ")}.</small>}
+                {!!oversized.length && <small>Too long to send · {oversized.join(" · ")}.</small>}
+              </details>
+            </>}
+            {!!pins.size && <small>Keeping {pins.size} validated summary {pins.size === 1 ? "result" : "results"}.</small>}
             {!available && <small>No eligible text to evaluate.</small>}
           </>
         ) : (

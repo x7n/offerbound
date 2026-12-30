@@ -27,7 +27,7 @@ import { confirmedAnswers, storyFacts, type Confirmation } from "./protocol";
 import { z } from "zod";
 import { checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
 import { checkSelection, summaryCheck } from "./checkSelection";
-import { sharingFilter } from "./sharingFilter";
+import { sharingFilter, workLine } from "./sharingFilter";
 import { postResume, readResult, readEvents, terminal } from "./events";
 import { compose, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
 import { activeDocument, rewriteFile } from "./documents";
@@ -493,7 +493,8 @@ export function SummaryInterview({ session, task, itemId, question }: {
   const evaluation = summaryCheck(task, itemId);
   if (!evaluation || !model) return null;
   const [item] = evaluation.items;
-  const safe = sharingFilter(record.draft.template);
+  const filter = sharingFilter(record.draft.template);
+  const safe = (value: string) => filter(value, workLine);
   const input = open && safe(answer) && rewriteRequest.safeParse({
     provider: model.provider, engine: model.engine,
     task: { kind: "resumeRewrite", section: item.section, evaluation, document, question: safe(question) ? question : undefined, answer: answer.trim() },
@@ -521,7 +522,7 @@ export function SummaryInterview({ session, task, itemId, question }: {
           if (!draft) throw Error();
           if (draft.question) return {question: draft.question};
           if (!draft.wording || !safe(draft.wording)) throw Error();
-          setRunning("Checking " + (item.section === "summary" ? "Overall" : "Scope"));
+          setRunning("Checking " + (item.section === "summary" ? "professional positioning" : "role context"));
           const validation = checkRequest.parse({ ...input, task: summaryCheck(task, itemId, draft.wording) });
           if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
           const row = await recheck(validation);

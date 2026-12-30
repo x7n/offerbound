@@ -1,5 +1,5 @@
-import { findings } from "./checks";
-import { CircleCheck } from "lucide-react";
+import { findingLabel, findings } from "./checks";
+import { CircleCheck, Pencil } from "lucide-react";
 import type { ReviewChecks } from "./ReviewChecks";
 import {
   createContext, useContext, useId, useLayoutEffect, useRef, useState,
@@ -88,6 +88,7 @@ function Inline({
         onClick={() => setEditing(true)}
       >
         {value || <span>Add {label.toLowerCase()}</span>}
+        {label === "Resume name" && <Pencil size={16} aria-hidden="true" />}
       </button>
     );
   const Control = multiline ? "textarea" : "input";
@@ -156,24 +157,26 @@ function Outcome({itemId}:{itemId?:string}) {
   const checks = useContext(Checks);
   if (!checks) return null;
   const excluded = itemId && checks.exclusion(itemId);
-  if (excluded) return <small className="check-result">{excluded === "privacy"
-    ? "Kept local · Privacy filter matched. Remove personal details to include this text."
-    : "Kept local · Too long. Shorten this text or its role details to include it."}</small>;
-  if (!checks.records) return null;
+  if (excluded) return <small className="check-result">Kept local · {excluded === "profile"
+    ? "Matches Profile. Remove or rephrase personal details."
+    : excluded === "contact" ? "Possible contact details. Review this text."
+    : "Too long. Shorten this text or its role details."}</small>;
+  const notice = itemId && checks.partial.has(itemId) ? <small className="check-result">Some private text stayed local. Review the remaining evidence.</small> : null;
+  if (!checks.records) return notice;
   if (!checks.items.some(i=>i.itemId===itemId)) {
     return itemId && !Object.hasOwn(sections,itemId) ? <small className="check-result">Skipped</small> : null;
   }
   const record = checks.records.find(r=>r.itemId===itemId);
   const gaps = record ? findings(record) : [];
-  return gaps.length ? <aside className="check-gap">
+  return <>{notice}{gaps.length ? <aside className="check-gap">
     {gaps.map((gap, index) => <div key={gap.criterion}>
-      <strong>{gap.criterion}</strong>
+      <strong>{findingLabel(gap)}</strong>
       {(!index || gap.quote !== gaps[0].quote || gap.fieldId !== gaps[0].fieldId) && <> · “{gap.quote}”</>}
       <p>{gap.reason} {gap.question}</p>
     </div>)}
     {itemId && checks.rewrite(itemId)}
   </aside> : <small className="check-result">{record ? "Checked · No gap found" :
-    !checks.live ? "Not checked · Retry evaluation" : checks.active === itemId ? "Checking" : "Waiting"}</small>;
+    !checks.live ? "Not checked · " + checks.incomplete(itemId!) : checks.active === itemId ? "Checking" : "Waiting"}</small>}</>;
 }
 
 function Count({part}:{part:Section}) {
@@ -479,6 +482,7 @@ function followCard(card: HTMLElement, result?: HTMLElement | null) {
 
 export function ResumeReview({
   name,
+  rename,
   completion,
   checks,
   document,
@@ -493,6 +497,7 @@ export function ResumeReview({
   setFollow,
 }: {
   name: string;
+  rename?: (value: string) => void;
   completion?: "local" | "complete" | "partial";
   checks?: ReviewChecks;
   document?: ReviewDocument;
@@ -586,7 +591,9 @@ export function ResumeReview({
       <div ref={header}>
         <small>Resume workspace › {activity ? "Scan" : checks?.live ? "Evaluate" : document ? "Review" : "Scan stopped"}</small>
         <div className="review-row">
-          <h1 tabIndex={-1}>{name}</h1>
+          <h1 tabIndex={-1}>{rename && document && !activity && !checks?.live && !showOriginal
+            ? <Inline label="Resume name" value={name} update={rename} />
+            : name}</h1>
           <div className="actions">
             {!showOriginal && checks?.button}
             <button className="main" disabled={!save || !!activity} onClick={save}>
