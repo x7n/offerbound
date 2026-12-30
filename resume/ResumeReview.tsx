@@ -212,7 +212,7 @@ function RoleContext({id}: {id: string}) {
   const finding = review?.recommendations.find(r => r.evidence[0].fieldId === "roleSummary");
   if (finding) return <aside className="check-gap">
     <span className="summary-finding">{finding.reason} {finding.question}</span>
-    {checks.maskedSummaries.has(id) ? <small>Private details in this summary stay local. Edit it directly.</small> : checks.rewrite(id)}
+    {checks.maskedSummaries.has(id) ? <small>Private details in this summary stay local. Edit it directly.</small> : null}
   </aside>;
   if (review?.summaryState === "pass")
     return <small className="check-result">{checks.maskedSummaries.has(id) ? "Checked visible text only" : "Checked · Clear scope"}</small>;

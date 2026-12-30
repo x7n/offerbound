@@ -549,7 +549,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
   const input = open && safe(answer) && (advice || (shareable(prompt) && shareable(document.markdown) && shareable(task.document.markdown))) && rewriteRequest.safeParse({
     provider: model.provider, engine: model.engine,
     task: advice ? {kind:"resumeRewrite", section:"story", evaluation, document, recommendation:advice, answer:answer.trim()} :
-      { kind: "resumeRewrite", section: item.section === "role" ? "roleSummary" : "summary", evaluation, document, question: prompt, answer: answer.trim() },
+      { kind: "resumeRewrite", section: "summary", evaluation, document, question: prompt, answer: answer.trim() },
   }).data;
   const label = document.filename + " v" + document.version + " · " +
     task.document.filename + " v" + task.document.version;
@@ -593,13 +593,10 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
           const remaining = row.review?.recommendations.find(r => r.evidence.some(e => e.storyId === storyId));
           // A sibling can still need work. In a mixed result require an
           // explicit keep for this story before making Apply available.
-          // A targeted summary check can pass while a different story still has a gap.
-          if (row.state === "pass" || remaining?.action === "keep" ||
-              (rewrite.section === "roleSummary" && row.review?.summaryState === "pass")) return {wording: draft.wording, row};
+          if (row.state === "pass" || remaining?.action === "keep") return {wording: draft.wording, row};
           if (storyId) return {question: remaining?.question ?? remaining?.reason ??
             "This role still has gaps and the selected story was not verified."};
-          const followUp = row.gap?.question ?? row.review?.recommendations.find(r =>
-            r.action === "rework" && r.evidence[0].fieldId === "roleSummary")?.question;
+          const followUp = row.gap?.question;
           if (!followUp || !shareable(followUp)) throw Error();
           return {question:followUp};
         });
@@ -634,8 +631,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
         if (target.detected) target.detected = false;
         target.approved = false;
         if (!supportedNumbers(target)) throw Error();
-      } else if (item.section === "summary") d.template.summary = proposal.wording;
-      else d.companies.flatMap(c => c.roles).find(r => r.id === itemId)!.summary = proposal.wording;
+      } else d.template.summary = proposal.wording;
       const next = checkSelection(d, true, task.document).task;
       (d.earlierEvaluations ??= []).push(prior);
       // A role change affects its stories' context and the career overview.
@@ -647,6 +643,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
       records.push(proposal.row);
       d.evaluation = {
         requestId: proposal.requestId, revision: d.revision, snapshot: JSON.stringify(next),
+        rewriteDocument: document,
         validatedRewrite: proposal.row.state === "pass" ? {itemId, storyId, document} : undefined,
         records, summary: true,
         guideId: next.guideId, version: next.version, rubric: next.rubric, document: next.document,
@@ -665,7 +662,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
   if (!open) return <button disabled={!ready}
     aria-label={story ? "Guide me to rewrite Story " + (role!.stories.indexOf(story) + 1) : undefined}
     onClick={() => setOpen(true)}>{story ? "Guide me to rewrite" :
-      item.section === "role" ? "Guide me through this role summary" : "Guide me through this summary"}</button>;
+      "Guide me through this summary"}</button>;
   if (!story) return <div className="summary-rewrite focused-guide">
     {message && <p role="status">{message}</p>}
     {running ? <div className="actions">
@@ -688,7 +685,7 @@ export function ReviewInterview({ session, task, itemId, question, advice, accep
       </label>
       <small>Use a complete sentence. Keep any qualifications.</small>
       {answer.trim() && !input && <p role="alert">Check the length and remove private details from your answer or rules.</p>}
-      <small>Send this summary, your answer, rules and {item.section === "role" ? "this role’s evidence" : "career evidence and skills"} to {profileLabel(model.provider,model.profileName)} for drafting and checking. Profile stays local. Up to two calls may incur charges.</small>
+      <small>Send this summary, your answer, rules, career evidence and skills to {profileLabel(model.provider,model.profileName)} for drafting and checking. Profile stays local. Up to two calls may incur charges.</small>
       <div className="actions">
         <button className="main" disabled={!ready || !input} onClick={send}>{retry ? "Retry" : "Confirm and continue"}</button>
         <button onClick={close}>Cancel</button>

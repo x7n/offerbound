@@ -150,6 +150,7 @@ export const savedCheck = z.object({
     .optional(),
   revision: z.int().nonnegative(),
   snapshot: z.string(),
+  rewriteDocument: documentSchema(rewriteFile).optional(),
   validatedRewrite: z
     .object({ itemId: id, storyId: id.optional(), document: documentSchema(rewriteFile) })
     .optional(),

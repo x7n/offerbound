@@ -986,7 +986,6 @@ html:has(.studio) {
   > .summary-finding { display: none; }
 }
 .studio .resume-review .focused-guide { background: var(--canvas); }
-.studio .resume-review .review-role:has(> .role-summary .focused-guide) > .role-guide,
-.studio .resume-review :is(.role-summary, #section-summary > div):has(> .check-gap .focused-guide :is(blockquote, .role-diff)) > .inline-value {
+.studio .resume-review #section-summary > div:has(> .check-gap .focused-guide :is(blockquote, .role-diff)) > .inline-value {
   display: none;
 }

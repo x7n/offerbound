@@ -620,15 +620,19 @@ test("legacy per-story findings reopen under the original Markdown", async ({pag
   await card.getByText("See plan",{exact:true}).click();
   await expect(card.locator(".role-review li").first().locator("a")).toHaveText(["Story 1","Story 2"]);
   await expect(card.locator(".role-review li").last()).toContainText("What improved for merchants?");
-  const guide = await start(page,"Guide me through this role",2);
+  await card.getByText("Guide me through this role",{exact:true}).click();
+  await expect(card.getByRole("textbox")).toHaveAccessibleName("What improved for merchants?");
+  await expect(card.locator("blockquote")).toHaveText(stories[2]);
+  await card.getByRole("textbox").fill("Merchants recovered without waiting for support.");
+  const guide = await start(page,"Confirm and continue",2);
   expect(guide).toMatchObject({verdict,evaluation:{items:[role],document:fresh.document},recommendations:current[0].review.recommendations});
   expect(JSON.stringify(guide)).not.toContain("Which deployment change");
   await push(page,{type:"failed",usage:{}},true);
   await expect(card.getByText("Retry",{exact:true})).toBeVisible();
   expect(await start(page,"Retry",3)).toEqual(guide);
-  await push(page,{type:"complete",data:{feedback:{roleId:role.roleId,status:"question",message:"Clarify the change for merchants.",
-    next:{operation:"refine",index:1,question:"What improved for merchants?"},edits:[]},usage:{}}},true);
-  await expect(card.getByRole("textbox")).toHaveAccessibleName("What improved for merchants?");
+  await push(page,{type:"complete",data:{feedback:{roleId:role.roleId,status:"missing",message:"Clarify the change for merchants.",
+    next:{operation:"refine",index:1,question:"Which recovery step changed?"},edits:[]},usage:{}}},true);
+  await expect(card.getByRole("textbox")).toHaveAccessibleName("Which recovery step changed?");
   await expect(card.locator("blockquote")).toHaveText(stories[2]);
   await card.getByText("Cancel guide").click();
   await page.getByText("Resume tools",{exact:true}).click();
@@ -932,60 +936,92 @@ for (const section of ["roleSummary", "summary"] as const) {
     const original = page.locator(".review-role li .inline-value");
     const stories = await original.allTextContents();
     await expect(region.locator(".check-gap")).toContainText(role ? "Who used the platform?" : "Professional positioning");
-    await region.getByText(role ? "Guide me through this role summary" : "Guide me through this summary").click();
-    await expect(region.locator(".focused-guide blockquote")).toHaveText(target.fields[0].text);
-    await expect(region.getByRole("textbox")).toHaveAccessibleName(gap.question);
-    const field = region.getByRole("textbox");
-    await field.fill("Alex Rivera");
-    await expect(region.getByText("Confirm and continue")).toBeDisabled();
-    await field.fill(answer);
-    const send = async (count: number) => {
-      return start(page, count===3 || count===4 ? "Retry" : "Confirm and continue", count);
-    };
-    const input = await send(2);
-    expect(input).toMatchObject({kind: "resumeRewrite", section, answer,
-      document: {version: 4, markdown: guidance},
-      evaluation: {document: {version: 7, markdown: evaluation}, items: [{itemId, section:target.section}]}});
-    expect(JSON.stringify(input)).not.toMatch(canary);
-    expect(JSON.stringify(input).includes("Built the index.")).toBe(!role);
-    const response = {itemId, section, criterion, safe: true, passages: [answer], question: null};
-    await complete({...response, section: role ? "summary" : "roleSummary"});
-    await expect(region.getByText(/No verified proposal/)).toBeVisible();
-    await expect(region.getByText("Proposed wording")).toHaveCount(0);
-    await send(3);
-    await complete({...response, passages: [answer, "Led 35 people."]});
-    await expect(region.getByText("Retry",{exact:true})).toBeVisible();
-    await expect(region.getByText("Apply to working draft")).toHaveCount(0);
-    const validation = async (count: number) => {
-      await send(count);
-      await complete(response);
-      await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(count + 1);
-      const request = await page.evaluate(() => (window as Harness & typeof globalThis).calls.at(-1)!);
-      expect(request.kind).toBe("evaluate");
-      expect(request.document.markdown).toBe(evaluation);
-      expect(request.items).toHaveLength(1);
-      expect(request.items[0]).toMatchObject({section:target.section, itemId, roleId});
-      expect(request.items[0].fields[0]).toEqual({fieldId:section,text:answer});
-      if (role) expect(request.items[0].stories).toEqual(target.stories);
-      expect(JSON.stringify(request)).not.toMatch(canary);
+    if (role) {
+      await expect(region.getByRole("button",{name:/Guide me through/})).toHaveCount(1);
+      await region.getByText("Guide me through this role",{exact:true}).click();
+      await expect(region.locator("blockquote")).toHaveText(gap.quote);
+      await expect(region.getByRole("textbox")).toHaveAccessibleName(gap.question);
+      await region.getByRole("textbox").fill(answer);
+      const input = await start(page,"Confirm and continue",2);
+      expect(input).toMatchObject({section:"role",document:{version:4,markdown:guidance},
+        evaluation:{document:{version:7,markdown:evaluation},items:[target]},
+        pending:{operation:"summary",index:0,question:gap.question,answer}});
+      const proposal = {roleId,status:"proposal",message:"Check your remit.",next:null,
+        edits:[{operation:"summary",index:0,includeOriginal:false,support:null}]};
+      await complete({...proposal,roleId:"other"});
+      await expect(region.getByRole("alert")).toContainText("Could not verify");
+      expect(await start(page,"Retry",3)).toEqual(input);
+      await complete(proposal);
+      await expect(region.locator(".role-summary del")).toHaveText(gap.quote);
+      await expect(region.locator(".role-summary ins")).toHaveText(answer);
+      const check = await start(page,"Check selected changes",4);
+      expect(check.document).toEqual(task.document);
+      expect(check.items).toEqual([{...target,fields:[{fieldId:section,text:answer},...target.fields.slice(1)]}]);
+      await complete({records:[finding(answer,"Which boundary is confirmed?")]});
+      await expect(region.getByText("Apply selected changes")).toHaveCount(0);
+      expect(await start(page,"Follow up",5)).toMatchObject({validationFeedback:"Which boundary is confirmed?"});
+      await complete({...proposal,status:"question",edits:[],next:{index:0,operation:"summary",question:"Which boundary is confirmed?"}});
+      await expect(region.getByRole("textbox")).toHaveAccessibleName("Which boundary is confirmed?");
+      await region.getByText("Back",{exact:true}).click();
+      await start(page,"Check selected changes",6);
+      await complete({records:[pass(target)]});
+      await region.getByText("Apply selected changes").click();
+    } else {
+      await region.getByText("Guide me through this summary").click();
+      await expect(region.locator(".focused-guide blockquote")).toHaveText(target.fields[0].text);
+      await expect(region.getByRole("textbox")).toHaveAccessibleName(gap.question);
+      const field = region.getByRole("textbox");
+      await field.fill("Alex Rivera");
+      await expect(region.getByText("Confirm and continue")).toBeDisabled();
+      await field.fill(answer);
+      const send = async (count: number) => {
+        return start(page, count===3 || count===4 ? "Retry" : "Confirm and continue", count);
+      };
+      const input = await send(2);
+      expect(input).toMatchObject({kind: "resumeRewrite", section, answer,
+        document: {version: 4, markdown: guidance},
+        evaluation: {document: {version: 7, markdown: evaluation}, items: [{itemId, section:target.section}]}});
+      expect(JSON.stringify(input)).not.toMatch(canary);
+      expect(JSON.stringify(input).includes("Built the index.")).toBe(!role);
+      const response = {itemId, section, criterion, safe: true, passages: [answer], question: null};
+      await complete({...response, section: "roleSummary"});
+      await expect(region.getByText(/No verified proposal/)).toBeVisible();
       await expect(region.getByText("Proposed wording")).toHaveCount(0);
-    };
-    await validation(4);
-    await complete({records: [finding(answer,"Which boundary is confirmed?")]});
-    await expect(field).toHaveAccessibleName("Which boundary is confirmed?");
-    await expect(region.getByText("Apply to working draft")).toHaveCount(0);
-    await validation(6);
-    await complete({records: [pass(target)]});
-    await expect(region.getByText("Proposed wording")).toBeVisible();
-    await expect(wording).toHaveText(target.fields[0].text);
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await region.getByText("Apply to working draft").click();
+      await send(3);
+      await complete({...response, passages: [answer, "Led 35 people."]});
+      await expect(region.getByText("Retry",{exact:true})).toBeVisible();
+      await expect(region.getByText("Apply to working draft")).toHaveCount(0);
+      const validation = async (count: number) => {
+        await send(count);
+        await complete(response);
+        await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(count + 1);
+        const request = await page.evaluate(() => (window as Harness & typeof globalThis).calls.at(-1)!);
+        expect(request.kind).toBe("evaluate");
+        expect(request.document.markdown).toBe(evaluation);
+        expect(request.items).toHaveLength(1);
+        expect(request.items[0]).toMatchObject({section:target.section, itemId, roleId});
+        expect(request.items[0].fields[0]).toEqual({fieldId:section,text:answer});
+
+        expect(JSON.stringify(request)).not.toMatch(canary);
+        await expect(region.getByText("Proposed wording")).toHaveCount(0);
+      };
+      await validation(4);
+      await complete({records: [finding(answer,"Which boundary is confirmed?")]});
+      await expect(field).toHaveAccessibleName("Which boundary is confirmed?");
+      await expect(region.getByText("Apply to working draft")).toHaveCount(0);
+      await validation(6);
+      await complete({records: [pass(target)]});
+      await expect(region.getByText("Proposed wording")).toBeVisible();
+      await expect(wording).toHaveText(target.fields[0].text);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await region.getByText("Apply to working draft").click();
+    }
     await expect(wording).toHaveText(answer);
     await expect(region).toContainText(checked);
     expect(await original.allTextContents()).toEqual(stories);
     await expect(page.locator(role ? "#section-summary" : ".role-summary").first()).toContainText(role ? "I build accessible sites." : "Owned the release platform.");
     await expect(page.getByText(/Keeping 1 validated summary/)).toBeVisible();
-    const again = await start(page, role ? "Retry unchecked" : "Evaluate again", 8);
+    const again = await start(page, role ? "Retry unchecked" : "Evaluate again", role ? 7 : 8);
     if (role) {
       expect(again.items.map(i => i.section)).toEqual(["summary"]);
       expect(again.items[0].careerEvidence?.join(" ")).toContain(answer);
@@ -1220,14 +1256,13 @@ test("masked summaries and stories keep distinct context and contribution findin
   }));
   expect(history).not.toMatch(privateData);
   await controlProvider(page);
-  const guide = await start(page,"Guide me through this role");
-  expect(JSON.stringify(guide)).not.toMatch(privateData);
-  await push(page,{type:"complete",data:{usage:{},feedback:{
-    roleId:first.roleId,status:"question",message:"Clarify the problem.",edits:[],
-    next:{operation:"refine",index:1,question:"Which seller problem prompted the work?"}
-  }}},true);
+  await roles.first().getByText("Guide me through this role",{exact:true}).click();
   await expect(roles.first().getByRole("textbox")).toHaveAccessibleName("Which seller problem prompted the work?");
   await expect(roles.first().locator(".role-guide")).not.toContainText(privateData);
+  await roles.first().getByRole("textbox").fill("Sellers lost access to contacts.");
+  const guide = await start(page,"Confirm and continue");
+  expect(JSON.stringify(guide)).not.toMatch(privateData);
+  await push(page,{type:"failed",usage:{}},true);
   await roles.first().getByText("Cancel guide").click();
   expect(logs.join(" ")).not.toMatch(privateData);
   await page.getByRole("tab",{name:"Original"}).click();
@@ -1623,12 +1658,9 @@ test("guided role checks selected changes and preserves the prior version", asyn
   const before = await stored();
   expect(before.versions).toHaveLength(1);
   await expect(card.getByText("Review what you’ll share")).toHaveCount(0);
+  await expect(card.getByRole("button",{name:/Guide me through/})).toHaveCount(1);
+  await card.getByText("Guide me through this role",{exact:true}).click();
   await expect(card.locator(".role-guide")).toContainText("Profile stays local");
-  const first = await start(page,"Guide me through this role",2);
-  expect(first).toMatchObject({verdict:records[0].review!.verdict,recommendations:records[0].review!.recommendations});
-  expect(first).toMatchObject({section:"role",document:{version:4,markdown:guidance},evaluation:{document:task.document,items:[role]}});
-  expect(JSON.stringify(first)).not.toMatch(canary);
-  expect(JSON.stringify(first)).not.toContain(other.roleId!);
   const ask = (operation:string,index:number,question:string,status="question")=>complete({
     roleId:role.roleId,status,message:"Explain the missing evidence.",next:{operation,index,question},edits:[]});
   const field = card.getByRole("textbox");
@@ -1636,33 +1668,38 @@ test("guided role checks selected changes and preserves the prior version", asyn
     await field.fill(value);
     return start(page,"Confirm and continue",n);
   };
-  await ask("summary",0,"What was your personal deployment remit?");
+  await expect(field).toHaveAccessibleName("Which part was yours?");
+  await expect(card.getByText("Which part was yours?",{exact:true})).toHaveCount(1);
   await expect(card.locator("blockquote")).toHaveText("Owned the release platform.");
   await field.fill("Alex Rivera");
   await expect(card.getByText("Confirm and continue")).toBeDisabled();
-  await answer("I helped.",3);
+  const first = await answer("I helped.",2);
+  expect(first).toMatchObject({verdict:records[0].review!.verdict,recommendations:records[0].review!.recommendations});
+  expect(first).toMatchObject({section:"role",document:{version:4,markdown:guidance},evaluation:{document:task.document,items:[role]}});
+  expect(JSON.stringify(first)).not.toMatch(canary);
+  expect(JSON.stringify(first)).not.toContain(other.roleId!);
   await ask("summary",0,"Which deployment step did you own?","missing");
   await expect(field).toHaveAccessibleName("Which deployment step did you own?");
   await card.screenshot({path:test.info().outputPath("role-question.png")});
   const summary = "I owned deployment gates for checkout engineers.";
-  expect(JSON.stringify(await answer(summary,4))).not.toContain("I helped.");
+  expect(JSON.stringify(await answer(summary,3))).not.toContain("I helped.");
   await ask("remove",2,"Should this duty stay?");
-  await start(page,"Add missing evidence",5);
+  await start(page,"Add missing evidence",4);
   await ask("refine",2,"Which decision did you make?");
   await card.getByText("Back",{exact:true}).click();
-  await start(page,"Keep unchanged",6);
+  await start(page,"Keep unchanged",5);
   await ask("refine",3,"What improved for users?");
   await card.getByText("Back",{exact:true}).click();
-  await start(page,"Agree to remove",7);
+  await start(page,"Agree to remove",6);
   await ask("refine",3,"What improved for users?");
   const result = "Releases recovered without manual intervention.";
-  await answer(result,8);
+  await answer(result,7);
   await ask("add",0,"What separate launch problem did you solve?");
   const action = "When releases stalled, I built a queue inspector.";
-  await answer(action,9);
+  await answer(action,8);
   await ask("add",0,"What changed for operators?");
   const outcome = "Operators could identify stuck jobs.";
-  await answer(outcome,10);
+  await answer(outcome,9);
   await complete({roleId:role.roleId,status:"proposal",message:"Review the supported changes.",next:null,
     edits:[{index:0,operation:"summary",includeOriginal:false,support:null},{index:1,operation:"combine",includeOriginal:true,support:null},
       {index:2,operation:"remove",includeOriginal:false,support:null},{index:3,operation:"refine",includeOriginal:true,support:null},
@@ -1672,14 +1709,14 @@ test("guided role checks selected changes and preserves the prior version", asyn
   expect(await card.locator(".role-diff .choice").evaluateAll(labels=>labels.every(l=>l.scrollWidth<=l.clientWidth))).toBe(true);
   await card.screenshot({path:test.info().outputPath("role-diff.png")});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  const full = await start(page,"Check selected changes",11);
+  const full = await start(page,"Check selected changes",10);
   expect(full.items).toHaveLength(1);
   expect(full.items[0].stories!.map(s=>s.storyId)).toEqual([refs[0].storyId,refs[1].storyId,refs[4].storyId,expect.any(String)]);
   await complete({records:[pass(full.items[0])]});
   await expect(card.getByText("Apply selected changes")).toBeVisible();
   await card.getByLabel(/Remove from this draft/).uncheck();
   await expect(card.getByText("Apply selected changes")).toHaveCount(0);
-  const partial = await start(page,"Check selected changes",12);
+  const partial = await start(page,"Check selected changes",11);
   expect(partial.items[0].stories![2].storyId).toBe(refs[3].storyId);
   await complete({records:[pass(partial.items[0])]});
   await card.getByText("Apply selected changes").click();
@@ -1706,6 +1743,7 @@ test("one-role guide skips unsupported examples, rejects overlapping edits and c
   expect(task.items).toHaveLength(1);
   const [role] = task.items;
   const records = outcomes(task);
+  records[0].review!.recommendations[0].question = null;
   const complete = (feedback:unknown)=>push(page,{type:"complete",data:{feedback,usage:{}}},true);
   await complete({records});
   const card = page.locator(".review-role");
@@ -1760,36 +1798,138 @@ test("focused role summary accepts clear scope despite an independent story gap"
   const summary = {action:"rework" as const,reason:"Personal scope is unclear.",question,
     evidence:[{storyId:null,fieldId:"roleSummary",quote:original}]};
   records[0].review!.summaryState = "gap";
+  records[0].review!.recommendations[0].question = null;
   records[0].review!.recommendations.push(summary);
   const complete = (feedback:unknown)=>push(page,{type:"complete",data:{feedback,usage:{}}},true);
   await complete({records});
   const card = page.locator(".review-role").first();
   const answer = "I owned preflight checks for product teams.";
   await expect(card.locator(".role-summary [title]")).toHaveCount(0);
-  await card.getByText("Guide me through this role summary").click();
+  await expect(card.getByRole("button",{name:/Guide me through/})).toHaveCount(1);
+  await page.evaluate(()=>{(window as Harness & typeof globalThis).hang=true;});
+  const started = Date.now();
+  await card.getByText("Guide me through this role",{exact:true}).click();
   const field = card.getByRole("textbox");
   await expect(field).toBeFocused();
   await expect(field).toHaveAccessibleName(question);
+  await expect(card.locator("blockquote")).toHaveText(original);
+  test.info().annotations.push({type:"Local guide opening in ms",description:String(Date.now()-started)});
+  expect(await page.evaluate(()=>(window as Harness & typeof globalThis).calls.length)).toBe(1);
   await field.fill("I helped.");
   const weak = await start(page,"Confirm and continue",2);
   expect(JSON.stringify(weak)).not.toContain("sibling@work.test");
-  expect(weak).toMatchObject({section:"roleSummary",question,evaluation:{items:[role]}});
+  expect(weak).toMatchObject({section:"role",pending:{index:1,operation:"summary",question,answer:"I helped."},evaluation:{items:[role]}});
+  await card.getByText("Stop",{exact:true}).click();
+  expect(await start(page,"Retry",3)).toEqual(weak);
   const follow = "Which preflight checks did you own?";
-  await complete({itemId:role.itemId,section:"roleSummary",criterion:"Scope",safe:false,passages:[],question:follow});
+  await complete({roleId:role.itemId,status:"missing",message:"Clarify your remit.",edits:[],next:{operation:"summary",index:1,question:follow}});
   await expect(field).toHaveAccessibleName(follow);
-  await expect(field).toHaveValue("I helped.");
   await field.fill(answer);
   await card.screenshot({path:test.info().outputPath("summary-question.png")});
-  const full = await start(page,"Confirm and continue",3);
-  expect(full).toMatchObject({question:follow,answer});
+  const full = await start(page,"Confirm and continue",4);
+  expect(full).toMatchObject({pending:{question:follow,answer}});
   expect(JSON.stringify(full)).not.toContain("I helped.");
-  await complete({itemId:role.itemId,section:"roleSummary",criterion:"Scope",safe:true,passages:[answer],question:null});
-  await expect.poll(()=>page.evaluate(()=>(window as Harness & typeof globalThis).calls.length)).toBe(4);
-  await complete({records:[storyOnly]});
+  await complete({roleId:role.itemId,status:"proposal",message:"Review the summary.",next:null,
+    edits:[{operation:"summary",index:1,includeOriginal:false,support:null}]});
   await expect(card.locator("del")).toHaveText(original);
   await expect(card.locator("ins")).toHaveText(answer);
-  await card.getByText("Apply to working draft").click();
+  const check = await start(page,"Check selected changes",5);
+  expect(check.items[0].stories).toEqual(role.stories);
+  expect(check.document).toEqual(task.document);
+  await complete({records:[storyOnly]});
+  await card.getByText("Apply selected changes").click();
   await expect(card.locator(".role-summary .inline-value")).toHaveText(answer);
   await expect(card.locator(".role-diff")).toHaveCount(0);
   await expect(card).toContainText(storyOnly.review!.verdict);
+});
+
+for (const action of ["combine","omit"] as const) {
+  test("immediate guide for " + action + " alone",async({page})=>{
+    await upload(page);
+    const task = await start(page);
+    const records = outcomes(task);
+    const role = task.items[0];
+    const evidence = role.stories!.slice(0,action==="combine"?2:1).map(s=>({
+      storyId:s.storyId,fieldId:"contribution",quote:s.fields[0].text,
+    }));
+    records[0].review!.recommendations = [{action,evidence,reason:"This repeats release work.",question:null}];
+    await push(page,{type:"complete",data:{feedback:{records},usage:{}}},true);
+    const card = page.locator(".review-role").first();
+    await card.getByText("Guide me through this role",{exact:true}).click();
+    await expect(card.locator(".role-guide")).toContainText("Profile stays local");
+    expect(await page.evaluate(()=>(window as Harness & typeof globalThis).calls.length)).toBe(1);
+    if (action==="combine") {
+      await expect(card.locator("ins")).toHaveText("Built release tools. Reduced build time.");
+      await expect(card.getByText("Apply selected changes")).toHaveCount(0);
+      const check = await start(page,"Check selected changes",2);
+      expect(check.items).toHaveLength(1);
+      expect(check.items[0].itemId).toBe(role.itemId);
+      await push(page,{type:"complete",data:{feedback:{records:[pass(check.items[0])]},usage:{}}},true);
+      await expect(card.getByText("Apply selected changes")).toBeEnabled();
+    } else {
+      await expect(card.locator("blockquote")).toHaveText(evidence[0].quote);
+      await expect(card.getByText("Add missing evidence")).toBeVisible();
+      await expect(card.getByText("Agree to remove")).toBeVisible();
+      const input = await start(page,"Keep unchanged",2);
+      expect(input).toMatchObject({pending:{operation:"remove",choice:"keep",index:0}});
+      await push(page,{type:"complete",data:{feedback:{roleId:role.roleId,status:"complete",
+        message:"Kept the original.",next:null,edits:[]},usage:{}}},true);
+    }
+    await card.getByText("Cancel guide").click();
+    await expect(card.locator(".role-summary + ul .inline-value")).toHaveText(["Built release tools.","Reduced build time."]);
+  });
+}
+
+test("changed guide rules require a bounded request and support stop and retry",async({page})=>{
+  await upload(page);
+  const task = await start(page);
+  await push(page,{type:"complete",data:{feedback:{records:outcomes(task)},usage:{}}},true);
+  await expect(page.locator(".check-bar")).toContainText("5/5");
+  const markdown = "# Interview\nCheck which audience benefited.";
+  await page.getByRole("navigation").getByRole("link",{name:"Settings"}).click();
+  await page.getByRole("button",{name:/story-rewrite.md/}).click();
+  await page.getByRole("dialog").getByRole("textbox").fill(markdown);
+  await page.getByText("Save changes",{exact:true}).click();
+  await page.goBack();
+  const card = page.locator(".review-role").first();
+  await expect(card.locator(".role-guide")).toContainText("Profile stays local");
+  await page.clock.install();
+  await page.evaluate(()=>{(window as Harness & typeof globalThis).hang=true;});
+  const request = await start(page,"Guide me through this role",2);
+  expect(request.document.markdown).toBe(markdown);
+  await expect(card.getByText(/Preparing a question/)).toBeVisible();
+  await page.clock.fastForward(31000);
+  await expect(card.getByRole("alert")).toContainText("30 seconds");
+  expect(await start(page,"Retry",3)).toEqual(request);
+  await card.getByText("Stop",{exact:true}).click();
+  await push(page,{type:"complete",data:{feedback:{roleId:task.items[0].roleId,status:"question",
+    message:"Identify who benefited.",next:{index:0,operation:"refine",question:"Which team benefited?"},edits:[]},usage:{}}},true);
+  await expect(card.getByRole("alert")).toContainText("Stopped");
+  await expect(card.getByRole("textbox")).toHaveCount(0);
+  await card.getByText("Cancel guide").click();
+});
+
+test("immediate guide preserves evaluation order and a later summary question",async({page})=>{
+  await upload(page);
+  const task = await start(page);
+  const records = outcomes(task);
+  const role = task.items[0];
+  const question = "Which part of the platform did you own?";
+  const review = records[0].review!;
+  review.summaryState = "gap";
+  review.recommendations.push({action:"rework",reason:"Clarify personal remit.",question,
+    evidence:[{storyId:null,fieldId:"roleSummary",quote:role.fields[0].text}]});
+  await push(page,{type:"complete",data:{feedback:{records},usage:{}}},true);
+  const card = page.locator(".review-role").first();
+  await card.getByText("Guide me through this role",{exact:true}).click();
+  await expect(card.getByRole("textbox")).toHaveAccessibleName(review.recommendations[0].question!);
+  await start(page,"Skip",2);
+  await push(page,{type:"complete",data:{feedback:{roleId:role.roleId,status:"question",message:"Clarify personal remit.",
+    next:{operation:"summary",index:1,question:"Which component was yours?"},edits:[]},usage:{}}},true);
+  await expect(card.getByRole("textbox")).toHaveAccessibleName(question);
+  await expect(card.getByText(question,{exact:true})).toHaveCount(1);
+  await expect(card.locator("blockquote")).toHaveText(role.fields[0].text);
+  await expect(card.locator(".role-summary + ul > li")).toHaveCount(2);
+  await card.getByText("Cancel guide").click();
+  await expect(card.locator(".role-summary .check-gap")).toContainText(question);
 });

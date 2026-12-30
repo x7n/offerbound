@@ -128,20 +128,87 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
       pending: next && choice ? { ...next, choice, answer: choice === "answer" ? answer.trim() : "" } : null,
     };
   }
+  // The evaluator already prioritized and grounded these recommendations.
+  // Never replay a question against different evidence or changed instructions.
+  const saved = record.draft.evaluation;
+  const rules =
+    saved?.rewriteDocument ?? saved?.validatedRewrite?.document ?? activeDocument(undefined, rewriteFile);
+  const currentRules =
+    saved?.version === task.version &&
+    JSON.stringify(saved.document) === JSON.stringify(task.document) &&
+    JSON.stringify(rules) === JSON.stringify(document);
+  function openingStep(): Step | undefined {
+    if (!currentRules) return;
+    const recommendations = review.recommendations;
+    for (const [index, r] of recommendations.entries()) {
+      if (r.action === "keep" || (!r.question && r.action !== "omit")) continue;
+      if (
+        r.action === "rework" &&
+        role.summary &&
+        role.summary !== item.fields.find((f) => f.fieldId === "roleSummary")?.text
+      )
+        continue;
+      const operation = r.action === "rework" ? "summary" : r.action === "omit" ? "remove" : r.action;
+      const question = r.question ?? r.reason;
+      if (!safe(question) || !safe(r.reason)) continue;
+      return {
+        history: [],
+        result: {
+          roleId,
+          status: "question",
+          message: r.reason,
+          next: { index, operation, question },
+          edits: [],
+        },
+      };
+    }
+    if (recommendations.every((r) => r.action === "combine" || r.action === "keep")) {
+      const edits: GuideResult["edits"] = recommendations.flatMap((r, index) =>
+        r.action === "combine" ? [{ operation: "combine", index, includeOriginal: true, support: null }] : [],
+      );
+      try {
+        const changes = changesFor(record, inputFor(), edits, []);
+        return {
+          history: [],
+          changes,
+          result: { roleId, status: "proposal", message: review.verdict, next: null, edits },
+        };
+      } catch {
+        // Protected or incomplete passages cannot be combined locally.
+        return;
+      }
+    }
+  }
+  const opening = !steps.length && !busy && !retry ? openingStep() : undefined;
+  function begin() {
+    if (!opening) return send();
+    setSteps([opening]);
+    setSelected(opening.changes ?? []);
+  }
   async function send(choice?: Turn["choice"] | "check") {
     if (disabled || activeRef.current || request.current || (choice === "answer" && !valid)) return;
     const controller = new AbortController();
     request.current = controller;
+    const starting = !steps.length;
+    const timer = starting
+      ? window.setTimeout(() => controller.abort(new DOMException("Timed out", "TimeoutError")), 30000)
+      : undefined;
     setBusy(
       choice === "check"
         ? "Checking the selected role"
         : choice === "answer"
           ? "Checking your answer"
-          : "Reviewing this role",
+          : starting
+            ? "Preparing a question from this role and the current rules"
+            : "Reviewing this role",
     );
     setRetry(undefined);
     setError("");
     try {
+      if (![document.markdown, task.document.markdown].every(safe)) {
+        setError("Remove private details from the runbooks in Settings before sharing.");
+        return;
+      }
       const engine = { provider: model.provider, engine: model.engine };
       if (choice === "check") {
         const { check } = materialize(record, task, roleId, selected);
@@ -156,7 +223,8 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
           () => {},
           (value) => value as CheckRecord,
         );
-        if (row.state === "pass") {
+        const summaryOnly = selected.length === 1 && selected[0].operation === "summary";
+        if (row.state === "pass" || (summaryOnly && row.review?.summaryState === "pass")) {
           setVerified({
             row,
             requestId,
@@ -165,15 +233,13 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
           });
           setFeedback("");
         } else {
-          const gap = row.review?.recommendations.find((r) => r.action !== "keep");
+          const gap = row.review?.recommendations.find((r) =>
+            summaryOnly ? r.action === "rework" : r.action !== "keep",
+          );
           setFeedback(gap?.question ?? gap?.reason ?? row.review!.verdict);
         }
       } else {
         const guide = inputFor(choice);
-        if (![guide.document.markdown, guide.evaluation.document.markdown].every(safe)) {
-          setError("Remove private details from the runbooks in Settings before sharing.");
-          return;
-        }
         const input = rewriteRequest.parse({ ...engine, task: guide });
         setCalls((n) => n + 1);
         const { proposal } = await runRewrite(
@@ -184,6 +250,17 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
           () => {},
           (value) => {
             const step = readGuide(guide, value);
+            const target = step.result.next;
+            if (
+              step.result.status === "question" &&
+              target?.operation === "summary" &&
+              !guide.validationFeedback &&
+              !step.history.some((t) => t.operation === "summary") &&
+              guide.pending?.operation !== "summary" &&
+              currentRules
+            ) {
+              target.question = guide.recommendations[target.index].question ?? target.question;
+            }
             if (!safe(step.result.message) || (step.result.next && !safe(step.result.next.question)))
               throw Error();
             return {
@@ -205,12 +282,15 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
       }
     } catch {
       setError(
-        controller.signal.aborted
-          ? "Stopped. Sent text cannot be recalled."
-          : "Could not verify this step. Check the evidence and connection or retry.",
+        controller.signal.reason?.name === "TimeoutError"
+          ? "The agent did not respond within 30 seconds. Retry or cancel the guide."
+          : controller.signal.aborted
+            ? "Stopped. Sent text cannot be recalled."
+            : "Could not verify this step. Check the evidence and connection or retry.",
       );
       setRetry(choice ?? "start");
     } finally {
+      window.clearTimeout(timer);
       request.current = null;
       setBusy("");
     }
@@ -236,7 +316,8 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
         requestId: checked.requestId,
         revision: draft.revision,
         snapshot: JSON.stringify(next),
-        validatedRewrite: { itemId: roleId, document },
+        rewriteDocument: document,
+        validatedRewrite: checked.row.state === "pass" ? { itemId: roleId, document } : undefined,
         records,
         summary: true,
         guideId: next.guideId,
@@ -326,6 +407,12 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
       const action = [actionNames[r.action], positions.join(" + ")].filter(Boolean).join(" ");
       return r.action === "combine" ? action + " · " + r.reason : action;
     });
+  const disclosure = (
+    <small>
+      Send this role, recommendations, rules and confirmed answers to{" "}
+      {profileLabel(model.provider, model.profileName)}. Profile stays local. Charges may apply.
+    </small>
+  );
   const cancel = (
     <button
       onClick={() => {
@@ -351,22 +438,24 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
             <strong>Role assessment</strong>
             <p>{review.verdict}</p>
             <small>{plan.join(" · ")}</small>
-            <small>
-              Send this role, recommendations, rules and confirmed answers to{" "}
-              {profileLabel(model.provider, model.profileName)}. Profile stays local. Charges may apply.
-            </small>
+            {!currentRules && (
+              <small>Rules changed. The agent will use the current rules to prepare a question.</small>
+            )}
+            {!opening && disclosure}
             {error && <p role="alert">{error}</p>}
             <div className="actions">
               {retryAction ?? (
-                <button className="main" disabled={disabled} onClick={() => send()}>
+                <button className="main" disabled={disabled} onClick={begin}>
                   Guide me through this role
                 </button>
               )}
               {retry && cancel}
-              <details>
-                <summary>See plan</summary>
-                {details}
-              </details>
+              {review.recommendations.some((r) => r.evidence[0].fieldId !== "roleSummary") && (
+                <details>
+                  <summary>See plan</summary>
+                  {details}
+                </details>
+              )}
               {metadata}
             </div>
           </>
@@ -375,6 +464,7 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
             <strong tabIndex={-1}>
               {next ? names[next.operation] : changes ? "Review changes in place" : "No changes proposed"}
             </strong>
+            {next && plan.length > 1 && <small>{plan.join(" · ")}</small>}
             {result && <p role="status">{result.message}</p>}
             {next && advice && (
               <>
@@ -388,7 +478,8 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
                   ))}
                 {next.operation === "remove" ? (
                   <>
-                    <p>{next.question}</p>
+                    {next.question !== result?.message && <p>{next.question}</p>}
+                    {!calls && disclosure}
                     <div className="actions">
                       <button disabled={disabled} onClick={() => send("remove")}>
                         {retry === "remove" ? "Retry: Agree to remove" : "Agree to remove"}
@@ -422,11 +513,14 @@ export function RoleGuide({ session, task, role, review, acceptsResult, details,
                 )}
               </>
             )}
+            {!calls && next?.operation !== "remove" && disclosure}
             {metadata}
             {changes && (
               <p>
                 {checked
-                  ? "Selected role checked. Apply only the changes you approve."
+                  ? checked.row.state === "pass"
+                    ? "Selected role checked. Apply only the changes you approve."
+                    : "Summary checked. Separate story findings remain."
                   : "Uncheck changes to keep the original wording. Check the selected role before applying."}
               </p>
             )}

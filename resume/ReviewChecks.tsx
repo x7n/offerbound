@@ -195,6 +195,7 @@ export function useReviewChecks(
           batches,
           rubric: task.rubric,
           document: task.document,
+          rewriteDocument: retry ? previous?.rewriteDocument : activeDocument(workspace.plan.documents, rewriteFile),
           guideId: task.guideId,
           version: task.version,
           revision: record.draft.revision,
@@ -395,12 +396,9 @@ export function useReviewChecks(
           The saved quote no longer matches shareable evidence. <a href={"#story-" + storyId}>Check this story</a> and evaluate again.
         </small>;
       }
-      const question = advice ? advice.question ?? "What fact can you confirm to address this recommendation?" : row?.review?.recommendations.find(r =>
-        r.action === "rework" && r.evidence[0].fieldId === "roleSummary")?.question ?? row?.gap?.question;
-      if (!previous || !question || live || stale || !model ||
-        (target?.section !== "role" && target?.section !== "summary")) return null;
-      if (!storyId && (historical || selected.maskedSummaries.has(itemId) ||
-        (target.section === "summary" && selected.partial.has(itemId)))) return null;
+      const question = advice ? advice.question ?? "What fact can you confirm to address this recommendation?" : row?.gap?.question;
+      if (!previous || !question || live || stale || !model) return null;
+      if (!advice && (target?.section !== "summary" || historical || selected.partial.has(itemId))) return null;
       const document = task.document;
       if (!document) return null;
       return <ReviewInterview
