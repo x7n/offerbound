@@ -731,10 +731,11 @@ test("shared durations must agree across the introduction and list", () => {
   const draft = { stages: [{ name: "Onsite", rounds: [
     { source: "coding", type: "Coding" }, { source: "behavioral", type: "Behavioral" },
   ] }] };
-  for (const [amount, minutes] of [["sixty minutes.", undefined], ["thirty minutes.", 30],
+  for (const [amount, minutes, correction] of [["sixty minutes.", undefined], ["thirty minutes.", 30],
+    ["sixty minutes.", undefined, "Actually, "],
     ["45 minutes?", undefined], ["about thirty minutes?", undefined], ["TBD.", undefined],
     ["thirty minutes. Each interview will be", undefined], ["thirty minutes. Each round is 30?", undefined]] as const) {
-    const description = "Onsite with two rounds, each round is thirty minutes, including coding and behavioral. Each round is " + amount;
+    const description = "Onsite with two rounds, each round is thirty minutes, including coding and behavioral. " + (correction ?? "") + "Each round is " + amount;
     const prefixes: unknown[] = [];
     const emit = project({ kind: "process", description }, event => {
       if (event.type === "process") prefixes.push(event.draft);
@@ -1761,12 +1762,15 @@ test("sentence lists retain named rounds, scoped times and participant alternati
 test("repeated shared declarations agree before a timed group is published", () => {
   const rounds = ["coding", "behavioral", "system design"].map(source => ({ source, type: "Other" }));
   for (const [second, minutes] of [
-    ["is sixty minutes", undefined], ["is about sixty minutes", undefined], ["is 30 minutes", 30],
-    ["will be sixty minutes", undefined], ["will be 30 minutes", 30], ["with sixty minutes", undefined],
-    ["is 45 minutes?", undefined], ["is TBD", undefined], ["is thirty sixty minutes", undefined],
-    ["is 30 60 minutes", undefined], ["will be about thirty sixty minutes", undefined],
+    ["Each round is sixty minutes", undefined], ["Each round is about sixty minutes", undefined], ["Each round is 30 minutes", 30],
+    ["Each round will be sixty minutes", undefined], ["Each round will be 30 minutes", 30], ["Each round with sixty minutes", undefined],
+    ["Each round is 45 minutes?", undefined], ["Each round is TBD", undefined], ["Each round is thirty sixty minutes", undefined],
+    ["Each round is 30 60 minutes", undefined], ["Each round will be about thirty sixty minutes", undefined],
+    ["Actually, each round is sixty minutes", undefined],
+    ["Wait a moment - every interview is 60 minutes", undefined],
+    ["On second thought each round is thirty minutes", 30],
   ] as const) {
-    const group = "Onsite: coding and behavioral. Each round is thirty minutes. Each round " + second;
+    const group = "Onsite: coding and behavioral. Each round is thirty minutes. " + second;
     for (const more of [false, true]) {
       const description = group + (more ? ", and system design, each 45 minutes." : second.endsWith("?") ? "" : ".");
       const draft = { stages: [{ name: "Onsite", rounds: rounds.slice(0, more ? 3 : 2) }] };

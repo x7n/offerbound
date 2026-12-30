@@ -1,4 +1,4 @@
-import { actionVerb, bullet, extractUrls, phoneText } from "./roles.ts";
+import { actionVerb, bullet, extractUrls, formattedLabel, phoneText, qualifiedLabel } from "./roles.ts";
 
 // Every run between boundaries is a verbatim slice of the same source field.
 // Keep boundaries in place through batching, retries and quote validation.
@@ -13,19 +13,22 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const marker = bullet.source.slice(1);
-export const references = /\b_*(?:references?|referees?)(?=\b|_)/i;
+const references = /\b_*(?:references?|referees?)(?=\b|_)/i;
 const suffix = String.raw`[*_~\x60\]]*(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*`;
 const separator = String.raw`(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|\t|\s{2,})`;
-const heading = String.raw`(?<reference>${references.source}${suffix}(?:${separator}|\s*[,，;\p{Pd}]|(?=[ \t]*(?:[\r\n]|$))|(?=${marker})))`;
+const heading = String.raw`${references.source}${suffix}(?:${separator}|\s*[,，;\p{Pd}]|(?=[ \t]*(?:[\r\n]|$))|(?=${marker}))`;
 const contact = String.raw`(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa)${suffix}${separator}`;
-const label = new RegExp(String.raw`(?:${heading}|\b${contact})\s*[*_~\x60]*`, "giu");
-function referenceList(text: string) {
+const label = new RegExp(String.raw`(?:${heading}|\b${contact}|${qualifiedLabel.source}|${formattedLabel.source})\s*[*_~\x60]*`, "iu");
+
+export function hasPrivateLabel(value: string) {
+  return references.test(value) || label.test(value);
+}
+
+function privateList(text: string) {
   const sentence = text.match(/(?<=[.!?])\s+([A-Za-z]+[ \t]+[\p{Ll} \t-]+[.!?])\s*$/u);
   return sentence && actionVerb.test(sentence[1]) ? text.slice(0, sentence.index) : text;
 }
-const referenceSeparator = new RegExp(String.raw`[,，;|\t\n]|${marker}`, "gu");
-const labeledValue = /^[^\n;|•·▪●◦\t!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z]))\.(?:\s|$)|[\n;|•·▪●◦\t!?]|$)/iu;
-
+const listSeparator = new RegExp(String.raw`[,，;|\t\n]|${marker}`, "gu");
 // Match concrete spans in work prose. The more conservative safeLine rules
 // still govern scan, Profile and supporting sections.
 export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<string>) {
@@ -49,22 +52,26 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
     next = offset + value.length;
     add(offset, value);
   }
-  // Preserve prose immediately following a known address, handle or number.
-  // For a labeled free-text value, stop at the next sentence or list boundary.
-  const starts = new Set(spans.map(([start]) => start));
-  const labels = [...text.matchAll(label)];
-  for (const [index, match] of labels.entries()) {
-    const start = match.index + match[0].length;
-    spans.push([match.index, start]);
-    if (match.groups?.reference) {
-      const next = labels[index + 1];
-      const list = referenceList(text.slice(start, next?.groups?.reference ? next.index : undefined));
-      add(start, list);
-      for (const entry of list.split(referenceSeparator)) {
-        const name = entry.trim().replace(/\.$/, "");
-        if (name) hidden?.add(name.toLowerCase());
-      }
-    } else if (!starts.has(start)) add(start, text.slice(start).match(labeledValue)?.[0].trimEnd() ?? "");
+  const known = new Map(spans);
+  const labels = [];
+  const matches = new RegExp(label.source, "giu");
+  for (const sentence of text.matchAll(/.+?(?:[.!?](?=\s)|$)/gs)) {
+    for (const match of sentence[0].matchAll(matches)) {
+      const index = sentence.index + match.index;
+      labels.push({ index, start: index + match[0].length, reference: references.test(match[0]) });
+    }
+  }
+  for (const [index, { index: from, start, reference }] of labels.entries()) {
+    spans.push([from, start]);
+    const value = text.slice(start, labels[index + 1]?.index);
+    const end = known.get(start);
+    if (!reference && end && /^[ \t]+\p{Ll}+[ \t]+[\p{Ll} -]+[.!?]?\s*$/u.test(value.slice(end - start))) continue;
+    const list = privateList(value);
+    add(start, list);
+    for (const entry of list.split(listSeparator)) {
+      const name = entry.trim().replace(/\.$/, "");
+      if (/\p{L}/u.test(name)) hidden?.add(name.toLowerCase());
+    }
   }
   if (!spans.length) return text;
   let end = 0, result = "";

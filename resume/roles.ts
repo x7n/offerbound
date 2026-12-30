@@ -56,7 +56,7 @@ const privateToken = new RegExp(
   String.raw`\b(?!${technologyReference})(?:${privateLabels})\b`,
   "giu",
 );
-const qualifiedLabel = new RegExp(
+export const qualifiedLabel = new RegExp(
   String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
   "iu",
 );
@@ -64,7 +64,7 @@ const privateLabel = new RegExp(
   String.raw`\b(?:${privateLabels})(?:\s*[:：=＝|·•▪●◦\p{Pd}]|\t|\s{2,})|(?:^|[,，|·•▪●◦;:：>\[(])\s*(?:${privateLabels})\s*$`,
   "iu",
 );
-const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${privateLabels})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "iu");
+export const formattedLabel = new RegExp(String.raw`[*_~\x60\[]\s*(?:${privateLabels}|(?!${technology}\s*[*_~\x60\]])(?:${privateLabels})\b[^*_~\x60\]\n]*)\s*[*_~\x60\]]`, "iu");
 const privateLine =
   /@|https?:|!\[[^\]]*\]\(|\b\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b/i;
 export const markdownLink = /\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;

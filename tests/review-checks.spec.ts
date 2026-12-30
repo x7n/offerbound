@@ -2072,10 +2072,10 @@ test("role evaluation masks titled references through initials", async ({ page }
   await upload(page, source);
   await page.getByRole("button", { name: /^Edit Role summary,/ }).first().click();
   const field = page.getByLabel("Role summary", { exact: true });
-  await field.fill(await field.inputValue() + " References • Dr. Quinn Lake. Referees\tDr. Drew Hill.\n- Dr. Jordan Birch.\nDr. Morgan Vale. Dr. Jessie Grove.\nReferences\nDr. Taylor West.\nReferences (professional)\nDr. Cory Lake.");
+  await field.fill(await field.inputValue() + " References for this role: Dr. Avery Finch. References • Dr. Quinn Lake. Referees\tDr. Drew Hill.\n- Dr. Jordan Birch.\nDr. Morgan Vale. Dr. Jessie Grove.\nReferences\nDr. Taylor West.\nReferences (professional)\nDr. Cory Lake.");
   await field.press("Enter");
   const task = await start(page);
-  expect(checkMessage(task)).not.toMatch(/Quinn Lake|Drew Hill|Jordan Birch|Morgan Vale|Jessie Grove|Taylor West|Cory Lake/);
+  expect(checkMessage(task)).not.toMatch(/Avery Finch|Quinn Lake|Drew Hill|Jordan Birch|Morgan Vale|Jessie Grove|Taylor West|Cory Lake/);
   expect(checkMessage(task)).toContain("Built tools for sellers");
   expect(checkMessage(task)).not.toMatch(/Casey|Brook|Morgan|Lee|Robin|Park|Sam Reed/);
   expect(checkMessage(task)).toContain("Managed releases.");
@@ -2106,7 +2106,8 @@ test("assignment skills keep the whole reference list private across import and 
   const role = fields.companies[0].roles[0];
   expect(role.skills?.join(" ")).toContain("Morgan Lee");
   for (const skills of [role.skills, ["Rust", "References: Dr. Casey Brook", "Dr. Morgan Lee"],
-    ["Rust", "References", "Dr. Casey Brook", "Dr. Morgan Lee"]]) {
+    ["Rust", "References", "Dr. Casey Brook", "Dr. Morgan Lee"],
+    ["Rust", "Contact person: Dr. Casey Brook", "Dr. Morgan Lee"]]) {
     role.skills = skills;
     const draft = { ...fields, revision: 0, receipts: [], findings: [] };
     const original = structuredClone(draft);
@@ -2141,4 +2142,26 @@ test("saved Resume tools confirmations keep the applied wording in role evaluati
   const item = task.items.find(i => i.itemId === role.id)!;
   expect(item.stories![0].fields).toContainEqual({ fieldId: "wording", text: wording });
   expect(story).toMatchObject({ contribution, approved: false });
+});
+
+test("qualified private labels mask complete lists across role and rewrite requests", () => {
+  for (const label of ["References for this role", "Contact person", "Referees for project", "Name of manager"]) {
+    for (const separator of [":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  "]) {
+      const draft = fixture();
+      const role = draft.companies[0].roles[0];
+      const story = role.stories[0];
+      const list = label + separator + " Avery Finch; Casey Brook\nMorgan Lee.";
+      const text = "Managed releases. " + list;
+      role.team = role.summary = story.contribution = story.context = story.outcome = story.wording = text;
+      role.skills = ["Rust", list];
+      const selected = checkSelection(draft, true);
+      const { requests } = planChecks(selected, { provider: "codex", engine: "gpt-6.2-sol" });
+      const retry = retryChecks(requests, selected.task.items.filter(i => i.roleId).map(pass));
+      for (const task of [selected.task, ...retry.map(r => r.task), summaryCheck(selected.task, "summary", checkEnvelope)!,
+        rewriteCheck(selected.task, role.id!, checkEnvelope, story.id)!]) {
+        expect(checkMessage(task)).toContain("Managed releases.");
+        expect(checkMessage(task)).not.toMatch(/Avery Finch|Casey Brook|Morgan Lee/);
+      }
+    }
+  }
 });

@@ -12,7 +12,7 @@ import {
 } from "./checks";
 import { safeLine } from "./roles";
 import { scanFieldLimit } from "./scan";
-import { maskContacts, references } from "./rolePrivacy";
+import { maskContacts, hasPrivateLabel } from "./rolePrivacy";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import type { Draft } from "./store";
 
@@ -150,7 +150,7 @@ export function checkSelection(
         : values.map(value => project(value, role.id!)).filter(Boolean);
       const headingParts = projectDetails(details);
       const tokens = role.skills ?? [];
-      const skills = projectDetails(tokens.some(value => references.test(value)) ? [tokens.join(" · ")] : tokens);
+      const skills = projectDetails(tokens.some(hasPrivateLabel) ? [tokens.join(" · ")] : tokens);
       const context = historical ? [
         ...headingParts,
         ...(role.summary && safe(role.summary, workLine) ? [role.summary] : []),

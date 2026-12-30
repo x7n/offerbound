@@ -283,7 +283,7 @@ const spokenPrefix = new RegExp(
 // prefixes of the completed words. Conflicting numbers stay unresolved.
 const dictatedTime = String.raw`${sharedPrefix}(?:(?:about|around|roughly|approximately) )?(?:\w+ (?:mi|min|minu|minut) )?(${sharedAmount})\s+(?:minutes?|mins?)`;
 const sharedTime = new RegExp(
-  String.raw`(?:^|[.,;!?？\r\n]|(?<=[!?？])|\band\b)\s*(?:and\s+)?(?<declaration>(?:${sharedHead}|both\s+last\b)[^.,;!?？\r\n]*?|last\s+${perRoundTime}|${perRoundTime}\s+each)(?:\s*[!?？]+|(?=\s*(?:$|[.,;\r\n]|\band\b|${sequence.source})))`,
+  String.raw`(?:^|[.,;!?？\r\n]|\band\b|\b(?=${sharedHead}|both\s+last\b))\s*(?:and\s+)?(?<declaration>(?:${sharedHead}|both\s+last\b)[^.,;!?？\r\n]*?|last\s+${perRoundTime}|${perRoundTime}\s+each)(?:\s*[!?？]+|(?=\s*(?:$|[.,;\r\n]|\band\b|${sequence.source})))`,
   "i",
 );
 const sharedDuration = new RegExp(
@@ -297,7 +297,8 @@ function sharedTiming(text: string) {
   const declarations = [];
   let end = 0;
   for (const match of text.matchAll(sharedTimes)) {
-    if (end && text.slice(end, match.index).trim()) break;
+    const gap = text.slice(end, match.index);
+    if (end && (namesInterview(gap) || omissions(gap).missed)) break;
     const duration = match.groups!.declaration.trim().match(sharedDuration);
     const amount = (duration?.[1] ?? duration?.[2] ?? duration?.[3] ?? "").toLowerCase();
     const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
@@ -309,12 +310,23 @@ function sharedTiming(text: string) {
   }
   if (!declarations.length) return;
   const { index, value } = declarations[0];
+  const lead = text.slice(0, index).match(/(?<!\d)[.!?;][^.!?;\r\n]*$/);
   return {
-    index, end,
+    index: lead && !namesInterview(lead[0]) && !hasTime.test(lead[0]) ? lead.index! : index,
+    end,
     value: declarations.every(d => d.value === value) ? value : undefined,
     estimate: declarations.some(d => d.estimate),
     both: declarations.every(d => d.both),
   };
+}
+
+function withoutSharedTiming(list: string) {
+  let names = "";
+  for (let timing = sharedTiming(list); timing; timing = sharedTiming(list)) {
+    names += list.slice(0, timing.index);
+    list = list.slice(timing.end);
+  }
+  return names + list;
 }
 
 // A leading number may describe panelists, days or a topic. Expand only
@@ -715,7 +727,9 @@ export function resolveProcess(
       }
       if (groupEstimate) clearAmbiguousTime();
       if (grouped && i + 1 < stage.rounds.length) {
-        const local = sharedTiming(description.slice(offset));
+        const nextRound = description.indexOf(stage.rounds[i + 1].source, offset);
+        if (nextRound < 0) return;
+        const local = sharedTiming(description.slice(offset, nextRound));
         if (local?.index === 0) {
           applyTime(local, uncertain.test(headings));
           offset += local.end;
@@ -726,10 +740,11 @@ export function resolveProcess(
     const end = next ? description.indexOf(next, offset) : description.length;
     if (end < 0) return;
     const remainder = description.slice(offset, end);
+    const roundsText = withoutSharedTiming(description.slice(start, offset));
     const adjacent = [
       before.match(/(?:^|[.,;:!?\r\n])\s*(\w+)[ \t]*[,:.)-][ \t]*$/)?.[1],
       before.match(/\w+[ \t]*$/)?.[0],
-      description.slice(groupStart, offset),
+      description.slice(groupStart, start) + roundsText,
       remainder.match(leadingOrdinal)?.[0],
     ];
     for (const part of adjacent) {
@@ -767,7 +782,7 @@ export function resolveProcess(
       reverseOrder.test(context) ||
       (interviews.length > 1 &&
         (sequentialGroup.test(context) ||
-          ordinal.test(description.slice(start, offset) + clause))) ||
+          ordinal.test(roundsText + clause))) ||
       (hasDuration && (uncertainTime || lowerBound.test(context)))
     )
       return;
@@ -886,8 +901,7 @@ export function recoverProcess(description: string) {
     stages.push({ name, rounds: [{ source, type }] });
   }
   const rounds: ProcessOutput["stages"][number]["rounds"] = [];
-  const list = rest.slice(intro[0].length).replace(/\.$/, "");
-  const names = list.replace(sharedTimes, "");
+  const names = withoutSharedTiming(rest.slice(intro[0].length).replace(/\.$/, ""));
   for (const source of roundParts(names)) {
     const parsed = parseRound(source);
     const count = countedRound(parsed.name);
