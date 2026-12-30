@@ -40,7 +40,7 @@ function outcomes(task: CheckTask): CheckRecord[] {
         },
   }));
 }
-test("only reviewed evidence in role order, optional Summary last", () => {
+test("only reviewed evidence in role order, eligible Summary last", () => {
   const draft = fixture();
   const { task } = checkSelection(draft, true);
   expect(task.items.map((i) => i.section)).toEqual([
@@ -67,7 +67,6 @@ test("only reviewed evidence in role order, optional Summary last", () => {
     rich,
     {
       profile: false,
-      summary: false,
       provider: "codex",
       engine: "gpt-6.2-sol",
       current: () => true,
@@ -75,7 +74,7 @@ test("only reviewed evidence in role order, optional Summary last", () => {
     draft.template,
     true,
   );
-  expect(scan.approval?.input.task.summary).toBe("");
+  expect(scan.approval?.input.task.summary).toBe(draft.template.summary);
   expect(JSON.stringify(scan.approval!.input)).not.toMatch(canary);
   draft.companies[0].roles[0].stories[0].contribution += " Pacific";
   expect(JSON.stringify(checkSelection(draft, true))).not.toContain("Pacific");
@@ -218,7 +217,7 @@ test("upload, follow one real item, pause, complete, save, reopen, edit", async 
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await upload(page);
-  await page.getByLabel("Include Summary in evaluation").check();
+  await expect(page.getByText(/Include Summary|Evaluation criteria|Skip Summary/)).toHaveCount(0);
   const task = await start(page);
   expect(JSON.stringify(task)).not.toMatch(canary);
   expect(task.items.at(-1)?.section).toBe("summary");
@@ -295,24 +294,24 @@ test("partial, retry, cancellation and save while running keep validated results
 }) => {
   await upload(page);
   const task = await start(page);
-  expect(JSON.stringify(task)).not.toContain("accessible sites");
+  expect(JSON.stringify(task)).toContain("accessible sites");
   const records = outcomes(task).slice(0, 1);
   await push(page, { type: "evaluation", records, active: null });
   await push(page, { type: "failed", usage: {} }, true);
   await expect(page.locator(".check-bar")).toContainText(
-    "Partial evaluation · 1/6",
+    "Partial evaluation · 1/7",
   );
   await start(page, "Retry evaluation", 2);
   await push(page, { type: "evaluation", records, active: null });
   await expect(page.locator(".check-gap")).toHaveCount(1);
   await page.getByText("Stop evaluation").click();
-  await expect(page.locator(".check-bar")).toContainText("stopped · 1/6");
+  await expect(page.locator(".check-bar")).toContainText("stopped · 1/7");
   await start(page, "Retry evaluation", 3);
   await push(page, { type: "evaluation", records, active: null });
   await expect(page.locator(".check-gap")).toHaveCount(1);
   await page.getByText("Save resume", { exact: true }).click();
   await page.getByText("Open resume", { exact: true }).click();
-  await expect(page.locator(".check-bar")).toContainText("stopped · 1/6");
+  await expect(page.locator(".check-bar")).toContainText("stopped · 1/7");
 });
 
 test("edits discard late streams and stopping paused updates does not hang", async ({
@@ -341,31 +340,9 @@ test("edits discard late streams and stopping paused updates does not hang", asy
   await page.getByText("Pause updates").click();
   await push(page, { type: "evaluation", records, active: null });
   await page.getByText("Stop evaluation").click();
-  await expect(page.locator(".check-bar")).toContainText("stopped · 0/6");
+  await expect(page.locator(".check-bar")).toContainText("stopped · 0/7");
 });
-test("skip after transfer suppresses Summary and its count", async ({
-  page,
-}) => {
-  await upload(page);
-  await page.getByLabel("Include Summary in evaluation").check();
-  const task = await start(page);
-  await page.getByText("Skip Summary (already sent)").click();
-  await push(
-    page,
-    {
-      type: "complete",
-      data: { feedback: { records: outcomes(task) }, usage: {} },
-    },
-    true,
-  );
-  await expect(page.locator(".check-bar")).toContainText(
-    "6/6 checked · 1 gap · Summary skipped",
-  );
-  await expect(page.locator("#section-summary .check-count")).toHaveText(
-    "Skipped",
-  );
-});
-test("one connected extraction and one explicit evaluation, both excluding Summary", async ({
+test("one connected extraction and one explicit evaluation, both including eligible Summary", async ({
   page,
 }) => {
   await page.goto("/experience");
@@ -376,7 +353,7 @@ test("one connected extraction and one explicit evaluation, both excluding Summa
     const { task } = route.request().postDataJSON();
     calls.push(task.kind);
     expect(JSON.stringify(task)).not.toMatch(canary);
-    expect(JSON.stringify(task)).not.toContain("accessible sites");
+    expect(JSON.stringify(task)).toContain("accessible sites");
     const feedback =
       task.kind === "evaluate"
         ? { records: outcomes(task) }
@@ -390,7 +367,7 @@ test("one connected extraction and one explicit evaluation, both excluding Summa
             },
             links: [],
             custom: [],
-            summary: "",
+            summary: task.summary,
             skills: task.skills,
             education: task.education,
             sections: task.sections,
@@ -404,7 +381,7 @@ test("one connected extraction and one explicit evaluation, both excluding Summa
     });
   });
   await page.getByText("Scan options and limits").click();
-  await page.getByLabel("Include Summary in scan").uncheck();
+  await expect(page.getByLabel(/Include Summary/)).toHaveCount(0);
   await page
     .locator("input[type=file]")
     .setInputFiles("tests/fixtures/rich.md");
@@ -416,7 +393,7 @@ test("one connected extraction and one explicit evaluation, both excluding Summa
   ).toBeEnabled();
   expect(calls).toEqual(["scan"]);
   await page.getByText("Evaluate resume", { exact: true }).click();
-  await expect(page.locator(".check-bar")).toContainText("6/6");
+  await expect(page.locator(".check-bar")).toContainText("7/7");
   await page.getByText("Save resume", { exact: true }).click();
   await page.getByText("Open resume", { exact: true }).click();
   await expect(page.locator(".check-gap")).toHaveCount(1);

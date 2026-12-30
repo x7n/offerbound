@@ -875,11 +875,19 @@ html:has(.studio) {
 }
 
 .studio .resume-review {
-  .check-options small, .check-options small a { display: inline; }
+  .check-options small { display: block; }
+  .check-options small a { display: inline; }
   .check-options { margin: 4px 0 16px; }
-  .check-options .choice { display: flex; gap: 8px; align-items: center; margin-block: 8px; }
-  .check-options input[type=checkbox] { width: auto; }
-  .check-options summary { color: var(--accent); }
+  .review-ready {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 12px 0 6px;
+    color: var(--success);
+    strong { font-size: 1.05rem; }
+    p { margin: 2px 0 0; }
+    svg { margin-top: 2px; }
+  }
   .check-bar { margin-block: 12px; font-size: .9rem; font-variant-numeric: tabular-nums; }
   .check-bar.live {
     position: sticky;

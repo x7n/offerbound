@@ -1,3 +1,4 @@
+import { CircleCheck } from "lucide-react";
 import type { ReviewChecks } from "./ReviewChecks";
 import {
   createContext, useContext, useId, useLayoutEffect, useRef, useState,
@@ -465,6 +466,7 @@ function followCard(card: HTMLElement, result?: HTMLElement | null) {
 
 export function ResumeReview({
   name,
+  completion,
   checks,
   document,
   activity,
@@ -478,6 +480,7 @@ export function ResumeReview({
   setFollow,
 }: {
   name: string;
+  completion?: "local" | "complete" | "partial";
   checks?: ReviewChecks;
   document?: ReviewDocument;
   activity?: Activity;
@@ -495,6 +498,23 @@ export function ResumeReview({
   const edit = useRef<PendingEdit | undefined>(undefined);
   const tabs = !!original && !activity && !!document;
   const showOriginal = tabs && view === "Original";
+  const header = useRef<HTMLDivElement>(null);
+  const announced = useRef(false);
+  useLayoutEffect(() => {
+    if (!completion) { announced.current = false; return; }
+    if (announced.current) return;
+    announced.current = true;
+    const node = header.current;
+    if (!node || !follow) return;
+    const box = node.getBoundingClientRect();
+    const top = window.visualViewport?.offsetTop ?? 0;
+    const bottom = top + (window.visualViewport?.height ?? window.innerHeight);
+    if (box.top < top || box.bottom > bottom) {
+      window.scrollBy({ top: box.top - top - 16, behavior: "instant" });
+    } else if (window.scrollY && window.scrollY < (window.document.querySelector("header")?.offsetHeight ?? 0)) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }, [completion, follow]);
   const active = activity?.paused ? undefined : activity?.part;
   const pending = document?.rows.filter((row) => row.label === "Unassigned") ?? [];
   const visible = activity?.visible ?? (Object.keys(sections) as Section[]).filter(
@@ -549,32 +569,43 @@ export function ResumeReview({
       edit.current = undefined;
       current.finish();
     }}>
-      <small>Resume workspace › {activity ? "Scan" : checks?.live ? "Evaluate" : document ? "Review" : "Scan stopped"}</small>
-      <div className="review-row">
-        <h1 tabIndex={-1}>{name}</h1>
-        <div className="actions">
-          {!showOriginal && checks?.button}
-          <button className="main" disabled={!save || !!activity} onClick={save}>
-            Save resume
-          </button>
-        </div>
-      </div>
-      <div className="review-row">
-        <p role="status">
-          {showOriginal ? "Original text · Read only" :
-            activity?.paused ? "Scan paused. The provider may still be processing." : status}
-        </p>
-        {activity && (
+      <div ref={header}>
+        <small>Resume workspace › {activity ? "Scan" : checks?.live ? "Evaluate" : document ? "Review" : "Scan stopped"}</small>
+        <div className="review-row">
+          <h1 tabIndex={-1}>{name}</h1>
           <div className="actions">
-            <button aria-pressed={follow} onClick={() => setFollow(!follow)}>
-              Follow {follow ? "on" : "off"}
+            {!showOriginal && checks?.button}
+            <button className="main" disabled={!save || !!activity} onClick={save}>
+              Save resume
             </button>
-            {activity.togglePause && (
-              <button onClick={activity.togglePause}>{activity.paused ? "Resume scan" : "Pause scan"}</button>
-            )}
-            {activity.stop && <button onClick={activity.stop}>Stop scan</button>}
           </div>
-        )}
+        </div>
+        <div className="review-row">
+          <div role="status" aria-atomic="true" className="review-status">
+            {completion && !showOriginal && !checks?.records ? (
+              <div className="review-ready">
+                <CircleCheck size={20} aria-hidden="true" />
+                <div>
+                  <strong>Resume ready to review</strong>
+                  <p>{completion === "partial" ? "Check the locally extracted details before evaluating or saving." :
+                    "Check the details, then evaluate or save your resume."}</p>
+                </div>
+              </div>
+            ) : checks?.records && !showOriginal ? null : <p>{showOriginal ? "Original text · Read only" :
+              activity?.paused ? "Scan paused. The provider may still be processing." : status}</p>}
+          </div>
+          {activity && (
+            <div className="actions">
+              <button aria-pressed={follow} onClick={() => setFollow(!follow)}>
+                Follow {follow ? "on" : "off"}
+              </button>
+              {activity.togglePause && (
+                <button onClick={activity.togglePause}>{activity.paused ? "Resume scan" : "Pause scan"}</button>
+              )}
+              {activity.stop && <button onClick={activity.stop}>Stop scan</button>}
+            </div>
+          )}
+        </div>
       </div>
       {children}
       {!showOriginal && checks?.options}

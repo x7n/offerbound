@@ -223,6 +223,9 @@ export function useUploadScan(
   const [job, setJob] = useState(entry?.approval);
   const [view, setView] = useState<Preview>();
   const [status, setStatus] = useState(entry?.message ?? "");
+  const [completion, setCompletion] = useState<"local" | "complete" | "partial" | undefined>(
+    entry && !entry.warning && !entry.approval ? "local" : undefined,
+  );
   const [retry, setRetry] = useState(!!entry && !entry.approval);
   const [display, setReview] = useState<Review | "baseline" | undefined>("baseline");
   const review: Review | undefined = display === "baseline" ? record.draft.baseline : display;
@@ -432,6 +435,13 @@ export function useUploadScan(
         extracted = true;
         if (job?.extractOnly) {
           setReview(undefined);
+          if (saved && !edited.current && !signal.aborted) {
+            const incomplete = job.omitted || job.partial ||
+              result.stories.length < scanStoryCount(task.experience) ||
+              result.data.skills.length < task.skills.length || result.data.sections.length < task.sections.length ||
+              (!!task.summary && !result.data.summary) || (!!task.education && !result.data.education);
+            setCompletion(incomplete ? "partial" : "complete");
+          }
           setStatus(job.omitted ? "Scan complete. Some details stayed local." : "Scan complete.");
           return;
         }
@@ -605,6 +615,7 @@ export function useUploadScan(
   }
   return {
     view,
+    completion,
     progress: view?.progress,
     status,
     retry,
@@ -623,6 +634,7 @@ export function useUploadScan(
     invalidate,
     start: (entry: Entry) => {
       edited.current = false;
+      setCompletion(undefined);
       setRun((r) => r + 1);
       setStatus(entry.message);
       setRetry(!entry.approval);

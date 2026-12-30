@@ -635,7 +635,7 @@ function Studio({
       stop: () => request.current?.abort(),
     } : undefined;
     return <div className="studio" inert={committing}>
-      <ResumeReview checks={shown && !upload.running ? checks : undefined} follow={follow} setFollow={setFollow} name={resumeName(record)} document={shown} change={change}
+      <ResumeReview completion={!upload.running && !upload.stale && state!=="Unsaved" ? upload.completion : undefined} checks={shown && !upload.running ? checks : undefined} follow={follow} setFollow={setFollow} name={resumeName(record)} document={shown} change={change}
         original={source.text && <>
           <strong>{source.name}</strong>
           <div className="source" tabIndex={0} aria-label="Original resume text">{source.text}</div>

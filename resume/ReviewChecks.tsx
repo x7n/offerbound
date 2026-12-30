@@ -9,13 +9,12 @@ import {
 } from "../plan";
 import { currentRevision, type Change, type Resume } from "./store";
 import { activeDocument, evaluationFile } from "./documents";
-import { checkSelection } from "./checkSelection";
+import { checkSelection, planChecks } from "./checkSelection";
 import {
   matchesCheck,
-  overrides,
   checkEvent,
-  checkRequest,
   validateChecks,
+  type CheckItem,
   type CheckRecord,
   type SavedCheck,
 } from "./checks";
@@ -30,13 +29,14 @@ const terminal = z.discriminatedUnion("type", [
   }),
 ]);
 type Live = {
-  skip?: boolean;
+  items: CheckItem[];
+  batch: number;
+  total: number;
   records: CheckRecord[];
   active?: string;
   paused: boolean;
 };
 type Job = {
-  skip: () => void;
   stop: () => void;
   pause: () => void;
   discard: () => void;
@@ -50,28 +50,36 @@ export function useReviewChecks(
   current: () => Resume,
   change: (edit: Parameters<Change>[0]) => Promise<boolean>,
 ) {
-  const [summary, setSummary] = useState(
-    record.draft.evaluation?.summary ?? false,
-  );
   const [live, setLive] = useState<Live>();
   const [error, setError] = useState("");
   const job = useRef<Job | null>(null);
-  const model = defaultModel(workspace.plan);
-  const { task, omitted } = useMemo(
+  const model = useMemo(() => defaultModel(workspace.plan), [workspace.plan]);
+  const selected = useMemo(
     () =>
       checkSelection(
         record.draft,
-        summary,
+        true,
         activeDocument(workspace.plan.documents, evaluationFile),
       ),
-    [record.draft, summary, workspace.plan.documents],
+    [record.draft, workspace.plan.documents],
+  );
+  const { task, omitted } = selected;
+  const { requests, oversized } = useMemo(
+    () =>
+      model ? planChecks(selected, model) : { requests: [], oversized: [] },
+    [selected, model],
   );
   const snapshot = JSON.stringify(task);
   const saved = record.draft.evaluation;
   const previous =
     !stale &&
     saved &&
-    matchesCheck(saved, task) &&
+    matchesCheck(
+      saved,
+      saved.summary
+        ? task
+        : { ...task, items: task.items.filter((i) => i.section !== "summary") },
+    ) &&
     saved.revision < record.draft.revision &&
     record.draft.receipts.some((r) => r.id === saved.requestId)
       ? saved
@@ -79,14 +87,11 @@ export function useReviewChecks(
   const records =
     live?.records ??
     (previous && validateChecks(task, { records: previous.records })?.records);
-  const skipped = live ? live.skip : previous?.skipped;
-  const items = skipped
-    ? task.items.filter((i) => i.section !== "summary")
-    : task.items;
-  const active =
-    live && !live.paused && !(skipped && live.active === "summary")
-      ? live.active
-      : undefined;
+  // A Settings change must not change coverage midway through a run.
+  const items =
+    live?.items ??
+    (model ? requests.flatMap((request) => request.task.items) : task.items);
+  const active = live?.paused ? undefined : live?.active;
   const target = items.find((i) => i.itemId === active);
   const title = target?.roleId
     ? "story " +
@@ -95,13 +100,6 @@ export function useReviewChecks(
       target.context.split(" · ").slice(0, 2).join(" · ").slice(0, 80)
     : target?.context;
 
-  const input =
-    model &&
-    checkRequest.safeParse({
-      provider: model.provider,
-      engine: model.engine,
-      task,
-    }).data;
   // A Settings edit affects the next request. Keep an in-flight run pinned.
   const planKey = useMemo(
     () => JSON.stringify({ ...workspace.plan, documents: undefined }),
@@ -113,7 +111,7 @@ export function useReviewChecks(
     if (
       job.current ||
       !model ||
-      !input ||
+      !requests.length ||
       !ready ||
       current() !== record ||
       !workspace.isCurrent() ||
@@ -122,19 +120,21 @@ export function useReviewChecks(
       return;
     const controller = new AbortController();
     const { signal } = controller;
-    const receipt: Receipt = {
-      id: crypto.randomUUID(),
-      date: new Date().toISOString(),
-      provider: model.provider,
-      engine: model.engine,
-      profileName: model.profileName,
-      profileId: model.profileId,
-      usage: {},
-      outcome: "Failed",
-    };
+    const receipts: Receipt[] = [];
+    const batches: NonNullable<SavedCheck["batches"]> = [];
+    function newReceipt(): Receipt {
+      return {
+        id: crypto.randomUUID(),
+        date: new Date().toISOString(),
+        provider: requests[0].provider,
+        engine: requests[0].engine,
+        profileName: model?.profileName,
+        profileId: model?.profileId,
+        usage: {},
+        outcome: "Failed",
+      };
+    }
     let accepted: CheckRecord[] = [];
-    let skip = false;
-    const included = (r: CheckRecord) => !skip || r.itemId !== "summary";
     let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     function stillCurrent() {
       if (workspace.isCurrent()) return true;
@@ -160,34 +160,36 @@ export function useReviewChecks(
       if (signal.aborted) return;
       discard();
       if (current() !== record || !stillCurrent()) return;
-      receipt.outcome =
-        status === "complete"
-          ? "Completed"
-          : status === "stopped"
-            ? "Canceled"
-            : "Failed";
+      if (!receipts.length) return;
+      if (status === "stopped" && receipts.at(-1)?.outcome !== "Completed")
+        receipts[receipts.length - 1].outcome = "Canceled";
       void change((d) => {
-        d.receipts.push({
-          ...receipt,
-          task:
-            "Resume evaluation · " +
-            task.rubric.version +
-            " · " +
-            task.document.filename +
-            " v" +
-            task.document.version,
-        });
+        receipts.forEach((receipt, index) =>
+          d.receipts.push({
+            ...receipt,
+            task:
+              "Resume evaluation · " +
+              task.rubric.version +
+              " · " +
+              task.document.filename +
+              " v" +
+              task.document.version +
+              (requests.length > 1
+                ? " · Batch " + (index + 1) + "/" + requests.length
+                : ""),
+          }),
+        );
         if (d.evaluation) (d.earlierEvaluations ??= []).push(d.evaluation);
         d.evaluation = {
-          requestId: receipt.id,
+          requestId: receipts[0].id,
+          batches,
           rubric: task.rubric,
           document: task.document,
           guideId: task.guideId,
           version: task.version,
           revision: record.draft.revision,
           snapshot,
-          skipped: skip,
-          summary,
+          summary: true,
           records: accepted,
           status,
         };
@@ -195,11 +197,6 @@ export function useReviewChecks(
     }
     job.current = {
       discard,
-      skip() {
-        skip = true;
-        accepted = accepted.filter(included);
-        setLive((v) => v && { ...v, skip, records: accepted });
-      },
       stop: () => finish("stopped"),
       pause() {
         if (gate) {
@@ -209,7 +206,13 @@ export function useReviewChecks(
         setLive((v) => v && { ...v, paused: !!gate });
       },
     };
-    setLive({ records: [], paused: false });
+    setLive({
+      items,
+      records: [],
+      paused: false,
+      batch: 1,
+      total: requests.length,
+    });
     setError("");
     async function unpaused() {
       while (gate) await gate.promise;
@@ -230,60 +233,77 @@ export function useReviewChecks(
       signal.throwIfAborted();
     }
     try {
-      await guard();
       if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
         throw Error();
-      const response = await fetch("/local-resume", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/x-ndjson",
-        },
-        credentials: "omit",
-        redirect: "error",
-        body: JSON.stringify(input),
-        signal,
-      });
-      if (!response.ok) throw Error();
-      let end: z.infer<typeof terminal> | undefined;
-      for await (const value of readEvents(response)) {
-        if (end) throw Error();
-        if (
-          z.strictObject({ type: z.literal("started") }).safeParse(value)
-            .success
-        )
-          continue;
-        const update = checkEvent.safeParse(value).data;
-        if (!update) {
-          end = terminal.parse(value);
-          continue;
+      for (const [index, input] of requests.entries()) {
+        await guard();
+        const receipt = newReceipt();
+        receipts.push(receipt);
+        batches.push({
+          requestId: receipt.id,
+          itemIds: input.task.items.map((i) => i.itemId),
+        });
+        const prior = accepted;
+        const progress = { items, batch: index + 1, total: requests.length };
+        setLive({ ...progress, records: prior, paused: false });
+        const response = await fetch("/local-resume", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/x-ndjson",
+          },
+          credentials: "omit",
+          redirect: "error",
+          body: JSON.stringify(input),
+          signal,
+        });
+        if (!response.ok) throw Error();
+        let end: z.infer<typeof terminal> | undefined;
+        for await (const value of readEvents(response)) {
+          if (end) throw Error();
+          if (
+            z.strictObject({ type: z.literal("started") }).safeParse(value)
+              .success
+          )
+            continue;
+          const update = checkEvent.safeParse(value).data;
+          if (!update) {
+            end = terminal.parse(value);
+            continue;
+          }
+          await guard();
+          accepted = prior.concat(
+            validateChecks(input.task, { records: update.records })!.records,
+          );
+          const target = input.task.items.find(
+            (i) =>
+              i.itemId === update.active?.itemId &&
+              i.roleId === update.active.roleId &&
+              !accepted.some((r) => r.itemId === i.itemId),
+          );
+          setLive({
+            ...progress,
+            records: accepted,
+            active: target?.itemId,
+            paused: false,
+          });
         }
         await guard();
-        accepted = validateChecks(task, {
-          records: update.records,
-        })!.records.filter(included);
-        const target = task.items.find(
-          (i) =>
-            i.itemId === update.active?.itemId &&
-            i.roleId === update.active.roleId &&
-            !accepted.some((r) => r.itemId === i.itemId),
-        );
-        setLive({
-          skip,
-          records: accepted,
-          active: target?.itemId,
-          paused: false,
-        });
+        if (!end) throw Error();
+        receipt.usage = end.type === "complete" ? end.data.usage : end.usage;
+        if (end.type === "failed") throw Error();
+        const final = validateChecks(input.task, end.data.feedback);
+        if (!final) throw Error();
+        accepted = prior.concat(final.records);
+        receipt.outcome =
+          final.records.length === input.task.items.length
+            ? "Completed"
+            : "Failed";
+        setLive({ ...progress, records: accepted, paused: false });
       }
-      await guard();
-      if (!end) throw Error();
-      receipt.usage = end.type === "complete" ? end.data.usage : end.usage;
-      if (end.type === "failed") throw Error();
-      const final = validateChecks(task, end.data.feedback);
-      if (!final) throw Error();
-      accepted = final.records.filter(included);
+
       finish(
-        accepted.length === task.items.length - Number(skip)
+        accepted.length === items.length
           ? "complete"
           : accepted.length
             ? "partial"
@@ -301,7 +321,9 @@ export function useReviewChecks(
       ? "Updates paused. The provider may still be working."
       : active
         ? "Checking " + (title || "story")
-        : "Evaluating in one batch"
+        : live.total === 1
+          ? "Evaluating in one batch"
+          : "Evaluating batch " + live.batch + " of " + live.total
     : previous?.status === "stopped"
       ? "Evaluation stopped"
       : previous?.status === "failed"
@@ -309,7 +331,7 @@ export function useReviewChecks(
         : previous?.status === "partial" || checked < items.length
           ? "Partial evaluation"
           : "Evaluation complete";
-  const available = !!input && new Blob([JSON.stringify(input)]).size <= 65536;
+  const available = requests.length > 0;
   return {
     active,
     live,
@@ -332,35 +354,33 @@ export function useReviewChecks(
       <div className="check-options">
         {model ? (
           <>
-            <small>
-              Evaluation sends {task.document.filename} v{task.document.version}
-              , selected text and role details to{" "}
-              {profileLabel(model.provider, model.profileName)} · {model.engine}{" "}
-              once. Profile stays local. Text may contain personal details.
-            </small>
-            {!!record.draft.template.summary.trim() && (
-              <label className="choice">
-                <input
-                  type="checkbox"
-                  checked={summary}
-                  onChange={(e) => setSummary(e.target.checked)}
-                />
-                Include Summary in evaluation
-              </label>
+            {available && (
+              <small>
+                Evaluation sends eligible text
+                {items.some((i) => i.section === "summary")
+                  ? ", including Summary,"
+                  : ""}{" "}
+                and {task.document.filename} v{task.document.version} to{" "}
+                {profileLabel(model.provider, model.profileName)} ·{" "}
+                {model.engine} in{" "}
+                {requests.length === 1
+                  ? "one request"
+                  : requests.length + " requests"}
+                . Profile stays local. Text may contain personal details.
+              </small>
             )}
             {omitted && (
               <small>
-                Unsupported sections or items with possible personal details
-                stay local.
+                Some text was excluded by privacy or section filters.
               </small>
             )}
-            {!available && (
+            {!!oversized.length && (
               <small>
-                {task.items.length
-                  ? "Selection exceeds the evaluation limit of 14,000 characters or 100 items."
-                  : "No eligible text selected."}
+                Too long to send · {oversized.join(" · ")}. Shorten the listed
+                content or role details, then evaluate again.
               </small>
             )}
+            {!available && <small>No eligible text to evaluate.</small>}
           </>
         ) : (
           <small>
@@ -368,48 +388,12 @@ export function useReviewChecks(
             <Link href="/agents">Settings</Link> for optional evaluation.
           </small>
         )}
-        <details>
-          <summary>Evaluation criteria{model && " and selected text"}</summary>
-          <strong>
-            {task.document.filename} · v{task.document.version}
-          </strong>
-          <pre className="source">{task.document.markdown}</pre>
-          <strong>
-            {task.rubric.version}
-            {Object.keys(overrides(task.rubric)).length > 0 &&
-              " · Resume overrides"}
-          </strong>
-          {Object.entries(overrides(task.rubric)).map(([key, value]) => (
-            <p key={key}>
-              <strong>{key}</strong> · {value}
-            </p>
-          ))}
-
-          {model &&
-            task.items.map((i) => (
-              <p key={i.itemId}>
-                <strong>{i.context}</strong>{" "}
-                {i.fields.map((f) => f.text).join(" · ")}
-              </p>
-            ))}
-        </details>
-        {previous?.document &&
-          previous.document.markdown !== task.document.markdown && (
-            <details>
-              <summary>
-                Rules used for these findings · {previous.document.filename} v
-                {previous.document.version}
-              </summary>
-              <pre className="source">{previous.document.markdown}</pre>
-            </details>
-          )}
         {error && <p role="alert">{error}</p>}
       </div>
     ),
     status: records && (
       <span role="status">
         {status} · {count} · {gaps} {gaps === 1 ? "gap" : "gaps"}
-        {skipped && " · Summary skipped"}
         {previous && !live && " · " + previous.rubric.version}
         {previous?.document &&
           !live &&
@@ -422,13 +406,6 @@ export function useReviewChecks(
           {live.paused ? "Resume updates" : "Pause updates"}
         </button>
         <button onClick={() => job.current?.stop()}>Stop evaluation</button>
-        {items.length > 1 &&
-          !live.skip &&
-          items.some((i) => i.section === "summary") && (
-            <button onClick={() => job.current?.skip()}>
-              Skip Summary (already sent)
-            </button>
-          )}
       </>
     ),
   };
