@@ -277,15 +277,14 @@ function listLabel(row: string, tools: boolean) {
   const raw = row.replace(bullet, "").trim();
   const value = headingValue(raw);
   if (/\p{Sc}\s*\p{Nd}|\p{Nd}\s*[%％٪]/u.test(value)) return false;
-  if (/^[a-z]{2,}ed\s/i.test(value) &&
-      (/\s(?:from|to|by|with|using|across|for|the|our|an?)\s+\S/i.test(value) ||
-       /^\S+\s+\S+\s+.*\p{Ll}[.!?]$/u.test(value))) return false;
+  if (/\bfrom\s+\p{Nd}.*\bto\s+\p{Nd}|\bby\s+\p{Nd}/iu.test(value)) return false;
   if (/^(?:managed|automated)\s+[\p{L}-]+$/iu.test(value)) return true;
-  if (actionVerb.test(value) || /^(?:automated|configured|deployed|optimi[sz]ed)\s+\S/i.test(value)) return false;
-  return tools || !/[.!?]$/.test(value) && (/^project\s+/i.test(value) ||
+  if (actionVerb.test(value) || /^(?:automated|configured|consolidated|deployed|optimi[sz]ed)\s+\S/i.test(value)) return false;
+  if (tools || /^(?:embedded|encrypted|distributed|integrated|unified|advanced|shared)\s+[\p{L}/-]+(?:\s+[\p{L}/-]+)?\.?$/iu.test(value)) return true;
+  return !/[.!?]$/.test(value) && (/^project\s+/i.test(value) ||
     (raw !== value && /^\p{L}[\p{L}/-]*$/u.test(value)) ||
     /^\p{L}[\p{L}/-]*\s+\p{L}[\p{L}/-]*$/u.test(value) ||
-    /^\p{Lu}[\p{L}/-]*(?:\s+\p{Lu}[\p{L}/-]*){2,}$/u.test(value));
+    /^\p{Lu}[\p{L}/-]*(?:\s+(?:(?:for|with|on|in|of)\s+)?\p{Lu}[\p{L}/-]*)+$/u.test(value));
 }
 
 export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {
