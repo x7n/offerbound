@@ -274,7 +274,7 @@ function listContext(row: string) {
 }
 
 function listAction(value: string) {
-  return isAction(value) || /^[a-zA-Z]{2,}ed\s+\p{Lu}/u.test(value);
+  return isAction(value) || /^(?:automated|configured)\s+\S/i.test(value);
 }
 
 function projectHeading(row: string) {

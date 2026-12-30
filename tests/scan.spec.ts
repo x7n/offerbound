@@ -3742,7 +3742,7 @@ test("formatted private labels and list-item roles never become prior employer e
   for (const tail of [
     "- Oak Labs · Remote\n  - Managed teams.", "- Oak Labs (Remote)\n  - Managed teams.", "- **Oak** (Senior Engineer)\n  - Managed teams.",
     "#### Oak, Senior Engineer, Platform\n**2021 - 2022**\n- Managed teams.",
-    "- Oak GmbH\n  - Managed teams.", "- Oak, Senior Engineer, Platform\n  - Managed teams.",
+    "- Oak GmbH\n  - Managed teams.", "- Oak Systems\n  - Managed teams.", "- Oak, Senior Engineer, Platform\n  - Managed teams.",
     "**Tools:** Ruby · **Work authorization:** US citizen",
     "#### Oak GmbH\n**2021 - 2022**\n- Managed teams.",
     "#### Project A\n**Feb 2020 - May 2020**\n- Managed teams.",
@@ -4552,6 +4552,8 @@ test("nested tool lists stay out of stories until the next peer contribution", (
 
 test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
+    "Tools:\n - Embedded Linux\n - SQL", "- **Tools:**\n  - Embedded Linux\n  - SQL",
+    "Tech stack:\n- Distributed Systems\n- SQL",
     "- Tools:\n - Python.\n - SQL", "- Tools:\n - Python,\n SQL",
     "Tools:\n- Python.\n- SQL", "- **Tools:** Ink\n  - Python,\n    SQL\n  - CAD",
     "**Technologies:**\n\n- Python, SQL\n\n- CAD", "Technologies:\n- CAD",
@@ -4592,6 +4594,7 @@ test("tool lists keep peer achievements and stop at new employers", () => {
 
 test("nested project labels provide context without adding to the story count", () => {
   for (const label of ["Project Atlas (Phase 2)", "**Project Atlas**", "**Project Atlas**:",
+    "Distributed Systems", "**Embedded Systems**", "Embedded Linux", "Encrypted Storage",
     "**Project Atlas:**", "__Project Atlas__：", "~~Release Pipeline~~:",
     "**Gallery:**", "**Gallery**:", "__Gallery__"]) {
     const block = "Pine | Engineer\n- " + label + "\n  - Shipped releases.";

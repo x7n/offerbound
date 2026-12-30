@@ -506,6 +506,7 @@ export function headingValue(label: string) {
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string, nested = false) {
   const value = headingValue(label);
+  if (/^(?:distributed|embedded|operating) systems$/i.test(value)) return false;
   const heading = value !== label.trim();
   const action = isAction(value);
   const fields = parts(value).flatMap(field =>
