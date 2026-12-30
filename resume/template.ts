@@ -322,18 +322,19 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       end = i + 1;
       continue;
     }
-    if (bullet.test(row)) {
-      if (toolIndent !== undefined) {
-        const value = headingValue(row.replace(bullet, ""));
-        if (!narrative(value) && !/\p{Sc}\s*\d|\d\s*%/u.test(value) &&
-            !continuesBullet(row, lines[i + 1] ?? "")) {
-          const nested = hasNestedBullet(lines, i);
-          if (value.split(/[,，]/).some(part => possibleJob(part, nested))) break;
-          end = i + 1;
-          continue;
-        }
-        toolIndent = undefined;
+    if (toolIndent !== undefined) {
+      if (!bullet.test(row) && (i !== end || listContext(lines[i - 1]) ||
+          !continuesBullet(lines[i - 1], row) || startsRole(lines, start, i))) break;
+      const value = headingValue(row.replace(bullet, ""));
+      if (!isAction(value) && !/\p{Sc}\s*\d|\d\s*%/u.test(value)) {
+        const nested = hasNestedBullet(lines, i);
+        if (value.split(/[,，]/).some(part => possibleJob(part, nested))) break;
+        end = i + 1;
+        continue;
       }
+      toolIndent = undefined;
+    }
+    if (bullet.test(row)) {
       if (roleInList(lines, i)) break;
       if (hasNestedBullet(lines, i) && projectHeading(row)) {
         structured = true;

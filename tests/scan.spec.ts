@@ -4527,9 +4527,18 @@ test("nested tool lists stay out of stories until the next peer contribution", (
 
 test("tool lists keep peer achievements and stop at new employers", () => {
   for (const tools of ["Tools:\n- CAD\n- SQL", "- Tools:\n - Python, SQL",
+    "- Tools:\n - Python.\n - SQL", "- Tools:\n - Python,\n SQL",
+    "Tools:\n- Python.\n- SQL", "- **Tools:** Ink\n  - Python,\n    SQL\n  - CAD",
     "**Technologies:**\n\n- Python, SQL\n\n- CAD", "Technologies:\n- CAD",
     "Tech stack:\n  - Python, SQL", "- **Tools:** Ink\n  - Python, SQL"]) {
     const prefix = "Pine | Engineer\n- Built fixtures.\n" + tools;
+    expect(scanStoryCount([prefix])).toBe(1);
+    expect(localCompanies("Experience\n" + prefix)[0].roles[0].stories.map(s => s.contribution))
+      .toEqual(["Built fixtures."]);
+    const claim = { employer: "Pine", title: "Engineer", team: "", dates: "", contribution: "Built fixtures." };
+    const input = { ...task, experience: [prefix] };
+    expect(validateScan(input, { ...result, experience: [claim] })).toBeDefined();
+    expect(validateScan(input, { ...result, experience: [{ ...claim, contribution: "SQL" }] })).toBeUndefined();
     for (const action of ["Shipped releases.", "Saved $2M annually"]) {
       const block = prefix + "\n- " + action;
       const text = "Experience\n" + block;
