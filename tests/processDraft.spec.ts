@@ -14,7 +14,7 @@ test("standalone timing corrections flag conflicting minutes in drafts", () => {
       const result = resolveProcess(description + " Actually, 45 minutes.", draft, partial);
       expect(result!.stages[0].interviews[0].minutes).toBeUndefined();
       expect(result!.notes.join(" ")).toContain("unclear about timing");
-      for (const ending of [" Or 45.", " Or 45 for senior candidates."]) {
+      for (const ending of [" Or 45.", " Or 45 for senior candidates.", " Or maybe 45.", " Or possibly 45."]) {
         const unitless = resolveProcess(description + ending, draft, partial);
         expect(unitless?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined]);
         expect(unitless?.notes.join(" ")).toContain("Check the duration");
@@ -765,13 +765,15 @@ test("a unitless alternative after a shared duration leaves both rounds unresolv
   ] }] };
   const description = "Onsite: Coding and Design. Each round is 30 minutes.";
   for (const partial of [true, false]) {
-    for (const ending of [" Or 45 per round.", " Or 45 for senior candidates."]) {
+    for (const ending of [" Or 45 per round.", " Or 45 for senior candidates.", " Or maybe 45.", " Or possibly 45."]) {
       const result = resolveProcess(description + ending, draft, partial);
       expect(result?.stages[0].interviews.map(row => row.minutes)).toEqual([undefined, undefined]);
       expect(result?.notes.join(" ")).toContain("Check the duration");
     }
-    const participants = resolveProcess(description + " Or 2 interviewers attend.", draft, partial);
-    expect(participants?.stages[0].interviews.map(row => row.minutes)).toEqual([30, 30]);
+    for (const ending of [" Or 2 interviewers attend.", " Or maybe 2 interviewers attend."]) {
+      const participants = resolveProcess(description + ending, draft, partial);
+      expect(participants?.stages[0].interviews.map(row => row.minutes)).toEqual([30, 30]);
+    }
   }
 });
 
@@ -786,6 +788,7 @@ test("shared durations must agree across the introduction and list", () => {
     ["Actually, 45 or 60 depending on availability.", undefined, ""],
     ["Actually, 45 or 60 per round.", undefined, ""],
     ["Or 45 per round.", undefined, ""],
+    ["Or maybe 45.", undefined, ""],
     ["Or 45 for senior candidates.", undefined, ""],
     ["Actually, 45 per round.", undefined, ""], ["Make that forty-five.", undefined, ""], ["Make that 45 instead.", undefined, ""],
     ["45 minutes?", undefined], ["about thirty minutes?", undefined], ["TBD.", undefined],

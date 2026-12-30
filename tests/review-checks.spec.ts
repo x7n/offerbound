@@ -2295,6 +2295,29 @@ test("evaluation and summary context retain identifiers in supported fields", ()
   }
 });
 
+test("wrapped and standalone account labels stay local only for scans", () => {
+  for (const field of ["Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
+    "Updated Social Media\nHandle mira-dev", "**Handle** mira-dev", "Username mira-dev", "Handle mira-dev",
+    "Updated Social Media\n**Username:**\n  mira-dev", "Handle: mira-dev", "Account:\nmira-dev",
+    "User ID: mira-dev", "Username\nmira-dev", "Updated Social Media User\nName: mira-dev"]) {
+    const source = "Skills\nCAD\n" + field + "\n**Tools:** SQL";
+    const imported = normalizeImport(source).fields.template;
+    const destination = { provider: "codex" as const, engine: "gpt-6.2-sol", current: () => true, profile: false };
+    for (const scan of [prepare(source, destination), prepare(source, destination, imported, true)]) {
+      expect(scan.approval!.input.task.skills.map(row => row.value), field).toEqual(["CAD", "SQL"]);
+    }
+    const draft = fixture();
+    draft.template.skills = imported.skills;
+    draft.companies[0].roles[0].summary = "Managed releases.\n" + field.replace("mira-dev", "mira-work");
+    const { task } = checkSelection(draft, true);
+    for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
+      expect(checkMessage(request)).toContain("CAD");
+      expect(checkMessage(request), field).toContain("mira-dev");
+      expect(checkMessage(request), field).toContain("mira-work");
+    }
+  }
+});
+
 test("handle verbs preserve work evidence in scan and evaluation", () => {
   for (const sentence of ["Built account recovery workflows.", "Built services to handle sign-ins.", "Built a queue to handle 2 million requests per day.", "The queue handles 2 million requests per day.",
     "Built a service that handles 2 million requests per day.", "Built a service which handles sign-ins.",

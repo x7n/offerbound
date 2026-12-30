@@ -101,6 +101,11 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
   return { destination, controls, disclosure };
 }
 
+function scanIdentifier(value: string) {
+  const field = value.replace(/[*_`~]/g, "").trim();
+  return field.match(/^(?:handle|user\s*(?:name|id)|account(?=\s*[:：=]|$))(?:\s*[:：=]\s*|\s+|$)(.*)$/is)?.[1];
+}
+
 export function prepare(
   text: string,
   dest?: Destination,
@@ -164,12 +169,20 @@ export function prepare(
     } else omitted = true;
   }
   for (const part of ["skills", "sections"] as const)
-    for (const pair of t[part]) {
+    for (const [index, pair] of t[part].entries()) {
       if (
         part === "sections" &&
         !/^(projects|awards|certifications|languages)$/i.test(pair.label)
       )
         continue;
+      if (part === "skills") {
+        const previous = t.skills[index - 1];
+        const continuation = !pair.label && previous && !previous.label && scanIdentifier(previous.value) === "";
+        if (continuation || scanIdentifier(pair.label || pair.value) !== undefined) {
+          omitted = true;
+          continue;
+        }
+      }
       if (eligible(pair.label) && safeLine(pair.label + ":") && eligible(pair.value)) task[part].push(pair);
       else omitted = true;
     }
