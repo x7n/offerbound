@@ -50,7 +50,7 @@ export const linkLabels = new Set(["linkedin", "github", "portfolio", "website",
 const privateLabels = [...profileKeys.keys(), ...linkLabels, "mobile", "authori[sz]ation", "contact", "address", "visa", "reference", "referee"]
   .map(label => label === "address" ? "address(?:es)?" : label.replace("email", "e-?mail") + "s?")
   .join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
-const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
+const qualifier = String.raw`[\s_\p{Pd}]+(?:(?:user[\s_\p{Pd}]*(?:name|id)|handle|profile|account|id|url|link|website|page)s?|address(?:es)?)\b`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[.,;!?)]|(?:and|or|for|to|with)\s+))`;
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
@@ -58,8 +58,10 @@ export const privateToken = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}])`,
   "giu",
 );
+const productPhrase = String.raw`(?:github checks?|location-based|location (?:search|tracking|data|intelligence)|email (?:campaigns?|delivery|routing|marketing|notification)|address (?:verification|validation)|contact (?:cent(?:er|re)|management)|phone support|social media|mobile (?:apps?|calendar))`;
+const workProduct = new RegExp(`^${productPhrase}\\b`, "i");
 const qualifiedLabel = new RegExp(
-  String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
+  String.raw`\b${productPhrase}${qualifier}|\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
   "iu",
 );
 const privateLabel = new RegExp(
@@ -459,7 +461,6 @@ export function emptyPrivateLabel(line: string) {
   return start >= 0 && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label.slice(start));
 }
 
-const workProduct = /^(?:github checks?|location-based|location (?:search|tracking|data|intelligence)|email (?:campaigns?|delivery|routing|marketing|notification)|address (?:verification|validation)|contact (?:cent(?:er|re)|management)|phone support|social media|mobile (?:apps?|calendar))\b/i;
 const prosePrefix = /^(?:[\p{L}\p{N}-]+ )+$/u;
 const proseTail = /^(?: [\p{L}\p{N}]+)*(?:[.!?]?$|, \p{Ll}+ing\b| with [\w.+-]+@)/u;
 

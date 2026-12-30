@@ -1782,6 +1782,8 @@ test("repeated shared declarations agree before a timed group is published", () 
     ["Actually, 45 per round", undefined], ["I meant forty five each", undefined],
     ["Correction: sixty apiece", undefined], ["Sorry, 45 per interview", undefined],
     ["Make that 45 minutes each", undefined], ["Actually, forty-five for each round", undefined],
+    ["Actually, two engineers will attend", 30], ["Actually, 3 people will attend", 30],
+    ["Actually, two panelists will attend", 30],
     ["We start at 10", 30], ["Make that 45 instead", undefined], ["I meant sixty", undefined],
     ["45 instead", undefined], ["Instead, forty five", undefined], ["Sorry, 45", undefined],
     ["Make that 45", undefined], ["Sorry, make that forty five", undefined],

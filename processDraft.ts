@@ -295,13 +295,15 @@ const sharedTimes = new RegExp(sharedTime.source, "gi");
 const bareAmount = String.raw`(?:\d+(?:\.\d+)?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:${counts.slice(1, 10).join("|")}))?|${counts.join("|")})\b`;
 const cue = String.raw`(?:make\s+that|instead|correction|i\s+meant|actually|sorry)`;
 const perInterview = String.raw`(?:per[ -](?:round|interview)|(?:for\s+)?each(?:\s+(?:round|interview|one))?|apiece)`;
-const endpoint = String.raw`${bareAmount}(?:\s*(?:minutes?|mins?|hours?|hrs?)\b)?`;
+const timeUnit = String.raw`(?:minutes?|mins?|hours?|hrs?)\b`;
+const endpoint = String.raw`${bareAmount}(?:\s*${timeUnit})?`;
 const rangeJoin = String.raw`(?:[-–\u2014]|\b(?:to|or)\b)`;
-const correctionValue = String.raw`(?:between\s+${endpoint}\s+and\s+|${endpoint}\s*${rangeJoin}\s*)?${endpoint}(?!\s*(?:[:\d]|${rangeJoin}\s*${bareAmount}|[ap]m\b|(?:different\s+)?(?:rounds?|interviews?|people|interviewers?)\b))(?:\s+${perInterview})?`;
+const correctionValue = String.raw`(?:between\s+${endpoint}\s+and\s+|${endpoint}\s*${rangeJoin}\s*)?${bareAmount}(?:\s*${timeUnit}(?:\s+${perInterview})?|\s+${perInterview}|(?=\s*(?:$|[.,;!?？\r\n]|\b(?:and|instead|depending|if)\b|${sequence.source})))`;
 const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately|maybe|possibly|either)[\s,:;-]+)*${correctionValue}|${correctionValue}\s+instead)\b`;
 const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<correction>${correction}))`;
 const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}`, "gi");
-const clockNote = new RegExp(String.raw`^[.,;]\s*(?:we\s+)?(?:starts?|ends?)\s+at\s+(?:${clockTime.source}|[01]?\d|2[0-3])(?:\s*[ap]m)?(?=\s*(?:[.,;!?]|$))`, "i");
+const attendance = String.raw`${cue}[\s,:;-]+${bareAmount}\s+(?:engineers?|people|interviewers?|panelists?|participants?|managers?|designers?)(?:\s+(?:will\s+)?attend)?`;
+const groupNote = new RegExp(String.raw`^[.,;]\s*(?:${attendance}|(?:we\s+)?(?:starts?|ends?)\s+at\s+(?:${clockTime.source}|[01]?\d|2[0-3])(?:\s*[ap]m)?)(?=\s*(?:[.,;!?]|$))`, "i");
 const alternativeTime = new RegExp(String.raw`\b(?:${correction}|or\s+${timeFragment}(?=\s*(?:[.,;!?]|$)))`, "gi");
 
 function separatesGroups(text: string) {
@@ -335,7 +337,7 @@ function sharedTiming(text: string, introduced = false) {
       if (!separatesGroups(tail)) end += tail.length;
       end += text.slice(end).match(/^[?？]/)?.[0].length ?? 0;
     }
-    end += text.slice(end).match(clockNote)?.[0].length ?? 0;
+    end += text.slice(end).match(groupNote)?.[0].length ?? 0;
   }
   if (!declarations.length) return;
   const { index, value } = declarations[0];

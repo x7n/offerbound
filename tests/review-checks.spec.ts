@@ -1132,7 +1132,8 @@ test("work product labels remain eligible while identity and contact canaries st
   }
   const clause = "Built location-based alerts, reducing latency by 30%.";
   expect(checkMessage(check(clause).task)).toContain(clause);
-  for (const label of ["Preferred Social Media", "Registered Email Delivery", "Preferred GitHub Checks"]) {
+  for (const label of ["Updated Social Media Handle", "Managed Social Media Account", "Updated Social Media Username",
+    "Updated the Email Delivery ID", "Preferred Social Media", "Registered Email Delivery", "Preferred GitHub Checks"]) {
     expect(checkMessage(check(label + " mira123").task)).not.toContain("mira123");
   }
   const partial = check(product + "\nEmail: private@example.test");
@@ -2160,15 +2161,18 @@ test("assignment skills keep the whole reference list private across import and 
   }
 });
 
-test("preferred social media keeps a separate handle local", () => {
-  const source = "Skills\nCAD\nPreferred Social Media\nmira-dev";
-  const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-  expect(scan.approval!.input.task.skills.map(row => row.value)).toEqual(["CAD"]);
-  const draft = fixture();
-  draft.template.skills = normalizeImport(source).fields.template.skills;
-  const { task } = checkSelection(draft, true);
-  expect(checkMessage(task)).toContain("CAD");
-  expect(checkMessage(task)).not.toContain("mira-dev");
+test("social media labels keep separate handles local", () => {
+  for (const label of ["Updated Social Media Handle", "Managed Social Media Account", "Updated Social Media User Name",
+    "Updated the Email Delivery ID", "Preferred Social Media"]) {
+    const source = "Skills\nCAD\n" + label + "\nmira-dev";
+    const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
+    expect(scan.approval!.input.task.skills.map(row => row.value)).toEqual(["CAD"]);
+    const draft = fixture();
+    draft.template.skills = normalizeImport(source).fields.template.skills;
+    const { task } = checkSelection(draft, true);
+    expect(checkMessage(task)).toContain("CAD");
+    expect(checkMessage(task)).not.toContain("mira-dev");
+  }
 });
 
 test("resume skills retain label privacy in evaluation and summary guidance", () => {
