@@ -2315,7 +2315,9 @@ for (const label of ["Account ID", "Account-ID", "Account_ID", "Account–ID", "
 }
 
 test("wrapped and standalone account labels stay local only for scans", () => {
-  for (const field of ["Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
+  for (const field of ["Account\tID\tmira-dev", "Account ID mira-dev", "Account ID\nmira-dev",
+    "Account_ID mira-dev", "**Account-ID** mira-dev", "Account\nID mira-dev",
+    "Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
     "Updated Social Media\nHandle mira-dev", "**Handle** mira-dev", "Username mira-dev", "Handle mira-dev",
     "Updated Social Media\n**Username:**\n  mira-dev", "Handle: mira-dev", "Account:\nmira-dev",
     "User ID: mira-dev", "Username\nmira-dev", "Updated Social Media User\nName: mira-dev"]) {
@@ -2338,7 +2340,7 @@ test("wrapped and standalone account labels stay local only for scans", () => {
 });
 
 test("handle verbs preserve work evidence in scan and evaluation", () => {
-  for (const sentence of ["Built account recovery workflows.", "Built services to handle sign-ins.", "Built a queue to handle 2 million requests per day.", "The queue handles 2 million requests per day.",
+  for (const sentence of ["Built account recovery workflows.", "Account ID validation reduced errors.", "Built services to handle sign-ins.", "Built a queue to handle 2 million requests per day.", "The queue handles 2 million requests per day.",
     "Built a service that handles 2 million requests per day.", "Built a service which handles sign-ins.",
     "Built services that handle sign-ins.", "We handle requests across regions."]) {
     const scan = prepare("Skills\nSQL\nSummary\n" + sentence, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });

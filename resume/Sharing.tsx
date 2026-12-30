@@ -103,13 +103,14 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
 
 function scanIdentifier(value: string, skill = false) {
   const line = value.split("\n").map(row => row.replace(bullet, "")).join("\n")
-    .replace(/account[\s_\p{Pd}]+id/giu, "account id")
-    .replace(/[*_`~]/g, "")
+    .replace(/[*`~]/g, "")
+    .replace(/account[\s_\p{Pd}]+id/giu, "accountid")
+    .replace(/_/g, "")
     .replace(/\buser[\s\p{Pd}]+(name|id)\b/giu, "user$1");
-  if (/\b(?:handle|username|userid|account(?:\s+id)?)\s*[:：=＝]/i.test(line)) return true;
+  if (/\b(?:handle|username|userid|account(?:id)?)\s*[:：=＝]/i.test(line)) return true;
   const fields = line.split(/[\p{Ps}\p{Pe}|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
   return fields.some(field => {
-    const match = field.trim().match(/^(?:account|(?:handle|username|userid)(?:\s+(.+))?)$/i);
+    const match = field.trim().match(/^(?:account|(?:handle|username|userid|accountid)(?:\s+(.+))?)$/i);
     return !!match && (skill || !match[1] || !/\s/.test(match[1]));
   });
 }
@@ -190,9 +191,9 @@ export function prepare(
       if (part === "skills") {
         const next = t.skills[i + 1];
         const prefix = pair.value.replace(/[*_`~]/g, "");
-        const suffix = next && (next.label ? next.label + ":" : next.value).replace(/[*_`~]/g, "");
+        const suffix = next && (next.label || next.value).replace(/[*_`~]/g, "");
         if (suffix && ((/\buser\s*$/i.test(prefix) && /^\s*(?:id|name)\b/i.test(suffix)) ||
-            (/\baccount\s*$/i.test(prefix) && /^\s*id\s*[:：=＝]/i.test(suffix)))) {
+            (/\baccount\s*$/i.test(prefix) && /^\s*id\b/i.test(suffix)))) {
           i++;
           identifierContinuation = true;
         } else if (pair.label || !identifierContinuation)
