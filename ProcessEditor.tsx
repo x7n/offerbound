@@ -4,7 +4,7 @@ import { FollowProgress } from "./resume/ScanFlow";
 import { readEvents } from "./resume/events";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { GripVertical } from "lucide-react";
+import { GripVertical, X } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -57,9 +57,15 @@ const draftEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("process"), draft: processOutput }),
   z.strictObject({ type: z.literal("complete"), data: result }),
 ]);
-type Draft = { stages: Stage[]; notes: string[]; generated?: "new" | "edited" };
+type Draft = {
+  stages: Stage[];
+  notes: string[];
+  generated?: "new" | "edited";
+  description?: string;
+};
 
 function materialize(
+  description: string,
   resolved: ReturnType<typeof resolveProcess>,
   previous?: Draft,
 ): Draft {
@@ -98,7 +104,7 @@ function materialize(
     })
   )
     throw Error();
-  return { stages, notes: resolved.notes, generated: "new" };
+  return { description, stages, notes: resolved.notes, generated: "new" };
 }
 
 const presets = [15, 20, 30, 45, 60, 75, 90, 120];
@@ -168,16 +174,18 @@ function Builder({
   update,
   initial,
   live,
+  description,
   notes,
   close,
 }: {
   initial: Stage[];
-  live?: () => void;
+  live?: { stop: () => void; useLocal?: () => void };
+  description?: string;
   notes: string[];
   close: (saved: boolean, stages?: Stage[]) => void;
 } & Props) {
-  const [editedStages, setStages] = useState(initial);
-  const stages = live ? initial : editedStages;
+  const [editedStages, setStages] = useState<Stage[]>();
+  const stages = editedStages ?? initial;
   const [original] = useState(() => role.stages ?? []);
   const pendingFocus = useRef<string | null>(null);
   function focus(id: string) {
@@ -254,7 +262,7 @@ function Builder({
         type="button"
         className={"quiet " + styles.grip}
         aria-label={"Move " + name}
-        draggable
+        draggable={!live}
         onDragStart={(e) => {
           drag.current = pos;
           e.dataTransfer.effectAllowed = "move";
@@ -341,11 +349,12 @@ function Builder({
       close(true);
     else setError("Could not save. Check your browser storage and try again.");
   }
-  const waiting = live && !stages[0].name;
-  const count = waiting ? 0 : stages.length;
-  const total = waiting
-    ? 0
-    : stages.reduce((n, s) => n + s.interviews.length, 0);
+  const count = stages.length;
+  const rounds = stages.flatMap((s) => s.interviews);
+  const total = rounds.length;
+  const missing = rounds.filter((r) => r.minutes === undefined).length;
+  const current = stages.at(-1);
+  const drafting = description !== undefined;
   const source = move && stages[move.stage];
   const index = move?.round ?? move?.stage ?? 0;
   const size =
@@ -361,21 +370,10 @@ function Builder({
           if (!live) save();
         }}
       >
-        <div className={"actions spread " + (live ? styles.toolbar : "")}>
+        <div className="actions spread">
           <h2>Interview process</h2>
-          {live ? (
-            <div className="actions">
-              <FollowProgress
-                label="draft"
-                progress={initial}
-                target={"process-" + stages.at(-1)?.interviews.at(-1)?.id}
-              />
-              <button type="button" className="quiet" onClick={live}>
-                Stop
-              </button>
-            </div>
-          ) : (
-            <div className="actions">
+          <div className="actions">
+            {!live && (
               <button
                 type="button"
                 className="quiet"
@@ -383,176 +381,213 @@ function Builder({
               >
                 {role.stages?.length ? "Cancel" : "Back to description"}
               </button>
-              <button>Save process</button>
+            )}
+            <button type="submit" disabled={!!live}>Save process</button>
+          </div>
+        </div>
+        {drafting && (
+          <details className={styles.description}>
+            <summary>Process description</summary>
+            <p>{description}</p>
+          </details>
+        )}
+        <div className={drafting ? "actions spread " + styles.toolbar : styles.hint}>
+          <div
+            className={drafting ? undefined : "actions spread"}
+            role={drafting ? "status" : undefined}
+            aria-atomic="true"
+          >
+            {drafting ? (
+              <strong>
+                {live
+                  ? current
+                    ? `Drafting ${current.name}`
+                    : "Waiting for the agent. Results may arrive all at once."
+                  : "Draft ready to review"}
+              </strong>
+            ) : "Drag the grips to reorder. Click a grip for move options."}
+            <span className={styles.count}>
+              {count} {count === 1 ? "stage" : "stages"} · {total}{" "}
+              {total === 1 ? "round" : "rounds"}{drafting && " ready"}
+            </span>
+          </div>
+          {live && (
+            <div className="actions">
+              <FollowProgress
+                label="draft"
+                progress={initial}
+                target={current && "process-" + current.interviews.at(-1)?.id}
+              />
+              <button type="button" className={styles.secondary} onClick={live.stop}>
+                Stop
+              </button>
+              {live.useLocal && (
+                <button type="button" className="quiet" onClick={live.useLocal}>
+                  Use local draft
+                </button>
+              )}
             </div>
+          )}
+          {drafting && !live && missing > 0 && (
+            <span className={styles.hint}>
+              {missing} {missing === 1 ? "round has" : "rounds have"} no duration.
+            </span>
           )}
         </div>
         {notes.length > 0 && <p role="status">{notes.join(" ")}</p>}
-        <div className={"actions spread " + styles.hint}>
-          <span role={live ? "status" : undefined}>
-            {live
-              ? total
-                ? "Drafting from your description…"
-                : "Waiting for the agent. Results may arrive all at once."
-              : "Drag the grips to reorder. Click a grip for move options."}
-          </span>
-          <span>
-            {count} {count === 1 ? "stage" : "stages"} · {total}{" "}
-            {total === 1 ? "round" : "rounds"}
-          </span>
-        </div>
         {stages.some((s) => s.interviews.some(locked)) && (
           <small>
             Scheduled and practiced rounds keep their name and type and cannot
             be removed.
           </small>
         )}
-        {stages.map((s, i) => {
-          function edit(patch: Partial<Stage>) {
-            change(put(stages, { ...s, ...patch }));
-          }
-          function add() {
-            const r = round();
-            edit({ interviews: [...s.interviews, r] });
-            focus(r.id);
-          }
-          return (
-            <section
-              inert={!!live}
-              key={s.id}
-              className={
-                styles.stage +
-                (live && i === stages.length - 1 ? " scan-active" : "")
-              }
-              aria-label={"Stage " + (i + 1)}
-              {...drop({ stage: i })}
-            >
-              <div className={styles.head}>
-                {grip({ stage: i }, "stage " + (i + 1))}
-                <input
-                  id={"process-" + s.id}
-                  autoFocus={!live && i === 0}
-                  aria-label="Stage name"
-                  placeholder="Stage name"
-                  required
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      if (s.interviews.length)
-                        document
-                          .getElementById("process-" + s.interviews[0].id)
-                          ?.focus();
-                      else add();
-                    }
-                  }}
-                  value={s.name}
-                  onChange={(e) => edit({ name: e.target.value })}
-                />
-                {!waiting && (
-                  <small>
-                    {s.interviews.length}{" "}
-                    {s.interviews.length === 1 ? "round" : "rounds"}
-                  </small>
-                )}
-                {(s.interviews.length > 1 || s.order !== "Single") && (
-                  <select
-                    aria-label="Group order"
-                    value={s.order === "Single" ? "Parallel" : s.order}
-                    onChange={(e) =>
-                      edit({ order: e.target.value as Stage["order"] })
-                    }
-                  >
-                    <option>Parallel</option>
-                    <option>Flexible</option>
-                  </select>
-                )}
-                <button
-                  type="button"
-                  className={styles.remove}
-                  aria-label={"Remove stage " + (s.name || i + 1)}
-                  disabled={s.interviews.some(locked)}
-                  onClick={() => remove(i)}
-                >
-                  Remove
-                </button>
-              </div>
-              {s.interviews.map((r, j) => {
-                function patch(data: Partial<Round>) {
-                  edit({ interviews: put(s.interviews, { ...r, ...data }) });
+        <fieldset className={styles.stages} disabled={!!live}>
+          {stages.map((s, i) => {
+            function edit(patch: Partial<Stage>) {
+              change(put(stages, { ...s, ...patch }));
+            }
+            function add() {
+              const r = round();
+              edit({ interviews: [...s.interviews, r] });
+              focus(r.id);
+            }
+            return (
+              <section
+                key={s.id}
+                className={
+                  styles.stage +
+                  (live && i === stages.length - 1 ? " scan-active" : "")
                 }
-                return (
-                  <div
-                    key={r.id}
-                    className={styles.row}
-                    {...drop({ stage: i, round: j })}
-                  >
-                    {grip(
-                      { stage: i, round: j },
-                      "round " + (j + 1) + " in stage " + (i + 1),
-                    )}
-                    <input
-                      id={"process-" + r.id}
-                      aria-label="Round name"
-                      placeholder="Round name"
-                      required
-                      readOnly={locked(r)}
-                      value={r.name}
-                      onChange={(e) => patch({ name: e.target.value })}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                          e.preventDefault();
-                          add();
-                        }
-                      }}
-                    />
+                aria-label={"Stage " + (i + 1)}
+                {...drop({ stage: i })}
+              >
+                <div className={styles.head}>
+                  {grip({ stage: i }, "stage " + (i + 1))}
+                  <input
+                    id={"process-" + s.id}
+                    autoFocus={!drafting && i === 0}
+                    aria-label="Stage name"
+                    placeholder="Stage name"
+                    required
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        if (s.interviews.length)
+                          document
+                            .getElementById("process-" + s.interviews[0].id)
+                            ?.focus();
+                        else add();
+                      }
+                    }}
+                    value={s.name}
+                    onChange={(e) => edit({ name: e.target.value })}
+                  />
+                  <small>
+                    {live
+                      ? s === current ? "Adding rounds" : "Ready"
+                      : `${s.interviews.length} ${s.interviews.length === 1 ? "round" : "rounds"}`}
+                  </small>
+                  {(s.interviews.length > 1 || s.order !== "Single") && (
                     <select
-                      aria-label="Round type"
-                      disabled={locked(r)}
-                      value={r.specialty ?? r.type}
-                      onChange={(e) => patch(format(e.target.value))}
+                      aria-label="Group order"
+                      value={s.order === "Single" ? "Parallel" : s.order}
+                      onChange={(e) =>
+                        edit({ order: e.target.value as Stage["order"] })
+                      }
                     >
-                      {kinds.map((k) => (
-                        <option key={k}>{k}</option>
-                      ))}
+                      <option>Parallel</option>
+                      <option>Flexible</option>
                     </select>
-                    <Duration
-                      value={r.minutes}
-                      change={(minutes) => patch({ minutes })}
-                    />
-                    <button
-                      type="button"
-                      className={styles.remove}
-                      aria-label={"Remove round " + (r.name || j + 1)}
-                      disabled={locked(r)}
-                      onClick={() => remove(i, j)}
+                  )}
+                  <button
+                    type="button"
+                    className={styles.remove}
+                    aria-label={"Remove stage " + (s.name || i + 1)}
+                    disabled={s.interviews.some(locked)}
+                    onClick={() => remove(i)}
+                  >
+                    Remove
+                  </button>
+                </div>
+                {s.interviews.map((r, j) => {
+                  function patch(data: Partial<Round>) {
+                    edit({ interviews: put(s.interviews, { ...r, ...data }) });
+                  }
+                  return (
+                    <div
+                      key={r.id}
+                      className={styles.row}
+                      {...drop({ stage: i, round: j })}
                     >
-                      Remove
-                    </button>
-                  </div>
-                );
-              })}
-              <div className={styles.add}>
-                <button
-                  type="button"
-                  className={styles.secondary}
-                  onClick={add}
-                >
-                  + Add round
-                </button>
-                <button
-                  type="button"
-                  className="quiet"
-                  onClick={() => {
-                    setPaste(i);
-                    dialog.current?.showModal();
-                  }}
-                >
-                  Paste rounds
-                </button>
-              </div>
-            </section>
-          );
-        })}
+                      {grip(
+                        { stage: i, round: j },
+                        "round " + (j + 1) + " in stage " + (i + 1),
+                      )}
+                      <input
+                        id={"process-" + r.id}
+                        aria-label="Round name"
+                        placeholder="Round name"
+                        required
+                        readOnly={locked(r)}
+                        value={r.name}
+                        onChange={(e) => patch({ name: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            add();
+                          }
+                        }}
+                      />
+                      <select
+                        aria-label="Round type"
+                        disabled={locked(r)}
+                        value={r.specialty ?? r.type}
+                        onChange={(e) => patch(format(e.target.value))}
+                      >
+                        {kinds.map((k) => (
+                          <option key={k}>{k}</option>
+                        ))}
+                      </select>
+                      <Duration
+                        value={r.minutes}
+                        change={(minutes) => patch({ minutes })}
+                      />
+                      <button
+                        type="button"
+                        className={styles.remove}
+                        aria-label={"Remove round " + (r.name || j + 1)}
+                        disabled={locked(r)}
+                        onClick={() => remove(i, j)}
+                      >
+                        <span>Remove</span>
+                        <X size={16} aria-hidden />
+                      </button>
+                    </div>
+                  );
+                })}
+                <div className={styles.add}>
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    onClick={add}
+                  >
+                    + Add round
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={() => {
+                      setPaste(i);
+                      dialog.current?.showModal();
+                    }}
+                  >
+                    Paste rounds
+                  </button>
+                </div>
+              </section>
+            );
+          })}
+        </fieldset>
         <div className="actions" hidden={!!live} inert={!!live}>
           <button
             type="button"
@@ -681,7 +716,7 @@ export function ProcessEditor({
   const [manual, setManual] = useState<Draft>();
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState<{ useLocal?: () => void }>();
   const active = useRef<AbortController | null>(null);
   const agent = defaultModel(props.plan);
   const runbook = savedInterviewRunbook(props.plan.documents);
@@ -691,7 +726,7 @@ export function ProcessEditor({
     active.current?.abort();
     active.current = null;
     setDraft(undefined);
-    setRunning(false);
+    setRunning(undefined);
     setError("Stopped. Already sent text cannot be recalled.");
   }
   async function send() {
@@ -715,8 +750,7 @@ export function ProcessEditor({
       return setError("This process changed. Reopen it before drafting.");
     const controller = new AbortController();
     active.current = controller;
-    setRunning(true);
-    setDraft({ stages: [blank()], notes: [] });
+    setDraft({ description: coach.description, stages: [], notes: [], generated: "new" });
     setError("");
     const { provider, engine } = agent;
     function cancelOnNavigation() {
@@ -729,6 +763,32 @@ export function ProcessEditor({
       if (!workspace?.isCurrent() || location.href !== url) throw Error();
     }
     const local = recoverProcess(coach.description);
+    let previous: Draft | undefined;
+    function recover(reason: string) {
+      if (!local) return;
+      let recovered: Draft;
+      try {
+        recovered = materialize(coach.description, local, previous);
+      } catch {
+        // A conflicting agent prefix cannot supply IDs for the local list.
+        recovered = materialize(coach.description, local);
+      }
+      setDraft({
+        ...recovered,
+        notes: [reason + " Review the rounds extracted locally.", ...local.notes],
+      });
+    }
+    function useLocal() {
+      if (active.current !== controller) return;
+      controller.abort();
+      active.current = null;
+      setRunning(undefined);
+      if (!workspace?.isCurrent() || location.href !== url) {
+        setDraft(undefined);
+        setError("Your workspace changed. Check the description and try again.");
+      } else recover("Agent request stopped.");
+    }
+    setRunning({ useLocal: local ? useLocal : undefined });
     let failure = "The agent request failed.";
     try {
       if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
@@ -747,7 +807,6 @@ export function ProcessEditor({
       if (!response.ok) throw Error();
       failure = "The agent response was incomplete.";
       let feedback;
-      let previous: Draft | undefined;
       for await (const value of readEvents(response)) {
         check();
         failure = "The agent draft could not be verified.";
@@ -757,6 +816,7 @@ export function ProcessEditor({
         if (event.type === "complete") feedback = event.data.feedback;
         if (event.type === "process") {
           previous = materialize(
+            coach.description,
             resolveProcess(coach.description, event.draft, true),
             previous,
           );
@@ -777,17 +837,11 @@ export function ProcessEditor({
         failure = "The agent omitted part of the list.";
         throw Error();
       }
-      setDraft(materialize(resolved, previous));
+      setDraft(materialize(coach.description, resolved, previous));
     } catch {
       if (controller.signal.aborted) return;
       const stale = !workspace.isCurrent() || location.href !== url;
-      if (!stale && local) {
-        setDraft({
-          ...materialize(local),
-          notes: [failure + " Review the rounds extracted locally.", ...local.notes],
-        });
-        return;
-      }
+      if (!stale && local) return recover(failure);
       setDraft(undefined);
       setError(
         stale
@@ -798,7 +852,7 @@ export function ProcessEditor({
       events.off("routeChangeStart", cancelOnNavigation);
       if (active.current === controller) {
         active.current = null;
-        setRunning(false);
+        setRunning(undefined);
       }
     }
   }
@@ -876,11 +930,11 @@ export function ProcessEditor({
         )}
         {draft && (
           <Builder
-            key={running ? "live" : "edit"}
             {...props}
             initial={draft.stages}
             notes={draft.notes}
-            live={running ? stop : undefined}
+            description={draft.description}
+            live={running && { ...running, stop }}
             close={(success, current) => {
               if (!saved?.length && current) {
                 if (!draft.generated) setManual({ ...draft, stages: current });

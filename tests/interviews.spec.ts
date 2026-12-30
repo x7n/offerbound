@@ -1263,6 +1263,10 @@ const onsite63 = {
 
 async function startDraft(page: Page) {
   await seed(page);
+  return connectDraft(page);
+}
+
+async function connectDraft(page: Page) {
   await page.goto("/agents");
   await page.route("**/local-assessment", route => route.fulfill({
     json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} },
@@ -1299,22 +1303,30 @@ for (const appearance of ["light", "dark"]) {
     await expect(form).toContainText("Waiting for the agent");
     await expect(form).toContainText("0 stages · 0 rounds");
     await expect(form.getByText("1 round", { exact: true })).toHaveCount(0);
-    await expect(form.getByText("Save process")).toHaveCount(0);
+    await expect(form.getByText("Save process")).toBeDisabled();
     const names = page.getByLabel("Round name");
-    await expect(names).toHaveValue("");
+    await expect(names).toHaveCount(0);
     await stream.evaluate((send, first) => send(0, { type: "process", draft: { stages: [first] } }), screen63);
     await expect(names).toHaveValue("Recruiter screen");
     await expect(form.locator(".scan-active")).toHaveCSS("animation-name", "beam");
+    await expect(form).toContainText("1 stage · 1 round ready");
+    await expect(form.locator(".scan-active")).toHaveAttribute("aria-label", "Stage 1");
     await click("Following draft");
+    const paused = await page.evaluate(() => window.scrollY);
     await expect(form.getByText("Follow draft")).toHaveAttribute("aria-pressed", "false");
     const stages = [screen63, onsite63];
     await stream.evaluate((send, stages) => send(0, { type: "process", draft: { stages } }), stages);
     await expect(names).toHaveCount(7);
+    await expect(form).toContainText("2 stages · 7 rounds ready");
+    expect(await page.evaluate(() => window.scrollY)).toBe(paused);
     await expect(form.locator(".scan-active")).toHaveAttribute("aria-label", "Stage 2");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(form.locator(".scan-active")).toHaveCSS("animation-name", "none");
     await click("Follow draft");
     await expect(form.getByText("Following draft")).toBeVisible();
+    await expect(names.last()).toBeInViewport({ ratio: 1 });
+    await page.mouse.wheel(0, -80);
+    await expect(form.getByText("Follow draft")).toHaveAttribute("aria-pressed", "false");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await stream.evaluate((send, stages) => send(0, {
       type: "complete", data: { feedback: { stages }, usage: {} },
@@ -1367,7 +1379,12 @@ test("stopped, invalid and stale interview drafts preserve the source and manual
   await page.getByLabel("Stage name").fill("Keep this");
   await click("Back to description");
   await click("Draft with AI");
+  await stream.evaluate((send, first) => send(0, {
+    type: "process", draft: { stages: [first] },
+  }), screen63);
+  await expect(page.getByLabel("Round name")).toHaveValue("Recruiter screen");
   await click("Stop");
+  await expect(page.getByLabel("Round name")).toHaveCount(0);
   await click("Draft with AI");
   const complete = { type: "complete", data: { feedback: { stages: [screen63] }, usage: {} } };
   await stream.evaluate((send, event) => send(0, event, true), complete);
@@ -1559,4 +1576,63 @@ test("an unusable agent result recovers listed rounds and saves only manual timi
   await click("Edit process");
   await expect(page.getByLabel("Custom round duration in minutes")).toHaveValue("52");
   await expect(times.last()).toHaveValue("");
+});
+
+test("accepted interview cells stay mounted through review", async ({ page }) => {
+  await seed(page);
+  await page.goto("/targets");
+  await page.getByRole("link", { name: /Harbor Labs/ }).first().click();
+  await controls(page).view("Role: Platform");
+  const stream = await connectDraft(page);
+  await controls(page).click("Draft with AI");
+  await stream.evaluate((send, first) => send(0, {
+    type: "process", draft: { stages: [first] },
+  }), screen63);
+  const row = page.getByLabel("Round name").first();
+  await expect(row).toHaveValue("Recruiter screen");
+  const input = await row.elementHandle();
+  const stage = await page.getByLabel("Stage name").first().elementHandle();
+  await expect(row).toBeDisabled();
+  await stream.evaluate((send, stages) => send(0, {
+    type: "complete", data: { feedback: { stages }, usage: {} },
+  }, true), [screen63, onsite63]);
+  await expect(page.getByRole("button", { name: "Save process" })).toBeEnabled();
+  await expect(row).toBeEditable();
+  await expect(page.getByLabel("Stage name").first()).not.toBeFocused();
+  expect(await input!.evaluate(node => node.isConnected)).toBe(true);
+  expect(await stage!.evaluate(node => node.isConnected)).toBe(true);
+});
+
+test("stalled provider can be replaced by the grounded local list", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await page.getByLabel("Describe the interview process").fill(unclearDuration);
+  await click("Draft with AI");
+  await stream.evaluate((send, draft) => send(0, {
+    type: "process", draft: { stages: draft.stages.slice(0, 1) },
+  }), listedDraft);
+  await expect(page.getByText("1 stage · 1 round ready")).toBeVisible();
+  await click("Use local draft");
+  await expect(page.getByText(/extracted locally/)).toBeVisible();
+  await expect(page.getByText("2 stages · 6 rounds ready")).toBeVisible();
+  await expect(page.getByText("5 rounds have no duration.")).toBeVisible();
+  await stream.evaluate(send => send(0, { type: "failed", usage: {} }, true));
+  await expect(page.getByLabel("Round name")).toHaveCount(6);
+  expect((await state()).roles[0].stages).toBeUndefined();
+});
+
+test("final-only interview draft shows no speculative rows", async ({ page }) => {
+  const stream = await startDraft(page);
+  await page.getByLabel("Describe the interview process").fill(unclearDuration);
+  await controls(page).click("Draft with AI");
+  await stream.evaluate(send => send(0, { type: "started" }));
+  await expect(page.getByText("0 stages · 0 rounds ready")).toBeVisible();
+  await expect(page.getByLabel("Round name")).toHaveCount(0);
+  await stream.evaluate((send, feedback) => send(0, {
+    type: "complete", data: { feedback, usage: {} },
+  }, true), listedDraft);
+  await expect(page.getByText("Draft ready to review")).toBeVisible();
+  await expect(page.getByText("2 stages · 6 rounds ready")).toBeVisible();
+  await expect(page.getByLabel("Round name").last()).toBeEditable();
+  await expect(page.getByLabel("Stage name").first()).not.toBeFocused();
 });
