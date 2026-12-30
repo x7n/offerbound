@@ -10,6 +10,7 @@ import {
   type CheckRecord,
   type SavedCheck,
 } from "./checks";
+import { safeLine } from "./roles";
 import { scanFieldLimit } from "./scan";
 import { maskContacts, references } from "./rolePrivacy";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
@@ -222,7 +223,11 @@ export function checkSelection(
     "skills",
     "skills",
     "Skills",
-    t.skills.map((s, i) => ({ fieldId: "skill-" + i, text: s.value })),
+    t.skills.flatMap(({ label, value }, i) => {
+      if (safe(label) && safeLine(label + ":")) return [{ fieldId: "skill-" + i, text: value }];
+      omitted = true;
+      return [];
+    }),
   );
   add("education", "education", "Education", [
     { fieldId: "education", text: t.education },

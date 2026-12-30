@@ -1,3 +1,4 @@
+import { normalizeImport, placeStory, reviewDocument } from "../resume/recognition";
 import { rewriteFile, versions } from "../resume/documents";
 import { connectSyntheticAgents, manageConnections, setDefault, switchToClaude } from "./profiles";
 import { readFile } from "node:fs/promises";
@@ -15,7 +16,7 @@ import { prepare } from "../resume/Sharing";
 import { restoredOriginal } from "../backup/resumes";
 import { roleBlocks, roleLines, runbook, validateOutput } from "../resume/protocol";
 import { applyScan } from "../resume/Scanning";
-import { completeRewriteFacts, isImportedStory, linkFinding, reviewStories } from "../resume/evaluation";
+import { completeReviewStory, completeRewriteFacts, isImportedStory, linkFinding, reviewStories } from "../resume/evaluation";
 import { approvedText, appendSection, sourceChecks, confirmedStories, localCompanies, type Draft } from "../resume/store";
 import { readTemplate } from "../resume/template";
 import { observe, project } from "../local/progress";
@@ -5064,4 +5065,30 @@ test("Follow centers the active card and keeps tall results below sticky chrome"
   await page.getByText("Follow off", { exact: true }).click();
   await checkTall();
   await page.getByText("Stop scan", { exact: true }).click();
+});
+
+test("manual line placement takes precedence over the destination block", async () => {
+  const text = await readFile("tests/fixtures/rich.markdown", "utf8");
+  const { fields, matches } = normalizeImport(text);
+  const company = fields.companies[0];
+  const role = company.roles[1];
+  const row = reviewDocument({ text, matches }, fields).rows.find(r => r.text === "Northern Lights")!;
+  placeStory(fields, row, role.id!);
+  const item = role.stories.at(-1)!;
+  const original = { name: "Synthetic", text };
+  const association = { employer: company.employer, ...role };
+  expect(sourceChecks(original).supports(item, association)).toBe(true);
+  item.approved = true;
+  const version = structuredClone(fields);
+  const retained = restoredOriginal([fields, version], original);
+  expect(sourceChecks(retained).supports(item, association)).toBe(true);
+  Object.assign(item, { excerpt: "- Built the index.", contribution: "Built the index.", wording: "Built the index." });
+  expect(sourceChecks(original).supports(item, association)).toBe(false);
+  expect(completeReviewStory(item, role, company.employer, text)).toBe(false);
+  expect(() => restoredOriginal([fields], original)).toThrow();
+  item.approved = false;
+  const exported = restoredOriginal([fields, version], original);
+  expect(item.sourceLine).toBeUndefined();
+  for (const restored of [exported, restoredOriginal([fields, version], exported)])
+    expect(sourceChecks(restored).supports(item, association)).toBe(false);
 });

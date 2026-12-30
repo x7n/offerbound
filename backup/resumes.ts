@@ -78,20 +78,19 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
   const lines = new Map<string, { line: number; excerpt: string }>();
   const history = records.map(({ companies }) => {
     const groups = companies.map(({ roles }) => roles.flatMap(role => {
-      if (!role.sourceBlock) {
-        for (const item of role.stories) {
-          const { sourceLine, excerpt, origin, proposal } = item;
-          if (!sourceLine || !excerpt || origin || proposal) continue;
-          if (checks && !checks.containsLine(sourceLine, excerpt)) {
-            // Export only. The IndexedDB snapshot is detached from stored records.
-            // Preserve edited text without attributing it to the original.
-            if (item.approved) throw new Error("Unverified line citation");
-            delete item.sourceLine;
-            item.detected = true;
-            continue;
-          }
-          lines.set(sourceLine + ":" + excerpt, { line: sourceLine, excerpt });
+      for (const item of role.stories) {
+        const { sourceLine, excerpt, origin, proposal } = item;
+        if (!sourceLine || !excerpt || origin || proposal) continue;
+        if (checks && !checks.containsLine(sourceLine, excerpt)) {
+          // Export only. The IndexedDB snapshot is detached from stored records.
+          // Preserve edited text without attributing it to the original.
+          if (item.approved) throw new Error("Unverified line citation");
+          delete item.sourceLine;
+          if (role.sourceBlock) item.excerpt = "";
+          item.detected = true;
+          continue;
         }
+        lines.set(sourceLine + ":" + excerpt, { line: sourceLine, excerpt });
       }
       const sources = new Set([role.sourceBlock, ...role.stories.map(item => item.origin?.block)]);
       return [...sources].filter((block): block is string => !!block && savedRole(block));
@@ -102,7 +101,7 @@ export function restoredOriginal(records: Pick<ResumeVersion, "companies">[], or
   });
   const approved = records.flatMap(({ companies }) => companies.flatMap(({ employer, roles }) =>
     roles.flatMap(role => role.stories.filter(item => item.approved).map(item => ({
-      item, role, employer, block: item.proposal ? item.origin?.block : role.sourceBlock,
+      item, role, employer, block: item.sourceLine ? undefined : item.proposal ? item.origin?.block : role.sourceBlock,
     })))));
   for (const { item, role, employer, block } of approved) {
     if (!block || !item.proposal || item.origin?.employer || !role.sourceEmployer) continue;

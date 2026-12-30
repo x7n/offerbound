@@ -2082,10 +2082,10 @@ test("role evaluation masks titled references through initials", async ({ page }
 });
 
 test("role fields keep private label separators out of retries and guidance", () => {
-  for (const separator of ["·", "•", "▪", "●", "◦", "\t", "  ", "-", "：", "＝", "|"]) {
+  for (const separator of ["·", "•", "▪", "●", "◦", "\t", "  ", "-", "：", "＝", "|", " ◆ ", "\n", ": "]) {
     const draft = fixture();
     const role = draft.companies[0].roles[0];
-    const list = "References" + separator + "Dr. Casey Brook. ▪ Dr. Morgan Lee.";
+    const list = "References" + separator + "1. Dr. Casey Brook. 2. Dr. Morgan Lee.\n3. Sam Reed. ◆ Robin Park. ▪ Dr. Drew Hill.";
     role.team = role.summary = role.stories[0].contribution = "Managed releases. " + list;
     role.skills = ["Rust", list];
     const selected = checkSelection(draft, true);
@@ -2093,7 +2093,7 @@ test("role fields keep private label separators out of retries and guidance", ()
     const retry = retryChecks(requests, selected.task.items.filter(i => i.roleId).map(pass));
     for (const task of [selected.task, ...retry.map(r => r.task), summaryCheck(selected.task, "summary", checkEnvelope)!]) {
       expect(checkMessage(task)).toContain("Managed releases.");
-      expect(checkMessage(task)).not.toMatch(/Casey Brook|Morgan Lee/);
+      expect(checkMessage(task)).not.toMatch(/Casey Brook|Morgan Lee|Sam Reed|Robin Park|Drew Hill/);
     }
   }
 });
@@ -2115,5 +2115,16 @@ test("assignment skills keep the whole reference list private across import and 
       expect(checkMessage(request)).not.toMatch(/Casey Brook|Morgan Lee/);
     }
     expect(draft).toEqual(original);
+  }
+});
+
+test("resume skills retain label privacy in evaluation and summary guidance", () => {
+  const draft = fixture();
+  draft.template.skills = normalizeImport("## Skills\nCAD\nFull name (legal): Mira Vale").fields.template.skills;
+  expect(draft.template.skills.map(s => s.value)).toContain("Mira Vale");
+  const { task } = checkSelection(draft, true);
+  for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
+    expect(checkMessage(request)).toContain("CAD");
+    expect(checkMessage(request)).not.toContain("Mira Vale");
   }
 });

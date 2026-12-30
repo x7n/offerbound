@@ -250,7 +250,8 @@ function numberOf(word: string) {
 }
 // A dictated group can qualify the duration before listing its interviews.
 // Keep the entire amount so adjacent numbers never become a single endpoint.
-const groupTiming = String.raw`(?:and\s+)?each(?:\s+(?:one|round|interview))?\s+(?:(?:with|is|lasts|will be)\s+)?(?<amount>[\w–-]+(?:\s+[\w–-]+){0,3})\s+(?:minutes?|mins?)(?=\s*(?:,\s*including|\.\s*there (?:are|is))\b)`;
+const sharedPrefix = String.raw`(?:each|every)(?:\s+(?:one|round|interview))?\s+(?:(?:with|is|lasts|will\s+be)\s+)?`;
+const groupTiming = String.raw`(?:and\s+)?${sharedPrefix}(?<amount>[\w–-]+(?:\s+[\w–-]+){0,3})\s+(?:minutes?|mins?)(?=\s*(?:,\s*including|\.\s*there (?:are|is))\b)`;
 const groupIntro = new RegExp(
   String.raw`^\s*,?\s*(?::|(?:with|including|includes|comprising)\b)\s*(?:(?:(?:(?:a|the)\s+)?${totalPrefix})?${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:${groupTiming})?\s*(?:,?\s*including\b|(?<listing>\.\s*there (?:are|is)\b))?\s*:?\s*`,
   "i",
@@ -278,9 +279,9 @@ const spokenPrefix = new RegExp(
 
 // In a restart like "six mi sixty minutes" both fragments must be
 // prefixes of the completed words. Conflicting numbers stay unresolved.
-const dictatedTime = String.raw`(?:each|every)\s+(?:round|interview)\s+(?:is |lasts )?(?:(?:about|around|roughly|approximately) )?(?:\w+ (?:mi|min|minu|minut) )?([\w-]+) minutes?`;
+const dictatedTime = String.raw`${sharedPrefix}(?:(?:about|around|roughly|approximately) )?(?:\w+ (?:mi|min|minu|minut) )?([\w-]+) minutes?`;
 const sharedTime = new RegExp(
-  String.raw`(?:^|[.,;\r\n]|\band\b)\s*(?:and\s+)?(?:${dictatedTime}|(?:(?:each|every)\s+(?:(?:round|interview) (?:is |lasts )?)?|(?:both\s+)?last\s+)${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.,;!\r\n]|\band\b|${sequence.source}))`,
+  String.raw`(?:^|[.,;\r\n]|\band\b)\s*(?:and\s+)?(?:${dictatedTime}|(?:${sharedPrefix}|(?:both\s+)?last\s+)${perRoundTime}|${perRoundTime}\s+each)(?=\s*(?:$|[.,;!\r\n]|\band\b|${sequence.source}))`,
   "i",
 );
 

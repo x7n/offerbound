@@ -1758,8 +1758,9 @@ test("sentence lists retain named rounds, scoped times and participant alternati
 
 test("repeated shared declarations agree before a timed group is published", () => {
   const rounds = ["coding", "behavioral", "system design"].map(source => ({ source, type: "Other" }));
-  for (const [second, minutes] of [["sixty", undefined], ["about sixty", undefined], ["30", 30]] as const) {
-    const group = "Onsite: coding and behavioral. Each round is thirty minutes. Each round is " + second + " minutes";
+  for (const [second, minutes] of [["is sixty", undefined], ["is about sixty", undefined], ["is 30", 30],
+    ["will be sixty", undefined], ["will be 30", 30], ["with sixty", undefined]] as const) {
+    const group = "Onsite: coding and behavioral. Each round is thirty minutes. Each round " + second + " minutes";
     for (const more of [false, true]) {
       const description = group + (more ? ", and system design, each 45 minutes." : ".");
       const draft = { stages: [{ name: "Onsite", rounds: rounds.slice(0, more ? 3 : 2) }] };

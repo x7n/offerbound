@@ -270,6 +270,11 @@ export function sourceChecks({ text, blocks, lineCitations }: Source) {
       !supportedNumbers(item)
     )
       return false;
+    if (item.sourceLine) {
+      if (item.origin || item.proposal || !item.excerpt || !containsLine(item.sourceLine, item.excerpt)) return false;
+      return blocks ? citedEvidence(item.excerpt, item, sourceMetrics(item.excerpt))
+        : citedEvidence(text, item, segment().metrics);
+    }
     if (!item.proposal) {
       const block = role.sourceBlock;
       if (!item.excerpt)
@@ -283,10 +288,7 @@ export function sourceChecks({ text, blocks, lineCitations }: Source) {
         const mask = roleMasks.get(block);
         return !!mask && citedEvidence(block, item, mask);
       }
-      if (item.sourceLine && !containsLine(item.sourceLine, item.excerpt)) return false;
-      if (blocks) return !item.origin && !!item.sourceLine &&
-        citedEvidence(item.excerpt, item, sourceMetrics(item.excerpt));
-      return citedEvidence(text, item, segment().metrics);
+      return !blocks && citedEvidence(text, item, segment().metrics);
     }
 
     const { origin } = item;

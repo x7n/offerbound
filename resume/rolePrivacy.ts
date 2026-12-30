@@ -12,12 +12,14 @@ const contacts = [
   /\b(?:github|linkedin|social)[ _-]+(?:user[ _-]*name|handle|account|profile|id)\s+[\w.-]+/giu,
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
-const label = /\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|(?<=references?|referees?)\s*[,，;\p{Pd}]|\t|\s{2,})\s*[*_~\x60]*/giu;
+const marker = bullet.source.slice(1);
+const label = new RegExp(String.raw`\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|(?<=references?|referees?)(?:\s*[,，;\p{Pd}]|(?=${marker}))|\t|\s{2,})\s*[*_~\x60]*`, "giu");
 export const references = /\b(?:references?|referees?)\b/i;
 const referenceList = new RegExp(
-  String.raw`^[^!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z]))\.(?!\s*[,，;|\t]|${bullet.source.slice(1)})(?:\s|$)|[!?]|$)`,
+  String.raw`^[^!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z])|\d)\.(?!\s*[,，;|\t]|${marker})(?:\s|$)|[!?]|$)`,
   "iu",
 );
+const referenceSeparator = new RegExp(String.raw`[,，;|\t\n]|${marker}`, "gu");
 const labeledValue = /^[^\n;|•·▪●◦\t!?]*?(?=(?<!\b(?:dr|mrs?|ms|mx|prof|sr|jr|[a-z]))\.(?:\s|$)|[\n;|•·▪●◦\t!?]|$)/iu;
 
 // Match concrete spans in work prose. The more conservative safeLine rules
@@ -52,8 +54,8 @@ export function maskContacts(text: string, profile: RegExp[] = [], hidden?: Set<
     if (references.test(match[0])) {
       const list = text.slice(start).match(referenceList)?.[0] ?? "";
       add(start, list);
-      for (const entry of list.split(/[,，;|•·▪●◦\t\n]/)) {
-        const name = entry.replace(bullet, "").trim();
+      for (const entry of list.split(referenceSeparator)) {
+        const name = entry.trim().replace(/\.$/, "");
         if (name) hidden?.add(name.toLowerCase());
       }
     } else if (!starts.has(start)) add(start, text.slice(start).match(labeledValue)?.[0].trimEnd() ?? "");

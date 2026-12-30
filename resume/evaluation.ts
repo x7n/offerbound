@@ -24,7 +24,7 @@ export function completeRewriteFacts(
   sourceBlock?: string,
 ) {
   if (!isImportedStory(story, sourceBlock)) return true;
-  if (!source) return false;
+  if (!source || story.sourceLine) return false;
   const { origin } = story;
   const block = origin?.block ?? sourceBlock;
   const { blocks, factAt, completeBlock } = sourceFacts(source);
@@ -93,7 +93,7 @@ export function completeReviewStory(story: Story, role: Role, employer: string, 
   const { blocks, assignments, tables } = segmentExperience(source, "", true);
   // A contact elsewhere can exclude a complete block from remote scanning.
   // Accept only an intact, unambiguous list item in its original local block.
-  if (role.sourceBlock) {
+  if (role.sourceBlock && !story.sourceLine) {
     const matches = blocks.filter(block => block.text === role.sourceBlock);
     if (matches.length !== 1 || !bullet.test(story.excerpt) ||
         story.excerpt.replace(bullet, "").trim() !== story.contribution) return false;
