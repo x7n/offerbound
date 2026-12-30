@@ -4967,6 +4967,7 @@ test("ordered scan buffers later sections and verifies local assignments before 
   await expect(review).toContainText("Jordan Willow");
   await expect(review).not.toContainText(/Lantern Museum|Planning|North Valley University/);
   await expect(beam).toHaveAttribute("id", "section-summary");
+  await expect(beam).toBeInViewport({ ratio: 0.95 });
   expect(await beam.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("beam");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(() => beam.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("none");

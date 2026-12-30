@@ -414,11 +414,13 @@ export function ResumeReview({
   const visible = activity?.visible ?? (Object.keys(sections) as Section[]).filter(
     (key) => key !== "sections" || document?.template.sections.length,
   );
-  const target = activity?.paused ? undefined : activity?.target || (active && "section-" + active);
+  const acceptedTarget = activity?.paused ? undefined : activity?.target;
   useLayoutEffect(() => {
+    // A placeholder and its populated Profile share an id but differ in height.
+    const target = acceptedTarget || (active && "section-" + active);
     if (follow && target)
       window.document.getElementById(target)?.scrollIntoView({ block: "nearest" });
-  }, [follow, target]);
+  }, [follow, active, acceptedTarget]);
   return (
     <div className="resume-review">
       <small>Resume workspace › {activity ? "Scan" : document ? "Review" : "Scan stopped"}</small>
