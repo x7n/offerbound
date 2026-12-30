@@ -4810,7 +4810,7 @@ test("contact conjunctions need action prose to qualify for sharing", () => {
 });
 
 test("qualified private headings need more than an -ed suffix to count as prose", () => {
-  for (const label of ["Updated contact information", "**Updated contact information**",
+  for (const label of ["Preferred Social Media", "Registered Email Delivery", "Updated contact information", "**Updated contact information**",
     "Preferred contact method", "Preferred contact method.", "Preferred github for work",
     "Preferred LinkedIn for work.", "**Preferred work authorization status**", "Registered email account"]) {
     const block = "Pine | Engineer\n- Built tools.";

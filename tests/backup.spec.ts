@@ -2355,6 +2355,39 @@ test("private question tags share one record and restore company practice", asyn
   await fresh.close();
 });
 
+test("legacy scoped design criteria survive restore without entering new practice", async ({ page }) => {
+  const question = { id: crypto.randomUUID(), version: 2, text: "Design a ledger", detail: "",
+    type: "System design", companies: "all", roles: [], criteria: ["Judgment"] };
+  const session = { id: crypto.randomUUID(), question, label: "Standalone", answer: "Old notes",
+    revision: 1, finished: "2026-01-01" };
+  const legacy = { format: "offerbound.local-backup", schemaVersion: 2, companies: [], standaloneRoles: [],
+    attempts: [], drafts: [], versions: [], questions: [question], sessions: [session] };
+  await page.goto("/agents");
+  for (const criteria of [["unknown"], ["Judgment", "Judgment"]]) {
+    const invalid = { ...question, criteria };
+    await inspect(page, { ...legacy, questions: [invalid], sessions: [{ ...session, question: invalid }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, legacy);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page))).toEqual(legacy);
+  await page.goto("/practice");
+  await page.getByRole("button", { name: question.text, exact: true }).click();
+  await page.getByRole("textbox", { name: "Core entities", exact: true }).fill("Account");
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  await expect(page.getByRole("button", { name: "Add question" })).toBeVisible();
+  await page.goto("/agents");
+  const saved = JSON.parse(await download(page));
+  expect(saved.questions).toEqual([question]);
+  expect(saved.sessions).toHaveLength(2);
+  expect(saved.sessions).toContainEqual(session);
+  expect(saved.sessions.find((s: { id: string }) => s.id !== session.id).question)
+    .toEqual({ ...question, criteria: undefined });
+  await inspect(page, saved);
+  await expect(page.getByText("Practice sessions (2)")).toBeVisible();
+});
+
 test("Question Bank restores independent drafts and completed answers without a company", async ({ page, browser }, info) => {
   await page.goto("/practice");
   const button = (name: string) => page.getByRole("button", { name, exact: true });

@@ -733,6 +733,7 @@ test("shared durations must agree across the introduction and list", () => {
   ] }] };
   for (const [amount, minutes, correction] of [["sixty minutes.", undefined], ["thirty minutes.", 30],
     ["sixty minutes.", undefined, "Actually, Each round is "],
+    ["Make that 45 depending on availability.", undefined, ""],
     ["Actually, 45 or 60 depending on availability.", undefined, ""],
     ["Actually, 45 or 60 per round.", undefined, ""],
     ["Actually, 45 per round.", undefined, ""], ["Make that forty-five.", undefined, ""], ["Make that 45 instead.", undefined, ""],
@@ -1770,6 +1771,8 @@ test("repeated shared declarations agree before a timed group is published", () 
     ["Each round is 45 minutes?", undefined], ["Each round is TBD", undefined], ["Each round is thirty sixty minutes", undefined],
     ["Each round is 30 60 minutes", undefined], ["Each round will be about thirty sixty minutes", undefined],
     ["Sorry, 60 minutes", undefined], ["Actually about sixty minutes", undefined],
+    ["Make that 45 depending on availability", undefined],
+    ["Actually, forty five if available", undefined],
     ["Actually, maybe 45 to 60 depending on the interviewer", undefined],
     ["Correction: between forty-five and sixty depending on availability", undefined],
     ["I meant 45-60 each on weekdays", undefined],

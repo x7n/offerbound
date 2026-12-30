@@ -193,6 +193,7 @@ export function startPractice(
   if (scope.question.type === "Coding") return;
   return {
     ...scope,
+    question: scope.question.type === "Behavioral" ? scope.question : { ...scope.question, criteria: undefined },
     id: crypto.randomUUID(),
     answer: "",
     revision: 0,

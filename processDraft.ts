@@ -296,9 +296,8 @@ const bareAmount = String.raw`(?:\d+(?:\.\d+)?|eleven|twelve|thirteen|fourteen|f
 const cue = String.raw`(?:make\s+that|instead|correction|i\s+meant|actually|sorry)`;
 const perInterview = String.raw`(?:per[ -](?:round|interview)|(?:for\s+)?each(?:\s+(?:round|interview|one))?|apiece)`;
 const endpoint = String.raw`${bareAmount}(?:\s*(?:minutes?|mins?|hours?|hrs?)\b)?`;
-const correctedRange = String.raw`(?:between\s+${endpoint}\s+and\s+|${endpoint}\s*(?:[-–\u2014]|\b(?:to|or)\b)\s*)${endpoint}(?!\s*(?:[:\d]|[ap]m\b|(?:different\s+)?(?:rounds?|interviews?|people|interviewers?)\b))`;
-const correctedAmount = String.raw`${endpoint}(?:\s+${perInterview}|(?=\s*(?:$|[.,;!?？\r\n]|\b(?:and|instead)\b|${sequence.source})))`;
-const correctionValue = String.raw`(?:${correctedRange}|${correctedAmount})`;
+const rangeJoin = String.raw`(?:[-–\u2014]|\b(?:to|or)\b)`;
+const correctionValue = String.raw`(?:between\s+${endpoint}\s+and\s+|${endpoint}\s*${rangeJoin}\s*)?${endpoint}(?!\s*(?:[:\d]|${rangeJoin}\s*${bareAmount}|[ap]m\b|(?:different\s+)?(?:rounds?|interviews?|people|interviewers?)\b))(?:\s+${perInterview})?`;
 const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately|maybe|possibly|either)[\s,:;-]+)*${correctionValue}|${correctionValue}\s+instead)\b`;
 const timeFragment = String.raw`(?:${duration}|${perRoundTime}|(?<correction>${correction}))`;
 const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}`, "gi");

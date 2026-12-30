@@ -463,10 +463,15 @@ const workProduct = /^(?:github checks?|location-based|location (?:search|tracki
 const prosePrefix = /^(?:[\p{L}\p{N}-]+ )+$/u;
 const proseTail = /^(?: [\p{L}\p{N}]+)*(?:[.!?]?$|, \p{Ll}+ing\b| with [\w.+-]+@)/u;
 
+function workPredicate(before: string) {
+  const predicate = before.replace(/^(?:i|we|our team) /i, "");
+  return actionVerb.test(predicate) || /^(?:automated|optimized|updated|operated|scaled)\b/i.test(predicate);
+}
+
 export function workProse(before: string, rest: string) {
   if (!prosePrefix.test(before) || qualifiedLabel.test(rest)) return false;
   if (/\baccess to $/i.test(before) && /^contacts[.!?]?$/i.test(rest)) return true;
-  if (!isAction(before + rest.toLowerCase()) && !/^our team\b/i.test(before)) return false;
+  if (!workPredicate(before)) return false;
   const product = rest.match(workProduct)?.[0];
   if (product) return proseTail.test(rest.slice(product.length));
   return (/\bthe $/i.test(before) && /^website to\b/i.test(rest) ||
@@ -485,7 +490,7 @@ export function safeLine(line: string) {
     if (!prosePrefix.test(before) || !proseTail.test(after)) return false;
     if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&
         (actionVerb.test(predicate) || /^used\b/i.test(predicate))) continue;
-    if (!isAction(plain)) return false;
+    if (!workPredicate(before)) return false;
     if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
     return false;
   }
