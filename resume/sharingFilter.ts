@@ -1,5 +1,5 @@
 import type { Template } from "./template";
-import { safeLine, wrappedPrivateLabel } from "./roles";
+import { safeLine } from "./roles";
 import { scanFieldLimit } from "./scan";
 
 export function privatePatterns(
@@ -33,8 +33,7 @@ export function sharingFilter(t: Template, headlineNames: Iterable<string> = [])
   function safeValue(value: string, check = safeLine) {
     return (
       value.length <= scanFieldLimit &&
-      value.split("\n").every((line, i, lines) =>
-        check(line) && (!i || !wrappedPrivateLabel(lines[i - 1], line))) &&
+      value.split("\n").every(line => check(line)) &&
       !privateValues.some((pattern) => value.search(pattern) !== -1)
     );
   }
@@ -44,11 +43,11 @@ export function sharingFilter(t: Template, headlineNames: Iterable<string> = [])
 // A work predicate plus a specific product noun can disambiguate a label.
 // Check the original against every Profile value, then run all the normal
 // label, address, phone and URL checks on the rest of the sentence.
-export function workLine(line: string) {
-  if (safeLine(line)) return true;
+export function workLine(line: string, check = safeLine) {
+  if (check(line)) return true;
   const prose = line.replace(
     /\b(owned|built|led|managed|developed|maintained|operated|shipped|designed|scaled|improved) ((?:the |our )?)(?:email (?:delivery|marketing|notification)|location (?:search|tracking|data)|address (?:validation|verification)|contact center|phone support) (platforms?|infrastructure|services?|systems?|workflows?|tools?|pipeline|software|operations|products?)\b(?= (?:for|serving|used by|across|that|to) [\p{L}\p{N}]|[.]?$)/giu,
     "$1 $2product $3",
   );
-  return prose !== line && safeLine(prose);
+  return prose !== line && check(prose);
 }

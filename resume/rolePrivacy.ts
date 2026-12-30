@@ -1,4 +1,4 @@
-import { actionVerb, extractUrls, phoneText, privateToken, workProse } from "./roles.ts";
+import { extractUrls, phoneText } from "./roles.ts";
 
 export const boundary = "█";
 
@@ -10,14 +10,9 @@ const contacts = [
   /\b(?:github|linkedin|social)[ _-]+(?:user[ _-]*name|handle|account|profile|id)\s+[\w.-]+/giu,
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
-export function hasPrivateLabel(value: string) {
-  return value.search(privateToken) >= 0;
-}
+const label = /\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*\s*(?:[:：=＝|]|\p{Pd}\s)\s*[*_~\x60]*/giu;
+const labeledValue = /^[^\n;|•·!?]*?(?=[.!?](?:\s|$)|[\n;|•·!?]|$)/u;
 
-function privateList(text: string) {
-  const sentence = text.match(/(?<=[.!?])\s+([A-Za-z]+[ \t]+[\p{Ll} \t-]+[.!?])\s*$/u);
-  return sentence && actionVerb.test(sentence[1]) ? text.slice(0, sentence.index) : text;
-}
 export function maskContacts(text: string, profile: RegExp[] = []) {
   const spans: [number, number][] = [];
   function add(start: number, value: string) {
@@ -38,24 +33,11 @@ export function maskContacts(text: string, profile: RegExp[] = []) {
     next = offset + value.length;
     add(offset, value);
   }
-  const known = new Map(spans);
-  const labels = [];
-  for (const sentence of text.matchAll(/.+?(?:[.!?](?=\s)|$)/gs)) {
-    for (const match of sentence[0].matchAll(privateToken)) {
-      const index = sentence.index + match.index;
-      const before = sentence[0].slice(0, match.index).trimStart();
-      if (/^location team$/i.test(text.trim()) || workProse(before, sentence[0].slice(match.index))) continue;
-      const end = index + match[0].length;
-      const separator = text.slice(end).match(/^[*_~`\]]*\s*[:：=＝]?\s*/u)![0];
-      labels.push({ index, start: end + separator.length, reference: /^refere/i.test(match[0]) });
-    }
-  }
-  for (const [index, { index: from, start, reference }] of labels.entries()) {
-    spans.push([from, start]);
-    const value = text.slice(start, labels[index + 1]?.index);
-    const end = known.get(start);
-    if (!reference && end && /^[ \t]+(?:for|to|with)[ \t]+[\p{Ll} -]+[.!?]?\s*$/u.test(value.slice(end - start))) continue;
-    add(start, privateList(value));
+  const starts = new Set(spans.map(([start]) => start));
+  for (const match of text.matchAll(label)) {
+    const start = match.index + match[0].length;
+    spans.push([match.index, start]);
+    if (!starts.has(start)) add(start, text.slice(start).match(labeledValue)?.[0].trimEnd() ?? "");
   }
   if (!spans.length) return text;
   let end = 0, result = "";

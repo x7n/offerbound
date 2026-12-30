@@ -61,7 +61,7 @@ export function useReviewChecks(
       ),
     [record.draft, workspace.plan.documents],
   );
-  const { task, omitted } = selected;
+  const { task, omitted, missingContributions } = selected;
   const { requests: planned, oversized, limited } = useMemo(
     () =>
       model
@@ -90,7 +90,8 @@ export function useReviewChecks(
       : undefined;
   const priorRecords = previous && validateChecks(historical ?? task, { records: previous.records }, false,
     {savedVersion:previous.version})?.records.filter(row =>
-    !!historical || row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId));
+    !missingContributions.has(row.itemId) &&
+    (!!historical || row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId)));
   const records = live?.records ?? priorRecords;
   // A Settings change must not change coverage midway through a run.
   const plannedItems = model ? planned.flatMap(request => request.task.items) : task.items;
@@ -344,7 +345,7 @@ export function useReviewChecks(
       }
 
       finish(
-        accepted.length === plannedItems.length && !oversized.length
+        accepted.length === plannedItems.length && !oversized.length && !missingContributions.size
           ? "complete"
           : accepted.length
             ? "partial"
@@ -356,7 +357,8 @@ export function useReviewChecks(
   }
   const fullyChecked = new Set(records?.filter(r => !partialEvidence.has(r.itemId)).map(r => r.itemId));
   const checked = fullyChecked.size;
-  const count = checked + "/" + items.length + (partialEvidence.size ? " fully checked" : " checked");
+  const missing = legacy ? 0 : missingContributions.size;
+  const count = checked + "/" + (items.length + missing) + (partialEvidence.size ? " fully checked" : " checked");
   const gaps = records?.flatMap(findings).length ?? 0;
   const advice = records?.flatMap(r => r.review?.recommendations ?? []).length ?? 0;
   const roles = items.filter(i => i.section === "role");
@@ -373,12 +375,13 @@ export function useReviewChecks(
       ? "Evaluation stopped"
       : previous?.status === "failed"
         ? "Evaluation failed. No verified results."
-        : previous?.status === "partial" || checked < items.length
+        : previous?.status === "partial" || checked < items.length + missing
           ? "Partial evaluation"
           : "Evaluation complete";
   const available = requests.length > 0;
   return {
     legacy,
+    missingContributions,
     partialEvidence,
     fullyChecked,
     savedSummaries,
@@ -478,6 +481,7 @@ export function useReviewChecks(
                 {!!oversized.length && <small>Too long to send · {oversized.join(" · ")}.</small>}
               </details>
             </>}
+            {!!missingContributions.size && <small>Incomplete coverage. In Resume tools, fill in Contribution for each listed story to include its role. {Array.from(missingContributions.values()).join(" · ")}.</small>}
             {!!oversized.length && <small>Incomplete coverage. Shorten {oversized.join(" · ")} to include it.</small>}
             {!!pins.size && <small>Keeping {pins.size} validated {hasStory ? "rewrite" : "summary"} {pins.size === 1 ? "result" : "results"}.</small>}
             {!available && <small>No eligible text to evaluate.</small>}
@@ -494,7 +498,7 @@ export function useReviewChecks(
     status: records && (
       <span role="status">
         {status} · {count}
-        {!!roles.length && " · " + checkedRoles + "/" + roles.length + " roles"}
+        {(roles.length + missing > 0) && " · " + checkedRoles + "/" + (roles.length + missing) + " roles"}
         {!!advice && " · " + advice + (advice === 1 ? " recommendation" : " recommendations")}
         {(!!gaps || legacy) && " · " + gaps + (gaps === 1 ? " gap" : " gaps")}
         {!legacy && !!oversized.length && " · Incomplete coverage"}

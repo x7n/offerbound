@@ -10,9 +10,9 @@ import {
   type CheckRecord,
   type SavedCheck,
 } from "./checks";
-import { safeLine } from "./roles";
+import { historicalLine } from "./roles";
 import { scanFieldLimit } from "./scan";
-import { maskContacts, hasPrivateLabel } from "./rolePrivacy";
+import { maskContacts } from "./rolePrivacy";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import type { Draft } from "./store";
 
@@ -25,7 +25,9 @@ export function checkSelection(
   const legacy = version < 5;
   const items: CheckItem[] = [];
   const excluded = new Set<string>();
+  const missingContributions = new Map<string, string>();
   const maskedRoles = new Set<string>();
+  const historicalWork = (line: string) => workLine(line, historicalLine);
   const safe = version < 6 ? sharingFilter(t) : undefined;
   const profile = version === 5 ? privatePatterns(t) : undefined;
   function project(text: string, id: string) {
@@ -69,7 +71,7 @@ export function checkSelection(
         section === "experience" ||
         section === "roleSummary" ||
         section === "summary";
-      const allowed = (text: string) => safe(text, work ? workLine : undefined);
+      const allowed = (text: string) => safe(text, work ? historicalWork : historicalLine);
       const blocked = fields.find((f) => !allowed(f.text));
       if (blocked) {
         omitted = true;
@@ -109,10 +111,18 @@ export function checkSelection(
   for (const company of companies)
     for (const role of company.roles) {
       roleNumber++;
+      if (version >= 6 && role.id) {
+        const missing = role.stories.flatMap((story, index) =>
+          !story.contribution.trim() && visibleStory(story, role.id).trim() ? ["story " + (index + 1)] : []);
+        if (missing.length) {
+          missingContributions.set(role.id, "Role " + roleNumber + ", " + missing.join(", "));
+          continue;
+        }
+      }
       const start = items.length;
       const visible = (v: string | undefined) => {
         if (!v) return false;
-        if (!safe || safe(v)) return true;
+        if (!safe || safe(v, historicalLine)) return true;
         omitted = true;
         return false;
       };
@@ -127,15 +137,19 @@ export function checkSelection(
         : values.map(value => project(value, role.id!)).filter(Boolean);
       const headingParts = projectDetails(details);
       const tokens = role.skills ?? [];
-      const skills = projectDetails(safe && tokens.some(hasPrivateLabel) ? [tokens.join("\n")] : tokens);
+      const skills = projectDetails(tokens);
       const context = legacy ? [
         ...headingParts,
-        ...(role.summary && safe?.(role.summary, workLine) ? [role.summary] : []),
+        ...(role.summary && safe?.(role.summary, historicalWork) ? [role.summary] : []),
         ...skills,
       ].join(" · ") : "";
       for (const [index, story] of role.stories.entries()) {
         if (!story.id || !role.id || !story.contribution.trim()) continue;
-        const wording = legacy && !story.approved ? story.contribution : visibleStory(story, role.id);
+        const { confirmation } = story;
+        const wording = version >= 6 ? visibleStory(story, role.id) :
+          story.approved || (version === 5 && confirmation && "roleId" in confirmation &&
+            confirmation.roleId === role.id && confirmation.wording === story.wording)
+            ? story.wording : story.contribution;
         add(
           "experience",
           story.id,
@@ -188,11 +202,7 @@ export function checkSelection(
     "skills",
     "skills",
     "Skills",
-    t.skills.flatMap(({ label, value }, i) => {
-      if (!safe || (safe(label) && safeLine(label + ":"))) return [{ fieldId: "skill-" + i, text: value }];
-      omitted = true;
-      return [];
-    }),
+    t.skills.map((s, i) => ({ fieldId: "skill-" + i, text: s.value })),
   );
   add("education", "education", "Education", [
     { fieldId: "education", text: t.education },
@@ -220,6 +230,7 @@ export function checkSelection(
     task: selection(items, runbooks?.at(-1), file),
     omitted,
     excluded,
+    missingContributions,
     labels,
     oversized,
   };

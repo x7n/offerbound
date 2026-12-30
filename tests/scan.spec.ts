@@ -3326,7 +3326,7 @@ for (const blank of [true, false]) {
     } else {
       await expect(page.getByText("Save role to Work Experience")).toHaveCount(0);
     }
-    await page.getByText(/Resume evaluation runbook/).click();
+    await page.getByText(/Resume evaluation runbook/).press("Enter");
     await rerunWithStories(page);
     await page.getByText("Preview requests").click();
     await page.getByText("Approve and send").click();

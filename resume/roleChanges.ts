@@ -95,7 +95,7 @@ export function materialize(record: Resume, task: CheckTask, roleId: string, cha
         role.stories = role.stories.filter((s) => s.id !== (second ?? first));
     }
   }
-  const next = checkSelection(draft, true, task.document).task;
+  const {task: next, missingContributions} = checkSelection(draft, true, task.document);
   const item = next.items.find((i) => i.section === "role" && i.itemId === roleId);
   if (
     !item ||
@@ -103,5 +103,5 @@ export function materialize(record: Resume, task: CheckTask, roleId: string, cha
     (role.summary?.trim() && !item.fields.some((f) => f.fieldId === "roleSummary"))
   )
     throw Error();
-  return { draft, next, check: { ...next, items: [item] } };
+  return { draft, next, missingContributions, check: { ...next, items: [item] } };
 }

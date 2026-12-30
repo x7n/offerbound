@@ -152,6 +152,8 @@ const Checks = createContext<ReviewChecks | undefined>(undefined);
 function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
   const checks = useContext(Checks);
   if (!checks) return null;
+  const missing = itemId && checks.missingContributions.get(itemId);
+  if (missing) return <small className="check-result">Role not evaluated. Add a Contribution for {missing} in Resume tools.</small>;
   const excluded = itemId && checks.exclusion(itemId);
   if (excluded) return <small className="check-result">Kept local · Too long. Shorten this text or its role details.</small>;
   if (!checks.records) return null;
@@ -226,9 +228,10 @@ function Count({part}:{part:Section}) {
   const items = checks.items.filter(i=>i.section===part || (part==="experience" && (i.section==="roleSummary" || i.section==="role")));
   const partial = items.some(i => checks.partialEvidence.has(i.itemId));
   const done = items.filter(i => checks.fullyChecked.has(i.itemId)).length;
-  const state = done===items.length ? "" : !checks.live ? "Incomplete" : checks.live.paused ? "Paused" :
+  const total = items.length + (part === "experience" && !checks.legacy ? checks.missingContributions.size : 0);
+  const state = done===total ? "" : !checks.live ? "Incomplete" : checks.live.paused ? "Paused" :
     items.some(i=>i.itemId===checks.active) ? "Checking" : "Waiting";
-  return <small className="check-count">{!items.length ? "Skipped" : (state ? state+" · " : "")+done+"/"+items.length+(partial ? " fully checked" : " checked")}</small>;
+  return <small className="check-count">{!total ? "Skipped" : (state ? state+" · " : "")+done+"/"+total+(partial ? " fully checked" : " checked")}</small>;
 }
 
 function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {

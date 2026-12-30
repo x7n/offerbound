@@ -47,27 +47,17 @@ export const profileKeys = new Map<
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const privateLabels = [...profileKeys.keys(), ...linkLabels, "mobile", "authori[sz]ation", "contact", "address", "visa", "reference", "referee"]
-  .map(label => label === "address" ? "address(?:es)?" : label.replace("email", "e-?mail") + "s?")
-  .join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
-const username = String.raw`user[\s_\p{Pd}]*(?:name|id)s?(?=\b|_)`;
-const fieldBreak = String.raw`(?: {2}|[\t,，;；:：=＝|/·•▪●◦◆‣►▸○■✓✔+&~\p{Pd}])`;
-const qualifierName = String.raw`(?:${username}|(?:handle|account|id|url|profile|link|website|page)s?|address(?:es)?)(?=\b|_)`;
-const productPhrase = String.raw`(?:github checks?|location-based|location (?:search|tracking|data|intelligence)|email (?:campaigns?|delivery|routing|marketing|notification)|address (?:verification|validation|workflows?)|contact (?:cent(?:er|re)|management)|phone support|social media|mobile (?:apps?|calendar))`;
-const qualifier = String.raw`[\s_\p{Pd}]+${qualifierName}`;
-const qualifiedProduct = String.raw`\b${productPhrase}${qualifier}`;
+const privateLabels = [...profileKeys.keys(), ...linkLabels, "authori[sz]ation", "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
+const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
-const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[.,;!?)]|(?:and|or|for|to|with)\s+))`;
+const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
-const formattedQualifier = new RegExp(String.raw`[*_~\x60\[(]+[ \t]*${qualifierName}[ \t]*[*_~\x60\])]+`, "iu");
-const fieldQualifier = String.raw`^[ \t>]*(?:${bullet.source.slice(1)})?[ \t#*_~\x60\[(]*${qualifierName}[ \t#*_~\x60\])]*$`;
-export const privateToken = new RegExp(
-  String.raw`${qualifiedProduct}|${fieldQualifier}|${formattedQualifier.source}|(?<![\p{L}\p{N}])(?:(?:account|id|url|handle)s?\b|${username}|${qualifierName}(?=[*_~\x60\]]* *${fieldBreak})|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
-  "gimu",
+const privateToken = new RegExp(
+  String.raw`\b(?!${technologyReference})(?:${privateLabels})\b`,
+  "giu",
 );
-const workProduct = new RegExp(`^${productPhrase}\\b`, "i");
 const qualifiedLabel = new RegExp(
-  String.raw`${qualifiedProduct}|\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
+  String.raw`\b(?:${privateLabels})\b(?:\s*[(\[{（]|${qualifier}|[^\n,，|·•▪●◦;:：]*?(?:[:：=＝|·•▪●◦\t]|\s\p{Pd}|\s{2,}))`,
   "iu",
 );
 const privateLabel = new RegExp(
@@ -113,7 +103,6 @@ export function clean(line: string) {
 }
 const experienceHeading =
   /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
-const referenceHeading = /^(?:personal |professional )?(?:references?|referees?)\b/i;
 export function knownHeading(line: string) {
   const title = clean(line.trim().replace(/:$/, ""))
     .replace(/^#{1,6}\s+/, "")
@@ -134,7 +123,7 @@ export function knownHeading(line: string) {
   )
     return "Education";
   if (experienceHeading.test(title)) return "experience";
-  if (referenceHeading.test(title))
+  if (/^(?:personal |professional )?(?:references?|referees?)\b/i.test(title))
     return "References";
   if (/^(?:contact|personal|basic) (?:details|information|info)$/i.test(title))
     return "contact";
@@ -467,55 +456,39 @@ export function emptyPrivateLabel(line: string) {
   return start >= 0 && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label.slice(start));
 }
 
-const prosePrefix = /^(?:[\p{L}\p{N}-]+ )+$/u;
 const proseTail = /^(?: [\p{L}\p{N}]+)*(?:[.!?]?$|, \p{Ll}+ing\b| with [\w.+-]+@)/u;
 
-function workPredicate(before: string) {
-  const predicate = before.replace(/^(?:i|we|our team) /i, "");
-  return actionVerb.test(predicate) || /^(?:automated|optimized|updated|operated|scaled)\b/i.test(predicate);
-}
-
-const accountTitle = new RegExp(`^account ${titleStem}$`, "i");
-
-export function workProse(before: string, rest: string) {
-  if (/^account /i.test(rest) && /(?:^|[|·•\t\r\n]| {2}| (?:[-–]|at) ) *(?:(?:senior|junior|sr\.?|jr\.?|lead|principal|staff) )?$/i.test(before)) {
-    const heading = rest.split(/[\r\n]/, 1)[0].replace(period, "");
-    if (accountTitle.test(headingParts(heading)[0])) return true;
-  }
-  if (/\bfor $/i.test(before) && /^account inquiries[.!?]?$/i.test(rest)) return true;
-  if (!prosePrefix.test(before) || qualifiedLabel.test(rest)) return false;
-  if (/\baccess to $/i.test(before) && /^contacts[.!?]?$/i.test(rest)) return true;
-  if (/^handles? (?:\d+(?: (?:thousand|million|billion))? )?(?:sign-ins?|requests?)(?: (?:per|across|for|from|in)(?: \p{L}+)+)?[.!?]?$/iu.test(rest)) {
-    return /^(?:i|we) $/i.test(before) || /^(?:the|a|an|our) [\p{L}-]+ $/iu.test(before) ||
-      (workPredicate(before) && /\b(?:to|that|which|who) $/i.test(before));
-  }
-  if (!workPredicate(before)) return false;
-  if (/^account recovery workflows?[.!?]?$/i.test(rest)) return true;
-  const product = rest.match(workProduct)?.[0];
-  if (product) return proseTail.test(rest.slice(product.length));
-  return (/\bthe $/i.test(before) && /^website to\b/i.test(rest) ||
-    /\bto $/i.test(before) && /^address \p{Ll}/u.test(rest)) && proseTail.test(rest.slice(rest.indexOf(" ")));
-}
-
 export function safeLine(line: string) {
+  return allowedLine(line, false);
+}
+
+export function historicalLine(line: string) {
+  return allowedLine(line, true);
+}
+
+function allowedLine(line: string, historical: boolean) {
   const text = clean(line).replace(bullet, "");
-  if (formattedQualifier.test(text)) return false;
   const plain = plainLabel(text);
   const normalized = plain.replace(/\s+/g, " ");
   for (const match of plain.matchAll(privateToken)) {
     const before = plain.slice(0, match.index);
     const after = plain.slice(match.index + match[0].length);
-    if (workProse(before, plain.slice(match.index))) continue;
     const predicate = before.replace(/^(?:i|we) /i, "");
-    if (!prosePrefix.test(before) || !proseTail.test(after)) return false;
+    if (!/^(?:[\p{L}\p{N}]+ )+$/u.test(before)) return false;
     if (/^(?:github|linkedin)$/i.test(match[0]) && /^ (?:and|or|for|to|with) \p{L}/iu.test(after) &&
         (actionVerb.test(predicate) || /^used\b/i.test(predicate))) continue;
-    if (!workPredicate(before)) return false;
+    if (!isAction(plain)) return false;
+    if (!historical) {
+      if (/^location-based\b/i.test(plain.slice(match.index)) && proseTail.test(after.slice("-based".length))) continue;
+      if (!proseTail.test(after)) return false;
+    }
+    if (/^(?:email campaigns?|social media|phone support|contact cent(?:er|re))\b/.test(plain.slice(match.index))) continue;
     if (/\b(?:a|an|the|our|their) $/i.test(before) && /^(?:link|website|portfolio|name|location|address|phone|email)$/i.test(match[0])) continue;
+    if (/\bto $/i.test(before) && match[0] === "address" && /^ \p{Ll}/u.test(after)) continue;
     return false;
   }
   return !privateLine.test(normalized) &&
-    !privateLabel.test(plain.replace(/\blocation-based\b/gi, "product")) && !qualifiedLabel.test(plain) &&
+    !privateLabel.test(historical ? plain : plain.replace(/\blocation-based\b/gi, "product")) && !qualifiedLabel.test(plain) &&
     !formattedLabel.test(text.replace(/\s+/g, " ")) &&
     !extractUrls(text).urls.length && phoneText(text).search(phoneCandidate) === -1;
 }

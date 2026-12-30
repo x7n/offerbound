@@ -304,7 +304,7 @@ const condition = String.raw`(?:depending|if|unless|when|provided|assuming|as\s+
 const correctionValue = String.raw`(?:between\s+${endpoint}\s+and\s+|${endpoint}\s*${rangeJoin}\s*)?${bareAmount}(?:\s*${timeUnit}(?:\s+${perInterview})?|\s+${perInterview}|(?=\s*(?:$|[.,;!?？\r\n]|\b(?:and|instead|${condition})\b|${sequence.source})))`;
 const correction = String.raw`(?:${cue}\b[\s,:;-]+(?:(?:uh|um|about|around|roughly|approximately|maybe|possibly|either)[\s,:;-]+)*${correctionValue}|${correctionValue}\s+instead)\b`;
 const timeFragment = String.raw`(?:${duration}|${perRoundTime})`;
-const alternativeTime = new RegExp(String.raw`\b(?:${correction}|or\s+${timeFragment}(?=\s*(?:[.,;!?]|$|\b${condition}\b)))`, "gi");
+const alternativeTime = new RegExp(String.raw`\b(?:${correction}|or\s+${timeFragment})`, "gi");
 const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b${timeFragment}|(?<correction>${alternativeTime.source})`, "gi");
 const attendance = String.raw`${cue}[\s,:;-]+${bareAmount}\s+(?:engineers?|people|interviewers?|panelists?|participants?|managers?|designers?)(?:\s+(?:will\s+)?attend)?`;
 const participantNote = String.raw`(?:each|every)\s+(?:(?:interviewer|participant)\s+(?:asks|gets)|(?:round|interview)\s+(?:covers|is\s+with))\s+(?:(?!\b(?:and|each|every|both)\b|${sequence.source})[a-z ])+`;
@@ -327,7 +327,7 @@ function sharedTiming(text: string, introduced = false) {
     const gap = text.slice(end, match.index);
     if (!declaration && !end && !(introduced && match.groups?.correction)) continue;
     if (end && separatesGroups(gap)) break;
-    if (!declaration && separatesGroups(text.slice(match.index + match[0].length).split(/[.,;!?\r\n]|\band\b/i, 1)[0])) break;
+    if (!declaration && separatesGroups(text.slice(match.index + match[0].length).replace(/^\s*for\s+/i, "").split(/[.,;!?\r\n]|\band\b/i, 1)[0])) break;
     const duration = declaration?.trim().match(sharedDuration);
     const amount = (duration?.[1] ?? duration?.[2] ?? duration?.[3] ?? "").toLowerCase();
     const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();

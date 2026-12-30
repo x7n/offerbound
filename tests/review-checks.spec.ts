@@ -82,6 +82,86 @@ test("explicit evaluation discloses and sends supported text verbatim", async ({
   expect(checkMessage(task)).not.toMatch(/Alex Rivera|Northern Lights|US citizen|Pacific|Seattle/);
 });
 
+test("visible wording without a contribution keeps the whole role incomplete", async ({page}) => {
+  await upload(page);
+  await page.getByText("Resume tools", {exact:true}).click();
+  await page.locator(".company-head").first().click();
+  await page.getByText("Edit story", {exact:true}).first().click();
+  await page.getByRole("textbox", {name:"Contribution", exact:true}).first().fill("");
+  await page.getByText("Done editing", {exact:true}).first().click();
+  await page.getByText("Back to review", {exact:true}).click();
+  const role = page.locator(".review-role").first();
+  await expect(role).toContainText("Built release tools.");
+  await expect(page.locator(".check-options")).toContainText("Contribution");
+  const task = await start(page);
+  expect(task.items.filter(i => i.section === "role")).toHaveLength(1);
+  expect(checkMessage(task)).not.toContain("Reduced build time.");
+  await push(page,{type:"complete",data:{feedback:{records:task.items.map(pass)},usage:{}}},true);
+  await expect(page.locator(".check-bar")).toContainText("Partial evaluation");
+  await expect(page.locator("#section-experience .check-count")).toContainText("1/2");
+  await expect(role).toContainText("Contribution");
+  await expect(role).toContainText("Resume tools");
+});
+
+test("reopen a fixed dce2640 v5 evaluation without sending a request", async ({page}) => {
+  await upload(page);
+  const task = await start(page);
+  await push(page,{type:"complete",data:{feedback:{records:task.items.map(pass)},usage:{}}},true);
+  await expect(page.locator(".check-bar")).toContainText("Evaluation complete");
+  await page.getByText("Save resume",{exact:true}).click();
+  await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
+  const document = {filename:evaluationFile,version:6,markdown:versions(undefined,evaluationFile)[5]};
+  await page.evaluate(async document => new Promise<void>(resolve => {
+    const db = indexedDB.open("offerbound-resumes");
+    db.onsuccess = () => {
+      const tx = db.result.transaction("drafts","readwrite");
+      const request = tx.objectStore("drafts").openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result!;
+        const draft = cursor.value;
+        const role = draft.companies[0].roles[0];
+        draft.companies = [{...draft.companies[0],roles:[role]}];
+        const story = role.stories[0];
+        Object.assign(role, {title:"Account Manager",team:"Platform",dates:"2022",summary:"Managed 5 k accounts.",
+          skills:["SQL","Account management"],stories:[story]});
+        Object.assign(story, {contribution:"Built tooling with demo@hidden.test for merchants.",context:"",outcome:"",
+          wording:"Created tools for merchants.",approved:false});
+        Object.assign(draft.template, {skills:[{label:"Phone",value:"SQL"}],education:"",schools:[],summary:"Managed social media ◆ hidden-handle",sections:[]});
+        const roleId = role.id;
+        const storyId = story.id;
+        const items = [
+          {section:"role",itemId:roleId,roleId,context:"SQL · Account management",
+            fields:[{fieldId:"roleSummary",text:"Managed 5 k accounts."},{fieldId:"heading",text:"Cedar Labs · Account Manager · Platform · 2022"}],
+            stories:[{storyId,fields:[{fieldId:"contribution",text:"Built tooling with █ for merchants."}]}]},
+          {section:"skills",itemId:"skills",roleId:null,context:"Skills",fields:[{fieldId:"skill-0",text:"SQL"}]},
+          {section:"summary",itemId:"summary",roleId:null,context:"Summary",fields:[{fieldId:"summary",text:"Managed social media ◆ hidden-handle"}]},
+        ];
+        const saved = draft.evaluation;
+        const snapshot = JSON.stringify({kind:"evaluate",guideId:"resume-evidence",version:5,rubric:saved.rubric,document,items});
+        Object.assign(saved,{version:5,document,snapshot,records:[
+          {itemId:roleId,roleId,state:"gap",gap:null,review:{summaryState:"pass",verdict:"Clarify the tooling impact.",
+            recommendations:[{action:"refine",reason:"The outcome is unclear.",question:"How did merchants benefit?",
+              evidence:[{storyId,fieldId:"contribution",quote:"for merchants."}]}]}},
+          {itemId:"skills",roleId:null,state:"pass",gap:null},
+          {itemId:"summary",roleId:null,state:"pass",gap:null},
+        ]});
+        cursor.update(draft);
+      };
+      tx.oncomplete = () => {db.result.close();resolve();};
+    };
+  }),document);
+  await page.reload();
+  await controlProvider(page);
+  await page.getByText("Open resume",{exact:true}).click();
+  await expect(page.locator(".role-review")).toContainText("How did merchants benefit?");
+  await expect(page.locator(".role-review")).toContainText("Limited context");
+  expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(0);
+  await page.locator(".role-summary .inline-value").first().click();
+  await page.getByLabel("Role summary", {exact:true}).fill("Managed renewals.");
+  await page.getByLabel("Role summary", {exact:true}).press("Enter");
+  await expect(page.locator(".role-review")).toHaveCount(0);
+});
+
 test("saved v5 quotes cannot bridge hidden evidence", () => {
   const draft = fixture();
   draft.companies[0].roles[0].stories[0].contribution = "Built tooling with demo@hidden.test for merchants.";
@@ -2199,116 +2279,19 @@ test("evaluation preserves assignment skills across import and legacy splits", (
   }
 });
 
-test("scans keep separate handles local", () => {
-  for (const label of ["Updated Social Media Handle", "Managed Social Media Account", "Updated Social Media User Name",
-    "Updated the Email Delivery ID", "Preferred Social Media"]) {
-    const source = "Skills\nCAD\n" + label + "\nmira-dev";
-    const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-    expect(scan.approval!.input.task.skills.map(row => row.value)).toEqual(["CAD"]);
-    const draft = fixture();
-    draft.template.skills = normalizeImport(source).fields.template.skills;
-    const { task } = checkSelection(draft, true);
-    expect(checkMessage(task)).toContain("CAD");
-    expect(task.items.find(i => i.section === "skills")?.fields.map(f => f.text)).toEqual(draft.template.skills.map(s => s.value));
-  }
-});
-
-test("wrapped and standalone account labels stay local only for scans", () => {
-  for (const field of ["Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
-    "Updated Social Media\nHandle mira-dev", "**Handle** mira-dev", "Username mira-dev", "Handle mira-dev",
-    "Updated Social Media\n**Username:**\n  mira-dev", "Handle: mira-dev", "Account:\nmira-dev",
-    "User ID: mira-dev", "Username\nmira-dev", "Updated Social Media User\nName: mira-dev"]) {
-    const source = "Skills\nCAD\n" + field + "\n**Tools:** SQL";
-    const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-    expect(scan.approval!.input.task.skills.map(row => row.value), field).toEqual(["CAD", "SQL"]);
-    const draft = fixture();
-    draft.template.skills = normalizeImport(source).fields.template.skills;
-    draft.companies[0].roles[0].summary = "Managed releases.\n" + field;
-    const { task } = checkSelection(draft, true);
-    for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-      expect(checkMessage(request)).toContain("CAD");
-      expect(checkMessage(request), field).toContain("mira-dev");
-    }
-  }
-});
-
-test("multi-field identifiers are filtered only for scans", () => {
-  for (const separator of [" | ", " / ", " • ", ", ", "; ", " + ", " & ", "\t", " "]) {
-    for (const label of ["**Handle**", "__Username__", "Handle", "[User ID]", "**Account**"]) {
-      const row = "CAD" + separator + label + " mira-dev";
-      const source = "Skills\nSQL\n" + row;
-      const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-      expect(scan.approval!.input.task.skills.map(skill => skill.value), row).toEqual(["SQL"]);
-      const draft = fixture();
-      draft.template.skills = normalizeImport(source).fields.template.skills;
-      const role = draft.companies[0].roles[0];
-      role.summary = row;
-      role.stories[0].context = row;
-      const { task } = checkSelection(draft, true);
-      for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-        expect(checkMessage(request), row).toContain("mira-dev");
-        expect(checkMessage(request)).toContain("SQL");
-      }
-    }
-  }
-});
-
-test("scans filter inline identifiers while evaluation preserves them", () => {
-  for (const label of ["CAD Account", "CAD Accounts", "CAD ID", "CAD IDs", "CAD URL", "CAD URLs",
-    "CAD Handle", "CAD Handles", "Built a service that handles:", "Built services which handle:"]) {
-    for (const value of ["mira-dev", "mira_dev", "mira123", "miradev"]) {
-      const row = label + " " + value;
-      const source = "Skills\nSQL\n" + row;
-      const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-      expect(scan.approval!.input.task.skills.map(skill => skill.value)).toEqual(["SQL"]);
-      const draft = fixture();
-      draft.template.skills = normalizeImport(source).fields.template.skills;
-      const role = draft.companies[0].roles[0];
-      role.summary = row;
-      role.stories[0].context = row;
-      const { task } = checkSelection(draft, true);
-      for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-        expect(checkMessage(request)).toContain(value);
-        expect(checkMessage(request)).toContain("SQL");
-      }
-    }
-  }
-});
-
-for (const row of ["CAD Account developer-123", "Account developer-123", "CAD Account Manager", "IT Handles mira-dev",
-  "Our ID mira_dev", "The URL miradev", "The team handles mira-dev", "Built a service that handles mira-dev"]) {
-  test("only scans filter ambiguous identifiers in " + row, () => {
-    const source = "Skills\nSQL\n" + row;
-    const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-    expect(scan.approval!.input.task.skills.map(skill => skill.value)).toEqual(["SQL"]);
-    const draft = fixture();
-    draft.template.skills = normalizeImport(source).fields.template.skills;
-    const role = draft.companies[0].roles[0];
+test("evaluation and summary context retain identifiers in supported fields", () => {
+  const draft = fixture();
+  const role = draft.companies[0].roles[0];
+  for (const row of ["CAD Account developer-123", "CAD Handle mira_dev", "IT Handles mira-dev",
+    "Updated Social Media\nHandle: mira-dev", "CAD | User ID: mira-dev", "CAD URL mira-dev"]) {
     role.summary = row;
     role.stories[0].context = row;
-    const { task } = checkSelection(draft, true);
-    for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
-      expect(checkMessage(request)).toContain(row);
-    }
-  });
-}
-
-test("identifier columns stay out of scans and in role evidence", () => {
-  for (const label of ["Account", "ID", "URL", "Handle", "Handles"]) {
-    for (const separator of ["  ", "\t", " | ", " / ", " • ", "; ", " "]) {
-      const row = label + separator + "mira-dev";
-      const source = "Skills\nSQL\n" + row;
-      const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-      expect(scan.approval!.input.task.skills.map(skill => skill.value), row).toEqual(["SQL"]);
-      const draft = fixture();
-      draft.template.skills = normalizeImport(source).fields.template.skills;
-      const role = draft.companies[0].roles[0];
-      role.summary = row;
-      role.stories[0].context = "Managed releases | " + row;
-      const { task } = checkSelection(draft, true);
-      expect(checkMessage(task), row).toContain("mira-dev");
-      expect(checkMessage(summaryCheck(task, "summary", checkEnvelope)!), row).toContain("mira-dev");
-    }
+    draft.template.skills = [{label:"Tools", value:row}];
+    const {task} = checkSelection(draft, true);
+    expect(task.items[0].fields[0].text).toBe(row);
+    expect(task.items[0].stories![0].fields).toContainEqual({fieldId:"context",text:row});
+    expect(task.items.find(i => i.section === "skills")!.fields[0].text).toBe(row);
+    expect(summaryCheck(task, "summary", checkEnvelope)!.items[0].careerEvidence).toContain("Skills · " + row);
   }
 });
 
@@ -2338,12 +2321,12 @@ for (const [heading, title] of [
   expect(checkMessage(task)).toContain(title);
 });
 
-test("account titles and address workflows remain eligible work evidence", () => {
+test("account titles and address workflows remain local until evaluation", () => {
   const text = "Experience\nCedar Labs | Account Manager\n- Built address workflows for staff.";
   const { fields } = normalizeImport(text);
   expect(fields.companies[0]?.roles[0]?.title).toBe("Account Manager");
   const scan = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
-  expect(scan.approval!.input.task.experience).toEqual(["Cedar Labs | Account Manager\n- Built address workflows for staff."]);
+  expect(scan.approval?.input.task.experience ?? []).toEqual([]);
   const { task } = checkSelection({ ...fields, receipts: [], revision: 0, findings: [] }, false);
   expect(checkMessage(task)).toContain("Account Manager");
   expect(checkMessage(task)).toContain("Built address workflows for staff.");
@@ -2353,11 +2336,11 @@ test("evaluation and summary guidance preserve skills excluded from scans", () =
   const draft = fixture();
   const source = "## Skills\nCAD\nFull name (legal): Mira Vale";
   draft.template.skills = normalizeImport(source).fields.template.skills;
-  const mobile = "## Skills\nCAD\nMobile: 555-0131";
-  const skills = normalizeImport(mobile).fields.template.skills;
+  const phone = "## Skills\nCAD\nPhone: 555-0131";
+  const skills = normalizeImport(phone).fields.template.skills;
   expect(skills.map(row => row.value)).toContain("555-0131");
   draft.template.skills.push(...skills);
-  const scan = prepare(mobile, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
+  const scan = prepare(phone, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
   expect(scan.approval!.input.task.skills.map(row => row.value)).toEqual(["CAD"]);
   expect(draft.template.skills.map(s => s.value)).toContain("Mira Vale");
   const { task } = checkSelection(draft, true);

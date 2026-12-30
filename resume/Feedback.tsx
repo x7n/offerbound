@@ -617,7 +617,7 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
         target.approved = false;
         if (!supportedNumbers(target)) throw Error();
       } else d.template.summary = proposal.wording;
-      const next = checkSelection(d, true, task.document).task;
+      const {task: next, missingContributions} = checkSelection(d, true, task.document);
       (d.earlierEvaluations ??= []).push(prior);
       // A role change affects its stories' context and the career overview.
       // Never transfer a pass to changed evidence.
@@ -632,7 +632,7 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
         validatedRewrite: proposal.row.state === "pass" ? {itemId, storyId, document} : undefined,
         records, summary: true,
         guideId: next.guideId, version: next.version, rubric: next.rubric, document: next.document,
-        status: records.length === next.items.length ? "complete" : "partial",
+        status: !missingContributions.size && records.length === next.items.length ? "complete" : "partial",
       };
       if (item.section === "role" && d.baseline) d.baseline.changed = true;
       if (!await commitRewrite(d, controller.signal)) throw Error();

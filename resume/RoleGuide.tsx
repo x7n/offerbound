@@ -300,7 +300,7 @@ export function RoleGuide({ session, task, role, review, assessment, children }:
     try {
       if (!workspace.isCurrent() || !(await currentRevision(record))) throw Error();
       controller.signal.throwIfAborted();
-      const { draft, next, check } = materialize(record, task, roleId, selected);
+      const { draft, next, missingContributions, check } = materialize(record, task, roleId, selected);
       if (JSON.stringify(check) !== checked.snapshot) throw Error();
       const prior = draft.evaluation!;
       (draft.earlierEvaluations ??= []).push(prior);
@@ -321,7 +321,7 @@ export function RoleGuide({ session, task, role, review, assessment, children }:
         version: next.version,
         rubric: next.rubric,
         document: next.document,
-        status: records.length === next.items.length ? "complete" : "partial",
+        status: !missingContributions.size && records.length === next.items.length ? "complete" : "partial",
       };
       if (draft.baseline) draft.baseline.changed = true;
       if (!(await commitRewrite(draft, controller.signal))) throw Error();
