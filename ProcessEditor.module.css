@@ -163,6 +163,13 @@
   .row input:not([type]) {
     flex-basis: calc(100% - 116px);
   }
+  .row select {
+    padding-inline: 3px;
+  }
+  .row:not(:has(.duration input)) > select {
+    flex: 1 1 100px;
+    max-width: 140px;
+  }
   .row > select,
   .duration {
     order: 1;

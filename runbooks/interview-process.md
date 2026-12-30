@@ -20,7 +20,11 @@ Include certain, directly attached numeric durations and units in the quote.
 Leave shared durations, estimates and spelled-out times outside it. The editor
 checks the description and applies per-round times within the stated group.
 A round's explicit time takes precedence. Never divide a group budget, pick a
-range endpoint or infer a time.
+range endpoint or infer a time. Keep the named rounds even when timing is
+missing or contradictory. For example, “one thirty minutes recruiter screen”
+names a single 30-minute screen. “Each one with thirty sixty minutes” gives
+no usable duration. Omit that clause, quote each listed round, and leave
+timing for the candidate to confirm. Never turn adjacent numbers into a range.
 
 ## Dictation and review
 
@@ -28,7 +32,8 @@ Omit false starts and pauses outside the quoted phrase. Keep internal punctuatio
 and uncertain wording verbatim. Never expand unfamiliar initials, repair a name
 by guessing or convert alternative participants into alternative interviews.
 For an unclear label retain the original phrase for review and use Other when
-the type is uncertain. Use System design and Behavioral for those explicit
-formats, and Cross-functional for cross-team collaboration. A recorded screen
+the type is uncertain. Use System design for system designs,
+Behavioral for behavior questions and Cross-functional for cross-team
+interviews. Keep the participant wording, including initials. A recorded screen
 alone does not identify a recruiter. Keep grounded rounds even if another
 detail is unclear. Do not add commentary or review fields to the JSON.

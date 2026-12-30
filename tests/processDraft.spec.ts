@@ -1,8 +1,8 @@
-import { dictation, dictatedDraft } from "./dictation";
+import { dictation, dictatedDraft, listedDraft, unclearDuration } from "./dictation";
 import { project } from "../local/progress";
 import { test, expect } from "@playwright/test";
 import { coaching, validateCoach } from "../coaching";
-import { parseRound, resolveProcess } from "../processDraft";
+import { parseRound, resolveProcess, recoverProcess } from "../processDraft";
 
 test("only complete, ordered source phrases can become a proposal", () => {
   const task = (description: string) =>
@@ -1667,4 +1667,39 @@ test("dictated lists keep grounded qualifiers, repeated rounds and scoped estima
   expect(resolveProcess(alternate, {
     stages: [screen, { ...onsite, rounds: onsite.rounds.slice(0, 3) }],
   })).toBeUndefined();
+});
+
+test("uncertain timing before a list never supplies an endpoint or erases other times", () => {
+  const expected = [
+    ["recruiter screen", "Recruiter", 30],
+    ["system designs", "System design", undefined],
+    ["system designs", "System design", undefined],
+    ["behavior question", "Behavioral", undefined],
+    ["project dive deep", "Other", undefined],
+    ["cross functionality team interview with PM", "Cross-functional", undefined],
+  ];
+  for (const result of [
+    resolveProcess(unclearDuration, listedDraft, true),
+    resolveProcess(unclearDuration, listedDraft),
+    recoverProcess(unclearDuration),
+    recoverProcess(unclearDuration.replace("each one with thirty sixty minutes, ", "")),
+    recoverProcess(unclearDuration.replace("thirty sixty", "30 to 60")),
+  ]) {
+    expect(result?.stages.flatMap(stage => stage.interviews.map(row => [row.name, row.type, row.minutes])))
+      .toEqual(expected);
+  }
+  expect(resolveProcess(unclearDuration, listedDraft)?.notes.join(" ")).toContain("thirty sixty minutes");
+  const timed = unclearDuration.replace("one project dive deep", "one project dive deep (45 min)");
+  for (const [amount, shared] of [["thirty sixty", undefined], ["sixty", 60]] as const) {
+    const result = recoverProcess(timed.replace("thirty sixty", amount));
+    expect(result?.stages[1].interviews.map(row => row.minutes)).toEqual([shared, shared, shared, 45, shared]);
+  }
+  for (const text of [
+    "Virtual onsite with five interviews",
+    "Onsite: Coding or Design",
+    unclearDuration.replace("five rounds", "six rounds"),
+    unclearDuration.replace("one behavior question", "one unspecified"),
+    unclearDuration.replace("two system designs", "two to three system designs"),
+    unclearDuration.replace("one project dive deep", "skip one project dive deep"),
+  ]) expect(recoverProcess(text)).toBeUndefined();
 });

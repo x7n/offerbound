@@ -159,7 +159,10 @@ at once. Choose **Following draft** to pause automatic scrolling and
 recall sent text.
 
 When drafting finishes, check for missing rounds, conflicting counts and
-estimated minutes. Use **Back to description** to revise the text or retry.
+estimated minutes. If the agent cannot finish, the editor can recover a clearly
+listed onsite and screening from your description locally. Choose **Add duration**
+for missing or unclear times. Only **Save process** updates the role.
+Use **Back to description** to revise the text or retry.
 **Build manually** reopens manual edits. **Resume AI draft** keeps your
 edited AI draft if you go back without editing a new result.
 

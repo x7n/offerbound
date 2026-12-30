@@ -122,6 +122,9 @@ const uncertain =
 export function parseRound(source: string) {
   if (!singleLine.test(source)) return { name: source };
   source = source.replace(/^one,\s+(?=\S)/i, "");
+  const spoken = source.match(spokenPrefix);
+  if (spoken && !hasTime.test(source) && !uncertain.test(source) && !hasSharedBudget(source))
+    return { name: source.slice(spoken[0].length), minutes: minuteValue(spoken[1]) };
   const embedded = source.match(embeddedTime);
   const match = embedded
     ? embedded[0].slice(embedded[1].length).trimStart().match(prefix)
@@ -195,7 +198,7 @@ function firstClause(text: string) {
 }
 function ambiguousPrefix(text: string) {
   const clause = firstClause(text).replace(sharedTimes, "");
-  return interviewParts(clause).some((part) => !hasTime.test(part));
+  return interviewParts(clause).some((part) => !hasTime.test(part) && !spokenPrefix.test(part));
 }
 function continuesTime(text: string) {
   const following = text.split(sentenceEnd, 1)[0].trimStart();
@@ -245,8 +248,11 @@ export type ProcessOutput = z.infer<typeof processOutput>;
 function numberOf(word: string) {
   return /^\d+$/.test(word) ? Number(word) : counts.indexOf(word.toLowerCase());
 }
+// A dictated group can qualify the duration before listing its interviews.
+// Keep the entire amount so adjacent numbers never become a single endpoint.
+const groupTiming = String.raw`each(?:\s+(?:one|round|interview))?\s+(?:(?:with|is|lasts)\s+)?(?<amount>[\w–-]+(?:\s+[\w–-]+){0,3})\s+(?:minutes?|mins?)\s*,\s*(?=including\b)`;
 const groupIntro = new RegExp(
-  String.raw`^\s*(?::|(?:with|including|includes|comprising)\b)\s*(?:(?:(?:(?:a|the)\s+)?${totalPrefix})?${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:including\b)?\s*:?\s*`,
+  String.raw`^\s*,?\s*(?::|(?:with|including|includes|comprising)\b)\s*(?:(?:(?:(?:a|the)\s+)?${totalPrefix})?${roundCount}(?:${totalSuffix})?)?\s*,?\s*(?:${groupTiming})?(?:including\b)?\s*:?\s*`,
   "i",
 );
 const estimate = new RegExp(
@@ -262,6 +268,14 @@ const words: Record<string, number> = {
   sixty: 60,
   ninety: 90,
 };
+function minuteValue(amount: string) {
+  return minutes.safeParse(/^\d+$/.test(amount) ? Number(amount) : words[amount.toLowerCase()]).data;
+}
+
+const spokenPrefix = new RegExp(
+  String.raw`^(?:one\s+)?(${Object.keys(words).join("|")})\s+minutes?\s+`, "i",
+);
+
 // In a restart like "six mi sixty minutes" both fragments must be
 // prefixes of the completed words. Conflicting numbers stay unresolved.
 const dictatedTime = String.raw`(?:each|every)\s+(?:round|interview)\s+(?:is |lasts )?(?:(?:about|around|roughly|approximately) )?(?:\w+ (?:mi|min|minu|minut) )?([\w-]+) minutes?`;
@@ -280,8 +294,8 @@ function singleCount(source: string) {
   const count = numberOf(match[1]);
   const name = match[2];
   if (count < 1) return;
-  const label = name.split(",", 1)[0].replace(/\b(rounds|interviews)\s+with\s+.+$/i, "$1");
-  if (count === 1 && /^(?:business partner|[\w-]+ interview)\b/i.test(label))
+  const label = name.split(",", 1)[0].replace(/\b(rounds|interviews?)\s+with\s+.+$/i, "$1");
+  if (count === 1 && /^(?:business partner|behaviou?r(?:al)? question|project dive deep|[\w-]+ interview)\b/i.test(label))
     return { count, name };
   if (
     !/^(?:systems? designs?|(?:[\w-]+ +){0,3}(?:interviews?|rounds?|screens?|calls?|deep dives?|panels?))$/i.test(
@@ -416,10 +430,12 @@ export function resolveProcess(
     // Recover a literal prefix omitted from a standalone quote. Grouped
     // prefixes can refer to several rows and must still go through scope checks.
     if (!grouped && !budget && !hasTime.test(first)) {
-      const attached = description.slice(offset, groupStart).match(timeBefore)?.[1];
+      const before = description.slice(offset, groupStart);
+      const spoken = before.match(spokenPrefix)?.[0];
+      const attached = spoken === before ? spoken : before.match(timeBefore)?.[1];
       if (
         attached &&
-        prefix.test(attached) &&
+        (prefix.test(attached) || spoken === before) &&
         !ambiguousPrefix(attached + description.slice(groupStart))
       ) {
         first = attached + first;
@@ -429,6 +445,7 @@ export function resolveProcess(
     unquoted.push(description.slice(offset, groupStart));
     let start = groupStart;
     let stated: number | undefined;
+    let groupAmount: string | undefined;
     let missed = false;
     let leadingCount = "";
     let leadingTime = "";
@@ -467,6 +484,7 @@ export function resolveProcess(
         missed = true;
       }
       if (intro[1]) stated = numberOf(intro[1]);
+      groupAmount = intro.groups?.amount;
     }
     const before = description.slice(0, groupStart);
     const headings = listHeadings(before);
@@ -496,9 +514,7 @@ export function resolveProcess(
       const amount = (match[1] ?? match[2] ?? match[3]).toLowerCase();
       const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
       const perInterviewEstimate = !!match[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
-      const value = minutes.safeParse(
-        /^\d+$/.test(amount) ? Number(amount) : words[amount],
-      ).data;
+      const value = minuteValue(amount);
       if (
         !value ||
         budget ||
@@ -590,12 +606,12 @@ export function resolveProcess(
           (omitted?.otherHeading ?? interviewParts(gap).some((part) => part.includes(":"))))
       )
         return;
-      hasRoundTime ||= hasTime.test(phrase);
+      hasRoundTime ||= timed || hasTime.test(phrase);
       hasUnverifiedTime ||= omitted?.unverified ?? hasTime.test(gap);
       if (
         (hasRoundTime && hasUnverifiedTime) ||
         (timed &&
-          prefix.test(phrase) &&
+          (prefix.test(phrase) || spokenPrefix.test(phrase)) &&
           (ambiguousPrefix(description.slice(at)) ||
             ((gap.endsWith(".") || partialNumber.test(gap)) &&
               !precedingClock.test(gap) &&
@@ -652,6 +668,15 @@ export function resolveProcess(
           offset += local[0].length;
         }
       }
+    }
+    if (groupAmount) {
+      const value = minuteValue(groupAmount);
+      if (!value || budget) {
+        if (!partial) notes.push(`“${groupAmount} minutes” is unclear. Confirm the duration for ${stage.name}.`);
+      } else {
+        for (const row of timeCandidates) row.minutes ??= value;
+      }
+      timeCandidates.length = 0;
     }
     const next = anchors[index + 1];
     const end = next ? description.indexOf(next, offset) : description.length;
@@ -772,4 +797,49 @@ export function resolveProcess(
 
 export function validateProcess(description: string, value: unknown) {
   return resolveProcess(description, value)?.draft;
+}
+
+// Recovery is intentionally narrower than agent-assisted drafting. Accept a
+// complete, recognizable list only, then run the same source and timing checks.
+function listedType(label: string): (typeof kinds)[number] | undefined {
+  if (/^systems? designs?(?: (?:rounds?|interviews?))?$/i.test(label)) return "System design";
+  if (/^behaviou?r(?:al)?(?: (?:questions?|interviews?|rounds?))?$/i.test(label)) return "Behavioral";
+  if (/^coding(?: (?:interviews?|rounds?))?$/i.test(label)) return "Coding";
+  if (/^(?:project )?(?:deep dive|dive deep)(?: interview)?$/i.test(label)) return "Other";
+  if (/^cross[ -](?:functional(?:ity)?(?: team)?|team) (?:interview|collaboration)(?: with [\w -]+)?$/i.test(label))
+    return "Cross-functional";
+  if (/^(?:recorded |phone )?screen(?:ing)?$/i.test(label)) return "Other";
+  if (/^recruiter (?:screen(?:ing)?|call|interview)$/i.test(label)) return "Recruiter";
+  if (/^hiring manager (?:call|interview)$/i.test(label)) return "Hiring manager";
+}
+
+export function recoverProcess(description: string) {
+  const match = description.match(
+    /^(?:(.+?)(?:,?\s+(?:followed by|then)\s+(?:a |the )?))?((?:virtual )?on[ -]?site)\b(.+)$/i,
+  );
+  if (!match) return;
+  const [, screen, name, rest] = match;
+  const intro = rest.match(groupIntro);
+  if (!intro) return;
+  const stages: ProcessOutput["stages"] = [];
+  if (screen) {
+    const source = screen.replace(/^(?:one|a)\s+/i, "");
+    const { name } = parseRound(source);
+    const type = listedType(name);
+    if (!type) return;
+    stages.push({ name, rounds: [{ source, type }] });
+  }
+  const rounds: ProcessOutput["stages"][number]["rounds"] = [];
+  for (const source of roundParts(rest.slice(intro[0].length).replace(/\.$/, ""))) {
+    const parsed = parseRound(source);
+    const count = countedRound(parsed.name);
+    if (count?.ambiguous) return;
+    const type = listedType(count?.name ?? parsed.name);
+    if (!type) return;
+    rounds.push({ source, type });
+  }
+  stages.push({ name, rounds });
+  const resolved = resolveProcess(description, { stages });
+  if (intro[1] && resolved?.stages.at(-1)?.interviews.length !== numberOf(intro[1])) return;
+  return resolved;
 }

@@ -24,3 +24,23 @@ export const dictatedDraft = {
     },
   ],
 };
+
+export const unclearDuration =
+  "One thirty minutes recruiter screen followed by a virtual on site, with five rounds of interview, " +
+  "each one with thirty sixty minutes, including two system designs, one behavior question, " +
+  "one project dive deep, one cross functionality team interview with PM.";
+
+export const listedDraft = {
+  stages: [
+    { name: "recruiter screen", rounds: [{ source: "recruiter screen", type: "Recruiter" }] },
+    {
+      name: "virtual on site",
+      rounds: [
+        { source: "two system designs", type: "System design" },
+        { source: "one behavior question", type: "Behavioral" },
+        { source: "one project dive deep", type: "Other" },
+        { source: "one cross functionality team interview with PM", type: "Cross-functional" },
+      ],
+    },
+  ],
+};

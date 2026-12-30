@@ -27,6 +27,7 @@ import {
   processOutput,
   specialties,
   resolveProcess,
+  recoverProcess,
 } from "./processDraft";
 import styles from "./ProcessEditor.module.css";
 
@@ -52,18 +53,16 @@ const missingModel =
 const result = z.strictObject({ feedback: processOutput, usage });
 const draftEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("started") }),
+  z.strictObject({ type: z.literal("failed"), usage }),
   z.strictObject({ type: z.literal("process"), draft: processOutput }),
   z.strictObject({ type: z.literal("complete"), data: result }),
 ]);
 type Draft = { stages: Stage[]; notes: string[]; generated?: "new" | "edited" };
 
 function materialize(
-  description: string,
-  value: unknown,
+  resolved: ReturnType<typeof resolveProcess>,
   previous?: Draft,
-  partial = false,
 ): Draft {
-  const resolved = resolveProcess(description, value, partial);
   if (!resolved) throw Error();
   const stages = resolved.stages.map(({ name, interviews }, i): Stage => {
     const prior = previous?.stages[i];
@@ -123,7 +122,7 @@ function Duration({
           change(next && next !== "custom" ? Number(next) : undefined);
         }}
       >
-        <option value="">Time</option>
+        <option value="">Add duration</option>
         {presets.map((n) => (
           <option key={n} value={n}>
             {n} min
@@ -729,6 +728,8 @@ export function ProcessEditor({
       controller.signal.throwIfAborted();
       if (!workspace?.isCurrent() || location.href !== url) throw Error();
     }
+    const local = recoverProcess(coach.description);
+    let failure = "The agent request failed.";
     try {
       if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
         throw Error();
@@ -744,30 +745,52 @@ export function ProcessEditor({
         body: JSON.stringify({ provider, engine, coach }),
       });
       if (!response.ok) throw Error();
+      failure = "The agent response was incomplete.";
       let feedback;
       let previous: Draft | undefined;
       for await (const value of readEvents(response)) {
         check();
+        failure = "The agent draft could not be verified.";
         if (feedback) throw Error();
         const event = draftEvent.parse(value);
+        if (event.type === "failed") throw Error();
         if (event.type === "complete") feedback = event.data.feedback;
         if (event.type === "process") {
           previous = materialize(
-            coach.description,
-            event.draft,
+            resolveProcess(coach.description, event.draft, true),
             previous,
-            true,
           );
           setDraft(previous);
         }
+        failure = "The agent response was incomplete.";
       }
       check();
-      setDraft(materialize(coach.description, feedback, previous));
+      if (!feedback) throw Error();
+      failure = "The agent draft could not be verified.";
+      const resolved = resolveProcess(coach.description, feedback);
+      if (resolved && local?.stages.some((stage, index) =>
+        stage.interviews.some((row, i) => {
+          const candidate = resolved.stages[index]?.interviews[i];
+          return !candidate || (row.name !== candidate.name && row.name.includes(candidate.name));
+        })
+      )) {
+        failure = "The agent omitted part of the list.";
+        throw Error();
+      }
+      setDraft(materialize(resolved, previous));
     } catch {
       if (controller.signal.aborted) return;
+      const stale = !workspace.isCurrent() || location.href !== url;
+      if (!stale && local) {
+        setDraft({
+          ...materialize(local),
+          notes: [failure + " Review the rounds extracted locally.", ...local.notes],
+        });
+        return;
+      }
       setDraft(undefined);
       setError(
-        !workspace.isCurrent() || location.href !== url
+        stale
           ? "Your workspace changed. Check the description and try again."
           : "Could not verify a draft. Check the local agent, revise the description or build manually.",
       );

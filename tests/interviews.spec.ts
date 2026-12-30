@@ -1,4 +1,4 @@
-import { dictation, dictatedDraft } from "./dictation";
+import { dictation, dictatedDraft, listedDraft, unclearDuration } from "./dictation";
 import { expectControlEdge, luminance } from "./controlEdge";
 import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
@@ -1525,4 +1525,38 @@ test("only the saved interview Markdown travels with a draft", async ({ page }) 
     coach: { ...dictation, runbook: { version: 2, markdown } },
   });
   await expect(page.getByLabel("Round name")).toHaveCount(6);
+});
+
+test("an unusable agent result recovers listed rounds and saves only manual timing edits", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await page.getByLabel("Describe the interview process").fill(unclearDuration);
+  const first = { stages: listedDraft.stages.slice(0, 1) };
+  const cases = [
+    { type: "failed", usage: {} },
+    { type: "process", draft: first },
+    { type: "complete", data: { feedback: first, usage: {} } },
+    { type: "complete", data: { feedback: { stages: [] }, usage: {} } },
+  ];
+  const times = page.getByLabel("Round duration", { exact: true });
+  for (const [index, event] of cases.entries()) {
+    await click("Draft with AI");
+    await expect(page.getByText("Following draft")).toBeVisible();
+    await stream.evaluate((send, { index, event }) => send(index, event, true), { index, event });
+    await expect(page.getByText(/extracted locally/)).toBeVisible();
+    await expect(times).toHaveCount(6);
+    await expect(times.first()).toHaveValue("30");
+    await expect(page.locator("option:checked").filter({ hasText: "Add duration" })).toHaveCount(5);
+    expect((await state()).roles[0].stages).toBeUndefined();
+    if (index < cases.length - 1) await click("Back to description");
+  }
+  await times.nth(2).selectOption("custom");
+  await page.getByLabel("Custom round duration in minutes").fill("52");
+  expect((await state()).roles[0].stages).toBeUndefined();
+  await click("Save process");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Draft with AI" })).toHaveCount(0);
+  await click("Edit process");
+  await expect(page.getByLabel("Custom round duration in minutes")).toHaveValue("52");
+  await expect(times.last()).toHaveValue("");
 });
