@@ -102,11 +102,13 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
 }
 
 function scanIdentifier(value: string, skill = false) {
-  const field = value.replace(bullet, "").replace(/[*_`~[\]]/g, "").trim();
-  const identifiers = /(?:^|[|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s)\s*(?:handle|user\s*(?:name|id)|account(?=\s*[:：=＝]|$))(?=\s*[:：=＝]|$|\s+\S+(\s|$))/giu;
-  for (const match of field.matchAll(identifiers))
-    if (skill || !match[1]) return true;
-  return false;
+  const fields = value.replace(bullet, "").replace(/[*_`~[\]]/g, "")
+    .replace(/\buser\s+(name|id)\b/gi, "user$1")
+    .split(/[|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s/u);
+  return fields.some(field => {
+    const match = field.trim().match(/^(?:handle|username|userid|account(?=\s*[=＝]|$))(?:\s*[=＝]|\s+(.+)|$)/i);
+    return !!match && (skill || !match[1] || !/\s/.test(match[1]));
+  });
 }
 
 export function prepare(
