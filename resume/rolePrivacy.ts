@@ -1,4 +1,4 @@
-import { actionVerb, bullet, extractUrls, formattedLabel, phoneText, privateLabel, privateToken, qualifiedLabel } from "./roles.ts";
+import { actionVerb, bullet, extractUrls, formattedLabel, phoneText, privateLabel, privateToken, qualifiedLabel, referenceHeading } from "./roles.ts";
 
 // Every run between boundaries is a verbatim slice of the same source field.
 // Keep boundaries in place through batching, retries and quote validation.
@@ -16,9 +16,10 @@ const marker = bullet.source.slice(1);
 const references = /\b_*(?:references?|referees?)(?=\b|_)/i;
 const suffix = String.raw`[*_~\x60\]]*(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*`;
 const separator = String.raw`(?:\s*[:：=＝|·•▪●◦]|\s*\p{Pd}\s|\t|\s{2,})`;
-const heading = String.raw`${references.source}${suffix}(?:${separator}|\s*[,，;\p{Pd}]|(?=[ \t]*(?:[\r\n]|$))|(?=${marker}))`;
+const fieldPrefix = String.raw`(?:^|[,，;|·•▪●◦])[ \t]*(?:#{1,6}[ \t]+|${marker})?`;
+const heading = String.raw`${fieldPrefix}[*_~\x60\[]*${referenceHeading.source.slice(1)}|${references.source}${suffix}(?:${separator}|\s*[,，;\p{Pd}]|(?=[ \t]*(?:[\r\n]|$))|(?=${marker}))`;
 const contact = String.raw`(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa)${suffix}${separator}`;
-const fieldStart = String.raw`(?:^|[,，;|·•▪●◦])[ \t]*(?:#{1,6}[ \t]+|${marker})?${privateToken.source}(?=[^\r\n.:：=＝|·•▪●◦]*?[,，;\p{Pd}\r\n])`;
+const fieldStart = String.raw`${fieldPrefix}${privateToken.source}(?=[^\r\n.:：=＝|·•▪●◦]*?[,，;\p{Pd}\r\n])`;
 const label = new RegExp(String.raw`(?:${heading}|\b${contact}|${qualifiedLabel.source}|${formattedLabel.source}|(?!location-based\b)(?:${privateLabel.source}|${fieldStart}))\s*[*_~\x60]*`, "imu");
 
 export function hasPrivateLabel(value: string) {

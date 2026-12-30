@@ -103,6 +103,7 @@ export function clean(line: string) {
 }
 const experienceHeading =
   /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
+export const referenceHeading = /^(?:personal |professional )?(?:references?|referees?)\b/i;
 export function knownHeading(line: string) {
   const title = clean(line.trim().replace(/:$/, ""))
     .replace(/^#{1,6}\s+/, "")
@@ -123,7 +124,7 @@ export function knownHeading(line: string) {
   )
     return "Education";
   if (experienceHeading.test(title)) return "experience";
-  if (/^(?:personal |professional )?(?:references?|referees?)\b/i.test(title))
+  if (referenceHeading.test(title))
     return "References";
   if (/^(?:contact|personal|basic) (?:details|information|info)$/i.test(title))
     return "contact";

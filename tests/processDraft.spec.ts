@@ -1766,13 +1766,16 @@ test("repeated shared declarations agree before a timed group is published", () 
     ["Each round will be sixty minutes", undefined], ["Each round will be 30 minutes", 30], ["Each round with sixty minutes", undefined],
     ["Each round is 45 minutes?", undefined], ["Each round is TBD", undefined], ["Each round is thirty sixty minutes", undefined],
     ["Each round is 30 60 minutes", undefined], ["Each round will be about thirty sixty minutes", undefined],
+    ["Sorry, 60 minutes", undefined], ["Actually about sixty minutes", undefined],
+    ["Or one hour", undefined], ["Make that 45 min", undefined],
     ["Actually, each round is sixty minutes", undefined],
     ["The recruiter says each round is sixty minutes", undefined],
     ["The hiring manager confirms each round is thirty minutes", 30],
     ["Wait a moment - every interview is 60 minutes", undefined],
     ["On second thought each round is thirty minutes", 30],
   ] as const) {
-    const group = "Onsite: coding and behavioral. Each round is thirty minutes. " + second;
+    const group = "Onsite: coding and behavioral. Each round is " +
+      (second.startsWith("Sorry") ? "30 minutes, " : "thirty minutes. ") + second;
     for (const more of [false, true]) {
       const description = group + (more ? ", and system design, each 45 minutes." : second.endsWith("?") ? "" : ".");
       const draft = { stages: [{ name: "Onsite", rounds: rounds.slice(0, more ? 3 : 2) }] };

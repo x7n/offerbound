@@ -2108,6 +2108,7 @@ test("assignment skills keep the whole reference list private across import and 
   for (const skills of [role.skills, ["Rust", "References: Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "References", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Contact", "Dr. Casey Brook", "Dr. Morgan Lee"],
+    ["Rust", "Professional references for this role", "Dr. Casey Brook", "Dr. Morgan Lee"],
     ["Rust", "Contact person: Dr. Casey Brook", "Dr. Morgan Lee"]]) {
     role.skills = skills;
     const draft = { ...fields, revision: 0, receipts: [], findings: [] };
@@ -2146,7 +2147,7 @@ test("saved Resume tools confirmations keep the applied wording in role evaluati
 });
 
 test("qualified private labels mask complete lists across role and rewrite requests", () => {
-  for (const label of ["Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
+  for (const label of ["Professional references for this role", "Personal referees for this role", "Contact", "**Contact**", "References for this role", "Contact person", "Referees for project", "Name of manager"]) {
     for (const separator of ["\n", "-", ":", "：", "=", "＝", "|", "·", "•", "▪", "●", "◦", "\t", " - ", "  "]) {
       const draft = fixture();
       const role = draft.companies[0].roles[0];

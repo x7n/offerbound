@@ -98,14 +98,16 @@ const labels = {
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
 function QuestionFields({ company, q, names }: { company?: Company; q?: Prompt; names: Map<string, string> }) {
-  const [categories, setCategories] = useState<string[]>(q?.categoryIds ?? []);
+  const [categories, setCategories] = useState<string[]>(q?.type === "Behavioral" ? q.categoryIds ?? [] : []);
   const [all, setAll] = useState(q?.companies === "all" || (!q && !company));
   const [companies, setCompanies] = useState(Array.isArray(q?.companies) ? q.companies : company ? [company.id] : []);
   const [roles, setRoles] = useState(q?.roles ?? []);
-  const [items, setItems] = useState(q?.focus ?? []);
+  const [items, setItems] = useState(q?.type === "System design" ? q.focus ?? [] : []);
   const [prompt, setPrompt] = useState(q?.text ?? "");
-  const [detail, setDetail] = useState(q?.detail ?? "");
+  const [details, setDetails] = useState<Partial<Record<Prompt["type"], string>>>(q ? { [q.type]: q.detail } : {});
   const [type, setType] = useState<Prompt["type"]>(q?.type ?? "Behavioral");
+  const detail = details[type] ?? "";
+  const setDetail = (value: string) => setDetails({ ...details, [type]: value });
   return (
     <>
       <label>
@@ -292,19 +294,19 @@ export function Questions({ company, plan, save, update }: BankProps) {
           if (!companies.length) return "Choose at least one company or All companies.";
           const type = get("type") as Prompt["type"];
           const selected = data.getAll("criteria").map(String);
-          const criteriaChanged = selected.length !== (q?.criteria?.length ?? 0) ||
-            selected.some(name => !q?.criteria?.includes(name));
+          const prior = q?.type === "Behavioral" ? q.criteria : undefined;
+          const criteriaChanged = selected.length !== (prior?.length ?? 0) ||
+            selected.some(name => !prior?.includes(name));
           const questions = put((owner ?? plan).questions, {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
-              focus: data.has("focus") ? (brief.data.length ? brief.data : undefined) : q?.focus,
-              criteria: type === "Behavioral" && q?.type === "Behavioral" && criteriaChanged
-                ? selected : q?.criteria,
+              focus: type === "System design" && brief.data.length ? brief.data : undefined,
+              criteria: type === "Behavioral" ? (criteriaChanged ? selected : prior) : undefined,
               companies,
               categoryIds: type === "Behavioral" ? data.getAll("categoryIds") as Prompt["categoryIds"] : undefined,
               type,
               text: get("text"),
-              detail: data.has("detail") ? get("detail") : q?.detail ?? "",
+              detail: get("detail"),
               roles: owner && (companies === "all" || companies.includes(owner.id))
                 ? data.getAll("roles").map(String) : q?.roles ?? [],
           });

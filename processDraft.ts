@@ -292,22 +292,28 @@ const sharedDuration = new RegExp(
 );
 
 const sharedTimes = new RegExp(sharedTime.source, "gi");
+const timingFragments = new RegExp(String.raw`${sharedTime.source}|\b(?:${duration}|${perRoundTime})`, "gi");
+
+const alternativeTime = new RegExp(String.raw`\bor\s+(?:${duration}|${perRoundTime})(?=\s*(?:[.,;!?]|$))`, "gi");
 
 function separatesGroups(text: string) {
   return roundParts(text.replace(/[.!?\r\n]+/g, ",")).some(part => {
     const { name } = parseRound(part.replace(stageTransition, ""));
     return countedRound(name) || listedType(name) || kinds.some(kind => kind.toLowerCase() === name.toLowerCase()) ||
-      /^(?:leadership|design|(?:virtual )?on[ -]?site)(?: rounds?| interviews?)?$/i.test(name);
+      /^(?:manager|leadership|design|(?:virtual )?on[ -]?site)(?: rounds?| interviews?)?$/i.test(name);
   });
 }
 
 function sharedTiming(text: string) {
   const declarations = [];
   let end = 0;
-  for (const match of text.matchAll(sharedTimes)) {
+  for (const match of text.matchAll(timingFragments)) {
+    const declaration = match.groups?.declaration;
+    if (!declaration && !end) continue;
     const gap = text.slice(end, match.index);
     if (end && separatesGroups(gap)) break;
-    const duration = match.groups!.declaration.trim().match(sharedDuration);
+    if (!declaration && separatesGroups(text.slice(match.index + match[0].length).split(/[.,;!?\r\n]|\band\b/i, 1)[0])) break;
+    const duration = declaration?.trim().match(sharedDuration);
     const amount = (duration?.[1] ?? duration?.[2] ?? duration?.[3] ?? "").toLowerCase();
     const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
     const estimate = !!duration?.[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
@@ -785,7 +791,7 @@ export function resolveProcess(
           uncertain.test(part),
       );
     if (
-      exclusion.test(choices) ||
+      exclusion.test(sharedTime.test(choices) ? choices.replace(alternativeTime, "") : choices) ||
       exclusion.test(headings) ||
       reverseOrder.test(context) ||
       (interviews.length > 1 &&

@@ -146,3 +146,43 @@ test("starter links preserve legacy scope and independent history", async ({ pag
     await expect(page).toHaveURL(/\/assess\?id=/);
   }
 });
+
+test("changing question type keeps evaluation fields specific to the saved format", async ({ page }) => {
+  await page.goto("/practice");
+  const dialog = page.getByRole("dialog");
+  const type = dialog.getByLabel("Question type");
+  const edit = () => page.getByRole("button", { name: "Edit question", exact: true }).click();
+  const save = async () => {
+    await dialog.getByText("Save question", { exact: true }).click();
+    await expect(dialog).toBeHidden();
+    return page.evaluate((): Plan => JSON.parse(localStorage.getItem("offerbound.plan.v2")!))
+      .then(plan => plan.questions![0]);
+  };
+  await page.getByText("Add question", { exact: true }).click();
+  await type.selectOption("System design");
+  await dialog.getByLabel("Design prompt").fill("Design a cache");
+  await dialog.getByLabel("Constraints or areas to probe").fill("Bound latency");
+  await dialog.getByText("Distributed cache", { exact: true }).click();
+  const design = await save();
+  expect(design.focus?.length).toBeGreaterThan(0);
+  await edit();
+  await type.selectOption("Behavioral");
+  const category = dialog.getByLabel("Find a category");
+  await category.fill("collab");
+  await category.press("Enter");
+  const behavioral = await save();
+  expect(behavioral).toMatchObject({ id: design.id, version: 2, detail: "", categoryIds: ["collaboration"] });
+  expect(behavioral.focus).toBeUndefined();
+  await edit();
+  await dialog.getByText("Evaluation details").click();
+  await dialog.getByLabel("Competency or signal").fill("Explain decisions");
+  await dialog.getByLabel("Judgment").check();
+  expect(await save()).toMatchObject({ detail: "Explain decisions", criteria: ["Judgment"] });
+  await edit();
+  await type.selectOption("System design");
+  await expect(dialog.getByLabel("Constraints or areas to probe")).toHaveValue("");
+  const changed = await save();
+  expect(changed.criteria).toBeUndefined();
+  expect(changed.categoryIds).toBeUndefined();
+  expect(changed.detail).toBe("");
+});
