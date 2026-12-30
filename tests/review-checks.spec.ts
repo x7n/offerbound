@@ -2286,6 +2286,20 @@ test("handle verbs preserve work evidence in scan and evaluation", () => {
   }
 });
 
+for (const [heading, title] of [
+  ["Cedar Labs | Senior Account Manager | 2022 - Present", "Senior Account Manager"],
+  ["Account Manager, Cedar Labs | 2022 - Present", "Account Manager"],
+  ["Cedar Labs | Junior Account Executive 2022 - Present", "Junior Account Executive"],
+]) test(`dated account heading retains ${heading}`, () => {
+  const text = "Experience\n" + heading + "\n- Managed renewals.";
+  const { fields } = normalizeImport(text);
+  expect(fields.companies[0]?.roles[0]?.title).toBe(title);
+  const scan = prepare(text, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
+  expect(scan.approval!.input.task.experience.join("\n")).toContain(title);
+  const { task } = checkSelection({ ...fields, receipts: [], revision: 0, findings: [] }, false);
+  expect(checkMessage(task)).toContain(title);
+});
+
 test("account titles and address workflows remain eligible work evidence", () => {
   const text = "Experience\nCedar Labs | Account Manager\n- Built address workflows for staff.";
   const { fields } = normalizeImport(text);

@@ -475,10 +475,13 @@ function workPredicate(before: string) {
   return actionVerb.test(predicate) || /^(?:automated|optimized|updated|operated|scaled)\b/i.test(predicate);
 }
 
-const accountTitle = new RegExp(String.raw`^account ${titleStem}(?= *$| *[|·•\t\r\n]| {2}| (?:[-–]|at) )`, "i");
+const accountTitle = new RegExp(`^account ${titleStem}$`, "i");
 
 export function workProse(before: string, rest: string) {
-  if (/(?:^|[|·•\t\r\n]| {2}| (?:[-–]|at) ) *$/i.test(before) && accountTitle.test(rest)) return true;
+  if (/^account /i.test(rest) && /(?:^|[|·•\t\r\n]| {2}| (?:[-–]|at) ) *(?:(?:senior|junior|sr\.?|jr\.?|lead|principal|staff) )?$/i.test(before)) {
+    const heading = rest.split(/[\r\n]/, 1)[0].replace(period, "");
+    if (accountTitle.test(headingParts(heading)[0])) return true;
+  }
   if (/\bfor $/i.test(before) && /^account inquiries[.!?]?$/i.test(rest)) return true;
   if (!prosePrefix.test(before) || qualifiedLabel.test(rest)) return false;
   if (/\baccess to $/i.test(before) && /^contacts[.!?]?$/i.test(rest)) return true;

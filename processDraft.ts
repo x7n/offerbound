@@ -334,7 +334,7 @@ function sharedTiming(text: string, introduced = false) {
     const estimate = !!duration?.[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
     const invalid = !amount || /[?？]/.test(match[0]) || (restart && (!/^[a-z]+$/.test(restart) || !amount.startsWith(restart))) ||
       (!estimate && uncertain.test(match[0])) || /(?:hours?|hrs?)\b/i.test(match[0]);
-    declarations.push({ value: invalid ? undefined : minuteValue(amount), estimate, both: /\bboth\b/i.test(match[0]), index: match.index });
+    declarations.push({ value: invalid ? undefined : minuteValue(amount), estimate, both: /\bboth\b/i.test(match[0]), index: match.index, correction: !!match.groups?.correction });
     end = match.index + match[0].length;
     if (match.groups?.correction) {
       const tail = text.slice(end).split(/[.,;!?？\r\n]|\band\b/i, 1)[0].split(sequence, 1)[0];
@@ -352,6 +352,7 @@ function sharedTiming(text: string, introduced = false) {
     value: declarations.every(d => d.value === value) ? value : undefined,
     estimate: declarations.some(d => d.estimate),
     both: declarations.every(d => d.both),
+    correction: declarations[0].correction,
   };
 }
 
@@ -828,7 +829,8 @@ export function resolveProcess(
         .next().value;
       if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
     }
-    const shared = sharedTiming(remainder, !!groupAmount);
+    const standalone = !grouped && interviews[0].minutes !== undefined;
+    const shared = sharedTiming(remainder, !!groupAmount || standalone);
     const beforeShared = remainder.slice(0, shared?.index);
     const siblings = firstItem && listBreak.test(beforeShared)
       ? skippedItems(beforeShared, firstItem)
@@ -847,7 +849,11 @@ export function resolveProcess(
           !sentenceEnd.test(skipped) &&
           !sequence.test(skipped) &&
           !omitted.otherHeading);
-    if (shared && (grouped || index === draft.stages.length - 1) && inScope) {
+    if (shared?.correction && standalone && inScope) {
+      interviews[0].minutes = undefined;
+      notes.push(unclearTime);
+      offset += shared.end;
+    } else if (shared && (grouped || index === draft.stages.length - 1) && inScope) {
       offset += shared.end;
       if (siblings?.timed ?? omitted.timed) clearAmbiguousTime();
       else if (!partial || !skipped || next) applyTime(shared, uncertainTime, !!skipped);

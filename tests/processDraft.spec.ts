@@ -4,6 +4,24 @@ import { test, expect } from "@playwright/test";
 import { coaching, validateCoach } from "../coaching";
 import { parseRound, resolveProcess, recoverProcess } from "../processDraft";
 
+test("standalone timing corrections flag conflicting minutes in drafts", () => {
+  const source = "Phone screen";
+  const draft = { stages: [{ name: source, rounds: [{ source, type: "Other" }] }] };
+  for (const timing of ["which is thirty minutes", "which lasts 30 minutes", "about 30 minutes"]) {
+    const description = source + " " + timing + ".";
+    for (const partial of [true, false]) {
+      expect(resolveProcess(description, draft, partial)?.stages[0].interviews[0].minutes).toBe(30);
+      const result = resolveProcess(description + " Actually, 45 minutes.", draft, partial);
+      expect(result!.stages[0].interviews[0].minutes).toBeUndefined();
+      expect(result!.notes.join(" ")).toContain("unclear about timing");
+      const next = { name: "Coding", rounds: [{ source: "Coding", type: "Coding" }] };
+      const stages = [...draft.stages, next];
+      const followed = resolveProcess(description + " Actually, 45 minutes. Then Coding.", { stages }, partial);
+      expect(followed!.stages[0].interviews[0].minutes).toBeUndefined();
+    }
+  }
+});
+
 test("only complete, ordered source phrases can become a proposal", () => {
   const task = (description: string) =>
     coaching.parse({
