@@ -1,3 +1,4 @@
+import { dictatedDraft, dictation } from "./dictation";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -279,6 +280,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     require("node:fs").writeFileSync(process.env.HOME+"/evaluation",JSON.stringify({task,schema:params.outputSchema}));
     answer=JSON.stringify({records:${JSON.stringify(records)}});
   }
+  if(task.kind==="process"){
+    answer=JSON.stringify(${JSON.stringify(dictatedDraft)});
+    require("node:fs").writeFileSync(process.env.HOME+"/codex.stdin",params.input[0].text);
+  }
   if(task.kind==="design"){
     answer=JSON.stringify({evidence:"Queue",strength:"Queued",judgment:"Supported",next:"What bounds retries?",score:0});
   }
@@ -304,7 +309,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   delta("private",{turnId:"other"});
   delta("private",{itemId:"other"});
   send({method:"item/reasoning/textDelta",params:{...frame,delta:"private"}});
-  const split=task.document ? answer.indexOf('"state"') : answer.indexOf(" Moreno");
+  const split=task.document ? answer.indexOf('"state"') : task.kind==="process" ? answer.indexOf("behavioral") : answer.indexOf(" Moreno");
   delta(answer.slice(0,split));
   delta(answer.slice(split));
   send({method:"item/completed",params:{...frame,item:{...item,text:answer}}});
@@ -397,6 +402,45 @@ console.log(JSON.stringify(${JSON.stringify(result)}));
         type:"evaluation",records:[],active:{itemId:"role",roleId:"role"},
       });
       else expect(events).toHaveLength(1);
+    }
+    const engine = "claude-sonnet-5-6";
+    const processEvents = [
+      { type: "stream_event", event: {
+        type: "content_block_start", index: 0,
+        content_block: { type: "tool_use", name: "StructuredOutput" },
+      } },
+      { type: "stream_event", event: {
+        type: "content_block_delta", index: 0,
+        delta: { type: "input_json_delta", partial_json: JSON.stringify(dictatedDraft) },
+      } },
+      { ...claude, structured_output: dictatedDraft, modelUsage: { [engine]: {} } },
+    ];
+    await writeFile(join(bin, "claude"), `#!/bin/sh
+printf '%s\\0' "$@" >"$HOME/claude.argv"
+cat >"$HOME/claude.stdin"
+cat <<'RESULT'
+${processEvents.map(record => JSON.stringify(record)).join("\n")}
+RESULT
+`);
+    const shipped = (await readFile("runbooks/interview-process.md", "utf8")).trim();
+    const edited = { version: 2, markdown: "# Drafting\nPreserve the synthetic panel label." };
+    for (const provider of ["codex", "claude"]) {
+      for (const runbook of [undefined, edited]) {
+        const response = await request.post(origin + "/local-assessment", {
+          headers: { origin, "sec-fetch-site": "same-origin", Accept: "application/x-ndjson" },
+          data: {
+            provider, engine: provider === "codex" ? "gpt-6.2-sol" : engine,
+            coach: { ...dictation, runbook },
+          },
+        });
+        const events = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+        expect(events).toContainEqual({ type: "process", draft: dictatedDraft });
+        expect(events.at(-1)).toMatchObject({ type: "complete", data: { feedback: dictatedDraft } });
+        const prompt = await readFile(join(home, provider === "codex" ? "instructions" : "claude.argv"), "utf8");
+        expect(prompt).toContain("interview-process.md v" + (runbook?.version ?? 1));
+        expect(prompt).toContain(runbook?.markdown ?? shipped);
+        expect(JSON.parse(await readFile(join(home, provider + ".stdin"), "utf8"))).toEqual(dictation);
+      }
     }
   } finally {
     server.kill();

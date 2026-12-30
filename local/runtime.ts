@@ -1,5 +1,6 @@
 import { guideOutput, readGuide } from "../resume/guideProtocol.ts";
 import { checkMessage, checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
+import { processInstructions, processInput } from "./processRunbook.ts";
 import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
 import { compose, composeRefinement, refineOutput, composeSummary, instructionsForRewrite, rewriteMessage, summaryOutput, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
@@ -270,7 +271,9 @@ export async function run(
           ? rewriteMessage(input.task)
           : prompt(input.task)
       : "coach" in input
-        ? coachPrompt(input.coach)
+        ? input.coach.kind === "process"
+          ? processInput(input.coach)
+          : coachPrompt(input.coach)
         : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
   const format = task
     ? JSON.stringify(
@@ -327,8 +330,9 @@ export async function run(
         : undefined;
     const args = adapter.args(
       engine,
-      task?.kind === "process" ||
-        task?.kind === "design" ||
+      task?.kind === "process"
+        ? processInstructions(task)
+        : task?.kind === "design" ||
         task?.kind === "criterion" ||
         task?.kind === "rewrite"
         ? coachPrompt(task).split("\n")[0]

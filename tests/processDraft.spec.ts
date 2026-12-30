@@ -1,3 +1,4 @@
+import { dictation, dictatedDraft } from "./dictation";
 import { project } from "../local/progress";
 import { test, expect } from "@playwright/test";
 import { coaching, validateCoach } from "../coaching";
@@ -1625,4 +1626,45 @@ test("braces in an unfinished field cannot close a progress row", () => {
   const fragment = JSON.stringify({ stages: [first] }).slice(0, -4);
   emit(fragment + String.raw`,{"source":"Design","type":"System design","extra":"escaped \" } {`);
   expect(events).toEqual([{ type: "process", draft: { stages: [first] } }]);
+});
+
+test("dictated lists keep grounded qualifiers, repeated rounds and scoped estimates", () => {
+  const [screen, onsite] = dictatedDraft.stages;
+  for (const partial of [true, false]) {
+    for (const shortened of [true, false]) {
+      const stages = shortened ? [
+        { ...screen, rounds: [{ source: screen.name, type: "Other" }] },
+        { ...onsite, rounds: [
+          ...onsite.rounds.slice(0, 2),
+          { source: "Project Dive Deep", type: "Other" },
+          { source: "cross team collaboration", type: "Cross-functional" },
+        ] },
+      ] : dictatedDraft.stages;
+      const result = resolveProcess(dictation.description, { stages }, partial);
+      const rows = result?.stages.flatMap(stage => stage.interviews);
+      expect(rows?.map(row => row.minutes)).toEqual([30, 60, 60, 60, 60, 60]);
+      expect(rows?.map(row => row.name)).toEqual([
+        "recorded screening", "system designs", "system designs", "behavioral interview",
+        "unclear, interview with Project Dive Deep", "cross team collaboration with XY or designer",
+      ]);
+      if (!partial) {
+        expect(result?.notes.join(" ")).toContain("XY or designer");
+        expect(result?.notes.join(" ")).toContain("about 60 minutes per round");
+        expect(result?.notes.join(" ")).not.toContain("missing");
+      }
+    }
+    for (const time of ["four mi sixty", "60 to 90", "600"]) {
+      const text = dictation.description.replace("six mi sixty", time);
+      const result = resolveProcess(text, dictatedDraft, partial);
+      expect(result?.stages.flatMap(stage => stage.interviews.map(row => row.minutes)))
+        .toEqual([30, undefined, undefined, undefined, undefined, undefined]);
+      expect(result?.notes.join(" ")).toContain("Check the duration");
+    }
+  }
+  const invented = dictation.description.replace("XY or designer", "designer");
+  expect(resolveProcess(invented, dictatedDraft)).toBeUndefined();
+  const alternate = dictation.description.replace("XY or designer", "Coding or Design");
+  expect(resolveProcess(alternate, {
+    stages: [screen, { ...onsite, rounds: onsite.rounds.slice(0, 3) }],
+  })).toBeUndefined();
 });

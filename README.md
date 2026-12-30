@@ -152,6 +152,7 @@ In **Overview**, choose a role and find **Interview process**. Choose
 Drafting requires a tested default model in
 [local agent settings](#optional-local-agents). Check the displayed agent and model
 before clicking. **Draft with AI** sends only the description immediately.
+Both local agents use the [interview drafting runbook](runbooks/interview-process.md).
 The editor shows verified rounds as they arrive. Some agents return everything
 at once. Choose **Following draft** to pause automatic scrolling and
 **Follow draft** to resume. **Stop** returns to the description but cannot

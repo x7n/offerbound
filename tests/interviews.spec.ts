@@ -1,3 +1,4 @@
+import { dictation, dictatedDraft } from "./dictation";
 import { expectControlEdge, luminance } from "./controlEdge";
 import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
@@ -1436,4 +1437,36 @@ test("streamed custom minutes stay visible and editable", async ({ page }) => {
   await expect(select).toHaveValue("custom");
   await custom.first().clear();
   await expect(custom.first()).toHaveValue("");
+});
+
+test("dictated rounds reset on redraft and retain distinct IDs on save", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await page.getByLabel("Describe the interview process").fill(dictation.description);
+  const names = page.getByLabel("Round name");
+  for (const index of [0, 1]) {
+    await click("Draft with AI");
+    await stream.evaluate((send, { index, draft }) => {
+      send(index, { type: "process", draft: { stages: draft.stages.slice(0, 1) } });
+      send(index, { type: "process", draft });
+      send(index, { type: "complete", data: { feedback: draft, usage: {} } }, true);
+    }, { index, draft: dictatedDraft });
+    await expect(names).toHaveCount(6);
+    await expect(names.nth(4)).toHaveValue("unclear, interview with Project Dive Deep");
+    await expect(page.getByText(/Confirm the estimate/)).toBeVisible();
+    expect((await state()).roles[0].stages).toBeUndefined();
+    if (!index) {
+      await names.nth(4).fill("Edited");
+      await click("Back to description");
+    }
+  }
+  await click("Save process");
+  await page.reload();
+  const [screen, onsite] = (await state()).roles[0].stages;
+  expect(screen.interviews[0].minutes).toBe(30);
+  expect(new Set(onsite.interviews.map((row: { id: string }) => row.id)).size).toBe(5);
+  expect(onsite.interviews.map((row: { minutes: number }) => row.minutes)).toEqual([60, 60, 60, 60, 60]);
+  await click("Edit process");
+  await expect(names).toHaveCount(6);
+  await expect(names.last()).toHaveValue("cross team collaboration with XY or designer");
 });

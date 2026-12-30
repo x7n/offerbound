@@ -1,4 +1,4 @@
-import { processInstructions, processTask, validateProcess } from "./processDraft.ts";
+import { processTask, validateProcess } from "./processDraft.ts";
 import { designTask, designInstructions, validateDesign } from "./design.ts";
 import { z } from "zod";
 import { provider, providers } from "./agents.ts";
@@ -80,9 +80,7 @@ export function validateCoach(task: Coaching["coach"], value: unknown) {
   if (!statements.includes(card.evidence)) return;
   return card;
 }
-export function coachPrompt(task: Coaching["coach"]) {
-  if (task.kind === "process")
-    return processInstructions + "\n" + JSON.stringify(task);
+export function coachPrompt(task: Coach) {
   if (task.kind === "design")
     return designInstructions + "\n" + JSON.stringify(task);
   const safety =
