@@ -2194,6 +2194,21 @@ test("wrapped and standalone account labels keep skill values local", () => {
   }
 });
 
+test("decorated standalone qualifiers hide values in editable role evidence", () => {
+  for (const label of ["**Handle**", "- __Username__", "### [Account]", "• `User ID`", "1. ~~Handle~~", "**User\nName**"]) {
+    const draft = fixture();
+    const role = draft.companies[0].roles[0];
+    const text = "Managed releases.\n" + label + "\nmira-dev";
+    role.summary = text;
+    role.stories[0].context = text;
+    const { task } = checkSelection(draft, true);
+    for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
+      expect(checkMessage(request), label).not.toContain("mira-dev");
+      expect(checkMessage(request)).toContain("Managed releases.");
+    }
+  }
+});
+
 test("resume skills retain label privacy in evaluation and summary guidance", () => {
   const draft = fixture();
   const source = "## Skills\nCAD\nFull name (legal): Mira Vale";

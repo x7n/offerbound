@@ -50,15 +50,16 @@ export const linkLabels = new Set(["linkedin", "github", "portfolio", "website",
 const privateLabels = [...profileKeys.keys(), ...linkLabels, "mobile", "authori[sz]ation", "contact", "address", "visa", "reference", "referee"]
   .map(label => label === "address" ? "address(?:es)?" : label.replace("email", "e-?mail") + "s?")
   .join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
-const qualifierName = String.raw`(?:(?:user[\s_\p{Pd}]*(?:name|id)|handle|profile|account|id|url|link|website|page)s?|address(?:es)?)\b`;
+const qualifierName = String.raw`(?:(?:user[\s_\p{Pd}]*(?:name|id)|handle|profile|account|id|url|link|website|page)s?|address(?:es)?)(?=\b|_)`;
 const productPhrase = String.raw`(?:github checks?|location-based|location (?:search|tracking|data|intelligence)|email (?:campaigns?|delivery|routing|marketing|notification)|address (?:verification|validation)|contact (?:cent(?:er|re)|management)|phone support|social media|mobile (?:apps?|calendar))`;
 const qualifier = String.raw`[\s_\p{Pd}]+${qualifierName}`;
 const qualifiedProduct = String.raw`\b${productPhrase}${qualifier}`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[.,;!?)]|(?:and|or|for|to|with)\s+))`;
 export const technologySkill = new RegExp(`^${technologyReference}`, "iu");
+const standaloneQualifier = String.raw`^[ \t>]*(?:${bullet.source.slice(1)})?[ \t#*_~\x60\[(]*${qualifierName}[ \t#*_~\x60\])]*$`;
 export const privateToken = new RegExp(
-  String.raw`${qualifiedProduct}|^[ \t]*${qualifierName}[ \t]*$|(?<![\p{L}\p{N}])(?:${qualifierName}(?=[*_~\x60\]]*[ \t]*[:：=＝|·•▪●◦\p{Pd}\t])|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
+  String.raw`${qualifiedProduct}|${standaloneQualifier}|(?<![\p{L}\p{N}])(?:${qualifierName}(?=[*_~\x60\]]*[ \t]*[:：=＝|·•▪●◦\p{Pd}\t])|(?!${technologyReference})(?:${privateLabels})(?![\p{L}\p{N}]))`,
   "gimu",
 );
 const workProduct = new RegExp(`^${productPhrase}\\b`, "i");
