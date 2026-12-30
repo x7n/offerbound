@@ -1,3 +1,4 @@
+import { appliedStoryWording } from "./protocol";
 import {
   checkRequest,
   checkVersion,
@@ -165,7 +166,7 @@ export function checkSelection(
             {
               fieldId: "wording",
               text:
-                story.approved && story.wording !== story.contribution
+                (story.approved || (!historical && appliedStoryWording(story, role.id))) && story.wording !== story.contribution
                   ? story.wording
                   : "",
             },
@@ -374,14 +375,26 @@ export function summaryCheck(
   return { ...task, items: [item] };
 }
 
+// Recheck the complete role with exactly one replacement wording field.
+export function rewriteCheck(task: CheckTask, itemId: string, storyId?: string, wording?: string) {
+  if (!storyId) return summaryCheck(task, itemId, wording);
+  const role = task.items.find(i => i.section === "role" && i.itemId === itemId && i.roleId === itemId);
+  if (!role?.stories?.some(s => s.storyId === storyId)) return;
+  const stories = role.stories.map(s => s.storyId !== storyId || !wording ? s : {
+    ...s, fields: [...s.fields.filter(f => f.fieldId !== "wording"), {fieldId:"wording", text:wording}],
+  });
+  return {...task, items:[{...role, stories}]};
+}
+
 // Only a completed rewrite recheck can pin a pass. A role's evidence is
 // independent of edits elsewhere. The overview depends on every role.
-export function pinnedSummaries(
+export function pinnedRewrites(
   draft: Draft,
   task: CheckTask,
   rewrite: NonNullable<SavedCheck["validatedRewrite"]>["document"],
 ) {
   const passes = new Map<string, CheckRecord>();
+  let hasStory = false;
   for (const saved of [draft.evaluation, ...(draft.earlierEvaluations ?? [])]) {
     const pin = saved?.validatedRewrite;
     if (
@@ -394,20 +407,22 @@ export function pinnedSummaries(
       )
     )
       continue;
-    const current = summaryCheck(task, pin.itemId);
+    const current = rewriteCheck(task, pin.itemId, pin.storyId);
     if (!current) continue;
     try {
-      const prior = summaryCheck(JSON.parse(saved.snapshot), pin.itemId);
+      const prior = rewriteCheck(JSON.parse(saved.snapshot), pin.itemId, pin.storyId);
       const row = saved.records.find((r) => r.itemId === pin.itemId);
       if (
         row?.state === "pass" &&
         row.roleId === current.items[0].roleId &&
         JSON.stringify(prior) === JSON.stringify(current)
-      )
+      ) {
         passes.set(pin.itemId, row);
+        if (pin.storyId) hasStory = true;
+      }
     } catch {
       // Unreadable historical snapshots cannot authorize a pass.
     }
   }
-  return passes;
+  return {passes, hasStory};
 }

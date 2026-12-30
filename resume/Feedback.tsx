@@ -1,3 +1,4 @@
+import { maskContacts, boundary } from "./rolePrivacy";
 import { DefaultModel } from "../DefaultModel";
 import { FollowProgress } from "./ScanFlow";
 import {
@@ -23,13 +24,13 @@ import {
   type ReviewLink,
   type ReviewStory,
 } from "./evaluation";
-import { confirmedAnswers, storyFacts, type Confirmation } from "./protocol";
+import { confirmedAnswers, supportedNumbers, storyFacts, type Confirmation } from "./protocol";
 import { z } from "zod";
 import { checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
-import { checkSelection, summaryCheck } from "./checkSelection";
+import { checkSelection, rewriteCheck } from "./checkSelection";
 import { sharingFilter, workLine } from "./sharingFilter";
 import { postResume, readResult, readEvents, terminal } from "./events";
-import { compose, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
+import { compose, composeRefinement, currentBullet, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
 import { activeDocument, rewriteFile } from "./documents";
 import { criteria, sameRunbook, type Rubric } from "./rubric";
 
@@ -473,11 +474,13 @@ function Interview({
   );
 }
 
-export function SummaryInterview({ session, task, itemId, question }: {
+export function ReviewInterview({ session, task, itemId, question, advice, acceptsResult }: {
   session: RewriteSession & {commitRewrite: (next: Resume["draft"], signal: AbortSignal) => Promise<boolean>};
   task: CheckTask;
   itemId: string;
   question: string;
+  acceptsResult: (value: string) => boolean;
+  advice?: NonNullable<CheckRecord["review"]>["recommendations"][number];
 }) {
   const { workspace, record, activeRef, busy, ready, commitRewrite } = session;
   const model = defaultModel(workspace.plan);
@@ -491,14 +494,21 @@ export function SummaryInterview({ session, task, itemId, question }: {
   const proposal = verified?.revision === record.draft.revision ? verified : undefined;
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), []);
-  const evaluation = summaryCheck(task, itemId);
+  const storyId = advice?.evidence[0].storyId ?? undefined;
+  const evaluation = rewriteCheck(task, itemId, storyId);
   if (!evaluation || !model) return null;
   const [item] = evaluation.items;
+  const role = record.draft.companies.flatMap(c => c.roles).find(r => r.id === itemId);
+  const story = storyId ? role?.stories.find(s => s.id === storyId) : undefined;
+  if (advice && (!story || !completeRewriteFacts(story, record.source.text, role?.sourceBlock))) return null;
+  const original = storyId ? currentBullet(item.stories!.find(s => s.storyId === storyId)!.fields) : item.fields[0].text;
   const filter = sharingFilter(record.draft.template);
-  const safe = (value: string) => filter(value, workLine);
+  const safe = (value: string) => filter(value, workLine) && (!advice ||
+    (!value.includes(boundary) && maskContacts(value) === value && acceptsResult(value)));
   const input = open && safe(answer) && rewriteRequest.safeParse({
     provider: model.provider, engine: model.engine,
-    task: { kind: "resumeRewrite", section: item.section === "role" ? "roleSummary" : "summary", evaluation, document, question: safe(question) ? question : undefined, answer: answer.trim() },
+    task: advice ? {kind:"resumeRewrite", section:"story", evaluation, document, recommendation:advice, answer:answer.trim()} :
+      { kind: "resumeRewrite", section: item.section === "role" ? "roleSummary" : "summary", evaluation, document, question: safe(question) ? question : undefined, answer: answer.trim() },
   }).data;
   const label = document.filename + " v" + document.version + " · " +
     task.document.filename + " v" + task.document.version;
@@ -519,16 +529,21 @@ export function SummaryInterview({ session, task, itemId, question }: {
     try {
       const {proposal: result, requestId} = await runRewrite(session, input, label, controller,
         () => setRunning("Drafting"), async (feedback, recheck) => {
-          const draft = composeSummary(rewrite, feedback);
+          const draft = rewrite.section === "story" ? composeRefinement(rewrite, feedback) : composeSummary(rewrite, feedback);
           if (!draft) throw Error();
-          if (draft.question) return {question: draft.question};
+          if (draft.question) return {question: !story || safe(draft.question) ? draft.question : question};
           if (!draft.wording || !safe(draft.wording)) throw Error();
           setRunning("Checking " + (item.section === "summary" ? "professional positioning" : "role context"));
-          const validation = checkRequest.parse({ ...input, task: summaryCheck(task, itemId, draft.wording) });
+          const validation = checkRequest.parse({ ...input, task: rewriteCheck(task, itemId, storyId, draft.wording) });
           if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
           const row = await recheck(validation);
-          return row.state === "pass" ? {wording: draft.wording, row} :
-            {question: row.gap?.question ?? row.review?.recommendations.find(r => r.question)?.question ?? row.review?.verdict};
+          const remaining = row.review?.recommendations.find(r => r.evidence.some(e => e.storyId === storyId));
+          // A sibling can still need work. In a mixed result require an
+          // explicit keep for this story before making Apply available.
+          if (row.state === "pass" || remaining?.action === "keep") return {wording: draft.wording, row};
+          if (storyId) return {question: remaining?.question ?? remaining?.reason ??
+            "This role still has gaps and the selected story was not verified."};
+          return {question: row.gap?.question ?? row.review?.recommendations.find(r => r.question)?.question ?? row.review?.verdict};
         });
       if (result.wording) setProposal({wording: result.wording, row: result.row, requestId, revision: record.draft.revision + 1});
       else setMessage(result.question || question);
@@ -550,7 +565,16 @@ export function SummaryInterview({ session, task, itemId, question }: {
         !workspace.isCurrent() || controller.signal.aborted) throw Error();
       const d = structuredClone(record.draft);
       const prior = d.evaluation!;
-      if (item.section === "summary") d.template.summary = proposal.wording;
+      if (storyId) {
+        const target = d.companies.flatMap(c => c.roles).find(r => r.id === itemId)?.stories.find(s => s.id === storyId);
+        if (!target) throw Error();
+        const previousAnswers = confirmedAnswers(target);
+        target.wording = proposal.wording;
+        target.confirmation = {roleId:itemId, wording:proposal.wording, answer:answer.trim(), previousAnswers};
+        if (target.detected) target.detected = false;
+        target.approved = false;
+        if (!supportedNumbers(target)) throw Error();
+      } else if (item.section === "summary") d.template.summary = proposal.wording;
       else d.companies.flatMap(c => c.roles).find(r => r.id === itemId)!.summary = proposal.wording;
       const next = checkSelection(d, true, task.document).task;
       (d.earlierEvaluations ??= []).push(prior);
@@ -559,11 +583,12 @@ export function SummaryInterview({ session, task, itemId, question }: {
       const records = JSON.stringify(prior.document) === JSON.stringify(task.document)
         ? prior.records.filter(r => r.itemId !== itemId && r.roleId !== itemId && r.itemId !== "summary")
         : [];
-      if (JSON.stringify(summaryCheck(next, itemId)) !== JSON.stringify(summaryCheck(task, itemId, proposal.wording))) throw Error();
+      if (JSON.stringify(rewriteCheck(next, itemId, storyId)) !== JSON.stringify(rewriteCheck(task, itemId, storyId, proposal.wording))) throw Error();
       records.push(proposal.row);
       d.evaluation = {
         requestId: proposal.requestId, revision: d.revision, snapshot: JSON.stringify(next),
-        validatedRewrite: {itemId, document}, records, summary: true,
+        validatedRewrite: proposal.row.state === "pass" ? {itemId, storyId, document} : undefined,
+        records, summary: true,
         guideId: next.guideId, version: next.version, rubric: next.rubric, document: next.document,
         status: records.length === next.items.length ? "complete" : "partial",
       };
@@ -577,14 +602,16 @@ export function SummaryInterview({ session, task, itemId, question }: {
       request.current = null;
     }
   }
-  if (!open) return <button disabled={!ready} onClick={() => setOpen(true)}>Help me rewrite</button>;
+  if (!open) return <button disabled={!ready}
+    aria-label={story ? "Help me rewrite Story " + (role!.stories.indexOf(story) + 1) : undefined}
+    onClick={() => setOpen(true)}>Help me rewrite</button>;
   return <div className="summary-rewrite">
     {message && <p role="status">{message}</p>}
     {running ? <>
       <p role="status">{running} · {label}</p>
       <button onClick={() => request.current?.abort()}>Cancel rewrite</button>
     </> : proposal ? <>
-      <strong>Current wording</strong><p>{item.fields[0].text}</p>
+      <strong>Current wording</strong><p>{original}</p>
       <strong>Proposed wording</strong><p>{proposal.wording}</p>
       <small>Checked against {label}</small>
       <div className="actions">
@@ -592,18 +619,19 @@ export function SummaryInterview({ session, task, itemId, question }: {
         <button onClick={close}>Dismiss proposal</button>
       </div>
     </> : <>
-      <label>Your answer about this {item.section === "summary" ? "Summary" : "role summary"}
+      {story && <><strong>Current wording</strong><p>{original}</p></>}
+      <label>{story ? question : "Your answer about this " + (item.section === "summary" ? "Summary" : "role summary")}
         <textarea rows={3} maxLength={1500} value={answer} onChange={e => {setAnswer(e.target.value); setApproved(false);}} />
       </label>
-      <small>Write one complete, verifiable sentence per line. Include any qualifications that still apply.</small>
+      <small>{story ? "Add a complete, verifiable sentence." : "Write one complete, verifiable sentence per line."} Include any qualifications that still apply.</small>
       <DefaultModel model={model} />
       {input ? <>
         <details><summary>Review exact request</summary>
           <pre className="source" tabIndex={0}>{rewriteMessage(input.task)}</pre>
         </details>
-        <small>Up to two calls send this summary, confirmed answer, {item.section === "summary" ? "career evidence and skills" : "this role’s evidence"} and {label}. The second checks the proposed text with the same evidence. Profile stays local. Usage may incur charges.</small>
+        <small>Up to two calls send this {story ? "recommendation" : "summary"}, confirmed answer, {item.section === "summary" ? "career evidence and skills" : "this role’s evidence"} and {label}. The second checks the proposed text with the same evidence. Profile stays local. Usage may incur charges.</small>
         <label className="choice"><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
-          I confirm these facts and reviewed the selected evidence</label>
+          I confirm these facts and reviewed the selected evidence{story && ", including the original story and its qualifications"}</label>
       </> : answer.trim() && <p role="alert">Remove private details or shorten the evidence before sharing.</p>}
       <div className="actions">
         <button disabled={!ready || !approved || !input} onClick={send}>Approve and draft rewrite</button>

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { connectSyntheticAgents } from "./profiles";
-import { checkSelection, planChecks, retryChecks, summaryCheck } from "../resume/checkSelection";
+import { checkSelection, planChecks, retryChecks, rewriteCheck, summaryCheck } from "../resume/checkSelection";
 import {
   findings,
   checkRequest,
@@ -698,6 +698,7 @@ test("two positions share one employer, one role has linked advice and the other
   await expect(roles.last().locator(".role-summary")).toContainText("Checked · Clear scope");
   await expect(roles.last().locator(".role-review li")).toHaveCount(0);
   await expect(roles.last()).toContainText("Clear remit");
+  await expect(roles.first().locator(".role-review button")).toHaveCount(0);
   const combine = roles.first().locator(".role-review li").last();
   for (const [i,ref] of refs.slice(1).entries()) await expect(combine.locator("a").nth(i)).toHaveAttribute("href","#story-"+ref.storyId);
   await expect(roles.first().locator(".role-summary")).toContainText(weak);
@@ -1223,4 +1224,161 @@ test("masked evidence stays bounded across sequential batches, summary context a
   expect(checkMessage(context)).toContain("find orders.");
   const legacy = checkSelection(draft,true,undefined,4);
   expect(legacy.task.items[0].fields.some(f => f.fieldId==="roleSummary")).toBe(false);
+});
+
+test("Refine Story 3 checks only its role and applies only the confirmed story", async ({page}) => {
+  const original = "Automated release checks.";
+  const answer = "The checks caught missing deployment keys.";
+  const question = "Which failures did the checks catch?";
+  await upload(page, rich.replace("- Reduced build time.", "- Reduced build time.\n- " + original));
+  const evaluation = activeDocument(undefined, evaluationFile).markdown + "\nCheck launch claims.";
+  const guidance = "# Rewrite\nKeep the candidate’s vocabulary.";
+  await page.getByRole("navigation").getByRole("link", {name:"Settings"}).click();
+  for (const [file, value] of [[evaluationFile, evaluation], ["story-rewrite.md", guidance]]) {
+    await page.getByRole("button", {name:new RegExp(file)}).click();
+    await page.getByRole("dialog").getByRole("textbox").fill(value);
+    await page.getByText("Save changes", {exact:true}).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await page.goBack();
+  const task = await start(page);
+  const [role, other] = task.items;
+  const {storyId} = role.stories![2];
+  const records = outcomes(task);
+  const advice = {action:"refine" as const, evidence:[{storyId, fieldId:"contribution", quote:original}],
+    reason:"The outcome is unclear.", question};
+  records[0].review!.recommendations = [advice];
+  const complete = (feedback: unknown) => push(page, {type:"complete",data:{feedback,usage:{}}}, true);
+  await complete({records});
+  const region = page.locator(".role-review li").filter({hasText:"Story 3"});
+  await expect(region).toContainText(question);
+  await expect(region.getByText("Help me rewrite")).toBeVisible();
+  const bullets = page.locator(".review-role li .inline-value");
+  const before = await bullets.allTextContents();
+  const after = [...before];
+  after[2] = original + " " + answer;
+  const open = async () => {
+    await region.getByText("Help me rewrite").click();
+    await expect(region).toContainText(original);
+    await expect(region.getByText("Approve and draft rewrite")).toBeDisabled();
+    const field = region.getByRole("textbox",{name:question});
+    await field.fill("Alex Rivera");
+    await expect(region.getByRole("checkbox")).toHaveCount(0);
+    await field.fill(answer);
+    await expect(region.getByText("Approve and draft rewrite")).toBeDisabled();
+  };
+  await open();
+  const send = async (count:number) => {
+    await region.getByRole("checkbox").check();
+    const input = await start(page,"Approve and draft rewrite",count);
+    expect(input).toMatchObject({kind:"resumeRewrite",section:"story",answer,recommendation:advice,
+      document:{version:3,markdown:guidance}, evaluation:{document:{version:7,markdown:evaluation},items:[role]}});
+    expect(JSON.stringify(input)).not.toMatch(canary);
+    expect(JSON.stringify(input)).not.toContain("Built the index.");
+  };
+  const response = {roleId:role.roleId, storyId, safe:true, question:null, passages:[original,answer]};
+  await send(2);
+  await complete({...response, storyId:other.stories![0].storyId});
+  await expect(region.getByText(/No verified proposal/)).toBeVisible();
+  await send(3);
+  await complete({...response, passages:[original,"Led a team of 50."]});
+  await expect(region.getByRole("checkbox")).toBeVisible();
+  const check = async (count:number) => {
+    await send(count);
+    await complete(response);
+    await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(count+1);
+    const recheck = await page.evaluate(() => (window as Harness & typeof globalThis).calls.at(-1)!);
+    const expected = structuredClone(role);
+    expected.stories![2].fields.push({fieldId:"wording",text:after[2]});
+    expect(recheck.items).toEqual([expected]);
+    expect(recheck.document).toEqual(task.document);
+    expect(JSON.stringify(recheck)).not.toMatch(canary);
+    await expect(region.getByText("Apply to working draft")).toHaveCount(0);
+  };
+  await check(4);
+  await complete({records:[pass(other)]});
+  await expect(region.getByText(/No verified proposal/)).toBeVisible();
+  await check(6);
+  await complete({records:[pass(role)]});
+  await region.getByText("Dismiss proposal").click();
+  expect(await bullets.allTextContents()).toEqual(before);
+  await open();
+  await check(8);
+  await complete({records:[pass(role)]});
+  await expect(region.getByText("Proposed wording")).toBeVisible();
+  await expect(region).toContainText(after[2]);
+  await region.screenshot({path:test.info().outputPath("story-proposal.png")});
+  expect(await bullets.allTextContents()).toEqual(before);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await region.getByText("Apply to working draft").click();
+  await expect(bullets).toHaveText(after);
+  await expect(page.getByText(/Keeping 1 validated rewrite/)).toBeVisible();
+  const retry = await start(page,"Retry unchecked",10);
+  expect(retry.items.map(i => i.section)).toEqual(["summary"]);
+  expect(retry.items[0].careerEvidence?.join(" ")).toContain(after[2]);
+  await complete({records:retry.items.map(pass)});
+  const again = await start(page,"Evaluate again",11);
+  expect(again.items[0].stories![2].fields.at(-1)).toEqual({fieldId:"wording",text:after[2]});
+  await complete({records});
+  await expect(page.locator(".check-bar")).toContainText("Evaluation complete");
+  await expect(region).toHaveCount(0);
+  await page.getByText("Save resume",{exact:true}).click();
+  await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByText("Open resume",{exact:true}).click();
+  await expect(bullets).toHaveText(after);
+  await expect(page.getByText(/Keeping 1 validated rewrite/)).toBeVisible();
+  await bullets.first().click();
+  await page.getByLabel("Story 1",{exact:true}).fill("Built deployment tools.");
+  await page.getByLabel("Story 1",{exact:true}).press("Enter");
+  await expect(page.getByText(/Keeping 1 validated rewrite/)).toHaveCount(0);
+});
+
+test("story projection follows identity after reordering and rejects a move across roles", () => {
+  const draft = fixture();
+  const [a,b] = draft.companies[0].roles;
+  const story = a.stories.pop()!;
+  a.stories.unshift(story);
+  const project = () => rewriteCheck(checkSelection(draft,true).task, a.id!, story.id, "Updated.");
+  const selected = project()!.items[0].stories!;
+  expect(selected[0]).toMatchObject({storyId:story.id, fields:[{text:story.contribution},{text:"Updated."}]});
+  expect(selected[1].fields).toHaveLength(1);
+  b.stories.push(a.stories.shift()!);
+  expect(project()).toBeUndefined();
+});
+
+test("cancel and edit invalidate a late story rewrite in a role without a summary", async ({page}) => {
+  await upload(page);
+  const task = await start(page);
+  const records = task.items.map(pass);
+  const role = task.items[1];
+  const story = role.stories![1];
+  const original = story.fields[0].text;
+  records[1].state = "gap";
+  records[1].review!.recommendations = [{action:"refine",reason:"Clarify the audience.",question:null,
+    evidence:[{storyId:story.storyId,fieldId:"contribution",quote:original}]}];
+  const complete = (feedback:unknown) => push(page,{type:"complete",data:{feedback,usage:{}}},true);
+  await complete({records});
+  const region = page.locator(".review-role").last();
+  const answer = "I supported the operations team.";
+  const response = {roleId:role.roleId, storyId:story.storyId, safe:true, question:null, passages:[original, answer]};
+  await region.getByText("Help me rewrite").click();
+  await region.getByRole("textbox").fill(answer);
+  await region.getByRole("checkbox").check();
+  await start(page,"Approve and draft rewrite",2);
+  await region.getByText("Cancel rewrite").click();
+  await complete(response);
+  await expect(region.getByText(/Canceled/)).toBeVisible();
+  await region.getByRole("checkbox").check();
+  await start(page,"Approve and draft rewrite",3);
+  await region.locator("li .inline-value").last().click();
+  const field = region.getByLabel("Story 2",{exact:true});
+  await field.fill("Maintained product search.");
+  await field.press("Enter");
+  await complete(response);
+  await expect(page.getByText("Evaluate resume",{exact:true})).toBeEnabled();
+  await expect(region.getByText("Help me rewrite")).toHaveCount(0);
+  await expect(region.getByText("Apply to working draft")).toHaveCount(0);
+  await expect(region.locator("li .inline-value").last()).toHaveText("Maintained product search.");
+  expect(await page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(3);
 });

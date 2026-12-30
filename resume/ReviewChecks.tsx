@@ -9,9 +9,9 @@ import {
   type Workspace,
 } from "../plan";
 import { currentRevision, type Change, type Resume } from "./store";
-import { SummaryInterview } from "./Feedback";
+import { ReviewInterview } from "./Feedback";
 import { activeDocument, evaluationFile, rewriteFile } from "./documents";
-import { checkSelection, planChecks, pinnedSummaries, retryChecks } from "./checkSelection";
+import { checkSelection, planChecks, pinnedRewrites, retryChecks } from "./checkSelection";
 import {
   findings,
   matchesCheck,
@@ -69,7 +69,7 @@ export function useReviewChecks(
         : { requests: [], oversized: [], limited: [] },
     [selected, model],
   );
-  const pins = useMemo(() => pinnedSummaries(record.draft, task, activeDocument(workspace.plan.documents, rewriteFile)),
+  const {passes: pins, hasStory} = useMemo(() => pinnedRewrites(record.draft, task, activeDocument(workspace.plan.documents, rewriteFile)),
     [record.draft, task, workspace.plan.documents]);
   const snapshot = JSON.stringify(task);
   const saved = record.draft.evaluation;
@@ -364,17 +364,21 @@ export function useReviewChecks(
     live,
     records,
     items,
-    rewrite(itemId: string) {
+    rewrite(itemId: string, storyId?: string) {
       const target = items.find(i => i.itemId === itemId);
       const row = priorRecords?.find(r => r.itemId === itemId);
-      const question = row?.review?.recommendations.find(r =>
+      const advice = storyId ? row?.review?.recommendations.find(r =>
+        r.action === "refine" && r.evidence[0].storyId === storyId) : undefined;
+      if (storyId && (!advice || target?.section !== "role" ||
+        JSON.stringify(previous?.document) !== JSON.stringify(task.document))) return null;
+      const question = advice ? advice.question ?? "What fact can you confirm to address this recommendation?" : row?.review?.recommendations.find(r =>
         r.action === "rework" && r.evidence[0].fieldId === "roleSummary")?.question ?? row?.gap?.question;
       if (!previous?.document || historical || selected.partial.has(itemId) || !question || live || stale || !model ||
         (target?.section !== "role" && target?.section !== "summary")) return null;
-      return <SummaryInterview
-        key={JSON.stringify([previous?.requestId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
+      return <ReviewInterview
+        key={JSON.stringify([previous?.requestId, itemId, storyId, modelConsentKey(workspace.plan, model), task.document, activeDocument(workspace.plan.documents, rewriteFile)])}
         session={{...controls, record, workspace, ready, change}}
-        task={{...task, document: previous.document}} itemId={itemId} question={question}
+        task={{...task, document: previous.document}} itemId={itemId} question={question} advice={advice} acceptsResult={selected.acceptsResult}
       />;
     },
     partial: selected.partial,
@@ -437,7 +441,7 @@ export function useReviewChecks(
               </details>
             </>}
             {!!oversized.length && <small>Incomplete coverage. Shorten {oversized.join(" · ")} to include it.</small>}
-            {!!pins.size && <small>Keeping {pins.size} validated summary {pins.size === 1 ? "result" : "results"}.</small>}
+            {!!pins.size && <small>Keeping {pins.size} validated {hasStory ? "rewrite" : "summary"} {pins.size === 1 ? "result" : "results"}.</small>}
             {!available && <small>No eligible text to evaluate.</small>}
           </>
         ) : (

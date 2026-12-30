@@ -550,7 +550,10 @@ fs.writeFileSync(process.env.HOME + "/prompt", prompt);
 const records = ${JSON.stringify(records)};
 const input = JSON.parse(prompt.slice(prompt.indexOf("\\n") + 1));
 if (input.section) {
-  const output = {
+  const output = input.section === "story" ? {
+    roleId: input.evaluation.items[0].roleId, storyId: input.recommendation.evidence[0].storyId,
+    safe: true, passages: ["Built tools.", input.answer], question: null,
+  } : {
     safe: true, section: input.section, itemId: input.evaluation.items[0].itemId,
     criterion: input.section === "summary" ? "Overall" : "Scope", passages: [input.answer], question: null,
   };
@@ -575,6 +578,25 @@ for (const record of streaming ? records : records.slice(-1)) console.log(JSON.s
       }, AbortSignal.timeout(5000), event => events.push(event));
       expect(events).toEqual([{ type: "started" }]);
       expect(result).toMatchObject({ feedback: rewrite });
+      const storyId = "third";
+      const roleId = "platform";
+      const document = activeDocument({[rewriteFile]: ["Old", "Preserve verified outcomes."]}, rewriteFile);
+      const file = activeDocument({[evaluationFile]: ["Old", "Check attribution."]}, evaluationFile);
+      const evaluation = selection([{
+        section:"role", itemId:roleId, roleId, context:"", fields:[],
+        stories:[{storyId, fields:[{fieldId:"contribution",text:"Built tools."}]}],
+      }], runbook, file);
+      const question = "Who used the tools?";
+      const answer = "Operators used them.";
+      const refined = await run({provider,engine,task:{
+        kind:"resumeRewrite", section:"story", answer, document, evaluation,
+        recommendation:{action:"refine", reason:"Audience unclear.", question,
+          evidence:[{storyId,fieldId:"contribution",quote:"Built tools."}]},
+      }}, AbortSignal.timeout(5000), event => events.push(event));
+      expect(refined).toMatchObject({feedback:{roleId,storyId,passages:["Built tools.",answer]}});
+      const sent = await readFile(join(home,"prompt"),"utf8");
+      for (const text of [file.markdown, document.markdown, question, answer]) expect(sent).toContain(text);
+      expect(sent).not.toContain(runbook.criteria.Impact);
       for (const section of ["roleSummary", "summary"] as const) {
         const role = section === "roleSummary";
         const itemId = role ? "role-one" : "summary";

@@ -1,3 +1,4 @@
+import { appliedStoryWording } from "./protocol";
 import { findingLabel, findings } from "./checks";
 import { CircleCheck, Pencil } from "lucide-react";
 import type { ReviewChecks } from "./ReviewChecks";
@@ -181,6 +182,7 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
                 : fieldId === "heading" ? "Heading" : "Role summary"}
             </a>
           </span>)} · {reason} {question}
+          {action === "refine" && itemId && evidence[0].storyId && checks.rewrite(itemId, evidence[0].storyId)}
         </li>)}</ul>}
     </aside></>;
   }
@@ -274,11 +276,11 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
             <Inline
               multiline
               label={"Story " + (index + 1)}
-              value={story.contribution}
+              value={appliedStoryWording(story, role.id) ? story.wording : story.contribution}
               update={(value) =>
                 edit((r) => {
                   const item = r.stories[index];
-                  if (!item.proposal && item.wording === item.contribution) item.wording = value;
+                  if (appliedStoryWording(item, r.id) || (!item.proposal && item.wording === item.contribution)) item.wording = value;
                   item.contribution = value;
                   item.approved = false;
                   item.detected = false;

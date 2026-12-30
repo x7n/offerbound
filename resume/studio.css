@@ -938,6 +938,12 @@ html:has(.studio) {
   .checking:not(section, .review-role) { padding: 8px 10px; }
 }
 @container (max-width: 530px) {
+  .studio .role-review .summary-rewrite .actions button {
+    width: 100%;
+    justify-content: center;
+    padding-inline: 6px;
+    font-size: var(--compact);
+  }
   .studio .resume-review .check-bar.live .actions {
     display: grid;
     width: 100%;

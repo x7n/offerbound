@@ -128,6 +128,7 @@ export type Association = Pick<
 >;
 
 const rewriteConfirmation = z.object({
+  roleId: z.string().optional(),
   wording: z.string(),
   answer: z.string(),
   previousAnswers: z.array(z.string()).optional(),
@@ -136,6 +137,13 @@ const metricConfirmation = z.object({ wording: z.string(), metrics: z.array(z.st
 export const confirmation = z.union([rewriteConfirmation, metricConfirmation]);
 export type Confirmation = z.infer<typeof confirmation>;
 type Wording = { wording: string; confirmation?: Confirmation };
+
+// A role-review edit changes the displayed bullet, never its source evidence
+// or its separate approval for use outside the working draft.
+export function appliedStoryWording({ wording, confirmation }: Wording, roleId?: string) {
+  return !!roleId && confirmation && "roleId" in confirmation &&
+    confirmation.roleId === roleId && confirmation.wording === wording;
+}
 
 export function confirmedAnswers({ wording, confirmation }: Wording) {
   if (!confirmation || confirmation.wording !== wording || !("answer" in confirmation)) return [];

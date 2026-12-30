@@ -1,5 +1,5 @@
 import { designFinding } from "../design.ts";
-import { rewriteOutput, summaryOutput } from "./rewrite.ts";
+import { refineOutput, rewriteOutput, summaryOutput } from "./rewrite.ts";
 import { z } from "zod";
 import { fitEvent, fitOutput } from "./fit.ts";
 import { acceptedEvent, fieldEvent, scanOutput } from "./scan.ts";
@@ -27,7 +27,7 @@ export const update = z.union([
     type: z.literal("complete"),
     data: response.or(
       z.strictObject({
-        feedback: scanOutput.or(fitOutput).or(designFinding).or(rewriteOutput).or(summaryOutput),
+        feedback: scanOutput.or(fitOutput).or(designFinding).or(rewriteOutput).or(summaryOutput).or(refineOutput),
         usage,
       }),
     ),

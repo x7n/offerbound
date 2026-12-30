@@ -104,7 +104,7 @@ const reference = z.strictObject({
   fieldId: z.string(),
   quote: z.string(),
 });
-const recommendation = z.strictObject({
+export const recommendation = z.strictObject({
   action: z.enum(["keep", "refine", "combine", "omit", "rework"]),
   evidence: reference.array(),
   reason: z.string(),
@@ -151,7 +151,7 @@ export const savedCheck = z.object({
   revision: z.int().nonnegative(),
   snapshot: z.string(),
   validatedRewrite: z
-    .object({ itemId: id, document: documentSchema(rewriteFile) })
+    .object({ itemId: id, storyId: id.optional(), document: documentSchema(rewriteFile) })
     .optional(),
   rubric,
   document: document.optional(),

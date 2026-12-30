@@ -1,7 +1,7 @@
 import { checkMessage, checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
 import { processOutput } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
-import { compose, composeSummary, instructionsForRewrite, rewriteMessage, summaryOutput, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
+import { compose, composeRefinement, refineOutput, composeSummary, instructionsForRewrite, rewriteMessage, summaryOutput, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
 import {
   fitInstructions,
   fitOutput,
@@ -84,7 +84,7 @@ function validated(
           : task.kind === "fit"
             ? validateFit(task, value)
             : task.kind === "resumeRewrite"
-              ? ("section" in task ? composeSummary(task, value) : compose(task, value))?.result
+              ? (!("section" in task) ? compose(task, value) : task.section === "story" ? composeRefinement(task, value) : composeSummary(task, value))?.result
               : validateOutput(task, value);
     return output ? { feedback: output, usage: counts } : { usage: counts };
   }
@@ -279,7 +279,7 @@ export async function run(
                     : task.kind === "import"
                       ? section
                       : task.kind === "resumeRewrite"
-                        ? ("section" in task ? summaryOutput : rewriteOutput)
+                        ? (!("section" in task) ? rewriteOutput : task.section === "story" ? refineOutput : summaryOutput)
                         : finding,
           {
             target: "draft-7",
