@@ -4700,6 +4700,19 @@ test("nested project labels provide context without adding to the story count", 
   }
 });
 
+test("scan selection excludes inline identifiers from labels and values", () => {
+  for (const row of ["CAD | User ID: mira-dev", "CAD\t**Handle:** mira-dev", "CAD  Username: mira-dev",
+    "CAD • Account: mira-dev", "**Tools:** CAD | User ID: mira-dev", "Tools: CAD / **Handle**: mira-dev"]) {
+    const source = ["Skills", "Rust", row, "mira-team", "**Tools:** SQL", "Summary", row,
+      "Education", row, "Projects", row, "Experience", "Pine | Engineer", "- Built tools.", "- " + row].join("\n");
+    for (const scan of [prepare(source, scanDestination), prepare(source, scanDestination, normalizeImport(source).fields.template, true)]) {
+      const task = scan.approval!.input.task;
+      expect.soft(task.skills.map(skill => skill.value), row).toEqual(["Rust", "SQL"]);
+      expect.soft(JSON.stringify(task), row).not.toMatch(/mira-dev|mira-team/);
+    }
+  }
+});
+
 test("scan selection excludes account fields and continuations across sections", () => {
   for (const field of ["Summary", "Education", "Projects", "Awards", "Certifications", "Languages",
     "Experience\nPine | Engineer\n- Built tools.\n-"]) {

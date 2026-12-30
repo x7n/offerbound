@@ -600,10 +600,12 @@ export function resolveProcess(
         notes.push(unclearTime);
       timeCandidates.length = 0;
     }
-    function clearLastTime() {
-      const last = interviews.at(-1)!;
-      last.minutes = undefined;
-      if (timeCandidates.at(-1) === last) timeCandidates.pop();
+    let memberStart = 0;
+    function clearMemberTime() {
+      for (let i = interviews.length - 1; i >= memberStart; i--) {
+        interviews[i].minutes = undefined;
+        if (timeCandidates.at(-1) === interviews[i]) timeCandidates.pop();
+      }
       notes.push(unclearTime);
     }
     function applyTime(timing: NonNullable<ReturnType<typeof sharedTiming>>, estimated: boolean, skipped = false) {
@@ -765,6 +767,7 @@ export function resolveProcess(
       const display = dictatedLabel(name + (purpose?.[0] ?? "")) ?? { name, type: round.type };
       if (!partial && uncertainScreen.test(name))
         notes.push(`Confirm the screening format. The description says “${name}”.`);
+      memberStart = interviews.length;
       for (let n = 0; n < copies; n++) {
         const row = { ...display, minutes: duration };
         interviews.push(row);
@@ -777,7 +780,7 @@ export function resolveProcess(
         const local = sharedTiming(description.slice(offset, nextRound), !!groupAmount || duration !== undefined);
         if (local?.index === 0) {
           if (local.correction && duration !== undefined) {
-            clearLastTime();
+            clearMemberTime();
             correctedMember = true;
           } else applyTime(local, uncertain.test(headings));
           offset += local.end;
@@ -863,7 +866,7 @@ export function resolveProcess(
           !sequence.test(skipped) &&
           !omitted.otherHeading);
     if (shared?.correction && timedLast && !skipped) {
-      clearLastTime();
+      clearMemberTime();
       offset += shared.end;
     } else if (shared && (grouped || index === draft.stages.length - 1) && inScope) {
       offset += shared.end;

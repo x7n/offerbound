@@ -102,9 +102,11 @@ export function useScope(workspace: Workspace, intake = false, extractOnly = int
 }
 
 function scanIdentifier(value: string, skill = false) {
-  const field = value.replace(bullet, "").replace(/[*_`~]/g, "").trim();
-  const match = field.match(/^(?:handle|user\s*(?:name|id)|account(?=\s*[:：=]|$))(?:\s*[:：=]|\s+(.*)|$)/is);
-  return !!match && (skill || !match[1] || !/\s/.test(match[1]));
+  const field = value.replace(bullet, "").replace(/[*_`~[\]]/g, "").trim();
+  const identifiers = /(?:^|[|·•▪◦●◆‣►▸○■✓✔,，;:：/\t\n]| {2,}|\s[+&\p{Pd}]\s)\s*(?:handle|user\s*(?:name|id)|account(?=\s*[:：=＝]|$))(?=\s*[:：=＝]|$|\s+\S+(\s|$))/giu;
+  for (const match of field.matchAll(identifiers))
+    if (skill || !match[1]) return true;
+  return false;
 }
 
 export function prepare(
@@ -181,7 +183,7 @@ export function prepare(
         continue;
       if (part === "skills") {
         if (pair.label || !identifierContinuation)
-          identifierContinuation = scanIdentifier(pair.label || pair.value, true);
+          identifierContinuation = scanIdentifier(pair.label, true) || scanIdentifier(pair.value, true);
         if (identifierContinuation) {
           omitted = true;
           continue;

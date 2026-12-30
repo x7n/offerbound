@@ -759,6 +759,23 @@ test("process progress requires grounded, ordered rounds and never emits raw pro
   expect(events).toHaveLength(2);
 });
 
+test("a disputed counted duration clears every copy and preserves independent rounds", () => {
+  const coding = { source: "two coding rounds 45 minutes", type: "Coding" };
+  const other = { source: "Behavioral 20 minutes", type: "Behavioral" };
+  for (const [description, rounds, expected] of [
+    ["Onsite: two coding rounds 45 minutes. Or maybe 60.", [coding], [undefined, undefined]],
+    ["Onsite: Behavioral 20 minutes and two coding rounds 45 minutes. Or maybe 60.", [other, coding], [20, undefined, undefined]],
+    ["Onsite: two coding rounds 45 minutes. Or maybe 60, and Behavioral 20 minutes.", [coding, other], [undefined, undefined, 20]],
+    ["Onsite with three rounds, each round is thirty minutes, including Behavioral 20 minutes and two coding rounds 45 minutes. Or maybe 60.", [other, coding], [20, undefined, undefined]],
+  ] as const) {
+    const draft = { stages: [{ name: "Onsite", rounds }] };
+    for (const result of [resolveProcess(description, draft, true), resolveProcess(description, draft), recoverProcess(description)]) {
+      expect.soft(result?.stages[0].interviews.map(row => row.minutes), description).toEqual(expected);
+      expect.soft(result?.notes.join(" "), description).toContain("Check the duration");
+    }
+  }
+});
+
 test("an immediate group member correction leaves sibling times intact", () => {
   for (const [first, second, description, expected] of [
     ["Coding", "Behavioral 30 minutes", "Onsite: Coding and Behavioral 30 minutes. Or maybe 45.", [undefined, undefined]],
