@@ -2175,6 +2175,25 @@ test("social media labels keep separate handles local", () => {
   }
 });
 
+test("wrapped and standalone account labels keep skill values local", () => {
+  for (const field of ["Updated Social Media\nHandle: mira-dev", "Updated Social Media\nHandle\nmira-dev",
+    "Updated Social Media\nHandle mira-dev",
+    "Updated Social Media\n**Username:**\n  mira-dev", "Handle: mira-dev", "Account:\nmira-dev",
+    "User ID: mira-dev", "Username\nmira-dev", "Updated Social Media User\nName: mira-dev"]) {
+    const source = "Skills\nCAD\n" + field + "\n**Tools:** SQL";
+    const scan = prepare(source, { provider: "codex", engine: "gpt-6.2-sol", current: () => true, profile: false });
+    expect(scan.approval!.input.task.skills.map(row => row.value), field).toEqual(["CAD", "SQL"]);
+    const draft = fixture();
+    draft.template.skills = normalizeImport(source).fields.template.skills;
+    draft.companies[0].roles[0].summary = "Managed releases.\n" + field;
+    const { task } = checkSelection(draft, true);
+    for (const request of [task, summaryCheck(task, "summary", checkEnvelope)!]) {
+      expect(checkMessage(request)).toContain("CAD");
+      expect(checkMessage(request), field).not.toContain("mira-dev");
+    }
+  }
+});
+
 test("resume skills retain label privacy in evaluation and summary guidance", () => {
   const draft = fixture();
   const source = "## Skills\nCAD\nFull name (legal): Mira Vale";

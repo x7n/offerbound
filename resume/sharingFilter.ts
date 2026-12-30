@@ -1,5 +1,5 @@
 import type { Template } from "./template";
-import { safeLine } from "./roles";
+import { safeLine, wrappedPrivateLabel } from "./roles";
 import { scanFieldLimit } from "./scan";
 
 // Keep the same private-value boundaries for scan and optional evaluation.
@@ -34,7 +34,8 @@ export function sharingFilter(t: Template, headlineNames: Iterable<string> = [])
   function safeValue(value: string, check = safeLine) {
     return (
       value.length <= scanFieldLimit &&
-      value.split("\n").every(check) &&
+      value.split("\n").every((line, i, lines) =>
+        check(line) && (!i || !wrappedPrivateLabel(lines[i - 1], line))) &&
       !privateValues.some((pattern) => value.search(pattern) !== -1)
     );
   }
