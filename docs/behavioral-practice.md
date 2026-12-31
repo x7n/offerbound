@@ -110,20 +110,27 @@ For [#102](https://github.com/x7n/offerbound/issues/102), compare the
 [criterion prompt](../coaching.ts) at `aa29911` and with the revised guidance.
 Use the General baseline, all five checks, no categories, company or role.
 Send each expectation from `anchors` separately through the local runtime
-with Codex `gpt-6.2-sol`.
+with Claude Code `claude-sonnet-5-6`.
 
 - Question: "Tell me about a time you handled a technical disagreement."
 - Answer: "Our team disagreed on the design. We discussed it and eventually
   agreed."
 
-In one run per version all five judgments stayed at Insufficient evidence.
-The original ownership card asked "What design decision did the team reach,
-and what did you personally take responsibility for that helped the team
-get there?" The revised card credited the team agreement and asked "What,
-if anything, did you personally do to help resolve the design disagreement?"
-The other revised questions targeted risk, trade-offs, input and verification
-respectively. All five questions differed in this sample. Independent requests
-cannot guarantee distinct wording.
+In one run of the original prompt and two of the revised prompt, all five
+judgments stayed at Insufficient evidence. The original questions each
+combined several requests. The original ownership card asked "In that design
+disagreement, what were you personally responsible for, what did you do to
+help reach the decision, and what was decided and resulted from it?" The
+revised card asked "What did you personally do, if anything, during the team's
+discussion of the design?" The other revised questions targeted stakes,
+options, input and results. Every revised card suggested retrying one part.
+Some still paired two related facts, such as a result and how it was checked,
+and not every card named a strength.
+
+With the same ownership expectation, "I am stuck. I once disagreed with a
+teammate about caching, but I do not know how to tell it." kept the candidate
+on the caching story. "I organized an office picnic. Everyone had fun."
+received a whole-answer retry on the selected question.
 
 For the revised ownership card only, supply this synthetic follow-up:
 
@@ -131,8 +138,14 @@ For the revised ownership card only, supply this synthetic follow-up:
 > that polling would miss our latency target, and the team chose webhooks
 > based on my comparison.
 
-The rewrite returned `[0,1]`. Sending the combined answer back to that
-expectation alone yielded Meets bar, "You meet the baseline" and an optional
-question. This isolated check gives no overall score. Applying a rewrite
-in practice still invalidates the prior evaluation and a fresh evaluation
-still runs all configured checks.
+Both rewrites returned `[1,0]`. Sending the combined answer back to that
+expectation alone yielded Meets bar, "No revision is needed for this
+expectation" and a question marked optional. This isolated check gives no
+overall score. These few samples show the intended behavior without
+guaranteeing it for other answers or models.
+
+A fresh evaluation in practice sends the question, current answer and one
+expectation per check. It omits the earlier follow-up, so it judges the
+revised evidence without knowing which gap was chosen. Applying a rewrite
+invalidates the prior evaluation, and evaluating again runs all configured
+checks.

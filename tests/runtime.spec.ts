@@ -258,9 +258,11 @@ exit 1
         expect(payload).toBe(JSON.stringify(coach));
         expect(guidance).toContain("Only if stuck or off topic");
         expect(guidance).toContain("one concrete strength");
+        expect(guidance).toContain("Check every premise against the answer");
         expect(guidance).toContain("one actionable improvement");
         expect(guidance).toContain("for ownership probe personal action");
-        expect(guidance).toContain("whole-answer retry");
+        expect(guidance).toContain("Missing detail is a local gap");
+        expect(guidance).toContain("whole-answer retry only if the answer is off topic");
         expect(guidance).toContain("Optional: ");
         if (provider === "claude") {
           const args = (await readFile(join(home, "claude.argv"), "utf8")).split("\0");
