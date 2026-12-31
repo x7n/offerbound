@@ -436,15 +436,6 @@ function SavedOpenings(ctx: Context) {
             <p>{roleLabel(company, o.role)}</p>
             <small>{o.date}</small>
             <PostingDetails opening={o} />
-            {postingLink(o.source)?.endpoint && (
-              <a
-                target="_blank"
-                rel="noreferrer"
-                href={postingLink(o.source)?.source}
-              >
-                Apply externally ↗
-              </a>
-            )}
             {!o.description && postingLink(o.source)?.endpoint && (
               <PostingDescription {...ctx} opening={o} />
             )}

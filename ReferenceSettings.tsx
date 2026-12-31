@@ -87,6 +87,8 @@ export function ReferenceSettings({
                 submit={(get) => {
                   const notes = get("notes").trim(),
                     source = get("source").trim();
+                  if (/[\r\n]/.test(source))
+                    return "Keep the source on one line.";
                   if (
                     notes === (signal?.notes ?? "") &&
                     source === (signal?.source ?? "")

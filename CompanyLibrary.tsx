@@ -531,7 +531,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           </select>
         </label> : <details open={!!category || undefined}>
           <summary>More filters{category ? " · " + filters.get(category) : ""}</summary>
-          <QuestionTags name="categoryIds" options={filters} selected={category ? [category] : []}
+          <QuestionTags name="categoryFilter" options={filters} selected={category ? [category] : []}
             onChange={ids => void replace({category:ids.at(-1)})} />
         </details>}
       </div>

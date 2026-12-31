@@ -438,6 +438,7 @@ test("System Design preserves answer revisions and consistent focus without exte
     Junior: "Estimate reads", Senior: "Explain bursts", Staff: "Bound overload" };
   const api = { ...capacity, topic: "API", check: "Handle retries", priority: "Deep dive" };
   const question = { id: id(), type: "System design", version: 2, text: "Design a queue",
+    source: "Team handbook", tags: [{ id: id(), label: "Queues" }],
     detail: "", roles: [], focus: [capacity, api] };
   const shape = {
     x: 0, y: 0, width: 100, height: 30, angle: 0, strokeColor: "#111111",
@@ -495,6 +496,16 @@ test("System Design preserves answer revisions and consistent focus without exte
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  for (const change of [
+    { source: "Engineering blog" },
+    { tags: [{ ...question.tags[0], id: id() }] },
+    { tags: [{ ...question.tags[0], label: "Storage" }] },
+  ]) {
+    const invalid = JSON.parse(raw);
+    Object.assign(invalid.companies[0].sessions[0].question, change);
+    await inspect(page, invalid);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
   const reordered = JSON.parse(raw);
   const design = reordered.companies[0].sessions[0].design;
   for (const snapshot of [design.answer, design.reports[0].answer]) {

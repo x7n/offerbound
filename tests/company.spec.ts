@@ -72,12 +72,16 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await dialog.getByRole("button", { name: "Save opening" }).click();
   await expect(dialog).toHaveCount(0);
   await tab(page, "Applications").click();
+  const external = page.locator('article a[href$="/beacon/jobs/123"]');
+  await expect(external).toHaveCount(1);
+  await expect(external).toHaveText(/Original posting/);
   await button(page, "Read job description").click();
   await button(page, "Read from Greenhouse").click();
   await expect(dialog).toHaveCount(0);
   expect((await state(page)).companies[0].openings?.[0].description).toBe(
     "Build queues",
   );
+  await expect(external).toHaveCount(1);
   for (const status of ["Closed", "Interviewing"]) {
     await page
       .locator("article")
@@ -160,6 +164,10 @@ test("parallel appointments, independent copy, role chips, shared references and
         key,
         JSON.stringify({
           companies: [company, other],
+          questions: [{
+            id: crypto.randomUUID(), text: "Unrelated prompt", detail: "",
+            type: "Recruiter Screen", roles: [], companies: "all",
+          }],
           selected: company.id,
           attempts: [],
         }),
@@ -238,6 +246,7 @@ test("parallel appointments, independent copy, role chips, shared references and
     page.locator("article").filter({ hasText: "Why this team?" }),
   ).toContainText("Role: Backend Engineer");
   await page.getByText("More filters").click();
+  await expect(page.getByText("Unrelated prompt")).toBeVisible();
   const filter = page.getByLabel("Find a category");
   await filter.fill("collab");
   await filter.press("ArrowDown");
@@ -245,6 +254,7 @@ test("parallel appointments, independent copy, role chips, shared references and
   await filter.press("Enter");
   await expect(page.getByText("Why this team?")).toBeVisible();
   await expect(page).toHaveURL(/category=/);
+  await expect(page.getByText("Unrelated prompt")).toHaveCount(0);
   expect(page.url()).not.toContain("collab");
   await expect
     .poll(async () => (await state(page)).companies[0].questions?.[0].roles)
@@ -258,6 +268,9 @@ test("parallel appointments, independent copy, role chips, shared references and
     "Shorten the reference",
   );
   await dialog.getByLabel("Reference notes").fill("Queue service");
+  await dialog.getByLabel("Source notes").fill("Engineering blog\nTeam handbook");
+  await button(page, "Save reference").click();
+  await expect(dialog.getByRole("alert")).toContainText("one line");
   await dialog.getByLabel("Source notes").fill("Engineering blog");
   await button(page, "Save reference").click();
   await button(page, "Customize Behavioral rubric").click();
@@ -331,14 +344,18 @@ test("equivalent imported category names filter together without changing stored
   page,
 }) => {
   const company = { id: id(), name: "Atlas", roles: [] };
-  const questions = ["First question", "Second question"].map((text, i) => ({
+  const questions = ["Unrelated question", "First question", "Second question"].map((text, i) => ({
     id: id(),
     type: "Recruiter Screen",
     text,
     roles: [],
     detail: "",
     companies: "all",
-    tags: [{ id: id(), label: i ? "Scope" : "scope" }],
+    tags: i === 0
+      ? ["Team", "Product", "Project", "Role", "Design", "Job"].map(
+          (prefix) => ({ id: id(), label: prefix + " scope" }),
+        )
+      : [{ id: id(), label: i === 1 ? "scope" : "Scope" }],
   }));
   await page.goto("/");
   await page.evaluate(
@@ -356,9 +373,13 @@ test("equivalent imported category names filter together without changing stored
   );
   await page.goto("/targets?company=" + company.id + "&view=Questions");
   await page.getByText("More filters").click();
+  await expect(page.getByText("Unrelated question")).toBeVisible();
   await page.getByLabel("Find a category").fill("scope");
-  await page.getByRole("option", { name: /scope · Shared tag/i }).click();
+  await page.getByRole("option", { name: /^scope · Shared tag$/i }).click();
   await expect(page).toHaveURL(/category=/);
+  await expect(page.getByText("Unrelated question")).toHaveCount(0);
+  await expect(page.getByText("First question")).toBeVisible();
+  await expect(page.getByText("Second question")).toBeVisible();
   await expect(page.locator("article")).toHaveCount(2);
   await page.locator("article").last().getByText("Edit question").click();
   await button(page, "Save question").click();

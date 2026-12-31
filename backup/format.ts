@@ -287,7 +287,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       const key = q.id + "/" + version;
       // Shared practice snapshots omit role IDs from the original company.
       const activeCriteria = q.type === "Behavioral" ? q.criteria : undefined;
-      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds, q.weights]);
+      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds, q.weights, q.source, q.tags]);
       if (local) {
         const rolesKey = key + "/roles";
         const ids = JSON.stringify(q.roles);

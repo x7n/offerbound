@@ -3,13 +3,13 @@ import { useEffect, useId, useRef, useState } from "react";
 export function QuestionTags({
   name, options, selected, onChange,
 }: {
-  name: "categoryIds" | "companies" | "roles" | "tags";
+  name: "categoryFilter" | "categoryIds" | "companies" | "roles" | "tags";
   options: Map<string, string>;
   selected: string[];
   onChange: (ids: string[]) => void;
 }) {
   const tags = name === "tags";
-  const categories = name === "categoryIds" || tags;
+  const categories = name === "categoryIds" || name === "categoryFilter" || tags;
   const roles = name === "roles";
   const label = tags ? "Search shared categories" : roles ? "Find a role" : categories ? "Find a category" : "Find another company";
   const id = useId();
@@ -21,7 +21,7 @@ export function QuestionTags({
   const expanded = open && (categories || roles || !!search);
   const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
     !selected.includes(key) && title.toLowerCase().includes(search),
-  ).slice(0, roles || tags ? undefined : 6) : [];
+  ).slice(0, name === "categoryIds" || name === "companies" ? 6 : undefined) : [];
   if (tags && search && ![...selected,...options.keys()].some(tag => tag.toLowerCase() === search))
     matches.push([query.trim(), "Add “" + query.trim() + "”"]);
   const highlight = expanded && matches[active] ? id + "-" + active : undefined;
