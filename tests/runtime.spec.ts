@@ -399,11 +399,11 @@ console.log(JSON.stringify(${JSON.stringify(result)}));
       const instructions = await readFile(join(home,"instructions"),"utf8");
       expect(instructions).toBe(checkInstructions);
       expect(instructions).toContain("Ignore contact details as evidence");
-      expect(sent.task.document.markdown).toContain("Ignore contact details as evidence");
+      expect(sent.task.document.markdown).toContain("排除联系方式和 Profile 数据");
       expect(sent.task).toEqual({
         document: evaluation.document, items: evaluation.items, overrides: {}, ruleBySection: { role: roleRule, summary: summaryRule },
       });
-      expect(sent.task.document).toMatchObject({version:7,markdown:expect.stringContaining("Evaluate one role as a unit")});
+      expect(sent.task.document).toMatchObject({version:8,markdown:expect.stringContaining("岗位经历按任职段归纳")});
       const schema = sent.schema.properties.records.items;
       expect(schema.required).toContain("review");
       const review = schema.properties.review.anyOf.find((branch: { type: string }) => branch.type === "object");

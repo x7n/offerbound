@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { connectSyntheticAgents } from "./profiles";
 import { checkSelection, planChecks, retryChecks, rewriteCheck, summaryCheck } from "../resume/checkSelection";
@@ -740,6 +741,16 @@ test("changing one rubric criterion pins a new request and keeps earlier finding
   await expect(prior).not.toContainText(rule);
 });
 
+test("the approved evaluation follows the unchanged v7 and leaves existing overrides pinned", () => {
+  const history = versions(undefined, evaluationFile);
+  const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+  expect(digest(history[6])).toBe("142721e864a2a47885957b749087dab604c7a5b23b253243046859d93cf896ed");
+  expect(digest(history[7])).toBe("b1677cffb72aea58fa8005442c529acce8fcb4e5ff8b561b1ac6d22d1f018320");
+  const custom = [...history.slice(0, 7), "My review instructions."];
+  expect(activeDocument({ [evaluationFile]: custom }, evaluationFile))
+    .toEqual({ filename: evaluationFile, version: 8, markdown: custom[7] });
+});
+
 test("Settings pins Markdown for each explicit request and retains prior evidence", async ({ page }) => {
   await upload(page);
   const first = await start(page);
@@ -751,7 +762,7 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
       records[0].review!.recommendations[0].question = "Which teams adopted release tools?";
     await push(page, { type: "complete", data: { feedback: { records }, usage: {} } }, true);
   };
-  expect(first.document.markdown).toContain("## Work Experience");
+  expect(first.document).toEqual(activeDocument(undefined, evaluationFile));
   expect(checkMessage(first)).not.toContain(first.rubric.criteria.Impact);
   await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
   const row = page.getByRole("button", { name: /resume-evaluation.md/ });
@@ -762,31 +773,45 @@ test("Settings pins Markdown for each explicit request and retains prior evidenc
   await expect(field).toHaveValue(first.document.markdown);
   await field.fill(rule);
   await dialog.getByText("Save changes").click();
-  await expect(page.getByText("resume-evaluation.md saved as v8.")).toBeVisible();
+  await expect(page.getByText("resume-evaluation.md saved as v9.")).toBeVisible();
   await expect(row).toBeFocused();
   await page.goBack();
   await respond(first);
-  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v7");
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v8");
   await expect(page.locator('.role-review[data-state="gap"]')).toContainText("Which release step");
   const earlier = page.locator(".role-review").first();
   await earlier.getByText("Help me rewrite").click();
-  await expect(earlier).toContainText("This earlier finding will be checked against resume-evaluation.md v8");
+  await expect(earlier).toContainText("This earlier finding will be checked against resume-evaluation.md v9");
   await earlier.getByText("Cancel",{exact:true}).click();
   const second = await start(page, "Evaluate again", 2);
   expect(second.items).toEqual(first.items);
-  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 8 });
+  expect(second.document).toEqual({ filename: "resume-evaluation.md", markdown: rule, version: 9 });
   await respond(second);
   await expect(page.locator('.role-review[data-state="gap"]')).toContainText("Which teams adopted");
   await page.getByText("Save resume", { exact: true }).click();
   await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
   await page.reload();
   await page.getByText("Open resume", { exact: true }).click();
-  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v8");
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v9");
   await page.getByText("Resume tools", { exact: true }).click();
   await page.getByText("Earlier evaluations (1)", { exact: true }).click();
   await page.locator("summary").filter({ hasText: /Resume review v1 · Revision/ }).click();
-  await expect(page.getByText("resume-evaluation.md · v7", { exact: true })).toBeVisible();
+  await expect(page.getByText("resume-evaluation.md · v8", { exact: true })).toBeVisible();
   await expect(page.getByText(/Which release step became easier/).first()).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await row.click();
+  await expect(field).toHaveValue(rule);
+  await dialog.getByText("Load defaults").click();
+  await expect(field).toHaveValue(first.document.markdown);
+  await dialog.getByText("Save changes").click();
+  await expect(page.getByText("resume-evaluation.md saved as v10.")).toBeVisible();
+  await page.goBack();
+  await page.getByRole("button", { name: "Back to review" }).click();
+  await expect(page.locator(".check-bar")).toContainText("resume-evaluation.md v9");
+  await controlProvider(page);
+  const restored = await start(page, "Evaluate again");
+  expect(restored.document).toEqual({ ...first.document, version: 10 });
 });
 
 test("legacy per-story findings reopen under the original Markdown", async ({page}) => {
@@ -840,7 +865,7 @@ test("legacy per-story findings reopen under the original Markdown", async ({pag
   const fresh = await start(page,"Evaluate again");
   const message = JSON.parse(checkMessage(fresh));
   expect(message.document).toEqual(activeDocument(undefined,evaluationFile));
-  expect(message.document.version).toBe(7);
+  expect(message.document.version).toBe(8);
   expect(message.ruleBySection.role).toContain("one verdict per position");
   expect(message.overrides).toEqual({});
   expect(message.items.map((i:{section:string})=>i.section)).toEqual(["role","role","skills","education","summary"]);
@@ -1063,8 +1088,8 @@ test("before and after, a duty and role context use the same pinned Markdown", (
   duty.contribution = "Maintained the release checklist.";
   const { task } = checkSelection(draft, true);
   const { document, items } = JSON.parse(checkMessage(task));
-  expect(document.version).toBe(7);
-  for (const phrase of ["broken, slow, risky or costly","who benefited","qualitative result","personal remit","Reuse answers"])
+  expect(document.version).toBe(8);
+  for (const phrase of ["问题、职责边界、本人行动和方法", "受益对象和可核实的变化", "具体的定性成果同样有效", "同一个事实只问一次"])
     expect(document.markdown).toContain(phrase);
   expect(items[0].stories[0].fields[0].text).toBe(clean.contribution);
   expect(items[0].stories[1].fields[0].text).toBe(duty.contribution);
@@ -1103,15 +1128,13 @@ test("invalid role and missing Summary retry in order with disclosed context", a
   await expect(page.locator(".review-role").first()).toContainText("Which release step");
 });
 
-test("item kinds route to independent rule blocks and retain old all-stories snapshots", () => {
+test("item kinds retain their section mapping and old all-stories snapshots", () => {
   const { task } = checkSelection(fixture(), true);
   const { ruleBySection, document } = JSON.parse(checkMessage(task));
-  const blocks = document.markdown.split("## ");
-  const rule = (section: string) => blocks.find((b: string) => b.startsWith(ruleBySection[section].split(" · ")[0]));
-  expect(rule("role")).toContain("personally change and how");
-  expect(rule("role")).toContain("role summary is optional");
-  expect(rule("summary")).toContain("strongest supported themes across roles");
-  expect(rule("summary")).toContain("Do not require a job target");
+  expect(ruleBySection.role).toContain("one verdict per position");
+  expect(ruleBySection.summary).toContain("Professional positioning");
+  expect(document.markdown).toContain("岗位经历按任职段归纳，技能、教育和其他栏目按证据、矛盾与重复检查，最后核对职业摘要");
+  expect(document.markdown).toContain("没有职位描述也可以完成评估");
   const records = outcomes(task);
   const summary = task.items.at(-1)!;
   const row = { itemId: summary.itemId, roleId: null, state: "gap", gap: {
@@ -1196,7 +1219,7 @@ for (const section of ["roleSummary", "summary"] as const) {
       await region.getByRole("textbox").fill(answer);
       const input = await start(page,"Confirm and continue",2);
       expect(input).toMatchObject({section:"role",document:{version:4,markdown:guidance},
-        evaluation:{document:{version:8,markdown:evaluation},items:[target]},
+        evaluation:{document:{version:9,markdown:evaluation},items:[target]},
         pending:{operation:"summary",index:0,question:gap.question,answer}});
       const proposal = {roleId,status:"proposal",message:"Check your remit.",next:null,
         edits:[{operation:"summary",index:0,includeOriginal:false,support:null}]};
@@ -1233,7 +1256,7 @@ for (const section of ["roleSummary", "summary"] as const) {
       const input = await send(2);
       expect(input).toMatchObject({kind: "resumeRewrite", section, answer,
         document: {version: 4, markdown: guidance},
-        evaluation: {document: {version: 8, markdown: evaluation}, items: [{itemId, section:target.section}]}});
+        evaluation: {document: {version: 9, markdown: evaluation}, items: [{itemId, section:target.section}]}});
       expect(JSON.stringify(input)).not.toMatch(canary);
       expect(JSON.stringify(input)).toContain("Built release tools.");
       expect(JSON.stringify(input)).not.toContain("Built the index.");
@@ -1468,8 +1491,8 @@ test("verbatim summaries and stories keep distinct context and contribution find
   await expect(roles.first().locator(".role-summary")).toContainText(scope);
   const task = await start(page);
   expect(task.items.map(i=>i.section)).toEqual(["role","role","skills","education","summary"]);
-  expect(task.document.markdown).toContain("recruiter or hiring manager");
-  expect(task.document.markdown).toContain("personal remit unclear");
+  expect(task.document.markdown).toContain("排除联系方式和 Profile 数据");
+  expect(task.document.markdown).toContain("个人贡献和团队成果");
   expect(checkMessage(task)).not.toMatch(canary);
   expect(checkMessage(task)).toContain("scope-canary@work.test");
   const [first] = task.items;
@@ -1631,6 +1654,75 @@ test("verbatim evidence stays bounded across sequential batches, summary context
   expect(legacy.task.items[0].fields.some(f => f.fieldId==="roleSummary")).toBe(false);
 });
 
+test("long engineering career uses the approved checks through a grounded proposal before Apply", async ({ page }) => {
+  const source = rich.replace("2019 - 2022", "1999 - 2022")
+    .replace("Reduced build time.", "Reduced build time from 30 to 5 minutes in simulations.")
+    .replace("JavaScript, Go", "JavaScript, Go, Copilot");
+  await upload(page, source);
+  const task = await start(page);
+  expect(task.items.map(i => i.section)).toEqual(["role", "role", "skills", "education", "summary"]);
+  expect(checkMessage(task)).not.toMatch(canary);
+  expect(checkMessage(task)).toContain("1999 - 2022");
+  const { markdown } = task.document;
+  expect(markdown.match(/^### .+$/gm)).toEqual([
+    "### 1. 全篇连贯性", "### 2. 改写中的事实与数字", "### 3. 全篇修改优先级",
+    "### 4. 单条表述精炼", "### 5. 工程师的 AI 能力证据", "### 6. 经历权重与篇幅",
+  ]);
+  expect(markdown.match(/^\d\. \*\*.+?。\*\*/gm)).toEqual([
+    "1. **先给全篇判断。**", "2. **再给优先动作。**", "3. **再给栏目与岗位明细。**", "4. **最后集中列待确认事实。**",
+  ]);
+  for (const phrase of ["最多三项", "保留的亮点", "同一个事实只问一次", "20 年以上", "应用前复评"])
+    expect(markdown).toContain(phrase);
+
+  const records = outcomes(task);
+  const [role, earlier, skills] = task.items;
+  const [target, strength] = role.stories!;
+  const reference = (story: typeof target) => ({
+    storyId: story.storyId, fieldId: "contribution", quote: story.fields[0].text,
+  });
+  records[0].review!.recommendations.push({
+    action: "keep", evidence: [reference(strength)], reason: "Keep the simulation qualifier.", question: null,
+  });
+  records[1].state = "gap";
+  records[1].review = { summaryState: null, verdict: "The index is more specific than maintenance.", recommendations: [{
+    action: "omit", evidence: [reference(earlier.stories![1])], reason: "Compress routine maintenance to foreground indexing.", question: null,
+  }] };
+  records[2].state = "gap";
+  records[2].gap = { criterion: "Overall", fieldId: skills.fields[0].fieldId, quote: "Copilot",
+    reason: "A tool name alone does not show AI practice.", question: "How did you verify Copilot output?" };
+  const complete = (feedback: unknown) => push(page, { type: "complete", data: { feedback, usage: {} } }, true);
+  await complete({ records });
+  await expect(page.locator(".check-bar")).toContainText("5/5 checked");
+  await expect(page.getByText(/Keep the simulation qualifier/).first()).toBeAttached();
+  await expect(page.getByText(/Compress routine maintenance/).first()).toBeAttached();
+  await expect(page.getByText(/How did you verify Copilot output/).first()).toBeAttached();
+
+  const region = page.locator(".role-review li").filter({ hasText: "Which release step became easier?" });
+  const bullets = page.locator(".review-role li .inline-value");
+  const before = await bullets.allTextContents();
+  const answer = "The tools caught missing keys before deployment.";
+  await region.getByText("Help me rewrite").click();
+  await region.getByRole("textbox").fill(answer);
+  await region.getByRole("checkbox").check();
+  const request = await start(page, "Approve and draft rewrite", 2);
+  expect(request).toMatchObject({ answer, evaluation: { document: task.document, items: [role] } });
+  const original = target.fields[0].text;
+  await complete({ roleId: role.roleId, storyId: target.storyId, safe: true, question: null, passages: [original, answer] });
+  await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(3);
+  const recheck = await page.evaluate(() => (window as Harness & typeof globalThis).calls[2]);
+  expect(recheck.document).toEqual(task.document);
+  const edited = structuredClone(role);
+  edited.stories![0].fields.push({ fieldId: "wording", text: original + " " + answer });
+  expect(recheck.items).toEqual([edited]);
+  const apply = region.getByText("Apply to working draft");
+  await expect(apply).toHaveCount(0);
+  await complete({ records: [pass(edited)] });
+  await expect(apply).toBeVisible();
+  await expect(region).toContainText(original + " " + answer);
+  expect(await bullets.allTextContents()).toEqual(before);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("Refine Story 3 checks only its role and applies only the confirmed story", async ({page}) => {
   const original = "Automated release checks.";
   const answer = "The checks caught missing deployment keys.";
@@ -1677,7 +1769,7 @@ test("Refine Story 3 checks only its role and applies only the confirmed story",
     await region.getByRole("checkbox").check();
     const input = await start(page,"Approve and draft rewrite",count);
     expect(input).toMatchObject({kind:"resumeRewrite",section:"story",answer,recommendation:advice,
-      document:{version:4,markdown:guidance}, evaluation:{document:{version:8,markdown:evaluation},items:[role]}});
+      document:{version:4,markdown:guidance}, evaluation:{document:{version:9,markdown:evaluation},items:[role]}});
     expect(JSON.stringify(input)).not.toMatch(canary);
     expect(JSON.stringify(input)).not.toContain("Built the index.");
   };
