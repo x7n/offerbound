@@ -151,6 +151,9 @@
 .workspace :global(.bank-filters) details {
   grid-column: 1/-1;
 }
+.workspace :global(.bank-filters) > label {
+  min-width: 0;
+}
 .workspace :global(.scopes) {
   margin-top: 20px;
 }

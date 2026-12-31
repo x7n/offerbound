@@ -30,6 +30,8 @@ export function CompanyOverview({
   const today = useLocalDate();
   const now = useLocalTime();
   const active = company.applications?.filter(activeApplication) ?? [];
+  const accepted = company.applications?.filter(a => a.status === "Accepted") ?? [];
+  const displayed = [...active, ...accepted];
   const next = nextAppointment(company, navigation.plan, today, now);
   const labels = next && scheduleLabels(company, next.app, next.schedule);
   const date =
@@ -37,9 +39,11 @@ export function CompanyOverview({
   const applications = targetUrl(company) + "&view=Applications";
   const applicationUrl = (id: string, role: string) =>
     applications + "&role=" + role + "&application=" + id;
+  const selectRole = (id: string) =>
+    targetLink(navigation, company, company.roles.find(r => r.id === id)).onNavigate;
   const first = company.roles[0];
   if (
-    !active.length &&
+    !displayed.length &&
     (!first || (company.roles.length === 1 && !first.stages?.length))
   ) {
     return (
@@ -107,6 +111,7 @@ export function CompanyOverview({
           </div>
           <Link
             className="primary"
+            onNavigate={selectRole(next.app.role)}
             href={
               applicationUrl(next.app.id, next.app.role) +
               "&interview=" +
@@ -118,16 +123,16 @@ export function CompanyOverview({
         </section>
       )}
       <div className={styles.columns}>
-        {!!active.length && (
+        {!!displayed.length && (
           <section className="panel">
             <div className="actions spread">
-              <h2>Active applications</h2>
+              <h2>{accepted.length ? "Applications" : "Active applications"}</h2>
               <Link href={applications}>View all</Link>
             </div>
-            {active.map((a) => (
+            {displayed.map((a) => (
               <div className={styles.row} key={a.id}>
                 <div>
-                  <Link href={applicationUrl(a.id, a.role)}>
+                  <Link href={applicationUrl(a.id, a.role)} onNavigate={selectRole(a.role)}>
                     {applicationLabel(company, a)}
                   </Link>
                   <small>{roleLabel(company, a.role)}</small>
@@ -177,7 +182,7 @@ export function CompanyOverview({
             </div>
           ))}
         </section>
-        {!active.length && (
+        {!displayed.length && (
           <section className="panel">
             <h2>Researching roles</h2>
             <p>

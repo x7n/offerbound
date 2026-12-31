@@ -24,6 +24,10 @@ export function QuestionTags({
   const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
     !selectedKeys.has(identity(key)) && title.toLowerCase().includes(search),
   ).slice(0, name === "categoryIds" || name === "companies" ? 6 : undefined) : [];
+  if (tags && search) {
+    const exact = matches.findIndex(([key]) => identity(key) === search);
+    if (exact > 0) matches.unshift(...matches.splice(exact, 1));
+  }
   if (tags && search && !selectedKeys.has(search) && !Array.from(options.keys()).some(tag => identity(tag) === search))
     matches.push([query.trim(), "Add “" + query.trim() + "”"]);
   const highlight = expanded && matches[active] ? id + "-" + active : undefined;

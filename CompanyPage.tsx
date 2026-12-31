@@ -62,6 +62,8 @@ export default function CompanyPage({
   const navigation = { plan, save, onSaveError };
   const router = useRouter();
   const { areas, remaining, next, goal } = readiness(plan, company, role);
+  const outcome = company.archived ? "Archived"
+    : company.applications?.some(a => a.status === "Accepted") ? "Accepted" : targetStatus(company);
   const views = { Runbook, Questions, Openings, Applications };
   const processRole = role ?? company.roles.find(r => r.id === plan.selectedRole) ?? company.roles[0];
   const view = String(router.query.view ?? (role ? "Process" : "Overview"));
@@ -247,7 +249,7 @@ export default function CompanyPage({
         <div className="actions">
           {company.logo && <span className="monogram" aria-hidden style={{backgroundImage:"url(" + company.logo + ")"}} />}
           <h1 className="target-title" tabIndex={-1}>{company.name}</h1>
-          <span data-outcome={targetStatus(company)}>{company.archived ? "Archived" : targetStatus(company)}</span>
+          <span data-outcome={outcome}>{outcome}</span>
         </div>
         <div className="actions">
           <Editor quiet title="Manage priority" action="Save priority" label={(company.priority ? company.priority + " priority" : "Priority") + " ▾"}
@@ -265,7 +267,8 @@ export default function CompanyPage({
         {["Overview","Process","Questions","Applications","Runbook","Openings"].map(v => (
           <Link key={v}
             onNavigate={v === "Process" ? targetLink(navigation, company, processRole).onNavigate : undefined}
-            href={v === "Process" ? targetUrl(company,processRole) + "&view=Process" :
+            href={v === view ? router.asPath :
+              v === "Process" ? targetUrl(company,processRole) + (processRole ? "" : "&view=Process") :
               v === "Overview" ? targetUrl(company) : targetUrl(company,role) + "&view=" + v}
             aria-current={v === view ? "page" : undefined}>
             {v === "Process" ? "Interview Process" : v}

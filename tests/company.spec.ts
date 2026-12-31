@@ -194,6 +194,7 @@ test("a shared careers URL does not identify a saved requisition", async ({ page
   await dialog.getByLabel("Application title").fill("Developer");
   await dialog.getByLabel("Target role").selectOption(role.id);
   await dialog.getByLabel("Posting link").fill(source);
+  await dialog.getByLabel("Status").selectOption("Accepted");
   await dialog.getByLabel("I applied").check();
   await button(page, "Save application").click();
   await expect(dialog).toHaveCount(0);
@@ -201,6 +202,9 @@ test("a shared careers URL does not identify a saved requisition", async ({ page
   expect(saved.openings).toHaveLength(3);
   expect(saved.applications![0].opening).toBe(saved.openings![2].id);
   expect(saved.openings![2].source).toBe(source);
+  await tab(page, "Overview").click();
+  await expect(page.getByText("Accepted", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Get started")).toHaveCount(0);
 });
 
 test("parallel appointments, independent copy, role chips, shared references and rubric", async ({
@@ -275,11 +279,15 @@ test("parallel appointments, independent copy, role chips, shared references and
   await expect(page.getByRole("heading", { name: "Values" })).toBeVisible();
   await check(page);
   await page.screenshot({ path: info.outputPath("overview.png") });
+  await page.getByRole("link", { name: "View process for Backend Engineer" }).click();
+  await tab(page, "Overview").click();
   await page.getByText("Open round").press("Enter");
   await expect(page.locator('div[aria-current="true"]')).toContainText(
     "Values",
   );
+  await tab(page, "Overview").click();
   await tab(page, "Interview Process").click();
+  await expect(page).toHaveURL(new RegExp("role=" + roles[0].id));
   await button(page, "Set a goal").click();
   await page.getByLabel("Hours per week").fill("1");
   await button(page, "Save goal").click();
@@ -292,6 +300,8 @@ test("parallel appointments, independent copy, role chips, shared references and
   await button(page, "Edit process").click();
   await page.getByText("Prep notes (optional)").first().click();
   await page.getByLabel("Prep notes").first().fill("Review queues");
+  await expect(tab(page, "Interview Process")).toHaveAttribute("href", new URL(page.url()).pathname + new URL(page.url()).search);
+  await tab(page, "Interview Process").click();
   await button(page, "Edit goal").click();
   await page.getByLabel("Hours per week").fill("2");
   await button(page, "Save goal").click();
@@ -498,7 +508,7 @@ test("equivalent imported category names filter together without changing stored
   await picker.press("Escape");
   await dialog.getByRole("button", { name: "Remove Scope", exact: true }).click();
   await picker.fill("scope");
-  await dialog.getByRole("option", { name: "scope", exact: true }).click();
+  await picker.press("Enter");
   await button(page, "Save question").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await state(page)).questions?.map((q) => q.tags)).toEqual(
