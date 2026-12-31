@@ -274,17 +274,6 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         />}
       </div>
       <ul
-        // Committing an edit can remove the assessment above this list and
-        // move the intended target between pointer down and click.
-        onMouseDownCapture={event => {
-          if (document.activeElement?.matches("textarea, input") &&
-              event.target instanceof Element && event.target.closest("summary, button.inline-value"))
-            event.preventDefault();
-        }}
-        onClickCapture={event => {
-          if (event.target instanceof Element)
-            event.target.closest<HTMLElement>("summary, button.inline-value")?.focus({ preventScroll: true });
-        }}
         onBlurCapture={event => {
           const field = event.target;
           // Shortening a story removes the summary that Shift+Tab would focus.
@@ -791,7 +780,16 @@ export function ResumeReview({
       <Checks.Provider value={checks}>
       <Pending.Provider value={edit}>
         <div hidden={showOriginal} role={tabs ? "tabpanel" : undefined}
-          id={id + "Structured-panel"} aria-labelledby={tabs ? id + "Structured" : undefined}>
+          id={id + "Structured-panel"} aria-labelledby={tabs ? id + "Structured" : undefined}
+          onMouseDownCapture={event => {
+            if (window.document.activeElement?.matches("textarea, input") &&
+                event.target instanceof Element && event.target.closest("summary, button.inline-value"))
+              event.preventDefault();
+          }}
+          onClickCapture={event => {
+            if (event.target instanceof Element)
+              event.target.closest<HTMLElement>("summary, button.inline-value")?.focus({ preventScroll: true });
+          }}>
           {!activity && document && (
             <nav aria-label="Resume sections" onClick={()=>{if(checks?.live)setFollow(false);}}>
               {visible.map((key) => (

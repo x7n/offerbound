@@ -328,6 +328,19 @@ async function start(page: Page, name = "Evaluate resume", count = 1) {
     (window as Harness & typeof globalThis).calls.at(-1)!,
   );
 }
+test("One click toggles Skills while committing a multiline summary", async ({ page }) => {
+  await upload(page);
+  const summary = page.locator("#section-summary");
+  const skills = page.locator("#section-skills > details");
+  const text = "Coordinated release testing with engineers and prepared deployment guides. ".repeat(20).trim();
+  await summary.locator("button.inline-value").click();
+  await summary.getByRole("textbox").fill(text);
+  await skills.locator("summary").click();
+  await expect(skills).toHaveJSProperty("open", false);
+  await expect(skills.locator("summary")).toBeFocused();
+  await expect(summary.locator("button.inline-value")).toHaveText(text);
+});
+
 test("Structured shortcuts, Follow and findings reveal independent disclosures", async ({ page }) => {
   const detail = " Coordinated deployments with regional teams and documented rollback steps for on-call engineers.".repeat(2);
   await upload(page, rich.replace("Built release tools.", "Built release tools." + detail)
