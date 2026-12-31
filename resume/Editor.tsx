@@ -258,7 +258,7 @@ function CompanyActions({
           This removes the company, {roles.length} {roles.length === 1 ? "role" : "roles"}
           {roles.length > 0 && ` (${roles.map(role => role.title || "Untitled role").join(", ")})`}
           {", "}and {stories} {stories === 1 ? "story" : "stories"} from Work Experience.
-          Saved resumes, versions and submissions stay unchanged.
+          Any unfinished stories here will also be lost. Saved resumes, versions and submissions stay unchanged.
         </p>
         <div className="actions">
           <button onClick={() => dialog.current?.close()}>Cancel</button>
@@ -373,7 +373,7 @@ export function Work({
                 }}
               />
             )}
-            name={employer}
+            name={shared ? employer.trim() : employer}
             description={[roles[0]?.title, roles[0]?.dates]
               .filter(Boolean)
               .join(" · ")}

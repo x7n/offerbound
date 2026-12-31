@@ -973,12 +973,16 @@ test("shared company names and scoped removal preserve other companies and saved
   await click("Done");
   await click("Add company");
   await expect(name).toBeFocused();
+  await name.fill("   ");
+  await expect(page.locator(".company-head").last()).toContainText("Company unknown");
+  await name.clear();
   await click("Done");
   await expect(saved).toBeVisible();
   await page.reload();
   await shared.click();
   await click("Work Experience");
   const unknown = page.locator(".folder").filter({ hasText: "Company unknown" });
+  await expect(unknown.locator(".company-head")).toContainText("Company unknown");
   await unknown.locator(".company-head").click();
   await unknown.getByText("Edit company name").press("Enter");
   await expect(name).toBeFocused();
@@ -996,7 +1000,13 @@ test("shared company names and scoped removal preserve other companies and saved
   const cedar = page.locator(".folder").filter({ hasText: "Cedar Labs" });
   const remove = cedar.getByRole("button", { name: "Remove company" }).first();
   const dialog = page.getByRole("dialog", { name: "Remove Cedar Labs?" });
+  await cedar.locator(".company-head").click();
+  await cedar.getByText("Add story", { exact: true }).last().click();
+  await click("Write it yourself");
+  await fill("Story", "Drafted release notes.");
+  await cedar.locator(".company-head").click();
   await remove.press("Enter");
+  await expect(dialog).toHaveAccessibleDescription(/unfinished stories here will also be lost/);
   await expect(dialog).toHaveAccessibleDescription(/2 roles \(Engineer, Manager\), and 1 story/);
   await expect(dialog.getByText("Cancel")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -1005,6 +1015,7 @@ test("shared company names and scoped removal preserve other companies and saved
   await dialog.getByText("Cancel").click();
   await expect(remove).toBeFocused();
   await cedar.locator(".company-head").click();
+  await expect(cedar.getByLabel("Story", { exact: true })).toHaveValue("Drafted release notes.");
   await expect(cedar.getByText("Built a release dashboard.", { exact: true }).first()).toBeVisible();
   await expect(cedar.getByText("Edit role")).toHaveCount(2);
   await remove.click();
