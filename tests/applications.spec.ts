@@ -335,6 +335,37 @@ test("completion advances Applications, Today and Overview together", async ({
   await expect(page.locator(".process .next-up h2")).toHaveText("Panel");
 });
 
+test("Today lists manual drafts by last save even when the practice date stays older", async ({ page }) => {
+  const rounds = ["Screen", "Design", "Systems"].map(name => ({ id: id(), name, type: "Other" }));
+  const role = {
+    id: id(), title: "Engineer", level: "", location: "",
+    stages: [{ id: id(), name: "Loop", order: "Parallel", interviews: rounds }],
+  };
+  const practice = rounds.map((round, i) => ({
+    id: id(), round: round.id, role: role.id, name: round.name, paused: true,
+    prompt: "Discuss a project", kind: "New practice", source: "Self",
+    date: "2025-01-0" + (i + 1), assistance: "", notes: "Draft answer",
+  })).reverse();
+  const company = { id: id(), name: "Cedar", roles: [role], practice };
+  await page.goto("/");
+  await page.evaluate(({ company, key }) => localStorage.setItem(key, JSON.stringify({
+    companies: [company], selected: company.id, selectedRole: company.roles[0].id, attempts: [],
+  })), { company, key });
+  await page.goto("/targets?company=" + company.id + "&role=" + role.id);
+  const screen = page.locator("#round-" + rounds[0].id);
+  await screen.getByText("Resume practice").click();
+  await page.getByLabel("Response").fill("Updated answer");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  const drafts = page.getByRole("region", { name: "Pick up where you left off" });
+  await expect(drafts.locator("strong")).toHaveText(["Screen", "Systems"]);
+  await drafts.getByRole("link", { name: "Resume draft" }).first().click();
+  await expect(screen).toBeFocused();
+  await screen.getByText("Resume practice").click();
+  await expect(page.getByLabel("Response")).toHaveValue("Updated answer");
+  await expect(page.getByLabel("Practice date")).toHaveValue("2025-01-01");
+});
+
 test.describe("UTC browser", () => {
   test.use({ timezoneId: "UTC" });
 

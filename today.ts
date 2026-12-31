@@ -53,10 +53,9 @@ function recentDrafts(plan: Plan, roundsFor: (company: Company, role: Role) => R
         title: round.label,
         context: company.name + " · " + roleName(role),
         href: targetUrl(company, role) + "#round-" + round.id,
-        date: practice.date,
       }];
     }),
-  ).sort((a, b) => b.date.localeCompare(a.date));
+  );
   // Reserve a place for each kind when both are available.
   if (sessions.length && paused.length) return [sessions[0], paused[0]];
   return [...sessions, ...paused].slice(0, 2);
