@@ -69,7 +69,11 @@ export default function CompanyPage({
   const rememberedRole = company.roles.find(r => r.id === plan.selectedRole);
   const processRole = role ?? rememberedRole ?? company.roles[0];
   const view = String(router.query.view ?? (role ? "Process" : "Overview"));
-  const activeProcess = view === "Process" && !!role;
+  const activeProcess = view === "Process" && role ? {
+    href: router.asPath,
+    onNavigate: (event: { preventDefault: () => void }) => event.preventDefault(),
+  } : undefined;
+  const processLink = activeProcess ?? targetLink(navigation, company, processRole);
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]
     : null;
@@ -271,11 +275,9 @@ export default function CompanyPage({
       <nav aria-label="Company views" className={styles.tabs}>
         {["Overview","Process","Questions","Applications","Runbook","Openings"].map(v => (
           <Link key={v}
-            onNavigate={v === "Process" && activeProcess ? event => event.preventDefault() :
-              v === "Process" ? targetLink(navigation, company, processRole).onNavigate :
+            onNavigate={v === "Process" ? processLink.onNavigate :
               v === "Overview" && role ? targetLink(navigation, company, role).onNavigate : undefined}
-            href={v === "Process" && activeProcess ? router.asPath :
-              v === "Process" ? targetUrl(company,processRole) + (processRole ? "" : "&view=Process") :
+            href={v === "Process" ? processLink.href + (processRole ? "" : "&view=Process") :
               v === "Overview" ? targetUrl(company) : targetUrl(company,role) + "&view=" + v}
             aria-current={v === view ? "page" : undefined}>
             {v === "Process" ? "Interview Process" : v}
@@ -307,8 +309,8 @@ export default function CompanyPage({
             {role && company.roles.map((r) => (
               <Link
                 key={r.id}
-                {...targetLink(navigation, company, r)}
-                aria-current={role?.id === r.id ? "page" : undefined}
+                {...(activeProcess && role.id === r.id ? activeProcess : targetLink(navigation, company, r))}
+                aria-current={role.id === r.id ? "page" : undefined}
               >
                 {roleName(r)}
               </Link>
