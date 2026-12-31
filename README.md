@@ -174,9 +174,9 @@ exact evidence and select **Approve and send** to recheck it.
 **Overview** shows the next scheduled interview above active applications
 and roles. Choose **Open round** to see the appointment. When no applications
 are active, the roles you’re researching appear before any accepted offers.
-If you see **Get started**, use it to add a role, set up its process or
-save a question. Use the priority
-menu beside the company name to change its ranking in Targets.
+**Get started** appears until you save your first role. You can set up
+its interview process later. Use the priority menu beside the company
+name to change its ranking in Targets.
 
 Select a role to open **Interview Process**. Choose **Edit process** to
 change a saved process. For a new process, choose
