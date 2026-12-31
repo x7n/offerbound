@@ -65,7 +65,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   **Add question** defaults to all current and future companies here and
   the current company in **Targets**. Clear **All companies** to select
   individual companies. Edits apply wherever that question appears. If the
-  current results hide a saved question, choose **View question**.
+  current results hide a saved question, choose **View question**, then
+  **Restore previous results** to return to them.
   Look below the list for **Other drafts**, **Past questions** and
   **Starter history**. The three infrastructure starter questions open from
   **Today** and a company’s readiness instead of this list. Existing links

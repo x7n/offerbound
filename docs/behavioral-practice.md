@@ -25,7 +25,9 @@ Public changes belong in
 - PH-2. Private history follows the attempt context. Starter questions are
   not listed in the bank. They keep their catalog IDs, existing deep links,
   Today coverage and assessment links. Starter history below the list shows
-  the attempts for the selected scope.
+  independent attempts under All companies. Choosing a company shows its
+  company-wide and role attempts, labeled by role. A link with a role shows
+  only that role's attempts.
 
 ### One answer workspace
 
@@ -56,7 +58,7 @@ uses the same style wrapper. The Company workflow is unchanged.
   mean all roles in this company.
 - QB-3 and QB-4. In a company, select a prompt or its practice button. In
   the bank, choose Practice or Resume. Either opens the
-  saved draft or start writing immediately ([#70](https://github.com/x7n/offerbound/issues/70)).
+  saved draft or a new answer, ready for writing ([#70](https://github.com/x7n/offerbound/issues/70)).
   Back to questions restores the list and filters. A shared prompt keeps
   one ID. The selected company owns this attempt, independent of which
   company owns the question. Browse questions
