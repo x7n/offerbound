@@ -785,21 +785,9 @@ facts and new approval. Delete duplicates separately.
 
 ### Shared Profile and Work Experience
 
-From the library or the import screen, expand **Shared records**.
-Choose **Profile** or **Work Experience** to edit reusable
-records stored in this browser. Select a field to edit it. **Edit profile**
-also lets you add custom fields and links.
-
-In **Work Experience**, **Add company** puts the cursor in **Company name**.
-Use **Edit company name** even when the company is collapsed or listed as
-**Company unknown**. Names save as you type. Within a company, choose
-**Add role or team** for each position.
-
-Choose **Remove company** to review the company, roles and story count.
-Confirming removes only that company and its roles and stories, including
-unfinished stories. **Cancel** or Escape closes the dialog without deleting
-anything and returns focus to **Remove company**. Changes to shared records
-leave saved resumes, versions and submissions intact.
+This browser stores one shared profile and a collection of roles.
+Updating shared records leaves saved resumes, versions and submissions
+intact.
 
 Imported resumes have no shared copy or update actions.
 In a blank resume, **Use current shared profile** lets you review and
