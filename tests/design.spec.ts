@@ -773,3 +773,37 @@ for (const legacy of [false, true]) test("deferred scoring keeps the submitted d
   const data = JSON.parse((await readFile(await (await download).path())).toString());
   expect(data.companies[0].sessions[0].design.target).toEqual(snapshot.design.target);
 });
+
+test("submission uses the exact active report when the target name changes back", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Queue one job per tenant.");
+  await page.route("**/local-assessment", route => {
+    const task: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: task.evidence[0].value, judgment: "Supported",
+      strength: "Bounded queue", next: "How do retries expire?", score: task.company === "Harbor" ? 3 : 4 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  async function rename(name: string) {
+    await page.evaluate(({ key, name }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].name = name;
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, name });
+    await page.reload();
+  }
+  for (const name of ["Harbor", "Renamed"]) {
+    await rename(name);
+    await click("Evaluate full design");
+    await click("Approve and send");
+    await expect(page.getByText(name === "Harbor" ? "Overall · 3.0 / 4" : "Overall · 4.0 / 4")).toBeVisible();
+  }
+  await rename("Harbor");
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+  await click("Submit answer");
+  const [saved] = (await state()).sessions;
+  expect(saved.design.reports).toHaveLength(1);
+  expect(saved.design.reports[0].target).toBe(saved.design.target);
+  expect(saved.design.reports[0].cards[0].feedback.score).toBe(3);
+});

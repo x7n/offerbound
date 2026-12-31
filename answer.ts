@@ -1,4 +1,4 @@
-import { level, type Answer } from "./design";
+import { level, type Answer, type Report } from "./design";
 import type { Company, Plan } from "./plan";
 import type { Evaluation, Prompt, Session } from "./interviews";
 
@@ -53,9 +53,12 @@ export function copyDraft(base: Session, id: string, value: Level, title?: strin
   };
 }
 
-export function submitted(s: Session): Session {
-  const evaluation = s.evaluated && s.evaluations.findLast(e => e.complete && e.revision === s.revision);
-  const report = s.evaluated && s.design?.reports.findLast(r => r.complete && !r.check && r.revision === s.revision);
+export function submitted(s: Session, selected?: Report | Evaluation): Session {
+  // The editor resolves the active target, rubric and runbook. A revision
+  // alone cannot distinguish two evaluations after a company rename.
+  const exact = selected?.complete && selected.revision === s.revision ? selected : undefined;
+  const evaluation = exact && "findings" in exact ? exact : undefined;
+  const report = exact && "cards" in exact && !exact.check ? exact : undefined;
   // Keep usage and attribution without carrying old answers into submission history.
   const receipts = [
     ...s.receipts ?? [],
@@ -64,7 +67,7 @@ export function submitted(s: Session): Session {
     ...s.design?.reports.filter(r => r !== report).flatMap(r => r.cards.map(c => c.receipt)) ?? [],
   ];
   return {
-    ...s, receipts, changes: [], evaluations: evaluation ? [evaluation] : [],
+    ...s, evaluated: !!(evaluation || report), receipts, changes: [], evaluations: evaluation ? [evaluation] : [],
     design: s.design && { ...s.design, reports: report ? [report] : [] },
   };
 }

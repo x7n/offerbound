@@ -26,7 +26,7 @@ import {
   type Report,
   type Section,
 } from "./design";
-import type { Session } from "./interviews";
+import type { Session, Evaluation } from "./interviews";
 import { useLocalDate } from "./LocalDate";
 import {
   modelConsentKey,
@@ -194,7 +194,7 @@ export type PracticeProps = {
   company?: Company;
   plan: Plan;
   label: string;
-  save: (s: Session) => boolean;
+  save: (s: Session, result?: Report | Evaluation) => boolean;
   retry: () => void;
   close: () => void;
   conflict: boolean;
@@ -651,9 +651,8 @@ export function DesignPractice({
                 save({
                   ...s,
                   finished: date,
-                  evaluated: !!full,
                   design: { target, answer, reports },
-                })
+                }, full)
               )
                 close();
             }}

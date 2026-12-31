@@ -1475,3 +1475,18 @@ test("replacing a story while other guided fields are populated removes its attr
   await click("Resume practice");
   await expect(field).toHaveValue("A delivery service was failing.");
 });
+
+test("clearing a resumed answer then switching to a new level keeps the URL usable", async ({ page }) => {
+  const { click } = await seed(page);
+  await click(question.text);
+  const field = page.getByLabel("Situation");
+  await field.fill("Senior draft.");
+  await click("Back to questions");
+  await click(question.text);
+  await field.fill("");
+  await page.getByLabel("Target level").selectOption("Staff");
+  await field.fill("Staff draft.");
+  await page.reload();
+  await expect(field).toHaveValue("Staff draft.");
+  await expect(page.getByLabel("Target level")).toHaveValue("Staff");
+});

@@ -1,6 +1,6 @@
 import styles from "./Answer.module.css";
 import { behaviorScores, compose, copyDraft, overall, practiceTarget, submitted, type Level } from "./answer";
-import { level } from "./design";
+import { level, type Report } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
 import { StoryPicker } from "./StoryPicker";
@@ -217,13 +217,13 @@ export function PracticeWorkspace({
       JSON.stringify(sessions.find((d) => d.id === s.id)) ||
     !!sessions.some(d => d.id !== s.id && matchesDraft(d, s) &&
       practiceTarget(plan, company, d).value === s.practiceLevel);
-  function save(next: Session) {
+  function save(next: Session, selectedResult?: Report | Evaluation) {
     if (conflict) return false;
     const pending = next;
     if (next.finished) next = submitted({
       ...next,
       submittedTarget: { company: company?.name, role: role?.title, label: target(company, next) },
-    });
+    }, selectedResult);
     const discard =
       !next.finished &&
       !next.answer.trim() &&
@@ -266,7 +266,7 @@ export function PracticeWorkspace({
     const existing = draftFor(value);
     if (source && existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return;
     const base = source ?? s;
-    const id = existing?.id ?? (!s.practiceLevel && !source ? s.id : crypto.randomUUID());
+    const id = existing?.id ?? ((!stored || !s.practiceLevel) && !source ? s.id : crypto.randomUUID());
     const title = source?.practiceRole ?? role?.title ?? practiceTarget(plan, company, {
       ...s, practiceRole: undefined, needsLevel: undefined, practiceLevel: value,
     }).title;
@@ -287,14 +287,14 @@ export function PracticeWorkspace({
   function attach(result: Session) {
     if (!selected || selected.evaluated || !selected.finished ||
         JSON.stringify(selected) !== JSON.stringify(sessions.find(d => d.id === selected.id))) return false;
-    const complete = result.design ? result.design.reports.at(-1)?.complete : result.evaluations.at(-1)?.complete;
+    const latest = result.design ? result.design.reports.at(-1) : result.evaluations.at(-1);
     const design = selected.design && result.design
       ? { ...selected.design, reports: result.design.reports }
       : result.design;
     const next = submitted({
       ...selected, design, practiceLevel: selected.practiceLevel ?? result.practiceLevel,
-      evaluations: result.evaluations, evaluated: !!complete,
-    });
+      evaluations: result.evaluations,
+    }, latest);
     const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
     if (!persist(put(sessions, next), practice)) {
       window.alert("Could not save the evaluation. Your submission is unchanged.");
@@ -328,7 +328,7 @@ export function PracticeWorkspace({
     : selected ?? s;
   const props: PracticeProps = {
     s: entry, company, plan, role, label: selected?.label ?? label,
-    save: selected ? attach : draft => save({ ...draft, label }),
+    save: selected ? attach : (draft, result) => save({ ...draft, label }, result),
     retry: () => save(s), close, conflict, unsaved, stored: !!stored, tabs,
     history: selected && <>
       <SessionHistory session={selected} company={company} />
@@ -781,7 +781,7 @@ function BehavioralPractice({
             disabled={disabled || !s.answer.trim() || !s.practiceLevel}
             onClick={() => {
               if (
-                save({ ...s, finished: date, evaluated: !!current?.complete })
+                save({ ...s, finished: date }, current)
               )
                 close();
             }}
