@@ -1,0 +1,229 @@
+import { test, expect, type Page } from "@playwright/test";
+import type { Plan } from "../plan";
+
+const key = "offerbound.plan.v2";
+const id = () => crypto.randomUUID();
+const state = (page: Page): Promise<Plan> =>
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const tab = (page: Page, name: string) =>
+  page
+    .getByRole("navigation", { name: "Company views" })
+    .getByRole("link", { name, exact: true });
+async function check(page: Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+}
+
+test("empty setup, board search, repeat applications and contextual return", async ({
+  page,
+}, info) => {
+  await page.route("https://boards-api.greenhouse.io/**", (route) =>
+    route.fulfill({
+      json: {
+        jobs: [
+          { id: 123, title: "Core Services", location: { name: "Remote" } },
+        ],
+      },
+    }),
+  );
+  await page.goto("/targets");
+  await page.getByText("Add target").click();
+  await page.getByLabel("Company name").fill("Beacon Systems");
+  await page.getByText("Save target").click();
+  await expect(page.getByText("Get started")).toBeVisible();
+  await expect(button(page, "Add question")).toBeVisible();
+  await check(page);
+  await page.screenshot({ path: info.outputPath("setup.png") });
+  await button(page, "Log application").press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Application title").fill("Platform");
+  await dialog.getByLabel("Role title").fill("Platform Engineer");
+  await dialog.getByLabel("Level (optional)").fill("Staff");
+  await dialog.getByLabel("I applied").check();
+  await button(page, "Save application").click();
+  await expect(page.getByText("Active applications")).toBeVisible();
+  await page.getByRole("link", { name: "Find openings" }).click();
+  await page
+    .getByLabel("Careers site or Greenhouse")
+    .fill("https://job-boards.greenhouse.io/beacon");
+  await button(page, "Search openings").click();
+  await button(page, "Save opening").click();
+  await dialog.getByLabel("Target role").selectOption({ index: 1 });
+  await dialog.getByRole("button", { name: "Save opening" }).click();
+  await expect(dialog).toHaveCount(0);
+  await tab(page, "Applications").click();
+  for (const status of ["Closed", "Interviewing"]) {
+    await page
+      .locator("article")
+      .filter({ hasText: "Remote" })
+      .getByText("Record application")
+      .click();
+    await expect(dialog.getByLabel("Application title")).toHaveValue(
+      "Core Services",
+    );
+    await expect(dialog).toContainText("Staff");
+    await expect(dialog).toContainText("/beacon/jobs/123");
+    await dialog.getByLabel("Status").selectOption(status);
+    await dialog.getByLabel("I applied").check();
+    await button(page, "Save application").click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await check(page);
+  const records = (await state(page)).companies[0].applications!;
+  expect(records.map((a) => a.status)).toEqual([
+    "Applied",
+    "Closed",
+    "Interviewing",
+  ]);
+  expect(records[1].opening).toBe(records[2].opening);
+  await page.getByText("All targets").click();
+  await page.getByLabel("Search targets").fill("Bea");
+  await page.getByLabel("Filter by status").selectOption("Interviewing");
+  await page.getByText("Beacon Systems", { exact: true }).click();
+  await tab(page, "Runbook").click();
+  await page.getByText("All targets").click();
+  await expect(page.getByLabel("Search targets")).toHaveValue("Bea");
+  await expect(page.getByLabel("Filter by status")).toHaveValue("Interviewing");
+});
+
+test("parallel appointments, independent copy, role chips, shared references and rubric", async ({
+  page,
+}, info) => {
+  const interviews = [
+    "Architecture",
+    "Pairing",
+    "Leadership",
+    "Algorithms",
+    "Values",
+  ].map((name, i) => ({
+    id: id(),
+    name,
+    type: i ? "Behavioral" : "System design",
+  }));
+  const roles = ["Platform Engineer", "Backend Engineer"].map((title, i) => ({
+    id: id(),
+    title,
+    level: "Staff",
+    location: "",
+    stages: i
+      ? []
+      : [{ id: id(), name: "Virtual onsite", order: "Parallel", interviews }],
+  }));
+  const app = {
+    id: id(),
+    title: "Core Services",
+    role: roles[0].id,
+    status: "Interviewing",
+    next: "",
+    notes: "",
+    schedule: [],
+  };
+  const company = {
+    id: id(),
+    name: "Beacon Systems",
+    roles,
+    applications: [app],
+  };
+  const other = { id: id(), name: "Atlas", roles: [] };
+  await page.goto("/");
+  await page.evaluate(
+    ({ key, company, other }) =>
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          companies: [company, other],
+          selected: company.id,
+          attempts: [],
+        }),
+      ),
+    { key, company, other },
+  );
+  await page.goto("/targets?company=" + company.id);
+  await tab(page, "Applications").click();
+  const dialog = page.getByRole("dialog");
+  for (const [i, r] of interviews.entries()) {
+    await button(page, "Schedule interview").click();
+    await dialog.getByLabel("Expected interview").selectOption(r.id);
+    await dialog.getByLabel("Scheduled date").fill("2035-07-12");
+    await dialog.getByLabel("Local time").fill(14 - i + ":00");
+    await button(page, "Save interview").click();
+    await expect(dialog).toHaveCount(0);
+  }
+  const booked = (await state(page)).companies[0].applications![0].schedule;
+  await tab(page, "Overview").click();
+  await expect(page.getByRole("heading", { name: "Values" })).toBeVisible();
+  await check(page);
+  await page.screenshot({ path: info.outputPath("overview.png") });
+  await page.getByText("Open round").press("Enter");
+  await expect(page.locator('div[aria-current="true"]')).toContainText(
+    "Values",
+  );
+  await tab(page, "Interview Process").click();
+  await button(page, "Edit process").click();
+  await page.getByText("Prep notes (optional)").first().click();
+  await page.getByLabel("Prep notes").first().fill("Review queues");
+  await button(page, "Save process").click();
+  await page.getByRole("link", { name: /Role: Backend Engineer/ }).click();
+  await page.getByLabel("Copy from role").selectOption(roles[0].id);
+  await page.getByLabel("Round name").first().fill("Data paths");
+  await button(page, "Save process").click();
+  const saved = (await state(page)).companies[0];
+  expect(saved.applications![0].schedule).toEqual(booked);
+  expect(saved.roles[0].stages![0].interviews[0].name).toBe("Architecture");
+  const copy = saved.roles[1].stages![0].interviews[0];
+  expect(copy.id).not.toBe(interviews[0].id);
+  expect(copy.prep).toBe("Review queues");
+  await tab(page, "Questions").click();
+  await button(page, "Add question").click();
+  await dialog.getByLabel("Question type").selectOption("Recruiter Screen");
+  await dialog.getByLabel("Recruiter prompt").fill("Why this team?");
+  await dialog.getByLabel("Source (optional)").fill("Careers guide");
+  const picker = dialog.getByLabel("Find a role");
+  for (const value of ["back", "plat"]) {
+    await picker.fill(value);
+    await picker.press("ArrowDown");
+    await picker.press("Enter");
+  }
+  await picker.press("Backspace");
+  await expect(
+    dialog.getByRole("button", { name: /Remove Role: Platform/ }),
+  ).toHaveCount(0);
+  await picker.fill("plat");
+  await picker.press("Enter");
+  await dialog.getByLabel("Search shared categories").fill("collab");
+  await dialog.getByLabel("Search shared categories").press("Enter");
+  await button(page, "Save question").click();
+  await page.getByText("More filters").click();
+  const filter = page.getByLabel("Find a category");
+  await filter.fill("collab");
+  await filter.press("ArrowDown");
+  await filter.press("ArrowDown");
+  await filter.press("Enter");
+  await expect(page.getByText("Why this team?")).toBeVisible();
+  await expect
+    .poll(async () => (await state(page)).companies[0].questions?.[0].roles)
+    .toEqual([roles[1].id, roles[0].id]);
+  await check(page);
+  await tab(page, "Runbook").click();
+  await button(page, "Edit Technology").click();
+  await dialog.getByLabel("Reference notes").fill("Queue service");
+  await dialog.getByLabel("Source notes").fill("Engineering blog");
+  await button(page, "Save reference").click();
+  await button(page, "Customize Behavioral rubric").click();
+  await dialog
+    .getByLabel("Answer quality criteria")
+    .fill("Identify the customer impact");
+  await button(page, "Save rubric").click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("Queue service")).toBeVisible();
+  await page.goto("/targets?company=" + other.id + "&view=Runbook");
+  await expect(page.getByText("Identify the customer impact")).toBeVisible();
+  await expect(page.getByText("Queue service")).toHaveCount(0);
+  await check(page);
+});

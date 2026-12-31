@@ -562,6 +562,11 @@ function Builder({
                         <span>Remove</span>
                         <X size={16} aria-hidden />
                       </button>
+                      <details style={{flexBasis:"100%"}}>
+                        <summary>Prep notes{r.prep ? " · Added" : " (optional)"}</summary>
+                        <textarea aria-label="Prep notes" value={r.prep ?? ""}
+                          onChange={e => patch({prep:e.target.value || undefined})} />
+                      </details>
                     </div>
                   );
                 })}
@@ -711,6 +716,7 @@ export function ProcessEditor({
 }: Props & { children: ReactNode }) {
   const { events } = useRouter();
   const saved = props.role.stages;
+  const sources = props.company.roles.filter(r => r.id !== props.role.id && r.stages?.length);
   const [draft, setDraft] = useState<Draft>();
   const [generated, setGenerated] = useState<Draft>();
   const [manual, setManual] = useState<Draft>();
@@ -872,6 +878,19 @@ export function ProcessEditor({
                 </button>
               )}
             </div>
+            <small>Expected stages for this role. Booked interviews keep their dates and history.</small>
+            {!!sources.length && <label>Copy from role
+              <select value="" onChange={event => {
+                const source = sources.find(r => r.id === event.target.value);
+                if (!source?.stages) return;
+                setDraft({notes:[],stages:[...(saved ?? []), ...source.stages.map(s => ({
+                  ...s,id:crypto.randomUUID(),interviews:s.interviews.map(r => ({...r,id:crypto.randomUUID()})),
+                }))]});
+              }}>
+                <option value="">{saved?.length ? "Append stages from another role" : "Choose a process to copy"}</option>
+                {sources.map(r => <option key={r.id} value={r.id}>{[r.title,r.level,r.location].filter(Boolean).join(" · ")}</option>)}
+              </select>
+            </label>}
             {!saved?.length && (
               <>
                 <label>

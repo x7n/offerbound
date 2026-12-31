@@ -1,6 +1,10 @@
 import { useLocalDate } from "./LocalDate";
 import { Runbook, Questions } from "./CompanyLibrary";
-import { Openings, Applications } from "./CompanyJobs";
+import styles from "./Company.module.css";
+import { CompanyOverview } from "./CompanyOverview";
+import { targetStatus, priorities } from "./targetList";
+import { Editor } from "./CompanyEditor";
+import { Openings, Applications, ApplicationEditor } from "./CompanyJobs";
 import InterviewProcess from "./InterviewProcess";
 import { put } from "./CompanyEditor";
 import Link from "next/link";
@@ -59,7 +63,7 @@ export default function CompanyPage({
   const router = useRouter();
   const { areas, remaining, next, goal } = readiness(plan, company, role);
   const views = { Runbook, Questions, Openings, Applications };
-  const view = String(router.query.view ?? "Overview");
+  const view = String(router.query.view ?? (role ? "Process" : "Overview"));
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]
     : null;
@@ -244,48 +248,33 @@ export default function CompanyPage({
     </div>
   );
   return (
-    <>
-      <Link href="/targets">
-        <ArrowLeft />
-        All targets
-      </Link>
-      <div className="actions identity">
-        <span
-          className="monogram"
-          aria-hidden="true"
-          style={
-            company.logo
-              ? { backgroundImage: "url(" + company.logo + ")" }
-              : undefined
-          }
-        >
-          {!company.logo &&
-            company.name
-              .trim()
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((w) => Array.from(w)[0])
-              .join("")
-              .toUpperCase()}
-        </span>
-        <h1 className="target-title" tabIndex={-1}>
-          {company.name}
-        </h1>
-        <button className="quiet" onClick={() => open("add")}>
-          <Plus />
-          Add role
-        </button>
+    <div className={styles.workspace}>
+      <Link href="/targets"><ArrowLeft /> All targets</Link>
+      <div className={styles.title}>
+        <div className="actions">
+          {company.logo && <span className="monogram" aria-hidden style={{backgroundImage:"url(" + company.logo + ")"}} />}
+          <h1 className="target-title" tabIndex={-1}>{company.name}</h1>
+          <span data-outcome={targetStatus(company)}>{company.archived ? "Archived" : targetStatus(company)}</span>
+        </div>
+        <div className="actions">
+          <Editor quiet title="Manage priority" action="Save priority" label={(company.priority ? company.priority + " priority" : "Priority") + " ▾"}
+            submit={get => context.update({...company,priority: priorities.find(p => p === get("priority"))})}>
+            <label>Priority<select name="priority" defaultValue={company.priority ?? ""}>
+              <option value="">Unset</option>{priorities.map(p => <option key={p}>{p}</option>)}
+            </select></label>
+          </Editor>
+          <Link className={styles.outline} href={targetUrl(company,role) + "&view=Openings"}>Find openings</Link>
+          <ApplicationEditor {...context} quick />
+        </div>
       </div>
-      <nav aria-label="Company views" className="company-views">
-        {["Overview", ...Object.keys(views)].map((v) => (
-          <Link
-            key={v}
-            href={
-              targetUrl(company, role) + (v === "Overview" ? "" : "&view=" + v)
-            }
-            aria-current={v === (View ? view : "Overview") ? "page" : undefined}
-          >
-            {v}
+      {company.cooldown && <small>{company.cooldown.reapply ? "Reapply " + company.cooldown.reapply : "Cooldown unconfirmed"} · {company.cooldown.scope} · {company.cooldown.source}</small>}
+      <nav aria-label="Company views" className={styles.tabs}>
+        {["Overview","Process","Questions","Applications","Runbook","Openings"].map(v => (
+          <Link key={v}
+            href={v === "Process" ? targetUrl(company,role ?? company.roles[0]) + "&view=Process" :
+              v === "Overview" ? targetUrl(company) : targetUrl(company,role) + "&view=" + v}
+            aria-current={v === view ? "page" : undefined}>
+            {v === "Process" ? "Interview Process" : v}
           </Link>
         ))}
       </nav>
@@ -293,14 +282,17 @@ export default function CompanyPage({
         <View key={company.id} {...context} />
       ) : (
         <>
+          {!role && <CompanyOverview company={company} navigation={navigation} addRole={() => open("add")}
+            question={<Questions {...context} triggerOnly />} />}
           <div className="actions scopes">
+
             <Link
               {...targetLink(navigation, company)}
               aria-current={!role ? "page" : undefined}
             >
               Whole company
             </Link>
-            {company.roles.map((r) => (
+            {role && company.roles.map((r) => (
               <Link
                 key={r.id}
                 {...targetLink(navigation, company, r)}
@@ -309,6 +301,8 @@ export default function CompanyPage({
                 {roleName(r)}
               </Link>
             ))}
+            {role && <button className="quiet" onClick={() => open("add")}><Plus />Add role</button>}
+            {role && !linked && <button className="quiet" onClick={() => open("edit")}>Edit role</button>}
           </div>
           {role && (
             <InterviewProcess
@@ -327,11 +321,7 @@ export default function CompanyPage({
               </h2>
               <div className="actions">
                 <strong>{focus}</strong>
-                {role && !linked && (
-                  <button className="quiet" onClick={() => open("edit")}>
-                    Edit role
-                  </button>
-                )}
+
               </div>
               {!hasProcess && goalPanel}{" "}
               {!fresh && (
@@ -542,6 +532,6 @@ export default function CompanyPage({
           </div>
         </form>
       </dialog>
-    </>
+    </div>
   );
 }

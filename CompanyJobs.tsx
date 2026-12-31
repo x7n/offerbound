@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { publicJSON, source } from "./greenhouse";
+import { normalizeName } from "./NameLookup";
 import { recordSubmission } from "./resume/store";
 import { SubmittedResume, VersionPicker } from "./SubmittedResume";
 import { Controls, useWatchResults } from "./Monitoring";
@@ -6,7 +9,7 @@ import { findOpening, postingLink } from "./postings";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useState } from "react";
-import { useLocalDate } from "./LocalDate";
+import { currentLocalDate, useLocalDate } from "./LocalDate";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   applicationLabel,
@@ -31,39 +34,125 @@ import type { Company, Role } from "./plan";
 
 type Opening = NonNullable<Company["openings"]>[number];
 function Roles({ roles }: { roles: Role[] }) {
+  const [role, setRole] = useState(roles.length ? "" : "new");
   return (
-    <label>
-      Target role
-      <select required name="role" defaultValue="">
-        <option value="">Choose a role</option>
-        {roles.map((r) => (
-          <option key={r.id} value={r.id}>
-            {roleName(r)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <>
+      <label>
+        Target role
+        <select
+          required
+          name="role"
+          value={role}
+          onChange={(e) => setRole(e.target.value)}
+        >
+          <option value="">Choose a role</option>
+          {roles.map((r) => (
+            <option key={r.id} value={r.id}>
+              {roleName(r)}
+            </option>
+          ))}
+          <option value="new">Create a role</option>
+        </select>
+      </label>
+      {role === "new" && (
+        <>
+          <label>
+            Role title
+            <input name="newTitle" required maxLength={100} />
+          </label>
+          <label>
+            Level (optional)
+            <input name="newLevel" maxLength={80} />
+          </label>
+        </>
+      )}
+    </>
   );
 }
-function ApplicationEditor({
+
+function assignRole(company: Company, get: (key: string) => string) {
+  const id = get("role");
+  if (id !== "new") return { company, id };
+  const title = normalizeName(get("newTitle"));
+  const level = normalizeName(get("newLevel"));
+  if (!title) return "Enter a role title.";
+  if (
+    company.roles.some(
+      (r) =>
+        !r.location &&
+        r.title.toLowerCase() === title.toLowerCase() &&
+        r.level.toLowerCase() === level.toLowerCase(),
+    )
+  )
+    return "This role is already saved. Choose it from Target role.";
+  const role = { id: crypto.randomUUID(), title, level, location: "" };
+  return {
+    company: { ...company, roles: [...company.roles, role] },
+    id: role.id,
+  };
+}
+
+export function ApplicationEditor({
   company,
   update,
   app,
   opening,
-}: Context & { app?: Application; opening?: Opening }) {
+  quick,
+  plan,
+}: Context & { app?: Application; opening?: Opening; quick?: boolean }) {
   const role = app?.role ?? opening?.role;
+  const posting =
+    opening ?? company.openings?.find((o) => o.id === app?.opening);
   return (
     <Editor
-      title={app ? "Edit application" : "Record application"}
+      title={
+        app
+          ? "Edit application"
+          : quick
+            ? "Log application"
+            : "Record application"
+      }
       quiet={!!app || !!opening}
       action="Save application"
       submit={(get) => {
         if (!get("title")) return "Enter an application title.";
+        const assigned = role
+          ? { company, id: role }
+          : assignRole(company, get);
+        if (typeof assigned === "string") return assigned;
         const selection = !app?.submitted && get("submitted");
-        const { submitted: selected, lifetime }: { submitted?: Application["submitted"]; lifetime?: string } =
+        const {
+          submitted: selected,
+          lifetime,
+        }: { submitted?: Application["submitted"]; lifetime?: string } =
           selection ? JSON.parse(selection) : {};
+        const url = get("posting");
+        const link = postingLink(url);
+        if (url && !link) return "Enter a valid posting URL.";
+        const existing = link?.endpoint
+          ? findOpening(plan, link.source)
+          : undefined;
+        if (
+          existing &&
+          (existing.company.id !== company.id ||
+            existing.role?.id !== assigned.id)
+        )
+          return "That posting is already saved under another target.";
+        const added =
+          link && !existing
+            ? {
+                id: crypto.randomUUID(),
+                role: assigned.id,
+                title: get("title"),
+                source: link.source,
+                date: currentLocalDate(),
+              }
+            : undefined;
         const next: Company = {
-          ...company,
+          ...assigned.company,
+          openings: added
+            ? [...(company.openings ?? []), added]
+            : company.openings,
           applications: put(company.applications, {
             applied: get("applied") || undefined,
             submitted: app?.submitted ?? selected,
@@ -71,8 +160,9 @@ function ApplicationEditor({
               ? { date: get("due"), done: !!get("done") }
               : undefined,
             id: app?.id ?? crypto.randomUUID(),
-            opening: app?.opening ?? opening?.id,
-            role: role ?? get("role"),
+            opening:
+              app?.opening ?? opening?.id ?? existing?.opening.id ?? added?.id,
+            role: assigned.id,
             title: get("title"),
             status: get("status") as Application["status"],
             next: get("next"),
@@ -81,8 +171,10 @@ function ApplicationEditor({
           }),
         };
         return selected
-          ? recordSubmission(selected, lifetime, () => update(next))
-          : update(next);
+          ? recordSubmission(selected, lifetime, () =>
+              update(next, link?.endpoint ? link.source : undefined),
+            )
+          : update(next, link?.endpoint ? link.source : undefined);
       }}
     >
       <label>
@@ -97,6 +189,18 @@ function ApplicationEditor({
         <p>{roleLabel(company, role)}</p>
       ) : (
         <Roles roles={company.roles} />
+      )}
+      {posting ? (
+        <p>
+          Posting · {posting.source} {posting.location}
+        </p>
+      ) : (
+        !app && (
+          <label>
+            Posting link (optional)
+            <input type="url" name="posting" />
+          </label>
+        )
       )}
       <label>
         Status
@@ -143,7 +247,7 @@ function ApplicationEditor({
 }
 function DateApplied({ app }: { app?: Application }) {
   const today = useLocalDate();
-  const [date, setDate] = useState(app ? app.applied ?? "" : today);
+  const [date, setDate] = useState(app ? (app.applied ?? "") : today);
   return (
     <label>
       Date applied
@@ -181,6 +285,7 @@ export function Openings(ctx: Context & TargetNavigation) {
   const { results } = useWatchResults(ctx, company.id);
   return (
     <div className="stack">
+      <OfficialListings key={company.id} {...ctx} />
       <Intake navigation={ctx} companyId={company.id} />
       <section className="panel">
         <h2>Watch preferences</h2>
@@ -203,89 +308,231 @@ export function Openings(ctx: Context & TargetNavigation) {
         <Controls key={company.id + ":" + !!company.monitor} {...ctx} />
       </section>
       {results}
-      <section className="panel">
-        <div className="actions spread">
-          <h2>Saved openings</h2>
-          {!!company.roles.length && (
-            <Editor
-              title="Add opening"
-              action="Save opening"
-              submit={(get) => {
-                if (!get("title") || !get("source"))
-                  return "Enter a title and source.";
-                const source = get("source");
-                const link = postingLink(source);
-                const posting = link?.endpoint ? link.source : undefined;
-                if (posting && findOpening(ctx.plan, posting))
-                  return "This posting is already saved.";
-                return update(
-                  {
-                    ...company,
-                    openings: [
-                      ...(company.openings ?? []),
-                      {
-                        id: crypto.randomUUID(),
-                        title: get("title"),
-                        source: posting ?? source,
-                        date: get("date"),
-                        role: get("role"),
-                      },
-                    ],
-                  },
-                  posting,
-                );
-              }}
-            >
-              <label>
-                Opening title
-                <input name="title" required />
-              </label>
-              <Roles roles={company.roles} />
-              <label>
-                Source or posting URL
-                <input required name="source" />
-              </label>
-              <DateSeen />
-            </Editor>
-          )}
-        </div>
-        {!company.openings?.length && <p>No saved openings.</p>}
-        {company.openings?.map((o) => {
-          const recorded = company.applications?.find(
-            (a) => a.opening === o.id,
-          );
-          const role = company.roles.find((r) => r.id === o.role);
-          return (
-            <article
-              className="record"
-              tabIndex={-1}
-              id={"opening-" + o.id}
-              key={o.id}
-            >
-              <strong>{o.title}</strong>
-              <p>{roleLabel(company, o.role)}</p>
-              <small>{o.date}</small>
-              <PostingDetails opening={o} />
-              {recorded ? (
-                <Link
-                  href={
-                    targetUrl(company, role) +
-                    "&view=Applications&application=" +
-                    recorded.id
-                  }
-                >
-                  Application recorded
-                </Link>
-              ) : (
-                <ApplicationEditor {...ctx} opening={o} />
-              )}
-            </article>
-          );
-        })}
-      </section>
+      <SavedOpenings {...ctx} />
     </div>
   );
 }
+type Listing = Pick<Opening, "source" | "title" | "location">;
+function OpeningEditor(ctx: Context & { listing?: Listing }) {
+  const { company, update, listing } = ctx;
+  return (
+    <Editor
+      title={listing ? "Save opening" : "Add opening"}
+      action="Save opening"
+      submit={(get) => {
+        if (!get("title") || !get("source")) return "Enter a title and source.";
+        const source = get("source");
+        const link = postingLink(source);
+        const posting = link?.endpoint ? link.source : undefined;
+        if (posting && findOpening(ctx.plan, posting))
+          return "This posting is already saved.";
+        const assigned = assignRole(company, get);
+        if (typeof assigned === "string") return assigned;
+        return update(
+          {
+            ...assigned.company,
+            openings: [
+              ...(company.openings ?? []),
+              {
+                id: crypto.randomUUID(),
+                title: get("title"),
+                source: posting ?? source,
+                date: get("date"),
+                role: assigned.id,
+                location: listing?.location,
+              },
+            ],
+          },
+          posting,
+        );
+      }}
+    >
+      <label>
+        Opening title
+        <input name="title" defaultValue={listing?.title} required />
+      </label>
+      <Roles roles={company.roles} />
+      <label>
+        Source or posting URL
+        <input required name="source" defaultValue={listing?.source} />
+      </label>
+      <DateSeen />
+    </Editor>
+  );
+}
+function SavedOpenings(ctx: Context) {
+  const { company } = ctx;
+  return (
+    <section className="panel">
+      <div className="actions spread">
+        <h2>Saved openings</h2>
+        <OpeningEditor {...ctx} />
+      </div>
+      {!company.openings?.length && <p>No saved openings.</p>}
+      {company.openings?.map((o) => {
+        const recorded = company.applications?.find((a) => a.opening === o.id);
+        const role = company.roles.find((r) => r.id === o.role);
+        return (
+          <article
+            className="record"
+            tabIndex={-1}
+            id={"opening-" + o.id}
+            key={o.id}
+          >
+            <strong>{o.title}</strong>
+            <p>{roleLabel(company, o.role)}</p>
+            <small>{o.date}</small>
+            <PostingDetails opening={o} />
+            {postingLink(o.source)?.endpoint && (
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href={postingLink(o.source)?.source}
+              >
+                Apply externally ↗
+              </a>
+            )}
+            {recorded && (
+              <Link
+                href={
+                  targetUrl(company, role) +
+                  "&view=Applications&application=" +
+                  recorded.id
+                }
+              >
+                Application recorded
+              </Link>
+            )}
+            <ApplicationEditor {...ctx} opening={o} />
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+const boardResults = z.object({
+  jobs: z.array(
+    z.object({
+      id: z.number().int().positive().safe(),
+      title: z.string().trim().min(1),
+      location: z.object({ name: z.string().nullish() }).nullish(),
+    }),
+  ),
+});
+
+function OfficialListings(ctx: Context) {
+  const [url, setUrl] = useState(
+    ctx.company.monitor
+      ? "https://job-boards.greenhouse.io/" + ctx.company.monitor.board
+      : "",
+  );
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Listing[]>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const board =
+    /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([a-z0-9_-]{1,100})\/?$/i.exec(
+      url.trim(),
+    )?.[1];
+  const matches = results?.filter((job) =>
+    [job.title, job.location]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  return (
+    <section className="panel">
+      <h2>Find openings</h2>
+      <p>
+        Search a public Greenhouse board, or open the company’s careers site and
+        paste a posting below.
+      </p>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!board || busy) return;
+          setBusy(true);
+          setError("");
+          setResults(undefined);
+          try {
+            const data = boardResults.parse(
+              await publicJSON(
+                "https://boards-api.greenhouse.io/v1/boards/" + board + "/jobs",
+                4 * 1024 * 1024,
+              ),
+            );
+            setResults(
+              data.jobs.map((j) => ({
+                title: j.title,
+                source: source(board, j.id),
+                location: j.location?.name?.trim() || undefined,
+              })),
+            );
+          } catch {
+            setError(
+              "Search unavailable. Open the careers site and paste a posting link.",
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          Careers site or Greenhouse board URL
+          <input
+            type="url"
+            value={url}
+            disabled={busy}
+            placeholder="https://job-boards.greenhouse.io/example"
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setResults(undefined);
+              setError("");
+            }}
+          />
+        </label>
+        <label>
+          Job title or location
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <div className="actions">
+          <button disabled={!board || busy}>
+            {busy ? "Searching…" : "Search openings"}
+          </button>
+          {postingLink(url) && (
+            <a href={postingLink(url)?.source} target="_blank" rel="noreferrer">
+              Open careers site ↗
+            </a>
+          )}
+        </div>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {matches && <p aria-live="polite">{matches.length} matching openings</p>}
+      {matches?.map((job) => (
+        <div className="record" key={job.source}>
+          <strong>{job.title}</strong>
+          <small>{job.location}</small>
+          <div className="actions">
+            <a href={job.source} target="_blank" rel="noreferrer">
+              Apply externally ↗
+            </a>
+            {findOpening(ctx.plan, job.source) ? (
+              "Saved"
+            ) : (
+              <OpeningEditor {...ctx} listing={job} />
+            )}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function Debrief({
   company,
   update,
@@ -322,7 +569,11 @@ function Debrief({
         <textarea name="debrief" rows={5} defaultValue={item.debrief} />
       </label>
       <label className="check">
-        <input type="checkbox" name="completed" defaultChecked={item.completed} />
+        <input
+          type="checkbox"
+          name="completed"
+          defaultChecked={item.completed}
+        />
         Mark interview complete
       </label>
     </Editor>
@@ -445,146 +696,184 @@ export function Applications(ctx: Context) {
   const { query, asPath } = useRouter();
   const filter = applicationFilter(asPath);
   const focused = query.application !== undefined;
-  const records = company.applications?.filter(
-    (a) => !focused || (a.id === query.application && a.role === query.role),
-  );
+  const past = (a: Application) =>
+    a.status === "Closed" || a.status === "Accepted";
+  const records = company.applications
+    ?.filter(
+      (a) => !focused || (a.id === query.application && a.role === query.role),
+    )
+    .sort((a, b) => Number(past(a)) - Number(past(b)));
   const selected = records?.[0]?.schedule.find((s) => s.id === query.interview);
   return (
-    <section className="panel">
-      {focused ? (
-        <>
-          <Link href={"/applications" + filterHash(filter)}>
-            Back to applications
-          </Link>
-          {!records?.length ? (
-            <p>Application unavailable.</p>
-          ) : (
-            query.interview !== undefined &&
-            !selected && <p>Interview unavailable.</p>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="actions spread">
-            <h2>All applications</h2>
-            {!!company.roles.length && <ApplicationEditor {...ctx} />}
-          </div>
-          <p>
-            {company.roles.length
-              ? "Track applications you submitted yourself. Link interviews to keep earlier practice in view."
-              : "Add a role before recording an application."}
-          </p>
-        </>
-      )}
-      {records?.map((a) => {
-        return (
-          <article key={a.id} className="record">
+    <div className="stack">
+      <section className="panel">
+        {focused ? (
+          <>
+            <Link href={targetUrl(company) + "&view=Applications"}>
+              All company applications
+            </Link>
+            {" · "}
+            <Link href={"/applications" + filterHash(filter)}>
+              Back to applications
+            </Link>
+            {!records?.length ? (
+              <p>Application unavailable.</p>
+            ) : (
+              query.interview !== undefined &&
+              !selected && <p>Interview unavailable.</p>
+            )}
+          </>
+        ) : (
+          <>
             <div className="actions spread">
-              <strong>
-                {applicationLabel(company, a)} · <span data-outcome={a.status}>{a.status}</span>
-              </strong>
-              <ApplicationEditor {...ctx} app={a} />
+              <h2>All applications</h2>
+              {!!company.roles.length && <ApplicationEditor {...ctx} />}
             </div>
-            <small>{roleLabel(company, a.role)}</small>
-            {a.applied && <small>Applied · {a.applied}</small>}
-            <SubmittedResume
-              company={company}
-              app={a}
-              filter={filter}
-              list={focused ? undefined : "company"}
-              listRole={!focused && typeof query.role === "string" ? query.role : undefined}
-              interview={focused ? selected?.id : undefined}
-            />
-            <p>Next step · {a.next || "Undecided"}</p>
-            {a.followUp && (
-              <div className="actions">
-                <span>
-                  Follow-up {a.followUp.done ? "completed" : "due"} ·{" "}
-                  {a.followUp.date}
-                </span>
-                {!a.followUp.done && (
-                  <button
-                    className="quiet"
-                    onClick={() =>
-                      ctx.update({
-                        ...company,
-                        applications: put(company.applications, {
-                          ...a,
-                          followUp: { date: a.followUp!.date, done: true },
-                        }),
-                      })
+            <p>
+              {company.roles.length
+                ? "Track applications you submitted yourself. Link interviews to keep earlier practice in view."
+                : "Log an application to create its role."}
+            </p>
+          </>
+        )}
+        {records?.map((a, i) => {
+          return (
+            <article key={a.id} className="record">
+              {!focused && (!i || past(records[i - 1]) !== past(a)) && (
+                <h3>
+                  {past(a) ? "Past applications" : "Current applications"}
+                </h3>
+              )}
+              <div className="actions spread">
+                <strong>
+                  {applicationLabel(company, a)} ·{" "}
+                  <span data-outcome={a.status}>{a.status}</span>
+                </strong>
+                <ApplicationEditor {...ctx} app={a} />
+              </div>
+              <small>{roleLabel(company, a.role)}</small>
+              {!focused && (
+                <Link
+                  href={
+                    targetUrl(company) +
+                    "&role=" +
+                    a.role +
+                    "&view=Applications&application=" +
+                    a.id
+                  }
+                >
+                  Manage schedule and history
+                </Link>
+              )}
+              {a.applied && <small>Applied · {a.applied}</small>}
+              <SubmittedResume
+                company={company}
+                app={a}
+                filter={filter}
+                list={focused ? undefined : "company"}
+                listRole={
+                  !focused && typeof query.role === "string"
+                    ? query.role
+                    : undefined
+                }
+                interview={focused ? selected?.id : undefined}
+              />
+              <p>Next step · {a.next || "Undecided"}</p>
+              {a.followUp && (
+                <div className="actions">
+                  <span>
+                    Follow-up {a.followUp.done ? "completed" : "due"} ·{" "}
+                    {a.followUp.date}
+                  </span>
+                  {!a.followUp.done && (
+                    <button
+                      className="quiet"
+                      onClick={() =>
+                        ctx.update({
+                          ...company,
+                          applications: put(company.applications, {
+                            ...a,
+                            followUp: { date: a.followUp!.date, done: true },
+                          }),
+                        })
+                      }
+                    >
+                      Mark follow-up done
+                    </button>
+                  )}
+                </div>
+              )}
+              <p className="response">{a.notes}</p>
+              {(focused && selected
+                ? [selected, ...a.schedule.filter((s) => s !== selected)]
+                : a.schedule
+              ).map((s) => {
+                const { label, linked } = scheduleLabels(company, a, s);
+                const role = company.roles.find((r) => r.id === a.role);
+                const practice =
+                  targetUrl(company, role) +
+                  "&application=" +
+                  a.id +
+                  "&interview=" +
+                  s.id +
+                  "#round-";
+                return (
+                  <div
+                    className="actions spread"
+                    key={s.id}
+                    aria-current={
+                      focused && s === selected ? "true" : undefined
                     }
                   >
-                    Mark follow-up done
-                  </button>
-                )}
-              </div>
-            )}
-            <p className="response">{a.notes}</p>
-            {(focused && selected
-              ? [selected, ...a.schedule.filter((s) => s !== selected)]
-              : a.schedule
-            ).map((s) => {
-              const { label, linked } = scheduleLabels(company, a, s);
-              const role = company.roles.find((r) => r.id === a.role);
-              const practice =
-                targetUrl(company, role) +
-                "&application=" +
-                a.id +
-                "&interview=" +
-                s.id +
-                "#round-";
-              return (
-                <div
-                  className="actions spread"
-                  key={s.id}
-                  aria-current={focused && s === selected ? "true" : undefined}
-                >
-                  <div>
-                    <small data-outcome={interviewStatus(s)}>
-                      {interviewStatus(s)}
-                      {focused && s === selected && " · Selected interview"}
-                    </small>
-                    {slot(s)} · {label}
-                    {s.previous?.map((past, index) => (
-                      <small key={index}>Previously · {slot(past)}</small>
-                    ))}
-                    <small>
-                      {linked ? "Linked to " + linked : "Different round"}
-                    </small>
-                    {s.debrief && (
-                      <details>
-                        <summary>Private debrief</summary>
-                        <p className="response">{s.debrief}</p>
-                      </details>
-                    )}
-                    {s.completed && (
-                      <div><Link href="/">See what’s next on Today</Link></div>
-                    )}
-                    {focused && role && (
-                      <>
-                        <Link href={practice + (s.expected ?? s.id)}>
-                          Practice and history · {linked ?? label}
-                        </Link>
-                        {s.expected && hasRoundHistory(company, s.id) && (
-                          <Link href={practice + s.id}>
-                            Original interview history
+                    <div>
+                      <small data-outcome={interviewStatus(s)}>
+                        {interviewStatus(s)}
+                        {focused && s === selected && " · Selected interview"}
+                      </small>
+                      {slot(s)} · {label}
+                      {s.previous?.map((past, index) => (
+                        <small key={index}>Previously · {slot(past)}</small>
+                      ))}
+                      <small>
+                        {linked ? "Linked to " + linked : "Different round"}
+                      </small>
+                      {s.debrief && (
+                        <details>
+                          <summary>Private debrief</summary>
+                          <p className="response">{s.debrief}</p>
+                        </details>
+                      )}
+                      {s.completed && (
+                        <div>
+                          <Link href="/">See what’s next on Today</Link>
+                        </div>
+                      )}
+                      {focused && role && (
+                        <>
+                          <Link href={practice + (s.expected ?? s.id)}>
+                            Practice and history · {linked ?? label}
                           </Link>
-                        )}
-                      </>
-                    )}
+                          {s.expected && hasRoundHistory(company, s.id) && (
+                            <Link href={practice + s.id}>
+                              Original interview history
+                            </Link>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    <div className="actions">
+                      <Schedule {...ctx} app={a} item={s} />
+                      {!s.cancelled && <Debrief {...ctx} app={a} item={s} />}
+                    </div>
                   </div>
-                  <div className="actions">
-                    <Schedule {...ctx} app={a} item={s} />
-                    {!s.cancelled && <Debrief {...ctx} app={a} item={s} />}
-                  </div>
-                </div>
-              );
-            })}
-            <Schedule {...ctx} app={a} />
-          </article>
-        );
-      })}
-    </section>
+                );
+              })}
+              <Schedule {...ctx} app={a} />
+            </article>
+          );
+        })}
+      </section>
+      {!focused && <SavedOpenings {...ctx} />}
+    </div>
   );
 }

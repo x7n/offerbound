@@ -90,8 +90,10 @@ test("shared library, all-role watch preferences and explicit question links sur
   await field("Question type").selectOption("Coding");
   await field("Problem statement").fill("Merge intervals");
   await field("Format, examples").fill("Empty ranges");
-  await field("Role: Platform").check();
-  await field("Role: Backend").check();
+  for (const role of ["Platform","Backend"]) {
+    await field("Find a role").fill(role);
+    await field("Find a role").press("Enter");
+  }
   await click("Save question");
   expect((await state()).questions[0].roles).toEqual(roles.map((r) => r.id));
   await click("Add question");
@@ -146,7 +148,7 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await field("Design prompt").fill("Design a queue");
   await field("Constraints").fill("Bound latency");
   await click("Save question");
-  await view("Overview");
+  await view("Interview Process");
   await click("Build manually");
   await page.getByLabel("Stage name").fill("Intro");
   await page.getByLabel("Round name").fill("Intro");
@@ -217,7 +219,7 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await field("Expected interview").selectOption(id);
   await click("Save interview");
   await expect(page.getByText("2035-10-11 · Architecture")).toBeVisible();
-  await view("Overview");
+  await view("Interview Process");
   await page.reload();
   const prior = await state();
   await click("Edit process");
@@ -248,7 +250,7 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await field("Recruiter").fill("Team match");
   await field("Scheduled date").fill("2035-10-10");
   await click("Save interview");
-  await view("Overview");
+  await view("Interview Process");
   await expect(next).toContainText("Team match");
   for (const source of ["Coach", "Peer"]) {
     await click("Start practice");
@@ -281,7 +283,7 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await page.getByText("Reschedule").last().click();
   await field("Interview cancelled").check();
   await click("Save interview");
-  await view("Overview");
+  await view("Interview Process");
   await expect(next).toContainText("Architecture");
   await expect(page.getByText(/Cancelled · 2035-10-10/)).toBeVisible();
   await view("Applications");
@@ -289,7 +291,7 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await field("Interview cancelled").uncheck();
   await field("Expected interview").selectOption(id);
   await click("Save interview");
-  await view("Overview");
+  await view("Interview Process");
   await expect(next).toContainText("2035-10-10");
   await expect(next).toContainText("Architecture");
   await expect(page.getByText(/Historical round · Linked to/)).toBeVisible();
@@ -365,7 +367,7 @@ test("dialog edits stay with their activity and exercise", async ({ page }) => {
     await field("Prompt").fill(prompt);
     await click("Save question");
   }
-  await view("Overview");
+  await view("Interview Process");
   await click("Build manually");
   await page.getByLabel("Stage name").fill("Intro");
   await page.getByLabel("Round name").fill("Intro");
@@ -438,7 +440,7 @@ test("closed application rounds keep their dates and separate histories", async 
     await field("Recruiter").fill("Team match");
     await field("Scheduled date").fill(date);
     await click("Save interview");
-    await view("Overview");
+    await view("Interview Process");
     await click("Start practice");
     await field("Response").fill(title + " answer");
     await click("Log practice");
@@ -446,7 +448,7 @@ test("closed application rounds keep their dates and separate histories", async 
     await app.getByText("Edit application").click();
     await field("Status").selectOption("Closed");
     await click("Save application");
-    await view("Overview");
+    await view("Interview Process");
   }
   await page.reload();
   for (const [title, date] of applications) {
@@ -469,7 +471,7 @@ test("shared question history identifies the role of each attempt", async ({
   await click("Add question");
   await field("Prompt").fill("Lead a project");
   await click("Save question");
-  await view("Overview");
+  await view("Interview Process");
   for (const role of ["Platform", "Backend"]) {
     if (role === "Backend") await view("Role: Backend");
     await click("Build manually");
@@ -501,7 +503,7 @@ test("repeated interviews retain their stage and position when reused", async ({
   await click("Add question");
   await field("Prompt").fill("Explain the solution");
   await click("Save question");
-  await view("Overview");
+  await view("Interview Process");
   await click("Build manually");
   for (const group of ["Screening", "Onsite"]) {
     if (group === "Onsite") await click("+ Add stage");
@@ -535,8 +537,8 @@ test("repeated interviews retain their stage and position when reused", async ({
   await expect(rounds.nth(1)).toContainText(last);
   await view("Questions");
   await page.getByText("Practice history (2)").click();
-  await expect(page.locator("details")).toContainText(first);
-  await expect(page.locator("details")).toContainText(last);
+  await expect(page.locator("article details")).toContainText(first);
+  await expect(page.locator("article details")).toContainText(last);
   await view("Applications");
   await click("Record application");
   await field("Application title").fill("Payments");
@@ -553,7 +555,7 @@ test("repeated interviews retain their stage and position when reused", async ({
     saved.roles[0].stages[1].interviews[1].id,
   );
   await expect(page.getByText("Linked to " + label)).toBeVisible();
-  await view("Overview");
+  await view("Interview Process");
   await expect(rounds.nth(3).locator("strong").first()).toHaveText(label);
   await expect(page.locator(".process .next-up h2")).toHaveText(label);
   await click("Start practice");
@@ -581,7 +583,7 @@ test("a cancelled recommendation keeps the open practice and refuses stale saves
   await click("Save interview");
   const other = await context.newPage();
   await other.goto(page.url());
-  await view("Overview");
+  await view("Interview Process");
   await click("Start practice");
   await field("Response").fill("Keep this answer");
   const second = controls(other);
@@ -654,7 +656,7 @@ test("coding prompts, examples and responses preserve whitespace through resume"
   await expect(field("Problem statement")).toHaveValue(text);
   await expect(field("Format, examples")).toHaveValue(detail);
   await click("Cancel");
-  await view("Overview");
+  await view("Interview Process");
   await click("Build manually");
   await page.getByLabel("Stage name").fill("Pairing");
   await page.getByLabel("Round name").fill("Pairing");
@@ -713,7 +715,7 @@ test("same-day application interviews keep distinct labels and evidence", async 
   await page.getByText("Reschedule").nth(1).click();
   await expect(dialog).toContainText(second);
   await click("Cancel");
-  await view("Overview");
+  await view("Interview Process");
   const cards = page.locator(".process article");
   for (const [index, label] of [first, second].entries()) {
     await cards.nth(index).getByText("Practice round").click();
@@ -794,7 +796,7 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   await field("Recruiter").fill("Coding");
   await field("Scheduled date").fill("2035-10-10");
   await click("Save interview");
-  await view("Overview");
+  await view("Interview Process");
   await click("Start practice");
   await field("Response").fill("Original work");
   await click("Log practice");
@@ -802,7 +804,7 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   await click("Reschedule");
   await field("Expected interview").selectOption({ label: "Coding" });
   await click("Save interview");
-  await view("Overview");
+  await view("Interview Process");
   await page.reload();
   const historical = page
     .getByRole("article")
@@ -912,7 +914,7 @@ test.describe("local day changes", () => {
       await field("Scheduled date").fill(date);
       await click("Save interview");
     }
-    await view("Overview");
+    await view("Interview Process");
     const next = page.locator(".process .next-up h2");
     await expect(next).toHaveText("Intro");
     await click("Start practice");

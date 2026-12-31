@@ -118,6 +118,7 @@ const attempt = z.object({
 });
 const schema = z
   .object({
+    answerRubrics: z.partialRecord(z.enum(["Behavioral","System design","Coding","Recruiter Screen"]),z.string().trim().min(1)).optional(),
     documents: documents.optional(),
     monitor: identity.optional(),
     restoreId: z.uuid().optional(),

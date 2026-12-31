@@ -21,6 +21,7 @@ const round = z.object({
   id: z.uuid(), name, type: z.enum(roundTypes),
   specialty: z.enum(specialties).optional(),
   minutes: minutes.optional(),
+  prep: z.string().optional(),
 });
 export const stage = z
   .object({
@@ -30,7 +31,9 @@ export const stage = z
     interviews: z.array(round).min(1),
   })
   .refine((s) => s.order !== "Single" || s.interviews.length === 1);
+export const references = ["Culture & values", "Terminology", "Technology"] as const;
 export const signal = z.object({
+  reference: z.enum(references).optional(),
   id: z.uuid(),
   name,
   example: z.string().optional(),
@@ -40,11 +43,13 @@ export const signal = z.object({
 const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]);
 export const legacyPrompt = z.object({
   id: z.uuid(),
-  type: z.enum(formats),
+  type: z.enum([...formats, "Recruiter Screen"]),
+  source: z.string().optional(),
   version: z.number().int().positive().optional(),
   focus: z.array(focus).optional(),
   criteria: z.array(z.string()).optional(),
   categoryIds: z.array(category).optional(),
+  tags: z.array(name).optional(),
   companies: z.union([z.literal("all"), z.array(z.uuid()).min(1)]).optional(),
   text: nonblank,
   detail: z.string(),
@@ -198,7 +203,7 @@ export type Practice = z.infer<typeof practice>;
 export function startPractice(
   scope: Pick<Session, "question" | "role" | "round" | "label">,
 ): Session | undefined {
-  if (scope.question.type === "Coding") return;
+  if (scope.question.type === "Coding" || scope.question.type === "Recruiter Screen") return;
   return {
     ...scope,
     question: scope.question.type === "Behavioral" ? scope.question : { ...scope.question, criteria: undefined },
