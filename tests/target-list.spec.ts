@@ -1,0 +1,93 @@
+import { test, expect } from "@playwright/test";
+import type { Application } from "../interviews";
+import type { Company } from "../plan";
+
+function company(name: string, statuses: Application["status"][], fields: Partial<Company> = {}): Company {
+  const roles = ["Platform Engineer", "Designer", "Developer Advocate"].map((title, i) => ({
+    title, id: crypto.randomUUID(), level: i ? "" : "Staff", location: "",
+  }));
+  return {
+    name, id: crypto.randomUUID(), roles,
+    applications: statuses.map((status, i) => ({
+      id: crypto.randomUUID(), title: roles[i].title, role: roles[i].id,
+      status, next: "", notes: "", schedule: [],
+    })),
+    ...fields,
+  };
+}
+
+test("company rows combine priority, application progress, cooldowns and independent views", async ({ page }, info) => {
+  const companies = [
+    company("Atlas", [], { roles: [] }),
+    company("North Labs", ["Closed"], { priority: "High", pursuit: "Rejected", cooldown: { scope: "Product" } }),
+    company("Harbor Labs", ["Applied", "Offer", "Interviewing"], { priority: "High" }),
+    company("Beacon Labs", ["Applied", "Recruiter screen"], { priority: "Medium" }),
+    company("Meridian", ["Closed"], { priority: "Low", cooldown: { scope: "Company-wide", reapply: "2027-04-08" } }),
+    company("Pine", ["Applied"], { priority: "Low" }),
+    company("Lumen", ["Closed"], { archived: true, pursuit: "Rejected" }),
+  ];
+  await page.goto("/targets");
+  await page.evaluate(companies => localStorage.setItem("offerbound.plan.v2",
+    JSON.stringify({ companies, selected: null, attempts: [] })), companies);
+  await page.reload();
+  const rows = page.getByRole("article");
+  await expect(rows).toContainText(["Harbor Labs", "North Labs", "Beacon Labs", "Meridian", "Pine", "Atlas"]);
+  await expect(rows).toContainText(["Offer", "Rejected", "Interviewing", "Researching", "Applied", "Researching"]);
+  await expect(rows.first()).toContainText("Platform Engineer · Staff");
+  await expect(rows.first()).toContainText("Designer");
+  await expect(rows.first()).toContainText("+1 more");
+  await expect(rows.first()).not.toContainText("Developer Advocate");
+  await expect(rows.nth(1)).toContainText("Cooldown unconfirmed · Product");
+  await expect(rows.nth(3)).toContainText("Reapply Apr 8, 2027 · Company-wide");
+  await expect(rows.last()).toContainText("No roles yet");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("targets.png"), fullPage: true });
+  const search = page.getByLabel("Search targets");
+  const status = page.getByLabel("Filter by status");
+  await search.fill("LABS");
+  await status.selectOption("Interviewing");
+  await expect(rows).toHaveCount(1);
+  await page.getByText("Beacon Labs", { exact: true }).click();
+  await page.getByText("All targets").click();
+  await expect(search).toHaveValue("LABS");
+  await expect(status).toHaveValue("Interviewing");
+  await page.getByRole("button", { name: /Archived/ }).click();
+  await expect(search).toHaveValue("");
+  await status.selectOption("Rejected");
+  await search.fill("lum");
+  await page.getByText("Lumen", { exact: true }).click();
+  await page.getByText("All targets").click();
+  await expect(search).toHaveValue("lum");
+  await expect(status).toHaveValue("Rejected");
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: /Active/ }).click();
+  await expect(search).toHaveValue("LABS");
+  await status.selectOption("Applied");
+  await expect(rows).toHaveCount(0);
+  await page.getByText("Clear filters").click();
+  await expect(rows).toHaveCount(6);
+  await expect(search).toHaveValue("");
+  await expect(status).toHaveValue("");
+});
+
+test("add a name alone or a role with level and priority", async ({ page }, info) => {
+  await page.goto("/targets");
+  for (const name of ["Summit", "Valley"]) {
+    await page.getByText("Add target").click();
+    await page.getByLabel("Company name").fill(name);
+    if (name === "Valley") {
+      await page.getByLabel("Role (optional)").fill("Platform Engineer");
+      await page.getByLabel("Level (optional)").fill("Staff");
+      await page.getByLabel("Priority (optional)").selectOption("High");
+      await page.screenshot({ path: info.outputPath("add.png"), fullPage: true });
+    }
+    await page.getByText("Save target").click();
+    await page.getByText("All targets").click();
+  }
+  await page.reload();
+  const rows = page.getByRole("article");
+  await expect(rows).toContainText(["Valley", "Summit"]);
+  await expect(rows).toContainText(["High", "Unset"]);
+  await expect(rows).toContainText(["Platform Engineer · Staff", "No roles yet"]);
+  await expect(rows).toContainText(["Researching", "Researching"]);
+});

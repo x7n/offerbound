@@ -188,7 +188,7 @@ test("save a company, add a role later, reuse its settings and keep standalone t
   await page.getByLabel("Company name").fill("Harbor Labs");
   await page.getByText("Save target").click();
   await page.getByText("All targets").click();
-  await expect(page.getByText("Company only")).toBeVisible();
+  await expect(page.getByText("No roles yet")).toBeVisible();
   await page.getByRole("link", { name: "Add role" }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
   const [company] = (await plan(page)).companies;
@@ -202,7 +202,8 @@ test("save a company, add a role later, reuse its settings and keep standalone t
   await page.getByText("Save role").click();
   await page.getByText("All targets").click();
   await page.getByText("Add target").click();
-  await page.getByLabel("Role (optional)").fill("Product Man");
+  await page.getByText("Save a role only").click();
+  await page.getByLabel("Role title").fill("Product Man");
   await page.getByRole("option", { name: /Product Manager/ }).click();
   await page.getByText("Save target").click();
   await expect(page.getByText("Role only")).toBeVisible();

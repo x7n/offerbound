@@ -1,3 +1,4 @@
+import { targetFields } from "../targetList";
 import { normalizeName } from "../NameLookup";
 import { defaults } from "../preferences";
 import { z } from "zod";
@@ -56,6 +57,7 @@ const v2 = schema.extend({
   versions: z.array(version.safeExtend({ savedAt: z.iso.datetime({ precision: 3 }) })),
   schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
   companies: z.array(company.extend({
+    ...targetFields,
     runbookVersion: z.int().positive().optional(), signals: z.array(signal).optional(),
     reuse: z.array(reuse).optional(), sessions: z.array(fullSession).optional(),
   })),

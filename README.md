@@ -12,23 +12,26 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   freely. Independent practice shows coverage after your first saved answer.
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
-- **Targets** lets you search by company name or role title. The filter
-  stays in memory as you navigate and clears on reload or when you save
-  a role-only target. Choose **Add target** and use arrow
-  keys and Enter to choose a local suggestion, or type a private name.
-  Capitalization and extra spaces don't make a company name unique.
-  New company names matching a suggestion use its spelling when saved.
-  **Save target** opens the company with an optional role. Leave the
-  company blank to keep a role-only entry on the shortlist. It stays
-  separate even if you later add the same title to a company. Cancelling
-  **Add target** returns you to the shortlist. To attach a role later,
-  choose **Add role** on a saved company in the shortlist. Cancelling
-  **Add role** leaves the company overview open.
-  Use **View company** to reopen the overview or **Practice** to
-  browse questions for the whole company. Choose **Independent practice**
-  to practice outside all targets. Each company and its roles start with
-  no goal and unassessed proficiency. Starter coverage appears in Targets
-  when you set a goal or save a starter answer. Choose **Add role** to
+- **Targets** lists companies by priority, then name. Search by company or
+  role and combine it with a status filter. **Active** and **Archived**
+  remember their own filters while you navigate, until reload. Saving a
+  target clears the active filters. Select a company to open its overview
+  or a listed role to open that role. **All targets** returns to the list.
+  **Add target** requires only a company name. Optionally enter a role,
+  level and priority. Use arrow keys and Enter to choose a local suggestion,
+  or type a private name. Capitalization and extra spaces don't make a
+  company name unique. A matching suggestion supplies the saved spelling.
+  **Save target** opens the company. Choose **Save a role only** before
+  entering a company to keep a separate role without a company.
+  The furthest application stage wins. Accepted offers count as Offer and
+  recruiter screens as Interviewing. Closed alone does not establish
+  rejection. Without active applications, the list uses the recorded
+  pursuit outcome or defaults to Researching. A cooldown can apply in
+  either case. A missing reapply date means confirmation is pending.
+  Use **Practice** for company questions or **Independent practice** for
+  practice outside all targets. Each company and its roles start with no
+  goal and unassessed proficiency. Open the workspace to see practice
+  coverage. Choose **Add role** to
   type a title or select a suggestion. Your saved titles at this company
   appear first. General suggestions are examples only. Level and location
   are optional and independent of the title.

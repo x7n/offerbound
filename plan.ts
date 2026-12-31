@@ -1,3 +1,4 @@
+import { targetFields } from "./targetList";
 import { documents } from "./resume/documents";
 import { defaults } from "./preferences";
 import { followedRole, identity, preferences, projection, syncBody } from "./watches";
@@ -78,6 +79,7 @@ const role = z.object({
   goal: goal.optional(),
 });
 const company = z.object({
+  ...targetFields,
   monitor: preferences.optional(),
   restoredWatch: preferences.optional(),
   id: z.uuid(),

@@ -1,0 +1,113 @@
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  column-gap: 18px;
+}
+.fields input, .fields select { font-weight: 400; min-height: 42px; }
+.fields input { max-width: none; }
+.tools, .tools > div, .person, .priority, .status, .actions, .empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tools, .empty { flex-wrap: wrap; justify-content: space-between; }
+.tools { margin: 26px 0 12px; }
+.tools input, .tools select { margin: 0; min-height: 42px; }
+.tools input { width: 240px; }
+.tools select { width: 148px; }
+.tools button { min-height: 42px; padding-inline: 14px; }
+.tools button[aria-pressed=false] { background: transparent; color: var(--muted); }
+.tools button[aria-pressed=false]:hover { background: var(--accent-bg); color: var(--accent); }
+.list {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  margin-bottom: 10px;
+}
+.labels, .row {
+  display: grid;
+  grid-template-columns: 1.55fr .7fr .86fr 1.6fr 92px;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 20px;
+}
+.labels {
+  background: color-mix(in srgb, var(--canvas) 56%, var(--panel));
+  border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  padding-block: 12px;
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.row { position: relative; border-top: 1px solid var(--line); }
+.row:last-child { border-radius: 0 0 var(--panel-radius) var(--panel-radius); }
+.row:hover { background: color-mix(in srgb, var(--accent-bg) 30%, var(--panel)); }
+.row > *, .person > div { min-width: 0; }
+.mono {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px 12px 12px 4px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 750;
+}
+.name { display: inline; color: var(--heading); font-size: 1rem; font-weight: 680; }
+.name::after { content: ""; position: absolute; inset: 0; }
+.cooldown { color: var(--caution); font-size: var(--compact); margin-top: 3px; }
+.priority, .status { font-size: var(--compact); gap: 7px; color: var(--muted); }
+.bars { display: flex; align-items: end; gap: 2px; }
+.bars i { width: 4px; height: 6px; border-radius: 1px; background: var(--line); }
+.bars i:nth-child(2) { height: 10px; }
+.bars i:last-child { height: 14px; }
+.bars .on { background: var(--accent); }
+.status { font-weight: 650; }
+.status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.status[data-stage=Offer] { color: var(--success); }
+.status[data-stage=Applied] { color: var(--caution); }
+.status[data-stage=Interviewing] { color: light-dark(var(--progress), #a4dcff); }
+.status[data-stage=Rejected] { color: light-dark(var(--closed), #f4b3c4); }
+.roles, .roles span { color: var(--muted); }
+.roles a {
+  display: block;
+  width: fit-content;
+  position: relative;
+  min-height: 24px;
+  color: var(--ink);
+  font-weight: 450;
+  line-height: 1.65;
+}
+.roles .more { color: var(--accent); font-weight: 650; font-size: var(--compact); }
+.actions { gap: 0; color: var(--muted); }
+.actions a, .actions button {
+  position: relative;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 40px;
+  padding: 0;
+  color: var(--muted);
+}
+.actions a:hover, .actions button:hover { color: var(--accent); background: var(--accent-bg); border-radius: var(--control-radius); }
+.actions svg { width: 17px; height: 17px; }
+.empty { padding: 20px; }
+.empty + .empty, .row + .empty { border-top: 1px solid var(--line); }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 52rem) {
+  .labels { display: none; }
+  .row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 16px; }
+  .row:first-of-type { border-top: 0; border-radius: var(--panel-radius); }
+  .person { grid-column: 1 / -1; min-height: 40px; }
+  .actions { justify-self: end; align-self: start; }
+  .actions > svg { display: none; }
+  .status { justify-self: end; }
+  .roles { grid-column: 1 / -1; grid-row: 3; margin-right: 76px; align-self: center; }
+  .actions { grid-column: 2; grid-row: 3; }
+  .tools > div { width: 100%; }
+  .tools input, .tools select, .tools button { flex: 1; min-width: 0; width: 0; font-size: 1rem; }
+  .tools select { flex: 0 1 155px; }
+  .tools button { padding-inline: 6px; justify-content: center; }
+}

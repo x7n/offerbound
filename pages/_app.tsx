@@ -1,3 +1,4 @@
+import { initialFilters } from "../targetList";
 import { useHistoryIndex } from "../resume/history";
 import { Monitoring } from "../Monitoring";
 import type { AppProps } from "next/app";
@@ -30,7 +31,7 @@ export default function App({ Component, pageProps }: AppProps) {
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;
-  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState(initialFilters);
   const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<{
     message: string;
@@ -156,7 +157,7 @@ export default function App({ Component, pageProps }: AppProps) {
                 <RouterContext.Provider value={editor.router}>
                   <Editor
                     key={editor.router.pathname === "/applications" ? "/applications" : editor.router.asPath.split("#", 1)[0]}
-                    {...(editor.router.pathname === "/targets" && { search, setSearch })}
+                    {...(editor.router.pathname === "/targets" && { filters, setFilters })}
                     {...workspace}
                     {...(editor.router.pathname === "/assess" && { agent, showStatus: !settings })}
                     clearStatus={() => {
