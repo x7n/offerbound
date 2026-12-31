@@ -1015,7 +1015,7 @@ test("shared company names and scoped removal preserve other companies and saved
   await dialog.getByText("Cancel").click();
   await expect(remove).toBeFocused();
   await cedar.locator(".company-head").click();
-  await expect(cedar.getByLabel("Story", { exact: true })).toHaveValue("Drafted release notes.");
+  await expect(cedar.getByRole("textbox", { name: "Story", exact: true })).toHaveValue("Drafted release notes.");
   await expect(cedar.getByText("Built a release dashboard.", { exact: true }).first()).toBeVisible();
   await expect(cedar.getByText("Edit role")).toHaveCount(2);
   await remove.click();
