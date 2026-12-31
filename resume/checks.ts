@@ -437,7 +437,7 @@ function groundedReport(task: CheckTask, value: unknown, fromServer: boolean): R
 
 // Keep advice after a rewrite only where its cited text is untouched.
 export function carryReport(saved: Report | null | undefined, before: CheckTask, after: CheckTask): SavedCheck["report"] {
-  if (!saved) return saved;
+  if (!saved) return;
   const text = (task: CheckTask, { itemId, storyId }: Cited) => {
     const item = task.items.find(i => i.itemId === itemId);
     return JSON.stringify(storyId === null ? item?.fields : item?.stories?.find(s => s.storyId === storyId));

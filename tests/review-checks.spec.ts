@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { connectSyntheticAgents } from "./profiles";
 import { checkSelection, planChecks, relatedRecheck, relatedResult, retryChecks, rewriteCheck, summaryCheck, withPriorFindings } from "../resume/checkSelection";
 import {
+  carryReport,
   findings,
   checkRequest,
   checkMessage,
@@ -1810,6 +1811,16 @@ test("only the last request reports, citing verified results from earlier reques
     { evidence: { itemId: role.itemId, ...evidence }, problem: "The result is missing.", nextStep: "Add the audience." }] } })!.report!;
   expect(priority(story).priorities).toHaveLength(1);
   expect(priority({ storyId: null, fieldId: "heading", quote: "Cedar Labs" }).priorities).toHaveLength(1);
+  const skills = selected.task.items.find(i => i.section === "skills")!;
+  const last = { ...requests[1], task: { ...requests[1].task, items: requests[1].task.items.filter(i => i.itemId !== "skills") } };
+  const labeled = withPriorFindings(last, [skills], [pass(skills)]).input;
+  expect(checkRequest.safeParse(labeled).success).toBe(true);
+  expect(labeled.task.priorFindings).toMatchObject([{ itemId: "skills", section: "skills" }]);
+  for (const quote of ["Skills", ""])
+    expect(validateChecks(labeled.task, { records: [], report: { ...report, priorities: [
+      { evidence: { itemId: "skills", storyId: null, fieldId: "heading", quote }, problem: "AI practice is missing.", nextStep: "Add it." }] } })!.report)
+      .toMatchObject({ priorities: [], omitted: 1 });
+  expect(validateChecks(labeled.task, { records: [], report: { ...report, assessment: "The “Skills” text is thin." } })!.report).toBeUndefined();
   // Text the last request never saw cannot be cited.
   expect(priority({ ...story, quote: "Documented each release." })).toMatchObject({ priorities: [], omitted: 1 });
   // A retry reports again, even when the original last batch already finished.
@@ -1986,6 +1997,12 @@ test("the full report opens in the approved order and follows an applied rewrite
   await earlier.locator("summary").click();
   await expect(earlier).toContainText("Fix first 1 · “Built release tools.” · The strongest story has no result.");
   await expect(earlier).toContainText("Fact to confirm · Who used the release tools?");
+});
+
+test("a rewrite carries a saved report but never the reason one is missing", () => {
+  const { task } = checkSelection(fixture(), true);
+  expect(carryReport(fullReport(task), task, task)).toMatchObject({ revised: true });
+  expect(carryReport(null, task, task)).toBeUndefined();
 });
 
 test("a missing report is explained and evaluations in the earlier format stay as they were", async ({ page }) => {

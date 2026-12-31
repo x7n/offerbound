@@ -333,7 +333,7 @@ export function withPriorFindings(input: CheckRequest, items: CheckItem[], recor
     const entry: PriorFinding = {
       itemId: item.itemId,
       section: item.section,
-      heading: item.fields.find(f => f.fieldId === "heading")?.text ?? item.context,
+      heading: item.fields.find(f => f.fieldId === "heading")?.text ?? "",
       verdict: row.review?.verdict ?? null,
       findings: row.review?.recommendations ?? findings(row).map(gap => ({
         action: "gap",
