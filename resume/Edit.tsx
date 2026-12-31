@@ -35,6 +35,8 @@ export function Field({
   label,
   value,
   update,
+  initialEditing = false,
+  action,
   multiline = false,
   hideEmpty = false,
   disabled = false,
@@ -42,11 +44,13 @@ export function Field({
   label: string;
   value: string;
   update: (value: string) => void;
+  initialEditing?: boolean;
+  action?: string;
   multiline?: boolean;
   hideEmpty?: boolean;
   disabled?: boolean;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(initialEditing);
   const trigger = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const control = useRef<HTMLLabelElement>(null);
@@ -63,7 +67,13 @@ export function Field({
   return editing ? (
     <div
       onKeyDown={(e) => {
-        if (e.key === "Escape" || (!multiline && e.key === "Enter")) done();
+        if (e.key === "Escape" || (!multiline && e.key === "Enter")) {
+          if (action) {
+            if (e.nativeEvent.isComposing) return;
+            e.preventDefault();
+          }
+          done();
+        }
       }}
     >
       <label ref={control}>
@@ -80,11 +90,15 @@ export function Field({
     <button
       ref={trigger}
       disabled={disabled}
-      className="resume-field"
+      className={action ? undefined : "resume-field"}
       onClick={() => setEditing(true)}
     >
-      <small>{label}</small>
-      <span>{value || "Add detail"}</span>
+      {action ?? (
+        <>
+          <small>{label}</small>
+          <span>{value || "Add detail"}</span>
+        </>
+      )}
     </button>
   );
 }

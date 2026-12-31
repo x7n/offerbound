@@ -225,6 +225,31 @@
     background: var(--accent-bg);
     color: var(--accent);
   }
+  .company-head:has(+ .work-company) { border-radius: 14px 14px 0 0; }
+  .company-head[aria-expanded="false"] + .work-company {
+    border-radius: 0 0 13px 13px;
+  }
+  .work-company {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-top: 0;
+    padding: 0 8px 8px;
+    row-gap: 0;
+    align-items: end;
+  }
+  .work-company > div {
+    display: flex;
+    flex: 1 1 16rem;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+  }
+  .work-company label {
+    flex: 1 1 10rem;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+  .work-company label input { margin-bottom: 0; }
   .company-head .pill {
     margin-left: auto;
     background: var(--panel);
