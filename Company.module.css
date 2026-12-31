@@ -114,6 +114,9 @@
   .workspace :global(.panel) {
     padding: 16px;
   }
+  .workspace :global(.bank-filters) {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .tabs {
     gap: 0 16px;
     font-size: 15px;

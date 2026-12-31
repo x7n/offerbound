@@ -221,7 +221,11 @@ and cannot be removed. Choose **Save process** to apply your changes.
 Selecting a role narrows preparation. Other company views
 include all roles unless you filter questions or browse from a round.
 Use **Runbook** to edit company references and their sources for all roles,
-alongside signals, examples and private notes. Under **Answer rubrics**,
+alongside signals, examples and private notes. When you approve company
+checks for behavioral or system design feedback, the model can receive
+these references, sources, notes and examples.
+
+Under **Answer rubrics**,
 customize the criteria for each question type across all companies.
 To undo a customization, choose **Restore default** and **Save rubric**.
 Custom rubrics are for reference only. Automated evaluation does not yet
@@ -267,8 +271,8 @@ For behavioral questions, write your answer or choose **Start from a
 private story** and confirm the text to copy. For optional feedback,
 [set a tested default model](#optional-local-agents), then choose
 **Evaluate answer**. Review the model, request count and text before
-**Approve and send**. Company checks can share private runbook notes and
-examples. Choose **Improve with agent** on a finding to add evidence.
+**Approve and send**. Choose **Improve with agent** on a finding to add
+evidence.
 Unsent evidence stays in the editor. Copy it before leaving or returning
 to evaluation. Choose **Propose rewrite** to review a separate request.
 **Apply rewrite** replaces your answer.
