@@ -2413,7 +2413,10 @@ for (const roleOnly of [false, true]) test("fresh launch reload keeps the select
   const { click, state } = await seed(page);
   if (roleOnly) await page.goto("/practice");
   const list = page.url();
-  if (roleOnly) await page.locator("article").filter({ hasText: "Other team" }).getByRole("button", { name: /Platform Engineer/ }).click();
+  if (roleOnly) {
+    await click("Practice: Other team");
+    await page.getByRole("button", { name: /^Role: Platform Engineer/ }).click();
+  }
   else await click(question.text);
   const field = page.getByLabel("Situation");
   const picker = page.getByLabel("Target level");
@@ -2490,10 +2493,10 @@ for (const past of [false, true]) test("confirmed question bank restart selects 
   const list = past ? "/practice" : "/practice?company=" + company.id + "&role=" + company.roles[1].id;
   await page.goto(list);
   const field = page.getByLabel("Situation");
-  await click(prompt);
+  await click("Practice: " + prompt);
   await field.fill(answer);
   await click("Submit answer");
-  await click(prompt);
+  await click("Practice: " + prompt);
   await field.fill("Replace this");
   await page.getByLabel("Target level").selectOption("Staff");
   await field.fill("Keep this");
@@ -2507,13 +2510,17 @@ for (const past of [false, true]) test("confirmed question bank restart selects 
     }, key);
     await page.reload();
   }
+  if (!past) await page.getByRole("button", { name: /^Details: Other team/ }).click();
   await page.getByText(past ? "Past questions (1)" : "Practice history (1)").click();
   page.once("dialog", dialog => dialog.accept());
   await click("Restart from this version");
-  if (past) await page.getByRole("button", { name: /Resume Describe.*Restarted/ }).click();
-  else {
+  if (past) {
+    await page.getByText("Other drafts (2)").click();
+    await page.getByRole("button", { name: /Resume Describe.*Restarted/ }).click();
+  } else {
     await page.goto("/practice");
-    await page.locator("article").filter({ hasText: prompt }).getByRole("button", { name: /Platform Engineer/ }).click();
+    await click("Practice: " + prompt);
+    await page.getByRole("button", { name: /^Role: Platform Engineer/ }).click();
   }
   await expect(field).toHaveValue(answer);
   if (!past) {
@@ -2568,8 +2575,9 @@ for (const scope of ["independent", "role", "round"] as const) {
     if (scope === "round") await page.goto(url + "&view=Questions&round=" + stages[0].interviews[1].id);
     else await page.goto("/practice");
     if (scope === "role") {
-      await page.locator("article").filter({ hasText: "Other team" }).getByRole("button", { name: /Platform Engineer/ }).click();
-    } else await click(question.text);
+      await click("Practice: Other team");
+      await page.getByRole("button", { name: /^Role: Platform Engineer/ }).click();
+    } else await click((scope === "round" ? "" : "Practice: ") + question.text);
     const field = page.getByLabel("Situation");
     const picker = page.getByLabel("Target level");
     const original = await picker.inputValue();

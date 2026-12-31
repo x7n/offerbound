@@ -10,18 +10,45 @@ Public changes belong in
 
 ## Question Bank at `/practice`
 
-- QB-1 and QB-2. The global list shows each private ID once. Company, type
-  and behavioral category filters intersect. Global Add starts with All
+- QB-1 and QB-2. The global list shows each private ID once, eight per
+  page. Search, company, type and behavioral category intersect. Details
+  and Practice are separate actions. Coding and Recruiter Screen are view
+  only. Global Add starts with All
   companies, including future targets. A company view starts with that
   company. Editing either projection updates the original versioned record.
   Legacy records stay with their original company and retain its role rules.
 - QB-3 and PH-1. Unfiltered practice is independent. Choosing a company
   uses that company’s sessions and runbook. A role-only prompt requires a
-  matching role or an explicit role choice. The URL keeps filters and launch
-  context for Back and reload. The saved draft retains its prompt snapshot.
-- PH-2. Private history follows the attempt context. Starter questions keep
-  their catalog IDs, existing deep links, Today coverage and assessment links.
-  A global starter launch leaves the current target selection intact.
+  matching role or an explicit role choice. The URL keeps the search,
+  filters, page and launch context for Back and reload. The saved
+  draft retains its prompt snapshot.
+- PH-2. Private history follows the attempt context. Starter questions are
+  not listed in the bank. They keep their catalog IDs, existing deep links,
+  Today coverage and assessment links. Starter history below the list shows
+  independent attempts under All companies. Choosing a company shows its
+  company-wide and role attempts, labeled by role. A link with a role shows
+  only that role's attempts.
+
+### One answer workspace
+
+For [#96](https://github.com/x7n/offerbound/issues/96), Question Bank and
+Company Questions both render [PracticeWorkspace](../PracticeWorkspace.tsx)
+through `Questions` in [CompanyLibrary](../CompanyLibrary.tsx). They already
+shared the editors, sessions and canonical question. The bank page lacked the
+Company styles, so headings, notes and controls had different sizes. It now
+uses the same style wrapper. The Company workflow is unchanged.
+
+- The company filter is the explicit target choice in the bank. It selects
+  company scope without a role. Choose a role from a role-specific question
+  or start from the company to attach one.
+- Independent and company attempts at one question never share a draft or
+  history. Round coverage still requires a round launch.
+- Search, filters and pages update the list in place, so typing keeps focus.
+  Back to questions also returns focus to the question.
+- Starter questions keep their existing single-response form. Moving their
+  attempts into this workspace would change saved history and coverage.
+- The list holds only local questions. Public catalog entries and their
+  publishing flow remain in [#17](https://github.com/x7n/offerbound/issues/17).
 
 ## Launch and persistence
 
@@ -29,8 +56,9 @@ Public changes belong in
   roles. Trim-check the prompt, preserve formatting and snapshot its type,
   details, source, tags, selected criteria and version. Empty role lists
   mean all roles in this company.
-- QB-3 and QB-4. Select a prompt or its practice button to open the
-  saved draft or start writing immediately ([#70](https://github.com/x7n/offerbound/issues/70)).
+- QB-3 and QB-4. In a company, select a prompt or its practice button. In
+  the bank, choose Practice or Resume. Either opens the
+  saved draft or a new answer, ready for writing ([#70](https://github.com/x7n/offerbound/issues/70)).
   Back to questions restores the list and filters. A shared prompt keeps
   one ID. The selected company owns this attempt, independent of which
   company owns the question. Browse questions
@@ -108,6 +136,8 @@ Public changes belong in
 
 Run `npm test -- tests/behavioral.spec.ts tests/interviews.spec.ts` after
 building. Both Playwright projects cover bank scope, history and agent consent.
+`tests/question-bank.spec.ts` compares the text, size and typography of the
+workspace controls from both entry points for each question type.
 For a synthetic live run, start the loopback server with `PORT` set to a
 dedicated port. Set `OFFERBOUND_LIVE=1` and `OFFERBOUND_TEST_PORT` to use
 that server and run `npm test -- tests/behavioral.spec.ts --workers=1`

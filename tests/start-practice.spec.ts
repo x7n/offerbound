@@ -104,7 +104,7 @@ test("company prompts launch directly and keep practice in the chosen company", 
   await expect(field("Out of scope")).toHaveValue("Billing");
   await link("Question Bank").click();
   await expect(page.getByRole("heading", { name: "Question Bank" })).toBeVisible();
-  await page.locator("a.row").first().click();
+  await button("Practice: " + shared.text).click();
   await expect(page.getByLabel("Your response")).toBeEditable();
   expect(calls).toEqual([]);
 });

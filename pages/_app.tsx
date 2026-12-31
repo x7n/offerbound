@@ -4,7 +4,7 @@ import { Monitoring } from "../Monitoring";
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import Link from "next/link";
-import { useRouter } from "next/router";
+import { useRouter, type NextRouter } from "next/router";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import { ChevronDown, CircleCheck, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -23,6 +23,13 @@ const sections = {
   "/practice": "Question Bank",
   "/agents": "Settings",
 };
+
+// Search, filters and pages update the bank in place. Keeping one key for them
+// preserves typing and focus. Opening an answer still starts a fresh view.
+function updatesInPlace({ pathname, query }: NextRouter) {
+  return pathname === "/applications" || (pathname === "/practice" &&
+    !["question", "answer", "draft", "submission"].some(key => key in query));
+}
 
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
@@ -65,7 +72,7 @@ export default function App({ Component, pageProps }: AppProps) {
   if (!settings && (editor.router !== router || editor.Component !== Component))
     setEditor({ Component, router });
   const Editor = editor.Component;
-  const pageKey = router.pathname === "/applications" ? router.pathname : router.asPath;
+  const pageKey = updatesInPlace(router) ? router.pathname : router.asPath;
   const previousPath = useRef<string | null>(null);
   useEffect(() => {
     if (!ready || previousPath.current === pageKey) return;
@@ -74,7 +81,8 @@ export default function App({ Component, pageProps }: AppProps) {
       ? document.getElementById(fragment)
       : null;
     if (destination) destination.focus();
-    else if (previousPath.current !== null)
+    // Returning from an answer may already have focused its question.
+    else if (previousPath.current !== null && !document.activeElement?.id.startsWith("question-"))
       document.querySelector("h1")?.focus({ preventScroll: true });
     previousPath.current = pageKey;
   }, [pageKey, ready]);
@@ -169,7 +177,7 @@ export default function App({ Component, pageProps }: AppProps) {
               <div hidden={settings} inert={settings} style={{ display: settings ? "none" : "contents" }}>
                 <RouterContext.Provider value={editor.router}>
                   <Editor
-                    key={editor.router.pathname === "/applications" ? "/applications" : editor.router.asPath.split("#", 1)[0]}
+                    key={updatesInPlace(editor.router) ? editor.router.pathname : editor.router.asPath.split("#", 1)[0]}
                     {...(editor.router.pathname === "/targets" && { filters, setFilters })}
                     {...workspace}
                     {...(editor.router.pathname === "/assess" && { agent, showStatus: !settings })}
