@@ -104,7 +104,12 @@ The response ID and hosted URL must agree with the link. Custom career
 sites and embedded boards are outside this scope.
 
 A complete posting saves its company, title, plain-text description and
-available location. The posting determines the company even when you
+available location. Capture can create a role, so the normalized title
+must fit the 100-character role limit. Board listings and **Read job
+description** accept titles up to 500 characters. Reading a description
+keeps the saved title and role.
+
+The posting determines the company even when you
 paste from another company's tab. **Continue company setup** opens the
 role’s **Interview Process**.
 Company and title matching ignores case and extra spaces. Posting details
@@ -544,9 +549,10 @@ Use a private browser profile and synthetic data. Offerbound stores your
 company shortlist, role titles, levels, locations, goal dates, weekly hours
 and selected focus in localStorage. It also stores prompts, responses,
 timestamps, connection choices, assessment copies and receipts there.
-The same plan holds signals, question links, interview processes, practice
-drafts and history (including diagrams), watch preferences, openings,
-pending URLs, applications and schedules.
+The same plan holds company references, other signals, custom rubrics,
+question links, interview processes, practice drafts and history (including
+diagrams), watch preferences, openings, pending URLs, applications and
+schedules.
 See [Resume studio](#resume-studio) for resume storage. Anyone with
 access to the profile can read this data. Clearing site data erases browser
 records. First follow the [watch removal steps](#local-opening-watches)
