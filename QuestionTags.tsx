@@ -27,16 +27,22 @@ export function QuestionTags({
   const expanded = open && (categories || roles || !!search);
   const identity = (key: string) => authoring ? key.toLowerCase() : key;
   const selectedKeys = new Set(selected.map(identity));
-  const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
-    !selectedKeys.has(identity(key)) && (labelsById?.get(key) ?? title.toLowerCase()).includes(search),
+  const searchLabel = ([key, title]: [string, string]) =>
+    authoring && key.startsWith(tagPrefix) ? tagLabel(key).toLowerCase() :
+      labelsById?.get(key) ?? title.toLowerCase();
+  const matches = search || categories || roles ? Array.from(options).filter(option =>
+    !selectedKeys.has(identity(option[0])) && searchLabel(option).includes(search),
   ) : [];
-  if ((authoring || labelsById) && search) {
-    const exact = matches.findIndex(([key, title]) => (labelsById?.get(key) ?? title.toLowerCase()) === search);
+  if (authoring && search) {
+    // Both a scoring category and a shared tag can match exactly.
+    matches.sort((a, b) => Number(searchLabel(b) === search) - Number(searchLabel(a) === search));
+  } else if (labelsById && search) {
+    const exact = matches.findIndex(([key]) => labelsById.get(key) === search);
     if (exact > 0) matches.unshift(...matches.splice(exact, 1));
   }
   if (authoring || name === "companies") matches.splice(6);
   if (authoring && search && !selectedKeys.has(tagKey(search)) &&
-      !Array.from(options.values()).some(label => label.toLowerCase() === search))
+      !Array.from(options).some(option => searchLabel(option) === search))
     matches.push([tagKey(query.trim()), "Add “" + query.trim() + "”"]);
   const highlight = expanded && matches[active] ? id + "-" + active : undefined;
   useEffect(() => {

@@ -315,3 +315,39 @@ for (const type of ["Behavioral", "System design"]) {
     expect(saved.sessions).toEqual([session]);
   });
 }
+
+test("Question Bank keeps exact shared matches visible beside scoring categories", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const labels = ["Team", "Project", "Partner", "Remote", "Client", "Peer"].map(name => name + " collaboration");
+  const tags = [...labels, "Collaboration"].map(label => ({ id: id(), label }));
+  const company = { id: id(), name: "Maple", roles: [], questions: [
+    { id: id(), type: "Behavioral", text: "Describe a launch", roles: [], detail: "", tags },
+  ] };
+  await page.goto("/");
+  await page.evaluate(company => localStorage.setItem("offerbound.plan.v2",
+    JSON.stringify({ companies: [company], selected: company.id, attempts: [] })), company);
+  await page.goto("/practice");
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Add question" }).click();
+  const picker = dialog.getByPlaceholder("Type to find a category");
+  await expect(picker).toHaveCount(1);
+  await picker.fill("Collaboration");
+  await dialog.getByRole("option", { name: "Collaboration · Shared tag" }).click();
+  await picker.fill("Collaboration");
+  await picker.press("Enter");
+  await dialog.getByLabel("Remove Collaboration", { exact: true }).click();
+  await dialog.getByLabel("Question type").selectOption("System design");
+  await dialog.getByLabel("Design prompt").fill("Design a shared notebook");
+  await dialog.getByText("Save question").click();
+  await page.reload();
+  await page.locator("article").filter({ hasText: "Design a shared notebook" }).getByText("Edit question").click();
+  await expect(picker).toHaveCount(1);
+  await expect(dialog.getByLabel("Remove Collaboration", { exact: true })).toBeVisible();
+  await dialog.getByText("Cancel").click();
+  await page.goto("/targets?company=" + company.id + "&view=Questions");
+  await page.getByText("More filters").click();
+  const filter = page.getByLabel("Find a category");
+  await filter.fill("Collaboration");
+  await filter.press("Enter");
+  await expect(page).toHaveURL(new RegExp("category=" + tags.at(-1)!.id));
+});
