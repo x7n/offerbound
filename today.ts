@@ -101,7 +101,7 @@ export function agenda(plan: Plan, today: string, now: string) {
         const interview = "&interview=" + item.id;
         interviews.push({
           order: interviews.length, schedule: item, round,
-          title: labels.linked ?? labels.label,
+          title: labels.linked ?? labels.name,
           context: context + " · " + labels.context,
           href: href + interview,
           prepare: base + interview + "#round-" + id,

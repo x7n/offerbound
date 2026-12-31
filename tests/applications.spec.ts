@@ -421,6 +421,7 @@ test.describe("UTC browser", () => {
     const schedule = ["System design", "Architecture review", "Outside the week"].map((name, i) => ({
       name, id: id(), date: ["2035-01-01", "2035-01-07", "2035-02-08"][i], time: "10:30",
     }));
+    schedule.push({ ...schedule[0], id: id(), date: "2035-03-01" });
     const loop = { ...offer, id: id(), status: "Interviewing", next: "", followUp: undefined, schedule };
     const company = {
       id: id(), name: "Beacon Systems", roles: [role],
@@ -433,6 +434,8 @@ test.describe("UTC browser", () => {
     await page.reload();
     const agenda = page.locator(".agenda");
     await expect(agenda).toContainText(offer.next);
+    await expect(agenda.locator(".hero h2")).toHaveText("System design");
+    await expect(agenda.locator(".hero p")).toContainText("Interview 1");
     await expect(page.getByRole("link", { name: "Start practice" })).toHaveAttribute(
       "href", "/practice?independent=1",
     );
