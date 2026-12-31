@@ -17,7 +17,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   level and combine the search with a status filter. Each row shows up to
   two roles. Search includes all roles, even those behind **+N more**.
   Select a company or **+N more** to open its overview, or select a listed
-  role to open that role. **All targets** returns to the list.
+  role to open its **Interview Process**. **All targets** returns to the
+  filtered list.
   **Active** and **Archived** keep separate searches and status filters
   until reload. If nothing matches, choose **Clear filters** to reset the
   current view. Saving a target switches to **Active** and clears its filters.
@@ -171,9 +172,10 @@ exact evidence and select **Approve and send** to recheck it.
 ## Company workspace
 
 **Overview** shows the next scheduled interview above active applications
-and roles. Choose **Open round** to see the appointment. Without active
-applications, review the roles you’re researching or use **Get started**
-to add a role, set up its process or save a question. Use the priority
+and roles. Choose **Open round** to see the appointment. When no applications
+are active, the roles you’re researching appear before any accepted offers.
+If you see **Get started**, use it to add a role, set up its process or
+save a question. Use the priority
 menu beside the company name to change its ranking in Targets.
 
 Select a role to open **Interview Process**. Choose **Edit process** to
@@ -238,8 +240,11 @@ company, select roles to limit the prompt there. Remove all role chips to
 make it company-wide. Other selected companies see it company-wide.
 
 Combine **Type** and **Role** with a category under **More filters**.
-Search by tag or behavioral category. A specific role includes company-wide
-prompts. Choose **Company-wide only** to exclude role-specific prompts.
+Search by tag or behavioral category. Type a full tag name and press Enter
+to select it ahead of partial matches. If a submission matches the
+filters but the current question no longer does, look under **Past questions**.
+Selecting a role includes company-wide prompts. Choose **Company-wide only**
+to exclude role-specific prompts.
 **Practice question** opens a behavioral response or a
 [system design](docs/system-design-practice.md). Coding and Recruiter
 Screen questions can be saved and edited without an answer workspace.

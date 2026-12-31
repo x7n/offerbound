@@ -717,7 +717,7 @@ export type ProcessRequest = { controller: AbortController; isCurrent: () => boo
 
 export function ProcessEditor({
   children,
-  processDraft: active,
+  processDraft: activeRef,
   ...props
 }: Props & { children: ReactNode; processDraft: RefObject<ProcessRequest | null> }) {
   const { events } = useRouter();
@@ -734,18 +734,18 @@ export function ProcessEditor({
   const runbook = savedInterviewRunbook(props.plan.documents);
   const consent = modelConsentKey(props.plan, agent);
   useEffect(() => () => {
-    active.current?.controller.abort();
-    active.current = null;
-  }, [active]);
+    activeRef.current?.controller.abort();
+    activeRef.current = null;
+  }, [activeRef]);
   function stop() {
-    active.current?.controller.abort();
-    active.current = null;
+    activeRef.current?.controller.abort();
+    activeRef.current = null;
     setDraft(undefined);
     setRunning(undefined);
     setError("Stopped. Already sent text cannot be recalled.");
   }
   async function send() {
-    if (active.current) return;
+    if (activeRef.current) return;
     const coach = { kind: "process", description: description.trim(), runbook };
     if (!coach.description)
       return setError("Describe at least one interview stage.");
@@ -765,12 +765,12 @@ export function ProcessEditor({
       return setError("This process changed. Reopen it before drafting.");
     const controller = new AbortController();
     const request = { controller, isCurrent: workspace.isCurrent };
-    active.current = request;
+    activeRef.current = request;
     setDraft({ description: coach.description, stages: [], notes: [], generated: "new" });
     setError("");
     const { provider, engine } = agent;
     function cancelOnNavigation() {
-      if (active.current === request) stop();
+      if (activeRef.current === request) stop();
     }
     events.on("routeChangeStart", cancelOnNavigation);
     const url = location.href;
@@ -796,9 +796,9 @@ export function ProcessEditor({
       });
     }
     function useLocal() {
-      if (active.current !== request) return;
+      if (activeRef.current !== request) return;
       controller.abort();
-      active.current = null;
+      activeRef.current = null;
       setRunning(undefined);
       if (stale()) {
         setDraft(undefined);
@@ -867,8 +867,8 @@ export function ProcessEditor({
       );
     } finally {
       events.off("routeChangeStart", cancelOnNavigation);
-      if (active.current === request) {
-        active.current = null;
+      if (activeRef.current === request) {
+        activeRef.current = null;
         setRunning(undefined);
       }
     }

@@ -43,7 +43,9 @@ attempts and explicit sharing consent. Capacity estimates are optional.
 ## Review and assessment
 
 - Expand Evaluation rubric to see the target level, competency guidance
-  and active focus areas. Unspecified anchors use the shared rubric.
+  and active focus areas. Unspecified anchors use the built-in evaluation
+  rubric. See [company workspace](../README.md#company-workspace) for the
+  separate **Answer rubrics** settings.
 - Each section can contain separate unscored checks. For example, Check
   capacity sends the capacity evidence with the brief, excluding the
   requirements answer. Editing the checked input or changing the level

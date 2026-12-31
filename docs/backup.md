@@ -78,11 +78,12 @@ and its saved versions while those links exist.
   nested. Starter catalog responses remain in `attempts`.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
-  across sessions. Only version 2 supports optional sources and shared tags
-  on questions and snapshots. Their sources and ordered tag IDs and labels
-  must agree for the same question version. Within a question, tag IDs and
-  case-insensitive labels must be unique. Across questions and snapshots in the combined workspace, each
-  ID must keep one label ignoring case. Different IDs can share a label.
+  across sessions. Recruiter Screen questions require version 2, as do
+  optional sources and shared tags on questions and snapshots. Sources and
+  ordered tag IDs and labels must agree for the same question version.
+  Within a question, tag IDs and case-insensitive labels must be unique.
+  Across questions and snapshots in the combined workspace, each tag ID
+  must keep one label ignoring case. Different IDs can share a label.
   Behavioral sessions can include pasted or linked stories.
   For System Design, version 1 includes only saved answer text and private
   question focus areas. Topics, checks, priorities and guidance for Junior,
