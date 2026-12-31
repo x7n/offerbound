@@ -674,6 +674,17 @@ shared records, review snapshots, receipts and approved text history.
 Use a private profile, one editing tab and synthetic material.
 Wait for **Saved in this browser**.
 If saving fails, check storage and other tabs, then choose **Retry save**.
+
+In **Structured**, select a section heading to collapse or reopen it.
+Longer stories in **Work Experience** start with a preview of up to two lines.
+Expand each story separately to read or edit it. With a section or story
+heading focused, press Enter or Space to toggle it. Section links and
+links in findings open their destinations automatically.
+
+During import and evaluation, **Follow on** opens the section or story
+being processed. Scroll or focus a section or story heading to
+pause following. Choose **Follow off** to resume.
+
 Use **Archive** to move a resume to **Archived resumes**. Choose
 **Restore resume** to return it to the active list. For a resume without
 an [application link](#applications-and-today), **Delete resume** asks
