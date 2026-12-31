@@ -477,10 +477,10 @@ at this origin. Appearance starts in Light. Choose Dark for a dark theme
 or System to follow your device. Resume Studio and the Today
 hero follow this choice. Light uses the Review Journal palette outside
 Settings. See the [Prism theme contract](docs/prism.md).
-The device clock
-sets today for goal dates, interview priority, new round practice entries
-and manual openings. **Next** in Applications also uses the device clock
-to compare interview times. URL imports use the device date when the
+The device clock sets today for goal dates, new round practice entries
+and manual openings. For interview timing and priority, see
+[Applications and Today](#applications-and-today).
+URL imports use the device date when the
 posting arrives. Saved calendar dates stay fixed. You can edit weekly hours
 without changing a saved goal date even if it is now in the past.
 Activity timestamps and the browser tab icon follow device settings.
