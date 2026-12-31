@@ -71,6 +71,8 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await dialog.getByLabel("Target role").selectOption({ index: 1 });
   await dialog.getByRole("button", { name: "Save opening" }).click();
   await expect(dialog).toHaveCount(0);
+  await page.getByLabel("Job title or location").fill("Remote");
+  await expect(page.locator(".actions").filter({ hasText: "Apply externally" })).toContainText("Saved");
   await tab(page, "Applications").click();
   const external = page.locator('article a[href$="/beacon/jobs/123"]');
   await expect(external).toHaveCount(1);
@@ -116,6 +118,34 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await page.getByText("All targets").click();
   await expect(page.getByLabel("Search targets")).toHaveValue("Bea");
   await expect(page.getByLabel("Filter by status")).toHaveValue("Interviewing");
+});
+
+test("a shared careers URL does not identify a saved requisition", async ({ page }) => {
+  const role = { id: id(), title: "Developer", level: "", location: "" };
+  const source = "https://example.test/jobs";
+  const openings = ["Remote", "London"].map(location => ({
+    id: id(), role: role.id, title: "Developer", source, location, date: "2026-01-01",
+  }));
+  const company = { id: id(), name: "Atlas", roles: [role], openings };
+  await page.goto("/");
+  await page.evaluate(({ key, company }) => {
+    localStorage.setItem(key, JSON.stringify({
+      companies: [company], selected: company.id, attempts: [],
+    }));
+  }, { key, company });
+  await page.goto("/targets?company=" + company.id);
+  await button(page, "Log application").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Application title").fill("Developer");
+  await dialog.getByLabel("Target role").selectOption(role.id);
+  await dialog.getByLabel("Posting link").fill(source);
+  await dialog.getByLabel("I applied").check();
+  await button(page, "Save application").click();
+  await expect(dialog).toHaveCount(0);
+  const saved = (await state(page)).companies[0];
+  expect(saved.openings).toHaveLength(3);
+  expect(saved.applications![0].opening).toBe(saved.openings![2].id);
+  expect(saved.openings![2].source).toBe(source);
 });
 
 test("parallel appointments, independent copy, role chips, shared references and rubric", async ({
@@ -381,7 +411,16 @@ test("equivalent imported category names filter together without changing stored
   await expect(page.getByText("First question")).toBeVisible();
   await expect(page.getByText("Second question")).toBeVisible();
   await expect(page.locator("article")).toHaveCount(2);
-  await page.locator("article").last().getByText("Edit question").click();
+  await page.locator("article").filter({ hasText: "Second question" }).getByText("Edit question").click();
+  const dialog = page.getByRole("dialog");
+  const picker = dialog.getByLabel("Search shared categories");
+  await picker.fill("scope");
+  await expect(dialog.getByRole("option", { name: "Team scope" })).toBeVisible();
+  await expect(dialog.getByRole("option", { name: /^scope$/i })).toHaveCount(0);
+  await picker.press("Escape");
+  await dialog.getByRole("button", { name: "Remove Scope", exact: true }).click();
+  await picker.fill("scope");
+  await dialog.getByRole("option", { name: "scope", exact: true }).click();
   await button(page, "Save question").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await state(page)).questions?.map((q) => q.tags)).toEqual(

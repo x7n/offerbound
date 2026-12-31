@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Company, Plan, Role } from "./plan";
 
 import { formats, roundTypes, specialties, minutes } from "./processDraft";
-export { formats, roundTypes };
+export { roundTypes };
 export const statuses = [
   "Applied",
   "Recruiter screen",
@@ -41,9 +41,10 @@ export const signal = z.object({
   notes: z.string(),
 });
 const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]);
+export const questionTypes = [...formats, "Recruiter Screen"] as const;
 export const legacyPrompt = z.object({
   id: z.uuid(),
-  type: z.enum([...formats, "Recruiter Screen"]),
+  type: z.enum(questionTypes),
   source: z.string().optional(),
   version: z.number().int().positive().optional(),
   focus: z.array(focus).optional(),

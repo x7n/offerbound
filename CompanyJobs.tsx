@@ -8,7 +8,7 @@ import Intake, { PostingDetails } from "./Intake";
 import { findOpening, postingLink, readPosting } from "./postings";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { currentLocalDate, useLocalDate } from "./LocalDate";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
@@ -138,18 +138,8 @@ export function ApplicationEditor({
             existing.role?.id !== assigned.id)
         )
           return "That posting is already saved under another target.";
-        // Generic careers pages can represent multiple distinct positions.
-        const manual =
-          link && !link.endpoint
-            ? company.openings?.find(
-                (o) =>
-                  o.role === assigned.id &&
-                  o.title === get("title") &&
-                  o.source === link.source,
-              )
-            : undefined;
         const added =
-          link && !existing && !manual
+          link && !existing
             ? {
                 id: crypto.randomUUID(),
                 role: assigned.id,
@@ -170,12 +160,7 @@ export function ApplicationEditor({
               ? { date: get("due"), done: !!get("done") }
               : undefined,
             id: app?.id ?? crypto.randomUUID(),
-            opening:
-              app?.opening ??
-              opening?.id ??
-              existing?.opening.id ??
-              manual?.id ??
-              added?.id,
+            opening: app?.opening ?? opening?.id ?? existing?.opening.id ?? added?.id,
             role: assigned.id,
             title: get("title"),
             status: get("status") as Application["status"],
@@ -487,6 +472,16 @@ function OfficialListings(ctx: Context) {
     /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([a-z0-9_-]{1,100})\/?$/i.exec(
       url.trim(),
     )?.[1];
+  const savedSources = useMemo(() => {
+    const saved = new Set<string>();
+    for (const company of ctx.plan.companies) {
+      for (const opening of company.openings ?? []) {
+        const link = postingLink(opening.source);
+        if (link?.endpoint) saved.add(link.source);
+      }
+    }
+    return saved;
+  }, [ctx.plan]);
   const matches = results?.filter((job) =>
     [job.title, job.location]
       .join(" ")
@@ -573,7 +568,7 @@ function OfficialListings(ctx: Context) {
             <a href={job.source} target="_blank" rel="noreferrer">
               Apply externally ↗
             </a>
-            {findOpening(ctx.plan, job.source) ? (
+            {savedSources.has(job.source) ? (
               "Saved"
             ) : (
               <OpeningEditor {...ctx} listing={job} />

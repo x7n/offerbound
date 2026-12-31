@@ -1410,6 +1410,7 @@ test("stopped, invalid and stale interview drafts preserve the source and manual
   await click("Back to description");
   await click("Draft with AI");
   await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/agents$/);
   await page.goBack();
   await expect(page.getByText(/Stopped. Already sent/)).toBeVisible();
   await click("Draft with AI");

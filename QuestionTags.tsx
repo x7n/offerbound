@@ -19,10 +19,12 @@ export function QuestionTags({
   const [active, setActive] = useState(-1);
   const search = query.trim().toLowerCase();
   const expanded = open && (categories || roles || !!search);
+  const identity = (key: string) => tags ? key.toLowerCase() : key;
+  const selectedKeys = new Set(selected.map(identity));
   const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
-    !selected.includes(key) && title.toLowerCase().includes(search),
+    !selectedKeys.has(identity(key)) && title.toLowerCase().includes(search),
   ).slice(0, name === "categoryIds" || name === "companies" ? 6 : undefined) : [];
-  if (tags && search && ![...selected,...options.keys()].some(tag => tag.toLowerCase() === search))
+  if (tags && search && !selectedKeys.has(search) && !Array.from(options.keys()).some(tag => identity(tag) === search))
     matches.push([query.trim(), "Add “" + query.trim() + "”"]);
   const highlight = expanded && matches[active] ? id + "-" + active : undefined;
   useEffect(() => {
@@ -34,7 +36,8 @@ export function QuestionTags({
     setActive(-1);
   }
   function toggle(key: string) {
-    onChange(selected.includes(key) ? selected.filter(k => k !== key) : [...selected, key]);
+    const value = identity(key);
+    onChange(selectedKeys.has(value) ? selected.filter(k => identity(k) !== value) : [...selected, key]);
     setQuery("");
     input.current?.focus();
     close();

@@ -116,7 +116,7 @@ const attempt = z.object({
     .default([])
     .transform((records) => records.sort(newestFirst)),
 });
-export const answerRubrics = z.partialRecord(z.enum(["Behavioral","System design","Coding","Recruiter Screen"]),z.string().trim().min(1));
+export const answerRubrics = z.partialRecord(prompt.shape.type, z.string().trim().min(1));
 const schema = z
   .object({
     answerRubrics: answerRubrics.optional(),

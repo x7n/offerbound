@@ -11,7 +11,7 @@ import { pinDrafts, restartDraft } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useEffect, useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
-import { questionBank, formats, provenance, type Prompt } from "./interviews";
+import { questionBank, questionTypes, provenance, type Prompt } from "./interviews";
 import { roleLabel, roleName } from "./readiness";
 import type { Company, Workspace } from "./plan";
 
@@ -96,7 +96,6 @@ export function Runbook({ company, update, plan, save }: Context & Pick<Workspac
   );
 }
 const categoryNames = new Map(Object.entries(categoryLabels));
-const questionTypes = [...formats,"Recruiter Screen"] as const;
 const labels = {
   "Recruiter Screen": ["Recruiter prompt","Context (optional)"],
   Behavioral: ["Prompt"],
@@ -438,7 +437,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
               companies,
               categoryIds,
               tags: data.has("tags") ? data.getAll("tags").map(String).map(label =>
-                q?.tags?.find(tag => tag.label === label) ??
+                q?.tags?.find(tag => tag.label.toLowerCase() === label.toLowerCase()) ??
                 tags.get(label.toLowerCase()) ?? { id: crypto.randomUUID(), label }) : undefined,
               source: get("source") || undefined,
               type,

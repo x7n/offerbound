@@ -2,7 +2,7 @@ import { criterion } from "./coaching";
 import { documentedSignals, signalExpectation } from "./runbook";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
-import { references, type Prompt } from "./interviews";
+import { questionTypes, references, type Prompt } from "./interviews";
 import type { Workspace } from "./plan";
 import styles from "./Company.module.css";
 
@@ -137,7 +137,7 @@ export function ReferenceSettings({
       <section className="panel">
         <h2>Answer rubrics</h2>
         <small>Shared across companies · One rubric per question type</small>
-        {(Object.keys(defaults) as Prompt["type"][]).map((type) => {
+        {questionTypes.map((type) => {
           const baseline = defaults[type];
           const text = plan.answerRubrics?.[type] ?? baseline;
           return (
