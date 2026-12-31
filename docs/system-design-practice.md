@@ -9,8 +9,10 @@ outside this workflow.
 
 ## Author and resume
 
-- QB-2. Add a private System design question. Select focus areas or use
-  Distributed cache or Analytics dashboard to add missing checks. Edit the
+- QB-2. Enter the design prompt and any constraints or areas to probe,
+  then save the question. Choose **Edit question** to open **Question focus**.
+  Select focus areas or use Distributed cache or Analytics dashboard
+  to add missing checks. Edit the
   checks, priorities and optional Junior, Senior and Staff expectations.
   Preview the prompt, constraints and exclusions before saving. Saving
   versions the brief. Existing drafts retain the previous version.
