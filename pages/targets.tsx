@@ -8,6 +8,7 @@ import NameLookup, { normalizeName } from "../NameLookup";
 import type { Workspace, Company } from "../plan";
 import {
   practiceUrl,
+  roleName,
   targetLink,
   targetUrl,
 } from "../readiness";
@@ -323,7 +324,7 @@ function Shortlist({
       <div className={styles.tools}>
         <div>
           <button aria-pressed={!archived} onClick={() => setFilters({ ...filters, view: "active" })}>
-            Active · {plan.companies.length - archivedCount}
+            Active · {plan.companies.length - archivedCount + (plan.standaloneRoles?.length ?? 0)}
           </button>
           <button aria-pressed={archived} onClick={() => setFilters({ ...filters, view: "archived" })}>
             Archived · {archivedCount}
@@ -339,7 +340,7 @@ function Shortlist({
         </div>
       </div>
       <section className={styles.list} aria-label="Companies">
-        <span className={styles.hidden} aria-live="polite">{filtered.length} companies</span>
+        <span className={styles.hidden} aria-live="polite">{filtered.length + visibleRoles.length} targets</span>
         {!!filtered.length && <div className={styles.labels} aria-hidden="true">
           <span>Company</span><span>Priority ↓</span><span>Status</span><span>Roles</span>
         </div>}
@@ -386,10 +387,11 @@ function Shortlist({
                 {!c.roles.length && "No roles yet"}
                 {c.roles.slice(0, 2).map(r => (
                   <Link key={r.id} {...targetLink(navigation, c, r)}>
-                    {r.title}{r.level && <span> · {r.level}</span>}
-                    {r.location && c.roles.some(other => other !== r &&
-                      matches(other.title, r.title) && matches(other.level, r.level)) &&
-                      <span> · {r.location}</span>}
+                    {r.title.includes("·") || r.level.includes("·") ||
+                      c.roles.some(other => other !== r &&
+                        matches(other.title, r.title) && matches(other.level, r.level))
+                      ? roleName(r)
+                      : <>{r.title}{r.level && <span> · {r.level}</span>}</>}
                   </Link>
                 ))}
                 {c.roles.length > 2 && <Link className={styles.more} {...targetLink(navigation, c)}>+{c.roles.length - 2} more</Link>}
