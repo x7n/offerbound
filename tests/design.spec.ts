@@ -1069,3 +1069,36 @@ test("conflicting legacy design checks keep history readable without proposing a
   await expect(page.getByText("Score this submission")).toHaveCount(0);
   expect((await state()).sessions[0].answer).toBe("Partition jobs by tenant.");
 });
+
+test("fresh design selection survives section and score fragments on reload", async ({ page }) => {
+  const { click, role } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  const notes = page.getByLabel("Design notes");
+  const picker = page.getByLabel("Target level");
+  await notes.fill("Senior design");
+  await picker.selectOption("Staff");
+  await notes.fill("Staff design");
+  await picker.selectOption("Senior");
+  await page.getByRole("link", { name: "High-level architecture", exact: true }).click();
+  await expect(page).toHaveURL(/#design-Architecture$/);
+  await page.reload();
+  await expect(notes).toHaveValue("Senior design");
+  await page.getByRole("link", { name: "Next · Deep dives" }).click();
+  await page.getByRole("link", { name: "Previous · High-level architecture" }).click();
+  await page.reload();
+  await expect(picker).toHaveValue("Senior");
+  await page.route("**/local-assessment", route => {
+    const feedback = { evidence: "Senior design", judgment: "Supported",
+      strength: "Defined scope", next: "What are the limits?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  await click("Evaluate full design");
+  await click("Approve and send");
+  await page.getByRole("link", { name: "Requirements / scope · 3 Meets bar" }).click();
+  await expect(page).toHaveURL(/#finding-/);
+  await page.reload();
+  await expect(notes).toHaveValue("Senior design");
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+});

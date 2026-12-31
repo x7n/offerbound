@@ -2215,6 +2215,15 @@ test("restart identifies the saved level and version across both entry points", 
     expect(confirmation.message()).toMatch(/Senior draft.*question v2.*question v1/i);
     expect((await state()).sessions).toEqual(before);
   }
+  page.once("dialog", dialog => dialog.accept());
+  await click("Restart from this version");
+  await click("Resume practice");
+  await expect(page.getByLabel("Situation")).toHaveValue(answer);
+  await expect(page.getByLabel("Target level")).toHaveValue("Senior");
+  const after = (await state()).sessions;
+  expect(after.map((s: { id: string }) => s.id)).toEqual(before.map((s: { id: string }) => s.id));
+  await page.getByLabel("Target level").selectOption("Staff");
+  await expect(page.getByLabel("Situation")).toHaveValue("Keep this Staff draft.");
 });
 
 for (const design of [false, true]) test("score directly from " + (design ? "past questions" : "changed format history"), async ({ page }) => {
@@ -2396,4 +2405,42 @@ test("fresh design practice still saves when tab storage is unavailable", async 
     { practiceLevel: "Senior", answer: "First design" },
     { practiceLevel: "Staff", answer: "Second design" },
   ]);
+});
+
+for (const past of [false, true]) test("confirmed question bank restart selects the original " +
+  (past ? "independent past question" : "role-only draft"), async ({ page }) => {
+  const { click, state } = await seed(page);
+  const company = await state();
+  const prompt = past ? question.text : "Other team";
+  const list = past ? "/practice" : "/practice?company=" + company.id + "&role=" + company.roles[1].id;
+  await page.goto(list);
+  const field = page.getByLabel("Situation");
+  await click(prompt);
+  await field.fill(answer);
+  await click("Submit answer");
+  await click(prompt);
+  await field.fill("Replace this");
+  await page.getByLabel("Target level").selectOption("Staff");
+  await field.fill("Keep this");
+  await click("Back to questions");
+  await expect(page).toHaveURL(list);
+  if (past) {
+    await page.evaluate(key => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].questions.shift();
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, key);
+    await page.reload();
+  }
+  await page.getByText(past ? "Past questions (1)" : "Practice history (1)").click();
+  page.once("dialog", dialog => dialog.accept());
+  await click("Restart from this version");
+  if (past) await page.getByRole("button", { name: /Resume Describe.*Restarted/ }).click();
+  else {
+    await page.goto("/practice");
+    await page.locator("article").filter({ hasText: prompt }).getByRole("button", { name: /Platform Engineer/ }).click();
+  }
+  await expect(field).toHaveValue(answer);
+  await page.getByLabel("Target level").selectOption("Staff");
+  await expect(field).toHaveValue("Keep this");
 });

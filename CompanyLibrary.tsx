@@ -204,6 +204,52 @@ type BankProps = Pick<Workspace, "plan" | "save"> & {
   update?: Context["update"];
 };
 
+function answerEntryKey() {
+  const navigation = (window as Window & { navigation?: {
+    currentEntry: NavigationHistoryEntry | null;
+    entries(): NavigationHistoryEntry[];
+  } }).navigation;
+  let entry = navigation?.currentEntry;
+  if (!navigation || !entry?.url?.includes("#")) return entry?.key;
+  const history = navigation.entries();
+  const location = entry.url.split("#")[0];
+  while (entry.index > 0 && entry.url?.includes("#") &&
+    history[entry.index - 1].url?.split("#")[0] === location) {
+    entry = history[entry.index - 1];
+  }
+  return entry.key;
+}
+
+function selectedDraft(key: string) {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function rememberDraft(key: string, id?: string) {
+  try {
+    if (id) sessionStorage.setItem(key, id);
+    else sessionStorage.removeItem(key);
+  } catch {
+    return;
+  }
+}
+
+type DraftScope = Pick<Session, "question" | "role" | "round">;
+
+function restartKey(owner: Company | undefined, { question, role, round }: DraftScope) {
+  return "offerbound.restart." + JSON.stringify([owner?.id, question.id, question.type, role, round]);
+}
+
+function resumeDraft(sessions: Session[], owner: Company | undefined, scope: DraftScope) {
+  const matches = sessions.filter(s => matchesDraft(s, scope));
+  if (matches.length < 2) return matches[0];
+  const restarted = selectedDraft(restartKey(owner, scope));
+  return matches.find(s => s.id === restarted) ?? matches.at(-1);
+}
+
 export function Questions({ company, plan, save, update }: BankProps) {
   const router = useRouter();
   const { query, pathname } = router;
@@ -246,17 +292,9 @@ export function Questions({ company, plan, save, update }: BankProps) {
   }
   const chosen = String(query.answerRole ?? role);
   const context = company ?? (chosen ? plan.companies.find(c => c.roles.some(r => r.id === chosen)) : undefined);
-  const navigation = (window as Window & { navigation?: { currentEntry: NavigationHistoryEntry | null } }).navigation;
-  const selectionKey = "offerbound.practice." + JSON.stringify([
-    navigation?.currentEntry?.key, pathname, context?.id, query.answer, chosen, round?.id,
-  ]);
-  function selectedDraft() {
-    try {
-      return sessionStorage.getItem(selectionKey);
-    } catch {
-      return null;
-    }
-  }
+  const [selectionKey] = useState(() => "offerbound.practice." + JSON.stringify([
+    answerEntryKey(), pathname, context?.id, query.answer, chosen, round?.id,
+  ]));
   // The route fixes the attempt context. Freeze the version while editing,
   // including when another tab updates the question or completes a draft.
   const [open] = useState(() => {
@@ -265,7 +303,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
       (!role || s.role === role));
     if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
     const sessions = (context ?? plan).sessions;
-    const selected = selectedDraft();
+    const selected = selectedDraft(selectionKey);
     const saved = selected && sessions?.find(s => s.id === selected && !s.finished &&
       s.question.id === query.answer && s.role === (chosen || undefined) && s.round === round?.id);
     if (saved) return saved;
@@ -275,7 +313,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
     if (!company && chosen && (owner !== context || !question.roles.includes(chosen))) return;
     if (question.roles.length && !question.roles.includes(chosen)) return;
     const attempt = { question, role: chosen || undefined, round: round?.id };
-    return sessions?.findLast(s => matchesDraft(s, attempt)) ??
+    return resumeDraft(sessions ?? [], context, attempt) ??
       startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
   });
   const [submission, setSubmission] = useState<Session>();
@@ -293,13 +331,8 @@ export function Questions({ company, plan, save, update }: BankProps) {
       onDraftChange={id => {
         if (query.draft && query.draft !== id) void replace({ draft: id });
         else if (query.resume && query.resume !== id) void replace({ resume: id });
-        else if (!query.draft && !query.resume) {
-          try {
-            sessionStorage.setItem(selectionKey, id);
-          } catch {
-            return;
-          }
-        }
+        else if (!query.draft && !query.resume) rememberDraft(selectionKey, id);
+        rememberDraft(restartKey(context, open));
       }}
       close={close} persist={(sessions, practice) => context
         ? updateCompany({ ...context, sessions, practice })
@@ -315,7 +348,9 @@ export function Questions({ company, plan, save, update }: BankProps) {
     const draft = restartDraft(plan, company, source, pinned);
     if (!draft) return false;
     const updated = put(pinned, draft);
-    return company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated });
+    const saved = company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated });
+    if (saved) rememberDraft(restartKey(company, draft), draft.id);
+    return saved;
   }
   function historyEntry(s: Session) {
     return <SessionHistory key={s.id} session={s} company={company} view={setSubmission} restart={restart} />;
@@ -456,6 +491,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
           <button key={s.id} className="quiet" onClick={() => launch(s.question, s)}>
             Resume {s.question.text} · {s.question.type} ·{" "}
             {s.role && company ? roleLabel(company, s.role) : label}
+            {selectedDraft(restartKey(company, s)) === s.id && " · Restarted"}
           </button>
         ))}
       {!visible?.length && <p>No questions in this view.</p>}
@@ -470,7 +506,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
           (company ?? plan).sessions?.filter(
             (s) => s.finished && s.question.id === q.id,
           ) ?? [];
-        const saved = drafts.findLast(s => matchesDraft(s, scope(q)));
+        const saved = resumeDraft(drafts, company, scope(q));
         const restricted = !!q.roles.length && !role && !saved;
         const count = history.length + (past?.length ?? 0);
         return (
