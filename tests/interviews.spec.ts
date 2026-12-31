@@ -726,7 +726,8 @@ test("same-day application interviews keep distinct labels and evidence", async 
     "Coding · " + third,
   );
   await view("Today");
-  await expect(page.locator(".hero h2")).toContainText("Coding · " + third);
+  await expect(page.locator(".hero h2")).toHaveText("Coding");
+  await expect(page.locator(".hero p")).toContainText(third);
   await view("Open preparation");
   await click("Start practice");
   await field("Activity").selectOption("Reuse saved attempt");
