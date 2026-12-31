@@ -50,7 +50,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   If editing is unavailable, add a separate role to preserve history.
   For the suggested starter area, choose **Start practice**. With a role
   process or schedule in place, the link reads **Starter practice**.
-  The link above Today's recommendation returns to the selected focus.
+  The readiness link below [Today’s agenda](#applications-and-today)
+  returns to the selected focus.
 - **Question Bank** lists each private question once. Filter by company,
   type or behavioral category. **Add question** defaults to all current and
   future companies here and the current company in **Targets**. Clear
@@ -81,8 +82,11 @@ Retention remains unknown.
 
 ## Capture a posting
 
-Open **Openings** to see saved postings across companies. Paste a public
-job URL there, on empty **Today** or in a company's **Openings** tab.
+To see saved postings across companies, open the **Targets menu** beside
+**Targets** in the top bar and choose **Openings** (**All openings** when
+viewing a company). Direct links to `/openings` still work.
+Paste a public job URL there, on empty **Today** or in a company's
+**Openings** tab.
 Pasting a supported link starts reading immediately. A typed URL stays
 in the current tab until you press Enter or choose **Save link**.
 If another tab selects a target, **Today** keeps the field and any
@@ -296,16 +300,25 @@ cannot be deleted, even after the application closes.
 Add a follow-up date and describe the action in **Next step**. Use
 **Mark follow-up done** after completing it.
 
-Today checks all companies using the [device clock](#settings).
-Remaining interviews today come first, then overdue and due follow-ups
-(oldest first), future interviews, unfinished practice, local watch matches
-and saved openings without an application. Today skips interviews and
-follow-ups for **Closed** or **Accepted** applications. Timed interviews
-drop out once their time passes. Tied interview slots favor drafts,
-then fewer attempts, then saved order. **Open interview** shows the exact
-appointment. **Open preparation** goes to its round in Overview. Completing,
-cancelling or moving an interview changes the priority and keeps practice
-history. With no pending action, Today returns to the selected focus.
+Today checks all companies using the [device clock](#settings). It skips
+interviews and follow-ups for **Closed** or **Accepted** applications.
+
+- **Needs your attention** lists overdue follow-ups and those due today,
+  oldest first. Each shows the due date, application status and next step.
+  Choose **Review offer** or **Open application** to act on it.
+  **You’re caught up** means no follow-up is due, even if you have an
+  interview today.
+- **Coming up** shows the next interview, even if it’s more than a week
+  away, plus other interviews from today through the next six days.
+  Times include the local time zone when scheduled. Timed interviews
+  drop out once their time passes. Tied slots favor drafts, then fewer
+  attempts, then saved order. **Open interview** shows the appointment.
+  **Open preparation** and **Prepare** go to the round in Overview.
+  Completing, cancelling or moving an interview keeps practice history.
+- **Pick up where you left off** appears when you have resumable work.
+  **Resume draft** opens one of up to two saved practice sessions or
+  paused rounds. For a manual entry, choose **Resume practice** on the
+  round to continue.
 
 These application handoffs (#37) are part of the workflow in #15.
 
@@ -338,8 +351,8 @@ Each check reads one public list from the fixed Greenhouse API without
 credentials or redirects (10 seconds, 8 MiB). Only hosted links for that board
 are supported. All words of a followed title must occur in the posting title,
 ignoring case and word order. Level and location fields do not filter results.
-**Today** and **Openings** show the last attempt, last success, next due
-time and matches. Already saved postings are excluded. If several roles
+**Openings** shows the last attempt, last success, next due time and
+matches. Already saved postings are excluded. If several roles
 match, choose one under **Save under**. **Save match** reads the job details
 using the capture limits above and saves the title and link even if details
 are unavailable. **Dismiss** hides that posting across future scans.

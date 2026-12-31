@@ -1,6 +1,6 @@
 # Prism theme contract
 
-Use the shared properties in [styles.css](../styles.css) for all seven
+Use the shared properties in [styles.css](../styles.css) for all
 destinations and their detail views. The [appearance preference](../README.md#settings)
 controls `color-scheme` on the root. Use
 `light-dark()` at the token definition so a saved preference wins over the
@@ -21,7 +21,8 @@ In System Design, apply Prism to the surrounding workspace. Keep the
   for the resume paste field, editable interview process fields and
   enabled Settings selects.
 - Use `--accent` for links, keyboard focus and primary fills. Pair it with
-  `--on-accent` on solid buttons or `--accent-bg` for the current section.
+  `--on-accent` on solid buttons. Underline the current section in the top
+  bar with `currentColor` on a transparent background.
   Keep section order and route matching in [the app header](../pages/_app.tsx).
 - In Light, use `--accent` for filled goal meters and `--progress` for
   Interviewing, Scheduled, Rescheduled and Attempted. Use `--caution` for
@@ -38,9 +39,10 @@ In System Design, apply Prism to the surrounding workspace. Keep the
 ## Motion and emphasis
 
 Use the system sans-serif font for reading and controls. Keep the original
-Prism mark and confine the Orbit mesh to the Today recommendation. Use
+Prism mark and confine the Orbit mesh to the Today hero. Use
 a linen background and copper mesh in Light and the original dark background
-and mesh in Dark. Keep the italic Georgia accent in both themes.
+and mesh in Dark. Use Georgia for agenda headings and retain
+the italic Georgia accent on practice recommendations in both themes.
 
 In [Resume Studio](../resume/studio.css), give the moving border to the
 active work section. Keep progress text available with reduced motion and avoid
