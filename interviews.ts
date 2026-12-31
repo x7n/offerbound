@@ -44,19 +44,20 @@ const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLab
 export const questionTypes = [...formats, "Recruiter Screen"] as const;
 export const legacyPrompt = z.object({
   id: z.uuid(),
-  type: z.enum(questionTypes),
-  source: z.string().optional(),
+  type: z.enum(formats),
   version: z.number().int().positive().optional(),
   focus: z.array(focus).optional(),
   criteria: z.array(z.string()).optional(),
   categoryIds: z.array(category).optional(),
-  tags: z.array(z.object({ id: z.uuid(), label: name })).optional(),
   companies: z.union([z.literal("all"), z.array(z.uuid()).min(1)]).optional(),
   text: nonblank,
   detail: z.string(),
   roles: z.array(z.uuid()),
 });
 export const prompt = legacyPrompt.extend({
+  type: z.enum(questionTypes),
+  source: z.string().optional(),
+  tags: z.array(z.object({ id: z.uuid(), label: name })).optional(),
   weights: z.partialRecord(level, z.record(z.string(), z.number().positive().max(100))).optional(),
 }).refine(q => {
   if (!q.weights) return true;

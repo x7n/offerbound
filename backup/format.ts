@@ -19,6 +19,13 @@ const role = z.object({
   id: followedRole.shape.id, title: followedRole.shape.title, level: text.max(80), location: text.max(80),
   stages: z.array(stage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
 });
+const savedSession = session.pick({
+    id: true, role: true, round: true, label: true, answer: true,
+    revision: true, finished: true, story: true, origin: true,
+  }).extend({ question: prompt, revision: z.int().nonnegative() })
+    .refine(s => !s.finished || !!s.answer.trim())
+    .refine(s => s.question.type === "Behavioral" ||
+      (s.question.type === "System design" && s.story === undefined && s.origin === undefined));
 const company = z.object({
   id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(role),
   monitor: preferences.optional(),
@@ -30,13 +37,7 @@ const company = z.object({
     id: true, title: true, role: true, opening: true, status: true,
     applied: true, submitted: true, followUp: true, next: true, notes: true, schedule: true,
   })).optional(),
-  sessions: z.array(session.pick({
-    id: true, role: true, round: true, label: true, answer: true,
-    revision: true, finished: true, story: true, origin: true,
-  }).extend({ question: legacyPrompt, revision: z.int().nonnegative() })
-    .refine(s => !s.finished || !!s.answer.trim())
-    .refine(s => s.question.type === "Behavioral" ||
-      (s.question.type === "System design" && s.story === undefined && s.origin === undefined))).optional(),
+  sessions: z.array(savedSession.safeExtend({ question: legacyPrompt })).optional(),
   practice: z.array(practice.pick({
     id: true, role: true, round: true, name: true, question: true, paused: true, prompt: true,
     kind: true, date: true, assistance: true, notes: true,
@@ -52,8 +53,8 @@ const schema = z.object({
   companies: z.array(company), standaloneRoles: z.array(role), attempts: z.array(attempt),
   drafts: z.array(draft), versions: z.array(version),
 });
-const fullSession = company.shape.sessions.unwrap().element.safeExtend({
-  ...history, question: prompt,
+const fullSession = savedSession.safeExtend({
+  ...history,
   practiceLevel: session.shape.practiceLevel, practiceRole: session.shape.practiceRole, parts: session.shape.parts,
 });
 const v2 = schema.extend({
