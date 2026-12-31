@@ -82,7 +82,10 @@ Public changes belong in
   Below bar scores 1, insufficient evidence 2 and meets bar 3. Company
   signals appear separately. Each finding gives an
   expectation, verbatim evidence when present, judgment, explanation and
-  follow-up. Below bar requires contrary evidence. Missing evidence warrants
+  follow-up. The [criterion prompt](../coaching.ts) asks the explanation to
+  name one strength and, unless the verdict is Meets bar, one improvement
+  with a local or whole-answer retry. A Meets bar follow-up is optional.
+  Below bar requires contrary evidence. Missing evidence warrants
   Insufficient evidence. Core requests exclude company signals. Each documented
   signal gets separate feedback. Without a source or note there is no basis.
 - RB-4. Signal changes advance the company runbook version. Keep old results
