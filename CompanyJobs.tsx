@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useMemo, useState } from "react";
 import { currentLocalDate, useLocalDate } from "./LocalDate";
+import { zones } from "./preferences";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   activeApplication,
@@ -19,7 +20,6 @@ import {
   hasRoundHistory,
   interviewStatus,
   compareSlots,
-  interviewZones,
   validTiming,
   slot,
   roundLabel,
@@ -620,8 +620,8 @@ function InterviewZone({ value }: { value?: string }) {
       Time zone (optional)
       <select name="timeZone" defaultValue={value ?? ""}>
         <option value="">Browser default</option>
-        {value && !interviewZones.includes(value) && <option>{value}</option>}
-        {interviewZones.map(zone => <option key={zone}>{zone}</option>)}
+        {value && !zones.includes(value) && <option>{value}</option>}
+        {zones.map(zone => <option key={zone}>{zone}</option>)}
       </select>
     </label>
   );
@@ -645,14 +645,15 @@ function Schedule({
         const date = get("date");
         const time = get("time") || undefined;
         const timeZone = get("timeZone") || undefined;
-        if (!validTiming({ date, time, timeZone }))
+        const timingChanged = !item || item.date !== date || item.time !== time || item.timeZone !== timeZone;
+        if (timingChanged && !validTiming({ date, time, timeZone }))
           return "This zone is unavailable or the time is skipped or repeated. Choose another time or enter the exact time in UTC.";
         const cancelled = !!get("cancelled");
         const completed = !!get("completed");
         if (completed && cancelled)
           return "Choose either completed or cancelled.";
         const previous =
-          item && (item.date !== date || item.time !== time || item.timeZone !== timeZone)
+          item && timingChanged
             ? [...(item.previous ?? []), { date: item.date, time: item.time, timeZone: item.timeZone }]
             : item?.previous;
         const id = item?.id ?? crypto.randomUUID();

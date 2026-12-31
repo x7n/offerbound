@@ -149,7 +149,6 @@ export const opening = z.object({
   location: name.optional(),
   date: z.iso.date(),
 });
-export const interviewZones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 const timing = z.object({
   date: z.iso.date(),
   time: z.iso.time({ precision: -1 }).optional(),

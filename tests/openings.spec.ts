@@ -575,7 +575,7 @@ test("setup and round practice return to the originating posting for the same ro
   for (const [index, opening] of company.openings!.entries()) {
     await page.goto("/openings");
     const card = page.locator("article").filter({ has: page.locator('a[href="' + opening.source + '"]') });
-    await card.getByText("Continue company setup").press("Enter");
+    await card.getByText(index ? "View application options" : "Continue company setup").press("Enter");
     await page.getByText("Runbook", { exact: true }).click();
     await page.getByText("Interview Process", { exact: true }).click();
     if (!index) {
@@ -601,4 +601,27 @@ test("setup and round practice return to the originating posting for the same ro
   await expect(page.getByText("Find openings")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Company views" }).getByText("Openings"))
     .not.toHaveAttribute("href", /fromOpening|#opening/);
+});
+
+test("another practice role drops the opening on selection and reload", async ({ page }) => {
+  const roles = ["Platform", "Backend"].map(title => ({
+    id: crypto.randomUUID(), title, level: "", location: "",
+  }));
+  const opening = { id: crypto.randomUUID(), role: roles[0].id, title: "Platform", source: url, date: "2026-01-01" };
+  const company = { id: crypto.randomUUID(), name: "Harbor Labs", roles, openings: [opening] };
+  await page.goto("/openings");
+  await page.evaluate(company => localStorage.setItem("offerbound.plan.v2",
+    JSON.stringify({ companies: [company], selected: company.id, attempts: [] })), company);
+  const questions = "/targets?company=" + company.id + "&role=" + opening.role +
+    "&view=Questions&fromOpening=" + opening.id;
+  await page.goto(questions);
+  await expect(page.getByText("Return to opening")).toBeVisible();
+  await page.getByLabel("Filter by role").selectOption(roles[1].id);
+  await expect(page).not.toHaveURL(/fromOpening/);
+  await page.getByText("Clear filters").click();
+  await expect(page.getByText("Find openings")).toBeVisible();
+  for (const param of ["bankRole", "answerRole"]) {
+    await page.goto(questions + "&" + param + "=" + roles[1].id);
+    await expect(page.getByText("Find openings")).toBeVisible();
+  }
 });

@@ -312,15 +312,20 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   function scope(question: Prompt) {
     return { question, round: round?.id, role: role || undefined };
   }
-  function replace(changes: Record<string, string | undefined>) {
+  function questionQuery(changes: Record<string, string | undefined>) {
     const params = { ...query, ...changes };
+    if (company && params.fromOpening && (!setupOrigin(company, query) || !setupOrigin(company, params)))
+      delete params.fromOpening;
     for (const key in params) if (params[key] === undefined) delete params[key];
-    return router.replace({ pathname, query: params }, undefined, { scroll: false });
+    return params;
+  }
+  function replace(changes: Record<string, string | undefined>) {
+    return router.replace({ pathname, query: questionQuery(changes) }, undefined, { scroll: false });
   }
   function launch(q: Prompt, saved?: Session, chosenRole?: string) {
-    void router.push({ pathname, query: {
-      ...query, answer: q.id, ...(saved && { resume: saved.id }), ...(chosenRole && { answerRole: chosenRole }),
-    } });
+    void router.push({ pathname, query: questionQuery({
+      answer: q.id, resume: saved?.id, answerRole: chosenRole,
+    }) });
   }
   function updateCompany(c: Company) {
     return update ? update(c) : save({ ...plan, companies: put(plan.companies, c) });

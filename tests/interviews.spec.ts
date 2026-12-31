@@ -1778,3 +1778,32 @@ test("onsite groups stay within one application and explicit zones order actual 
   await expect(page.locator(".hero time")).toContainText("11:00 · UTC");
   await expect(page.locator("main")).not.toContainText("Private Payments");
 });
+
+test("restored unresolved timing survives notes and cancellation without a reschedule", async ({ page }) => {
+  const [role] = await seed(page);
+  const { click, view, field, state, dialog } = controls(page);
+  const slot = {
+    id: crypto.randomUUID(), name: "Panel", date: "2035-01-03", time: "09:00", timeZone: "Unknown/Zone",
+    previous: [{ date: "2035-01-02" }],
+  };
+  const app = { id: crypto.randomUUID(), role: role.id, title: "Payments", status: "Interviewing", next: "", notes: "", schedule: [slot] };
+  await page.evaluate(({ key, app }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].applications = [app];
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, app });
+  await page.reload();
+  await view("Applications");
+  await click("Reschedule");
+  await field("Recruiter notes").fill("Private note");
+  await field("Interview cancelled").check();
+  await field("Local time").fill("10:00");
+  await click("Save interview");
+  await expect(dialog).toContainText("This zone is unavailable");
+  await field("Local time").fill(slot.time);
+  await click("Save interview");
+  await expect(dialog).toHaveCount(0);
+  expect((await state()).applications[0].schedule[0]).toMatchObject({
+    ...slot, cancelled: true, recruiterNotes: "Private note",
+  });
+});

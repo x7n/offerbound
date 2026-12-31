@@ -9,6 +9,7 @@ import {
   filterHash,
   compareSlots,
   interviewStatus,
+  localSlotDate,
   scheduleLabels,
   slot,
   type Application,
@@ -67,9 +68,10 @@ function ApplicationRow({
   }
 
   const latest = candidates.at(-1);
+  const latestDay = latest && localSlotDate(latest);
   const primary =
     candidates.find(upcoming) ??
-    candidates.findLast((s) => s.date === latest?.date && s.time) ??
+    candidates.findLast((s) => s.time && localSlotDate(s) === latestDay) ??
     latest;
   const others = ordered.filter((s) => s !== primary && s !== next);
   return (

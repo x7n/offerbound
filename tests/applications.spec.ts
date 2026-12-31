@@ -665,3 +665,26 @@ test.describe("Los Angeles fall-back", () => {
     await expect(page.locator("main")).not.toContainText("09:00 · UTC");
   });
 });
+
+test.describe("UTC application summaries", () => {
+  test.use({ timezoneId: "UTC" });
+  test("past interviews prefer the latest local day's timed call across zones", async ({ page }) => {
+    const role = { id: id(), title: "Platform", level: "", location: "" };
+    const schedule = [
+      { id: id(), name: "Earlier", date: "2025-01-03", time: "09:00", timeZone: "UTC" },
+      { id: id(), name: "Later", date: "2025-01-04", time: "08:00", timeZone: "UTC" },
+      { id: id(), name: "Untimed", date: "2025-01-03", timeZone: "Pacific/Honolulu" },
+    ];
+    const app = { id: id(), role: role.id, title: "Payments", status: "Interviewing", next: "", notes: "", schedule };
+    const company = { id: id(), name: "Harbor Labs", roles: [role], applications: [app] };
+    await page.clock.setFixedTime(new Date("2025-01-05T12:00:00Z"));
+    await page.goto("/applications");
+    await page.evaluate(([k, data]) => localStorage.setItem(k, data),
+      [key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] })]);
+    await page.reload();
+    await expect(page.getByText(/08:00 · UTC · Later/)).toBeVisible();
+    await page.getByRole("combobox", { name: "Interview status" }).selectOption("Scheduled");
+    await expect(page).toHaveURL(/#Scheduled$/);
+    await expect(page.getByText(/08:00 · UTC · Later/)).toBeVisible();
+  });
+});
