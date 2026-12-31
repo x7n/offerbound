@@ -154,6 +154,8 @@ suggested no improvement and marked the question optional. This isolated check
 gives no overall score. These few samples cover one model and the General
 baseline. They do not guarantee the same wording for other answers, models,
 mapped categories or company signals. No sample produced a Below bar verdict.
+These runs predate the wording that ties the sufficiency signal to Meets bar,
+requires an improvement for other verdicts and puts each label on a new line.
 
 Two limits follow from the existing request format:
 
