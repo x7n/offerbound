@@ -2103,11 +2103,11 @@ test("shared Experience, runbooks and historical assessment evidence round-trip 
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.goto("/experience");
-  await page.getByText("Shared records", { exact: true }).click();
-  await page.getByRole("button", { name: "Profile", exact: true }).click();
-  await expect(page.getByText("Riley", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Work Experience", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Cedar Engineer 1 story" })).toBeVisible();
+  await page.getByRole("button", { name: "Start blank", exact: true }).click();
+  await page.getByText("Use current shared profile").click();
+  await expect(page.locator(".card .response")).toContainText("Riley");
+  await page.getByText("Copy from Work Experience").click();
+  await expect(page.getByRole("button", { name: /Copy Cedar · Engineer.*1 stories/ })).toBeVisible();
   await page.goto("/agents");
   const raw = await download(page);
   expect(raw).not.toContain(questions[0].prompt);
@@ -2186,27 +2186,25 @@ test("restoring shared records after deleting the last resume preserves the new 
   await page.getByText("Delete permanently").click();
   await page.getByRole("button", { name: "Paste text", exact: true }).click();
   await paste.fill("Replacement draft");
-  await page.getByText("Shared records", { exact: true }).click();
-  await page.getByRole("button", { name: "Profile", exact: true }).click();
-  await expect(page.getByText("Saved in this browser")).toBeVisible();
   await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
   await inspect(page, { ...data, schemaVersion: 2,
     shared: { template: data.drafts[0].template, companies: [], revision: 1 } });
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.goBack();
-  await expect(page.getByText("Riley", { exact: true })).toBeVisible();
-  await page.getByText("Shared records", { exact: true }).click();
   await expect(paste).toHaveValue("Replacement draft");
   await page.getByText("Back to library").click();
   await expect(page.locator(".resume-row")).toContainText("Platform resume");
+  await page.getByText("Start blank", { exact: true }).click();
+  await page.getByText("Use current shared profile").click();
+  await expect(page.locator(".card .response")).toContainText("Riley");
 });
 
-test("restoring an unrelated target preserves unfinished Work Experience stories", async ({ page }) => {
+test("restoring an unrelated target preserves unfinished draft stories", async ({ page }) => {
   await page.goto("/experience");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await page.getByText("Shared records", { exact: true }).click();
-  await click("Work Experience");
+  await click("Start a blank resume");
+  await click("Save draft");
   await click("Add company");
   await click("Add story");
   await click("Write it yourself");

@@ -1,5 +1,4 @@
 import { isImportedStory } from "./evaluation";
-import { sharedWrites } from "./sharedWrites";
 import {
   createContext,
   useContext,
@@ -65,11 +64,6 @@ export function useSharedPicker(companies?: Draft["companies"]) {
     report = setStatus,
   ) {
     if (request.current) return;
-    if (sharedWrites.pending) {
-      setShared(undefined);
-      report("Finish saving shared edits in Profile or Work Experience first.");
-      return;
-    }
     const id = Symbol();
     request.current = id;
     setOperation(direction);
