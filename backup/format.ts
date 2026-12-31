@@ -278,11 +278,11 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       if (q.categoryIds)
         check(q.type === "Behavioral" && new Set(q.categoryIds).size === q.categoryIds.length, "private question categories");
       if (q.tags) {
-        const ids = new Set<string>();
+        const labels = new Set<string>();
         for (const tag of q.tags) {
           const label = tag.label.toLowerCase();
-          check(!ids.has(tag.id) && (!tagLabels.has(tag.id) || tagLabels.get(tag.id) === label), "private question tags");
-          ids.add(tag.id);
+          check(!labels.has(label) && (!tagLabels.has(tag.id) || tagLabels.get(tag.id) === label), "private question tags");
+          labels.add(label);
           tagLabels.set(tag.id, label);
         }
       }

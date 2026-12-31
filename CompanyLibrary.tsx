@@ -284,7 +284,11 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
     }
   }
   const filters = new Map(categoryNames);
-  for (const tag of tags.values()) filters.set(tag.id,tag.label+" · Shared tag");
+  const tagOptions = new Map<string, string>();
+  for (const { id, label } of tags.values()) {
+    filters.set(id, label + " · Shared tag");
+    tagOptions.set(label, label);
+  }
   const filterTag = labelsById.get(requestedCategory);
   const category = filterTag ? tags.get(filterTag)!.id :
     categoryNames.has(requestedCategory) ? requestedCategory : "";
@@ -457,7 +461,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           return saved;
         }}
       >
-        <QuestionFields tags={new Map(Array.from(tags.values(), ({label}) => [label,label]))} company={owner} q={q} names={names} />
+        <QuestionFields tags={tagOptions} company={owner} q={q} names={names} />
       </Editor>
     );
   }

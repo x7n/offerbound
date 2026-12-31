@@ -898,6 +898,7 @@ async function confirmRestore(page: Page) {
 test("tag IDs identify one category across questions, history and combined restores", async ({ page }) => {
   const id = () => crypto.randomUUID();
   const tag = { id: id(), label: "Scope" };
+  const equivalent = { id: id(), label: "scope" };
   const other = { ...tag, label: "Delivery" };
   const question = { id: id(), type: "Behavioral", companies: "all", roles: [],
     text: "Why?", detail: "", tags: [tag], version: 2 };
@@ -908,7 +909,10 @@ test("tag IDs identify one category across questions, history and combined resto
   const session = { id: id(), question: { ...question, version: 1, tags: [other] },
     label: "Standalone", answer: "", revision: 0, evaluations: [], changes: [] };
   for (const change of [
+    { questions: [{ ...question, tags: [tag, equivalent] }] },
+    { sessions: [{ ...session, question: { ...session.question, tags: [tag, equivalent] } }] },
     { questions: [{ ...question, tags: [tag, tag] }] },
+    { questions: [{ ...question, tags: [tag, other] }] },
     { questions: [question, conflict] },
     { sessions: [session] },
   ]) {
@@ -916,7 +920,7 @@ test("tag IDs identify one category across questions, history and combined resto
     await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
   }
   await inspect(page, { ...data, questions: [question,
-    { ...question, id: id(), tags: [{ id: id(), label: "scope" }] }] });
+    { ...question, id: id(), tags: [equivalent] }] });
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await inspect(page, { ...data, questions: [], companies: [
