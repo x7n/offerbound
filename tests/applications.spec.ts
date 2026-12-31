@@ -338,6 +338,54 @@ test("completion advances Applications, Today and Overview together", async ({
 test.describe("UTC browser", () => {
   test.use({ timezoneId: "UTC" });
 
+  test("Today distinguishes recruiter panels and prioritizes a draft only within the earliest distant slot", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2035-01-01T12:00:00Z"));
+    const rounds = ["Systems", "Design"].map(name => ({ id: id(), name, type: "Other" }));
+    const role = {
+      id: id(), title: "Engineer", level: "", location: "",
+      stages: [{ id: id(), name: "Loop", order: "Parallel", interviews: rounds }],
+    };
+    const panels = ["Panel A", "Panel B"].map(name => ({
+      id: id(), expected: rounds[0].id, name, date: "2035-01-02",
+    }));
+    const tied = rounds.map(round => ({
+      id: id(), expected: round.id, date: "2035-02-01", time: "09:00",
+    }));
+    const company = {
+      id: id(), name: "Beacon", roles: [role],
+      applications: [{
+        id: id(), role: role.id, title: "Core", status: "Interviewing", next: "", notes: "",
+        schedule: [...panels, { ...tied[0], id: id(), time: "11:00" }, ...tied],
+      }],
+      practice: [{
+        id: id(), role: role.id, round: rounds[1].id, name: "Design", paused: true,
+        prompt: "Design a cache", kind: "New practice", source: "Self",
+        date: "2034-12-30", assistance: "", notes: "Draft",
+      }],
+    };
+    await page.goto("/");
+    await page.evaluate(({ company, key }) => localStorage.setItem(key, JSON.stringify({
+      companies: [company], selected: null, attempts: [],
+    })), { company, key });
+    await page.reload();
+    const cards = page.getByRole("region", { name: "Coming up" }).getByRole("article");
+    await expect(cards).toHaveCount(2);
+    await expect(cards.first().locator("h2")).toHaveText("Systems");
+    await expect(cards.first().locator("p")).toContainText("Panel A");
+    await expect(cards.last().locator("strong")).toHaveText("Systems");
+    await expect(cards.last().locator("small")).toContainText("Panel B");
+    for (const [i, panel] of panels.entries()) {
+      await expect(cards.nth(i).getByRole("link").first()).toHaveAttribute(
+        "href", new RegExp("interview=" + panel.id + "#round-" + rounds[0].id + "$"),
+      );
+    }
+    await page.clock.setFixedTime(new Date("2035-01-03T12:00:00Z"));
+    await page.reload();
+    await expect(cards).toHaveCount(1);
+    await expect(cards.locator("h2")).toHaveText("Design");
+    await expect(cards.locator("time")).toContainText("09:00");
+  });
+
   test("Harbor Labs priorities follow the browser clock and retain linked practice", async ({ page }, info) => {
     await page.clock.setFixedTime(new Date("2035-01-01T17:00:00Z"));
     const round = { id: id(), name: "Reliability", type: "Behavioral" };

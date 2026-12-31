@@ -2,6 +2,7 @@ import {
   activeInterview,
   applicationLabel,
   comparePreparation,
+  compareSlots,
   preparation,
   scheduleLabels,
   type Scheduled,
@@ -74,6 +75,7 @@ export function agenda(plan: Plan, today: string, now: string) {
     return result;
   }
   const interviews = [];
+  let earliest: Scheduled | undefined;
   const attention = [];
   for (const company of plan.companies) {
     for (const app of company.applications ?? []) {
@@ -82,7 +84,6 @@ export function agenda(plan: Plan, today: string, now: string) {
       if (!role) continue;
       const base = targetUrl(company, role) + "&application=" + app.id;
       const href = base + "&view=Applications";
-      const context = company.name + " · " + roleName(role);
       if (app.followUp && !app.followUp.done && app.followUp.date <= today) {
         attention.push({
           company: company.name,
@@ -95,28 +96,36 @@ export function agenda(plan: Plan, today: string, now: string) {
       }
       for (const item of app.schedule) {
         if (!activeInterview(app, item, today, now)) continue;
-        const id = item.expected ?? item.id;
-        const round = roundsFor(company, role).find(r => r.id === id);
-        const labels = scheduleLabels(company, app, item);
-        const interview = "&interview=" + item.id;
-        interviews.push({
-          order: interviews.length, schedule: item, round,
-          title: labels.linked ?? labels.name,
-          context: context + " · " + labels.context,
-          href: href + interview,
-          prepare: base + interview + "#round-" + id,
-        });
+        if (compareSlots(item, earliest) < 0) earliest = item;
+        interviews.push({ company, role, app, schedule: item, base, href });
       }
     }
   }
-  interviews.sort(comparePreparation);
-  const upcoming = interviews.filter(({ schedule }, i) => i === 0 || schedule.date <= through)
-    .map(({ schedule, round, ...entry }) => ({
-      ...entry, date: schedule.date,
-      when: interviewTime(schedule),
-      hint: round?.draftPrompt ? "Resume your saved draft." :
-        round?.attempts.length ? "Review earlier practice." : "",
-    }));
+  const upcoming = interviews
+    .filter(({ schedule }) => schedule.date <= through || compareSlots(schedule, earliest) === 0)
+    .map((entry, order) => {
+      const id = entry.schedule.expected ?? entry.schedule.id;
+      const round = roundsFor(entry.company, entry.role).find(r => r.id === id);
+      return { ...entry, order, id, round };
+    })
+    .sort(comparePreparation)
+    .filter(({ schedule }, i) => i === 0 || schedule.date <= through)
+    .map(({ company, role, app, schedule, base, href, id, round }) => {
+      const labels = scheduleLabels(company, app, schedule);
+      const title = labels.linked ?? labels.name;
+      const context = [company.name, roleName(role), labels.context];
+      if (labels.name !== title) context.push(labels.name);
+      const interview = "&interview=" + schedule.id;
+      return {
+        title, context: context.join(" · "),
+        href: href + interview,
+        prepare: base + interview + "#round-" + id,
+        date: schedule.date,
+        when: interviewTime(schedule),
+        hint: round?.draftPrompt ? "Resume your saved draft." :
+          round?.attempts.length ? "Review earlier practice." : "",
+      };
+    });
   return {
     attention: attention.sort((a, b) => a.date.localeCompare(b.date)),
     upcoming, through, drafts: recentDrafts(plan, roundsFor),
