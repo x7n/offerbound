@@ -644,14 +644,20 @@ test.describe("Los Angeles fall-back", () => {
   test("Today uses the actual instant in the second 01:30", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2027-11-07T09:30:00Z"));
     const role = { id: id(), title: "Platform", level: "", location: "" };
-    const schedule = ["09:00", "10:00"].map(time => ({
-      id: id(), name: "Panel " + time, date: "2027-11-07", time, timeZone: "UTC",
-    }));
+    const schedule = [
+      ...["09:00", "10:00"].map(time => ({
+        id: id(), name: "Panel " + time, date: "2027-11-07", time, timeZone: "UTC",
+      })),
+      { id: id(), name: "Honolulu call", date: "2027-11-06", timeZone: "Pacific/Honolulu" },
+    ];
     const app = { id: id(), role: role.id, title: "Payments", status: "Interviewing", next: "", notes: "", schedule };
     const company = { id: id(), name: "Harbor Labs", roles: [role], applications: [app] };
     await page.goto("/");
     await page.evaluate(([k, data]) => localStorage.setItem(k, data),
       [key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] })]);
+    await page.reload();
+    await expect(page.locator(".hero time")).toContainText("Pacific/Honolulu");
+    await page.clock.setFixedTime(new Date("2027-11-07T10:00:00Z"));
     await page.reload();
     await expect(page.locator(".hero time")).toContainText("10:00 · UTC");
     await expect(page.locator("main")).not.toContainText("09:00 · UTC");

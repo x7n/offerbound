@@ -2981,12 +2981,14 @@ test("an unrecognized independent target can be reopened without guessing its id
   expect(JSON.parse(await download(page)).sessions).toContainEqual(entry);
 });
 
-test("restore rejects a nonexistent interview time in a spring-forward gap", async ({ page }) => {
+test("restore rejects skipped and ambiguous interview times", async ({ page }) => {
   const data = legacyBackup();
-  Object.assign(data.companies[0].applications[0].schedule[0], {
-    date: "2027-03-14", time: "02:30", timeZone: "America/New_York",
-  });
   await page.goto("/agents");
-  await inspect(page, data);
-  await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  for (const [date, time] of [["2027-03-14", "02:30"], ["2027-11-07", "01:30"]]) {
+    Object.assign(data.companies[0].applications[0].schedule[0], {
+      date, time, timeZone: "America/New_York",
+    });
+    await inspect(page, data);
+    await expect(page.getByText("Invalid or unknown")).toBeVisible();
+  }
 });

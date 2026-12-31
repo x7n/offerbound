@@ -168,14 +168,18 @@ const timing = z.object({
 type Timing = z.infer<typeof timing>;
 
 function zoned(item: Timing) {
-  if (!item.timeZone || !item.time) return;
-  return Temporal.PlainDateTime.from(item.date + "T" + item.time).toZonedDateTime(item.timeZone);
+  if (!item.timeZone) return;
+  if (!item.time)
+    return Temporal.PlainDate.from(item.date).add({ days: 1 })
+      .toZonedDateTime(item.timeZone).subtract({ milliseconds: 1 });
+  return Temporal.PlainDateTime.from(item.date + "T" + item.time)
+    .toZonedDateTime(item.timeZone, { disambiguation: "reject" });
 }
 
 export function validTiming(item: Timing) {
   try {
     const instant = zoned(item);
-    return !instant || instant.toPlainDateTime().equals(item.date + "T" + item.time);
+    return !instant || instant.toPlainDate().toString() === item.date;
   } catch {
     return false;
   }
@@ -296,14 +300,11 @@ export function interviewStatus(item: Scheduled) {
 
 export function compareSlots(a?: Scheduled, b?: Scheduled) {
   if (!a || !b) return Number(!!b) - Number(!!a);
-  if (!a.timeZone && !b.timeZone)
-    return a.date.localeCompare(b.date) ||
-      (a.time ?? "24:00").localeCompare(b.time ?? "24:00");
-  return slotStart(a) - slotStart(b);
+  return slotInstant(a) - slotInstant(b);
 }
 
 // Floating times stay in the browser zone. Untimed interviews sort last on their day.
-function slotStart(item: Timing) {
+function slotInstant(item: Timing) {
   return zoned(item)?.epochMilliseconds ??
     new Date(item.date + "T" + (item.time ?? "23:59:59.999")).getTime();
 }
@@ -322,9 +323,9 @@ export function activeApplication(app: Application) {
 
 export function activeInterview(app: Application, item: Scheduled, today: string, now: InterviewClock) {
   if (item.completed || item.cancelled || !activeApplication(app)) return false;
-  if (!item.timeZone || !item.time)
+  if (!item.timeZone)
     return item.date > today || (item.date === today && (!item.time || item.time >= now.wall));
-  return slotStart(item) >= now.epochMinute * 60000;
+  return slotInstant(item) >= now.epochMinute * 60000;
 }
 
 function position(role: Role, id: string) {

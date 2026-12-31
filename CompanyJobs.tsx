@@ -646,7 +646,7 @@ function Schedule({
         const time = get("time") || undefined;
         const timeZone = get("timeZone") || undefined;
         if (!validTiming({ date, time, timeZone }))
-          return "This time does not exist in that time zone. Choose a different time.";
+          return "This time is skipped or repeated in that zone. Choose another time or enter the exact time in UTC.";
         const cancelled = !!get("cancelled");
         const completed = !!get("completed");
         if (completed && cancelled)
