@@ -53,6 +53,21 @@ export function usePreferences() {
   return preferencesFrom(useSyncExternalStore(subscribe, read, () => null));
 }
 
+const deviceDark = "(prefers-color-scheme: dark)";
+
+function subscribeDevice(refresh: () => void) {
+  const query = matchMedia(deviceDark);
+  query.addEventListener("change", refresh);
+  return () => query.removeEventListener("change", refresh);
+}
+
+// The resolved theme for embedded editors that cannot read our CSS tokens.
+export function useEffectiveAppearance() {
+  const { appearance } = usePreferences();
+  const dark = useSyncExternalStore(subscribeDevice, () => matchMedia(deviceDark).matches, () => false);
+  return appearance === "system" ? (dark ? "dark" : "light") : appearance;
+}
+
 export function currentDefaults() {
   return preferencesFrom(read());
 }

@@ -1,6 +1,7 @@
 import { Excalidraw, MainMenu } from "@excalidraw/excalidraw";
 import { useRef, useState } from "react";
 import type { ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
+import { useEffectiveAppearance } from "./LocalDate";
 
 Object.assign(window, { EXCALIDRAW_ASSET_PATH: "/excalidraw/" });
 
@@ -13,6 +14,7 @@ export default function Drawing({
   locked: boolean;
   change: (scene: string) => void;
 }) {
+  const theme = useEffectiveAppearance();
   const [initial] = useState<ExcalidrawInitialDataState>(() =>
     scene ? { ...JSON.parse(scene), scrollToContent: true } : {},
   );
@@ -26,7 +28,7 @@ export default function Drawing({
   return (
     <Excalidraw
       initialData={initial}
-      theme="dark"
+      theme={theme}
       viewModeEnabled={locked}
       aiEnabled={false}
       validateEmbeddable={false}
