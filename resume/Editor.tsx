@@ -2,7 +2,7 @@ import { requiresCitation } from "./evaluation";
 import { Feedback, Evaluation } from "./Feedback";
 import { confirmedAnswers } from "./protocol";
 import { readPeriod } from "./roles";
-import { useContext, useMemo } from "react";
+import { useContext, useId, useMemo, useRef, useState } from "react";
 import { type Scan } from "./Live";
 import { active, PartialCard, type Preview } from "./Scanning";
 import { AddStory } from "./AddStory";
@@ -14,6 +14,7 @@ import {
   localCompanies,
   needsQualificationReview,
   newRole,
+  type Company,
   type Draft,
   sourceChecks,
   type Change,
@@ -216,6 +217,61 @@ export function Editor({
   );
 }
 
+function CompanyActions({
+  company, editing, rename, remove,
+}: {
+  company: Company;
+  editing: boolean;
+  rename: (name: string) => void;
+  remove: () => void;
+}) {
+  const title = useId();
+  const scope = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const roles = company.roles;
+  const stories = roles.reduce((sum, role) => sum + role.stories.length, 0);
+  return (
+    <div
+      className="actions work-company"
+      role="group"
+      aria-label={company.employer.trim() || "Company unknown"}
+    >
+      <Field
+        label="Company name"
+        action="Edit company name"
+        initialEditing={editing}
+        value={company.employer}
+        update={rename}
+      />
+      <button ref={trigger} onClick={() => dialog.current?.showModal()}>
+        Remove company
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby={title}
+        aria-describedby={scope}
+        onClose={() => trigger.current?.focus()}
+      >
+        <h2 id={title}>Remove {company.employer.trim() || "Company unknown"}?</h2>
+        <p id={scope}>
+          This removes the company, {roles.length} {roles.length === 1 ? "role" : "roles"}
+          {roles.length > 0 && ` (${roles.map(role => role.title || "Untitled role").join(", ")})`}
+          {", "}and {stories} {stories === 1 ? "story" : "stories"} from Work Experience.
+          Saved resumes, versions and submissions stay unchanged.
+        </p>
+        <div className="actions">
+          <button onClick={() => dialog.current?.close()}>Cancel</button>
+          <button onClick={() => {
+            dialog.current?.close();
+            remove();
+          }}>Remove company</button>
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
 export function Work({
   draft,
   source,
@@ -234,6 +290,15 @@ export function Work({
   const { supports } = sourceChecks(source);
   const evaluation = useContext(Evaluation);
   const picker = useSharedPicker(draft.companies);
+  const [added, setAdded] = useState<string>();
+  const add = useRef<HTMLButtonElement>(null);
+  function rename(index: number, name: string) {
+    change((d) => {
+      const group = d.companies[index];
+      group.employer = name;
+      group.roles.forEach((r) => r.stories.forEach(reopenApproval));
+    });
+  }
   const empty = !draft.companies.length;
   const suggestions = useMemo(
     () => (empty && source.text ? localCompanies(source.text) : []),
@@ -254,15 +319,14 @@ export function Work({
       <PartialCard view={preview} part="experience" />
       <div className="actions">
         <button
-          onClick={() =>
-            change((d) =>
-              d.companies.push({
-                id: crypto.randomUUID(),
-                employer: "",
-                roles: [{ ...newRole(), stories: [] }],
-              }),
-            )
-          }
+          ref={add}
+          onClick={() => {
+            const id = crypto.randomUUID();
+            change((d) => d.companies.push({
+              id, employer: "", roles: [{ ...newRole(), stories: [] }],
+            }));
+            if (shared) setAdded(id);
+          }}
         >
           Add company
         </button>
@@ -296,6 +360,19 @@ export function Work({
               : roles.some(role => role.stories.some(story =>
                   evaluation?.findings.some(item => item.link.storyId === story.id)))
                 ? "Review feedback" : undefined}
+            actions={shared && (
+              <CompanyActions
+                company={draft.companies[i]}
+                editing={!!added && added === id}
+                rename={name => rename(i, name)}
+                remove={() => {
+                  change(d => {
+                    if (d.companies[i]?.id === id) d.companies.splice(i, 1);
+                  });
+                  add.current?.focus();
+                }}
+              />
+            )}
             name={employer}
             description={[roles[0]?.title, roles[0]?.dates]
               .filter(Boolean)
@@ -328,15 +405,7 @@ export function Work({
                   }}
                   only={roles.length === 1}
                   employer={employer}
-                  rename={(name) =>
-                    change((d) => {
-                      const group = d.companies[i];
-                      group.employer = name;
-                      group.roles.forEach((r) =>
-                        r.stories.forEach(reopenApproval),
-                      );
-                    })
-                  }
+                  rename={name => rename(i, name)}
                 />
               );
             })}
@@ -457,7 +526,7 @@ function RoleSheets({
     );
     return (
       <>
-        {number === 1 && field("Company", employer, rename)}
+        {!shared && number === 1 && field("Company", employer, rename)}
         {(["title", "team", "location"] as const).map((key) =>
           field(labels[key], role[key] ?? "", (value) =>
             editDetails((r) => {
@@ -508,9 +577,11 @@ function RoleSheets({
             />
             Present
           </label>
-          <button onClick={remove}>
-            {only ? "Remove company" : "Remove role"}
-          </button>
+          {(!shared || !only) && (
+            <button onClick={remove}>
+              {only ? "Remove company" : "Remove role"}
+            </button>
+          )}
         </Edit>
       </Sheet>
       {stories.map(({ story, eligible, review }, k) => (

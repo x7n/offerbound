@@ -5,6 +5,7 @@ export function Folder({
   description,
   activity,
   count,
+  actions,
   children,
   initial = false,
 }: {
@@ -12,6 +13,7 @@ export function Folder({
   description: string;
   activity?: string;
   count: number;
+  actions?: ReactNode;
   children: ReactNode;
   initial?: boolean;
 }) {
@@ -105,6 +107,7 @@ export function Folder({
           ›
         </span>
       </button>
+      {actions}
       <div className="folder-body" id={id} hidden={!visible} ref={panel}>
         {children}
       </div>
