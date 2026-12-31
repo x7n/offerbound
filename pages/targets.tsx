@@ -224,7 +224,7 @@ function Shortlist({
       (contains(c.name) || c.roles.some(r => contains(r.title + " " + r.level))))
     .sort(compareTargets);
   const visibleRoles = archived || status ? [] :
-    plan.standaloneRoles?.filter(r => contains(r.title)) ?? [];
+    plan.standaloneRoles?.filter(r => contains(r.title + " " + r.level)) ?? [];
   return (
     <>
       <span className="caption">Targets</span>
@@ -294,8 +294,8 @@ function Shortlist({
               <label>Level (optional)
                 <input name="level" maxLength={80} readOnly={saving} onChange={() => setError("")} />
               </label>
-              {!standalone && !existing && <label>Priority (optional)
-                <select name="priority" disabled={saving}>
+              {!standalone && <label hidden={!!existing}>Priority (optional)
+                <select name="priority" disabled={saving || !!existing}>
                   <option value="">Unset</option>
                   {priorities.map(p => <option key={p}>{p}</option>)}
                 </select>
@@ -406,7 +406,7 @@ function Shortlist({
           );
         })}
         {visibleRoles.map(r => <article key={r.id} className={styles.empty}>
-          <strong>{r.title}</strong><small>Role only</small>
+          <strong>{r.title}{r.level && " · " + r.level}</strong><small>Role only</small>
         </article>)}
       </section>
       <button className="quiet" onClick={() => practice(null)}>Independent practice <ArrowRight /></button>

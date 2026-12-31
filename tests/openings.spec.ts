@@ -205,7 +205,10 @@ test("save a company, add a role later, reuse its settings and keep standalone t
   await page.getByText("Save a role only").click();
   await page.getByLabel("Role title").fill("Product Man");
   await page.getByRole("option", { name: /Product Manager/ }).click();
+  await page.getByLabel("Level (optional)").fill("Principal");
   await page.getByText("Save target").click();
+  await page.getByLabel("Search targets").fill("Principal");
+  await expect(page.getByText("Product Manager · Principal")).toBeVisible();
   await expect(page.getByText("Role only")).toBeVisible();
   await page.getByText("Add target").click();
   await page.getByLabel("Company name").fill("harbor  LABS");

@@ -75,21 +75,21 @@ test("company rows combine priority, application progress, cooldowns and indepen
 
 test("add a name alone or a role with level and priority", async ({ page }, info) => {
   await page.goto("/targets");
-  for (const name of ["Summit", "Valley"]) {
+  for (const name of ["App", "Apple"]) {
     await page.getByText("Add target").click();
-    await page.getByLabel("Company name").fill(name);
-    if (name === "Valley") {
+    if (name === "Apple") {
+      await page.getByLabel("Priority (optional)").selectOption("High");
+      await page.getByLabel("Company name").pressSequentially(name);
       await page.getByLabel("Role (optional)").fill("Platform Engineer");
       await page.getByLabel("Level (optional)").fill("Staff");
-      await page.getByLabel("Priority (optional)").selectOption("High");
       await page.screenshot({ path: info.outputPath("add.png"), fullPage: true });
-    }
+    } else await page.getByLabel("Company name").fill(name);
     await page.getByText("Save target").click();
     await page.getByText("All targets").click();
   }
   await page.reload();
   const rows = page.getByRole("article");
-  await expect(rows).toContainText(["Valley", "Summit"]);
+  await expect(rows).toContainText(["Apple", "App"]);
   await expect(rows).toContainText(["High", "Unset"]);
   await expect(rows).toContainText(["Platform Engineer · Staff", "No roles yet"]);
   await expect(rows).toContainText(["Researching", "Researching"]);
