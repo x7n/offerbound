@@ -765,9 +765,9 @@ facts and new approval. Delete duplicates separately.
 
 ### Shared Profile and Work Experience
 
-Shared profiles and roles stay in this browser. Reuse them from a blank
-resume. Updating shared records leaves saved resumes, versions and
-submissions intact.
+This browser stores one shared profile and a collection of roles.
+Updating shared records leaves saved resumes, versions and submissions
+intact.
 
 Imported resumes have no shared copy or update actions.
 In a blank resume, **Use current shared profile** lets you review and
