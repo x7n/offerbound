@@ -42,7 +42,7 @@ export function QuestionTags({
   }
   if (authoring || name === "companies") matches.splice(6);
   if (authoring && search && !selectedKeys.has(tagKey(search)) &&
-      !Array.from(options).some(option => searchLabel(option) === search))
+      !Array.from(options.keys()).some(key => identity(key) === tagKey(search)))
     matches.push([tagKey(query.trim()), "Add “" + query.trim() + "”"]);
   const highlight = expanded && matches[active] ? id + "-" + active : undefined;
   useEffect(() => {

@@ -34,6 +34,8 @@ test("Question Bank owns one record and keeps independent, company and role prac
   const tags = dialog.getByLabel("Find a category");
   await tags.fill("collab");
   await tags.press("Enter");
+  await tags.fill("Collaboration");
+  await dialog.getByRole("option", { name: "Add “Collaboration”" }).click();
   await click("Save question");
   await expect(button(prompt)).toBeVisible();
   expect((await state()).companies).toHaveLength(0);
@@ -50,6 +52,9 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await page.screenshot({ path: info.outputPath("bank.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await row.getByText("Edit question").click();
+  await dialog.getByLabel("Remove Collaboration · Shared tag").click();
+  await tags.fill("Collaboration");
+  await dialog.getByRole("option", { name: "Collaboration · Shared tag" }).click();
   await dialog.getByLabel("All companies").uncheck();
   for (const name of ["Cedar", "Lake"]) {
     const picker = dialog.getByLabel("Find another company");
@@ -58,6 +63,8 @@ test("Question Bank owns one record and keeps independent, company and role prac
   }
   await click("Save question");
   await expect(row).toContainText("Cedar, Lake");
+  expect(question.tags?.[0].label).toBe("Collaboration");
+  expect((await state()).questions![0].tags).toEqual(question.tags);
   await type.selectOption("Behavioral");
   await expect(page.getByText(coding.text)).toHaveCount(0);
   await category.selectOption("collaboration");
