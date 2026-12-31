@@ -2041,7 +2041,8 @@ for (const prompt of [question.text, "Design a queue"]) test("cancel deferred sc
   ]);
 });
 
-test("legacy behavioral scoring retains the evaluated role and level across renames and retry", async ({ page }) => {
+for (const stale of [false, true]) test("legacy behavioral scoring after role changes · " +
+  (stale ? "older answer" : "same answer"), async ({ page }) => {
   const { click, state, url } = await seed(page);
   await page.goto(url);
   await page.getByText("Browse questions").first().click();
@@ -2061,7 +2062,7 @@ test("legacy behavioral scoring retains the evaluated role and level across rena
   const [evaluation] = (await state()).sessions[0].evaluations;
   delete evaluation.practiceLevel;
   await click("Submit answer");
-  await page.evaluate(({ key, evaluation }) => {
+  await page.evaluate(({ key, evaluation, stale }) => {
     const plan = JSON.parse(localStorage.getItem(key)!);
     const company = plan.companies[0];
     const saved = company.sessions[0];
@@ -2070,10 +2071,22 @@ test("legacy behavioral scoring retains the evaluated role and level across rena
     delete saved.practiceRole;
     delete saved.receipts;
     saved.evaluations = [evaluation];
+    if (stale) {
+      saved.answer = "I changed the delivery plan.";
+      saved.revision++;
+    }
     Object.assign(company.roles[0], { title: "Reliability Engineer", level: "Staff" });
     localStorage.setItem(key, JSON.stringify(plan));
-  }, { key, evaluation });
+  }, { key, evaluation, stale });
   await page.reload();
+  if (stale) {
+    await click("Practice question");
+    await click("History (1)");
+    await click("View answer");
+    await expect(page.getByText("Score this submission")).toHaveCount(0);
+    await expect(page.getByText(/Restart this version to score/)).toBeVisible();
+    return;
+  }
   const snapshot = { company: "Harbor Labs", role: "Platform Engineer", label: "Role: Platform Engineer · Level: Senior" };
   for (const retry of [false, true]) {
     await click("Practice question");
