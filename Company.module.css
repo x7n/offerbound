@@ -151,11 +151,6 @@
 .workspace :global(.bank-filters) details {
   grid-column: 1/-1;
 }
-@media (max-width: 480px) {
-  .workspace :global(.bank-filters) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 .workspace :global(.scopes) {
   margin-top: 20px;
 }
