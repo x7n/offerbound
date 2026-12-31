@@ -175,21 +175,24 @@ function summary(report: Report, question: Session["question"]) {
 function optional(n: Section) {
   return n === "Capacity" || n === "Data flow";
 }
-const groups: { title: string; members: Section[] }[] = [
-  { title: "Requirements & scale", members: ["Requirements", "Capacity"] },
-  { title: "Entities & interfaces", members: ["Core entities", "API"] },
-  { title: "High-level architecture", members: ["Architecture", "Data flow"] },
-  { title: "Deep dives", members: ["Deep dives"] },
+const groups: { title: string; members: Section[]; guidance: string }[] = [
+  {
+    title: "Requirements & scale", members: ["Requirements", "Capacity"],
+    guidance: "5 min · List the main user actions and measurable targets. Note what you’ll leave out.",
+  },
+  {
+    title: "Entities & interfaces", members: ["Core entities", "API"],
+    guidance: "2 min · Name the objects you store, their owners and relationships.",
+  },
+  {
+    title: "High-level architecture", members: ["Architecture", "Data flow"],
+    guidance: "10-15 min · Draw the components and trace one request from start to finish.",
+  },
+  {
+    title: "Deep dives", members: ["Deep dives"],
+    guidance: "10 min · Explain how you meet your toughest targets. Consider failures, bottlenecks and trade-offs.",
+  },
 ];
-const guidance: Record<Section, string> = {
-  Requirements: "5 min · List the main user actions and measurable targets. Note what you’ll leave out.",
-  Capacity: expectations.Capacity,
-  "Core entities": "2 min · Name the objects you store, their owners and relationships.",
-  API: "5 min · For each user action, show the input, response and retry behavior.",
-  "Data flow": "5 min · Trace the stages of a request or event. Skip this for a simple path.",
-  Architecture: "10-15 min · Draw the components and trace one request from start to finish.",
-  "Deep dives": "10 min · Explain how you meet your toughest targets. Consider failures, bottlenecks and trade-offs.",
-};
 function slug(n: Section) {
   return "design-" + n.replaceAll(" ", "-");
 }
@@ -216,8 +219,10 @@ function legacyIdentity(s: Session, independent: boolean) {
   if (!s.design) return null;
   if (independent) return s.design.target === designTarget("Independent practice", "", "", s.label)
     ? { company: "", role: "" } : null;
-  const previous = s.design.reports.find(r => r.target === s.design?.target)?.cards[0]?.task;
-  if (previous) return { company: previous.company, role: previous.role };
+  const reports = s.design.reports.filter(r => r.target === s.design?.target);
+  const previous = reports[0]?.cards[0]?.task;
+  if (previous) return reports.every(r => matchesDesignIdentity(r, previous))
+    ? { company: previous.company, role: previous.role } : null;
   const label = s.design.target.slice(0, -(" · " + s.label).length);
   if (!s.role) return { company: label.slice(0, -" · No role".length), role: "" };
   const [company, role, level, extra] = label.split(" · ");
@@ -562,9 +567,9 @@ export function DesignPractice({
         <p>Evaluation is out of date. Evaluate again.</p>
       )}
       <div className={styles.sheet}>
-      {groups.map(({ title, members }, index) => <article key={title} id={slug(members[0])} tabIndex={-1}>
+      {groups.map(({ title, members, guidance }, index) => <article key={title} id={slug(members[0])} tabIndex={-1}>
         <h3><span>0{index + 1} </span>{title}</h3>
-        <small>{guidance[members[0]]}</small>
+        <small>{guidance}</small>
         {members.map(n => {
         const check = reports.findLast((r) => r.check === n && r.complete);
         const active = running?.mode === "Check" && running.section === n;

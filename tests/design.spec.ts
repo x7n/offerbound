@@ -1023,3 +1023,49 @@ test("design scores distinguish company and role with identical display labels",
   });
   await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
 });
+
+test("conflicting legacy design checks keep history readable without proposing a target", async ({ page }) => {
+  const { click, role, state } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Partition jobs by tenant.");
+  await page.route("**/local-assessment", route => {
+    const task: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: task.evidence[0].value, judgment: "Supported",
+      strength: "Tenant isolation", next: "How do retries expire?", score: 0 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  for (const [name, title] of [["A · B", "C"], ["A", "B · C"]]) {
+    await page.evaluate(({ key, name, title }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].name = name;
+      plan.companies[0].roles[0].title = title;
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, name, title });
+    await page.reload();
+    await click("Check architecture");
+    await click("Approve and send");
+    await expect(page.locator("#design-Architecture").getByText(/^Draft check ·/)).toBeVisible();
+  }
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const saved = plan.companies[0].sessions[0];
+    delete saved.practiceLevel;
+    delete saved.practiceRole;
+    Object.assign(saved, { finished: "2026-01-01", evaluated: false });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click("History (1)");
+  await click("View answer");
+  await expect(page.getByText(/Saved company and role are ambiguous/)).toBeVisible();
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  await expect(page.getByText(/^Check Architecture ·/)).toHaveCount(2);
+  await click("Back to questions");
+  await page.getByText("Practice history (1)").click();
+  await click("View submission");
+  await expect(page.getByText(/Saved company and role are ambiguous/)).toBeVisible();
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  expect((await state()).sessions[0].answer).toBe("Partition jobs by tenant.");
+});

@@ -2344,14 +2344,38 @@ for (const roleOnly of [false, true]) test("fresh launch reload keeps the select
   await page.reload();
   await expect(picker).toHaveValue(original);
   await expect(field).toHaveValue("Original draft");
+  const other = await page.context().newPage();
+  await other.goto(list);
+  await other.evaluate(({ key, roleOnly }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const company = plan.companies[0];
+    const q = company.questions[roleOnly ? 1 : 0];
+    if (roleOnly) q.roles = [company.roles[0].id];
+    else Object.assign(q, { type: "Coding", criteria: undefined });
+    Object.assign(q, { text: "Updated prompt", version: 2 });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, roleOnly });
+  await other.close();
+  await page.reload();
+  await expect(picker).toHaveValue(original);
+  await expect(field).toHaveValue("Original draft");
+  await expect(page.getByRole("heading", { name: roleOnly ? "Other team" : question.text })).toBeVisible();
   expect((await state()).sessions.map((s: { answer: string }) => s.answer)).toEqual(["Original draft", "Staff draft"]);
   await page.goBack();
   await expect(page).toHaveURL(list);
   if (!roleOnly) {
-    await click(question.text);
-    await expect(field).toHaveValue("Staff draft");
+    await page.evaluate(key => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      Object.assign(plan.companies[0].questions[0], { type: "System design", version: 3 });
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, key);
+    await page.reload();
+    await click("Updated prompt");
+    await expect(page.getByLabel("Design notes")).toHaveValue("");
     await click("Back to questions");
     await expect(page).toHaveURL(list);
+    await page.getByRole("button", { name: /Resume Describe a difficult decision/ }).last().click();
+    await expect(field).toHaveValue("Staff draft");
   }
 });
 

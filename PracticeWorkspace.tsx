@@ -276,7 +276,10 @@ export function PracticeWorkspace({
       ];
     }
     const ok = persist(updated, practice);
-    if (ok) setStored(discard ? undefined : session.parse(next));
+    if (ok) {
+      if (!stored && !discard && !next.finished) onDraftChange?.(next.id);
+      setStored(discard ? undefined : session.parse(next));
+    }
     setDraftUnsaved(!ok);
     setSession(
       ok ? next : { ...pending, finished: undefined, evaluated: undefined },

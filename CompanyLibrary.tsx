@@ -244,8 +244,11 @@ export function Questions({ company, plan, save, update }: BankProps) {
   function updateCompany(c: Company) {
     return update ? update(c) : save({ ...plan, companies: put(plan.companies, c) });
   }
+  const chosen = String(query.answerRole ?? role);
+  const context = company ?? (chosen ? plan.companies.find(c => c.roles.some(r => r.id === chosen)) : undefined);
+  const navigation = (window as Window & { navigation?: { currentEntry: NavigationHistoryEntry | null } }).navigation;
   const selectionKey = "offerbound.practice." + JSON.stringify([
-    pathname, company?.id, query.answer, query.answerRole ?? role, round?.id,
+    navigation?.currentEntry?.key, pathname, context?.id, query.answer, chosen, round?.id,
   ]);
   function selectedDraft() {
     try {
@@ -260,25 +263,25 @@ export function Questions({ company, plan, save, update }: BankProps) {
     if (query.draft) return drafts.find(s => s.id === query.draft && s.role === query.role && s.round === query.round);
     if (query.resume) return drafts.find(s => s.id === query.resume && s.question.id === query.answer &&
       (!role || s.role === role));
+    if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
+    const sessions = (context ?? plan).sessions;
+    const selected = selectedDraft();
+    const saved = selected && sessions?.find(s => s.id === selected && !s.finished &&
+      s.question.id === query.answer && s.role === (chosen || undefined) && s.round === round?.id);
+    if (saved) return saved;
     const entry = visible.find(e => e.question.id === query.answer);
     if (!entry) return;
     const { question, owner } = entry;
-    const chosen = String(query.answerRole ?? role);
-    if (!company && chosen && !question.roles.includes(chosen)) return;
-    const context = company ?? (chosen ? owner : undefined);
-    if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
+    if (!company && chosen && (owner !== context || !question.roles.includes(chosen))) return;
     if (question.roles.length && !question.roles.includes(chosen)) return;
     const attempt = { question, role: chosen || undefined, round: round?.id };
-    const matches = (context ?? plan).sessions?.filter(s => matchesDraft(s, attempt));
-    const selected = selectedDraft();
-    return matches?.find(s => s.id === selected) ?? matches?.at(-1) ??
+    return sessions?.findLast(s => matchesDraft(s, attempt)) ??
       startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
   });
   const [submission, setSubmission] = useState<Session>();
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;
   if (query.draft || query.answer) {
-    const context = company ?? (open?.role ? entries.find(e => e.question.id === open.question.id)?.owner : undefined);
     function close() {
       void replace({ answer: undefined, answerRole: undefined, resume: undefined, draft: undefined,
         ...(query.draft && target && !round && { filterRole: "1" }) }).then(() =>
