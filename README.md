@@ -12,22 +12,29 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   freely. Independent practice shows coverage after your first saved answer.
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
-- **Targets** lists companies by priority, then name. Search by company or
-  role and combine it with a status filter. **Active** and **Archived**
-  remember their own filters while you navigate, until reload. Saving a
-  target clears the active filters. Select a company to open its overview
-  or a listed role to open that role. **All targets** returns to the list.
+- **Targets** lists companies alphabetically within each priority group,
+  from High to Low, with Unset last. Search by company name, role title or
+  level and combine the search with a status filter. Each row shows up to
+  two roles. Search includes all roles, even those behind **+N more**.
+  Select a company or **+N more** to open its overview, or select a listed
+  role to open that role. **All targets** returns to the list.
+  **Active** and **Archived** keep separate searches and status filters
+  until reload. If nothing matches, choose **Clear filters** to reset the
+  current view. Saving a target switches to **Active** and clears its filters.
   **Add target** requires only a company name. Optionally enter a role,
   level and priority. Use arrow keys and Enter to choose a local suggestion,
   or type a private name. Capitalization and extra spaces don't make a
   company name unique. A matching suggestion supplies the saved spelling.
   **Save target** opens the company. Choose **Save a role only** before
-  entering a company to keep a separate role without a company.
-  The furthest active application stage wins. Recruiter screens count as
-  Interviewing. Accepted and Closed are inactive. Closed alone does not establish
-  rejection. Without active applications, the list uses the recorded
-  pursuit outcome or defaults to Researching. A cooldown can apply in
-  either case. A missing reapply date means confirmation is pending.
+  entering a company to keep a separate role without a company. These roles
+  appear only in **Active** with **All statuses** selected.
+  Offer takes precedence over Interviewing, which takes precedence over
+  Applied. Recruiter screens count as Interviewing. Accepted and Closed
+  are inactive. With no active applications, a company shows Researching
+  unless a rejection was recorded. Closing an application alone does not
+  count as a rejection.
+  A recorded cooldown shows its scope and reapply date, or **Cooldown
+  unconfirmed** and the scope if the date is missing.
   Use **Practice** for company questions or **Independent practice** for
   practice outside all targets. Each company and its roles start with no
   goal and unassessed proficiency. Open the workspace to see practice

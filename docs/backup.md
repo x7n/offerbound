@@ -143,6 +143,10 @@ Downloads use version 2. It extends the five required version 1 arrays.
   and story wording. The editor's empty template and story defaults are valid.
   Resume summaries, skills, education, source citations, proposals and approvals
   cannot be added through shared records.
+- Company records retain [target details](../targetList.ts) when present,
+  including priority, archive status, pursuit outcome and cooldown scope,
+  date and source. Differences in these details count as company conflicts
+  even when the list does not display the source.
 - Companies can include runbook signals and revision, and links to reused
   practice. Sessions include behavioral evaluations, original answers and
   story references, rewrite history, structured design answers, vector
