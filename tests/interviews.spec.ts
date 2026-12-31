@@ -215,7 +215,7 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await click("Save interview");
   await page.reload();
   await click("Reschedule");
-  await expect(field("Recruiter")).toHaveValue("");
+  await expect(field("Recruiter’s label")).toHaveValue("");
   await field("Expected interview").selectOption(id);
   await click("Save interview");
   await expect(page.getByText("2035-10-11 · Architecture")).toBeVisible();
@@ -247,7 +247,7 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   });
   await view("Applications");
   await click("Schedule interview");
-  await field("Recruiter").fill("Team match");
+  await field("Recruiter’s label").fill("Team match");
   await field("Scheduled date").fill("2035-10-10");
   await click("Save interview");
   await view("Interview Process");
@@ -280,14 +280,14 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await expect(page.locator(".hero")).toContainText("Team match");
   await view("Open preparation");
   await view("Applications");
-  await page.getByText("Reschedule").last().click();
+  await page.locator("article .actions.spread").filter({ hasText: "Team match" }).getByText("Reschedule").click();
   await field("Interview cancelled").check();
   await click("Save interview");
   await view("Interview Process");
   await expect(next).toContainText("Architecture");
   await expect(page.getByText(/Cancelled · 2035-10-10/)).toBeVisible();
   await view("Applications");
-  await page.getByText("Reschedule").last().click();
+  await page.locator("article .actions.spread").filter({ hasText: "Team match" }).getByText("Reschedule").click();
   await field("Interview cancelled").uncheck();
   await field("Expected interview").selectOption(id);
   await click("Save interview");
@@ -437,7 +437,7 @@ test("closed application rounds keep their dates and separate histories", async 
     await click("Save application");
     const app = page.getByRole("article").filter({ hasText: title });
     await app.getByText("Schedule interview").click();
-    await field("Recruiter").fill("Team match");
+    await field("Recruiter’s label").fill("Team match");
     await field("Scheduled date").fill(date);
     await click("Save interview");
     await view("Interview Process");
@@ -578,7 +578,7 @@ test("a cancelled recommendation keeps the open practice and refuses stale saves
   await field("I applied").check();
   await click("Save application");
   await click("Schedule interview");
-  await field("Recruiter").fill("Team match");
+  await field("Recruiter’s label").fill("Team match");
   await field("Scheduled date").fill("2035-10-10");
   await click("Save interview");
   const other = await context.newPage();
@@ -703,7 +703,7 @@ test("same-day application interviews keep distinct labels and evidence", async 
     const app = page.getByRole("article").last();
     for (let i = 0; i < count; i++) {
       await app.getByText("Schedule interview").click();
-      await field("Recruiter").fill("Coding");
+      await field("Recruiter’s label").fill("Coding");
       await field("Scheduled date").fill("2035-10-10");
       await click("Save interview");
     }
@@ -802,7 +802,7 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   await field("I applied").check();
   await click("Save application");
   await click("Schedule interview");
-  await field("Recruiter").fill("Coding");
+  await field("Recruiter’s label").fill("Coding");
   await field("Scheduled date").fill("2035-10-10");
   await click("Save interview");
   await view("Interview Process");
@@ -919,7 +919,7 @@ test.describe("local day changes", () => {
       ["Coding", "2035-10-12"],
     ]) {
       await click("Schedule interview");
-      await field("Recruiter").fill(name);
+      await field("Recruiter’s label").fill(name);
       await field("Scheduled date").fill(date);
       await click("Save interview");
     }
@@ -1727,4 +1727,83 @@ test("a conflicting sentence list remains editable after streaming or recovery",
   await expect(names).toHaveCount(6);
   await expect(names.last()).toHaveValue("Product review");
   await expect(times.last()).toHaveValue("60");
+});
+
+test("onsite groups stay within one application and explicit zones order actual interviews", async ({ page }) => {
+  const [role] = await seed(page);
+  const { click, view, field, state } = controls(page);
+  await view("Applications");
+  for (const title of ["Payments", "Identity"]) {
+    await click("Record application");
+    await field("Application title").fill(title);
+    await field("Target role").selectOption(role.id);
+    await field("I applied").check();
+    await click("Save application");
+    const app = page.getByRole("article").last();
+    for (const [name, time, zone, group] of [
+      ["West", "09:00", "America/Los_Angeles", "Panel"],
+      ["East", "11:00", "America/New_York", "Panel"],
+      ["Team", "18:00", "UTC", "Team visits"],
+    ]) {
+      await app.getByText("Schedule interview").click();
+      await field("Recruiter’s label").fill(name);
+      await field("Scheduled date").fill("2035-01-03");
+      await field("Local time").fill(time);
+      await field("Time zone").selectOption(zone);
+      await field("Time zone").focus();
+      await page.keyboard.press("Tab");
+      await expect(field("Onsite group")).toBeFocused();
+      await page.keyboard.type(group);
+      await page.keyboard.press("Tab");
+      await expect(field("Recruiter notes")).toBeFocused();
+      await page.keyboard.type("Private " + title);
+      await click("Save interview");
+      if (title === "Identity") break;
+    }
+  }
+  await page.reload();
+  await expect(page.getByText("Onsite: Panel · 2 in group")).toHaveCount(2);
+  await expect(page.getByText("Onsite: Panel · 1 in group")).toHaveCount(1);
+  await expect(page.getByText("Onsite: Team visits · 1 in group")).toBeVisible();
+  const app = page.getByRole("article").first();
+  await expect(app).toContainText(/11:00 · America\/New_York · East.*09:00 · America\/Los_Angeles · West.*18:00 · UTC · Team/s);
+  await app.getByText("Reschedule").first().click();
+  await expect(field("Recruiter notes")).toHaveValue("Private Payments");
+  await field("Time zone").selectOption("UTC");
+  await click("Save interview");
+  const [payments, identity] = (await state()).applications;
+  expect(payments.schedule[1].previous).toEqual([{ date: "2035-01-03", time: "11:00", timeZone: "America/New_York" }]);
+  expect(identity.schedule[0].timeZone).toBe("America/Los_Angeles");
+  await view("Today");
+  await expect(page.locator(".hero time")).toContainText("11:00 · UTC");
+  await expect(page.locator("main")).not.toContainText("Private Payments");
+});
+
+test("restored unresolved timing survives notes and cancellation without a reschedule", async ({ page }) => {
+  const [role] = await seed(page);
+  const { click, view, field, state, dialog } = controls(page);
+  const slot = {
+    id: crypto.randomUUID(), name: "Panel", date: "2035-01-03", time: "09:00", timeZone: "Unknown/Zone",
+    previous: [{ date: "2035-01-02" }],
+  };
+  const app = { id: crypto.randomUUID(), role: role.id, title: "Payments", status: "Interviewing", next: "", notes: "", schedule: [slot] };
+  await page.evaluate(({ key, app }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].applications = [app];
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, app });
+  await page.reload();
+  await view("Applications");
+  await click("Reschedule");
+  await field("Recruiter notes").fill("Private note");
+  await field("Interview cancelled").check();
+  await field("Local time").fill("10:00");
+  await click("Save interview");
+  await expect(dialog).toContainText("This zone is unavailable");
+  await field("Local time").fill(slot.time);
+  await click("Save interview");
+  await expect(dialog).toHaveCount(0);
+  expect((await state()).applications[0].schedule[0]).toMatchObject({
+    ...slot, cancelled: true, recruiterNotes: "Private note",
+  });
 });

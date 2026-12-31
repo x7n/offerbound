@@ -1485,7 +1485,9 @@ for (const schemaVersion of [1, 2]) {
     const application = data.companies[0].applications[0];
     const legacy = application.schedule[0];
     const debrief = "  Discussed retries.\nFollow up on idempotency.  ";
-    const schedule = [legacy, { id: crypto.randomUUID(), date: "2026-01-03", name: "Panel", debrief }];
+    const schedule = [legacy, { id: crypto.randomUUID(), date: "2026-01-03", name: "Panel", debrief,
+      onsite: "Final", recruiterNotes: "  Join privately.  ", time: "09:30", timeZone: "Asia/Kolkata",
+      previous: [{ date: "2026-01-02", time: "15:00", timeZone: "EST5EDT" }] }];
     Object.assign(application, { schedule });
     const incoming = { ...data, schemaVersion };
     await page.goto("/agents");
@@ -2975,4 +2977,34 @@ test("an unrecognized independent target can be reopened without guessing its id
   await expect(page.getByLabel("Design notes")).toHaveValue(entry.answer);
   await page.goto("/agents");
   expect(JSON.parse(await download(page)).sessions).toContainEqual(entry);
+});
+
+test("restore keeps skipped and repeated appointments editable without recommending them", async ({ page }) => {
+  const data = legacyBackup();
+  const company = data.companies[0];
+  const app = company.applications[0];
+  const schedule = [
+    { id: crypto.randomUUID(), name: "Spring", date: "2027-03-14", time: "02:30", timeZone: "America/New_York" },
+    { id: crypto.randomUUID(), name: "Autumn", date: "2027-11-07", time: "01:30", timeZone: "America/New_York" },
+    { id: crypto.randomUUID(), name: "Travel", date: "2027-11-09", time: "11:00", timeZone: "America/Future_City" },
+  ];
+  Object.assign(app, { schedule });
+  await page.clock.setFixedTime(new Date("2027-03-01T11:00:00Z"));
+  await page.goto("/agents");
+  await inspect(page, data);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText("You’re caught up")).toBeVisible();
+  await expect(page.getByText("Open interview")).toHaveCount(0);
+  await page.goto("/targets?company=" + company.id + "&role=" + app.role + "&view=Applications");
+  await expect(page.getByText(/Check time zone/)).toHaveCount(3);
+  await page.getByText("Reschedule").first().click();
+  await page.getByLabel("Local time").fill("02:45");
+  await page.getByText("Save interview").click();
+  await expect(page.getByText(/skipped or repeated/)).toBeVisible();
+  await page.getByLabel("Local time").fill("02:30");
+  await page.getByLabel("Time zone").selectOption("UTC");
+  await page.getByText("Save interview").click();
+  await expect(page.getByText(/02:30 · UTC · Spring/)).toBeVisible();
 });

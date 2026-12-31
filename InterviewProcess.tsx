@@ -15,7 +15,7 @@ import {
   type Practice,
 } from "./interviews";
 import type { Role } from "./plan";
-import { roleName, targetUrl } from "./readiness";
+import { roleName, setupOrigin, setupUrl } from "./readiness";
 
 type Props = Context & { role: Role };
 type Prep = ReturnType<typeof preparation>;
@@ -210,7 +210,7 @@ export default function InterviewProcess(
     role.stages?.reduce((n, s) => n + s.interviews.length, 0) ?? 0;
   const planned = rounds.slice(0, expectedCount);
   function questionsUrl(r: Interview) {
-    return targetUrl(company, role) + "&view=Questions&round=" + r.id;
+    return setupUrl(company, role, setupOrigin(company, query), "Questions") + "&round=" + r.id;
   }
   function practice(r: Interview, primary = false) {
     if (primary && r.draftPrompt && !r.draft)
@@ -311,7 +311,7 @@ export default function InterviewProcess(
             {schedule.cancelled && <><span data-outcome="Cancelled">Cancelled</span> · </>}
             {schedule.completed && <><span data-outcome="Completed">Completed</span> · </>}
             {schedule.past && "Past · "}
-            {schedule.date} · {r.original ? schedule.application : schedule.context} ·{" "}
+            {slot(schedule)} · {r.original ? schedule.application : schedule.context} ·{" "}
             {schedule.name} ·{" "}
             <span data-outcome={schedule.status}>{schedule.status}</span>
           </p>
@@ -420,7 +420,7 @@ export default function InterviewProcess(
               <Link
                 key={view}
                 className="record"
-                href={targetUrl(company, role) + "&view=" + view}
+                href={setupUrl(company, role, setupOrigin(company, query), view)}
               >
                 {view} ·{" "}
                 {(i ? company.applications : company.openings)?.filter(

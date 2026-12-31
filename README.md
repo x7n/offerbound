@@ -307,6 +307,11 @@ the saved posting in the company’s **Openings** tab. For a Greenhouse
 listing saved without a description, choose **Read job description** to
 enable resume fit checks.
 
+Choose **Continue company setup** on a posting to work on its role.
+During setup and round practice, **Return to opening** takes you back to
+that exact posting, even after a reload. Switching to another role or
+starting practice without a role clears the link.
+
 Apply on the employer’s site. Offerbound submits nothing. After applying,
 choose **Log application** or use **Record application** on a saved opening
 to fill in the title, role and posting. Confirm **I applied externally**.
@@ -317,16 +322,30 @@ scheduled interview to an expected round or add a different interview.
 If you later link a different interview to an expected round, earlier work
 stays with the original interview.
 
+In **Schedule interview**, give interviews in the same application the
+same **Onsite group** name to group them. Each interview keeps its own
+optional **Recruiter notes**. Expand **Private recruiter notes** in the
+application to read them.
+
+Leave **Time zone** on **Browser default** to keep the entered time local
+wherever you open the schedule. Choose a zone to keep the interview tied
+to that zone. **Next** and **Today** compare appointments chronologically
+across zones. Leave the time blank for a date-only interview. It stays
+upcoming through the end of that day in the applicable zone.
+
 Open **Applications** in the main navigation to compare companies. The
 interview filter matches any round, including earlier rounds. **Not scheduled**
 means no interview has been recorded. **Closed** filters application status.
 Choose a dated interview to open its application with that round first. Use
-**Reschedule** to change its date or optional time, mark it completed,
-or cancel it. Earlier slots stay visible. A past date alone does not confirm
+**Reschedule** to change its date, time or zone, edit notes, mark it
+completed or cancel it. Earlier slots retain their original zones.
+A past date alone does not confirm
 completion. **Next** marks the earliest upcoming interview, skipping
 completed and cancelled rounds and applications marked **Closed** or
-**Accepted**. On the same day, timed interviews come before those with
-no time set. Expand **Other interviews** to see additional rounds.
+**Accepted**. If you see **Check time zone**, the interview stays out of
+upcoming recommendations until you resolve its timing. For a skipped or
+repeated hour, enter the exact time in UTC or choose another time.
+Expand **Other interviews** to see additional rounds.
 In the application, **Practice and history** opens the round’s practice
 record. If you linked a different round after practicing it, use
 **Original interview history** to find the earlier work.
@@ -366,8 +385,9 @@ interviews and follow-ups for **Closed** or **Accepted** applications.
   **You’re caught up** means no follow-up is due, even if you have an
   interview today.
 - **Coming up** shows the next interview, even if it’s more than a week
-  away, plus other interviews from today through the next six days.
-  Times include the local time zone when scheduled. Timed interviews
+  away, plus other interviews from today through the next six days
+  on your device’s calendar. Times show the selected zone or the
+  browser’s local zone. Timed interviews
   drop out once their time passes. Tied slots favor drafts, then fewer
   attempts, then saved order. **Open interview** shows the appointment.
   **Open preparation** and **Prepare** go to the round in
@@ -457,10 +477,10 @@ at this origin. Appearance starts in Light. Choose Dark for a dark theme
 or System to follow your device. Resume Studio and the Today
 hero follow this choice. Light uses the Review Journal palette outside
 Settings. See the [Prism theme contract](docs/prism.md).
-The device clock
-sets today for goal dates, interview priority, new round practice entries
-and manual openings. **Next** in Applications also uses the device clock
-to compare interview times. URL imports use the device date when the
+The device clock sets today for goal dates, new round practice entries
+and manual openings. For interview timing and priority, see
+[Applications and Today](#applications-and-today).
+URL imports use the device date when the
 posting arrives. Saved calendar dates stay fixed. You can edit weekly hours
 without changing a saved goal date even if it is now in the past.
 Activity timestamps and the browser tab icon follow device settings.

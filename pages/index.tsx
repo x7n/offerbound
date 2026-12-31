@@ -79,7 +79,7 @@ export default function Today(props: TargetNavigation) {
           <section aria-labelledby="coming">
             <div className="agenda-title">
               <h2 id="coming">Coming up</h2>
-              {first.date <= through && <small>Next 7 days · {range.format(date)} to {range.format(new Date(through + "T12:00"))}</small>}
+              {first.withinWeek && <small>Next 7 days · {range.format(date)} to {range.format(new Date(through + "T12:00"))}</small>}
             </div>
             <article className="hero">
               <span className="caption">Next interview</span>

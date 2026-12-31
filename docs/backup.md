@@ -64,10 +64,13 @@ and its saved versions while those links exist.
   belong to roles. Openings keep ID, role, title, location and date.
   Applications include scheduling history, the applied date, follow-up date
   and completion status, and the submitted resume link when recorded.
-  The [stored schedule](../interviews.ts) preserves private debriefs exactly,
-  including line breaks. Older schedules can omit the note. Unknown schedule
-  fields fail inspection. A different note for the same application ID
-  counts as a conflict.
+  Each [scheduled interview](../interviews.ts) can include an onsite group
+  and private recruiter notes. Current and previous slots can each have
+  their own time zone. Restore
+  keeps saved zones even when the receiving device cannot resolve them.
+  Restore preserves private debriefs exactly, including line breaks. Older
+  schedules can omit the note. Unknown schedule fields fail inspection.
+  A different note for the same application ID counts as a conflict.
   The submitted version ID must match the immutable version at the recorded
   one-based position in that resume's history. Opening and interview links
   must stay within the same role.
@@ -227,8 +230,8 @@ This example shows dark mode and weekly checks with a legacy UTC preference.
 ```
 
 Appearance accepts system, light or dark. The legacy time zone field accepts
-an empty string, UTC or a supported zone for compatibility. Scheduling uses
-the device clock and leaves stored event dates and times intact.
+an empty string, UTC or a supported zone for compatibility. Restoring this
+preference has no effect on interview times or zones.
 Frequency accepts Daily, Weekly or
 Every 6 hours. Applying defaults requires a second opt-in during preview.
 The version 1 reader migrates records in memory with no defaults, keeping the

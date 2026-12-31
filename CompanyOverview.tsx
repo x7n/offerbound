@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useLocalDate, useLocalTime } from "./LocalDate";
+import { useLocalTime } from "./LocalDate";
 import {
   activeApplication,
   applicationLabel,
@@ -27,15 +27,14 @@ export function CompanyOverview({
   addRole: () => void;
   question: React.ReactNode;
 }) {
-  const today = useLocalDate();
   const now = useLocalTime();
   const active = company.applications?.filter(activeApplication) ?? [];
   const accepted = company.applications?.filter(a => a.status === "Accepted") ?? [];
   const displayed = [...active, ...accepted];
-  const next = nextAppointment(company, navigation.plan, today, now);
+  const next = nextAppointment(company, navigation.plan, now);
   const labels = next && scheduleLabels(company, next.app, next.schedule);
   const date =
-    next && new Date(next.schedule.date + "T" + (next.schedule.time ?? "12:00"));
+    next && new Date(next.schedule.date);
   const applications = targetUrl(company) + "&view=Applications";
   const applicationUrl = (id: string, role: string) =>
     applications + "&role=" + role + "&application=" + id;
@@ -114,17 +113,17 @@ export function CompanyOverview({
       {next && date && labels && (
         <section className={"panel " + styles.hero}>
           <time dateTime={next.schedule.date}>
-            {date.toLocaleString("en-US", { month: "short" })}
-            <b>{date.getDate()}</b>
-            {date.getFullYear()}
+            {date.toLocaleString("en-US", { month: "short", timeZone: "UTC" })}
+            <b>{date.getUTCDate()}</b>
+            {date.getUTCFullYear()}
           </time>
           <div>
             <span className="caption">Next interview</span>
             <h2>{labels.name}</h2>
             <p>
               {roleLabel(company, next.app.role)} ·{" "}
-              {date.toLocaleString(undefined, { weekday: "long" })} ·{" "}
-              {next.schedule.time ?? "Time pending"}
+              {date.toLocaleString(undefined, { weekday: "long", timeZone: "UTC" })} ·{" "}
+              {next.schedule.time ?? "Time pending"}{next.schedule.timeZone && " · " + next.schedule.timeZone}
             </p>
             <small>{labels.context}</small>
           </div>
