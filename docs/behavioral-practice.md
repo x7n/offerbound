@@ -117,45 +117,44 @@ with Claude Code `claude-sonnet-5-6`.
   agreed."
 
 In one run of the original prompt and two of the revised prompt, all five
-judgments stayed at Insufficient evidence. The original questions each
+judgments stayed at Insufficient evidence. Four of the five original questions
 combined several requests, and no original card labeled a strength or a retry
-scope. The original ownership card asked "In that design disagreement, what
-were you personally responsible for, what did you do to help reach the
-decision, and what was decided and resulted from it?" The revised ownership
-cards asked "What did you personally do during the design disagreement?" and
-"What did you personally do, if anything, to help the team work through the
-design disagreement?" The other revised questions targeted stakes, options and
-input. For outcomes, one asked which decision the team reached and the other
-asked for an observable result. All ten revised cards named one strength, one
-improvement for the part in question and a single follow-up question. Some
-improvements still combined related details, such as a result and how it was
-checked.
+scope. The original ownership card asked "In that design disagreement, what were
+you personally responsible for, and what specific action did you take that
+affected the decision the team reached?" The revised ownership cards asked "What
+did you personally do during the design discussion?" and "What did you
+personally do during the design disagreement?" The other revised questions
+targeted who was affected, options, input and results. All ten revised cards
+labeled one strength and one improvement on separate lines, asked one question
+and suggested retrying or adding one part. Some improvements still combined
+related details, such as a result and how it was checked.
 
-Two more answers used the same ownership expectation:
+Three more answers used one expectation each:
 
-- "I am stuck. I once disagreed with a teammate about caching, but I do not
-  know how to tell it." Both prompts stayed on the caching story. The revised
-  prompt also suggested retrying only the candidate's own part.
-- "I organized an office picnic. Everyone had fun." Both prompts asked for a
-  technical disagreement. The revised prompt also called for a whole-answer
-  retry. One run said no strength was established, while the other credited
-  organizing the picnic.
+- Ownership: "I am stuck. I once disagreed with a teammate about caching, but I
+  do not know how to tell it." Both prompts stayed on the caching story. The
+  revised prompt also suggested retrying only the candidate's own part.
+- Ownership: "I organized an office picnic. Everyone had fun." Both prompts
+  asked for a technical disagreement. The revised prompt also called for a
+  whole-answer retry. It credited organizing the picnic as a strength.
+- Context and stakes: "My team disagreed about a rollout. I knew it could break
+  billing for customers and I shipped it without checking." Both prompts
+  returned Below bar. The revised cards kept an improvement for that part and
+  did not mark the question optional.
 
 For the ownership card only, supply this synthetic follow-up:
 
 > I took responsibility for comparing polling with webhooks. I showed the team
-> that polling would miss our latency target, and the team chose webhooks
-> based on my comparison.
+> that polling would miss our latency target, and the team chose webhooks based
+> on my comparison.
 
 Every rewrite returned `[1,0]`. Sending the combined answer back to that
-expectation alone yielded Meets bar with both prompts. The original still
-asked a two-part follow-up. The revised cards called the evidence sufficient,
+expectation alone yielded Meets bar with both prompts. The original still asked
+a two-part follow-up. The revised cards called the evidence sufficient,
 suggested no improvement and marked the question optional. This isolated check
 gives no overall score. These few samples cover one model and the General
 baseline. They do not guarantee the same wording for other answers, models,
-mapped categories or company signals. No sample produced a Below bar verdict.
-These runs predate the wording that ties the sufficiency signal to Meets bar,
-requires an improvement for other verdicts and puts each label on a new line.
+mapped categories or company signals.
 
 Two limits follow from the existing request format:
 
