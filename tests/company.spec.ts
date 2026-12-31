@@ -214,6 +214,35 @@ test("a shared careers URL does not identify a saved requisition", async ({ page
   await expect(page.getByText("Get started")).toHaveCount(0);
 });
 
+for (const [view, entry] of [
+  ["Applications", "Manage schedule and history"],
+  ["Openings", "Application recorded"],
+]) {
+  test("returning from " + view + " keeps the focused application role", async ({ page }) => {
+    const roles = ["Platform", "Backend"].map(title => ({ id: id(), title, level: "", location: "" }));
+    const opening = {
+      id: id(), role: roles[0].id, title: "Core Services",
+      source: "https://example.test/jobs/core", date: "2026-05-01",
+    };
+    const applications = roles.map((role, i) => ({
+      id: id(), role: role.id, title: i ? "Data Tools" : opening.title,
+      opening: i ? undefined : opening.id, status: "Applied", next: "", notes: "", schedule: [],
+    }));
+    const company = { id: id(), name: "Atlas", roles, openings: [opening], applications };
+    await page.goto("/");
+    await page.evaluate(({ key, company }) => localStorage.setItem(key, JSON.stringify({
+      companies: [company], selected: company.id, selectedRole: company.roles[1].id, attempts: [],
+    })), { key, company });
+    await page.goto("/targets?company=" + company.id + "&view=" + view);
+    await page.locator("article").filter({ hasText: opening.title }).getByRole("link", { name: entry }).click();
+    await page.getByRole("link", { name: "All company applications" }).click();
+    await expect(page.getByRole("link", { name: "Manage schedule and history" })).toHaveCount(2);
+    await tab(page, "Interview Process").click();
+    await expect(page).toHaveURL(new RegExp("role=" + roles[0].id));
+    await expect(page.locator(".scopes [aria-current]")).toContainText("Platform");
+  });
+}
+
 test("parallel appointments, independent copy, role chips, shared references and rubric", async ({
   page,
 }, info) => {

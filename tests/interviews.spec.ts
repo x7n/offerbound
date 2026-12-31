@@ -1363,6 +1363,13 @@ test("initial draft notes remain accurate after corrections and resume", async (
   const stream = await startDraft(page);
   const { click } = controls(page);
   await click("Draft with AI");
+  const processTab = page.getByRole("navigation", { name: "Company views" })
+    .getByRole("link", { name: "Interview Process" });
+  await expect(page.getByText(/Waiting for the agent/)).toBeVisible();
+  await processTab.click();
+  await stream.evaluate((send, first) => send(0, { type: "process", draft: { stages: [first] } }), screen63);
+  await expect(page.getByLabel("Round name")).toHaveValue("Recruiter screen");
+  await processTab.press("Enter");
   await stream.evaluate((send, stages) => send(0, {
     type: "complete", data: { feedback: { stages }, usage: {} },
   }, true), [screen63, onsite63]);

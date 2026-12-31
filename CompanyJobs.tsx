@@ -725,6 +725,7 @@ export function Applications(ctx: Context) {
   const { query, asPath } = useRouter();
   const filter = applicationFilter(asPath);
   const focused = query.application !== undefined;
+  const focusedRole = company.roles.find(r => r.id === query.role);
   const records = company.applications
     ?.filter(
       (a) => !focused || (a.id === query.application && a.role === query.role),
@@ -736,7 +737,7 @@ export function Applications(ctx: Context) {
       <section className="panel">
         {focused ? (
           <>
-            <Link href={targetUrl(company) + "&view=Applications"}>
+            <Link href={targetUrl(company, focusedRole) + "&view=Applications"}>
               All company applications
             </Link>
             {" · "}
