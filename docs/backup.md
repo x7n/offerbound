@@ -64,10 +64,12 @@ and its saved versions while those links exist.
   belong to roles. Openings keep ID, role, title, location and date.
   Applications include scheduling history, the applied date, follow-up date
   and completion status, and the submitted resume link when recorded.
-  The [stored schedule](../interviews.ts) preserves private debriefs exactly,
-  including line breaks. Older schedules can omit the note. Unknown schedule
-  fields fail inspection. A different note for the same application ID
-  counts as a conflict.
+  The [stored schedule](../interviews.ts) includes optional onsite groups,
+  private recruiter notes and zones for current and previous slots. Restore
+  keeps saved zones even when the receiving device cannot resolve them.
+  Restore preserves private debriefs exactly, including line breaks. Older
+  schedules can omit the note. Unknown schedule fields fail inspection.
+  A different note for the same application ID counts as a conflict.
   The submitted version ID must match the immutable version at the recorded
   one-based position in that resume's history. Opening and interview links
   must stay within the same role.

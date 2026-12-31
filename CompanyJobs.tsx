@@ -837,6 +837,7 @@ export function Applications(ctx: Context) {
               <SubmittedResume
                 company={company}
                 app={a}
+                fromOpening={origin}
                 filter={filter}
                 list={focused ? undefined : "company"}
                 listRole={
