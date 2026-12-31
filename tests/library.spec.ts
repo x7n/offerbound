@@ -1063,3 +1063,24 @@ test("a stale company removal cannot overwrite a newer shared name", async ({ pa
   await edit.click("Work Experience");
   await expect(other.locator(".company-head")).toContainText("Maple Studio");
 });
+
+test("unnamed company actions distinguish identical records and keep sibling work", async ({ page }) => {
+  const { click, fill } = controls(page);
+  await page.goto("/experience");
+  await page.getByText("Shared records", { exact: true }).click();
+  await click("Work Experience");
+  for (let i = 0; i < 2; i++) {
+    await click("Add company");
+    await click("Done");
+  }
+  await page.getByText("Add story", { exact: true }).last().click();
+  await click("Write it yourself");
+  await fill("Story", "Improved release notes.");
+  const first = page.getByRole("group", { name: "Company 1: Company unknown" });
+  await first.getByText("Remove company", { exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove Company unknown?" });
+  await expect(dialog).toHaveAccessibleDescription(/company 1 .*1 role \(Untitled role\) and 0 stories/);
+  await dialog.getByText("Remove company").click();
+  await expect(page.locator(".company-head")).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Story", exact: true })).toHaveValue("Improved release notes.");
+});

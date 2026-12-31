@@ -236,7 +236,7 @@ function CompanyActions({
     <div
       className="actions work-company"
       role="group"
-      aria-label={company.employer.trim() || "Company unknown"}
+      aria-label={`Company ${position}: ${company.employer.trim() || "Company unknown"}`}
     >
       <Field
         label="Company name"
