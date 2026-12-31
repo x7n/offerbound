@@ -292,9 +292,12 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.68, box.y + 260, { steps: 5 });
   await page.mouse.up();
+  const draft = async () => (await state()).sessions.find(
+    (s: { round?: string; finished?: string }) => !s.round && !s.finished,
+  );
   const scene = async () =>
     JSON.parse(
-      (await state()).sessions[0].design.answer.scene || '{"elements":[]}',
+      (await draft()).design.answer.scene || '{"elements":[]}',
     ).elements;
   await expect.poll(async () => (await scene())[0]?.type).toBe("rectangle");
   const rect = (await scene())[0];
@@ -337,7 +340,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await expect(
     page.getByText("Requirements / scope · 3 Meets bar"),
   ).toBeVisible();
-  const { revision, design } = (await state()).sessions[0];
+  const { id: draftId, revision, design } = await draft();
   // Open the actual canvas and scored history on a fresh, unauthorized device.
   const settings = await page.context().newPage();
   await settings.goto("/agents");
@@ -398,7 +401,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await expect(page.getByLabel("Design notes")).toHaveValue("Delayed queue");
   await canvas.click();
 
-  expect((await state()).sessions[0].revision).toBe(revision);
+  expect((await draft()).revision).toBe(revision);
   await expect(check).toBeVisible();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("ArrowRight");
@@ -406,7 +409,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
   await page.keyboard.press("ArrowLeft");
   await expect.poll(async () => (await scene())[0]?.x).toBe(rect.x);
-  const restored = (await state()).sessions[0].design.answer;
+  const restored = (await draft()).design.answer;
   expect(restored.diagramRevision).toBeGreaterThan(design.answer.diagramRevision);
   expect(evidence(restored, "Architecture")).toEqual(checkedEvidence);
   await expect(architecture.getByText(/Check out of date/)).toBeVisible();
@@ -436,7 +439,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await click("Score this submission");
   await click("Approve and send");
   await expect(page.getByText("Score this submission")).toHaveCount(0);
-  const snapshot = (await state()).sessions.find((row: { round?: string }) => !row.round);
+  const snapshot = (await state()).sessions.find((row: { id: string }) => row.id === draftId);
   expect(snapshot.design.reports).toHaveLength(1);
   expect(snapshot.design.reports[0].answer).toEqual(restored);
   await click("Restart from this version");
@@ -976,4 +979,47 @@ test("deferred scoring preserves the original label on imported standalone desig
     expect(saved.design?.target).toBe(snapshot.design?.target);
     expect(saved.design?.reports).toMatchObject([{ complete, target: snapshot.design?.target }]);
   }
+});
+
+test("design scores distinguish company and role with identical display labels", async ({ page }) => {
+  const { click, state, role } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Partition jobs by tenant.");
+  async function rename(company: string, title: string) {
+    await page.evaluate(({ key, company, title }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].name = company;
+      plan.companies[0].roles[0].title = title;
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, company, title });
+    await page.reload();
+  }
+  await rename("A · B", "C");
+  await page.route("**/local-assessment", route => {
+    const task: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: task.evidence[0].value, judgment: "Supported",
+      strength: "Tenant isolation", next: "How do retries expire?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  await click("Evaluate full design");
+  await click("Approve and send");
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+  await rename("A", "B · C");
+  await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
+  await rename("A · B", "C");
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+  await click("Submit answer");
+  expect((await state()).sessions[0].evaluated).toBe(true);
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await click("Download backup");
+  const backup = JSON.parse((await readFile(await (await download).path())).toString());
+  const saved = backup.companies[0].sessions[0];
+  for (const { task } of saved.design.reports[0].cards) Object.assign(task, { company: "A", role: "B · C" });
+  await page.getByLabel("Backup file").setInputFiles({
+    name: "wrong-target.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
 });

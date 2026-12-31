@@ -2315,9 +2315,61 @@ test("submission history follows completion order through confirmed restart", as
   page.once("dialog", dialog => dialog.accept());
   await click("Restart from this version");
   await expect(field).toHaveValue("Senior submission");
+  await page.reload();
+  await expect(field).toHaveValue("Senior submission");
   const after = (await state()).sessions;
   expect(after.map((s: { id: string }) => s.id)).toEqual(before.map((s: { id: string }) => s.id));
   expect(after.filter((s: { finished?: string }) => s.finished)).toEqual(before.filter((s: { finished?: string }) => s.finished));
   await picker.selectOption("Staff");
   await expect(field).toHaveValue("Keep me");
+});
+
+for (const roleOnly of [false, true]) test("fresh launch reload keeps the selected level for " +
+  (roleOnly ? "a role-only question" : "a company question"), async ({ page }) => {
+  const { click, state } = await seed(page);
+  if (roleOnly) await page.goto("/practice");
+  const list = page.url();
+  if (roleOnly) await page.locator("article").filter({ hasText: "Other team" }).getByRole("button", { name: /Platform Engineer/ }).click();
+  else await click(question.text);
+  const field = page.getByLabel("Situation");
+  const picker = page.getByLabel("Target level");
+  await field.fill("Original draft");
+  const url = page.url();
+  const original = await picker.inputValue();
+  await picker.selectOption("Staff");
+  await field.fill("Staff draft");
+  await picker.selectOption(original);
+  await expect(field).toHaveValue("Original draft");
+  await expect(page).toHaveURL(url);
+  await page.reload();
+  await expect(picker).toHaveValue(original);
+  await expect(field).toHaveValue("Original draft");
+  expect((await state()).sessions.map((s: { answer: string }) => s.answer)).toEqual(["Original draft", "Staff draft"]);
+  await page.goBack();
+  await expect(page).toHaveURL(list);
+  if (!roleOnly) {
+    await click(question.text);
+    await expect(field).toHaveValue("Staff draft");
+    await click("Back to questions");
+    await expect(page).toHaveURL(list);
+  }
+});
+
+test("fresh design practice still saves when tab storage is unavailable", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await page.evaluate(() => {
+    Object.defineProperty(window, "sessionStorage", { get() { throw new DOMException("Blocked", "SecurityError"); } });
+  });
+  await click("Design a queue");
+  const notes = page.getByLabel("Design notes");
+  await notes.fill("First design");
+  await page.getByLabel("Target level").selectOption("Staff");
+  await notes.fill("Second design");
+  await click("Back to questions");
+  await click("Design a queue");
+  await expect(notes).toHaveValue("Second design");
+  expect((await state()).sessions).toMatchObject([
+    { practiceLevel: "Senior", answer: "First design" },
+    { practiceLevel: "Staff", answer: "Second design" },
+  ]);
 });

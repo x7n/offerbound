@@ -244,6 +244,16 @@ export function Questions({ company, plan, save, update }: BankProps) {
   function updateCompany(c: Company) {
     return update ? update(c) : save({ ...plan, companies: put(plan.companies, c) });
   }
+  const selectionKey = "offerbound.practice." + JSON.stringify([
+    pathname, company?.id, query.answer, query.answerRole ?? role, round?.id,
+  ]);
+  function selectedDraft() {
+    try {
+      return sessionStorage.getItem(selectionKey);
+    } catch {
+      return null;
+    }
+  }
   // The route fixes the attempt context. Freeze the version while editing,
   // including when another tab updates the question or completes a draft.
   const [open] = useState(() => {
@@ -259,7 +269,9 @@ export function Questions({ company, plan, save, update }: BankProps) {
     if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
     if (question.roles.length && !question.roles.includes(chosen)) return;
     const attempt = { question, role: chosen || undefined, round: round?.id };
-    return (context ?? plan).sessions?.findLast(s => matchesDraft(s, attempt)) ??
+    const matches = (context ?? plan).sessions?.filter(s => matchesDraft(s, attempt));
+    const selected = selectedDraft();
+    return matches?.find(s => s.id === selected) ?? matches?.at(-1) ??
       startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
   });
   const [submission, setSubmission] = useState<Session>();
@@ -278,6 +290,13 @@ export function Questions({ company, plan, save, update }: BankProps) {
       onDraftChange={id => {
         if (query.draft && query.draft !== id) void replace({ draft: id });
         else if (query.resume && query.resume !== id) void replace({ resume: id });
+        else if (!query.draft && !query.resume) {
+          try {
+            sessionStorage.setItem(selectionKey, id);
+          } catch {
+            return;
+          }
+        }
       }}
       close={close} persist={(sessions, practice) => context
         ? updateCompany({ ...context, sessions, practice })

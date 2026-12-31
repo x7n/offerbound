@@ -155,6 +155,11 @@ export const report = z.object({
   ),
 });
 export type Report = z.infer<typeof report>;
+export function matchesDesignIdentity(report: Report, target: { company?: string; role?: string }) {
+  return report.cards.length > 0 && report.cards.every(({ task }) =>
+    task.company === (target.company ?? "") && task.role === (target.role ?? ""));
+}
+
 export const design = z.object({
   target: z.string(),
   answer: designAnswer,

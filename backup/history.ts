@@ -1,7 +1,7 @@
 import { evaluationScope, historicalRole } from "../answer";
 import { z } from "zod";
 import { assessment, receipt } from "../agents";
-import { fullReview, anchors, designBrief, designRequestLimit, designRequestSize, designTarget, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
+import { fullReview, anchors, designBrief, designRequestLimit, designRequestSize, designTarget, matchesDesignIdentity, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
 import { evaluation, findingLabel, session } from "../interviews";
 import { criterion, evidenceLimit, rewrite, validateCoach } from "../coaching";
 import { anchors as behavioralChecks, noRoleTarget, documentedSignals, rubricVersion, signalExpectation } from "../runbook";
@@ -150,7 +150,8 @@ export function consistentTarget(s: Session, independent: boolean) {
   if (s.role ? role?.title !== target.role : target.label !== noRoleTarget) return false;
   if (s.question.type === "System design") {
     if (!s.round && s.label !== "Standalone") return false;
-    return s.design?.target === designTarget(target.company ?? "Independent practice", target.role ?? "", role?.level ?? "", s.label);
+    return s.design?.target === designTarget(target.company ?? "Independent practice", target.role ?? "", role?.level ?? "", s.label) &&
+      s.design.reports.every(r => !r.competencies || matchesDesignIdentity(r, target));
   }
   return s.evaluations.every(e => !e.practiceLevel || (e.target === target.label && e.practiceLevel === s.practiceLevel));
 }

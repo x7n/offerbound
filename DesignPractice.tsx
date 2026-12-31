@@ -13,6 +13,7 @@ import {
   designRequestLimit,
   designRequestSize,
   designTarget,
+  matchesDesignIdentity,
   evidence,
   expectations,
   names,
@@ -322,6 +323,7 @@ export function DesignPractice({
     r.rubric === rubric &&
     r.runbook === runbook &&
     r.target === target &&
+    matchesDesignIdentity(r, shared) &&
     r.answer.level === answer.level &&
     (r.check
       ? (r.check !== "Architecture" ||
