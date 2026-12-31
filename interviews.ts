@@ -17,20 +17,23 @@ export const statuses = [
 ] as const;
 const name = z.string().trim().min(1);
 const nonblank = z.string().regex(/\S/);
-const round = z.object({
+const legacyRound = z.object({
   id: z.uuid(), name, type: z.enum(roundTypes),
   specialty: z.enum(specialties).optional(),
   minutes: minutes.optional(),
-  prep: z.string().optional(),
 });
-export const stage = z
+export const legacyStage = z
   .object({
     id: z.uuid(),
     name,
     order: z.enum(["Single", "Parallel", "Flexible"]),
-    interviews: z.array(round).min(1),
+    interviews: z.array(legacyRound).min(1),
   })
   .refine((s) => s.order !== "Single" || s.interviews.length === 1);
+const round = legacyRound.extend({ prep: z.string().optional() });
+export const stage = legacyStage.safeExtend({
+  interviews: z.array(round).min(1),
+});
 export const references = ["Culture & values", "Terminology", "Technology"] as const;
 export const signal = z.object({
   reference: z.enum(references).optional(),

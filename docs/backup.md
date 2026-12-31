@@ -54,8 +54,8 @@ a resume used by a linked practice story or tailored copy can block both
 download and comparison, even with a valid file. Keep the original resume
 and its saved versions while those links exist.
 
-- Companies and roles retain IDs, goals, stages and expected interviews
-  with optional prep notes.
+- Companies and roles retain IDs, goals, stages and expected interviews.
+  Only version 2 supports optional interview prep notes.
   Preview checks the combined workspace for duplicate company names and
   standalone role titles, ignoring case and extra whitespace. Roles within
   one company must differ in title, level or location.
@@ -78,9 +78,10 @@ and its saved versions while those links exist.
   nested. Starter catalog responses remain in `attempts`.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
-  across sessions, including the optional source and ordered tag IDs and
-  labels. Within a question, tag IDs and case-insensitive labels must be
-  unique. Across questions and snapshots in the combined workspace, each
+  across sessions. Only version 2 supports optional sources and shared tags
+  on questions and snapshots. Their sources and ordered tag IDs and labels
+  must agree for the same question version. Within a question, tag IDs and
+  case-insensitive labels must be unique. Across questions and snapshots in the combined workspace, each
   ID must keep one label ignoring case. Different IDs can share a label.
   Behavioral sessions can include pasted or linked stories.
   For System Design, version 1 includes only saved answer text and private

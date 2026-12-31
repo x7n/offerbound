@@ -3,7 +3,7 @@ import { targetFields } from "../targetList";
 import { normalizeName, roleKey } from "../NameLookup";
 import { defaults } from "../preferences";
 import { z } from "zod";
-import { practiceAssistance, reuse, signal, application, opening, practice, legacyPrompt, prompt, session, stage, type Round } from "../interviews";
+import { practiceAssistance, reuse, signal, application, opening, practice, legacyPrompt, prompt, session, legacyStage, stage, type Round } from "../interviews";
 import { answerRubrics, newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
@@ -15,10 +15,11 @@ const text = z.string();
 const goal = z.object({
   id, date: z.iso.date().optional(), hours: z.number().min(0.5).max(80).multipleOf(0.5).optional(),
 }).refine(g => g.date !== undefined || g.hours !== undefined);
-const role = z.object({
+const legacyRole = z.object({
   id: followedRole.shape.id, title: followedRole.shape.title, level: text.max(80), location: text.max(80),
-  stages: z.array(stage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
+  stages: z.array(legacyStage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
 });
+const role = legacyRole.extend({ stages: z.array(stage).optional() });
 const savedSession = session.pick({
     id: true, role: true, round: true, label: true, answer: true,
     revision: true, finished: true, story: true, origin: true,
@@ -27,7 +28,7 @@ const savedSession = session.pick({
     .refine(s => s.question.type === "Behavioral" ||
       (s.question.type === "System design" && s.story === undefined && s.origin === undefined));
 const company = z.object({
-  id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(role),
+  id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(legacyRole),
   monitor: preferences.optional(),
   questions: z.array(legacyPrompt).optional(),
   openings: z.array(opening.pick({
@@ -50,7 +51,7 @@ const attempt = z.object({
 const header = { format: "offerbound.local-backup", schemaVersion: 1 } as const;
 const schema = z.object({
   format: z.literal(header.format), schemaVersion: z.literal(header.schemaVersion),
-  companies: z.array(company), standaloneRoles: z.array(role), attempts: z.array(attempt),
+  companies: z.array(company), standaloneRoles: z.array(legacyRole), attempts: z.array(attempt),
   drafts: z.array(draft), versions: z.array(version),
 });
 const fullSession = savedSession.safeExtend({
@@ -62,7 +63,9 @@ const v2 = schema.extend({
   questions: z.array(prompt).optional(), sessions: z.array(fullSession).optional(),
   versions: z.array(version.safeExtend({ savedAt: z.iso.datetime({ precision: 3 }) })),
   schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
+  standaloneRoles: z.array(role),
   companies: z.array(company.extend({
+    roles: z.array(role),
     ...targetFields, questions: z.array(prompt).optional(),
     runbookVersion: z.int().positive().optional(), signals: z.array(signal).optional(),
     reuse: z.array(reuse).optional(), sessions: z.array(fullSession).optional(),

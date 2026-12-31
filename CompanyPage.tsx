@@ -65,7 +65,8 @@ export default function CompanyPage({
   const outcome = company.archived ? "Archived"
     : company.applications?.some(a => a.status === "Accepted") ? "Accepted" : targetStatus(company);
   const views = { Runbook, Questions, Openings, Applications };
-  const processRole = role ?? company.roles.find(r => r.id === plan.selectedRole) ?? company.roles[0];
+  const rememberedRole = company.roles.find(r => r.id === plan.selectedRole);
+  const processRole = role ?? rememberedRole ?? company.roles[0];
   const view = String(router.query.view ?? (role ? "Process" : "Overview"));
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]
@@ -190,7 +191,7 @@ export default function CompanyPage({
           c.id === company.id ? updated : c,
         ),
         selected: company.id,
-        selectedRole: selected?.id,
+        selectedRole: selected?.id ?? rememberedRole?.id,
       })
     )
       return setError("Could not save. Check browser storage and try again.");

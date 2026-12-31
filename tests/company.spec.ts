@@ -323,6 +323,15 @@ test("parallel appointments, independent copy, role chips, shared references and
   await expect(page.getByLabel("Prep notes").first()).toHaveValue("Review queues");
   await button(page, "Save process").click();
   await page.getByRole("link", { name: /Role: Backend Engineer/ }).click();
+  await expect(page).toHaveURL(new RegExp("role=" + roles[1].id));
+  await tab(page, "Overview").click();
+  await expect(page).not.toHaveURL(/role=/);
+  await button(page, "Set a goal").click();
+  await page.getByLabel("Hours per week").fill("3");
+  await button(page, "Save goal").click();
+  await expect(confirmation).toBeVisible();
+  await tab(page, "Interview Process").click();
+  await expect(page).toHaveURL(new RegExp("role=" + roles[1].id));
   await button(page,"Build manually").click();
   await page.getByLabel("Round name").fill("Manual draft");
   await button(page,"Back to description").click();
@@ -372,7 +381,6 @@ test("parallel appointments, independent copy, role chips, shared references and
   await expect(page.getByText("Unrelated prompt")).toBeVisible();
   const filter = page.getByLabel("Find a category");
   await filter.fill("collab");
-  await filter.press("ArrowDown");
   await filter.press("ArrowDown");
   await filter.press("Enter");
   await expect(page.getByText("Why this team?")).toBeVisible();
@@ -507,7 +515,7 @@ test("equivalent imported category names filter together without changing stored
   await page.getByText("More filters").click();
   await expect(page.getByText("Unrelated question")).toBeVisible();
   await page.getByLabel("Find a category").fill("scope");
-  await page.getByRole("option", { name: /^scope · Shared tag$/i }).click();
+  await page.getByLabel("Find a category").press("Enter");
   await expect(page).toHaveURL(/category=/);
   await expect(page.getByText("Unrelated question")).toHaveCount(0);
   await expect(page.getByText("First question")).toBeVisible();
@@ -538,16 +546,24 @@ test("equivalent imported category names filter together without changing stored
   await expect(page.getByText("Second question")).toBeVisible();
 });
 
-test("a removed shared tag still finds the saved question snapshot", async ({ page }) => {
+for (const change of ["removed tag", "changed type", "changed role", "company-wide only"])
+test("shared tag finds saved history with " + change, async ({ page }) => {
+  const roles = ["Platform", "Backend"].map(title => ({ id: id(), title, level: "", location: "" }));
   const tag = { id: id(), label: "Removed tag" };
   const question = {
-    id: id(), type: "Behavioral", text: "Original question", detail: "", roles: [], tags: [tag],
+    id: id(), version: 1, type: "Behavioral", text: "Original question", detail: "", roles: [], tags: [tag],
+  };
+  const current = {
+    ...question, version: 2, text: "Updated question",
+    tags: change === "removed tag" ? [] : [tag],
+    type: change === "changed type" ? "Recruiter Screen" : question.type,
+    roles: change === "changed role" || change === "company-wide only" ? [roles[1].id] : [],
   };
   const company = {
-    id: id(), name: "Atlas", roles: [], questions: [{ ...question, tags: [] }],
+    id: id(), name: "Atlas", roles, questions: [current],
     sessions: [{
       id: id(), label: "Standalone", answer: "Saved answer", revision: 1,
-      evaluations: [], changes: [], question, finished: "2026-05-06",
+      role: roles[0].id, evaluations: [], changes: [], question, finished: "2026-05-06",
     }],
   };
   await page.goto("/");
@@ -556,5 +572,13 @@ test("a removed shared tag still finds the saved question snapshot", async ({ pa
   }, { key, company });
   await page.goto("/targets?company=" + company.id + "&view=Questions&category=" + tag.id);
   await expect(page.getByText(/More filters · Removed tag/)).toBeVisible();
-  await expect(page.getByText("Past questions (1)")).toBeVisible();
+  const past = page.getByText("Past questions (1)");
+  if (change !== "removed tag") {
+    await expect(page.getByText("Practice history (1)")).toBeVisible();
+    await expect(past).toHaveCount(0);
+    if (change === "changed type") await page.getByLabel("Filter by type").selectOption("Behavioral");
+    else await page.getByLabel("Filter by role").selectOption(change === "changed role" ? roles[0].id : "wide");
+  }
+  await past.click();
+  await expect(page.getByText("Saved answer", { exact: true })).toBeVisible();
 });

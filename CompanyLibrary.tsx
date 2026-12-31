@@ -302,9 +302,9 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
     (!type || type === q.type) &&
     inCategory(q) && (!companyWide || !q.roles.length) &&
     (!role || !q.roles.length || q.roles.includes(role)));
-  const currentIds = new Set(entries.filter(({ question }) => inCategory(question)).map(({ question }) => question.id));
+  const visibleIds = new Set(visible.map(({ question }) => question.id));
   const historical = (company ?? plan).sessions?.filter(s =>
-    s.finished && !currentIds.has(s.question.id) &&
+    s.finished && !visibleIds.has(s.question.id) &&
     (!round || s.round === round.id) && (!role || role === s.role) &&
     (!type || type === s.question.type) &&
     inCategory(s.question) && (!companyWide || !s.question.roles.length)) ?? [];
@@ -543,7 +543,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           </select>
         </label> : <details open={!!category || undefined}>
           <summary>More filters{category ? " · " + filters.get(category) : ""}</summary>
-          <QuestionTags name="categoryFilter" options={filters} selected={category ? [category] : []}
+          <QuestionTags name="categoryFilter" options={filters} labelsById={labelsById} selected={category ? [category] : []}
             onChange={ids => void replace({category:ids.at(-1)})} />
         </details>}
       </div>

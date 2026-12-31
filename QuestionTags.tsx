@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 export function QuestionTags({
-  name, options, selected, onChange,
+  name, options, selected, onChange, labelsById,
 }: {
   name: "categoryFilter" | "categoryIds" | "companies" | "roles" | "tags";
   options: Map<string, string>;
+  labelsById?: ReadonlyMap<string, string>;
   selected: string[];
   onChange: (ids: string[]) => void;
 }) {
@@ -24,8 +25,8 @@ export function QuestionTags({
   const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
     !selectedKeys.has(identity(key)) && title.toLowerCase().includes(search),
   ).slice(0, name === "categoryIds" || name === "companies" ? 6 : undefined) : [];
-  if (tags && search) {
-    const exact = matches.findIndex(([key]) => identity(key) === search);
+  if ((tags || labelsById) && search) {
+    const exact = matches.findIndex(([key]) => (tags ? identity(key) : labelsById?.get(key)) === search);
     if (exact > 0) matches.unshift(...matches.splice(exact, 1));
   }
   if (tags && search && !selectedKeys.has(search) && !Array.from(options.keys()).some(tag => identity(tag) === search))

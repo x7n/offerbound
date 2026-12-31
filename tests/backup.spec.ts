@@ -2737,6 +2737,28 @@ for (const standalone of [false, true]) test("restore distinguishes unassigned a
   ]);
 });
 
+test("interview prep requires v2 for company and standalone roles", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const role = (title: string) => ({
+    id: id(), title, level: "", location: "",
+    stages: [{ id: id(), name: "Panel", order: "Single",
+      interviews: [{ id: id(), name: "Call", type: "Behavioral", prep: "Review " + title }] }],
+  });
+  const company = { id: id(), name: "Cedar", roles: [role("Engineer")] };
+  const standaloneRoles = [role("Designer")];
+  const backup = { format: "offerbound.local-backup", schemaVersion: 1, attempts: [], drafts: [], versions: [] };
+  await page.goto("/agents");
+  for (const records of [{ companies: [company], standaloneRoles: [] }, { companies: [], standaloneRoles }]) {
+    await inspect(page, { ...backup, ...records });
+    await expect(page.getByText(/Invalid or unknown records/)).toBeVisible();
+  }
+  const current = { ...backup, schemaVersion: 2, companies: [company], standaloneRoles };
+  await inspect(page, current);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page))).toEqual(current);
+});
+
 test("practice targets, guided fields and weights require v2 and round-trip there", async ({ page }) => {
   const question = { id: crypto.randomUUID(), text: "Describe a decision.", type: "Behavioral", detail: "", roles: [] };
   const session = { id: crypto.randomUUID(), question, answer: "I checked.", label: "Practice", revision: 1 };
