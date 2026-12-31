@@ -67,6 +67,8 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await dialog.getByLabel("Level (optional)").fill("Staff");
   await dialog.getByLabel("I applied").check();
   await button(page, "Save application").click();
+  await tab(page, "Interview Process").click();
+  await expect(button(page, "Build manually")).toBeVisible();
   await tab(page, "Overview").click();
   await expect(page.getByText("Active applications")).toBeVisible();
   await page.getByRole("link", { name: "Find openings" }).click();
@@ -100,7 +102,11 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await expect(dialog).toHaveCount(0);
   const search = page.getByLabel("Job title or location");
   await search.fill("Remote");
+  let requests = 0;
+  page.on("request", request => { if (request.url().endsWith("/boards/beacon/jobs")) requests++; });
+  await search.press("Enter");
   await expect(core).toContainText("Saved");
+  expect(requests).toBe(0);
   await expect(data).toHaveCount(0);
   await search.fill("Infrastructure");
   await expect(data).toBeVisible();
@@ -169,10 +175,10 @@ test("Greenhouse capture rejects 101 characters and creates a role at 100", asyn
   await button(page, "Save link").click();
   await expect(page.getByText("Posting unavailable or incomplete. Link saved for retry.")).toBeVisible();
   expect((await state(page)).companies).toHaveLength(0);
-  title = "A".repeat(100);
+  title = "A" + " ".repeat(501) + "B".repeat(98);
   await button(page, "Retry").click();
   await expect(page.getByText("Opening saved.")).toBeVisible();
-  expect((await state(page)).companies[0].roles[0].title).toBe(title);
+  expect((await state(page)).companies[0].roles[0].title).toBe("A " + "B".repeat(98));
 });
 
 test("a shared careers URL does not identify a saved requisition", async ({ page }) => {
@@ -529,4 +535,25 @@ test("equivalent imported category names filter together without changing stored
   await page.reload();
   await expect(page.locator("article")).toHaveCount(1);
   await expect(page.getByText("Second question")).toBeVisible();
+});
+
+test("a removed shared tag still finds the saved question snapshot", async ({ page }) => {
+  const tag = { id: id(), label: "Removed tag" };
+  const question = {
+    id: id(), type: "Behavioral", text: "Original question", detail: "", roles: [], tags: [tag],
+  };
+  const company = {
+    id: id(), name: "Atlas", roles: [], questions: [{ ...question, tags: [] }],
+    sessions: [{
+      id: id(), label: "Standalone", answer: "Saved answer", revision: 1,
+      evaluations: [], changes: [], question, finished: "2026-05-06",
+    }],
+  };
+  await page.goto("/");
+  await page.evaluate(({ key, company }) => {
+    localStorage.setItem(key, JSON.stringify({ companies: [company], attempts: [], selected: company.id }));
+  }, { key, company });
+  await page.goto("/targets?company=" + company.id + "&view=Questions&category=" + tag.id);
+  await expect(page.getByText(/More filters · Removed tag/)).toBeVisible();
+  await expect(page.getByText("Past questions (1)")).toBeVisible();
 });

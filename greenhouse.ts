@@ -31,7 +31,7 @@ export function postingLink(input: string) {
   };
 }
 
-export const postingTitle = z.string().trim().min(1).max(500).transform(title => title.replace(/\s+/g, " "));
+export const postingTitle = z.string().trim().transform(title => title.replace(/\s+/g, " ")).pipe(z.string().min(1).max(500));
 
 const boardResponse = z.object({
   jobs: z.array(

@@ -268,7 +268,7 @@ export default function CompanyPage({
           <Link key={v}
             onNavigate={v === "Process" ? targetLink(navigation, company, processRole).onNavigate :
               v === "Overview" && role ? targetLink(navigation, company, role).onNavigate : undefined}
-            href={v === "Process" && v === view ? router.asPath :
+            href={v === "Process" && v === view && role ? router.asPath :
               v === "Process" ? targetUrl(company,processRole) + (processRole ? "" : "&view=Process") :
               v === "Overview" ? targetUrl(company) : targetUrl(company,role) + "&view=" + v}
             aria-current={v === view ? "page" : undefined}>

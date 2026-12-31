@@ -521,14 +521,6 @@ function OfficialListings(ctx: Context) {
             }}
           />
         </label>
-        <label>
-          Job title or location
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
         <div className="actions">
           <button disabled={!board || busy}>
             {busy ? "Searching…" : "Search openings"}
@@ -540,6 +532,14 @@ function OfficialListings(ctx: Context) {
           )}
         </div>
       </form>
+      <label>
+        Job title or location
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
       {error && <p role="alert">{error}</p>}
       {matches && <p aria-live="polite">{matches.length} matching openings</p>}
       {matches?.map((job) => (

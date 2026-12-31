@@ -276,7 +276,8 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   const tags = new Map<string, {id:string;label:string}>();
   const labelsById = new Map<string,string>();
   const bank = questionBank(plan);
-  for (const {question} of bank) {
+  const snapshots = (company ?? plan).sessions ?? [];
+  for (const {question} of [...bank, ...snapshots]) {
     for (const tag of question.tags ?? []) {
       const key = tag.label.toLowerCase();
       labelsById.set(tag.id,key);
@@ -301,7 +302,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
     (!type || type === q.type) &&
     inCategory(q) && (!companyWide || !q.roles.length) &&
     (!role || !q.roles.length || q.roles.includes(role)));
-  const currentIds = new Set(entries.map(({ question }) => question.id));
+  const currentIds = new Set(entries.filter(({ question }) => inCategory(question)).map(({ question }) => question.id));
   const historical = (company ?? plan).sessions?.filter(s =>
     s.finished && !currentIds.has(s.question.id) &&
     (!round || s.round === round.id) && (!role || role === s.role) &&
@@ -455,7 +456,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           const saved = owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
           if (saved && filterTag && q?.tags?.some(tag => tag.id === requestedCategory) &&
               !selectedTags.some(label => label.toLowerCase() === filterTag)) {
-            const remaining = bank.flatMap(({ question }) => question.id === q.id ? [] : question.tags ?? []);
+            const remaining = [...bank.filter(({question}) => question.id !== q.id), ...snapshots].flatMap(({ question }) => question.tags ?? []);
             void replace({ category: remaining.find(tag => tag.label.toLowerCase() === filterTag)?.id });
           }
           return saved;
