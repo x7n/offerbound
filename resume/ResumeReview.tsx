@@ -33,19 +33,19 @@ type Activity = {
 
 // Switching views must not commit an in-progress inline edit. Keep the
 // control mounted and finish its blur on the next explicit editor action.
-type PendingEdit = { field: HTMLElement; finish: () => void };
+type PendingEdit = { field: HTMLElement; finish: (target: Element) => void };
 const Pending = createContext<RefObject<PendingEdit | undefined> | null>(null);
 
-function useEditBlur(finish: (value: string) => void) {
+function useEditBlur(finish: (value: string, target: Element | null) => void) {
   const pendingRef = useContext(Pending);
   return (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const field = event.currentTarget;
     if (pendingRef && event.relatedTarget?.matches('[role="tab"]')) {
-      pendingRef.current = { field, finish: () => finish(field.value) };
+      pendingRef.current = { field, finish: target => finish(field.value, target) };
       return;
     }
     if (pendingRef) pendingRef.current = undefined;
-    finish(field.value);
+    finish(field.value, event.relatedTarget);
   };
 }
 
@@ -58,7 +58,7 @@ function Inline({
 }: {
   label: string;
   value: string;
-  update: (value: string) => void;
+  update: (value: string, target: Element | null) => void;
   multiline?: boolean;
   tag?: boolean;
 }) {
@@ -69,9 +69,9 @@ function Inline({
     if (!editing && keyboard.current) trigger.current?.focus({ preventScroll: true });
     keyboard.current = false;
   }, [editing]);
-  const onBlur = useEditBlur(raw => {
+  const onBlur = useEditBlur((raw, target) => {
     const next = raw.trim();
-    if (next !== value) update(next);
+    if (next !== value) update(next, target);
     setEditing(false);
   });
   if (!editing)
@@ -275,13 +275,6 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         />}
       </div>
       <ul
-        onBlurCapture={event => {
-          const field = event.target;
-          // Shortening a story removes the summary that Shift+Tab would focus.
-          if (field instanceof HTMLTextAreaElement && field.value.trim().length <= storyPreviewLimit &&
-              event.relatedTarget === field.closest("details.long-story")?.querySelector("summary"))
-            keyboardEdit.current = field.closest("li")?.id;
-        }}
         onKeyDownCapture={event => {
           const field = event.target;
           if (field instanceof HTMLTextAreaElement && event.key === "Enter" && !event.shiftKey &&
@@ -297,7 +290,10 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
             multiline
             label={label}
             value={value}
-            update={(next) => {
+            update={(next, target) => {
+              if (next.length <= storyPreviewLimit &&
+                  target?.closest("details.long-story > summary")?.closest("li")?.id === id)
+                keyboardEdit.current = id;
               edit(r => {
                 const item = r.stories[index];
                 if (item.wording === item.contribution) item.contribution = next;
@@ -705,7 +701,7 @@ export function ResumeReview({
       if (!current || !(event.target instanceof Element) || current.field === event.target ||
           event.target.closest('[role="tablist"], .review-original')) return;
       edit.current = undefined;
-      current.finish();
+      current.finish(event.target);
     }}>
       <div ref={header}>
         <small>Resume workspace › {activity ? "Scan" : checks?.live ? "Evaluate" : document ? "Review" : "Scan stopped"}</small>

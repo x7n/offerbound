@@ -408,7 +408,7 @@ test("Structured shortcuts, Follow and findings reveal independent disclosures",
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
-for (const key of ["Tab", "Shift+Tab", "Shorten then Shift+Tab", "Tab from role summary", "Click another story"]) {
+for (const key of ["Tab", "Shift+Tab", "Shorten then Shift+Tab", "Shorten across views", "Tab from role summary", "Click another story"]) {
   test(key + " preserves the adjacent target after editing evaluated experience", async ({ page }) => {
     const detail = " Documented rollback steps with engineers and coordinated staged deployments.".repeat(3);
     await upload(page, rich.replace("Built release tools.", "Built release tools." + detail)
@@ -428,9 +428,17 @@ for (const key of ["Tab", "Shift+Tab", "Shorten then Shift+Tab", "Tab from role 
     if (key === "Click another story") await stories.last().locator("summary").click();
     await stories.first().locator("button").press("Enter");
     const field = page.getByRole("textbox", { name: "Story 1" });
-    if (key === "Shorten then Shift+Tab") {
+    if (key === "Shorten then Shift+Tab" || key === "Shorten across views") {
       await field.fill("Shortened release story.");
-      await field.press("Shift+Tab");
+      if (key === "Shorten across views") {
+        const original = page.getByRole("tab", { name: "Original" });
+        await original.click();
+        await original.press("ArrowLeft");
+        await expect(field).toHaveValue("Shortened release story.");
+        await stories.first().locator("summary").press("Enter");
+      } else {
+        await field.press("Shift+Tab");
+      }
       await expect(page.getByRole("button", { name: "Edit Story 1, Shortened release story." })).toBeFocused();
       return;
     }
