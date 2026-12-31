@@ -1021,7 +1021,7 @@ test("shared company names and scoped removal preserve other companies and saved
   await remove.click();
   await page.screenshot({ path: info.outputPath("remove-company.png") });
   await page.keyboard.press("Tab");
-  await expect(dialog.getByText("Remove company")).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Remove company", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(add).toBeFocused();
   await expect(saved).toBeVisible();
@@ -1077,10 +1077,10 @@ test("unnamed company actions distinguish identical records and keep sibling wor
   await click("Write it yourself");
   await fill("Story", "Improved release notes.");
   const first = page.getByRole("group", { name: "Company 1: Company unknown" });
-  await first.getByText("Remove company", { exact: true }).click();
+  await first.getByRole("button", { name: "Remove company", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Remove Company unknown?" });
   await expect(dialog).toHaveAccessibleDescription(/company 1 .*1 role \(Untitled role\) and 0 stories/);
-  await dialog.getByText("Remove company").click();
+  await dialog.getByRole("button", { name: "Remove company", exact: true }).click();
   await expect(page.locator(".company-head")).toHaveCount(1);
   await expect(page.getByRole("textbox", { name: "Story", exact: true })).toHaveValue("Improved release notes.");
 });
