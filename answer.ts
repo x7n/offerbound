@@ -1,6 +1,6 @@
 import { level, type Answer, type Report } from "./design";
 import type { Company, Plan } from "./plan";
-import type { Evaluation, Prompt, Session } from "./interviews";
+import { matchesDraft, type Evaluation, type Prompt, type Session } from "./interviews";
 
 export type Level = Answer["level"];
 export function practiceTarget(plan: Plan, company: Company | undefined, s: Session) {
@@ -15,6 +15,16 @@ export function practiceTarget(plan: Plan, company: Company | undefined, s: Sess
   const value = s.needsLevel ? undefined : s.practiceLevel ?? s.design?.answer.level ?? selected;
   const title = eligible.find(r => r.level.trim().toLowerCase() === value?.toLowerCase())?.title;
   return { value, title: s.practiceRole ?? title };
+}
+
+// Freeze the inferred target (including an unresolved choice) before a
+// sibling draft is created. A later role edit must not merge their scopes.
+export function pinDrafts(plan: Plan, company: Company | undefined, current: Session) {
+  return ((company ?? plan).sessions ?? []).map(d => {
+    if (!matchesDraft(d, current) || d.practiceLevel || d.needsLevel) return d;
+    const { value, title } = practiceTarget(plan, company, d.id === current.id ? current : d);
+    return { ...d, practiceLevel: value, practiceRole: title, needsLevel: value ? undefined : true as const };
+  });
 }
 
 export function compose(parts: NonNullable<Session["parts"]>) {

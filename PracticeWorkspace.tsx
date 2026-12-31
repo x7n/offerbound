@@ -1,5 +1,5 @@
 import styles from "./Answer.module.css";
-import { behaviorScores, compose, copyDraft, overall, practiceTarget, submitted, type Level } from "./answer";
+import { behaviorScores, compose, copyDraft, overall, pinDrafts, practiceTarget, submitted, type Level } from "./answer";
 import { level, type Report } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
@@ -276,10 +276,7 @@ export function PracticeWorkspace({
         revision: s.revision + 1,
         design: s.design && { ...s.design, answer: { ...s.design.answer, level: value } },
       } : copyDraft(base, id, value, title);
-    // Freeze inferred levels on pre-upgrade drafts in the same transaction.
-    // Otherwise changing a role later could make two targets collide.
-    const keep = sessions.filter(d => d.id !== next.id)
-      .map(d => d.id === s.id && !d.practiceLevel ? s : d);
+    const keep = pinDrafts(plan, company, s).filter(d => d.id !== next.id);
     // An explicit target selection is itself resumable, even if the
     // previous level only retains request history after the text was cleared.
     if (!persist([next, ...keep], company?.practice)) {

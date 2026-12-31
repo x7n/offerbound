@@ -6,7 +6,7 @@ import { matchesDraft, roundLabel, startPractice, type Session } from "./intervi
 import { targetUrl } from "./readiness";
 import { criteria } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
-import { copyDraft, practiceTarget } from "./answer";
+import { copyDraft, pinDrafts, practiceTarget } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
@@ -283,7 +283,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
         : save({ ...plan, sessions })} />;
   }
   function restart(source: Session) {
-    const sessions = (company ?? plan).sessions ?? [];
+    const sessions = pinDrafts(plan, company, source);
     const { value = "General", title } = practiceTarget(plan, company, source);
     const existing = sessions.find(d => matchesDraft(d, source) &&
       practiceTarget(plan, company, d).value === value);
