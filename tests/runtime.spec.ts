@@ -241,6 +241,31 @@ exit 1
           const stdin = await readFile(join(home, provider + ".stdin"), "utf8");
           expect(stdin).toBe(instructions + "\n" + JSON.stringify(expected));
         }
+        const coach = {
+          kind: "criterion",
+          question: "Tell me about a time you handled a technical disagreement.",
+          answer: "Our team disagreed on the design. We discussed it and eventually agreed.",
+          expectation: "Name your own action and responsibility.",
+        };
+        const response = await request.post(origin + "/local-assessment", {
+          headers: { origin, "sec-fetch-site": "same-origin" },
+          data: { provider, engine, coach },
+        });
+        expect(response.status()).toBe(502);
+        expect(await response.json()).toEqual({ usage });
+        const stdin = await readFile(join(home, provider + ".stdin"), "utf8");
+        const [guidance, payload] = stdin.split("\n");
+        expect(payload).toBe(JSON.stringify(coach));
+        expect(guidance).toContain("Only if stuck or off topic");
+        expect(guidance).toContain("one concrete strength");
+        expect(guidance).toContain("one actionable improvement");
+        expect(guidance).toContain("for ownership probe personal action");
+        expect(guidance).toContain("whole-answer retry");
+        expect(guidance).toContain("Optional: ");
+        if (provider === "claude") {
+          const args = (await readFile(join(home, "claude.argv"), "utf8")).split("\0");
+          expect(args[args.indexOf("--system-prompt") + 1]).toBe(guidance);
+        }
       }
     }
     // Simulate the documented app-server protocol, using a fake home and no

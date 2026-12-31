@@ -103,3 +103,36 @@ dedicated port. Set `OFFERBOUND_LIVE=1` and `OFFERBOUND_TEST_PORT` to use
 that server and run `npm test -- tests/behavioral.spec.ts --workers=1`
 so both projects share the server one at a time. This contacts Codex and
 may incur charges.
+
+### Synthetic coaching comparison
+
+For [#102](https://github.com/x7n/offerbound/issues/102), compare the
+[criterion prompt](../coaching.ts) at `aa29911` and with the revised guidance.
+Use the General baseline, all five checks, no categories, company or role.
+Send each expectation from `anchors` separately through the local runtime
+with Codex `gpt-6.2-sol`.
+
+- Question: "Tell me about a time you handled a technical disagreement."
+- Answer: "Our team disagreed on the design. We discussed it and eventually
+  agreed."
+
+In one run per version all five judgments stayed at Insufficient evidence.
+The original ownership card asked "What design decision did the team reach,
+and what did you personally take responsibility for that helped the team
+get there?" The revised card credited the team agreement and asked "What,
+if anything, did you personally do to help resolve the design disagreement?"
+The other revised questions targeted risk, trade-offs, input and verification
+respectively. All five questions differed in this sample. Independent requests
+cannot guarantee distinct wording.
+
+For the revised ownership card only, supply this synthetic follow-up:
+
+> I took responsibility for comparing polling with webhooks. I showed the team
+> that polling would miss our latency target, and the team chose webhooks
+> based on my comparison.
+
+The rewrite returned `[0,1]`. Sending the combined answer back to that
+expectation alone yielded Meets bar, "You meet the baseline" and an optional
+question. This isolated check gives no overall score. Applying a rewrite
+in practice still invalidates the prior evaluation and a fresh evaluation
+still runs all configured checks.
