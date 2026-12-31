@@ -33,6 +33,8 @@
   --brand-light: url("/prism-light.png");
   --brand-dark: url("/prism-dark.png");
   --brand: var(--brand-light);
+  --plain-on-light: brightness(0);
+  --plain-on-dark: none;
 }
 /* Keep the entire Settings visit, including the shared header, on its original palette. */
 :root:has(nav a[href="/agents"][aria-current]) {
@@ -53,6 +55,8 @@
     color-scheme: dark;
     --brand: var(--brand-dark);
     --orbit: var(--orbit-dark);
+    --plain-on-light: none;
+    --plain-on-dark: brightness(0) invert(1);
     --unsupported-opacity: .65;
   }
 }
@@ -64,6 +68,8 @@
   color-scheme: dark;
   --brand: var(--brand-dark);
   --orbit: var(--orbit-dark);
+  --plain-on-light: none;
+  --plain-on-dark: brightness(0) invert(1);
   --unsupported-opacity: .65;
 }
 * {
@@ -680,17 +686,6 @@ a .scope-summary > span:first-child { color: var(--accent); }
 
 .identity { gap: 12px; margin: 10px 0 16px; }
 .identity h1 { flex: 1; min-width: 7rem; margin: 0; }
-.monogram {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 15px 15px 15px 4px;
-  background: var(--accent-bg) center / cover;
-  color: var(--accent);
-  font-weight: 800;
-  letter-spacing: -0.04em;
-}
 .company-views { gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
 .spread { justify-content: space-between; gap: 8px; }
 .record { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }

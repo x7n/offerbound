@@ -5,6 +5,7 @@ import { CompanyOverview } from "./CompanyOverview";
 import { targetStatus, priorities } from "./targetList";
 import { Editor } from "./CompanyEditor";
 import { Openings, Applications, ApplicationEditor } from "./CompanyJobs";
+import CompanyMark from "./CompanyMark";
 import InterviewProcess from "./InterviewProcess";
 import type { ProcessRequest } from "./ProcessEditor";
 import { put } from "./CompanyEditor";
@@ -264,7 +265,7 @@ export default function CompanyPage({
       <Link href="/targets"><ArrowLeft /> All targets</Link>
       <div className={styles.title}>
         <div className="actions">
-          {company.logo && <span className="monogram" aria-hidden style={{backgroundImage:"url(" + company.logo + ")"}} />}
+          <CompanyMark company={company} large />
           <h1 className="target-title" tabIndex={-1}>{company.name}</h1>
           <span data-outcome={outcome}>{outcome}</span>
         </div>

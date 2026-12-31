@@ -16,6 +16,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   from High to Low, with Unset last. Search by company name, role title or
   level and combine the search with a status filter. Each row shows up to
   two roles. Search includes all roles, even those behind **+N more**.
+  Rows and company pages show a [bundled logo](docs/company-logos.md) when
+  the full company name matches one, or initials otherwise.
   Select a company or **+N more** to open its overview, or select a listed
   role to open its **Interview Process**. **All targets** returns to the
   filtered list.
