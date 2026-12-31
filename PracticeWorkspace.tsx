@@ -736,6 +736,7 @@ function BehavioralPractice({
       </div>
     </section>
   );
+  const cancelRequest = busy && <button onClick={() => controller.current?.abort()}>Cancel request</button>;
   const parts = s.parts ?? [s.answer, "", ""];
   const weights = s.practiceLevel && q.weights?.[s.practiceLevel];
   const hint = s.practiceLevel && s.practiceLevel !== "General" ?
@@ -749,6 +750,7 @@ function BehavioralPractice({
       <DefaultModel model={agent} />
       <button disabled={disabled || !canSend} onClick={() => setReview(consent)}>Score this submission</button>
       {approve}
+      {cancelRequest}
       <p role="status">{message}</p>
     </>}
   </section>;
@@ -864,11 +866,7 @@ function BehavioralPractice({
             </p>
           )}
           {index === undefined && approve}
-          {busy && (
-            <button onClick={() => controller.current?.abort()}>
-              Cancel request
-            </button>
-          )}
+          {cancelRequest}
           <p aria-live="polite">{message}</p>
           {(busy || cards.length ? checks : []).map((check, i) => {
             const card = cards[i];

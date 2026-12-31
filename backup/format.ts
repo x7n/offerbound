@@ -1,4 +1,4 @@
-import { compose } from "../answer";
+import { compose, practiceTarget } from "../answer";
 import { targetFields } from "../targetList";
 import { normalizeName } from "../NameLookup";
 import { defaults } from "../preferences";
@@ -259,11 +259,9 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     historical.add(id);
   }
   const attempts = new Set(data.attempts.map(a => a.id));
-  function practiceRecords(
-    c: Pick<typeof data.companies[number], "questions" | "sessions" | "signals" | "runbookVersion">,
-    ownerId: string,
-    roles: Set<string>,
-  ) {
+  function practiceRecords(owner: typeof data.companies[number] | undefined, roles: Set<string>) {
+    const ownerId = owner?.id ?? "";
+    const c: Pick<typeof data.companies[number], "questions" | "sessions" | "signals" | "runbookVersion"> = owner ?? data;
     function question(q: z.infer<typeof prompt>, session = false) {
       const current = prompts.get(q.id);
       check(current && (q.version ?? 1) <= (current.q.version ?? 1), "practice question versions");
@@ -308,7 +306,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type), "practice session rounds");
       }
       if (!s.finished) {
-        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round, s.needsLevel ? null : s.practiceLevel ?? s.design?.answer.level]);
+        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round, practiceTarget(data, owner, s).value]);
         check(!drafts.has(scope), "practice drafts");
         drafts.add(scope);
       }
@@ -357,7 +355,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     }
     check(requestsFit(), "assessment request limits");
   }
-  practiceRecords(data, "", new Set());
+  practiceRecords(undefined, new Set());
   for (const c of data.companies) {
     const name = normalized(c.name);
     check(!companyNames.has(name), "duplicate company names");
@@ -371,7 +369,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     if (c.monitor) add("Watches", c.id, c.monitor);
     const roles = new Set(c.roles.map(r => r.id));
     for (const r of c.roles) target(r, c.id);
-    practiceRecords(c, c.id, roles);
+    practiceRecords(c, roles);
     const sources = new Map<string, string>();
     for (const o of c.openings ?? []) {
       check(roles.has(o.role), "saved opening roles");

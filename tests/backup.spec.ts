@@ -2656,3 +2656,37 @@ test("target metadata survives restore and participates in conflict checks", asy
   await expect(page.getByText("Companies (1)").locator("..")).toContainText("1 conflict");
   await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
 });
+
+for (const standalone of [false, true]) test("restore distinguishes unassigned and inferred draft levels for " +
+  (standalone ? "standalone practice" : "a role and round"), async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const round = { id: id(), name: "Leadership", type: "Behavioral" };
+  const role = { id: id(), title: "Engineer", level: "Senior", location: "",
+    stages: [{ id: id(), name: "Onsite", order: "Parallel", interviews: [round] }] };
+  const company = { id: id(), name: "Cedar", roles: [role] };
+  const question = { id: id(), type: "Behavioral", text: "Describe a decision.", detail: "", roles: [],
+    companies: "all" };
+  const draft = { id: id(), question, answer: "Original", revision: 1, label: "Practice",
+    ...(!standalone && { role: role.id, round: round.id }) };
+  const incoming = { ...draft, id: id(), answer: "Incoming" };
+  function backup(session: typeof draft & { practiceLevel?: string; needsLevel?: boolean }) {
+    const records = { questions: [question], sessions: [session] };
+    return { format: "offerbound.local-backup", schemaVersion: 2, attempts: [], drafts: [], versions: [],
+      ...(standalone ? { companies: [], standaloneRoles: [role], ...records }
+        : { companies: [{ ...company, ...records }], standaloneRoles: [] }) };
+  }
+  await page.goto("/agents");
+  await inspect(page, backup({ ...draft, practiceLevel: "Senior" }));
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await inspect(page, backup(incoming));
+  await expect(page.getByText(/Review local practice drafts/)).toBeVisible();
+  await expect(page.getByLabel("I confirm the changes")).toHaveCount(0);
+  await inspect(page, backup({ ...incoming, needsLevel: true }));
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  const saved = JSON.parse(await download(page));
+  expect((standalone ? saved : saved.companies[0]).sessions).toMatchObject([
+    { answer: "Original", practiceLevel: "Senior" }, { answer: "Incoming", needsLevel: true },
+  ]);
+});

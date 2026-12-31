@@ -500,12 +500,14 @@ export function DesignPractice({
   const shown =
     running && running.mode !== "Check" ? cards : (full?.cards ?? []);
   const prompt = <PracticePrompt question={q} busy={!!running} unsaved={unsaved} close={close}>{tabs(!!running)}</PracticePrompt>;
+  const cancelRequest = running && <button onClick={() => control.current?.abort()}>Cancel request</button>;
   if (history) return <section className={"design " + styles.workspace}>
     {prompt}
     {history(!!running)}
     {!s.evaluated && <>
       <DefaultModel model={agent} />
       {savedIdentity === null ? <p>Saved company and role are ambiguous. Restart this version to score a new draft.</p> : action()}
+      {cancelRequest}
       <p role="status">{running ? "Evaluating " + category(running, true) : message}</p>
     </>}
   </section>;
@@ -548,9 +550,7 @@ export function DesignPractice({
           </a>
         ))}
       </nav>
-      {running && (
-        <button onClick={() => control.current?.abort()}>Cancel request</button>
-      )}
+      {cancelRequest}
       <p role="status">{message}</p>
       {full && !running && summary(full, q)}
       {!full && reports.some((r) => !r.check && r.complete) && (

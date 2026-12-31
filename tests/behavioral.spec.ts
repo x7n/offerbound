@@ -1969,3 +1969,63 @@ test("new guided fields stay independent of a legacy copied rewrite", async ({ p
   expect((await state()).practice[0].assistance).toBe("Unassessed");
   expect((await restorePractice(page)).rewritten).toBeUndefined();
 });
+
+for (const prompt of [question.text, "Design a queue"]) test("cancel deferred scoring and approve a fresh retry for " + prompt, async ({ page }) => {
+  const { click, state } = await seed(page);
+  const design = prompt !== question.text;
+  if (!design) {
+    await page.evaluate(key => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].questions[0].criteria.push("Judgment", "Collaboration");
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, key);
+    await page.reload();
+  }
+  await click(prompt);
+  await page.getByLabel(design ? "Design notes" : "Situation").fill(answer);
+  await click("Submit answer");
+  await click(prompt);
+  await click("History (1)");
+  await click("View answer");
+  const pending = Promise.withResolvers<void>();
+  let requests = 0;
+  await page.route("**/local-assessment", async route => {
+    if (++requests === 2) await pending.promise;
+    const usage = { input: 17, output: 9 };
+    if (!design) return route.fulfill({ json: { usage, feedback: {
+      evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
+      reason: "Owned the decision.", followUp: "What happened next?",
+    } } });
+    const feedback = { evidence: answer, judgment: "Supported", strength: "Clear decision.",
+      next: "What happened next?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage } }) + "\n" });
+  });
+  await click("Score this submission");
+  await click("Approve and send");
+  try {
+    await expect.poll(() => requests).toBe(2);
+    await click("Cancel request");
+    await expect(page.getByText(/Canceled. Sent text cannot be recalled/)).toBeVisible();
+  } finally {
+    pending.resolve();
+  }
+  const [saved] = (await state()).sessions;
+  expect(saved.evaluated).toBe(false);
+  const cards = design ? saved.design.reports[0].cards : saved.evaluations[0].findings;
+  expect(cards).toMatchObject([
+    { receipt: { outcome: "Completed", usage: { input: 17, output: 9 } } },
+    { receipt: { outcome: "Canceled" } },
+  ]);
+  await click("Score this submission");
+  await expect(page.getByText("Review before sharing")).toBeVisible();
+  expect(requests).toBe(2);
+  await click("Approve and send");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  expect(requests).toBe(design ? 6 : 5);
+  const restored = await restorePractice(page);
+  expect(restored.evaluated).toBe(true);
+  expect(restored.receipts).toMatchObject([
+    { outcome: "Completed", usage: { input: 17, output: 9 } }, { outcome: "Canceled" },
+  ]);
+});

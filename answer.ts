@@ -3,7 +3,11 @@ import type { Company, Plan } from "./plan";
 import { matchesDraft, type Evaluation, type Prompt, type Session } from "./interviews";
 
 export type Level = Answer["level"];
-export function practiceTarget(plan: Plan, company: Company | undefined, s: Session) {
+export function practiceTarget(
+  plan: { companies: Pick<Company, "roles" | "archived">[]; standaloneRoles?: Plan["standaloneRoles"] },
+  company: Pick<Company, "roles"> | undefined,
+  s: Pick<Session, "role" | "question" | "practiceLevel" | "practiceRole" | "needsLevel" | "design">,
+) {
   const roles = company?.roles ?? [
     ...(plan.standaloneRoles ?? []),
     ...plan.companies.filter(c => !c.archived).flatMap(c => c.roles),
