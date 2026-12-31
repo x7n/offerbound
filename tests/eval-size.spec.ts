@@ -288,9 +288,12 @@ for (const follow of [true, false])
       await expect(
         page.getByRole("link", { name: "Skip to content" }),
       ).toBeFocused();
-      if (follow)
+      if (follow) {
         await expect(page.getByText("Resume ready to review")).toBeInViewport();
-      else expect(await page.evaluate(() => scrollY)).toBeGreaterThan(120);
+        const toolbar = (await page.locator("header").first().boundingBox())!;
+        const title = (await page.locator(".resume-review h1").boundingBox())!;
+        expect(title.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+      } else expect(await page.evaluate(() => scrollY)).toBeGreaterThan(120);
       await page.getByText("Evaluate resume", { exact: true }).click();
       await expect(page.locator(".check-bar")).toContainText("2/2 checked");
       expect(calls).toEqual(["scan", "evaluate"]);

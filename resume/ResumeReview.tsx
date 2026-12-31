@@ -624,14 +624,17 @@ function revealReviewTarget(target: HTMLElement) {
   if (story) story.open = true;
 }
 
+function toolbarInset() {
+  const header = document.querySelector("header");
+  return header && ["sticky", "fixed"].includes(getComputedStyle(header).position)
+    ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+}
+
 // Track the processing section, even when the last accepted row belongs to
 // the previous section. The browser clamps the requested offset at each end.
 function followCard(card: HTMLElement, result?: HTMLElement | null) {
-  const header = document.querySelector("header");
-  const inset = header && ["sticky", "fixed"].includes(getComputedStyle(header).position)
-    ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
   const bar = document.querySelector(".check-bar.live");
-  const top = Math.max(inset + (bar?.getBoundingClientRect().height ?? 0), window.visualViewport?.offsetTop ?? 0);
+  const top = Math.max(toolbarInset() + (bar?.getBoundingClientRect().height ?? 0), window.visualViewport?.offsetTop ?? 0);
   const bottom = window.visualViewport
     ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
   const height = bottom - top;
@@ -693,8 +696,9 @@ export function ResumeReview({
     const node = header.current;
     if (!node || !follow) return;
     const box = node.getBoundingClientRect();
-    const top = window.visualViewport?.offsetTop ?? 0;
-    const bottom = top + (window.visualViewport?.height ?? window.innerHeight);
+    const top = Math.max(toolbarInset(), window.visualViewport?.offsetTop ?? 0);
+    const bottom = window.visualViewport
+      ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
     if (box.top < top || box.bottom > bottom) {
       window.scrollBy({ top: box.top - top - 16, behavior: "instant" });
     } else if (window.scrollY && window.scrollY < (window.document.querySelector("header")?.offsetHeight ?? 0)) {

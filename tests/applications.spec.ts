@@ -255,7 +255,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   expect(stored.companies[1].applications[0].schedule[0].name).toBe("Intro");
 });
 
-test("offers use success colors only in Light and keep the original Dark chip", async ({ page }) => {
+test("offers use success colors in Light and Dark", async ({ page }) => {
   const role = { id: id(), title: "Platform", level: "", location: "" };
   const company = {
     id: id(),
