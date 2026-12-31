@@ -428,11 +428,14 @@ test.describe("UTC browser", () => {
     };
     await page.goto("/");
     await page.evaluate(({ company, key }) => localStorage.setItem(key, JSON.stringify({
-      companies: [company], selected: company.id, attempts: [],
+      companies: [company], selected: null, attempts: [],
     })), { company, key });
     await page.reload();
     const agenda = page.locator(".agenda");
     await expect(agenda).toContainText(offer.next);
+    await expect(page.getByRole("link", { name: "Start practice" })).toHaveAttribute(
+      "href", "/practice?independent=1",
+    );
     await expect(agenda).toContainText("Architecture review");
     await expect(agenda).not.toContainText("Outside the week");
     await expect(agenda).not.toContainText("Accepted");

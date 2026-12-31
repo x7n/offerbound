@@ -118,6 +118,12 @@ export default function Today(props: TargetNavigation) {
           </section>
         )}
       </div>
+      {first && empty && (
+        <div className="actions">
+          <Link href={practiceUrl()}>Start practice <ArrowRight /></Link>
+          <Link href="/targets">Switch target</Link>
+        </div>
+      )}
       {target && <Link href="/targets">{target.name} · Switch</Link>}
       {target && (
         <Link href={targetUrl(target, role)}>
