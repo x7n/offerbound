@@ -41,7 +41,6 @@ import { DraftSharing } from "../resume/Reuse";
 import { ResumeReview } from "../resume/ResumeReview";
 import { reviewDocument } from "../resume/recognition";
 import { BlankEditor, ResumeFields } from "../resume/BlankEditor";
-import { SharedRecords } from "../resume/Shared";
 import { Library, VersionHistory, DeleteResume, Preview } from "../resume/Library";
 import { deletionChannel } from "../resume/channels";
 import Import from "../resume/Import";
@@ -287,7 +286,6 @@ function ExperienceLibrary(workspace: Workspace) {
               }}
             />
           )}
-          <SharedRecords busy={libraryBusy || !!importStatus} restoreId={workspace.plan.restoreId} />
         </div>
       </>
     );
