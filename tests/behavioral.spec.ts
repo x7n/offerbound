@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { setDefault, manageConnections, namedProfiles, changeDefault, recoverModel } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 import { session } from "../interviews";
@@ -63,12 +64,14 @@ async function seed(page: Page, named = false, debrief?: string) {
         id: crypto.randomUUID(),
         text: "Design a queue",
         type: "System design",
+        criteria: undefined,
       },
       {
         ...question,
         id: crypto.randomUUID(),
         text: "Merge lists",
         type: "Coding",
+        criteria: undefined,
       },
     ],
   };
@@ -1597,4 +1600,114 @@ for (const prepend of [true, false]) test("guided rewrite preserves fields when 
     ? [context + "\n\nTraffic spiked.", answer, "Errors fell."]
     : ["Traffic spiked.", answer, "Errors fell.\n\n" + context]);
   expect(saved.answer).toBe(saved.parts.join("\n\n"));
+});
+
+test("unchanged legacy feedback survives submission without a mapped score", async ({ page }) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByLabel("Situation").fill(answer);
+  await page.route("**/local-assessment", route => route.fulfill({ json: { usage: {}, feedback: {
+    evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
+    reason: "Owned the decision.", followUp: "What happened next?",
+  } } }));
+  await click("Evaluate answer");
+  await click("Approve and send");
+  await expect(page.getByText("Improve with agent")).toBeVisible();
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const draft = plan.companies[0].sessions[0];
+    delete draft.practiceLevel;
+    delete draft.practiceRole;
+    delete draft.evaluations[0].practiceLevel;
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  const [legacy] = (await state()).sessions[0].evaluations;
+  await click("Submit answer");
+  const saved = await state();
+  expect(saved.sessions[0].evaluations).toEqual([legacy]);
+  expect(saved.practice[0].assistance).toBe("Unassessed");
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  await expect(page.getByText("Score this submission")).toBeEnabled();
+  await expect(page.getByText(/Overall ·/)).toHaveCount(0);
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await click("Download backup");
+  const data = JSON.parse(await readFile(await (await download).path(), "utf8"));
+  expect(data.companies[0].sessions[0].evaluations[0].findings[0].feedback.reason).toBe("Owned the decision.");
+});
+
+for (const name of ["Behavior", "Impact"]) test("rewrite attribution follows edits and undo in " + name, async ({ page }) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const field = page.getByRole("textbox", { name, exact: true });
+  const situation = page.getByLabel("Situation");
+  if (name === "Impact") await situation.fill("Traffic spiked.");
+  await field.fill(answer);
+  await page.route("**/local-assessment", route => {
+    const feedback = route.request().postDataJSON().coach.kind === "rewrite"
+      ? { order: [0, 1] }
+      : { evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
+          reason: "Owned the decision.", followUp: "What did you check?" };
+    return route.fulfill({ json: { usage: {}, feedback } });
+  });
+  for (const action of ["Evaluate answer", "Approve and send", "Improve with agent"]) await click(action);
+  await page.getByLabel(/Additional evidence/).fill(context);
+  for (const action of ["Propose rewrite", "Approve and send", "Apply rewrite"]) await click(action);
+  if (name === "Impact") {
+    await page.getByLabel("Target level").selectOption("Staff");
+    await situation.fill("");
+    expect((await state()).sessions[0].rewritten).toBe(true);
+  }
+  await field.selectText();
+  await page.keyboard.insertText("Unrelated answer.");
+  expect((await state()).sessions[0].rewritten).toBeUndefined();
+  await field.evaluate(() => document.execCommand("undo"));
+  await expect(field).toHaveValue(answer + "\n\n" + context);
+  expect((await state()).sessions[0].rewritten).toBe(true);
+  await field.evaluate(() => document.execCommand("redo"));
+  await click("Submit answer");
+  expect((await state()).practice[0].assistance).toBe("Unassessed");
+});
+
+for (const prompt of [question.text, "Design a queue"]) test("a stale approval cannot rescore " + prompt, async ({ page }) => {
+  const { click } = await seed(page);
+  await click(prompt);
+  await page.getByLabel(prompt === question.text ? "Situation" : "Design notes").fill(answer);
+  await click("Submit answer");
+  await click(prompt);
+  await click("History (1)");
+  await click("View answer");
+  await click("Score this submission");
+  const approve = page.getByRole("button", { name: "Approve and send" });
+  await expect(approve).toBeEnabled();
+  const other = await page.context().newPage();
+  let requests = 0;
+  await page.context().route("**/local-assessment", route => {
+    requests++;
+    const task = route.request().postDataJSON().coach;
+    if (task.kind === "design") {
+      const feedback = { evidence: answer, judgment: "Supported", strength: "Clear decision.",
+        next: "What happened next?", score: 3 };
+      return route.fulfill({ contentType: "application/x-ndjson",
+        body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+    }
+    return route.fulfill({ json: { usage: {}, feedback: { evidence: answer, relationship: "demonstrates",
+      verdict: "Meets bar", reason: "Owned the decision.", followUp: "What happened next?" } } });
+  });
+  await other.goto(page.url());
+  for (const name of ["History (1)", "View answer", "Score this submission", "Approve and send"])
+    await other.getByRole("button", { name, exact: true }).click();
+  await expect(other.getByText("Score this submission")).toHaveCount(0);
+  await expect(page.getByText(/submission changed elsewhere/)).toBeVisible();
+  await expect(approve).toBeDisabled();
+  await expect(page.getByText("Score this submission")).toBeDisabled();
+  expect(requests).toBe(prompt === question.text ? 1 : 4);
+  await other.close();
 });

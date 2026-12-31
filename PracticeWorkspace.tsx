@@ -1,5 +1,5 @@
 import styles from "./Answer.module.css";
-import { behaviorScores, compose, copyDraft, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
+import { attributedFields, behaviorScores, compose, copyDraft, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
 import { level, type Report } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
@@ -211,7 +211,10 @@ export function PracticeWorkspace({
   const drafts = pinDrafts(plan, company, s);
   const draftFor = (value?: Level) => drafts.find(d => matchesDraft(d, s) && d.practiceLevel === value);
   const unassigned = draftFor();
+  const submissionChanged = selected && JSON.stringify(selected) !==
+    JSON.stringify(sessions.find(d => d.id === selected.id));
   const conflict =
+    !!submissionChanged ||
     (!!s.role && !role) ||
     (!!s.round &&
       (!round || (round.type !== "Other" && round.type !== s.question.type))) ||
@@ -295,8 +298,7 @@ export function PracticeWorkspace({
     onDraftChange(next.id);
   }
   function attach(result: Session) {
-    if (!selected || selected.evaluated || !selected.finished ||
-        JSON.stringify(selected) !== JSON.stringify(sessions.find(d => d.id === selected.id))) return false;
+    if (!selected || selected.evaluated || !selected.finished || submissionChanged) return false;
     const latest = result.design ? result.design.reports.at(-1) : result.evaluations.at(-1);
     const design = selected.design && result.design
       ? { ...selected.design, reports: result.design.reports }
@@ -342,6 +344,7 @@ export function PracticeWorkspace({
     save: selected ? attach : (draft, result) => save({ ...draft, label }, result),
     retry: () => save(s), close, conflict, unsaved, stored: !!stored, tabs,
     history: selected && <>
+      {submissionChanged && <p role="alert">This submission changed elsewhere. Return to Draft and reopen History to see the saved result.</p>}
       <SessionHistory session={selected} company={company} />
       <button disabled={conflict || unsaved} onClick={() => {
         const updated = restartDraft(plan, company, selected, s);
@@ -385,24 +388,15 @@ export function PracticeAnswer(props: PracticeProps) {
   );
 }
 
-function BehavioralPractice({
-  s,
-  company,
-  plan,
-  role,
-  label,
-  save,
-  retry,
-  close,
-  conflict,
-  unsaved,
-  stored,
-  question,
-  source,
-  tabs, picker, history,
-}: PracticeProps & { question: string; source: string }) {
-  const q = s.question;
-  const date = useLocalDate();
+function AnswerField({ name, index, value, s, busy, conflict, update }: {
+  name: string;
+  index: number;
+  value: string;
+  s: Session;
+  busy: boolean;
+  conflict: boolean;
+  update: (value: string, patch?: Partial<Session>) => void;
+}) {
   const response = useRef<HTMLTextAreaElement>(null);
   const replacing = useRef(false);
   const deletion = useRef<{
@@ -414,7 +408,7 @@ function BehavioralPractice({
     replacedAnswer: string;
     beforeDeletion?: string;
     original?: string;
-    source: Pick<Session, "story" | "origin" | "rewritten">;
+    source: Pick<Session, "story" | "origin" | "rewritten" | "copiedRewrite">;
   } | null>(null);
   useEffect(() => {
     if (!response.current) return;
@@ -443,6 +437,79 @@ function BehavioralPractice({
     return () => field.removeEventListener("beforeinput", beforeInput);
   }, []);
 
+  const fields = attributedFields(s);
+  const rewritten = fields.includes(index);
+  const story = index === 0 ? s.story : undefined;
+  function change(e: React.ChangeEvent<HTMLTextAreaElement>) {
+    const answer = e.target.value;
+    const { inputType } = e.nativeEvent as InputEvent;
+    const previous = removed.current;
+    const undo = inputType === "historyUndo";
+    const redo = inputType === "historyRedo";
+    const empty = !answer.trim();
+    const group = deletion.current?.type === inputType ? deletion.current : null;
+    deletion.current = empty || !group ? null : { ...group, caret: e.target.selectionStart };
+    const replace = redo ? previous?.replacedAnswer === value : replacing.current && !undo;
+    replacing.current = false;
+    const restored = previous?.replacedAnswer === answer || (!value.trim() &&
+      (previous?.beforeDeletion === answer || previous?.original === answer));
+    if (undo && previous && restored) {
+      const source = previous.source;
+      update(answer, {
+        ...(source.story && { story: source.story, origin: source.origin }),
+        ...(source.rewritten && {
+          rewritten: true, copiedRewrite: source.copiedRewrite,
+          rewriteFields: [...new Set([...fields, index])],
+        }),
+      });
+    } else if ((empty || replace) && (story || rewritten)) {
+      removed.current = {
+        replacedAnswer: value,
+        beforeDeletion: group?.start,
+        original: story ?? (!s.parts ? s.changes.findLast(c => c.applied)?.proposal : undefined),
+        source: { story, origin: s.origin, rewritten, copiedRewrite: s.copiedRewrite },
+      };
+      const remaining = fields.filter(i => i !== index);
+      update(answer, {
+        ...(story && { story: undefined, origin: undefined }),
+        ...(rewritten && (remaining.length ? { rewriteFields: remaining } :
+          { rewritten: undefined, rewriteFields: undefined, copiedRewrite: undefined })),
+      });
+    } else {
+      if (!undo && !redo && (story || rewritten)) removed.current = null;
+      update(answer);
+    }
+  }
+  return <label>{name}
+    <textarea ref={response} rows={3} disabled={busy} readOnly={conflict} value={value}
+      aria-label={index === 0 ? "Situation · Your response" : undefined}
+      placeholder={[
+        "What was at stake, and who was affected?",
+        "What did you do personally? Explain how you made your choice.",
+        "What changed for customers or the team? Include evidence.",
+      ][index]}
+      onChange={change} />
+  </label>;
+}
+
+function BehavioralPractice({
+  s,
+  company,
+  plan,
+  role,
+  label,
+  save,
+  retry,
+  close,
+  conflict,
+  unsaved,
+  stored,
+  question,
+  source,
+  tabs, picker, history,
+}: PracticeProps & { question: string; source: string }) {
+  const q = s.question;
+  const date = useLocalDate();
   const agent = defaultModel(plan);
   const [review, setReview] = useState<string>();
   const [active, setActive] = useState<{ index: number; runbook: number }>();
@@ -450,7 +517,7 @@ function BehavioralPractice({
   const [message, setMessage] = useState("");
   const [index, setIndex] = useState<number>();
   const [context, setContext] = useState("");
-  const [proposal, setProposal] = useState<Session["changes"][number] & Pick<Session, "parts">>();
+  const [proposal, setProposal] = useState<Session["changes"][number] & Pick<Session, "parts" | "rewriteFields">>();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const busy = active !== undefined;
@@ -504,7 +571,6 @@ function BehavioralPractice({
     setMessage("");
   }
   function edit(answer: string, patch: Partial<Session> = {}) {
-    if (patch.story || patch.rewritten) deletion.current = null;
     if (context && !proposal) {
       setReview(undefined);
       setMessage("");
@@ -607,7 +673,7 @@ function BehavioralPractice({
           };
           save({ ...s, changes: [...s.changes, change] });
           if (change.proposal) setProposal({
-            ...change, parts: rewrittenParts(s.parts, context, rewriteOrder.parse(feedback).order[0] === 1),
+            ...change, ...rewrittenParts(s, context, rewriteOrder.parse(feedback).order[0] === 1),
           });
         } else {
           findings.push({
@@ -694,78 +760,15 @@ function BehavioralPractice({
       <div className={styles.work}>
       <div className={styles.sheet}>
         <h3>Your answer</h3>
-        <label>
-          Situation
-          <textarea
-            ref={response}
-            aria-label="Situation · Your response"
-            placeholder="What was at stake, and who was affected?"
-            rows={3}
-            disabled={busy}
-            readOnly={conflict}
-            value={parts[0]}
-            onChange={(e) => {
-              const answer = e.target.value;
-              const update = (patch: Partial<Session> = {}) => {
-                if (!parts[1] && !parts[2]) return edit(answer, patch);
-                const next: Session["parts"] = [answer, parts[1], parts[2]];
-                edit(compose(next), { ...patch, parts: next });
-              };
-              const { inputType } = e.nativeEvent as InputEvent;
-              const previous = removed.current;
-              const undo = inputType === "historyUndo";
-              const redo = inputType === "historyRedo";
-              const empty = !answer.trim();
-              const group =
-                deletion.current?.type === inputType ? deletion.current : null;
-              if (empty || !group) deletion.current = null;
-              else
-                deletion.current = { ...group, caret: e.target.selectionStart };
-              const replace = redo
-                ? previous?.replacedAnswer === parts[0]
-                : replacing.current && !undo;
-              replacing.current = false;
-              const restored =
-                previous?.replacedAnswer === answer ||
-                (!parts[0].trim() &&
-                  (previous?.beforeDeletion === answer ||
-                    previous?.original === answer));
-              if (undo && previous && restored) {
-                update(previous.source);
-              } else if (empty || replace) {
-                const { story, origin, rewritten } = s;
-                if (story || rewritten)
-                  removed.current = {
-                    replacedAnswer: parts[0],
-                    beforeDeletion: group?.start,
-                    original: rewritten
-                      ? s.changes.findLast((change) => change.applied)?.proposal
-                      : story,
-                    source: { story, origin, rewritten },
-                  };
-                update({
-                  story: undefined,
-                  origin: undefined,
-                  rewritten: undefined,
-                });
-              } else {
-                if (!undo && !redo && (s.story || s.rewritten))
-                  removed.current = null;
-                update();
-              }
-            }}
-          />
-        </label>
-        {(["Behavior", "Impact"] as const).map((name, i) => <label key={name}>{name}
-          <textarea rows={3} disabled={busy} readOnly={conflict} value={parts[i + 1]}
-            placeholder={i ? "What changed for customers or the team? Include evidence." :
-              "What did you do personally? Explain how you made your choice."}
-            onChange={e => {
+        {(["Situation", "Behavior", "Impact"] as const).map((name, i) => (
+          <AnswerField key={name} name={name} index={i} value={parts[i]} s={s}
+            busy={busy} conflict={conflict} update={(value, patch) => {
               const next: NonNullable<Session["parts"]> = [...parts];
-              next[i + 1] = e.target.value;
-              edit(compose(next), { parts: next });
+              next[i] = value;
+              if (!next[1] && !next[2]) edit(next[0], patch);
+              else edit(compose(next), { ...patch, parts: next });
             }} />
-        </label>)}
+        ))}
         {q.type === "Behavioral" && !s.answer.trim() && !disabled && (
           <StoryPicker
             onConfirm={(story, origin) => edit(story, { story, origin })}
@@ -908,6 +911,7 @@ function BehavioralPractice({
                             onClick={() =>
                               edit(proposal.proposal!, {
                                 parts: proposal.parts,
+                                rewriteFields: proposal.rewriteFields,
                                 rewritten: true,
                                 changes: s.changes.map((c) =>
                                   c.receipt.id === proposal.receipt.id

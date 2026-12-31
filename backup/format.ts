@@ -323,6 +323,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       } else check(!log, "practice logs");
       if (s.needsLevel) check(!s.finished && !s.practiceLevel, "unselected practice level");
       if (s.parts) check(s.question.type === "Behavioral" && compose(s.parts) === s.answer, "guided answer");
+      if (s.rewriteFields) check(s.rewritten && s.rewriteFields.every(i => (s.parts ?? [s.answer])[i]?.trim()), "rewrite fields");
       if (s.practiceLevel && s.design) check(s.design.answer.level === s.practiceLevel, "design target");
       for (const receipt of s.receipts ?? []) uniqueHistory(receipt.id);
       const evaluations = s.evaluations ?? [];

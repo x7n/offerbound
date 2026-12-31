@@ -812,7 +812,10 @@ test("design step markers count secondary fields independently", async ({ page }
   const { click } = await seed(page);
   await click("Practice question");
   const steps = page.getByRole("navigation", { name: "Design steps" }).getByRole("link");
-  for (const [i, name] of ["Peak RPS", "API", "Data flow"].entries()) {
+  await expect(steps).toHaveCount(4);
+  for (const [i, name] of ["Peak RPS", "API", "Data flow", "Deep dives"].entries()) {
+    const anchor = await steps.nth(i).getAttribute("href");
+    await expect(page.locator(anchor!).getByRole("textbox", { name, exact: true })).toBeVisible();
     const field = page.getByRole("textbox", { name, exact: true });
     await field.fill("100");
     await expect(steps.nth(i)).toContainText("✓");

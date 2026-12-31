@@ -109,6 +109,7 @@ export const session = z.object({
   finished: z.iso.date().optional(),
   evaluated: z.boolean().optional(),
   rewritten: z.boolean().optional(),
+  rewriteFields: z.array(z.int().min(0).max(2)).min(1).max(3).optional(),
   ...attribution,
   evaluations: z.array(evaluation),
   changes: z.array(

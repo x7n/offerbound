@@ -172,9 +172,12 @@ function summary(report: Report, question: Session["question"]) {
 function optional(n: Section) {
   return n === "Capacity" || n === "Data flow";
 }
-const steps = ["Requirements", "Core entities", "Architecture", "Deep dives"] as const;
-const titles = ["Requirements & scale", "Entities & interfaces", "High-level architecture", "Deep dives"];
-const groups: Section[][] = [["Requirements", "Capacity"], ["Core entities", "API"], ["Architecture", "Data flow"], ["Deep dives"]];
+const groups: { title: string; members: Section[] }[] = [
+  { title: "Requirements & scale", members: ["Requirements", "Capacity"] },
+  { title: "Entities & interfaces", members: ["Core entities", "API"] },
+  { title: "High-level architecture", members: ["Architecture", "Data flow"] },
+  { title: "Deep dives", members: ["Deep dives"] },
+];
 const guidance: Record<Section, string> = {
   Requirements: "5 min · List the main user actions and measurable targets. Note what you’ll leave out.",
   Capacity: expectations.Capacity,
@@ -535,12 +538,12 @@ export function DesignPractice({
         <button onClick={retry}>Retry saving</button>
       )}
       <nav className={styles.jumps} aria-label="Design steps">
-        {steps.map((n, index) => (
-          <a key={n} href={"#" + slug(n)}>
+        {groups.map(({ title, members }, index) => (
+          <a key={title} href={"#" + slug(members[0])}>
             <span aria-hidden>
-              {inputs.some(input => groups[index].includes(input.section) && input.values.length) ? "✓" : index + 1}
+              {inputs.some(input => members.includes(input.section) && input.values.length) ? "✓" : index + 1}
             </span>
-            {titles[index]}
+            {title}
           </a>
         ))}
       </nav>
@@ -553,14 +556,14 @@ export function DesignPractice({
         <p>Evaluation is out of date. Evaluate again.</p>
       )}
       <div className={styles.sheet}>
-      {steps.map((step, index) => <article key={step} id={slug(step)} tabIndex={-1}>
-        <h3><span>0{index + 1} </span>{titles[index]}</h3>
-        <small>{guidance[step]}</small>
-        {groups[index].map(n => {
+      {groups.map(({ title, members }, index) => <article key={title} id={slug(members[0])} tabIndex={-1}>
+        <h3><span>0{index + 1} </span>{title}</h3>
+        <small>{guidance[members[0]]}</small>
+        {members.map(n => {
         const check = reports.findLast((r) => r.check === n && r.complete);
         const active = running?.mode === "Check" && running.section === n;
         return (
-          <div className={active ? "running" : undefined} key={n} id={step === n ? undefined : slug(n)}>
+          <div className={active ? "running" : undefined} key={n} id={members[0] === n ? undefined : slug(n)}>
             {n === "Deep dives" && answer.fields["Non-functional requirements"]?.trim() && (
               <aside>
                 <strong>Non-functional requirements</strong>

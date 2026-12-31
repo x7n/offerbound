@@ -122,6 +122,7 @@ export const history = {
   submittedTarget: session.shape.submittedTarget,
   evaluated: session.shape.evaluated,
   rewritten: session.shape.rewritten,
+  rewriteFields: session.shape.rewriteFields,
   evaluations: z.array(evaluation.extend({
     revision: integer, rubric: z.literal(rubricVersion), runbook: z.int().positive(),
     findings: z.array(evaluation.shape.findings.element.extend({ receipt: historyReceipt })).min(1),
@@ -355,6 +356,7 @@ export function consistentStatus(s: Session, company: Runbook) {
   const history = s.design?.reports ?? s.evaluations;
   const runbook = s.evaluated ? history.at(-1)?.runbook : (company.runbookVersion ?? 1);
   const reports = s.design?.reports.filter(r => !r.check && r.target === s.design?.target &&
-    (!s.submittedTarget || r.competencies)) ?? s.evaluations;
+    (!s.submittedTarget || r.competencies)) ??
+    s.evaluations.filter(e => !s.submittedTarget || (e.practiceLevel && e.practiceLevel === s.practiceLevel));
   return s.evaluated === reports.some(r => r.complete && r.revision === s.revision && r.runbook === runbook);
 }

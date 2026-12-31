@@ -31,8 +31,13 @@ export function compose(parts: readonly string[]) {
   return parts.filter(p => p.trim()).join("\n\n");
 }
 
-export function rewrittenParts(parts: Session["parts"], context: string, prepend: boolean) {
-  if (!parts) return;
+export function attributedFields(s: Session) {
+  if (!s.rewritten) return [];
+  return s.rewriteFields ?? (s.parts ?? [s.answer]).flatMap((text, i) => text.trim() ? [i] : []);
+}
+
+export function rewrittenParts(s: Session, context: string, prepend: boolean) {
+  const parts = s.parts ?? [s.answer, "", ""] as const;
   const next: NonNullable<Session["parts"]> = [...parts];
   const first = next.findIndex(p => p.trim());
   const last = next.findLastIndex(p => p.trim());
@@ -40,7 +45,10 @@ export function rewrittenParts(parts: Session["parts"], context: string, prepend
   next[last] = next[last].trimEnd();
   if (prepend) next[first] = compose([context.trim(), next[first]]);
   else next[last] = compose([next[last], context.trim()]);
-  return next;
+  return {
+    parts: s.parts && next,
+    rewriteFields: [...new Set([...attributedFields(s), prepend ? first : last])],
+  };
 }
 
 export function overall(rows: { name: string; score: number }[], question: Prompt, target?: Level) {
@@ -89,16 +97,18 @@ export function submitted(s: Session, selected?: Report | Evaluation): Session {
   // alone cannot distinguish two evaluations after a company rename.
   const exact = selected?.complete && selected.revision === s.revision ? selected : undefined;
   const evaluation = exact && "findings" in exact ? exact : undefined;
+  const evaluations = s.evaluations.filter(e => e === evaluation ||
+    (!e.practiceLevel && e.complete && e.revision === s.revision && e.answer === s.answer));
   const report = exact && "cards" in exact && !exact.check ? exact : undefined;
   // Keep usage and attribution without carrying old answers into submission history.
   const receipts = [
     ...s.receipts ?? [],
-    ...s.evaluations.filter(e => e !== evaluation).flatMap(e => e.findings.map(f => f.receipt)),
+    ...s.evaluations.filter(e => !evaluations.includes(e)).flatMap(e => e.findings.map(f => f.receipt)),
     ...s.changes.map(c => ({ ...c.receipt, rewrite: c.criterion, applied: c.applied ? true as const : undefined })),
     ...s.design?.reports.filter(r => r !== report).flatMap(r => r.cards.map(c => c.receipt)) ?? [],
   ];
   return {
-    ...s, evaluated: !!(evaluation || report?.competencies), receipts, changes: [], evaluations: evaluation ? [evaluation] : [],
+    ...s, evaluated: !!(evaluation?.practiceLevel || report?.competencies), receipts, changes: [], evaluations,
     design: s.design && { ...s.design, reports: report ? [report] : [] },
   };
 }
