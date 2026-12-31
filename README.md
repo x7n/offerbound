@@ -514,6 +514,10 @@ Use **Backup and restore** for a
 General defaults are optional on both download and restore. Start restored
 watches separately and authorize agents on the receiving device.
 
+**Agent Usage** shows tokens or an estimated USD total for resume, behavioral
+answer and system design evaluations. See [Agent usage](docs/agent-usage.md)
+for what is recorded, how estimates work and what the totals leave out.
+
 ## Optional local agents
 
 Use Node 24 on macOS. Run `npm run build`, then `npm run local` and open

@@ -1,0 +1,278 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { expect, test, type Page } from "@playwright/test";
+import type { Receipt } from "../agents";
+import { estimate, rates, tokens } from "../prices";
+import { expectControlEdge } from "./controlEdge";
+
+const sol = "gpt-6.2-sol";
+const sonnet = "claude-sonnet-5-6";
+
+function at(day: string, time = "12:00") {
+  return new Date(day + "T" + time).getTime();
+}
+
+function row(day: string, feature: string, provider: string, model: string,
+  usage: Receipt["usage"], cost?: number, rate?: string) {
+  return { time: at(day), feature, provider, model, usage, cost, rate };
+}
+
+const partial = [
+  row("2026-12-20", "resume", "claude", sonnet,
+    { input: 1000, output: 500, cacheRead: 2000, cacheWrite: 500 }, 0.21, "reported"),
+  row("2026-12-29", "design", "codex", "gpt-6.2-astra",
+    { input: 3000, output: 1000, cacheRead: 0, cacheWrite: 0 }),
+  row("2026-12-30", "behavioral", "claude", sonnet, {}),
+  row("2026-12-31", "behavioral", "codex", sol,
+    { input: 1500, output: 500, cacheRead: 0, cacheWrite: 0 }, 0.008, "openai-2026-12-31"),
+];
+
+async function open(page: Page, requests: object[] | undefined, seed?: object) {
+  await page.clock.setFixedTime(new Date("2026-12-31T13:00:00"));
+  await page.route("**/local-usage", route => requests
+    ? route.fulfill({ json: { since: at("2026-12-18"), requests } })
+    : route.fulfill({ status: 503 }));
+  if (seed) {
+    await page.goto("/agents");
+    await page.evaluate(raw => localStorage.setItem("offerbound.plan.v2", raw), JSON.stringify(seed));
+  }
+  await page.goto("/agents");
+  return page.getByRole("region", { name: "Agent Usage" });
+}
+
+test("token totals follow each agent's cache accounting and never guess", () => {
+  const counts = { input: 1000, output: 200, cacheRead: 300, cacheWrite: 100 };
+  expect(tokens("codex", counts)).toBe(1200);
+  expect(tokens("claude", counts)).toBe(1600);
+  expect(tokens("codex", { input: 1000 })).toBeUndefined();
+  expect(tokens("claude", { input: 1000, output: 200 })).toBeUndefined();
+  expect(tokens("other", counts)).toBeUndefined();
+});
+
+test("estimates use the reported cost or an exact dated price row", () => {
+  const counts = { input: 1_000, output: 200, cacheRead: 300, cacheWrite: 100 };
+  const day = Date.parse("2026-12-31T00:00:00Z");
+  expect(estimate("claude", sonnet, { ...counts, cost: 0.04 }, 0)).toEqual({ cost: 0.04, rate: "reported" });
+  expect(estimate("claude", sonnet, counts, day)).toBeUndefined();
+  expect(estimate("claude", sonnet, { ...counts, cost: 0 }, day)).toBeUndefined();
+  const priced = estimate("codex", sol, counts, day);
+  expect(priced?.rate).toBe("openai-2026-12-31");
+  // 600 uncached at $2, 300 read at $0.10, 100 written at $2.50, 200 out at $10.
+  expect(priced?.cost).toBeCloseTo(0.00348, 10);
+  expect(estimate("codex", sol, counts, day - 1)).toBeUndefined();
+  expect(estimate("codex", "gpt-6.2", counts, day)).toBeUndefined();
+  expect(estimate("codex", sol, { ...counts, cacheWrite: undefined }, day)).toBeUndefined();
+  expect(estimate("codex", sol, { ...counts, input: 300 }, day)).toBeUndefined();
+  expect(estimate("codex", sol, { ...counts, input: 272_001 }, day)).toBeUndefined();
+  const keys = rates.map(r => [r.version, r.provider, r.model].join());
+  expect(new Set(keys).size).toBe(keys.length);
+  for (const rate of rates) expect(rate.source).toMatch(/^https:/);
+});
+
+test("the local server records every evaluation without its content", async ({ request }, info) => {
+  const home = info.outputPath("home");
+  const bin = join(home, ".local", "bin");
+  await mkdir(bin, { recursive: true });
+  const port = String(14920 + info.workerIndex);
+  const origin = "http://127.0.0.1:" + port;
+  const claude = JSON.stringify({
+    type: "result", subtype: "success", is_error: false,
+    structured_output: { finding: "Private finding" },
+    usage: { input_tokens: 16, output_tokens: 3, cache_read_input_tokens: 40, cache_creation_input_tokens: 5 },
+    total_cost_usd: 0.04, modelUsage: { [sonnet]: {} },
+  });
+  await writeFile(join(bin, "claude"), `#!/bin/sh
+if grep -q "hold this" ; then touch "$HOME/held"; exec sleep 60; fi
+cat <<'RESULT'
+${claude}
+RESULT
+`, { mode: 0o700 });
+  await writeFile(join(bin, "codex"), "#!/bin/sh\ncat >/dev/null\nexit 1\n", { mode: 0o700 });
+  async function start() {
+    const server = spawn(process.execPath, ["--experimental-strip-types", "local/server.ts"], {
+      env: { HOME: home, PORT: port, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const closed = once(server, "close");
+    for await (const line of createInterface({ input: server.stdout }))
+      if (line === "Offerbound local agents at " + origin) break;
+    return async () => { server.kill("SIGTERM"); await closed; };
+  }
+  const headers = { origin, "sec-fetch-site": "same-origin" };
+  const post = (path: string, data: unknown, options = {}) =>
+    request.post(origin + path, { headers: { ...headers, "Content-Type": "application/json" }, data: JSON.stringify(data), ...options });
+  const criterion = (answer: string) => ({
+    kind: "criterion", question: "Tell me about a disagreement.", answer, expectation: "Name your action.",
+  });
+  const began = Date.now();
+  let stop = await start();
+  let first;
+  try {
+    expect((await request.post(origin + "/local-usage", {
+      headers: { "Content-Type": "application/json", origin: "http://example.com" }, data: "null",
+    })).status()).toBe(403);
+    expect(await (await post("/local-usage", null)).json()).toEqual({ since: expect.any(Number), requests: [] });
+    // Connection tests are not an evaluation feature.
+    await post("/local-assessment", { provider: "claude", engine: sonnet });
+    const send = (provider: string, engine: string, answer: string, options = {}) =>
+      post("/local-assessment", { provider, engine, coach: criterion(answer) }, options);
+    expect((await send("claude", sonnet, "Private answer")).status()).toBe(502);
+    expect((await send("codex", sol, "Private answer")).status()).toBe(502);
+    await expect(send("claude", sonnet, "Please hold this", { timeout: 3000 })).rejects.toThrow();
+    await expect.poll(async () => (await (await post("/local-usage", null)).json()).requests.length).toBe(3);
+    first = await (await post("/local-usage", null)).json();
+  } finally {
+    await stop();
+  }
+  const base = { time: expect.any(Number), feature: "behavioral" };
+  expect(first.requests).toEqual([
+    { ...base, provider: "claude", model: sonnet, cost: 0.04, rate: "reported",
+      usage: { input: 16, output: 3, cacheRead: 40, cacheWrite: 5 } },
+    { ...base, provider: "codex", model: sol, usage: {} },
+    { ...base, provider: "claude", model: sonnet, usage: {} },
+  ]);
+  for (const { time } of first.requests) expect(time).toBeGreaterThanOrEqual(began);
+  const file = await readFile(join(home, ".offerbound", port, "usage.sqlite"), "latin1");
+  expect(file).not.toMatch(/Private|disagreement|Name your action|hold this/);
+  stop = await start();
+  try {
+    expect(await (await post("/local-usage", null)).json()).toEqual(first);
+  } finally {
+    await stop();
+  }
+});
+
+test("usage stays compact, then explains partial totals by unit, date and group", async ({ page }, info) => {
+  const usage = await open(page, partial);
+  const summary = usage.locator(".usage-summary");
+  await expect(summary).toHaveText("10,000 tokens3 of 4 reported · 1 unpriced · 1 unreported");
+  const headings = await page.locator(".settings h2").allTextContents();
+  expect(headings.slice(0, 3)).toEqual(["AI agents", "Agent Usage", "Runbooks"]);
+  await expect(usage.getByText("Breakdown")).toBeHidden();
+  await expectControlEdge(usage.getByLabel("Date range"));
+  await expectControlEdge(usage.getByLabel("Usage unit"));
+  await page.evaluate(() => { document.documentElement.dataset.appearance = "light"; });
+  await usage.screenshot({ path: info.outputPath("collapsed.png") });
+
+  // Keyboard only from here to the daily table.
+  await usage.getByLabel("Usage unit").focus();
+  await page.keyboard.press("Tab");
+  await expect(usage.getByText("Usage details")).toBeFocused();
+  await page.keyboard.press("Enter");
+  const groups = usage.getByRole("list");
+  await expect(groups.getByRole("listitem")).toHaveText([
+    "Resume evaluation4,00040% · 1 of 1 included",
+    "System design evaluation4,00040% · 1 of 1 included · 1 unpriced",
+    "Behavioral answer evaluation2,00020% · 1 of 2 included · 1 unreported",
+  ]);
+  await page.keyboard.press("Tab");
+  await expect(usage.getByLabel("Group usage by")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(usage.getByText("Daily values")).toBeFocused();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  await expect(usage.getByRole("region", { name: "Daily values" })).toBeFocused();
+  const rows = usage.getByRole("row");
+  await expect(rows).toHaveCount(15);
+  await expect(rows.nth(1)).toHaveText("Dec 1800/000");
+  await expect(rows.nth(13)).toHaveText("Dec 30Unknown0/101");
+  const table = usage.getByRole("region", { name: "Daily values" });
+  expect(await table.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await usage.screenshot({ path: info.outputPath("expanded.png") });
+
+  await usage.getByLabel("Usage unit").selectOption("Estimated USD");
+  await expect(summary).toContainText("$0.22 estimated USD2 of 4 priced · 1 unpriced · 1 unreported");
+  await expect(summary).toContainText(
+    "Mixes Claude Code’s own estimate (1) and OpenAI prices checked 2026-12-31 (1)");
+  await expect(summary).toContainText("Estimate only, separate from provider billing.");
+  await expect(rows.nth(12)).toHaveText("Dec 29Unknown0/110");
+  await usage.getByLabel("Group usage by").selectOption("Model");
+  await expect(groups.getByRole("listitem")).toHaveText([
+    sonnet + "$0.2196% · 1 of 2 included · 1 unreported",
+    sol + "$0.014% · 1 of 1 included",
+    "gpt-6.2-astraUnknown0 of 1 included · 1 unpriced",
+  ]);
+  await usage.getByLabel("Group usage by").selectOption("Agent");
+  await expect(groups.getByRole("listitem").first()).toContainText("Claude Code$0.21");
+  expect(await table.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await usage.screenshot({ path: info.outputPath("usd.png") });
+
+  await usage.getByLabel("Date range").selectOption("Last 7 days");
+  await expect(summary).toContainText("$0.01 estimated USD1 of 3 priced");
+  await expect(rows).toHaveCount(8);
+  await usage.getByLabel("Date range").selectOption("Custom dates");
+  await usage.getByLabel("From").fill("2026-12-20");
+  await usage.getByLabel("Through").fill("2026-12-19");
+  await usage.getByRole("button", { name: "Apply" }).click();
+  await expect(rows).toHaveCount(8);
+  expect(await usage.getByLabel("Through").evaluate((e: HTMLInputElement) => e.validationMessage))
+    .toBe("Choose an end date on or after the start date.");
+  await usage.getByLabel("Through").fill("2026-12-20");
+  await usage.getByRole("button", { name: "Apply" }).click();
+  await expect(summary).toContainText("$0.21 estimated USD1 of 1 priced");
+  await expect(summary).toContainText("Uses Claude Code’s own estimate (1)");
+  await expect(rows).toHaveCount(2);
+  await usage.screenshot({ path: info.outputPath("custom.png") });
+  // Unknown is its own state, not a zero total.
+  await usage.getByLabel("From").fill("2026-12-30");
+  await usage.getByLabel("Through").fill("2026-12-30");
+  await usage.getByRole("button", { name: "Apply" }).click();
+  await expect(summary).toContainText("Cost estimate unknown0 of 1 priced · 1 unreported");
+
+  await usage.getByLabel("Date range").selectOption("November");
+  await expect(summary).toContainText("No evaluations in these dates");
+  await expect(usage.getByText("Usage details")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("an empty log explains itself and creates no resume library", async ({ page }, info) => {
+  const usage = await open(page, []);
+  await expect(usage).toContainText("No evaluations recorded yet");
+  await expect(usage.getByText("Usage details")).toBeHidden();
+  await usage.screenshot({ path: info.outputPath("empty.png") });
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+test("saved receipts cover activity before the log and stand in when it is unavailable", async ({ page }) => {
+  const saved = (day: string, extra = {}) => ({
+    id: crypto.randomUUID(), date: new Date(at(day)).toISOString(), provider: "claude", engine: sonnet,
+    outcome: "Completed", usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0, cost: 0.02 }, ...extra,
+  });
+  const receipts = [saved("2026-12-10"), saved("2026-12-20"), saved("2026-12-10", { rewrite: "Impact" })];
+  const plan = {
+    companies: [], selected: null, attempts: [], connections: [], tests: [saved("2026-12-10")],
+    sessions: [{
+      id: crypto.randomUUID(), label: "Practice", answer: "I led the fix.", revision: 1, evaluations: [], changes: [],
+      question: { id: crypto.randomUUID(), type: "Behavioral", text: "Tell me about a fix.", detail: "", roles: [] },
+      receipts,
+    }],
+  };
+  const usage = await open(page, partial.slice(-1), plan);
+  await usage.getByLabel("Date range").selectOption("Last 30 days");
+  // The log began on December 18, so the later receipt is already covered.
+  await expect(usage).toContainText("2,150 tokens2 of 2 reported");
+  await page.evaluate(async raw => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("offerbound-resumes", 2);
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore("drafts").put({
+          receipts: ["Resume evaluation · v8", "Baseline review", "Resume scan", "Resume rewrite · Peer review"]
+            .map(task => ({ ...JSON.parse(raw), id: crypto.randomUUID(), task })),
+        }, "one");
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = reject;
+    });
+    db.close();
+  }, JSON.stringify(saved("2026-12-11")));
+  await page.unroute("**/local-usage");
+  await page.route("**/local-usage", route => route.fulfill({ status: 503 }));
+  await page.reload();
+  await usage.getByLabel("Date range").selectOption("Last 30 days");
+  await expect(usage).toContainText("600 tokens4 of 4 reported");
+  await expect(usage).toContainText("Showing saved receipts only.");
+  expect((await page.evaluate(() => indexedDB.databases()))[0].version).toBe(2);
+});

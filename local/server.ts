@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { monitoring } from "./watches.ts";
 import { syncRequest } from "../watches.ts";
+import { usageLedger } from "./usage.ts";
 // Only this explicitly started loopback server imports the CLI adapters.
 import { createServer } from "node:http";
 import next from "next";
@@ -24,6 +25,14 @@ const shutdown = new AbortController();
 let active: ReturnType<typeof run> | undefined;
 let monitor: ReturnType<typeof monitoring> | undefined;
 let timer: NodeJS.Timeout | undefined;
+let ledger: ReturnType<typeof usageLedger> | undefined;
+function recordUsage(...entry: Parameters<ReturnType<typeof usageLedger>["record"]>) {
+  try {
+    ledger?.record(...entry);
+  } catch {
+    console.error("Could not record agent usage.");
+  }
+}
 const server = createServer(async (req, res) => {
   const headers = req.headers;
   if (
@@ -39,7 +48,8 @@ const server = createServer(async (req, res) => {
   res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
   const resume = req.url === "/local-resume";
   const watches = req.url === "/local-watches";
-  if (!watches && !resume && req.url !== "/local-assessment")
+  const usage = req.url === "/local-usage";
+  if (!watches && !resume && !usage && req.url !== "/local-assessment")
     return handle(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (
@@ -49,6 +59,16 @@ const server = createServer(async (req, res) => {
     headers["content-type"] !== "application/json"
   ) {
     res.writeHead(403).end();
+    return;
+  }
+  if (usage) {
+    try {
+      if (!ledger || shutdown.signal.aborted) throw Error();
+      const body = JSON.stringify(ledger.read());
+      res.writeHead(200, { "Content-Type": "application/json" }).end(body);
+    } catch {
+      res.writeHead(503).end();
+    }
     return;
   }
   let input;
@@ -106,6 +126,8 @@ const server = createServer(async (req, res) => {
     )
       controller.abort();
   }
+  const started = Date.now();
+  let counts: Awaited<ReturnType<typeof run>>["usage"] | undefined;
   try {
     active = run(
       input,
@@ -117,6 +139,7 @@ const server = createServer(async (req, res) => {
       streaming ? emit : undefined,
     );
     const result = await active;
+    counts = result.usage;
     if (streaming) {
       emit(
         "feedback" in result
@@ -135,6 +158,8 @@ const server = createServer(async (req, res) => {
     if (streaming) res.end();
     else res.writeHead(502).end();
   } finally {
+    // Every started request counts, including canceled ones without token counts.
+    recordUsage(input, started, counts);
     active = undefined;
   }
 }).listen(port, hostname, () => {
@@ -147,6 +172,11 @@ const server = createServer(async (req, res) => {
     }, 2000);
   } catch {
     console.error("Local opening watches unavailable.");
+  }
+  try {
+    ledger = usageLedger(join(homedir(), ".offerbound", String(port)));
+  } catch {
+    console.error("Agent usage log unavailable.");
   }
   console.log("Offerbound local agents at http://" + host);
 });
@@ -161,6 +191,7 @@ async function stop() {
   // run settles only after the child closes and its temporary directory is removed.
   await active?.catch(() => undefined);
   await app.close();
+  ledger?.close();
   process.exit(0);
 }
 process.on("SIGINT", stop);
