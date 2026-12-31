@@ -502,6 +502,11 @@ function skippedItems(text: string, first: RegExpMatchArray) {
   return { length, timed };
 }
 
+// "(PM or design)" describes a round, but "(cancelled)" excludes it.
+function descriptive(note: string) {
+  return !hasTime.test(note) && !exclusion.test(note.replace(/\b(?:either|or)\b/gi, " "));
+}
+
 const headingCount = new RegExp(
   String.raw`^[ \t]*(?:[,:(–-]|with\b|of\b)?[ \t]*${roundCount}\)?[ \t]*(?:[,:(–-]|of\b)?[ \t]*`,
   "i",
@@ -727,7 +732,7 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
       if (note) source += note[0];
       if (countedList)
         plain = plain.slice(0, at) +
-          source.replace(focusNotes, text => hasTime.test(text) ? text : " ".repeat(text.length)) +
+          source.replace(focusNotes, text => descriptive(text) ? " ".repeat(text.length) : text) +
           plain.slice(at + source.length);
       if (!wholePhrase(plain, at, at + source.length)) return "quote";
       const separator = description.slice(offset, i === 0 ? groupStart : at);
@@ -790,7 +795,7 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
           (omitted?.otherHeading ?? interviewParts(gap).some((part) => part.includes(":"))))
       )
         return "group";
-      hasRoundTime ||= timed || !!groupMinutes || hasTime.test(phrase);
+      hasRoundTime ||= timed || hasTime.test(phrase);
       hasUnverifiedTime ||= omitted?.unverified ?? hasTime.test(gap);
       if (
         (hasRoundTime && hasUnverifiedTime) ||

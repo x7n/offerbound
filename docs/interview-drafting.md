@@ -31,7 +31,8 @@ design)”, keeps the phrase in one row.
 
 Under a heading with a round count, notes are descriptive. Wording such as
 “(PM or design)” or “(first principles)” is kept verbatim and is not read as an
-alternative or an order. Text outside the notes is still checked.
+alternative or an order. A note that excludes a round, such as “(cancelled)”,
+still rejects the draft, and text outside the notes is still checked.
 
 New onsite groups default to **Parallel**, which does not claim a sequence.
 

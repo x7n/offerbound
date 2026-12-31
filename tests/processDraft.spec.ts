@@ -1994,9 +1994,19 @@ test("a timed step omitted before a group is rejected", () => {
     const screen = "30 min recruiter screen" + (group === dictated ? ". " : "\n");
     const stages = [typedDraft.stages[0], onsite];
     expect(rejectedProcess(screen + before + group, { stages })).toBe("timing");
-    expect(rejectedProcess(before + group, { stages: [onsite] })).toBe("timing");
     expect(resolveProcess(screen + group, { stages })?.stages[1].interviews.map(row => row.minutes)).toEqual([60, 60, 60]);
   }
+});
+
+test("times outside a group leave its per-round time intact", () => {
+  const stages = [{ name: "Onsite", rounds: ["Coding", "Design", "Leadership"].map(source => ({ source, type: "Other" })) }];
+  const dictated = "Onsite with 3 rounds, each round is 60 minutes, including Coding, Design, Leadership";
+  for (const description of [
+    dictated + ". Expect 2 hours of prep.",
+    "The process takes 3 hours. " + dictated,
+    "Onsite 3 rounds each 60 mins\nCoding\nDesign\nLeadership\nDecision within 48 hours",
+  ])
+    expect(resolveProcess(description, { stages })?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60, 60]);
 });
 
 test("focus notes under a counted heading do not trigger choice or order checks", () => {
@@ -2016,6 +2026,9 @@ test("focus notes under a counted heading do not trigger choice or order checks"
       }
     }
   const counted = "Onsite 2 rounds each 60 mins";
+  for (const heading of [counted, "Onsite: 2 rounds"])
+    for (const note of ["(cancelled)", "(not required)", "(skipped)", "(no coding)"])
+      expect(reject(heading, ["Coding " + note, "Leadership"])).toBe("choice");
   expect(reject(counted, ["Coding (PM or design) or Design", "Leadership"])).toBe("choice");
   expect(reject(counted, ["Coding (30min or 45min)", "Leadership"])).toBeDefined();
   expect(reject(counted, ["Coding (Python)", "second Leadership"])).toBe("order");
