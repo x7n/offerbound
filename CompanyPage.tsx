@@ -8,7 +8,7 @@ import { Openings, Applications, ApplicationEditor } from "./CompanyJobs";
 import InterviewProcess from "./InterviewProcess";
 import { put } from "./CompanyEditor";
 import Link from "next/link";
-import NameLookup, { normalizeName } from "./NameLookup";
+import NameLookup, { normalizeName, roleKey } from "./NameLookup";
 import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Layers, Plus } from "lucide-react";
@@ -167,16 +167,8 @@ export default function CompanyPage({
         level: field("level"),
         location: field("location"),
       };
-      const entry = selected;
-      if (
-        company.roles.some(
-          (r) =>
-            r.id !== editing?.id &&
-            r.title.toLowerCase() === entry.title.toLowerCase() &&
-            r.level.toLowerCase() === entry.level.toLowerCase() &&
-            r.location.toLowerCase() === entry.location.toLowerCase(),
-        )
-      )
+      const key = roleKey(selected);
+      if (company.roles.some(r => r.id !== editing?.id && roleKey(r) === key))
         return setError("This role is already saved.");
     }
     if (selected) {

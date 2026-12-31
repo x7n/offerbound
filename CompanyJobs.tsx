@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { publicJSON, source } from "./greenhouse";
-import { normalizeName } from "./NameLookup";
+import { parseBoard, publicJSON } from "./greenhouse";
+import { normalizeName, roleKey } from "./NameLookup";
 import { recordSubmission } from "./resume/store";
 import { SubmittedResume, VersionPicker } from "./SubmittedResume";
 import { Controls, useWatchResults } from "./Monitoring";
@@ -12,6 +12,7 @@ import { useMemo, useState } from "react";
 import { currentLocalDate, useLocalDate } from "./LocalDate";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
+  activeApplication,
   applicationLabel,
   applicationFilter,
   filterHash,
@@ -76,16 +77,10 @@ function assignRole(company: Company, get: (key: string) => string) {
   const title = normalizeName(get("newTitle"));
   const level = normalizeName(get("newLevel"));
   if (!title) return "Enter a role title.";
-  if (
-    company.roles.some(
-      (r) =>
-        !r.location &&
-        r.title.toLowerCase() === title.toLowerCase() &&
-        r.level.toLowerCase() === level.toLowerCase(),
-    )
-  )
-    return "This role is already saved. Choose it from Target role.";
   const role = { id: crypto.randomUUID(), title, level, location: "" };
+  const key = roleKey(role);
+  if (company.roles.some(r => roleKey(r) === key))
+    return "This role is already saved. Choose it from Target role.";
   return {
     company: { ...company, roles: [...company.roles, role] },
     id: role.id,
@@ -448,15 +443,7 @@ function SavedOpenings(ctx: Context) {
   );
 }
 
-const boardResults = z.object({
-  jobs: z.array(
-    z.object({
-      id: z.number().int().positive().safe(),
-      title: z.string().trim().min(1),
-      location: z.object({ name: z.string().nullish() }).nullish(),
-    }),
-  ),
-});
+const boardLocation = z.object({ name: z.string().nullish() }).nullish();
 
 function OfficialListings(ctx: Context) {
   const [url, setUrl] = useState(
@@ -503,17 +490,15 @@ function OfficialListings(ctx: Context) {
           setError("");
           setResults(undefined);
           try {
-            const data = boardResults.parse(
-              await publicJSON(
-                "https://boards-api.greenhouse.io/v1/boards/" + board + "/jobs",
-                4 * 1024 * 1024,
-              ),
+            const data = await publicJSON(
+              "https://boards-api.greenhouse.io/v1/boards/" + board + "/jobs",
+              4 * 1024 * 1024,
             );
             setResults(
-              data.jobs.map((j) => ({
-                title: j.title,
-                source: source(board, j.id),
-                location: j.location?.name?.trim() || undefined,
+              parseBoard(board, data).map(({ source, title, location }) => ({
+                source,
+                title,
+                location: boardLocation.parse(location)?.name?.trim() || undefined,
               })),
             );
           } catch {
@@ -743,13 +728,11 @@ export function Applications(ctx: Context) {
   const { query, asPath } = useRouter();
   const filter = applicationFilter(asPath);
   const focused = query.application !== undefined;
-  const past = (a: Application) =>
-    a.status === "Closed" || a.status === "Accepted";
   const records = company.applications
     ?.filter(
       (a) => !focused || (a.id === query.application && a.role === query.role),
     )
-    .sort((a, b) => Number(past(a)) - Number(past(b)));
+    .sort((a, b) => Number(activeApplication(b)) - Number(activeApplication(a)));
   const selected = records?.[0]?.schedule.find((s) => s.id === query.interview);
   return (
     <div className="stack">
@@ -786,9 +769,9 @@ export function Applications(ctx: Context) {
         {records?.map((a, i) => {
           return (
             <article key={a.id} className="record">
-              {!focused && (!i || past(records[i - 1]) !== past(a)) && (
+              {!focused && (!i || activeApplication(records[i - 1]) !== activeApplication(a)) && (
                 <h3>
-                  {past(a) ? "Past applications" : "Current applications"}
+                  {activeApplication(a) ? "Current applications" : "Past applications"}
                 </h3>
               )}
               <div className="actions spread">

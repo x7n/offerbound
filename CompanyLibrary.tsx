@@ -275,7 +275,8 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   // Match by label across imports, but keep the original IDs when editing.
   const tags = new Map<string, {id:string;label:string}>();
   const labelsById = new Map<string,string>();
-  for (const {question} of questionBank(plan)) {
+  const bank = questionBank(plan);
+  for (const {question} of bank) {
     for (const tag of question.tags ?? []) {
       const key = tag.label.toLowerCase();
       labelsById.set(tag.id,key);
@@ -428,6 +429,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
             const kept = Object.entries(group).filter(([name]) => names.includes(name));
             if (kept.length) weights[target] = Object.fromEntries(kept);
           }
+          const selectedTags = data.getAll("tags").map(String);
           const questions = put((owner ?? plan).questions, {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
@@ -436,7 +438,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
               criteria,
               companies,
               categoryIds,
-              tags: data.has("tags") ? data.getAll("tags").map(String).map(label =>
+              tags: selectedTags.length ? selectedTags.map(label =>
                 q?.tags?.find(tag => tag.label.toLowerCase() === label.toLowerCase()) ??
                 tags.get(label.toLowerCase()) ?? { id: crypto.randomUUID(), label }) : undefined,
               source: get("source") || undefined,
@@ -446,7 +448,13 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
               roles: owner && (companies === "all" || companies.includes(owner.id))
                 ? data.getAll("roles").map(String) : q?.roles ?? [],
           });
-          return owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
+          const saved = owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
+          if (saved && filterTag && q?.tags?.some(tag => tag.id === requestedCategory) &&
+              !selectedTags.some(label => label.toLowerCase() === filterTag)) {
+            const remaining = bank.flatMap(({ question }) => question.id === q.id ? [] : question.tags ?? []);
+            void replace({ category: remaining.find(tag => tag.label.toLowerCase() === filterTag)?.id });
+          }
+          return saved;
         }}
       >
         <QuestionFields tags={new Map(Array.from(tags.values(), ({label}) => [label,label]))} company={owner} q={q} names={names} />

@@ -4,6 +4,10 @@ export function normalizeName(name: string) {
   return name.trim().replace(/\s+/g, " ");
 }
 
+export function roleKey(role: { title: string; level: string; location: string }) {
+  return JSON.stringify([role.title, role.level, role.location].map(value => normalizeName(value).toLowerCase()));
+}
+
 export default function NameLookup({
   label,
   name,

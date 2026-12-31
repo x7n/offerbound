@@ -264,9 +264,12 @@ export function slot(item: Pick<Scheduled, "date" | "time">) {
   return item.date + (item.time ? " · " + item.time : "");
 }
 
+export function activeApplication(app: Application) {
+  return app.status !== "Closed" && app.status !== "Accepted";
+}
+
 export function activeInterview(app: Application, item: Scheduled, today: string, now: string) {
-  return !item.completed && !item.cancelled && app.status !== "Closed" &&
-    app.status !== "Accepted" && (item.date > today ||
+  return !item.completed && !item.cancelled && activeApplication(app) && (item.date > today ||
       (item.date === today && (!item.time || item.time >= now)));
 }
 

@@ -895,6 +895,37 @@ async function confirmRestore(page: Page) {
   await apply.click();
 }
 
+test("tag IDs identify one category across questions, history and combined restores", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const tag = { id: id(), label: "Scope" };
+  const other = { ...tag, label: "Delivery" };
+  const question = { id: id(), type: "Behavioral", companies: "all", roles: [],
+    text: "Why?", detail: "", tags: [tag], version: 2 };
+  const data = { format: "offerbound.local-backup", schemaVersion: 2, companies: [],
+    standaloneRoles: [], attempts: [], drafts: [], versions: [], questions: [question] };
+  await page.goto("/agents");
+  const conflict = { ...question, id: id(), tags: [other] };
+  const session = { id: id(), question: { ...question, version: 1, tags: [other] },
+    label: "Standalone", answer: "", revision: 0, evaluations: [], changes: [] };
+  for (const change of [
+    { questions: [{ ...question, tags: [tag, tag] }] },
+    { questions: [question, conflict] },
+    { sessions: [session] },
+  ]) {
+    await inspect(page, { ...data, ...change });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, { ...data, questions: [question,
+    { ...question, id: id(), tags: [{ id: id(), label: "scope" }] }] });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await inspect(page, { ...data, questions: [], companies: [
+    { id: id(), name: "Atlas", roles: [], questions: [conflict] },
+  ] });
+  await expect(page.getByText(/Review local private question tags/)).toBeVisible();
+  await expect(page.getByLabel("I confirm the changes")).toHaveCount(0);
+});
+
 test("combined targets reject equivalent names and allow distinct levels and locations", async ({ page }) => {
   const id = () => crypto.randomUUID();
   const company = { id: id(), name: "Cedar Labs" };

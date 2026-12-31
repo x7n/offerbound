@@ -22,6 +22,10 @@ async function check(page: Page) {
 test("empty setup, board search, repeat applications and contextual return", async ({
   page,
 }, info) => {
+  const job = {
+    id: 123, title: "Core Services", location: { name: "Remote" },
+    absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/123",
+  };
   await page.route("https://boards-api.greenhouse.io/**", (route) =>
     route.request().url().endsWith("/jobs/123")
       ? route.fulfill({
@@ -35,9 +39,7 @@ test("empty setup, board search, repeat applications and contextual return", asy
         })
       : route.fulfill({
           json: {
-            jobs: [
-              { id: 123, title: "Core Services", location: { name: "Remote" } },
-            ],
+            jobs: [job], meta: { total: 1 },
           },
         }),
   );
@@ -66,7 +68,21 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await page
     .getByLabel("Careers site or Greenhouse")
     .fill("https://job-boards.greenhouse.io/beacon");
+  for (const json of [
+    { jobs: [{ ...job, absolute_url: "https://example.test/jobs" }] },
+    { jobs: [{ ...job, absolute_url: "https://job-boards.greenhouse.io/other/jobs/123" }] },
+    { jobs: [{ ...job, id: 124 }] },
+    { jobs: [{ ...job, id: 1000000000000000, absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/1000000000000000" }] },
+    { jobs: [job], meta: { total: 2 } },
+  ]) {
+    await page.route("**/boards/beacon/jobs", route => route.fulfill({ json }), { times: 1 });
+    await button(page, "Search openings").click();
+    await expect(page.getByText(/Search unavailable/)).toBeVisible();
+    await expect(button(page, "Save opening")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Apply externally/ })).toHaveCount(0);
+  }
   await button(page, "Search openings").click();
+  await expect(page.getByRole("link", { name: /Apply externally/ })).toHaveAttribute("href", job.absolute_url);
   await button(page, "Save opening").click();
   await dialog.getByLabel("Target role").selectOption({ index: 1 });
   await dialog.getByRole("button", { name: "Save opening" }).click();
@@ -426,4 +442,12 @@ test("equivalent imported category names filter together without changing stored
   expect((await state(page)).questions?.map((q) => q.tags)).toEqual(
     questions.map((q) => q.tags),
   );
+  await page.locator("article").filter({ hasText: "First question" }).getByText("Edit question").click();
+  await dialog.getByRole("button", { name: "Remove scope", exact: true }).click();
+  await button(page, "Save question").click();
+  await expect(page).toHaveURL(new RegExp("category=" + questions[2].tags[0].id));
+  expect(page.url().toLowerCase()).not.toContain("scope");
+  await page.reload();
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.getByText("Second question")).toBeVisible();
 });

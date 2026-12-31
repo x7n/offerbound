@@ -1,6 +1,6 @@
 import { compose, pinnedTarget, practiceTarget } from "../answer";
 import { targetFields } from "../targetList";
-import { normalizeName } from "../NameLookup";
+import { normalizeName, roleKey } from "../NameLookup";
 import { defaults } from "../preferences";
 import { z } from "zod";
 import { practiceAssistance, reuse, signal, application, opening, practice, legacyPrompt, prompt, session, stage, type Round } from "../interviews";
@@ -235,7 +235,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   }
   function target(r: z.infer<typeof role>, parent: string | null) {
     const identity = JSON.stringify(parent === null ? [normalized(r.title)] :
-      [parent, normalized(r.title), normalized(r.level), normalized(r.location)]);
+      [parent, roleKey(r)]);
     check(!roleNames.has(identity), "duplicate target roles");
     roleNames.add(identity);
     add("Roles", r.id, { parent, ...r });
@@ -255,6 +255,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   const prompts = new Map(data.companies.flatMap(c =>
     (c.questions ?? []).map(q => [q.id, { owner: c.id, q }] as const)));
   for (const q of data.questions ?? []) prompts.set(q.id, { owner: "", q });
+  const tagLabels = new Map<string, string>();
   const snapshots = new Map<string, string>();
   const logs = new Map(data.companies.flatMap(c =>
     (c.practice ?? []).map(p => [p.id, { company: c.id, practice: p }] as const)));
@@ -276,6 +277,15 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         scope.every(id => companies.has(id)) && (!session || !ownerId || scope.includes(ownerId))), "private question companies");
       if (q.categoryIds)
         check(q.type === "Behavioral" && new Set(q.categoryIds).size === q.categoryIds.length, "private question categories");
+      if (q.tags) {
+        const ids = new Set<string>();
+        for (const tag of q.tags) {
+          const label = tag.label.toLowerCase();
+          check(!ids.has(tag.id) && (!tagLabels.has(tag.id) || tagLabels.get(tag.id) === label), "private question tags");
+          ids.add(tag.id);
+          tagLabels.set(tag.id, label);
+        }
+      }
       const local = current.owner === ownerId;
       check(local || !q.roles.length, "private question roles");
       check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)), "private question roles");

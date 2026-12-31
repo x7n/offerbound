@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useLocalDate, useLocalTime } from "./LocalDate";
 import {
+  activeApplication,
   activeInterview,
   applicationLabel,
   compareSlots,
@@ -29,10 +30,7 @@ export function CompanyOverview({
 }) {
   const today = useLocalDate();
   const now = useLocalTime();
-  const active =
-    company.applications?.filter(
-      (a) => a.status !== "Closed" && a.status !== "Accepted",
-    ) ?? [];
+  const active = company.applications?.filter(activeApplication) ?? [];
   const next = active
     .flatMap((app) =>
       app.schedule
