@@ -21,7 +21,7 @@ export function QuestionTags({
   const expanded = open && (categories || roles || !!search);
   const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
     !selected.includes(key) && title.toLowerCase().includes(search),
-  ).slice(0, 6) : [];
+  ).slice(0, roles || tags ? undefined : 6) : [];
   if (tags && search && ![...selected,...options.keys()].some(tag => tag.toLowerCase() === search))
     matches.push([query.trim(), "Add “" + query.trim() + "”"]);
   const highlight = expanded && matches[active] ? id + "-" + active : undefined;

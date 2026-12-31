@@ -59,6 +59,7 @@ const draftEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("complete"), data: result }),
 ]);
 type Draft = {
+  copied?: boolean;
   stages: Stage[];
   notes: string[];
   generated?: "new" | "edited";
@@ -721,6 +722,7 @@ export function ProcessEditor({
   const [draft, setDraft] = useState<Draft>();
   const [generated, setGenerated] = useState<Draft>();
   const [manual, setManual] = useState<Draft>();
+  const [copy, setCopy] = useState<Draft>();
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
   const [running, setRunning] = useState<{ useLocal?: () => void }>();
@@ -884,7 +886,7 @@ export function ProcessEditor({
               <select value="" onChange={event => {
                 const source = sources.find(r => r.id === event.target.value);
                 if (!source?.stages) return;
-                setDraft({notes:[],stages:[...(saved ?? []), ...source.stages.map(s => ({
+                setDraft({copied:true,notes:[],stages:[...(saved ?? []), ...source.stages.map(s => ({
                   ...s,id:crypto.randomUUID(),interviews:s.interviews.map(r => ({...r,id:crypto.randomUUID()})),
                 }))]});
               }}>
@@ -930,6 +932,7 @@ export function ProcessEditor({
                   >
                     Build manually
                   </button>
+                  {copy && <button className="quiet" onClick={() => setDraft(copy)}>Resume copied draft</button>}
                   {generated && (
                     <button
                       className="quiet"
@@ -957,7 +960,8 @@ export function ProcessEditor({
             live={running && { ...running, stop }}
             close={(success, current) => {
               if (!saved?.length && current) {
-                if (!draft.generated) setManual({ ...draft, stages: current });
+                if (draft.copied) setCopy({ ...draft, stages: current });
+                else if (!draft.generated) setManual({ ...draft, stages: current });
                 else if (current !== draft.stages)
                   setGenerated({
                     ...draft,
@@ -967,6 +971,7 @@ export function ProcessEditor({
                 else if (generated?.generated !== "edited") setGenerated(draft);
               }
               if (success) {
+                setCopy(undefined);
                 setManual(undefined);
                 setGenerated(undefined);
                 setDescription("");

@@ -81,7 +81,7 @@ export function Runbook({ company, update, plan, save }: Context & Pick<Workspac
         Keep culture and evaluation signals here for every role at{" "}
         {company.name}. Saved locally in this browser profile.
       </p>
-      {company.signals?.filter(s => !s.reference).map((s) => (
+      {company.signals?.filter((s,i,all) => !s.reference || all.findIndex(other => other.reference === s.reference) !== i).map((s) => (
         <article className="record" key={s.id}>
           <div className="actions spread">
             <strong>{s.name}</strong>
@@ -269,7 +269,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   const role = round || global ? target?.id ?? "" :
     String(query.bankRole ?? (query.filterRole === "1" ? target?.id ?? "" : ""));
   const type = round && round.type !== "Other" ? round.type : String(query.type ?? "");
-  const category = String(query.category ?? "");
+  const requestedCategory = String(query.category ?? "");
   const label = round && target ? roundLabel(target, round) : "Standalone";
   const entries = questionBank(plan, company);
   // Two independent backups may contain different IDs for the same tag.
@@ -285,7 +285,9 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   }
   const filters = new Map(categoryNames);
   for (const tag of tags.values()) filters.set(tag.id,tag.label+" · Shared tag");
-  const filterTag = labelsById.get(category);
+  const filterTag = labelsById.get(requestedCategory);
+  const category = filterTag ? tags.get(filterTag)!.id :
+    categoryNames.has(requestedCategory) ? requestedCategory : "";
   function inCategory(q:Prompt) {
     return !category || q.categoryIds?.some(id => id === category) ||
       q.tags?.some(tag => tag.label.toLowerCase() === filterTag);

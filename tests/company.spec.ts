@@ -192,7 +192,15 @@ test("parallel appointments, independent copy, role chips, shared references and
   await page.getByLabel("Prep notes").first().fill("Review queues");
   await button(page, "Save process").click();
   await page.getByRole("link", { name: /Role: Backend Engineer/ }).click();
+  await button(page,"Build manually").click();
+  await page.getByLabel("Round name").fill("Manual draft");
+  await button(page,"Back to description").click();
   await page.getByLabel("Copy from role").selectOption(roles[0].id);
+  await button(page,"Back to description").click();
+  await button(page,"Build manually").click();
+  await expect(page.getByLabel("Round name")).toHaveValue("Manual draft");
+  await button(page,"Back to description").click();
+  await button(page,"Resume copied draft").click();
   await page.getByLabel("Round name").first().fill("Data paths");
   await button(page, "Save process").click();
   const saved = (await state(page)).companies[0];
