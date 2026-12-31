@@ -2035,3 +2035,64 @@ for (const prompt of [question.text, "Design a queue"]) test("cancel deferred sc
     { outcome: "Completed", usage: { input: 17, output: 9 } }, { outcome: "Canceled" },
   ]);
 });
+
+test("legacy behavioral scoring retains the evaluated role and level across renames and retry", async ({ page }) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByLabel("Situation").fill(answer);
+  let requests = 0;
+  await page.route("**/local-assessment", route => {
+    if (++requests < 3) return route.fulfill({ status: 502, json: { usage: { input: 12 } } });
+    return route.fulfill({ json: { usage: {}, feedback: {
+      evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
+      reason: "Owned the decision.", followUp: "What happened next?",
+    } } });
+  });
+  await click("Evaluate answer");
+  await click("Approve and send");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  const [evaluation] = (await state()).sessions[0].evaluations;
+  delete evaluation.practiceLevel;
+  await click("Submit answer");
+  await page.evaluate(({ key, evaluation }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const company = plan.companies[0];
+    const saved = company.sessions[0];
+    delete saved.submittedTarget;
+    delete saved.practiceLevel;
+    delete saved.practiceRole;
+    delete saved.receipts;
+    saved.evaluations = [evaluation];
+    Object.assign(company.roles[0], { title: "Reliability Engineer", level: "Staff" });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, evaluation });
+  await page.reload();
+  const snapshot = { company: "Harbor Labs", role: "Platform Engineer", label: "Role: Platform Engineer · Level: Senior" };
+  for (const retry of [false, true]) {
+    await click("Practice question");
+    await click("History (1)");
+    await click("View answer");
+    await expect(page.getByText("Scoring level · Senior")).toBeVisible();
+    await click("Score this submission");
+    await expect(page.getByText(/Independently own a team outcome/).filter({ visible: true })).toBeVisible();
+    expect(requests).toBe(retry ? 2 : 1);
+    await click("Approve and send");
+    if (retry) break;
+    await expect(page.getByText(/Request failed/)).toBeVisible();
+    const [saved] = (await state()).sessions;
+    expect(saved.submittedTarget).toEqual(snapshot);
+    expect(saved.evaluations).toMatchObject([evaluation, { complete: false, target: snapshot.label, practiceLevel: "Senior" }]);
+    await page.goto(url);
+    await page.getByText("Browse questions").first().click();
+    await renamePracticeRole(page, "Systems Engineer");
+  }
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  const restored = await restorePractice(page);
+  expect(restored.submittedTarget).toEqual(snapshot);
+  expect(restored.evaluations).toMatchObject([
+    { id: evaluation.id }, { complete: true, target: snapshot.label, practiceLevel: "Senior" },
+  ]);
+  expect(restored.receipts).toMatchObject([{ outcome: "Failed", usage: { input: 12 } }]);
+});

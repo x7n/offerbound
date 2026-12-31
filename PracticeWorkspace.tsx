@@ -1,5 +1,5 @@
 import styles from "./Answer.module.css";
-import { attached, attributedFields, behaviorScores, compose, copyDraft, evaluationScope, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
+import { attached, attributedFields, behaviorScores, behaviorSnapshot, compose, copyDraft, evaluationScope, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
 import { level, type Report } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
@@ -143,7 +143,7 @@ function Reports({ session: s }: { session: Session }) {
 }
 export function SessionHistory({
   company,
-  session: s,
+  session: saved,
   restart,
 }: {
   company?: Company;
@@ -151,6 +151,7 @@ export function SessionHistory({
   restart?: (s: Session) => boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const s = behaviorSnapshot(saved, company);
   return (
     <div className={s.design ? "record design" : "record"}>
       <strong>
@@ -325,17 +326,13 @@ export function PracticeWorkspace({
       <h3>Submission history</h3>
       {!previous.length && <p>Submitted answers and their evaluations will appear here.</p>}
       {previous.map((entry, i) => <div key={entry.id} className="record">
-        <strong>Version {previous.length - i} · {entry.practiceLevel ?? entry.design?.answer.level ?? entry.label}</strong>
+        <strong>Version {previous.length - i} · {behaviorSnapshot(entry, company).practiceLevel ?? entry.design?.answer.level ?? entry.label}</strong>
         <small>{entry.finished} · {evaluationStatus(entry.evaluated)}</small>
         <button onClick={() => select(entry)}>View answer</button>
       </div>)}
     </div>
   </section>;
-  // Older behavioral submissions predate explicit levels. Use the saved
-  // role when available and a labeled general baseline otherwise.
-  const entry = selected && !selected.practiceLevel && selected.question.type === "Behavioral"
-    ? { ...selected, practiceLevel: selected.role ? practiceTarget(plan, company, selected).value ?? "General" : "General" as const }
-    : selected ?? s;
+  const entry = selected ? behaviorSnapshot(selected, company) : s;
   const props: PracticeProps = {
     s: pendingResult ?? entry, company, plan, role, label: selected?.label ?? label,
     save: selected ? attach : (draft, result) => save({ ...draft, label }, result),
@@ -346,9 +343,9 @@ export function PracticeWorkspace({
         This assessment is unsaved. Leaving will discard the local result.
         {!submissionChanged && <button onClick={() => attach(pendingResult)}>Retry saving</button>}
       </div>}
-      <SessionHistory session={pendingResult ?? selected} company={company} />
+      <SessionHistory session={pendingResult ?? entry} company={company} />
       <button disabled={busy || conflict || unsaved} onClick={() => {
-        const updated = restartDraft(plan, company, selected, s);
+        const updated = restartDraft(plan, company, entry, s);
         if (updated) openDraft(updated);
       }}>
         Restart from this version

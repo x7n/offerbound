@@ -7,7 +7,7 @@ import { practiceAssistance, reuse, signal, application, opening, practice, prom
 import { newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
-import { assessments, consistentBehavior, consistentDesign, consistentStatus, history, runbookHistory } from "./history";
+import { assessments, consistentBehavior, consistentDesign, consistentStatus, consistentTarget, history, runbookHistory } from "./history";
 import { draft, readResumes, restoredOriginal, shared, version } from "./resumes";
 
 const id = z.uuid();
@@ -333,6 +333,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       const evaluations = s.evaluations ?? [];
       const changes = s.changes ?? [];
       const session = { ...s, evaluations, changes };
+      check(consistentTarget(session, !ownerId), "submitted practice target");
       check(consistentStatus(session, c), "practice assessment status");
       check(consistentDesign(session, checkSignals, !ownerId), "design revisions");
       check(s.question.type === "Behavioral" ? consistentBehavior(session, checkSignals, promptText(s.question)) :

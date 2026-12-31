@@ -1,8 +1,39 @@
+import { roleName } from "./readiness";
+import { noRoleTarget } from "./runbook";
 import { level, type Answer, type Report } from "./design";
 import type { Company, Plan } from "./plan";
 import { matchesDraft, type Evaluation, type Prompt, type Session } from "./interviews";
 
 export type Level = Answer["level"];
+const rolePart = String.raw`("(?:[^"\\]|\\.)*"|[^·]+)`;
+const roleTarget = new RegExp(`^Role: ${rolePart}(?: · Level: ${rolePart})?(?: · Location: ${rolePart})?$`);
+
+export function historicalRole(id: string, target: string) {
+  const match = roleTarget.exec(target);
+  if (!match) return;
+  try {
+    const [title, level, location] = match.slice(1).map((part = ""): string =>
+      part.startsWith('"') ? JSON.parse(part) : part);
+    const role = { id, title, level, location };
+    if (title.trim() && title.length <= 100 && level.length <= 80 && location.length <= 80 &&
+        roleName(role) === target) return role;
+  } catch {
+    return;
+  }
+}
+
+export function behaviorSnapshot(s: Session, company?: Company): Session {
+  if (!s.finished || s.question.type !== "Behavioral" || s.submittedTarget) return s;
+  const previous = s.evaluations.at(-1);
+  const role = s.role && previous ? historicalRole(s.role, previous.target) : company?.roles.find(r => r.id === s.role);
+  const practiceLevel = s.practiceLevel ?? previous?.practiceLevel ??
+    level.options.find(l => l.toLowerCase() === role?.level.trim().toLowerCase()) ?? "General";
+  return {
+    ...s, practiceLevel,
+    submittedTarget: { company: company?.name, role: role?.title, label: role ? roleName(role) : noRoleTarget },
+  };
+}
+
 export function practiceTarget(
   plan: { companies: Pick<Company, "roles" | "archived">[]; standaloneRoles?: Plan["standaloneRoles"] },
   company: Pick<Company, "roles"> | undefined,
@@ -104,13 +135,13 @@ export function restartDraft(plan: Plan, company: Company | undefined, source: S
   return [draft, ...sessions.filter(d => d.id !== draft.id)];
 }
 
-function assessmentHistory(s: Session, exact?: Report | Evaluation) {
+function assessmentHistory(s: Session, exact: Report | Evaluation | undefined, attaching: boolean) {
   const evaluation = exact && "findings" in exact ? exact : undefined;
   const evaluations = s.evaluations.filter(e => e === evaluation ||
-    (!e.practiceLevel && (!s.submittedTarget || (e.complete && e.revision === s.revision && e.answer === s.answer))));
+    (!e.practiceLevel && (attaching || (e.complete && e.revision === s.revision && e.answer === s.answer))));
   const score = exact && "cards" in exact && exact.competencies && !exact.check ? exact : undefined;
   const reports = s.design?.reports.filter(r => r === score ||
-    (!r.competencies && (!s.submittedTarget || (!r.check && r.complete && r.revision === s.revision &&
+    (!r.competencies && (attaching || (!r.check && r.complete && r.revision === s.revision &&
       JSON.stringify(r.answer) === JSON.stringify(s.design?.answer))))) ?? [];
   // Keep usage and attribution without carrying old answers into submission history.
   const receipts = [
@@ -128,18 +159,19 @@ export function attached(selected: Session, result: Session): Session {
   const latest = result.design ? result.design.reports.at(-1) : result.evaluations.at(-1);
   return assessmentHistory({
     ...selected, practiceLevel: selected.practiceLevel ?? result.practiceLevel,
+    submittedTarget: selected.submittedTarget ?? result.submittedTarget,
     evaluations: result.evaluations, receipts: result.receipts,
     design: selected.design && result.design
       ? { ...selected.design, reports: result.design.reports }
       : result.design,
-  }, latest);
+  }, latest, true);
 }
 
 export function submitted(s: Session, selected?: Report | Evaluation): Session {
   // The editor resolves the active target, rubric and runbook. A revision
   // alone cannot distinguish two evaluations after a company rename.
   const exact = selected?.complete && selected.revision === s.revision ? selected : undefined;
-  const history = assessmentHistory(s, exact);
+  const history = assessmentHistory(s, exact, false);
   return {
     ...history, changes: [],
     receipts: [

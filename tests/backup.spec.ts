@@ -2798,3 +2798,40 @@ test("simultaneous role and draft restore preserves " + (independent ? "independ
   await expect(page.getByText(/Resolve conflicts before restoring/)).toBeVisible();
   expect(JSON.parse(await download(page))).toEqual(saved);
 });
+
+test("submitted practice targets agree with saved identities and session scope", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const role = { id: id(), title: "Renamed Engineer", level: "Staff", location: "" };
+  const company = { id: id(), name: "Renamed Harbor", roles: [role] };
+  const question = { id: id(), text: "Describe a decision.", type: "Behavioral", detail: "", roles: [], companies: "all" };
+  const designQuestion = { ...question, id: id(), text: "Design a queue.", type: "System design" };
+  const target = { company: "Harbor", role: "Engineer", label: "Role: Engineer · Level: Senior" };
+  const noRole = { label: "No role · General baseline" };
+  const behavioral = { id: id(), question, answer: "I made a decision.", revision: 1, label: "Standalone",
+    practiceLevel: "Senior", submittedTarget: noRole, finished: "2026-01-01", evaluated: false };
+  const design = { ...behavioral, id: id(), question: designQuestion, role: role.id, answer: "Queue retries.",
+    submittedTarget: target, design: { target: "Harbor · Engineer · Role level: Senior · Standalone", reports: [],
+      answer: { fields: { "Design notes": "Queue retries." }, scene: "", diagramRevision: 0, level: "Senior" } } };
+  const backup = { format: "offerbound.local-backup", schemaVersion: 2, attempts: [], drafts: [], versions: [],
+    standaloneRoles: [], questions: [question], sessions: [behavioral],
+    companies: [{ ...company, questions: [designQuestion], sessions: [design] }] };
+  await page.goto("/agents");
+  for (const submittedTarget of [
+    { ...target, company: "Cedar" }, { ...target, company: undefined }, { ...target, role: "Other" },
+    { ...target, label: "Role: Engineer · Level: Staff" }, { ...target, label: noRole.label },
+  ]) {
+    await inspect(page, { ...backup, companies: [{ ...backup.companies[0], sessions: [{ ...design, submittedTarget }] }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  for (const patch of [
+    { submittedTarget: { label: target.label } }, { submittedTarget: { ...noRole, role: "Engineer" } },
+    { submittedTarget: { ...noRole, company: "Harbor" } }, { finished: undefined, evaluated: undefined },
+  ]) {
+    await inspect(page, { ...backup, sessions: [{ ...behavioral, ...patch }] });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, backup);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page))).toEqual(backup);
+});
