@@ -4,7 +4,7 @@ import { focus, level } from "./design";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { canPractice, matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
-import { targetUrl } from "./readiness";
+import { setupOrigin, setupUrl } from "./readiness";
 import { categoryLabels, criteria, scoringNames } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
 import { pinDrafts, restartDraft } from "./answer";
@@ -207,6 +207,9 @@ function QuestionFields({ company, q, names, tags }: { tags: Map<string,string>;
 }
 type BankProps = Pick<Workspace, "plan" | "save"> & {
   triggerOnly?: boolean;
+  origin?: string;
+  bankView?: ReturnType<typeof questionView>;
+  entry?: { open?: Session; selectionKey?: string };
   company?: Company;
   update?: Context["update"];
 };
@@ -258,9 +261,9 @@ function resumeDraft(sessions: Session[], owner: Company | undefined, scope: Dra
   return matches.find(s => s.id === restarted) ?? matches.find(s => s.id === selected) ?? matches.at(-1);
 }
 
-export function Questions({ company, plan, save, update, triggerOnly }: BankProps) {
-  const router = useRouter();
-  const { query, pathname } = router;
+export function questionView(
+  plan: Workspace["plan"], company: Company | undefined, { query, pathname }: ReturnType<typeof useRouter>,
+) {
   const global = pathname === "/practice";
   const target = company?.roles.find(r => r.id === query.role);
   const round = global ? undefined : target?.stages
@@ -302,70 +305,88 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
     (!type || type === q.type) &&
     inCategory(q) && (!companyWide || !q.roles.length) &&
     (!role || !q.roles.length || q.roles.includes(role)));
+  const drafts = (company ?? plan).sessions?.filter(s => !s.finished && s.round === round?.id) ?? [];
+  const chosen = String(query.answerRole ?? role);
+  const context = company ?? (chosen ? plan.companies.find(c => c.roles.some(r => r.id === chosen)) : undefined);
+  function resolve() {
+    const key = query.answer && !query.draft && !query.resume ? answerEntryKey() : undefined;
+    const entryKey = key && "offerbound.practice." + JSON.stringify([
+      key, pathname, context?.id, query.answer, chosen, round?.id,
+    ]);
+    function fallbackKey(question: Prompt) {
+      if (entryKey || query.draft || query.resume) return;
+      return "offerbound.practice.fallback." + JSON.stringify([
+        pathname, context?.id, question.id, question.type, chosen, round?.id,
+      ]);
+    }
+    // The route fixes the attempt context. Freeze the version while editing,
+    // including when another tab updates the question or completes a draft.
+    function resolveSession() {
+      if (query.draft) return drafts.find(s => s.id === query.draft && s.role === query.role && s.round === query.round);
+      if (query.resume) return drafts.find(s => s.id === query.resume && s.question.id === query.answer &&
+        (!role || s.role === role));
+      if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
+      const sessions = (context ?? plan).sessions;
+      const selected = entryKey && selectedDraft(entryKey);
+      const saved = selected && sessions?.find(s => s.id === selected && !s.finished &&
+        s.question.id === query.answer && s.role === (chosen || undefined) && s.round === round?.id);
+      if (saved) return saved;
+      const entry = visible.find(e => e.question.id === query.answer);
+      if (!entry) return;
+      const { question, owner } = entry;
+      if (!company && chosen && (owner !== context || !question.roles.includes(chosen))) return;
+      if (question.roles.length && !question.roles.includes(chosen)) return;
+      const attempt = { question, role: chosen || undefined, round: round?.id };
+      return resumeDraft(sessions ?? [], context, attempt, fallbackKey(question)) ??
+        startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
+    }
+    const open = resolveSession();
+    const selectionKey = entryKey || (open && fallbackKey(open.question));
+    return { open, selectionKey };
+  }
+  return { global, target, round, role, type, requestedCategory, label, tags, labelsById, bank,
+    snapshots, filters, tagOptions, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve };
+}
+
+export function Questions({ company, plan, save, update, triggerOnly, origin, bankView, entry }: BankProps) {
+  const router = useRouter();
+  const { query, pathname } = router;
+  const { global, target, round, role, type, requestedCategory, label, tags, labelsById, bank,
+    snapshots, filters, tagOptions, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve } =
+    bankView ?? questionView(plan, company, router);
+  const [{ open, selectionKey }] = useState(() => entry ?? resolve());
   const visibleIds = new Set(visible.map(({ question }) => question.id));
   const historical = (company ?? plan).sessions?.filter(s =>
     s.finished && !visibleIds.has(s.question.id) &&
     (!round || s.round === round.id) && (!role || role === s.role) &&
     (!type || type === s.question.type) &&
     inCategory(s.question) && (!companyWide || !s.question.roles.length)) ?? [];
-  const drafts = (company ?? plan).sessions?.filter(s => !s.finished && s.round === round?.id) ?? [];
   function scope(question: Prompt) {
     return { question, round: round?.id, role: role || undefined };
   }
-  function replace(changes: Record<string, string | undefined>) {
+  function questionQuery(changes: Record<string, string | undefined>, attempt?: DraftScope) {
     const params = { ...query, ...changes };
+    if (company && params.fromOpening && (!origin || !setupOrigin(company, params, attempt)))
+      delete params.fromOpening;
     for (const key in params) if (params[key] === undefined) delete params[key];
-    return router.replace({ pathname, query: params }, undefined, { scroll: false });
+    return params;
+  }
+  function replace(changes: Record<string, string | undefined>) {
+    return router.replace({ pathname, query: questionQuery(changes) }, undefined, { scroll: false });
   }
   function launch(q: Prompt, saved?: Session, chosenRole?: string) {
-    void router.push({ pathname, query: {
-      ...query, answer: q.id, ...(saved && { resume: saved.id }), ...(chosenRole && { answerRole: chosenRole }),
-    } });
+    void router.push({ pathname, query: questionQuery({
+      answer: q.id, resume: saved?.id, answerRole: chosenRole,
+    }, saved ?? { question: q, round: round?.id, role: chosenRole ?? role }) });
   }
   function updateCompany(c: Company) {
     return update ? update(c) : save({ ...plan, companies: put(plan.companies, c) });
   }
-  const chosen = String(query.answerRole ?? role);
-  const context = company ?? (chosen ? plan.companies.find(c => c.roles.some(r => r.id === chosen)) : undefined);
-  const [entryKey] = useState(() => {
-    if (!query.answer || query.draft || query.resume) return;
-    const entry = answerEntryKey();
-    return entry && "offerbound.practice." + JSON.stringify([
-      entry, pathname, context?.id, query.answer, chosen, round?.id,
-    ]);
-  });
-  function fallbackKey(question: Prompt) {
-    if (entryKey || query.draft || query.resume) return;
-    return "offerbound.practice.fallback." + JSON.stringify([
-      pathname, context?.id, question.id, question.type, chosen, round?.id,
-    ]);
-  }
-  // The route fixes the attempt context. Freeze the version while editing,
-  // including when another tab updates the question or completes a draft.
-  const [open] = useState(() => {
-    if (query.draft) return drafts.find(s => s.id === query.draft && s.role === query.role && s.round === query.round);
-    if (query.resume) return drafts.find(s => s.id === query.resume && s.question.id === query.answer &&
-      (!role || s.role === role));
-    if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
-    const sessions = (context ?? plan).sessions;
-    const selected = entryKey && selectedDraft(entryKey);
-    const saved = selected && sessions?.find(s => s.id === selected && !s.finished &&
-      s.question.id === query.answer && s.role === (chosen || undefined) && s.round === round?.id);
-    if (saved) return saved;
-    const entry = visible.find(e => e.question.id === query.answer);
-    if (!entry) return;
-    const { question, owner } = entry;
-    if (!company && chosen && (owner !== context || !question.roles.includes(chosen))) return;
-    if (question.roles.length && !question.roles.includes(chosen)) return;
-    const attempt = { question, role: chosen || undefined, round: round?.id };
-    return resumeDraft(sessions ?? [], context, attempt, fallbackKey(question)) ??
-      startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
-  });
-  const selectionKey = entryKey || (open && fallbackKey(open.question));
   useEffect(() => {
     if (selectionKey && open) rememberDraft(selectionKey, open.id);
   }, [selectionKey, open]);
-  const [submission, setSubmission] = useState<Session>();
+  const [submission, setSubmission] = useState(() => snapshots.find(s =>
+    s.id === query.submission && s.finished && !s.evaluated && s.question.type !== "Coding"));
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;
   if (query.draft || query.answer) {
@@ -378,9 +399,12 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
       return <p>Draft unavailable. <button onClick={close}>Back to questions</button></p>;
     return <PracticeWorkspace company={context} plan={plan} initial={open} label={round ? label : open.label}
       onDraftChange={id => {
-        if (query.draft && query.draft !== id) void replace({ draft: id });
-        else if (query.resume && query.resume !== id) void replace({ resume: id });
-        else if (selectionKey) rememberDraft(selectionKey, id);
+        const key = query.draft ? "draft" : query.resume ? "resume" : undefined;
+        if (key && query[key] !== id) {
+          const params = { ...query, [key]: id };
+          if (!origin) delete params.fromOpening;
+          void router.replace({ pathname, query: params }, undefined, { scroll: false });
+        } else if (selectionKey) rememberDraft(selectionKey, id);
         rememberDraft(restartKey(context, open));
       }}
       close={close} persist={(sessions, practice) => context
@@ -388,7 +412,10 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
         : save({ ...plan, sessions })} />;
   }
   if (submission) return <PracticeWorkspace company={company} plan={plan} initial={submission}
-    label={submission.label} close={() => setSubmission(undefined)}
+    label={submission.label} close={() => {
+      if (query.submission) void replace({ submission: undefined });
+      else setSubmission(undefined);
+    }}
     persist={(sessions, practice) => company
       ? updateCompany({ ...company, sessions, practice })
       : save({ ...plan, sessions })} />;
@@ -402,7 +429,11 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
     return saved;
   }
   function historyEntry(s: Session) {
-    return <SessionHistory key={s.id} session={s} company={company} view={setSubmission} restart={restart} />;
+    return <SessionHistory key={s.id} session={s} company={company} restart={restart}
+      view={entry => {
+        if (query.fromOpening && entry.role !== query.role) void replace({ submission: entry.id });
+        else setSubmission(entry);
+      }} />;
   }
   const names = new Map(plan.companies.map(c => [c.id, c.name]));
   function editor(owner?: Company, q?: Prompt) {
@@ -478,7 +509,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           <p>
             Preparing for {label} · {roleLabel(company, role)}
           </p>
-          <Link href={targetUrl(company, target) + "&view=Questions"}>
+          <Link href={setupUrl(company, target, origin, "Questions")}>
             Leave round and browse all questions
           </Link>
         </>

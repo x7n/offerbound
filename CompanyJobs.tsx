@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useMemo, useState } from "react";
 import { currentLocalDate, useLocalDate } from "./LocalDate";
+import { zones } from "./preferences";
 import { Editor, put, type Context } from "./CompanyEditor";
 import {
   activeApplication,
@@ -18,6 +19,8 @@ import {
   filterHash,
   hasRoundHistory,
   interviewStatus,
+  compareSlots,
+  validTiming,
   slot,
   roundLabel,
   scheduleLabels,
@@ -28,7 +31,8 @@ import {
 import {
   roleLabel,
   roleName,
-  targetUrl,
+  setupOrigin,
+  setupUrl,
   type TargetNavigation,
 } from "./readiness";
 import type { Company, Role } from "./plan";
@@ -393,6 +397,7 @@ function PostingDescription({
 }
 
 function SavedOpenings(ctx: Context) {
+  const { query } = useRouter();
   const { company } = ctx;
   return (
     <section className="panel">
@@ -423,8 +428,8 @@ function SavedOpenings(ctx: Context) {
               <Link
                 key={application.id}
                 href={
-                  targetUrl(company, role) +
-                  "&view=Applications&application=" +
+                  setupUrl(company, role, setupOrigin(company, query) === o.id ? o.id : undefined, "Applications") +
+                  "&application=" +
                   application.id
                 }
               >
@@ -609,6 +614,19 @@ function Debrief({
   );
 }
 
+function InterviewZone({ value }: { value?: string }) {
+  return (
+    <label>
+      Time zone (optional)
+      <select name="timeZone" defaultValue={value ?? ""}>
+        <option value="">Browser default</option>
+        {value && !zones.includes(value) && <option>{value}</option>}
+        {zones.map(zone => <option key={zone}>{zone}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function Schedule({
   company,
   update,
@@ -626,13 +644,17 @@ function Schedule({
       submit={(get) => {
         const date = get("date");
         const time = get("time") || undefined;
+        const timeZone = get("timeZone") || undefined;
+        const timingChanged = !item || item.date !== date || item.time !== time || item.timeZone !== timeZone;
+        if (timingChanged && !validTiming({ date, time, timeZone }))
+          return "This zone is unavailable or the time is skipped or repeated. Choose another time or enter the exact time in UTC.";
         const cancelled = !!get("cancelled");
         const completed = !!get("completed");
         if (completed && cancelled)
           return "Choose either completed or cancelled.";
         const previous =
-          item && (item.date !== date || item.time !== time)
-            ? [...(item.previous ?? []), { date: item.date, time: item.time }]
+          item && timingChanged
+            ? [...(item.previous ?? []), { date: item.date, time: item.time, timeZone: item.timeZone }]
             : item?.previous;
         const id = item?.id ?? crypto.randomUUID();
         const expected = get("expected") || undefined;
@@ -653,6 +675,9 @@ function Schedule({
               name,
               date,
               time,
+              timeZone,
+              onsite: get("onsite") || undefined,
+              recruiterNotes: get("recruiterNotes") || undefined,
             }),
           }),
         });
@@ -717,6 +742,21 @@ function Schedule({
         Local time (optional)
         <input type="time" name="time" defaultValue={item?.time} />
       </label>
+      <InterviewZone value={item?.timeZone} />
+      <label>
+        Onsite group (optional)
+        <input name="onsite" list="onsite-groups" defaultValue={item?.onsite}
+          aria-describedby="onsite-hint" />
+      </label>
+      <small id="onsite-hint">Use the same name for interviews in this application’s onsite.</small>
+      <datalist id="onsite-groups">
+        {[...new Set(app.schedule.map(s => s.onsite))].map(group =>
+          group && <option key={group} value={group} />)}
+      </datalist>
+      <label>
+        Recruiter notes (private, optional)
+        <textarea name="recruiterNotes" rows={2} defaultValue={item?.recruiterNotes} />
+      </label>
     </Editor>
   );
 }
@@ -737,7 +777,7 @@ export function Applications(ctx: Context) {
       <section className="panel">
         {focused ? (
           <>
-            <Link href={targetUrl(company, focusedRole) + "&view=Applications"}>
+            <Link href={setupUrl(company, focusedRole, setupOrigin(company, query), "Applications")}>
               All company applications
             </Link>
             {" · "}
@@ -765,6 +805,8 @@ export function Applications(ctx: Context) {
           </>
         )}
         {records?.map((a, i) => {
+          const role = company.roles.find(r => r.id === a.role);
+          const origin = a.opening === setupOrigin(company, query) ? a.opening : undefined;
           return (
             <article key={a.id} className="record">
               {!focused && (!i || activeApplication(records[i - 1]) !== activeApplication(a)) && (
@@ -783,10 +825,8 @@ export function Applications(ctx: Context) {
               {!focused && (
                 <Link
                   href={
-                    targetUrl(company) +
-                    "&role=" +
-                    a.role +
-                    "&view=Applications&application=" +
+                    setupUrl(company, role, origin, "Applications") +
+                    "&application=" +
                     a.id
                   }
                 >
@@ -797,6 +837,7 @@ export function Applications(ctx: Context) {
               <SubmittedResume
                 company={company}
                 app={a}
+                fromOpening={origin}
                 filter={filter}
                 list={focused ? undefined : "company"}
                 listRole={
@@ -832,14 +873,12 @@ export function Applications(ctx: Context) {
                 </div>
               )}
               <p className="response">{a.notes}</p>
-              {(focused && selected
-                ? [selected, ...a.schedule.filter((s) => s !== selected)]
-                : a.schedule
+              {[...a.schedule].sort((x, y) =>
+                x === selected ? -1 : y === selected ? 1 : compareSlots(x, y)
               ).map((s) => {
                 const { label, linked } = scheduleLabels(company, a, s);
-                const role = company.roles.find((r) => r.id === a.role);
                 const practice =
-                  targetUrl(company, role) +
+                  setupUrl(company, role, origin) +
                   "&application=" +
                   a.id +
                   "&interview=" +
@@ -865,6 +904,15 @@ export function Applications(ctx: Context) {
                       <small>
                         {linked ? "Linked to " + linked : "Different round"}
                       </small>
+                      {s.onsite && (
+                        <small>Onsite: {s.onsite} · {a.schedule.filter(i => i.onsite === s.onsite).length} in group</small>
+                      )}
+                      {s.recruiterNotes && (
+                        <details>
+                          <summary>Private recruiter notes</summary>
+                          <p className="response">{s.recruiterNotes}</p>
+                        </details>
+                      )}
                       {s.debrief && (
                         <details>
                           <summary>Private debrief</summary>

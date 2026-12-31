@@ -9,7 +9,7 @@ import { runbook } from "../resume/rubric";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { applicationFilter, filterHash } from "../interviews";
-import { targetUrl } from "../readiness";
+import { setupOrigin, setupUrl } from "../readiness";
 import { ResumeScan, type Entry } from "../resume/Sharing";
 import { ScanFlow } from "../resume/ScanFlow";
 import { canScanOriginal, isScanReceipt, useUploadScan } from "../resume/Scanning";
@@ -75,12 +75,18 @@ export default function Experience(workspace: Workspace) {
       return <p role="alert">Submitted version unavailable. <Link href="/applications">Back to applications</Link></p>;
     const interview = app.schedule.find((s) => s.id === query.interview);
     const listRole = company.roles.find((r) => r.id === query.listRole);
+    const origin = setupOrigin(company, {
+      fromOpening: query.fromOpening,
+      role: query.role,
+      application: query.application,
+      interview: query.interview,
+    });
     const destination =
       query.list === "global"
         ? "/applications"
         : query.list === "company"
-          ? targetUrl(company, listRole) + "&view=Applications"
-          : targetUrl(company, role) + "&view=Applications&application=" + app.id +
+          ? setupUrl(company, listRole, origin, "Applications")
+          : setupUrl(company, role, origin, "Applications") + "&application=" + app.id +
             (interview ? "&interview=" + interview.id : "");
     const back = destination + filterHash(applicationFilter(router.asPath));
     return (

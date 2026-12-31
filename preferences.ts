@@ -2,7 +2,7 @@ import { z } from "zod";
 import { preferences } from "./watches";
 
 // Keep the legacy field readable for stored plans and version 2 backups.
-const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
+export const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 export const defaults = z.object({
   appearance: z.enum(["system", "light", "dark"]),
   timeZone: z.string().refine(value => !value || zones.includes(value)),

@@ -14,7 +14,7 @@ const key = "offerbound.preferences.v1";
 
 const LocalDate = createContext("");
 
-const LocalTime = createContext("");
+const LocalTime = createContext(0);
 
 export function useLocalTime() {
   return useContext(LocalTime);
@@ -141,14 +141,12 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   const date = now.toLocaleDateString("sv-SE");
-  const time = now.toLocaleTimeString("en-GB", {
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const minuteStart = Math.floor(now.getTime() / 60000) * 60000;
   return (
     <LocalDate.Provider value={date}>
-      <LocalTime.Provider value={time}>{children}</LocalTime.Provider>
+      <LocalTime.Provider value={minuteStart}>
+        {children}
+      </LocalTime.Provider>
     </LocalDate.Provider>
   );
 }

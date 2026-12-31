@@ -9,12 +9,13 @@ import {
   filterHash,
   compareSlots,
   interviewStatus,
+  localSlotDate,
   scheduleLabels,
   slot,
   type Application,
   type Scheduled,
 } from "../interviews";
-import { useLocalDate, useLocalTime } from "../LocalDate";
+import { useLocalTime } from "../LocalDate";
 import type { Company, Workspace } from "../plan";
 import { roleLabel, targetUrl } from "../readiness";
 
@@ -27,14 +28,13 @@ function ApplicationRow({
   app: Application;
   filter: string;
 }) {
-  const today = useLocalDate();
   const now = useLocalTime();
   const role = company.roles.find((r) => r.id === app.role);
   const url =
     targetUrl(company, role) + "&view=Applications&application=" + app.id;
   const ordered = [...app.schedule].sort(compareSlots);
   function upcoming(item: Scheduled) {
-    return activeInterview(app, item, today, now);
+    return activeInterview(app, item, now);
   }
   const next = ordered.find(upcoming);
   const matches = ordered.filter((item) => interviewStatus(item) === filter);
@@ -55,6 +55,7 @@ function ApplicationRow({
           <small>
             {slot(item)}
             {!item.time && " · Time unset"} · {label}
+            {item.onsite && " · Onsite: " + item.onsite}
           </small>
           {stage && stage.order !== "Single" && (
             <small>
@@ -67,9 +68,10 @@ function ApplicationRow({
   }
 
   const latest = candidates.at(-1);
+  const latestDay = latest && localSlotDate(latest);
   const primary =
     candidates.find(upcoming) ??
-    candidates.findLast((s) => s.date === latest?.date && s.time) ??
+    candidates.findLast((s) => s.time && localSlotDate(s) === latestDay) ??
     latest;
   const others = ordered.filter((s) => s !== primary && s !== next);
   return (

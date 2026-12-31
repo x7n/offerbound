@@ -228,7 +228,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   await expect(page.getByRole("heading", { name: "Cedar" })).toBeVisible();
   await expect(selected).toHaveCount(0);
   await page.getByRole("button", { name: "Schedule interview" }).click();
-  await dialog.getByLabel("Recruiter").fill("Intro");
+  await dialog.getByLabel("Recruiter’s label").fill("Intro");
   await dialog.getByLabel("Scheduled date").fill("2035-06-01");
   await save();
   await back();
@@ -637,4 +637,54 @@ test("Today and Overview break equal preparation ties in saved appointment order
   await page.reload();
   await expect(page.getByRole("heading", { name: "Panel", exact: true })).toBeVisible();
   await expect(open).toHaveAttribute("href", new RegExp("interview=" + schedule[1].id + "$"));
+});
+
+test.describe("Los Angeles fall-back", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+  test("Today uses the actual instant in the second 01:30", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2027-11-07T09:30:00Z"));
+    const role = { id: id(), title: "Platform", level: "", location: "" };
+    const schedule = [
+      ...["09:00", "10:00"].map(time => ({
+        id: id(), name: "Panel " + time, date: "2027-11-07", time, timeZone: "UTC",
+      })),
+      { id: id(), name: "Repeated local hour", date: "2027-11-07", time: "01:45" },
+      { id: id(), name: "Honolulu call", date: "2027-11-06", timeZone: "Pacific/Honolulu" },
+    ];
+    const app = { id: id(), role: role.id, title: "Payments", status: "Interviewing", next: "", notes: "", schedule };
+    const company = { id: id(), name: "Harbor Labs", roles: [role], applications: [app] };
+    await page.goto("/");
+    await page.evaluate(([k, data]) => localStorage.setItem(k, data),
+      [key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] })]);
+    await page.reload();
+    await expect(page.locator(".hero time")).toContainText("Pacific/Honolulu");
+    await expect(page.locator("main")).not.toContainText("Repeated local hour");
+    await page.clock.setFixedTime(new Date("2027-11-07T10:00:00Z"));
+    await page.reload();
+    await expect(page.locator(".hero time")).toContainText("10:00 · UTC");
+    await expect(page.locator("main")).not.toContainText("09:00 · UTC");
+  });
+});
+
+test.describe("UTC application summaries", () => {
+  test.use({ timezoneId: "UTC" });
+  test("past interviews prefer the latest local day's timed call across zones", async ({ page }) => {
+    const role = { id: id(), title: "Platform", level: "", location: "" };
+    const schedule = [
+      { id: id(), name: "Earlier", date: "2025-01-03", time: "09:00", timeZone: "UTC" },
+      { id: id(), name: "Later", date: "2025-01-04", time: "08:00", timeZone: "UTC" },
+      { id: id(), name: "Untimed", date: "2025-01-03", timeZone: "Pacific/Honolulu" },
+    ];
+    const app = { id: id(), role: role.id, title: "Payments", status: "Interviewing", next: "", notes: "", schedule };
+    const company = { id: id(), name: "Harbor Labs", roles: [role], applications: [app] };
+    await page.clock.setFixedTime(new Date("2025-01-05T12:00:00Z"));
+    await page.goto("/applications");
+    await page.evaluate(([k, data]) => localStorage.setItem(k, data),
+      [key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] })]);
+    await page.reload();
+    await expect(page.getByText(/08:00 · UTC · Later/)).toBeVisible();
+    await page.getByRole("combobox", { name: "Interview status" }).selectOption("Scheduled");
+    await expect(page).toHaveURL(/#Scheduled$/);
+    await expect(page.getByText(/08:00 · UTC · Later/)).toBeVisible();
+  });
 });

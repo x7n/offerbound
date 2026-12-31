@@ -2,7 +2,7 @@ import { useFit } from "./resume/FitReview";
 import Link from "next/link";
 import { useState } from "react";
 import { readWorkspace } from "./plan";
-import { targetLink, targetUrl, type TargetNavigation } from "./readiness";
+import { setupUrl, targetLink, type TargetNavigation } from "./readiness";
 import {
   postingLink,
   findOpening,
@@ -66,12 +66,12 @@ function OpeningCard({
       <Details opening={opening} />
       {controls}
       {role && (
-        <Link href={targetUrl(company, role) + "&view=Openings#opening-" + opening.id}>
+        <Link href={setupUrl(company, role, opening.id, "Openings")}>
           View application options
         </Link>
       )}
       {role && (
-        <Link {...targetLink(navigation, company, role)}>
+        <Link {...targetLink(navigation, company, role, opening.id)}>
           Continue company setup
         </Link>
       )}
@@ -195,7 +195,7 @@ export default function Intake({
       </form>
       <div aria-live="polite">{message && <p>{message}</p>}</div>
       {record && companyId === record.company.id && (
-        <Link {...targetLink(navigation, record.company, record.role)}>
+        <Link {...targetLink(navigation, record.company, record.role, record.opening.id)}>
           {record.opening.title} · Continue company setup
         </Link>
       )}

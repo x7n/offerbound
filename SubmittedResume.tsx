@@ -70,6 +70,7 @@ export function VersionPicker({ opening }: { opening?: string }) {
 export function SubmittedResume({
   company,
   app,
+  fromOpening,
   filter,
   list,
   listRole,
@@ -77,6 +78,7 @@ export function SubmittedResume({
 }: {
   company: Company;
   app: Application;
+  fromOpening?: string;
   filter: string;
   list?: "global" | "company";
   listRole?: string;
@@ -91,6 +93,7 @@ export function SubmittedResume({
     resume: sent.resumeId,
     version: sent.versionId,
   });
+  if (fromOpening) params.set("fromOpening", fromOpening);
   if (list) params.set("list", list);
   if (listRole) params.set("listRole", listRole);
   if (interview) params.set("interview", interview);

@@ -1,3 +1,4 @@
+import type { Session } from "./interviews";
 import {
   questions,
   type Company,
@@ -36,6 +37,39 @@ export function targetUrl(company: Company, role?: Role) {
   return "/targets?company=" + company.id + (role ? "&role=" + role.id : "");
 }
 
+export function setupOrigin(
+  company: Company,
+  query: Record<string, string | string[] | undefined>,
+  attempt?: Pick<Session, "question" | "role" | "round"> & Partial<Pick<Session, "id" | "finished">>,
+) {
+  const opening = company.openings?.find(o => o.id === query.fromOpening && o.role === query.role);
+  if (!opening) return;
+  if (query.bankRole !== undefined && query.bankRole !== opening.role) return;
+  if (query.answerRole !== undefined && query.answerRole !== opening.role) return;
+  const role = company.roles.find(r => r.id === opening.role);
+  if (!role || (query.round !== undefined && !role.stages?.some(stage =>
+    stage.interviews.some(round => round.id === query.round)))) return;
+  if (query.submission !== undefined) return;
+  if (query.draft !== undefined || query.resume !== undefined) {
+    const id = query.draft ?? query.resume;
+    const draft = company.sessions?.find(s => s.id === id) ?? attempt;
+    if (!draft || draft.id !== id || draft.finished || draft.role !== role.id || draft.round !== query.round) return;
+    if (query.resume !== undefined && (query.draft !== undefined || draft.question.id !== query.answer)) return;
+  } else if (query.answer !== undefined && (!attempt || attempt.question.id !== query.answer ||
+      attempt.role !== role.id || attempt.round !== query.round)) return;
+  if (query.application !== undefined && !company.applications?.some(a =>
+    a.id === query.application && a.role === opening.role && a.opening === opening.id &&
+    (query.interview === undefined || a.schedule.some(s => s.id === query.interview)))) return;
+  return opening.id;
+}
+
+export function setupUrl(company: Company, role: Role | undefined, fromOpening: string | undefined, view?: string) {
+  const origin = role && company.openings?.find(o => o.role === role.id && o.id === fromOpening);
+  const base = targetUrl(company, role) + (view ? "&view=" + view : "");
+  if (!origin) return base;
+  return base + "&fromOpening=" + origin.id + (view === "Openings" ? "#opening-" + origin.id : "");
+}
+
 export type TargetNavigation = Pick<Workspace, "plan" | "save"> & {
   onSaveError: (message: string) => void;
 };
@@ -44,9 +78,10 @@ export function targetLink(
   { plan, save, onSaveError }: TargetNavigation,
   company: Company,
   role?: Role,
+  fromOpening?: string,
 ) {
   return {
-    href: targetUrl(company, role),
+    href: setupUrl(company, role, fromOpening),
     onNavigate(event: { preventDefault: () => void }) {
       if (plan.selected === company.id && plan.selectedRole === role?.id)
         return;
