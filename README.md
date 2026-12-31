@@ -226,9 +226,15 @@ type or role links changed, look above the question list for **Resume**
 followed by the original prompt. **Submit answer** saves the attempt in
 **Practice history** under the question. Standalone attempts stay there
 even when you select a role. Changing the target level resumes that level’s
-draft or copies your current answer into a separate draft. In **History**,
-choose **View answer** to score an unassessed submission or restart from a
-saved version. A restart preserves the submitted answer and its evaluation.
+draft or copies your current answer into a separate draft.
+
+To score an unassessed answer later, choose **View submission** in
+**Practice history** or **View answer** in the editor’s **History** tab.
+Choose **Score this submission** and review the request before approving.
+If an older submission has no usable target, choose **Restart from this
+version** in **Practice history** to work on a copy. Check the target level
+and question versions before confirming a draft replacement. The original
+submission and its feedback stay intact.
 
 For behavioral questions, write your answer or choose **Start from a
 private story** and confirm the text to copy. For optional feedback,

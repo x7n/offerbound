@@ -43,11 +43,13 @@ Public changes belong in
   removes the draft unless it retains a diagram, feedback requests or
   rewrite history.
   Submit answer seals a nonblank response with the current round label.
-  Only an evaluation for the submitted revision enters history. Earlier
-  requests keep their usage receipts. Open History to score a saved version,
-  retry failed scoring after approving sharing, or restart from a submission.
-  If local storage fails, Retry saving keeps the result without another
-  assessment request. Confirm before replacing a draft for that level.
+  A complete, current evaluation marks the submission as evaluated.
+  Earlier requests keep their usage receipts. Matching legacy feedback
+  stays readable without counting toward the new score.
+  See the [practice instructions](../README.md#company-workspace) for
+  scoring and restarting saved answers. Retrying a failed assessment
+  requires fresh approval. If only local storage failed, Retry saving
+  keeps the result without another assessment request.
 - PH-2. All completed sessions appear under the question. Only round launches
   also write a practice record for that exact role and interview in the same
   transaction. Drafts and standalone sessions add no round coverage. An
@@ -61,11 +63,13 @@ Public changes belong in
   Only stories confirmed from saved versions include source IDs in local
   practice history. Pasted stories carry no resume identifiers.
   No resume is read automatically. Review the exact text and tested destination
-  before sending. Each criterion uses a separate local agent request. Completed
-  findings appear in order. Active cards use the shared orb and border beam,
-  with readable progress even when animation is disabled.
-- RB-1 through RB-3. The [versioned rubric](../runbook.ts) selects an
-  level expectation with a general baseline available. After saving a private
+  before sending. Each scored category or individual check uses a separate
+  local agent request. Completed findings appear in order. Active cards
+  use the shared orb and border beam, with readable progress even when
+  animation is disabled.
+- RB-1 through RB-3. The [versioned rubric](../runbook.ts) uses the
+  selected target level. Expand a mapped category to see its expectations
+  or Scoring rubric to see how verdicts count. After saving a private
   behavioral question, open Edit
   question and expand Evaluation details to edit or clear the competency
   and criteria. An empty selection uses all criteria. Mapped categories use

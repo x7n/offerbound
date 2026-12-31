@@ -91,7 +91,10 @@ and its saved versions while those links exist.
   remain separate.
   Each company and the independent Question Bank have separate drafts.
   Within each, only one unfinished session may exist per question ID,
-  format, role and round. Each round allows one paused log, for New practice only.
+  format, role, round and effective target level. Restore resolves legacy
+  draft levels in their original workspace before combining roles. An
+  explicitly unassigned draft remains separate from level-specific drafts.
+  Each round allows one paused log, for New practice only.
   Completed and paused independent logs must reference existing roles,
   rounds and any linked questions. Only explicit question version 1 proves
   the original role scope, format and prompt. Older questions without a
@@ -148,9 +151,13 @@ Downloads use version 2. It extends the five required version 1 arrays.
   date and source. Differences in these details count as company conflicts
   even when the list does not display the source.
 - Companies can include runbook signals and revision, and links to reused
-  practice. Sessions include behavioral evaluations, original answers and
-  story references, rewrite history, structured design answers, vector
-  diagrams and feedback reports. History travels with the owning record.
+  practice. Private questions and their snapshots can carry level weights
+  for the [applicable scoring names](../runbook.ts). Sessions can include
+  guided answers, target levels, behavioral evaluations, story references,
+  structured design answers, vector diagrams and feedback reports.
+  New submissions record the target identity at submission. Older records
+  may omit it. Drafts keep rewrite history. New submissions keep rewrite
+  receipts and the final answer.
   Behavioral evaluations interrupted between requests can retain successful
   findings when more checks remained. Inspection checks reconstructible
   requests against the editor's input limits, including remaining known
@@ -165,12 +172,14 @@ Downloads use version 2. It extends the five required version 1 arrays.
   paths, arrowheads, elbow bindings, pen pressure and text layout in both
   copies. Report tasks and evidence must agree with the saved answer and
   historical target. Later company, role and round renames remain valid.
-  Completed reports require all applicable sections. Interrupted reports keep
-  a partial history ending in a failed or canceled request. Behavioral rewrites
-  must follow evaluation order, reference a finding and preserve both input
-  passages. For the same answer and runbook revision, a completed evaluation
-  stays active through interrupted retries. Multiple rewrite requests can
-  precede application. Only the last active evaluation for an answer revision
+  Full design reports cover all four competencies and documented signals.
+  Legacy reports retain their section-based checks. Interrupted reports keep
+  a partial history ending in a failed or canceled request. Behavioral
+  rewrites reference a finding and preserve both input passages. Evaluation
+  order applies within each [evaluation scope](../answer.ts). Returning to
+  a previous target can reactivate its earlier evaluation. A completed
+  evaluation stays active through interrupted retries in the same scope.
+  Only the active evaluation for that scope at the latest runbook revision
   can supply an applied rewrite. Applying it ends requests for that revision.
   Feedback must match the receipt outcome. Checks use the saved criteria,
   signals, focus and level anchors. Finished status and linked assistance
@@ -186,8 +195,8 @@ Downloads use version 2. It extends the five required version 1 arrays.
   backward. Each diagram edit, changed field or level change between saved
   snapshots requires its own answer revision. Initial structured fields and
   diagram edits count toward the first revision. Inherited Design notes and
-  a role-derived level can predate those edits. Without a role, changing
-  the initial General level also counts as an edit.
+  a saved or role-derived level can predate those edits. Legacy designs
+  without a role or saved practice level start from General.
   Replay ignores empty optional histories and
   compares starter assessments newest first. Only completed practice from
   another round and starter answers can be reused.

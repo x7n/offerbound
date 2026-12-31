@@ -23,7 +23,7 @@ outside this workflow.
   Functional and non-functional requirements and exclusions are separate
   fields. Deep dives repeats the non-functional targets for reference.
   Optional capacity estimates support requirements and scope.
-- SD-2. High-level design (Architecture in assessments) opens the bundled
+- SD-2. High-level architecture includes the bundled
   Excalidraw editor. Edits to shapes
   and text save locally without contacting a model. Earlier free-form notes
   appear as Design notes. Watch for Unsaved if local storage fills up. Retry
@@ -42,10 +42,11 @@ attempts and explicit sharing consent. Capacity estimates are optional.
 
 ## Review and assessment
 
-- Choose the target level. Choose a level when no default exists. Unspecified
-  anchors use the shared rubric. The model receives active focus areas only.
-- Check a populated section for unscored feedback. Only that section's
-  answer goes with the brief. Editing the section or changing the level
+- Expand Evaluation rubric to see the target level, competency guidance
+  and active focus areas. Unspecified anchors use the shared rubric.
+- Each section can contain separate unscored checks. For example, Check
+  capacity sends the capacity evidence with the brief, excluding the
+  requirements answer. Editing the checked input or changing the level
   invalidates its check. Any diagram edit invalidates the Architecture
   check. You can edit other sections afterward without losing the check.
   A check never finishes an attempt or rewrites the answer.
@@ -53,8 +54,8 @@ attempts and explicit sharing consent. Capacity estimates are optional.
   and scope, architecture and data flow, technical depth and trade-offs,
   and clarity of reasoning each use the full answer with diagram evidence.
   Each documented company signal receives separate feedback. Each company
-  request includes
-  all answers and one signal's source, private notes and example.
+  request includes all answers and one signal's source, private notes
+  and example.
 - Review the tested destination and exact payload before approving either
   action. Each request can incur charges. Diagram evidence includes visible
   shapes, styles, arrow direction, bindings, frame names and labels. It
@@ -73,10 +74,8 @@ attempts and explicit sharing consent. Capacity estimates are optional.
   revision, target, version numbers and request receipts.
 - Submit answer records the current answer and diagram. Only a current
   full evaluation marks the attempt as evaluated. After any edit, evaluate
-  again or submit unassessed. History lets you score the saved revision
-  later and restart with a separately editable copy of the scene. If the
-  result cannot be saved, Retry saving writes it locally without sending
-  any more requests.
+  again or submit unassessed. [Restarting a saved answer](../README.md#company-workspace)
+  creates a separately editable copy of the scene.
 
 ## Verification
 
