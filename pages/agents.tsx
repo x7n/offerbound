@@ -1,5 +1,6 @@
 import { shippedProcessRunbook } from "../local/processRunbook";
 import { Runbooks } from "../resume/Runbooks";
+import { AgentUsage } from "../AgentUsage";
 import { Backup } from "../backup/Backup";
 import Link from "next/link";
 import { Connections, type Agent } from "../AgentControls";
@@ -24,6 +25,7 @@ export default function Settings({
         <section className="panel" aria-labelledby="agents-title">
           <Connections plan={plan} save={save} agent={agent} />
         </section>
+        <AgentUsage plan={plan} />
         <Runbooks plan={plan} save={save} interviewDefault={interviewDefault} />
         <General />
         <Backup plan={plan} save={save} isCurrent={isCurrent} />

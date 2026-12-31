@@ -303,6 +303,7 @@ Markdown runbooks from Settings, logos, opening sources and descriptions,
 practice source labels, pending links, watch dismissals and service reports.
 The service's watch database remains on the device. Agent profiles, connection
 tests, credentials, tenant tokens, device paths and authorization are excluded.
+The [agent usage log](agent-usage.md) also stays on the device.
 User-written text may itself contain sensitive data.
 
 A local plan that would lose fields on save blocks restore.
