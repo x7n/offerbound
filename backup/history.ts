@@ -354,6 +354,7 @@ export function consistentStatus(s: Session, company: Runbook) {
     return !s.design && !s.evaluations.length && !s.changes.length && s.rewritten === undefined;
   const history = s.design?.reports ?? s.evaluations;
   const runbook = s.evaluated ? history.at(-1)?.runbook : (company.runbookVersion ?? 1);
-  const reports = s.design?.reports.filter(r => !r.check && r.target === s.design?.target) ?? s.evaluations;
+  const reports = s.design?.reports.filter(r => !r.check && r.target === s.design?.target &&
+    (!s.submittedTarget || r.competencies)) ?? s.evaluations;
   return s.evaluated === reports.some(r => r.complete && r.revision === s.revision && r.runbook === runbook);
 }

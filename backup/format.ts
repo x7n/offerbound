@@ -1,3 +1,4 @@
+import { compose } from "../answer";
 import { targetFields } from "../targetList";
 import { normalizeName } from "../NameLookup";
 import { defaults } from "../preferences";
@@ -321,7 +322,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
           p.kind === "New practice" && !p.paused, "completed practice logs");
       } else check(!log, "practice logs");
       if (s.needsLevel) check(!s.finished && !s.practiceLevel, "unselected practice level");
-      if (s.parts) check(s.question.type === "Behavioral" && s.parts.filter(p => p.trim()).join("\n\n") === s.answer, "guided answer");
+      if (s.parts) check(s.question.type === "Behavioral" && compose(s.parts) === s.answer, "guided answer");
       if (s.practiceLevel && s.design) check(s.design.answer.level === s.practiceLevel, "design target");
       for (const receipt of s.receipts ?? []) uniqueHistory(receipt.id);
       const evaluations = s.evaluations ?? [];

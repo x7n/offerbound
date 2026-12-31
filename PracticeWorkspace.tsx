@@ -1,5 +1,5 @@
 import styles from "./Answer.module.css";
-import { behaviorScores, compose, copyDraft, overall, pinDrafts, practiceTarget, submitted, type Level } from "./answer";
+import { behaviorScores, compose, copyDraft, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
 import { level, type Report } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
@@ -12,6 +12,7 @@ import {
   coaching,
   evidenceLimit,
   judgment,
+  proposal as rewriteOrder,
   rewrite,
   validateCoach,
   type Coach,
@@ -207,8 +208,9 @@ export function PracticeWorkspace({
     .find((r) => r.id === s.round);
   const sameScope = (d: Session) => matchesDraft({ ...d, finished: undefined }, s);
   const previous = sessions.filter(d => d.finished && sameScope(d)).reverse();
-  const draftFor = (value?: Level) => sessions.find(d => matchesDraft(d, s) &&
-    practiceTarget(plan, company, d).value === value);
+  const drafts = pinDrafts(plan, company, s);
+  const draftFor = (value?: Level) => drafts.find(d => matchesDraft(d, s) && d.practiceLevel === value);
+  const unassigned = draftFor();
   const conflict =
     (!!s.role && !role) ||
     (!!s.round &&
@@ -261,25 +263,27 @@ export function PracticeWorkspace({
     );
     return ok;
   }
-  function switchDraft(value: Level, source?: Session) {
+  function switchDraft(value?: Level) {
     if (conflict || unsaved) return;
     const existing = draftFor(value);
-    if (source && existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return;
-    const base = source ?? s;
-    const id = existing?.id ?? ((!stored || !s.practiceLevel) && !source ? s.id : crypto.randomUUID());
-    const title = source?.practiceRole ?? role?.title ?? practiceTarget(plan, company, {
+    if (existing) return openDraft([existing, ...drafts.filter(d => d.id !== existing.id)]);
+    if (!value) return;
+    const id = !stored || !s.practiceLevel ? s.id : crypto.randomUUID();
+    const title = role?.title ?? practiceTarget(plan, company, {
       ...s, practiceRole: undefined, needsLevel: undefined, practiceLevel: value,
     }).title;
-    const next = existing && !source ? existing :
-      !source && !s.practiceLevel && s.id === id ? {
-        ...s, practiceLevel: value, practiceRole: title, needsLevel: undefined,
-        revision: s.revision + 1,
-        design: s.design && { ...s.design, answer: { ...s.design.answer, level: value } },
-      } : copyDraft(base, id, value, title);
-    const keep = pinDrafts(plan, company, s).filter(d => d.id !== next.id);
+    const next = !s.practiceLevel ? {
+      ...s, practiceLevel: value, practiceRole: title, needsLevel: undefined,
+      revision: s.revision + 1,
+      design: s.design && { ...s.design, answer: { ...s.design.answer, level: value } },
+    } : copyDraft(s, id, value, title);
+    openDraft([next, ...drafts.filter(d => d.id !== next.id)]);
+  }
+  function openDraft(updated: Session[]) {
+    const next = updated[0];
     // An explicit target selection is itself resumable, even if the
     // previous level only retains request history after the text was cleared.
-    if (!persist([next, ...keep], company?.practice)) {
+    if (!persist(updated, company?.practice)) {
       window.alert("Could not save this draft. Your previous draft is unchanged.");
       return;
     }
@@ -297,10 +301,11 @@ export function PracticeWorkspace({
     const design = selected.design && result.design
       ? { ...selected.design, reports: result.design.reports }
       : result.design;
-    const next = submitted({
+    const next: Session = {
       ...selected, design, practiceLevel: selected.practiceLevel ?? result.practiceLevel,
       evaluations: result.evaluations,
-    }, latest);
+      evaluated: !!latest?.complete,
+    };
     const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
     if (!persist(put(sessions, next), practice)) {
       window.alert("Could not save the evaluation. Your submission is unchanged.");
@@ -338,15 +343,17 @@ export function PracticeWorkspace({
     retry: () => save(s), close, conflict, unsaved, stored: !!stored, tabs,
     history: selected && <>
       <SessionHistory session={selected} company={company} />
-      <button disabled={conflict || unsaved} onClick={() =>
-        switchDraft(practiceTarget(plan, company, selected).value ?? "General", selected)}>
+      <button disabled={conflict || unsaved} onClick={() => {
+        const updated = restartDraft(plan, company, selected, s);
+        if (updated) openDraft(updated);
+      }}>
         Restart from this version
       </button>
     </>,
     picker: busy => <label>Target level
       <select disabled={busy || unsaved || conflict} value={s.practiceLevel ?? ""}
-        onChange={e => switchDraft(level.parse(e.target.value))}>
-        <option disabled value="">Choose</option>
+        onChange={e => switchDraft(e.target.value ? level.parse(e.target.value) : undefined)}>
+        <option disabled={!unassigned} value="">{unassigned ? "Unassigned draft" : "Choose"}</option>
         {level.options.map(l => <option key={l}>{l}</option>)}
       </select>
       {s.practiceRole && <small>{s.practiceRole}</small>}
@@ -443,7 +450,7 @@ function BehavioralPractice({
   const [message, setMessage] = useState("");
   const [index, setIndex] = useState<number>();
   const [context, setContext] = useState("");
-  const [proposal, setProposal] = useState<Session["changes"][number]>();
+  const [proposal, setProposal] = useState<Session["changes"][number] & Pick<Session, "parts">>();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const busy = active !== undefined;
@@ -599,7 +606,9 @@ function BehavioralPractice({
             applied: false,
           };
           save({ ...s, changes: [...s.changes, change] });
-          if (change.proposal) setProposal(change);
+          if (change.proposal) setProposal({
+            ...change, parts: rewrittenParts(s.parts, context, rewriteOrder.parse(feedback).order[0] === 1),
+          });
         } else {
           findings.push({
             ...checks[i],
@@ -898,6 +907,7 @@ function BehavioralPractice({
                             disabled={disabled}
                             onClick={() =>
                               edit(proposal.proposal!, {
+                                parts: proposal.parts,
                                 rewritten: true,
                                 changes: s.changes.map((c) =>
                                   c.receipt.id === proposal.receipt.id

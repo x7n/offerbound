@@ -1417,8 +1417,10 @@ test("guided answers keep independent targets and score only the submitted revis
   await expect(page.getByText("Score this submission")).toHaveCount(0);
   expect(calls.slice(1)).toEqual([snapshot.answer, snapshot.answer]);
   const saved = (await state()).sessions.find((s: { finished?: string }) => s.finished);
-  expect(saved.evaluations).toHaveLength(1);
-  expect(saved.evaluations[0]).toMatchObject({ answer: snapshot.answer, revision: snapshot.revision });
+  expect(saved.evaluations).toMatchObject([
+    { complete: false, findings: [{ receipt: { outcome: "Failed" } }] },
+    { complete: true, answer: snapshot.answer, revision: snapshot.revision },
+  ]);
   await click("Restart from this version");
   await expect(target).toHaveValue("Senior");
   await expect(impact).toHaveValue("Escalations fell by 20%.");
@@ -1540,4 +1542,59 @@ test("legacy drafts keep their inferred level and request history when switching
   expect(drafts[1].practiceLevel).toBe("Senior");
   expect(drafts[1].evaluations).toHaveLength(1);
   expect(drafts[0].practiceLevel).toBe("Staff");
+});
+
+for (const fromList of [true, false]) test("unassigned draft survives restart from " +
+  (fromList ? "list" : "workspace"), async ({ page }) => {
+  const { click } = await seed(page);
+  await click(question.text);
+  const field = page.getByLabel("Situation");
+  await field.fill("Senior submission");
+  await click("Submit answer");
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    for (const role of plan.companies[0].roles) role.level = "";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click(question.text);
+  await field.fill("Unassigned answer");
+  if (fromList) {
+    await click("Back to questions");
+    await page.getByText("Practice history (1)").click();
+  } else {
+    await click("History (1)");
+    await click("View answer");
+  }
+  await click("Restart from this version");
+  if (fromList) await click(question.text);
+  await expect(field).toHaveValue("Senior submission");
+  await page.getByLabel("Target level").selectOption("");
+  await expect(field).toHaveValue("Unassigned answer");
+  await page.getByLabel("Target level").selectOption("Senior");
+  await expect(field).toHaveValue("Senior submission");
+});
+
+for (const prepend of [true, false]) test("guided rewrite preserves fields when evidence is " +
+  (prepend ? "first" : "last"), async ({ page }) => {
+  const { click, state } = await seed(page);
+  await page.route("**/local-assessment", route => {
+    const feedback = route.request().postDataJSON().coach.kind === "rewrite"
+      ? { order: prepend ? [1, 0] : [0, 1] }
+      : { evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
+          reason: "Owned the decision.", followUp: "What did you check?" };
+    return route.fulfill({ json: { usage: {}, feedback } });
+  });
+  await click(question.text);
+  await page.getByLabel("Situation").fill("Traffic spiked.");
+  await page.getByLabel("Behavior", { exact: true }).fill(answer);
+  await page.getByRole("textbox", { name: "Impact", exact: true }).fill("Errors fell.");
+  for (const action of ["Evaluate answer", "Approve and send", "Improve with agent"]) await click(action);
+  await page.getByLabel(/Additional evidence/).fill(context);
+  for (const action of ["Propose rewrite", "Approve and send", "Apply rewrite", "Submit answer"]) await click(action);
+  const [saved] = (await state()).sessions;
+  expect(saved.parts).toEqual(prepend
+    ? [context + "\n\nTraffic spiked.", answer, "Errors fell."]
+    : ["Traffic spiked.", answer, "Errors fell.\n\n" + context]);
+  expect(saved.answer).toBe(saved.parts.join("\n\n"));
 });

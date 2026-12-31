@@ -44,12 +44,17 @@ const Drawing = dynamic(() => import("./Drawing"), {
   loading: () => <p role="status">Opening Excalidraw…</p>,
 });
 type Card = Report["cards"][number];
-function Finding({ card }: { card: Card }) {
+function category(task: DesignTask, full: boolean) {
+  return full && task.mode === "Score"
+    ? competencies.find(([section]) => section === task.section)![1]
+    : task.section;
+}
+function Finding({ card, full = false }: { card: Card; full?: boolean }) {
   const { task, feedback: f, receipt } = card;
   return (
     <div className="record">
       <strong>
-        {task.mode === "Check" ? "Draft check" : task.section} · {task.level}
+        {task.mode === "Check" ? "Draft check" : category(task, full)} · {task.level}
         {!!f?.score && " · " + f.score + " " + scores[f.score - 1]}
       </strong>
       <p className="response">{task.expectation}</p>
@@ -64,7 +69,7 @@ function Finding({ card }: { card: Card }) {
       )}
       <details>
         <summary>Request receipt · {receipt.outcome}</summary>
-        <ReceiptView entry={receipt} task={task.section} />
+        <ReceiptView entry={receipt} task={category(task, full)} />
         <pre className="response">{JSON.stringify(task, null, 2)}</pre>
       </details>
     </div>
@@ -106,16 +111,16 @@ export function DesignHistory({ s }: { s: Session }) {
           </p>
           <p className="response">{written(r.answer)}</p>
           <Scene scene={r.answer.scene} />
-          {s.finished && r.complete && !r.check && summary(r, s.question, true)}
+          {s.finished && r.complete && !r.check && summary(r, s.question)}
           {r.cards.map((c) => (
-            <Finding key={c.receipt.id} card={c} />
+            <Finding key={c.receipt.id} card={c} full={r.competencies} />
           ))}
         </details>
       ))}
     </>
   );
 }
-function summary(report: Report, question: Session["question"], history = false) {
+function summary(report: Report, question: Session["question"]) {
   const { cards } = report;
   if (report.competencies) {
     const rows = cards.filter(card => card.task.mode === "Score");
@@ -158,13 +163,7 @@ function summary(report: Report, question: Session["question"], history = false)
               : optional(n)
                 ? "Skipped"
                 : "Unscored");
-          return history ? (
-            <small key={n}>{label}</small>
-          ) : (
-            <a key={n} href={"#" + slug(n)}>
-              {label}
-            </a>
-          );
+          return <small key={n}>{label}</small>;
         })}
       </div>
     </>
@@ -213,9 +212,9 @@ function legacyIdentity(s: Session, independent: boolean) {
   if (previous) return { company: previous.company, role: previous.role };
   const label = s.design.target.slice(0, -(" · " + s.label).length);
   if (!s.role) return { company: label.slice(0, -" · No role".length), role: "" };
-  const identity = label.replace(/ · Role level: .+$/s, "");
-  const separator = identity.indexOf(" · ");
-  return { company: identity.slice(0, separator), role: identity.slice(separator + 3) };
+  const [company, role, level, extra] = label.split(" · ");
+  if (!company || !role || extra !== undefined || (level !== undefined && !level.startsWith("Role level: "))) return null;
+  return { company, role };
 }
 
 export function DesignPractice({
@@ -275,6 +274,7 @@ export function DesignPractice({
   const documented = company ? documentedSignals(company) : [];
   function tasks(check?: Section): DesignTask[] {
     const result: DesignTask[] = [];
+    if (savedIdentity === null) return result;
     if (check) {
       const values = evidence(answer, check);
       if (values.length) result.push({ ...shared, section: check, mode: "Check",
@@ -321,7 +321,8 @@ export function DesignPractice({
         JSON.stringify(evidence(r.answer, r.check)) ===
           JSON.stringify(evidence(answer, r.check))
       : r.revision === s.revision);
-  const full = reports.findLast((r) => !r.check && current(r));
+  const assessments = reports.filter(r => !r.check && current(r));
+  const full = assessments.findLast(r => r.competencies);
   function edit(next: Answer) {
     if (locked || control.current) return;
     setReview(undefined);
@@ -494,15 +495,14 @@ export function DesignPractice({
   }
   const shown =
     running && running.mode !== "Check" ? cards : (full?.cards ?? []);
-  const signals = shown.filter((c) => c.task.mode === "Company");
   const prompt = <PracticePrompt question={q} busy={!!running} unsaved={unsaved} close={close}>{tabs(!!running)}</PracticePrompt>;
   if (history) return <section className={"design " + styles.workspace}>
     {prompt}
     {history}
     {!s.evaluated && <>
       <DefaultModel model={agent} />
-      {action()}
-      <p role="status">{running ? "Evaluating " + running.section : message}</p>
+      {savedIdentity === null ? <p>Saved company and role are ambiguous. Restart this version to score a new draft.</p> : action()}
+      <p role="status">{running ? "Evaluating " + category(running, true) : message}</p>
     </>}
   </section>;
   return (
@@ -538,7 +538,7 @@ export function DesignPractice({
         {steps.map((n, index) => (
           <a key={n} href={"#" + slug(n)}>
             <span aria-hidden>
-              {inputs.find(input => input.section === n)?.values.length ? "✓" : index + 1}
+              {inputs.some(input => groups[index].includes(input.section) && input.values.length) ? "✓" : index + 1}
             </span>
             {titles[index]}
           </a>
@@ -558,8 +558,7 @@ export function DesignPractice({
         <small>{guidance[step]}</small>
         {groups[index].map(n => {
         const check = reports.findLast((r) => r.check === n && r.complete);
-        const active = running?.section === n;
-        const card = shown.find((c) => c.task.section === n);
+        const active = running?.mode === "Check" && running.section === n;
         return (
           <div className={active ? "running" : undefined} key={n} id={step === n ? undefined : slug(n)}>
             {n === "Deep dives" && answer.fields["Non-functional requirements"]?.trim() && (
@@ -609,7 +608,7 @@ export function DesignPractice({
             {action(n)}
             {active && (
               <p role="status">
-                {running.mode === "Check" ? "Checking" : "Evaluating"} {n} ·{" "}
+                Checking {n} ·{" "}
                 {partial}
               </p>
             )}
@@ -619,28 +618,27 @@ export function DesignPractice({
               ) : (
                 <p>Check out of date. Check again.</p>
               ))}
-            {card && <Finding card={card} />}
           </div>
         );
       })}
       </article>)}
       </div>
       <div
-        className={"section" + (running?.mode === "Company" ? " running" : "")}
+        className={"section" + (running && running.mode !== "Check" ? " running" : "")}
       >
         <h3>Full evaluation</h3>
         <DefaultModel model={agent} />
         <small>Rubric v{rubric} · Runbook v{runbook} · {shared.anchor}</small>
         <p>Section checks offer coaching only. Full scoring considers the diagram and notes together.</p>
         {action()}
-        {running?.mode === "Company" && (
+        {running && running.mode !== "Check" && (
           <p role="status">
             <span className="orb3" />
-            Checking company signals · {partial}
+            {running.mode === "Company" ? "Checking company signals" : "Evaluating " + category(running, true)} · {partial}
           </p>
         )}
-        {signals.map((c) => (
-          <Finding key={c.receipt.id} card={c} />
+        {shown.map((c) => (
+          <Finding key={c.receipt.id} card={c} full />
         ))}
         {company && full && !documented.length && <p>No documented company signal.</p>}
         <div className="actions">
@@ -652,7 +650,7 @@ export function DesignPractice({
                   ...s,
                   finished: date,
                   design: { target, answer, reports },
-                }, full)
+                }, full ?? assessments.at(-1))
               )
                 close();
             }}

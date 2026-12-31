@@ -6,7 +6,7 @@ import { matchesDraft, roundLabel, startPractice, type Session } from "./intervi
 import { targetUrl } from "./readiness";
 import { criteria } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
-import { copyDraft, pinDrafts, practiceTarget } from "./answer";
+import { restartDraft } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
@@ -283,13 +283,8 @@ export function Questions({ company, plan, save, update }: BankProps) {
         : save({ ...plan, sessions })} />;
   }
   function restart(source: Session) {
-    const sessions = pinDrafts(plan, company, source);
-    const { value = "General", title } = practiceTarget(plan, company, source);
-    const existing = sessions.find(d => matchesDraft(d, source) &&
-      practiceTarget(plan, company, d).value === value);
-    if (existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return false;
-    const draft = copyDraft(source, existing?.id ?? crypto.randomUUID(), value, title);
-    const updated = [draft, ...sessions.filter(d => d.id !== draft.id)];
+    const updated = restartDraft(plan, company, source);
+    if (!updated) return false;
     return company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated });
   }
   const names = new Map(plan.companies.map(c => [c.id, c.name]));

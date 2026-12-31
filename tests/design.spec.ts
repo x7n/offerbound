@@ -586,10 +586,10 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   await expect(page.getByText(/Check out of date/)).toBeVisible();
   await streamProgress();
   await send("Evaluate full design");
-  await finish("Evaluating Requirements · Bounded");
+  await finish("Evaluating Requirements / scope · Bounded");
   const companyProgress = "Checking company signals · Bounded";
   await expect(page.getByText(companyProgress)).toBeVisible();
-  const score = page.getByText("Requirements · Senior · 3 Meets bar");
+  const score = page.getByText("Requirements / scope · Senior · 3 Meets bar");
   await expect(score).toBeVisible();
   const other = await page.context().newPage();
   await other.goto("/agents");
@@ -608,11 +608,11 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   expect((await state()).sessions[0].design.reports).toHaveLength(2);
   await other.close();
   await send("Evaluate full design");
-  await finish("Evaluating Requirements · Bounded");
+  await finish("Evaluating Requirements / scope · Bounded");
   await finish(companyProgress);
   await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
   await send("Evaluate full design");
-  await finish("Evaluating Requirements · Bounded");
+  await finish("Evaluating Requirements / scope · Bounded");
   await expect(page.getByText(companyProgress)).toBeVisible();
   await expect(page.getByText("No documented company signal.")).toHaveCount(0);
   await finish(companyProgress);
@@ -806,4 +806,83 @@ test("submission uses the exact active report when the target name changes back"
   expect(saved.design.reports).toHaveLength(1);
   expect(saved.design.reports[0].target).toBe(saved.design.target);
   expect(saved.design.reports[0].cards[0].feedback.score).toBe(3);
+});
+
+test("design step markers count secondary fields independently", async ({ page }) => {
+  const { click } = await seed(page);
+  await click("Practice question");
+  const steps = page.getByRole("navigation", { name: "Design steps" }).getByRole("link");
+  for (const [i, name] of ["Peak RPS", "API", "Data flow"].entries()) {
+    const field = page.getByRole("textbox", { name, exact: true });
+    await field.fill("100");
+    await expect(steps.nth(i)).toContainText("✓");
+    await field.fill("");
+    await expect(steps.nth(i)).not.toContainText("✓");
+  }
+});
+
+test("ambiguous legacy design identity cannot be shared as a guessed role", async ({ page }) => {
+  const { click, role } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Queue retries.");
+  await click("Submit answer");
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const saved = plan.companies[0].sessions[0];
+    delete saved.submittedTarget;
+    saved.design.target = "Harbor · West · Engineer · " + saved.label;
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  await expect(page.getByText(/company and role are ambiguous/)).toBeVisible();
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+});
+
+test("legacy section report survives submission and deferred four-competency scoring", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Queue retries.");
+  await page.route("**/local-assessment", route => {
+    const t: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: t.evidence[0].value, judgment: "Supported",
+      strength: "Queued", next: "How do retries expire?", score: t.mode === "Check" ? 0 : 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  await click("Check architecture");
+  await click("Approve and send");
+  await expect(page.locator("#design-Architecture").getByText(/^Draft check ·/)).toBeVisible();
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const report = plan.companies[0].sessions[0].design.reports[0];
+    delete report.check;
+    Object.assign(report.cards[0].task, { mode: "Score", context: [] });
+    report.cards[0].feedback.score = 3;
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  const legacy = (await state()).sessions[0].design.reports[0];
+  await click("Submit answer");
+  expect((await state()).sessions[0].evaluated).toBe(false);
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  await click("Score this submission");
+  await click("Approve and send");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  const reports = (await state()).sessions[0].design.reports;
+  expect(reports).toHaveLength(2);
+  expect(reports[0]).toEqual(legacy);
+  expect(reports[1].cards).toHaveLength(4);
+  await page.locator("summary").filter({ hasText: "Full evaluation" }).last().click();
+  await expect(page.getByText(/^Clarity of reasoning · Senior · 3 Meets bar/)).toBeVisible();
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await click("Download backup");
+  const data = JSON.parse((await readFile(await (await download).path())).toString());
+  expect(data.companies[0].sessions[0].design.reports).toHaveLength(2);
 });

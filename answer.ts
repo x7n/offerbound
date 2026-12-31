@@ -27,8 +27,20 @@ export function pinDrafts(plan: Plan, company: Company | undefined, current: Ses
   });
 }
 
-export function compose(parts: NonNullable<Session["parts"]>) {
+export function compose(parts: readonly string[]) {
   return parts.filter(p => p.trim()).join("\n\n");
+}
+
+export function rewrittenParts(parts: Session["parts"], context: string, prepend: boolean) {
+  if (!parts) return;
+  const next: NonNullable<Session["parts"]> = [...parts];
+  const first = next.findIndex(p => p.trim());
+  const last = next.findLastIndex(p => p.trim());
+  next[first] = next[first].trimStart();
+  next[last] = next[last].trimEnd();
+  if (prepend) next[first] = compose([context.trim(), next[first]]);
+  else next[last] = compose([next[last], context.trim()]);
+  return next;
 }
 
 export function overall(rows: { name: string; score: number }[], question: Prompt, target?: Level) {
@@ -63,6 +75,15 @@ export function copyDraft(base: Session, id: string, value: Level, title?: strin
   };
 }
 
+export function restartDraft(plan: Plan, company: Company | undefined, source: Session, current = source) {
+  const sessions = pinDrafts(plan, company, current);
+  const { value = "General", title } = practiceTarget(plan, company, source);
+  const existing = sessions.find(d => matchesDraft(d, source) && d.practiceLevel === value);
+  if (existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return;
+  const draft = copyDraft(source, existing?.id ?? crypto.randomUUID(), value, title);
+  return [draft, ...sessions.filter(d => d.id !== draft.id)];
+}
+
 export function submitted(s: Session, selected?: Report | Evaluation): Session {
   // The editor resolves the active target, rubric and runbook. A revision
   // alone cannot distinguish two evaluations after a company rename.
@@ -77,7 +98,7 @@ export function submitted(s: Session, selected?: Report | Evaluation): Session {
     ...s.design?.reports.filter(r => r !== report).flatMap(r => r.cards.map(c => c.receipt)) ?? [],
   ];
   return {
-    ...s, evaluated: !!(evaluation || report), receipts, changes: [], evaluations: evaluation ? [evaluation] : [],
+    ...s, evaluated: !!(evaluation || report?.competencies), receipts, changes: [], evaluations: evaluation ? [evaluation] : [],
     design: s.design && { ...s.design, reports: report ? [report] : [] },
   };
 }
