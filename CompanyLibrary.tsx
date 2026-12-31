@@ -272,12 +272,23 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   const category = String(query.category ?? "");
   const label = round && target ? roundLabel(target, round) : "Standalone";
   const entries = questionBank(plan, company);
-  const tags = new Map<string,string>();
-  for (const {question} of questionBank(plan))
-    for (const tag of question.tags ?? []) tags.set(tag.label,tag.id);
-  const filters = new Map([...categoryNames,...Array.from(tags,([label,id]) => [id,label+" · Shared tag"] as const)]);
+  // Two independent backups may contain different IDs for the same tag.
+  // Match by label across imports, but keep the original IDs when editing.
+  const tags = new Map<string, {id:string;label:string}>();
+  const labelsById = new Map<string,string>();
+  for (const {question} of questionBank(plan)) {
+    for (const tag of question.tags ?? []) {
+      const key = tag.label.toLowerCase();
+      labelsById.set(tag.id,key);
+      if (!tags.has(key)) tags.set(key,tag);
+    }
+  }
+  const filters = new Map(categoryNames);
+  for (const tag of tags.values()) filters.set(tag.id,tag.label+" · Shared tag");
+  const filterTag = labelsById.get(category);
   function inCategory(q:Prompt) {
-    return !category || q.categoryIds?.some(id => id === category) || q.tags?.some(tag => tag.id === category);
+    return !category || q.categoryIds?.some(id => id === category) ||
+      q.tags?.some(tag => tag.label.toLowerCase() === filterTag);
   }
   const companyWide = !global && !round && query.companyWide === "1";
   const visible = entries.filter(({ question: q }) =>
@@ -424,9 +435,9 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
               criteria,
               companies,
               categoryIds,
-              tags: data.has("tags") ? data.getAll("tags").map(String).map(label => ({
-                id: tags.get(label) ?? crypto.randomUUID(), label,
-              })) : undefined,
+              tags: data.has("tags") ? data.getAll("tags").map(String).map(label =>
+                q?.tags?.find(tag => tag.label === label) ??
+                tags.get(label.toLowerCase()) ?? { id: crypto.randomUUID(), label }) : undefined,
               source: get("source") || undefined,
               type,
               text: get("text"),
@@ -437,7 +448,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           return owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
         }}
       >
-        <QuestionFields tags={new Map(Array.from(tags.keys(), label => [label,label]))} company={owner} q={q} names={names} />
+        <QuestionFields tags={new Map(Array.from(tags.values(), ({label}) => [label,label]))} company={owner} q={q} names={names} />
       </Editor>
     );
   }
@@ -580,7 +591,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
             <small>
               {q.companies === "all" ? "All companies"
                 : q.companies?.map(id => names.get(id)).join(", ") ?? (global ? owner?.name : "Company-wide")}
-              {!restricted && !!q.roles.length && owner && " · " + owner.roles
+              {!!q.roles.length && owner && " · " + owner.roles
                 .filter(r => q.roles.includes(r.id)).map(roleName).join(" / ")}
             </small>
             {q.type !== "Coding" && q.type !== "Recruiter Screen" && (restricted && owner ? (

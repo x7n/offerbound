@@ -282,6 +282,14 @@ export default function CompanyPage({
       </nav>
       {View ? (
         <View key={company.id} {...context} />
+      ) : view === "Process" && !role ? (
+        <section className="panel">
+          <h2>Interview process</h2>
+          {company.roles.length ? company.roles.map(r => (
+            <Link key={r.id} {...targetLink(navigation,company,r)}>{roleName(r)}</Link>
+          )) : <p>Add a role to set up its expected interview stages.</p>}
+          <button onClick={() => open("add")}>Add role</button>
+        </section>
       ) : (
         <>
           {!role && <CompanyOverview company={company} navigation={navigation} addRole={() => open("add")}

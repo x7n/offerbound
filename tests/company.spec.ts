@@ -49,6 +49,10 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await expect(button(page, "Add question")).toBeVisible();
   await check(page);
   await page.screenshot({ path: info.outputPath("setup.png") });
+  await tab(page, "Interview Process").press("Enter");
+  await expect(
+    page.getByText("Add a role to set up its expected interview stages."),
+  ).toBeVisible();
   await button(page, "Log application").press("Enter");
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Application title").fill("Platform");
@@ -56,6 +60,7 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await dialog.getByLabel("Level (optional)").fill("Staff");
   await dialog.getByLabel("I applied").check();
   await button(page, "Save application").click();
+  await tab(page, "Overview").click();
   await expect(page.getByText("Active applications")).toBeVisible();
   await page.getByRole("link", { name: "Find openings" }).click();
   await page
@@ -221,6 +226,9 @@ test("parallel appointments, independent copy, role chips, shared references and
   await dialog.getByLabel("Search shared categories").fill("collab");
   await dialog.getByLabel("Search shared categories").press("Enter");
   await button(page, "Save question").click();
+  await expect(
+    page.locator("article").filter({ hasText: "Why this team?" }),
+  ).toContainText("Role: Backend Engineer");
   await page.getByText("More filters").click();
   const filter = page.getByLabel("Find a category");
   await filter.fill("collab");
@@ -236,6 +244,11 @@ test("parallel appointments, independent copy, role chips, shared references and
   await check(page);
   await tab(page, "Runbook").click();
   await button(page, "Edit Technology").click();
+  await dialog.getByLabel("Reference notes").fill("x".repeat(3001));
+  await button(page, "Save reference").click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Shorten the reference",
+  );
   await dialog.getByLabel("Reference notes").fill("Queue service");
   await dialog.getByLabel("Source notes").fill("Engineering blog");
   await button(page, "Save reference").click();
@@ -304,4 +317,45 @@ test("backup restores shared rubric settings and protects conflicting edits", as
     fresh.getByText("Resolve conflicts before restoring."),
   ).toBeVisible();
   await fresh.close();
+});
+
+test("equivalent imported category names filter together without changing stored tag IDs", async ({
+  page,
+}) => {
+  const company = { id: id(), name: "Atlas", roles: [] };
+  const questions = ["First question", "Second question"].map((text, i) => ({
+    id: id(),
+    type: "Recruiter Screen",
+    text,
+    roles: [],
+    detail: "",
+    companies: "all",
+    tags: [{ id: id(), label: i ? "Scope" : "scope" }],
+  }));
+  await page.goto("/");
+  await page.evaluate(
+    ({ key, company, questions }) =>
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          companies: [company],
+          selected: null,
+          attempts: [],
+          questions,
+        }),
+      ),
+    { key, company, questions },
+  );
+  await page.goto("/targets?company=" + company.id + "&view=Questions");
+  await page.getByText("More filters").click();
+  await page.getByLabel("Find a category").fill("scope");
+  await page.getByRole("option", { name: /scope · Shared tag/i }).click();
+  await expect(page).toHaveURL(/category=/);
+  await expect(page.locator("article")).toHaveCount(2);
+  await page.locator("article").last().getByText("Edit question").click();
+  await button(page, "Save question").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await state(page)).questions?.map((q) => q.tags)).toEqual(
+    questions.map((q) => q.tags),
+  );
 });

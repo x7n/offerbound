@@ -13,6 +13,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from "react";
+import { roleName } from "./readiness";
 import { profileLabel, usage } from "./agents";
 import { put, type Context } from "./CompanyEditor";
 import { hasRoundHistory, stage, type Stage, type Round } from "./interviews";
@@ -888,7 +889,7 @@ export function ProcessEditor({
                 }))]});
               }}>
                 <option value="">{saved?.length ? "Append stages from another role" : "Choose a process to copy"}</option>
-                {sources.map(r => <option key={r.id} value={r.id}>{[r.title,r.level,r.location].filter(Boolean).join(" · ")}</option>)}
+                {sources.map(r => <option key={r.id} value={r.id}>{roleName(r)}</option>)}
               </select>
             </label>}
             {!saved?.length && (

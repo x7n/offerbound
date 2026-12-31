@@ -1,3 +1,5 @@
+import { criterion } from "./coaching";
+import { documentedSignals, signalExpectation } from "./runbook";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import { references, type Prompt } from "./interviews";
@@ -90,17 +92,26 @@ export function ReferenceSettings({
                     source === (signal?.source ?? "")
                   )
                     return true;
+                  const entry = {
+                    ...signal,
+                    id: signal?.id ?? crypto.randomUUID(),
+                    reference,
+                    name: reference,
+                    notes,
+                    source,
+                  };
+                  const [row] = documentedSignals({ signals: [entry] });
+                  if (
+                    row &&
+                    !criterion.shape.expectation.safeParse(
+                      signalExpectation(row.expectation),
+                    ).success
+                  )
+                    return "Shorten the reference or source notes to fit the evaluation limit.";
                   return update({
                     ...company,
                     runbookVersion: (company.runbookVersion ?? 1) + 1,
-                    signals: put(company.signals, {
-                      ...signal,
-                      id: signal?.id ?? crypto.randomUUID(),
-                      reference,
-                      name: reference,
-                      notes,
-                      source,
-                    }),
+                    signals: put(company.signals, entry),
                   });
                 }}
               >
