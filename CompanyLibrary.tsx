@@ -399,6 +399,13 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
   }, [selectionKey, open]);
   const [submission, setSubmission] = useState(() => snapshots.find(s =>
     s.id === query.submission && s.finished && !s.evaluated && s.question.type !== "Coding"));
+  const staleSubmission = global && query.submission !== undefined && !submission && !query.answer && !query.draft;
+  useEffect(() => {
+    if (!staleSubmission) return;
+    const params = { ...query };
+    delete params.submission;
+    void router.replace({ pathname, query: params }, undefined, { scroll: false });
+  }, [staleSubmission, router, pathname, query]);
   function answerPage(content: ReactNode) {
     // Company supplies its own heading and answer styles. The bank borrows
     // those styles so both entry points show the same workspace.
@@ -659,8 +666,8 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
         {detachedDrafts}
       </details>}
       {pastQuestions}
-      <StarterHistory attempts={plan.attempts.filter(a =>
-        a.company === (company?.id ?? null) && a.role === target?.id)} />
+      <StarterHistory company={company} attempts={plan.attempts.filter(a =>
+        a.company === (company?.id ?? null) && (!target || a.role === target.id))} />
     </BankList>;
   }
   return (
@@ -784,14 +791,17 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
   );
 }
 
-function StarterHistory({ attempts }: { attempts: Workspace["plan"]["attempts"] }) {
+function StarterHistory({ company, attempts }: { company?: Company; attempts: Workspace["plan"]["attempts"] }) {
   return !!attempts.length && (
     <details>
       <summary>Starter history ({attempts.length})</summary>
       {attempts.map(a => (
         <div key={a.id} className="record">
           <strong>{a.prompt}</strong>
-          <small>{new Date(a.date).toLocaleString()}</small>
+          <small>
+            {new Date(a.date).toLocaleString()}
+            {company && a.role && ` · ${roleLabel(company, a.role)}`}
+          </small>
           <p className="response">{a.response}</p>
           <Link href={"/assess?id=" + a.id}>Review attempt</Link>
         </div>

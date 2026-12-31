@@ -187,6 +187,34 @@ test("starter links preserve legacy scope and independent history", async ({ pag
     await page.getByRole("link", { name: "Review attempt" }).click();
     await expect(page).toHaveURL(/\/assess\?id=/);
   }
+
+  const engineer = crypto.randomUUID(), manager = crypto.randomUUID();
+  await page.evaluate(({ company, engineer, manager }) => {
+    const key = "offerbound.plan.v2";
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].roles = [
+      { id: engineer, title: "Engineer", level: "Staff", location: "" },
+      { id: manager, title: "Manager", level: "", location: "" },
+    ];
+    const legacy = plan.attempts.find((a: { company: string | null }) => a.company === company);
+    plan.attempts.push(
+      { ...legacy, id: crypto.randomUUID(), role: engineer, response: "Engineer answer" },
+      { ...legacy, id: crypto.randomUUID(), role: manager, response: "Manager answer" },
+    );
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { company, engineer, manager });
+  const attempt = (response: string) => page.locator(".record").filter({ hasText: response });
+  await page.goto("/practice");
+  await expect(page.getByText("Starter history (1)")).toBeVisible();
+  await openFilters(page);
+  await page.getByLabel("Filter by company").selectOption(company);
+  await page.getByText("Starter history (3)").click();
+  await expect(attempt("Legacy answer")).not.toContainText("Role:");
+  await expect(attempt("Engineer answer")).toContainText("Role: Engineer");
+  await expect(attempt("Manager answer")).toContainText("Role: Manager");
+  await page.goto("/practice?company=" + company + "&role=" + engineer);
+  await page.getByText("Starter history (1)").click();
+  await expect(attempt("Engineer answer")).toBeVisible();
 });
 
 test("changing question type keeps evaluation fields specific to the saved format", async ({ page }) => {
@@ -477,6 +505,21 @@ test("the bank searches, filters and pages one compact list and restores it from
   await expect(page).toHaveURL("/practice");
   await search.fill("retries webhook");
   await expect(rows).toHaveCount(1);
+});
+
+test("an evaluated submission link opens an editable bank list", async ({ page }) => {
+  const { plan, behavioral } = bankPlan();
+  const session = { id: crypto.randomUUID(), question: behavioral, label: "Independent practice",
+    answer: "I changed the rollout.", revision: 1, finished: "2026-05-06", evaluated: true,
+    changes: [], evaluations: [] };
+  await open(page, { ...plan, sessions: [session] }, "/practice?type=Behavioral&submission=" + session.id);
+  await expect(page).toHaveURL("/practice?type=Behavioral");
+  const search = page.getByLabel("Search questions");
+  await search.click();
+  await search.pressSequentially("change a plan");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("change a plan");
+  await expect(page.locator("article")).toHaveCount(1);
 });
 
 test("a question added to the bank can be found and practiced, even outside the current results", async ({ page }) => {
