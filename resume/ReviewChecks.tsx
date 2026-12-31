@@ -19,6 +19,7 @@ import {
   validateChecks,
   type CheckItem,
   type CheckRecord,
+  type Cited,
   type SavedCheck,
 } from "./checks";
 import { postResume, readEvents, terminal } from "./events";
@@ -344,7 +345,14 @@ export function useReviewChecks(
         if (final.report) {
           const incomplete = partialReport || final.records.length < input.task.items.length ||
             !!limited.length || !!oversized.length || !!missingContributions.size;
-          report = { ...final.report, ...(incomplete && { limited: true }) };
+          const replaced = new Set(final.records.filter(r => r.state === "gap" && pins.has(r.itemId)).map(r => r.itemId));
+          const open = ({ evidence }: { evidence: Cited | null }) => !evidence || !replaced.has(evidence.itemId);
+          report = {
+            ...final.report,
+            priorities: final.report.priorities.filter(open),
+            questions: final.report.questions.filter(open),
+            ...(incomplete && { limited: true }),
+          };
         }
         receipt.outcome =
           final.records.length === input.task.items.length

@@ -375,6 +375,7 @@ function groundedReview(target: CheckItem, row: z.infer<typeof candidate>, versi
 }
 
 const same = (text: string) => text.trim().toLowerCase();
+const quotedSpans = (text: string) => [...text.matchAll(/[“"]([^”"]+)[”"]/gu)].map(m => m[1]);
 
 // A report entry stands only on quoted evidence. Drop entries that do not and
 // count them, so a bad quote neither hides its siblings nor passes unnoticed.
@@ -392,10 +393,12 @@ function groundedReport(task: CheckTask, value: unknown, fromServer: boolean): R
   const sources = [
     ...task.items.flatMap(i => [...evidenceText(i), ...(i.careerEvidence ?? [])]),
     ...prior.flatMap(p => [p.heading, ...p.findings.flatMap(f => f.evidence.map(e => e.quote))]),
+    ...prior.filter(p => p.section === "role").flatMap(p =>
+      [p.verdict, ...p.findings.flatMap(f => [f.reason, f.question])].flatMap(text => quotedSpans(text ?? ""))),
   ];
   const brief = (text: string, limit: number) =>
     /\p{L}/u.test(text) && text.length <= limit && !/[\r\n]/.test(text) &&
-    [...text.matchAll(/[“"]([^”"]+)[”"]/gu)].every(m => sources.some(s => s.includes(m[1])));
+    quotedSpans(text).every(quote => sources.some(s => s.includes(quote)));
   function supported({ itemId, storyId, fieldId, quote }: Cited) {
     const target = task.items.find(i => i.itemId === itemId);
     if (target) {

@@ -29,7 +29,8 @@ whole resume. The page shows them in the approved order.
 Priorities and strengths need an exact quote from the evaluated text. Entries
 that fail this check are left out and counted on the page. A question can stand
 without a quote when the resume has no relevant text, such as missing AI
-practice.
+practice. If a validated rewrite keeps its pass over a new finding, priorities
+and questions that cite that item are removed from the report.
 
 A long resume can need several requests. Only the last one writes the report.
 It receives the verified results of the earlier requests and can cite only

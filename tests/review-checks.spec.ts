@@ -1821,6 +1821,13 @@ test("only the last request reports, citing verified results from earlier reques
       { evidence: { itemId: "skills", storyId: null, fieldId: "heading", quote }, problem: "AI practice is missing.", nextStep: "Add it." }] } })!.report)
       .toMatchObject({ priorities: [], omitted: 1 });
   expect(validateChecks(labeled.task, { records: [], report: { ...report, assessment: "The “Skills” text is thin." } })!.report).toBeUndefined();
+  const assessed = (section: "role" | "skills", reason: string) => validateChecks({ ...input.task, priorFindings: [{
+    ...input.task.priorFindings![0], section, findings: [{ action: "gap", evidence: [story], reason, question: null }] }] },
+    { records: [], report: { ...report, assessment: "The “release platform” claim is the main obstacle.", priorities: [
+      { evidence: { itemId: role.itemId, storyId: null, fieldId: "roleSummary", quote: "release platform" }, problem: "It is broad.", nextStep: "Narrow it." }] } })!.report;
+  expect(assessed("role", "The “release platform” claim needs scope.")).toMatchObject({ priorities: [], omitted: 1 });
+  expect(assessed("role", "The claim needs scope.")).toBeUndefined();
+  expect(assessed("skills", "The “release platform” claim needs scope.")).toBeUndefined();
   // Text the last request never saw cannot be cited.
   expect(priority({ ...story, quote: "Documented each release." })).toMatchObject({ priorities: [], omitted: 1 });
   // A retry reports again, even when the original last batch already finished.
@@ -2134,8 +2141,18 @@ test("Refine Story 3 checks only its role and applies only the confirmed story",
   await expect(page.locator(".check-bar")).toContainText("5/5 checked");
   const again = await start(page,"Evaluate again",12);
   expect(again.items[0].stories![2].fields.at(-1)).toEqual({fieldId:"wording",text:after[2]});
-  await complete({records});
+  const report = fullReport(again);
+  await complete({records, report});
   await expect(page.locator(".check-bar")).toContainText("Evaluation complete");
+  const full = page.getByRole("region",{name:"Full report"});
+  await expect(full).toContainText(report.assessment);
+  await expect(full.locator("ol > li")).toHaveCount(2);
+  await expect(full).not.toContainText(report.priorities[0].problem);
+  await expect(full).toContainText(report.strengths[0].reason);
+  await expect(full).not.toContainText(/could not be verified|left out/);
+  const facts = page.getByRole("region",{name:"Facts to confirm"});
+  await expect(facts.locator("li")).toHaveCount(2);
+  await expect(facts).not.toContainText(report.questions[0].question);
   await expect(region).toHaveCount(0);
   await page.getByText("Save resume",{exact:true}).click();
   await expect(page.getByText("Open resume",{exact:true})).toBeVisible();
