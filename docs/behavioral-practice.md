@@ -46,7 +46,8 @@ Public changes belong in
   Only an evaluation for the submitted revision enters history. Earlier
   requests keep their usage receipts. Open History to score a saved version,
   retry failed scoring after approving sharing, or restart from a submission.
-  Confirm before replacing a draft for that level.
+  If local storage fails, Retry saving keeps the result without another
+  assessment request. Confirm before replacing a draft for that level.
 - PH-2. All completed sessions appear under the question. Only round launches
   also write a practice record for that exact role and interview in the same
   transaction. Drafts and standalone sessions add no round coverage. An

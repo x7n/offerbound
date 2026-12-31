@@ -1,3 +1,4 @@
+import { evaluationScope } from "../answer";
 import { z } from "zod";
 import { assessment, receipt } from "../agents";
 import { fullReview, anchors, designBrief, designRequestLimit, designRequestSize, designTarget, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
@@ -217,12 +218,14 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
     revisions.set(revision, value);
   }
   const rewriteSources = new Map<string, number>();
-  const activeByRevision = new Map<number, Session["evaluations"][number]>();
+  const activeByScope = new Map<string, Session["evaluations"][number]>();
+  const latestRunbook = new Map<number, number>();
   for (const [index, e] of s.evaluations.entries()) {
-    const active = activeByRevision.get(e.revision);
-    if (e.complete || !active?.complete || active.runbook !== e.runbook) {
+    const scope = evaluationScope(e);
+    latestRunbook.set(e.revision, e.runbook);
+    if (e.complete || !activeByScope.get(scope)?.complete) {
       rewriteSources.set(e.id, index);
-      activeByRevision.set(e.revision, e);
+      activeByScope.set(scope, e);
     }
     const role = s.role ? historicalRole(s.role, e.target) : undefined;
     if (s.role ? !role : e.target !== noRoleTarget) return false;
@@ -264,7 +267,8 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
       if (!change.proposal || ![[0, 1], [1, 0]].some(order => rewrite(task, { order }) === change.proposal)) return false;
     } else if (change.proposal !== undefined || change.applied) return false;
     if (change.applied) {
-      if (e.revision >= s.revision || activeByRevision.get(e.revision) !== e) return false;
+      if (e.revision >= s.revision || latestRunbook.get(e.revision) !== e.runbook ||
+          activeByScope.get(evaluationScope(e)) !== e) return false;
       applied.add(e.revision);
       const next = revisions.get(e.revision + 1);
       if (next && next !== JSON.stringify([change.proposal, e.story, e.origin])) return false;
@@ -357,6 +361,7 @@ export function consistentStatus(s: Session, company: Runbook) {
   const runbook = s.evaluated ? history.at(-1)?.runbook : (company.runbookVersion ?? 1);
   const reports = s.design?.reports.filter(r => !r.check && r.target === s.design?.target &&
     (!s.submittedTarget || r.competencies)) ??
-    s.evaluations.filter(e => !s.submittedTarget || (e.practiceLevel && e.practiceLevel === s.practiceLevel));
+    s.evaluations.filter(e => !s.submittedTarget || (e.practiceLevel && e.practiceLevel === s.practiceLevel &&
+      e.target === s.submittedTarget.label));
   return s.evaluated === reports.some(r => r.complete && r.revision === s.revision && r.runbook === runbook);
 }

@@ -38,7 +38,7 @@
 .sheet > article > label { margin: 12px 0; }
 .sheet > article > h3 span, .score { color: var(--accent); }
 .score { font-size: 1.4rem; }
-.workspace .sheet > article, .prompt { scroll-margin-top: var(--offset, 130px); }
+.workspace .sheet > article, .workspace [id^="finding-"], .prompt { scroll-margin-top: var(--offset, 130px); }
 .jumps { margin: 10px 0; }
 @media(max-width: 760px) {
   .work { display: flex; flex-direction: column; gap: 12px; }

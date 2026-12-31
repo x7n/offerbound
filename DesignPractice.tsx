@@ -49,10 +49,10 @@ function category(task: DesignTask, full: boolean) {
     ? competencies.find(([section]) => section === task.section)![1]
     : task.section;
 }
-function Finding({ card, full = false }: { card: Card; full?: boolean }) {
+function Finding({ card, full = false, linked = false }: { card: Card; full?: boolean; linked?: boolean }) {
   const { task, feedback: f, receipt } = card;
   return (
-    <div className="record">
+    <div className="record" id={linked ? "finding-" + receipt.id : undefined} tabIndex={linked ? -1 : undefined}>
       <strong>
         {task.mode === "Check" ? "Draft check" : category(task, full)} · {task.level}
         {!!f?.score && " · " + f.score + " " + scores[f.score - 1]}
@@ -113,7 +113,7 @@ export function DesignHistory({ s }: { s: Session }) {
           <Scene scene={r.answer.scene} />
           {s.finished && r.complete && !r.check && summary(r, s.question)}
           {r.cards.map((c) => (
-            <Finding key={c.receipt.id} card={c} full={r.competencies} />
+            <Finding key={c.receipt.id} card={c} full={r.competencies} linked={!!s.finished && !!r.competencies} />
           ))}
         </details>
       ))}
@@ -129,8 +129,10 @@ function summary(report: Report, question: Session["question"]) {
     })), question, report.answer.level);
     return <div className="record">
       <strong className={styles.score}>Overall · {mean} / 4</strong>
-      {rows.map(({ task, feedback }, i) => <p key={task.section}>
-        {competencies[i][1]} · {feedback?.score} {scores[(feedback?.score ?? 1) - 1]}
+      {rows.map(({ task, feedback, receipt }, i) => <p key={task.section}>
+        <a href={"#finding-" + receipt.id}>
+          {competencies[i][1]} · {feedback?.score} {scores[(feedback?.score ?? 1) - 1]}
+        </a>
       </p>)}
     </div>;
   }
@@ -196,7 +198,7 @@ export type PracticeProps = {
   company?: Company;
   plan: Plan;
   label: string;
-  save: (s: Session, result?: Report[] | Evaluation) => boolean;
+  save: (s: Session, result?: Report | Evaluation) => boolean;
   retry: () => void;
   close: () => void;
   conflict: boolean;
@@ -324,8 +326,7 @@ export function DesignPractice({
         JSON.stringify(evidence(r.answer, r.check)) ===
           JSON.stringify(evidence(answer, r.check))
       : r.revision === s.revision);
-  const assessments = reports.filter(r => !r.check && current(r));
-  const full = assessments.findLast(r => r.competencies);
+  const full = reports.findLast(r => r.competencies && !r.check && current(r));
   function edit(next: Answer) {
     if (locked || control.current) return;
     setReview(undefined);
@@ -624,6 +625,10 @@ export function DesignPractice({
           </div>
         );
       })}
+      <div className={styles.line}>
+        {index > 0 && <a href={"#" + slug(groups[index - 1].members[0])}>Previous · {groups[index - 1].title}</a>}
+        {groups[index + 1] && <a href={"#" + slug(groups[index + 1].members[0])}>Next · {groups[index + 1].title}</a>}
+      </div>
       </article>)}
       </div>
       <div
@@ -641,7 +646,7 @@ export function DesignPractice({
           </p>
         )}
         {shown.map((c) => (
-          <Finding key={c.receipt.id} card={c} full />
+          <Finding key={c.receipt.id} card={c} full linked />
         ))}
         {company && full && !documented.length && <p>No documented company signal.</p>}
         <div className="actions">
@@ -653,7 +658,7 @@ export function DesignPractice({
                   ...s,
                   finished: date,
                   design: { target, answer, reports },
-                }, assessments.filter(r => !r.competencies || r === full))
+                }, full)
               )
                 close();
             }}

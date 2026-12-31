@@ -1,5 +1,5 @@
 import styles from "./Answer.module.css";
-import { attributedFields, behaviorScores, compose, copyDraft, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
+import { attributedFields, behaviorScores, compose, copyDraft, evaluationScope, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
 import { level, type Report } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
@@ -50,14 +50,8 @@ type Props = {
   close: () => void;
 };
 
-function activeEvaluation(s: Session, company?: Company) {
-  const matching = s.evaluations.filter(
-    (e) =>
-      e.revision === s.revision &&
-      e.practiceLevel === s.practiceLevel &&
-      e.runbook === (company?.runbookVersion ?? 1) &&
-      e.rubric === rubricVersion,
-  );
+function activeEvaluation(s: Session, scope: string) {
+  const matching = s.evaluations.filter(e => evaluationScope(e) === scope);
   return matching.findLast((e) => e.complete) ?? matching.at(-1);
 }
 function target(company: Company | undefined, s: Session) {
@@ -200,7 +194,9 @@ export function PracticeWorkspace({
   });
   const [history, setHistory] = useState(false);
   const [selected, select] = useState<Session>();
-  const [unsaved, setUnsaved] = useState(false);
+  const [draftUnsaved, setDraftUnsaved] = useState(false);
+  const [pendingResult, setPendingResult] = useState<Session>();
+  const unsaved = draftUnsaved || !!pendingResult;
   const sessions = (company ?? plan).sessions ?? [];
   const [stored, setStored] = useState(
     sessions.find((d) => d.id === initial.id),
@@ -225,7 +221,7 @@ export function PracticeWorkspace({
       JSON.stringify(sessions.find((d) => d.id === s.id)) ||
     !!sessions.some(d => d.id !== s.id && matchesDraft(d, s) &&
       practiceTarget(plan, company, d).value === s.practiceLevel);
-  function save(next: Session, selectedResult?: Report[] | Evaluation) {
+  function save(next: Session, selectedResult?: Report | Evaluation) {
     if (conflict) return false;
     const pending = next;
     if (next.finished) next = submitted({
@@ -263,7 +259,7 @@ export function PracticeWorkspace({
     }
     const ok = persist(updated, practice);
     if (ok) setStored(discard ? undefined : session.parse(next));
-    setUnsaved(!ok);
+    setDraftUnsaved(!ok);
     setSession(
       ok ? next : { ...pending, finished: undefined, evaluated: undefined },
     );
@@ -313,14 +309,15 @@ export function PracticeWorkspace({
     };
     const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
     if (!persist(put(sessions, next), practice)) {
-      window.alert("Could not save the evaluation. Your submission is unchanged.");
+      setPendingResult(next);
       return false;
     }
+    setPendingResult(undefined);
     select(session.parse(next));
     return true;
   }
   const tabs = (busy: boolean) => <nav aria-label="Answer" className={styles.tabs}>
-    <button disabled={busy} aria-current={!history ? "page" : undefined}
+    <button disabled={busy || !!pendingResult} aria-current={!history ? "page" : undefined}
       onClick={() => { setHistory(false); select(undefined); }}>Draft</button>
     <button disabled={busy || unsaved || conflict} aria-current={history ? "page" : undefined}
       onClick={() => { setHistory(true); select(undefined); }}>History ({previous.length})</button>
@@ -343,12 +340,16 @@ export function PracticeWorkspace({
     ? { ...selected, practiceLevel: selected.role ? practiceTarget(plan, company, selected).value ?? "General" : "General" as const }
     : selected ?? s;
   const props: PracticeProps = {
-    s: entry, company, plan, role, label: selected?.label ?? label,
+    s: pendingResult ?? entry, company, plan, role, label: selected?.label ?? label,
     save: selected ? attach : (draft, result) => save({ ...draft, label }, result),
     retry: () => save(s), close, conflict, unsaved, stored: !!stored, tabs,
     history: selected && (busy => <>
-      {submissionChanged && <p role="alert">This submission changed elsewhere. Return to Draft and reopen History to see the saved result.</p>}
-      <SessionHistory session={selected} company={company} />
+      {submissionChanged && <p role="alert">This submission changed elsewhere. Reopen the submission to see the saved result.</p>}
+      {pendingResult && <div role="alert">
+        This assessment is unsaved. Leaving will discard the local result.
+        {!submissionChanged && <button onClick={() => attach(pendingResult)}>Retry saving</button>}
+      </div>}
+      <SessionHistory session={pendingResult ?? selected} company={company} />
       <button disabled={busy || conflict || unsaved} onClick={() => {
         const updated = restartDraft(plan, company, selected, s);
         if (updated) openDraft(updated);
@@ -515,7 +516,7 @@ function BehavioralPractice({
   const date = useLocalDate();
   const agent = defaultModel(plan);
   const [review, setReview] = useState<string>();
-  const [active, setActive] = useState<{ index: number; runbook: number }>();
+  const [active, setActive] = useState<{ index: number; scope: string }>();
   const [stream, setStream] = useState<Card[]>([]);
   const [message, setMessage] = useState("");
   const [index, setIndex] = useState<number>();
@@ -534,14 +535,19 @@ function BehavioralPractice({
     });
   }
   const runbook = company?.runbookVersion ?? 1;
-  const current = activeEvaluation(s, company);
-  const stale = active && active.runbook !== runbook;
+  const identity = {
+    target: target(company, s), practiceLevel: s.practiceLevel,
+    revision: s.revision, runbook, rubric: rubricVersion,
+  };
+  const scope = evaluationScope(identity);
+  const current = activeEvaluation(s, scope);
+  const stale = active && active.scope !== scope;
   const cards = stale
     ? []
     : busy && index === undefined
       ? stream
       : (current?.findings ?? []);
-  const chosen = index === undefined ? undefined : cards[index];
+  const chosen = index === undefined || (proposal && proposal.evaluation !== current?.id) ? undefined : cards[index];
   const tasks: Coach[] = chosen?.feedback
     ? [
         {
@@ -562,8 +568,7 @@ function BehavioralPractice({
   const consent = JSON.stringify({
     test: modelConsentKey(plan, agent),
     tasks,
-    runbook,
-    revision: s.revision,
+    scope,
   });
   if (review && review !== consent) setReview(undefined);
   function reset() {
@@ -613,20 +618,16 @@ function BehavioralPractice({
     const evaluation: Evaluation = {
       id: crypto.randomUUID(),
       answer: s.answer,
-      revision: s.revision,
+      ...identity,
       story: s.story,
       origin: s.origin,
-      runbook,
-      target: target(company, s),
-      practiceLevel: s.practiceLevel,
-      rubric: rubricVersion,
       complete: false,
       findings,
     };
     try {
       for (const [i, coach] of tasks.entries()) {
         if (!workspace.isCurrent() || control.signal.aborted) throw Error();
-        setActive({ index: index ?? i, runbook });
+        setActive({ index: index ?? i, scope });
         const receipt: Receipt = {
           id: crypto.randomUUID(),
           provider,
@@ -838,7 +839,7 @@ function BehavioralPractice({
           </small>
           <DefaultModel model={agent} />
           {stale && (
-            <p role="status">Runbook changed. Feedback is out of date.</p>
+            <p role="status">Target or runbook changed. Feedback is out of date.</p>
           )}
           {!stale && !!s.evaluations.length && !current && (
             <p>Feedback is out of date. Evaluate again.</p>

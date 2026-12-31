@@ -81,6 +81,14 @@ test("company prompts launch directly and keep practice in the chosen company", 
     await expect(workspace.getByRole("heading", { name: new RegExp(name) })).toBeInViewport();
     await field(fields[index]).fill("Answer for " + name);
   }
+  for (const i of [2, 1, 0]) {
+    await page.getByRole("link", { name: "Previous · " + names[i], exact: true }).click();
+    await expect(page.locator(":target > h3")).toContainText(names[i]);
+  }
+  for (const name of names.slice(1)) {
+    await page.getByRole("link", { name: "Next · " + name, exact: true }).click();
+    await expect(page.locator(":target > h3")).toContainText(name);
+  }
   await steps.getByRole("link", { name: "Requirements" }).click();
   await field("Non-functional requirements").fill("Deliver within five minutes");
   await field("Out of scope").fill("Billing");

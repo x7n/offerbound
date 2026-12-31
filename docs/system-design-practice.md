@@ -16,7 +16,8 @@ outside this workflow.
   versions the brief. Existing drafts retain the previous version.
 - SD-1. Read the full description when available. Read prompt returns there
   from the compact heading. Jump between Requirements & scale, Entities &
-  interfaces, High-level architecture and Deep dives on one page.
+  interfaces, High-level architecture and Deep dives on one page. Use
+  Previous and Next at the end of a section to move between neighbors.
   Check marks indicate saved input or diagram evidence. Estimates are
   suggestions.
   Functional and non-functional requirements and exclusions are separate
@@ -64,7 +65,8 @@ attempts and explicit sharing consent. Capacity estimates are optional.
   Only validated final findings count. A conflict scores 1 Below bar,
   insufficient evidence 2 Needs detail, and supported work 3 Meets bar or
   4 Exceeds bar. Overall is the mean of all four scores, using equal weights
-  unless the question supplies weights for the selected level.
+  unless the question supplies weights for the selected level. Select a
+  competency score to jump to its finding and supporting evidence.
 - Checks and full evaluations also go out of date when the company name,
   role title or level, interview label, rubric version or runbook version
   changes. Previous reports retain the question, answer, diagram and its
@@ -72,7 +74,9 @@ attempts and explicit sharing consent. Capacity estimates are optional.
 - Submit answer records the current answer and diagram. Only a current
   full evaluation marks the attempt as evaluated. After any edit, evaluate
   again or submit unassessed. History lets you score the saved revision
-  later and restart with a separately editable copy of the scene.
+  later and restart with a separately editable copy of the scene. If the
+  result cannot be saved, Retry saving writes it locally without sending
+  any more requests.
 
 ## Verification
 

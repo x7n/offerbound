@@ -617,7 +617,11 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   await expect(page.getByText(companyProgress)).toBeVisible();
   await expect(page.getByText("No documented company signal.")).toHaveCount(0);
   await finish(companyProgress);
-  await expect(page.getByText("Clarity of reasoning · 3 Meets bar")).toBeVisible();
+  for (const name of ["Requirements / scope", "Architecture / data flow", "Technical depth / trade-offs", "Clarity of reasoning"]) {
+    await page.getByRole("link", { name: name + " · 3 Meets bar", exact: true }).click();
+    await expect(page.locator(":target > strong")).toHaveText(name + " · Senior · 3 Meets bar");
+    await expect(page.locator(":target > strong")).toBeInViewport();
+  }
   await page.getByLabel("Target level").selectOption("Staff");
   await expect(page.getByText("Overall · 3.0 / 4")).toHaveCount(0);
   await send("Evaluate full design");
@@ -717,7 +721,7 @@ test("the expanded design prompt stays reachable and title-only questions omit i
   await expect(description).toBeVisible();
   await expect(description).toHaveCSS("white-space", "pre-wrap");
   await page.screenshot({ path: info.outputPath("detailed.png") });
-  await page.getByRole("link", { name: "Deep dives" }).click();
+  await page.getByRole("link", { name: "Deep dives", exact: true }).click();
   await expect(page.getByRole("button", { name: "Read prompt" })).toBeInViewport();
   await click("Read prompt");
   await expect(description).toBeFocused();
@@ -871,6 +875,14 @@ for (const deferred of [false, true]) test("legacy section report survives four-
   }, key);
   await page.reload();
   const legacy = (await state()).sessions[0].design.reports[0];
+  await page.evaluate(({ key, deferred }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const company = plan.companies[0];
+    if (deferred) company.runbookVersion++;
+    else company.name = "Renamed Harbor";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, deferred });
+  await page.reload();
   if (!deferred) {
     for (let i = 0; i < 2; i++) {
       await click("Evaluate full design");
@@ -895,7 +907,8 @@ for (const deferred of [false, true]) test("legacy section report survives four-
   expect(reports[1].cards).toHaveLength(4);
   if (!deferred) expect(reports[1]).toEqual(latest);
   await page.locator("summary").filter({ hasText: "Full evaluation" }).last().click();
-  await expect(page.getByText(/^Clarity of reasoning · Senior · 3 Meets bar/)).toBeVisible();
+  await page.getByRole("link", { name: "Clarity of reasoning · 3 Meets bar" }).click();
+  await expect(page.locator(":target > strong")).toHaveText("Clarity of reasoning · Senior · 3 Meets bar");
   const restored = await restorePractice(page);
   expect(restored.evaluated).toBe(true);
   expect(restored.design?.reports).toMatchObject([

@@ -99,7 +99,7 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await click(design.text);
   const field = page.getByRole("textbox", { name: "Functional requirements", exact: true });
   await field.fill("Receive new messages");
-  await page.getByRole("link", { name: "Entities & interfaces" }).click();
+  await page.getByRole("link", { name: "Entities & interfaces", exact: true }).click();
   await page.getByLabel("Core entities", { exact: true }).fill("Message");
   await click("Back to questions");
   await expect(type).toHaveValue("System design");
