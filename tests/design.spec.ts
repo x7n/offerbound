@@ -1,3 +1,4 @@
+import { restorePractice } from "./practiceBackup";
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { type DesignTask, evidence, validateDesign } from "../design";
@@ -845,7 +846,8 @@ test("ambiguous legacy design identity cannot be shared as a guessed role", asyn
   await expect(page.getByText("Score this submission")).toHaveCount(0);
 });
 
-test("legacy section report survives submission and deferred four-competency scoring", async ({ page }) => {
+for (const deferred of [false, true]) test("legacy section report survives four-competency scoring " +
+  (deferred ? "after submission" : "before submission"), async ({ page }) => {
   const { click, state } = await seed(page);
   await click("Practice question");
   await page.getByLabel("Design notes").fill("Queue retries.");
@@ -869,23 +871,36 @@ test("legacy section report survives submission and deferred four-competency sco
   }, key);
   await page.reload();
   const legacy = (await state()).sessions[0].design.reports[0];
+  if (!deferred) {
+    for (let i = 0; i < 2; i++) {
+      await click("Evaluate full design");
+      await click("Approve and send");
+      await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+    }
+  }
+  const latest = (await state()).sessions[0].design.reports.at(-1);
   await click("Submit answer");
-  expect((await state()).sessions[0].evaluated).toBe(false);
+  expect((await state()).sessions[0].evaluated).toBe(!deferred);
   await click("Practice question");
   await click("History (1)");
   await click("View answer");
-  await click("Score this submission");
-  await click("Approve and send");
+  if (deferred) {
+    await click("Score this submission");
+    await click("Approve and send");
+  }
   await expect(page.getByText("Score this submission")).toHaveCount(0);
   const reports = (await state()).sessions[0].design.reports;
   expect(reports).toHaveLength(2);
   expect(reports[0]).toEqual(legacy);
   expect(reports[1].cards).toHaveLength(4);
+  if (!deferred) expect(reports[1]).toEqual(latest);
   await page.locator("summary").filter({ hasText: "Full evaluation" }).last().click();
   await expect(page.getByText(/^Clarity of reasoning · Senior · 3 Meets bar/)).toBeVisible();
-  await page.goto("/agents");
-  const download = page.waitForEvent("download");
-  await click("Download backup");
-  const data = JSON.parse((await readFile(await (await download).path())).toString());
-  expect(data.companies[0].sessions[0].design.reports).toHaveLength(2);
+  const restored = await restorePractice(page);
+  expect(restored.evaluated).toBe(true);
+  expect(restored.design?.reports).toMatchObject([
+    { cards: [{ receipt: { id: legacy.cards[0].receipt.id }, feedback: { strength: "Queued" } }] },
+    { competencies: true, complete: true },
+  ]);
+  expect(restored.receipts).toHaveLength(deferred ? 0 : 4);
 });

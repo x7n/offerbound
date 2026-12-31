@@ -63,6 +63,10 @@ function activeEvaluation(s: Session, company?: Company) {
 function target(company: Company | undefined, s: Session) {
   return s.submittedTarget?.label ?? (company && s.role ? roleLabel(company, s.role) : noRoleTarget);
 }
+function displayTarget(identity: string, level?: Level, title?: string) {
+  if (!level) return identity;
+  return [identity === noRoleTarget ? "No role" : identity, title, level].filter(Boolean).join(" · ");
+}
 function Evidence({ card, index }: { card: Card; index: number }) {
   const { feedback, receipt } = card;
   return (
@@ -105,7 +109,7 @@ function Reports({ session: s }: { session: Session }) {
             {e.revision} · Runbook v{e.runbook}
           </summary>
           <p>
-            {e.target} · Question v{s.question.version ?? 1} · Rubric v
+            {displayTarget(e.target, e.practiceLevel)} · Question v{s.question.version ?? 1} · Rubric v
             {e.rubric}
           </p>
           {e.practiceLevel && <Scores result={e} question={s.question} />}
@@ -156,8 +160,7 @@ export function SessionHistory({
         {s.finished} · {s.label} · {evaluationStatus(s.evaluated)}
       </strong>
       <small>
-        {s.design?.target ?? target(company, s)} ·{" "}
-        {s.practiceLevel && !s.design && [s.practiceRole, s.practiceLevel, ""].filter(v => v !== undefined).join(" · ")}
+        {s.design?.target ?? displayTarget(target(company, s), s.practiceLevel, s.practiceRole)} ·{" "}
         {s.design
           ? "System design"
           : (s.origin?.label ??
@@ -222,7 +225,7 @@ export function PracticeWorkspace({
       JSON.stringify(sessions.find((d) => d.id === s.id)) ||
     !!sessions.some(d => d.id !== s.id && matchesDraft(d, s) &&
       practiceTarget(plan, company, d).value === s.practiceLevel);
-  function save(next: Session, selectedResult?: Report | Evaluation) {
+  function save(next: Session, selectedResult?: Report[] | Evaluation) {
     if (conflict) return false;
     const pending = next;
     if (next.finished) next = submitted({
@@ -277,7 +280,7 @@ export function PracticeWorkspace({
     }).title;
     const next = !s.practiceLevel ? {
       ...s, practiceLevel: value, practiceRole: title, needsLevel: undefined,
-      revision: s.revision + 1,
+      revision: s.design && s.design.answer.level !== value ? s.revision + 1 : s.revision,
       design: s.design && { ...s.design, answer: { ...s.design.answer, level: value } },
     } : copyDraft(s, id, value, title);
     openDraft([next, ...drafts.filter(d => d.id !== next.id)]);
@@ -343,16 +346,16 @@ export function PracticeWorkspace({
     s: entry, company, plan, role, label: selected?.label ?? label,
     save: selected ? attach : (draft, result) => save({ ...draft, label }, result),
     retry: () => save(s), close, conflict, unsaved, stored: !!stored, tabs,
-    history: selected && <>
+    history: selected && (busy => <>
       {submissionChanged && <p role="alert">This submission changed elsewhere. Return to Draft and reopen History to see the saved result.</p>}
       <SessionHistory session={selected} company={company} />
-      <button disabled={conflict || unsaved} onClick={() => {
+      <button disabled={busy || conflict || unsaved} onClick={() => {
         const updated = restartDraft(plan, company, selected, s);
         if (updated) openDraft(updated);
       }}>
         Restart from this version
       </button>
-    </>,
+    </>),
     picker: busy => <label>Target level
       <select disabled={busy || unsaved || conflict} value={s.practiceLevel ?? ""}
         onChange={e => switchDraft(e.target.value ? level.parse(e.target.value) : undefined)}>
@@ -742,7 +745,7 @@ function BehavioralPractice({
   const prompt = <PracticePrompt question={q} busy={busy} unsaved={unsaved} close={close}>{tabs(busy)}</PracticePrompt>;
   if (history) return <section className={styles.workspace}>
     {prompt}
-    {history}
+    {history(busy)}
     {!s.evaluated && <>
       <small>Scoring level · {s.practiceLevel}</small>
       <DefaultModel model={agent} />

@@ -92,23 +92,23 @@ export function restartDraft(plan: Plan, company: Company | undefined, source: S
   return [draft, ...sessions.filter(d => d.id !== draft.id)];
 }
 
-export function submitted(s: Session, selected?: Report | Evaluation): Session {
+export function submitted(s: Session, selected?: Report[] | Evaluation): Session {
   // The editor resolves the active target, rubric and runbook. A revision
   // alone cannot distinguish two evaluations after a company rename.
-  const exact = selected?.complete && selected.revision === s.revision ? selected : undefined;
-  const evaluation = exact && "findings" in exact ? exact : undefined;
+  const evaluation = !Array.isArray(selected) && selected?.complete && selected.revision === s.revision
+    ? selected : undefined;
   const evaluations = s.evaluations.filter(e => e === evaluation ||
     (!e.practiceLevel && e.complete && e.revision === s.revision && e.answer === s.answer));
-  const report = exact && "cards" in exact && !exact.check ? exact : undefined;
+  const reports = Array.isArray(selected) ? selected : [];
   // Keep usage and attribution without carrying old answers into submission history.
   const receipts = [
     ...s.receipts ?? [],
     ...s.evaluations.filter(e => !evaluations.includes(e)).flatMap(e => e.findings.map(f => f.receipt)),
     ...s.changes.map(c => ({ ...c.receipt, rewrite: c.criterion, applied: c.applied ? true as const : undefined })),
-    ...s.design?.reports.filter(r => r !== report).flatMap(r => r.cards.map(c => c.receipt)) ?? [],
+    ...s.design?.reports.filter(r => !reports.includes(r)).flatMap(r => r.cards.map(c => c.receipt)) ?? [],
   ];
   return {
-    ...s, evaluated: !!(evaluation?.practiceLevel || report?.competencies), receipts, changes: [], evaluations,
-    design: s.design && { ...s.design, reports: report ? [report] : [] },
+    ...s, evaluated: !!evaluation?.practiceLevel || reports.some(r => r.competencies), receipts, changes: [], evaluations,
+    design: s.design && { ...s.design, reports },
   };
 }

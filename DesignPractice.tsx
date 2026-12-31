@@ -196,7 +196,7 @@ export type PracticeProps = {
   company?: Company;
   plan: Plan;
   label: string;
-  save: (s: Session, result?: Report | Evaluation) => boolean;
+  save: (s: Session, result?: Report[] | Evaluation) => boolean;
   retry: () => void;
   close: () => void;
   conflict: boolean;
@@ -204,7 +204,7 @@ export type PracticeProps = {
   stored: boolean;
   tabs: (busy: boolean) => React.ReactNode;
   picker: (busy: boolean) => React.ReactNode;
-  history?: React.ReactNode;
+  history?: (busy: boolean) => React.ReactNode;
 };
 // Before structured target snapshots, the full display label was persisted.
 // Only recover identity from that label, never from a renamed live role.
@@ -501,7 +501,7 @@ export function DesignPractice({
   const prompt = <PracticePrompt question={q} busy={!!running} unsaved={unsaved} close={close}>{tabs(!!running)}</PracticePrompt>;
   if (history) return <section className={"design " + styles.workspace}>
     {prompt}
-    {history}
+    {history(!!running)}
     {!s.evaluated && <>
       <DefaultModel model={agent} />
       {savedIdentity === null ? <p>Saved company and role are ambiguous. Restart this version to score a new draft.</p> : action()}
@@ -653,7 +653,7 @@ export function DesignPractice({
                   ...s,
                   finished: date,
                   design: { target, answer, reports },
-                }, full ?? assessments.at(-1))
+                }, assessments.filter(r => !r.competencies || r === full))
               )
                 close();
             }}

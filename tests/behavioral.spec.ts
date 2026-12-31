@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { restorePractice } from "./practiceBackup";
 import { setDefault, manageConnections, namedProfiles, changeDefault, recoverModel } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
 import { session } from "../interviews";
@@ -1602,7 +1602,8 @@ for (const prepend of [true, false]) test("guided rewrite preserves fields when 
   expect(saved.answer).toBe(saved.parts.join("\n\n"));
 });
 
-test("unchanged legacy feedback survives submission without a mapped score", async ({ page }) => {
+for (const unassigned of [false, true]) test("unchanged legacy feedback survives submission with " +
+  (unassigned ? "a first level choice" : "an inferred level"), async ({ page }) => {
   const { click, state, url } = await seed(page);
   await page.goto(url);
   await page.getByText("Browse questions").first().click();
@@ -1615,16 +1616,22 @@ test("unchanged legacy feedback survives submission without a mapped score", asy
   await click("Evaluate answer");
   await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
-  await page.evaluate(key => {
+  await page.evaluate(({ key, unassigned }) => {
     const plan = JSON.parse(localStorage.getItem(key)!);
     const draft = plan.companies[0].sessions[0];
+    if (unassigned) plan.companies[0].roles[0].level = "";
     delete draft.practiceLevel;
     delete draft.practiceRole;
     delete draft.evaluations[0].practiceLevel;
     localStorage.setItem(key, JSON.stringify(plan));
-  }, key);
+  }, { key, unassigned });
   await page.reload();
   const [legacy] = (await state()).sessions[0].evaluations;
+  if (unassigned) {
+    const level = page.getByLabel("Target level");
+    await expect(level).toHaveValue("");
+    await level.selectOption("Senior");
+  }
   await click("Submit answer");
   const saved = await state();
   expect(saved.sessions[0].evaluations).toEqual([legacy]);
@@ -1634,11 +1641,10 @@ test("unchanged legacy feedback survives submission without a mapped score", asy
   await click("View answer");
   await expect(page.getByText("Score this submission")).toBeEnabled();
   await expect(page.getByText(/Overall ·/)).toHaveCount(0);
-  await page.goto("/agents");
-  const download = page.waitForEvent("download");
-  await click("Download backup");
-  const data = JSON.parse(await readFile(await (await download).path(), "utf8"));
-  expect(data.companies[0].sessions[0].evaluations[0].findings[0].feedback.reason).toBe("Owned the decision.");
+  const restored = await restorePractice(page);
+  expect(restored.evaluated).toBe(false);
+  expect(restored.evaluations).toMatchObject([{ id: legacy.id, revision: restored.revision,
+    findings: [{ feedback: { reason: "Owned the decision." } }] }]);
 });
 
 for (const name of ["Behavior", "Impact"]) test("rewrite attribution follows edits and undo in " + name, async ({ page }) => {
@@ -1680,6 +1686,7 @@ for (const prompt of [question.text, "Design a queue"]) test("a stale approval c
   const { click } = await seed(page);
   await click(prompt);
   await page.getByLabel(prompt === question.text ? "Situation" : "Design notes").fill(answer);
+  await page.getByLabel("Target level").selectOption("Staff");
   await click("Submit answer");
   await click(prompt);
   await click("History (1)");
@@ -1688,9 +1695,11 @@ for (const prompt of [question.text, "Design a queue"]) test("a stale approval c
   const approve = page.getByRole("button", { name: "Approve and send" });
   await expect(approve).toBeEnabled();
   const other = await page.context().newPage();
+  const pending = Promise.withResolvers<void>();
   let requests = 0;
-  await page.context().route("**/local-assessment", route => {
+  await page.context().route("**/local-assessment", async route => {
     requests++;
+    await pending.promise;
     const task = route.request().postDataJSON().coach;
     if (task.kind === "design") {
       const feedback = { evidence: answer, judgment: "Supported", strength: "Clear decision.",
@@ -1704,7 +1713,20 @@ for (const prompt of [question.text, "Design a queue"]) test("a stale approval c
   await other.goto(page.url());
   for (const name of ["History (1)", "View answer", "Score this submission", "Approve and send"])
     await other.getByRole("button", { name, exact: true }).click();
+  const restart = other.getByRole("button", { name: "Restart from this version" });
+  try {
+    await expect(restart).toBeDisabled();
+  } finally {
+    pending.resolve();
+  }
   await expect(other.getByText("Score this submission")).toHaveCount(0);
+  await expect(restart).toBeEnabled();
+  if (prompt === question.text) {
+    await expect(other.getByText(/No role · Staff · Written response/)).toBeVisible();
+    await other.getByText(/^Evaluation · Response/).click();
+    await expect(other.getByText(/No role · Staff · Question/)).toBeVisible();
+    await expect(other.getByText(/No role · General baseline/)).toHaveCount(0);
+  }
   await expect(page.getByText(/submission changed elsewhere/)).toBeVisible();
   await expect(approve).toBeDisabled();
   await expect(page.getByText("Score this submission")).toBeDisabled();
