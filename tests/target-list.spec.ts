@@ -21,7 +21,7 @@ test("company rows combine priority, application progress, cooldowns and indepen
     company("Atlas", [], { roles: [] }),
     company("North Labs", ["Closed"], { priority: "High", pursuit: "Rejected", cooldown: { scope: "Product" } }),
     company("Harbor Labs", ["Applied", "Offer", "Interviewing"], { priority: "High" }),
-    company("Beacon Labs", ["Applied", "Recruiter screen"], { priority: "Medium" }),
+    company("Beacon Labs", ["Applied", "Recruiter screen", "Accepted"], { priority: "Medium" }),
     company("Meridian", ["Closed"], { priority: "Low", cooldown: { scope: "Company-wide", reapply: "2027-04-08" } }),
     company("Pine", ["Applied"], { priority: "Low" }),
     company("Lumen", ["Closed"], { archived: true, pursuit: "Rejected" }),
@@ -42,6 +42,9 @@ test("company rows combine priority, application progress, cooldowns and indepen
   await expect(rows.last()).toContainText("No roles yet");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("targets.png"), fullPage: true });
+  await page.getByRole("link", { name: "+1 more" }).first().click();
+  await expect(page.getByRole("heading", { name: "Harbor Labs" })).toBeVisible();
+  await page.getByText("All targets").click();
   const search = page.getByLabel("Search targets");
   const status = page.getByLabel("Filter by status");
   await search.fill("LABS");
@@ -90,4 +93,22 @@ test("add a name alone or a role with level and priority", async ({ page }, info
   await expect(rows).toContainText(["High", "Unset"]);
   await expect(rows).toContainText(["Platform Engineer · Staff", "No roles yet"]);
   await expect(rows).toContainText(["Researching", "Researching"]);
+});
+
+test("matching role names and levels never select an arbitrary location", async ({ page }) => {
+  const target = company("Summit", []);
+  target.roles = ["Boston", "London"].map(location => ({
+    id: crypto.randomUUID(), title: "Designer", level: "Senior", location,
+  }));
+  await page.goto("/targets");
+  await page.evaluate(target => localStorage.setItem("offerbound.plan.v2",
+    JSON.stringify({ companies: [target], selected: null, attempts: [] })), target);
+  await page.reload();
+  await page.getByText("Add target").click();
+  await page.getByLabel("Company name").fill("Summit");
+  await page.getByLabel("Role (optional)").fill("Designer");
+  await page.getByLabel("Level (optional)").fill("Senior");
+  await page.getByText("Save target").click();
+  await expect(page.getByRole("alert")).toContainText("Several locations match");
+  await expect(page).toHaveURL("/targets");
 });

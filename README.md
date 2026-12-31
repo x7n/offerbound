@@ -23,8 +23,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   company name unique. A matching suggestion supplies the saved spelling.
   **Save target** opens the company. Choose **Save a role only** before
   entering a company to keep a separate role without a company.
-  The furthest application stage wins. Accepted offers count as Offer and
-  recruiter screens as Interviewing. Closed alone does not establish
+  The furthest active application stage wins. Recruiter screens count as
+  Interviewing. Accepted and Closed are inactive. Closed alone does not establish
   rejection. Without active applications, the list uses the recorded
   pursuit outcome or defaults to Researching. A cooldown can apply in
   either case. A missing reapply date means confirmation is pending.

@@ -182,7 +182,10 @@ function Shortlist({
     let company: Company = existing ?? { name, id: crypto.randomUUID(), roles: [], priority };
     let role;
     if (title && level) {
-      role = company.roles.find(r => matches(r.title, title) && matches(r.level, level));
+      const candidates = company.roles.filter(r => matches(r.title, title) && matches(r.level, level));
+      role = candidates.find(r => !r.location) ?? (candidates.length === 1 ? candidates[0] : undefined);
+      if (!role && candidates.length)
+        return setError("Several locations match. Choose the role in the company workspace.");
       if (!role) {
         role = { id: crypto.randomUUID(), title, level, location: "" };
         company = { ...company, roles: [...company.roles, role] };
@@ -386,10 +389,10 @@ function Shortlist({
                     {r.title}{r.level && <span> · {r.level}</span>}
                   </Link>
                 ))}
-                {c.roles.length > 2 && <span className={styles.more}>+{c.roles.length - 2} more</span>}
+                {c.roles.length > 2 && <Link className={styles.more} {...targetLink(navigation, c)}>+{c.roles.length - 2} more</Link>}
               </div>
               <div className={styles.actions}>
-                <Link href={targetUrl(c) + "&addRole=1"} aria-label={"Add role at " + c.name} title="Add role"><ListPlus /></Link>
+                <Link href={targetUrl(c) + "&addRole=1"} aria-label="Add role" title={"Add role at " + c.name}><ListPlus /></Link>
                 <button className="quiet" aria-label={"Practice for " + c.name + (selected ? ", selected" : "")}
                   title="Practice" onClick={() => practice(c.id)}>
                   <BookOpen />{selected && <span className={styles.hidden}>Selected</span>}

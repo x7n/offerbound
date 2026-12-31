@@ -18,7 +18,7 @@ export const targetStatuses = ["Researching", "Applied", "Interviewing", "Offer"
 
 export function targetStatus(company: Company) {
   const stages = new Set(company.applications?.map(a => a.status));
-  if (stages.has("Offer") || stages.has("Accepted")) return "Offer";
+  if (stages.has("Offer")) return "Offer";
   if (stages.has("Interviewing") || stages.has("Recruiter screen")) return "Interviewing";
   if (stages.has("Applied")) return "Applied";
   // A legacy Closed application alone doesn't establish rejection.
