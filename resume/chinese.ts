@@ -70,20 +70,32 @@ export function labelKey(label: string) {
 export const spacedProfile = new RegExp(`^(${padded(`(?:${profileKeys.map(([key]) => key).join("|")})`)})\\s+(\\S.*)$`, "u");
 
 // Contact and identity labels never travel, wherever the line appears.
-const owner = "(?:本人|个人|私人|真实|中文|英文|候选人|推荐人|证明人|联系人|父亲|母亲|配偶|家属|紧急|联系|家庭|现|当前|目前|期望)*";
-const channel = padded(owner + "(?:办公|工作|公司|单位|移动|固定|备用|常用)*(?:(?:电子)?(?:邮箱|邮件|信箱)(?:地址|账号)?|电话(?:号码)?|手机(?:号码|号)?|座机|传真|联系方式|(?:微信|QQ)(?:号码|号|账号)?)");
-const identity = padded(owner + "(?:姓名|名字|英文名|中文名|曾用名|性别|年龄|民族|国籍|籍贯|生日|出生(?:日期|年月日|年月|地)?|(?:身份证|护照|证件)(?:号码|号)?|(?:户口|户籍)(?:所在地|地址|地)?|婚姻(?:状况)?|婚育(?:状况)?|政治面貌|工作许可|签证(?:状态|类型)?|联系人|证明人|推荐人|离职原因|(?:薪资|薪酬|年薪|月薪)(?:要求|期望)?|(?:办公|通讯|通信|居住)?(?:住址|地址)|住地|居地|居住地|居住城市|居城市|居|所在地|所在城市)");
-const fieldStart = String.raw`(?<=(?:^|[\n|｜·•▪●◦;；。！？\t]|[^\S\n]{2})\s*(?:[-+*–]\s+|\d{1,2}[.)、．]\s*)?[*_~\x60]*)`;
+const owner = "(?:本人|个人|私人|真实|候选人|推荐人|证明人|联系人|父亲|母亲|父母|配偶|家属|紧急|联系|家庭|办公|工作|公司|单位|移动|固定|备用|常用|现|当前|目前|期望)*";
+const channel = "(?:(?:电子|電子)?(?:邮箱|邮件|信箱|郵箱|郵件|電郵)|电话|電話|手机|手機|座机|座機|固话|传真|傳真|(?:联系|联络|聯繫|聯絡)方式|微信|QQ)";
+const identity = "(?:姓名|名字|(?:英文|中文|曾用|常用)名|性别|性別|年龄|年齡|民族|国籍|國籍|籍贯|籍貫|生日|出生(?:日期|年月日|年月|地)?|身份证|身份證|护照|護照|证件|證件|(?:户口|户籍|戶口|戶籍)(?:所在地|地)?|婚姻|婚育|婚否|政治面貌|宗教信仰|健康状况|健康狀況|身高|体重|體重|血型|工作许可|工作許可|签证|簽證|联系人|联络人|聯繫人|聯絡人|证明人|證明人|推荐人|推薦人|介绍人|配偶|直属上级|离职原因|離職原因|薪资|薪資|薪酬|薪水|工资|年薪|月薪|(?:办公|通讯|通信|邮寄|居住)?(?:住址|地址)|居?住地|居地|现居|現居|居住城市|所在地|所在城市)";
+const suffix = "(?:ID|号码|號碼|号|號|账号|帐号|账户|賬號|帳號|地址|群号|群|名称|名|信息|资料|状况|狀況|状态|類型|类型|要求|期望|城市)?";
+const known = padded(owner + `(?:${channel}|${identity})` + suffix);
+const account = padded(owner + channel + suffix);
+// Any short label that ends in one of these words is private, whoever it
+// describes. A label that opens with work on a product is a topic instead.
+const labelWord = `(?:${channel}|${identity}|钉钉|飞书|微博|领英|博客|个人主页|个人网站|邮编|邮政编码|父亲|母亲|父母|家属|子女|上级|(?:直属|直接|前|原)(?:主管|领导|经理)|(?:个人|基本)(?:信息|资料))`;
+const productWork = "(?:对接|接入|集成|打通|优化|重构|改造|搭建|构建|迁移|升级|封装|实现)";
+const label = String.raw`(?!${productWork})(?:${han}[^\S\n]*){0,12}` + padded(labelWord + suffix) + String.raw`[^\S\n]*\d{0,2}`;
+const weChat = String.raw`\b(?:WeChat|Weixin)(?:\s*ID\s*[:：]|\s*：)`;
+// A home, birth or age statement needs no separator: 现居上海, 年龄30.
+const statement = String.raw`(?:(?:本人|我|目前|当前|候选人)?(?:现居住?|現居住?|现住|家住|居住[于在]|出生[于於]|籍贯|籍貫)(?=[^\S\n]*[${han}\d])(?!民|家)|(?:年龄|年齡)(?=\d)|(?:性别|性別)(?=[男女]))`;
+const fieldStart = String.raw`(?=\S)(?<=(?:^|[\n|｜·•▪●◦;；。！？\t]|[^\S\n]{2})\s*(?:[-+*–]\s+|\d{1,2}[.)、．]\s*)?[*_~\x60]*)`;
 const fieldEnd = String.raw`(?=[^\S\n]*(?:$|[\n|｜·•▪●◦;；，。]))`;
 const marks = String.raw`${qualifier}[*_~\x60]*`;
 // A colon marks a label anywhere. Without one the label has to open a line or
 // field, and a contact channel also needs an account or number after it, so
 // product work such as 微信 SDK stays shareable.
 export const privateLabel = new RegExp(
-  String.raw`(?<!${han})(?:${channel}|${identity})${marks}\s*[:：=＝]\s*[*_~\x60]*` +
-  String.raw`|${fieldStart}(?:(?:${channel}|${identity})${marks}\s*(?:[|｜]\s*|$)|${identity}${marks}\s+(?=\S)` +
-  String.raw`|${channel}${marks}\s+(?=(?:\p{Pd}\s*)?(?:[!-~]{5,}|\d[\d ()+-]{4,})${fieldEnd}))`, "iu");
-export const channelLabel = new RegExp(channel, "iu");
+  String.raw`(?:(?<!${han})${label}${marks}\s*[:：=＝]|${weChat})\s*[*_~\x60]*|(?<!${han})${statement}` +
+  String.raw`|${fieldStart}(?:${known}${marks}\s*(?:[|｜]\s*|$)|${padded(owner + identity + suffix)}${marks}\s+(?=\S)` +
+  String.raw`|${account}${marks}\s*(?=(?:\p{Pd}\s*)?(?:(?=[!-~]*\d)[!-~]{5,}|\d[\d ()+-]{4,})${fieldEnd})` +
+  String.raw`|${account}${marks}(?:\s+|(?<=号|號|ID))(?=(?:\p{Pd}\s*)?[!-~]{5,}${fieldEnd}))`, "iu");
+export const channelLabel = new RegExp(padded(channel), "iu");
 
 export const metadataKeys = new Map([
   ["职位", "title"], ["职务", "title"], ["岗位", "title"], ["担任职位", "title"],
@@ -164,13 +176,30 @@ function namesCompany(line: string) {
   return [value, value.split(/\s+/)[0]].some(name => name.length > 3 && company.test(name) && !isAction(name));
 }
 
-// A wrapped line has no case or word break to go by. Only an unfinished
-// passage continues, unless a hanging indent keeps the line inside its bullet.
-// An employer name can start a job that was not recognized.
+// A short line shaped like a job heading, even if its title is not known:
+// 字节跳动 首席布道师.
+const seniorTitle = new RegExp(String.raw`^(?:首席|高级|资深|中级|初级|执行|联合)[${han}A-Za-z ]{0,12}[师官员长](?:\s*[（(][^（）()]{1,20}[)）])?$`, "u");
+function headingShape(line: string) {
+  const value = line.trim();
+  if (value.length > 30 || /[，。；：！？、]/.test(value) || companyProse.test(value) || isAction(value)) return false;
+  const words = value.split(/\s+/);
+  return seniorTitle.test(value) || (words.length > 1 && words.every(word => /^\p{Script=Han}{2}/u.test(word)));
+}
+
+// A hanging indent or an open phrase above keeps a line in its bullet, even
+// when the line alone reads as a title, a date or a section. A centered
+// heading sits further in than a hanging indent.
+export function wraps(passage: string, line: string) {
+  if (!line.trim() || /^\s*#{1,6}\s/.test(line)) return false;
+  const depth = line.search(/\S/) - passage.search(/\S/);
+  return (depth > 0 && depth <= 8) || /(?:(?<!行)为|[和与及于或并的、，,])\s*$/.test(passage);
+}
+
+// Without either sign, only an unfinished passage continues. An employer or a
+// job heading can start a job that was not recognized.
 export function continues(previous: string, line: string) {
-  if (!present.test(previous) || !line.trim()) return false;
-  const hanging = line.search(/\S/) > previous.search(/\S/);
-  return hanging || (!/[。！？；.!?;]\s*$/.test(previous) && !namesCompany(line));
+  return present.test(previous) && !!line.trim() && !/[。！？；.!?;]\s*$/.test(previous) &&
+    !namesCompany(line) && !headingShape(line);
 }
 
 // A list heading can hold another job. Prose about people or titles cannot.

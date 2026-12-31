@@ -15,6 +15,7 @@ import {
 } from "./checks";
 import { historicalLine } from "./roles";
 import { scanFieldLimit } from "./scan";
+import { privateLabel } from "./chinese";
 import { maskContacts } from "./rolePrivacy";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import type { Draft } from "./store";
@@ -32,7 +33,9 @@ export function checkSelection(
   const missingContributions = new Map<string, string>();
   const maskedRoles = new Set<string>();
   const historicalWork = (line: string) => workLine(line, historicalLine);
-  const safe = version < 6 ? sharingFilter(t) : undefined;
+  // An evaluation sends reviewed text as written, except Chinese contact and
+  // identity details.
+  const safe: ReturnType<typeof sharingFilter> = version < 6 ? sharingFilter(t) : value => !privateLabel.test(value);
   const profile = version === 5 ? privatePatterns(t) : undefined;
   function project(text: string, id: string) {
     const projected = maskContacts(text, profile);
@@ -70,7 +73,7 @@ export function checkSelection(
       fields = fields.map(f => ({ ...f, text: project(f.text, roleId) })).filter(f => f.text.trim());
       if (!fields.length || (section === "experience" && !fields.some(f => f.fieldId === "contribution"))) return;
       context = "";
-    } else if (safe) {
+    } else {
       const work =
         section === "experience" ||
         section === "roleSummary" ||
@@ -126,7 +129,7 @@ export function checkSelection(
       const start = items.length;
       const visible = (v: string | undefined) => {
         if (!v) return false;
-        if (!safe || safe(v, historicalLine)) return true;
+        if (safe(v, historicalLine)) return true;
         omitted = true;
         return false;
       };
@@ -144,7 +147,7 @@ export function checkSelection(
       const skills = projectDetails(tokens);
       const context = legacy ? [
         ...headingParts,
-        ...(role.summary && safe?.(role.summary, historicalWork) ? [role.summary] : []),
+        ...(role.summary && safe(role.summary, historicalWork) ? [role.summary] : []),
         ...skills,
       ].join(" · ") : "";
       for (const [index, story] of role.stories.entries()) {

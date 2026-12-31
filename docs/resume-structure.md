@@ -18,8 +18,9 @@ export. Evaluation and rewrites are described in
   company share a company heading.
 - **Bullets** stay with the role they were written under. A repeated duty is
   kept in each role that lists it.
-- **Unrecognized jobs** stay in **Needs review** with their text. They never
-  join the role above or below.
+- **Unrecognized jobs** stay in **Needs review** with their text. They do not
+  join the role above or below, except for the undated Chinese case under
+  [Known limits](#known-limits).
 
 The local parser decides the structure. An agent scan can return entries in
 any order. The app matches them to the source and keeps the source order.
@@ -43,7 +44,8 @@ rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
 
 Name, contact and identity labels in Chinese follow the same privacy rule as
 English. A line with such a label is not sent to an agent. If it sits inside a
-role, that whole role is left out of the request and stays in the local draft.
+role, a scan leaves out that whole role and it stays in the local draft. An
+evaluation leaves out only the story, summary or skill that holds the label.
 
 ## Leaving stories out
 
@@ -89,9 +91,13 @@ bullet, all six roles and the section order. A Chinese run stopped at the
 agent check described in [Leaving stories out](#leaving-stories-out), so no
 removal was applied.
 
-Known limits:
+### Known limits
 
 - A job with a title the app does not know needs manual placement.
+- An undated Chinese job directly below a bullet can be read as a wrapped line
+  when nothing marks it as a heading, for example a bare company name without a
+  word such as `公司` or `科技`. It also joins a bullet that ends in a connector
+  such as `和` or `，`, or that it is indented under.
 - A PDF has no paragraph marks. Wrapped lines in Summary and other sections
   keep their line breaks. Bullets show them in the editor, and downloads join
   the lines of untouched bullets.

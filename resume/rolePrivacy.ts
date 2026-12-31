@@ -42,7 +42,7 @@ export function maskContacts(text: string, profile: RegExp[] = []) {
     if (starts.has(start)) continue;
     // An address or name list can hold commas. A number or account cannot.
     const value = text.slice(start).match(labeledValue)?.[0] ?? "";
-    add(start, (channelLabel.test(match[0]) ? value.split("，")[0] : value).trimEnd());
+    add(start, (channelLabel.test(match[0]) ? value.replace(/^([!-~\s]+)，.*$/u, "$1") : value).trimEnd());
   }
   if (!spans.length) return text;
   let end = 0, result = "";

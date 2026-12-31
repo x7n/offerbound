@@ -321,8 +321,9 @@ function continuationPhrase(value: string) {
 
 export function continuesBullet(previous: string, line: string, legacy = false) {
   const role = legacy ? legacyRole : hasRole;
-  if (!legacy && zh.present.test(previous + line)) return zh.continues(previous, line) &&
-    !bullet.test(line) && !sectionBoundary(line) && !metadataOnly(line) && !role(line) && !period.test(line);
+  if (!legacy && zh.present.test(previous + line)) return !bullet.test(line) &&
+    (zh.wraps(previous, line) ? !(role(line) && period.test(line)) : zh.continues(previous, line) &&
+      !sectionBoundary(line) && !metadataOnly(line) && !role(line) && !period.test(line));
   const value = clean(line);
   const connected = connects(clean(previous), value, role);
   const wrapped = connected || /^\s/.test(line);
@@ -358,9 +359,23 @@ function metadataRow(line: string) {
   return !!line.trim() && !bullet.test(line) && (metadataOnly(line) || datedMetadata(line));
 }
 
+// Whether a line is the rest of a Chinese bullet. A heading with its own dates
+// or place is the next job instead.
+export function wrapsBullet(lines: string[], start: number, index: number) {
+  const line = lines[index];
+  let from = index - 1;
+  while (from > start && lines[from].trim() && !bullet.test(lines[from])) from--;
+  if (from < start || bullet.test(line) || !bullet.test(lines[from])) return false;
+  const passage = lines.slice(from, index).join("\n");
+  if (!zh.present.test(passage + line) || !zh.wraps(passage, line)) return false;
+  if (!hasRole(line) && titleIndex(lines, index) === undefined) return true;
+  const { dates, location } = describe(lines, index);
+  return !dates && !location;
+}
+
 export function startsRole(lines: string[], start: number, index: number) {
   const line = lines[index].trim();
-  if (bullet.test(line)) return false;
+  if (bullet.test(line) || wrapsBullet(lines, start, index)) return false;
   if (index <= (titleIndex(lines, start) ?? start)) return false;
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
@@ -377,7 +392,7 @@ export function startsRole(lines: string[], start: number, index: number) {
     const last = words[words.length - 1];
     const properName = /^(?:AG|LLC|Inc|Corp|Ltd|Labs)$/.test(last) ||
       (/\p{Lu}/u.test(words[0]) && (/\p{Lu}/u.test(last) || !/\p{L}/u.test(last)));
-    if (properName && !continuationPhrase(name) && describe(lines, index).dates) return true;
+    if ((zh.present.test(name) || properName && !continuationPhrase(name)) && describe(lines, index).dates) return true;
   }
   if (!role && !employer &&
       !(line.includes("|") && !metadata(line) && !narrative(line))) return false;

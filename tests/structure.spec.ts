@@ -332,6 +332,32 @@ test("Chinese contact and identity label variants never leave the device", () =>
   }
 });
 
+test("a private Chinese label is recognized whatever comes before it", () => {
+  const lines = ["微信ID：abc123", "公司地址：上海浦东示例路1号", "证明人及电话：王某 8765 4321", "前主管电话：8765 4321", "姓名及电话：王某",
+    "電話：87654321", "现居上海浦东", "出生于1980年1月",
+    ...["邮寄地址", "学校邮箱", "父母电话", "我的微信", "手机及微信", "座机号", "电话号", "钉钉", "QQ群", "邮编", "WeChat",
+      "紧急联络人", "配偶", "直属上级", "婚否", "身高", "健康状况", "薪水"].map(label => label + "：甲乙丙"),
+    "微信号abc123", "籍贯湖南", "家住上海", "年龄30", "十年经验，现居上海浦东"];
+  const role = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
+  for (const line of lines) {
+    expect(safeLine(line), line).toBe(false);
+    expect(safeLine("- " + line), line).toBe(false);
+    expect(maskContacts(line), line).toBe(line.startsWith("十年") ? "十年经验，█" : "█");
+    for (const text of [`个人优势\n关注支付可靠性。\n${line}\n\n工作经历\n${role}`, `工作经历\n${role}\n- ${line}`]) {
+      const { fields } = normalizeImport(text);
+      expect(JSON.stringify(prepare(text, destination).approval?.input ?? ""), line).not.toContain(line);
+      expect(JSON.stringify(checkSelection({ ...fields, revision: 0, receipts: [], findings: [] }, true).task), line).not.toContain(line);
+    }
+  }
+  // The value of a combined label can hold several people.
+  expect(maskContacts("证明人及电话：王某，李某")).toBe("█");
+  for (const work of ["对接微信支付与邮件通知，覆盖 30 万用户。", "优化地址解析服务，准确率提升 8%。", "对接企业微信：打通审批流程", "微信 SDK",
+    "微信小程序：支持扫码下单", "邮件系统：延迟降低 40%", "实现居家办公系统", "表现居团队前列", "接入钉钉与飞书"]) {
+    expect(safeLine("- " + work), work).toBe(true);
+    expect(maskContacts(work), work).toBe(work);
+  }
+});
+
 test("a Chinese name is recognized in padded forms and found inside a sentence", () => {
   for (const line of ["姓 名：李明远", "姓名 李明远"]) {
     const { template } = normalizeImport(line + "\n电话（微信同号）：13800001111").fields;
@@ -342,7 +368,8 @@ test("a Chinese name is recognized in padded forms and found inside a sentence",
 });
 
 test("an undated Chinese job never joins the bullet above it", () => {
-  for (const job of ["腾云科技有限公司 首席布道师", "腾云科技有限公司", "腾云科技有限公司\n首席布道师（2017年起）"]) {
+  for (const job of ["腾云科技有限公司 首席布道师", "腾云科技有限公司", "腾云科技有限公司\n首席布道师（2017年起）",
+    "腾云动力 首席布道师", "首席布道师\n腾云动力", "腾云动力\n首席布道师"]) {
     const text = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构\n" + job + "\n- 设计产品";
     const { fields, matches } = normalizeImport(text);
     expect(fields.companies.flatMap(c => c.roles.flatMap(r => r.stories.map(s => s.contribution))).join("\n")).not.toContain("腾云");
@@ -353,6 +380,33 @@ test("an undated Chinese job never joins the bullet above it", () => {
   // Wrapped prose about companies stays in its bullet.
   const wrapped = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 搭建风控平台，服务\n20 家上市公司\n- 设计产品";
   expect(roles(normalizeImport(wrapped).fields)).toEqual([["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 2]]);
+});
+
+test("a wrapped Chinese bullet never becomes a job or a section", () => {
+  const head = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n";
+  for (const bullet of ["• 指导 6 名高级工程师，其中 3 人晋升为\n  技术负责人", "• 指导 6 名高级工程师，其中 3 人晋升为\n技术负责人",
+    "• 与测试工程师和\n前端开发", "• 主持平台迁移项目\n  2019年3月 - 2020年2月", "• 建设内部培训平台，方向为\n  教育", "• 团队多次\n  获奖",
+    "• 风控平台服务于\n中国工商银行", "• 风控平台服务\n  中国工商银行", "• 指导工程师，\n  其中 3 人晋升\n  技术负责人", "• 与顾问和\n字节跳动 首席布道师"]) {
+    const text = head + bullet + "\n• 设计产品";
+    const { fields, matches } = normalizeImport(text);
+    expect(roles(fields), bullet).toEqual([["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 2]]);
+    expect(fields.companies[0].roles[0].stories.map(s => s.contribution)).toEqual([bullet.slice(2), "设计产品"]);
+    expect(matches.filter(row => row.label === "Unassigned"), bullet).toEqual([]);
+    expect(prepare(text, destination).approval?.input.task.experience, bullet).toEqual([text.slice("工作经历\n".length)]);
+  }
+  for (const next of ["云帆物流有限公司 | 技术经理 | 2011年4月 - 2015年6月", "云帆物流有限公司\n技术经理\n2011年4月 - 2015年6月", "  云帆物流有限公司\n  技术经理 2011年4月 - 2015年6月"])
+    for (const last of ["• 主导网关重构", "• 主导网关重构，"])
+      expect(roles(normalizeImport(head + last + "\n" + next + "\n• 设计产品").fields), next).toEqual([
+        ["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 1], ["云帆物流有限公司", "技术经理", "2011年4月 - 2015年6月", 1]]);
+  const centered = normalizeImport(head + "• 主导网关重构\n" + " ".repeat(20) + "教育背景\n示例大学").fields;
+  expect(centered.template.education).toBe("示例大学");
+});
+
+test("work history in a table keeps its section position and heading", () => {
+  const { fields } = normalizeImport("EDUCATION\nState University\n\nWORK HISTORY\n| Company | Title | Period | Contribution |\n| --- | --- | --- | --- |\n| Acme | Engineer | 2019 - 2022 | Built tools. |\n\nPROJECTS\nTest helper");
+  expect(roles(fields)).toEqual([["Acme", "Engineer", "2019 - 2022", 1]]);
+  expect(versionText(version(fields)).split("\n").filter(line => /^(?:EDUCATION|WORK HISTORY|Experience|PROJECTS)$/.test(line)))
+    .toEqual(["EDUCATION", "WORK HISTORY", "PROJECTS"]);
 });
 
 test("a repeated standard section keeps its source heading and its sharing rule", () => {

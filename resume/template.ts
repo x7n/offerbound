@@ -1,4 +1,4 @@
-import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole, wrapsBullet } from "./roles.ts";
 import { dutyLabel, isPersonName, heading as chineseHeading, isPlace, labelKey, roleSummaryLabel, sectionKind, spacedProfile, toolLabel } from "./chinese.ts";
 import { z } from "zod";
 
@@ -223,8 +223,8 @@ export function skillPair(row: string) {
 // Only copy explicit values. Unrecognized text stays in the immutable source.
 export function readTemplate(text: string, segment = segmentExperience(text)) {
   const result = emptyTemplate();
-  const { blocks, assignments } = segment;
-  const ranges = [...blocks, ...assignments];
+  const { blocks, assignments, tables } = segment;
+  const ranges = [...blocks, ...assignments, ...tables];
   const work = new Map(ranges.map(({ start, end }) => [start, end]));
   let section = "profile";
   let sourceHeading = "";
@@ -402,6 +402,11 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       continue;
     }
     if (context === "job") break;
+    if (!context && i === end && wrapsBullet(lines, start, i)) {
+      if (!tools) body.push(row);
+      end = i + 1;
+      continue;
+    }
     const section = knownHeading(row);
     if (section && (depth || context !== "tools" || !/[:：]/.test(row))) break;
     if (depth) {
@@ -537,7 +542,7 @@ function datedAssignments(lines: string[], start: number) {
       }
       const from = i++;
       while (lines[i]?.trim() && !bullet.test(lines[i]) && !/^#+\s/.test(lines[i].trim()) &&
-             continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i)) i++;
+             (wrapsBullet(lines, from, i) || continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i))) i++;
       const excerpt = lines.slice(from, i).join("\n");
       stories.push({ excerpt, sourceLine: from + 1, contribution: excerpt.replace(bullet, "").trim() });
       i = next(i);
@@ -686,7 +691,7 @@ export function segmentExperience(source: string, section = "", local = false) {
       roleDepth = undefined;
     }
     const { title: h, job, employer } = classify(line, hasTitle, section, i === first);
-    if (h) {
+    if (h && !(start !== undefined && wrapsBullet(lines, start, i))) {
       flush(i);
       inferred = false;
       if (knownHeading(line)) roleDepth = undefined;
