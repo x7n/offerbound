@@ -158,8 +158,10 @@ export function SessionHistory({
         {s.finished} · {s.label} · {evaluationStatus(s.evaluated)}
       </strong>
       <small>
-        {s.design?.target ?? displayTarget(target(company, s), s.practiceLevel, s.practiceRole)} ·{" "}
-        {s.design
+        {s.design?.target ?? (s.submittedTarget
+          ? displayTarget(s.submittedTarget.label, s.practiceLevel, s.practiceRole)
+          : "Target not recorded")} ·{" "}
+        {s.question.type === "System design"
           ? "System design"
           : (s.origin?.label ??
             (s.story ? "Private story" : "Written response"))}{" "}
@@ -746,14 +748,16 @@ function BehavioralPractice({
   if (history) return <section className={styles.workspace}>
     {prompt}
     {history(busy)}
-    {!s.evaluated && <>
+    {!s.evaluated && (!s.submittedTarget
+      ? <p>Target not recorded. Restart this version to score a new draft.</p>
+      : <>
       <small>Scoring level · {s.practiceLevel}</small>
       <DefaultModel model={agent} />
       <button disabled={disabled || !canSend} onClick={() => setReview(consent)}>Score this submission</button>
       {approve}
       {cancelRequest}
       <p role="status">{message}</p>
-    </>}
+    </>)}
   </section>;
   return (
     <section className={"studio practice-session " + styles.workspace}>

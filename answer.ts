@@ -25,7 +25,8 @@ export function historicalRole(id: string, target: string) {
 export function behaviorSnapshot(s: Session, company?: Company): Session {
   if (!s.finished || s.question.type !== "Behavioral" || s.submittedTarget) return s;
   const previous = s.evaluations.at(-1);
-  const role = s.role && previous ? historicalRole(s.role, previous.target) : company?.roles.find(r => r.id === s.role);
+  const role = s.role && previous ? historicalRole(s.role, previous.target) : undefined;
+  if ((s.role && !role) || (!previous && !s.practiceLevel)) return s;
   const practiceLevel = s.practiceLevel ?? previous?.practiceLevel ??
     level.options.find(l => l.toLowerCase() === role?.level.trim().toLowerCase()) ?? "General";
   return {
@@ -115,21 +116,21 @@ export function behaviorScores(e: Evaluation) {
   }));
 }
 
-export function copyDraft(base: Session, id: string, value: Level, title?: string): Session {
+export function copyDraft(base: Session, id: string, value?: Level, title?: string): Session {
   return {
-    ...base, id, practiceLevel: value, practiceRole: title, needsLevel: undefined,
+    ...base, id, ...pinnedTarget({ value, title }),
     submittedTarget: undefined, finished: undefined, evaluated: undefined,
     evaluations: [], changes: [], receipts: undefined, revision: base.revision + 1,
     copiedRewrite: base.rewritten || undefined,
     design: base.design && {
-      ...base.design, reports: [], answer: { ...base.design.answer, level: value },
+      ...base.design, reports: [], answer: { ...base.design.answer, level: value ?? base.design.answer.level },
     },
   };
 }
 
 export function restartDraft(plan: Plan, company: Company | undefined, source: Session, current = source) {
   const sessions = pinDrafts(plan, company, current);
-  const { value = "General", title } = practiceTarget(plan, company, source);
+  const { value, title } = practiceTarget(plan, company, source);
   const existing = sessions.find(d => matchesDraft(d, source) && d.practiceLevel === value);
   if (existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return;
   const draft = copyDraft(source, existing?.id ?? crypto.randomUUID(), value, title);

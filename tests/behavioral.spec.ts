@@ -2101,3 +2101,31 @@ test("legacy behavioral scoring retains the evaluated role and level across rena
   ]);
   expect(restored.receipts).toMatchObject([{ outcome: "Failed", usage: { input: 12 } }]);
 });
+
+for (const type of ["Behavioral", "System design"]) test("text-only history restarts with no inferred target for " + type, async ({ page }) => {
+  const { roles, click, state } = await seed(page);
+  await page.evaluate(({ key, type }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const company = plan.companies[0];
+    Object.assign(company.roles[0], { level: "", title: "Renamed role" });
+    const q = company.questions[0];
+    q.type = type;
+    if (type === "System design") delete q.criteria;
+    company.sessions = [{ id: crypto.randomUUID(), question: q, role: company.roles[0].id,
+      label: "Standalone", answer: "Original submission", revision: 1,
+      finished: "2026-01-01", changes: [], evaluations: [] }];
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, type });
+  await page.reload();
+  await page.getByLabel("Filter by role").selectOption(roles[0].id);
+  await click(question.text);
+  await click("History (1)");
+  await click("View answer");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  await click("Restart from this version");
+  await expect(page.getByLabel("Target level")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Submit answer" })).toBeDisabled();
+  await page.getByLabel("Target level").selectOption("Senior");
+  await expect(page.getByRole("button", { name: "Submit answer" })).toBeEnabled();
+  expect((await state()).sessions.find((s: {finished?: string}) => s.finished).submittedTarget).toBeUndefined();
+});
