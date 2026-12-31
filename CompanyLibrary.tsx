@@ -104,7 +104,7 @@ const labels = {
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
 function QuestionFields({ company, q, names, tags }: { tags: Map<string,string>; company?: Company; q?: Prompt; names: Map<string, string> }) {
-  const [selectedTags,setTags] = useState(q?.tags ?? []);
+  const [selectedTags,setTags] = useState(q?.tags?.map(t => t.label) ?? []);
   const [categories, setCategories] = useState<string[]>(q?.categoryIds ?? []);
   const [all, setAll] = useState(q?.companies === "all" || (!q && !company));
   const [companies, setCompanies] = useState(Array.isArray(q?.companies) ? q.companies : company ? [company.id] : []);
@@ -274,10 +274,10 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   const entries = questionBank(plan, company);
   const tags = new Map<string,string>();
   for (const {question} of questionBank(plan))
-    for (const tag of question.tags ?? []) tags.set(tag,tag);
-  const filters = new Map([...categoryNames,...Array.from(tags,([tag]) => ["tag:"+tag,tag] as const)]);
+    for (const tag of question.tags ?? []) tags.set(tag.label,tag.id);
+  const filters = new Map([...categoryNames,...Array.from(tags,([label,id]) => [id,label+" · Shared tag"] as const)]);
   function inCategory(q:Prompt) {
-    return !category || q.categoryIds?.some(id => id === category) || q.tags?.some(tag => "tag:"+tag === category);
+    return !category || q.categoryIds?.some(id => id === category) || q.tags?.some(tag => tag.id === category);
   }
   const companyWide = !global && !round && query.companyWide === "1";
   const visible = entries.filter(({ question: q }) =>
@@ -424,7 +424,9 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
               criteria,
               companies,
               categoryIds,
-              tags: data.has("tags") ? data.getAll("tags").map(String) : undefined,
+              tags: data.has("tags") ? data.getAll("tags").map(String).map(label => ({
+                id: tags.get(label) ?? crypto.randomUUID(), label,
+              })) : undefined,
               source: get("source") || undefined,
               type,
               text: get("text"),
@@ -435,7 +437,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           return owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
         }}
       >
-        <QuestionFields tags={tags} company={owner} q={q} names={names} />
+        <QuestionFields tags={new Map(Array.from(tags.keys(), label => [label,label]))} company={owner} q={q} names={names} />
       </Editor>
     );
   }
@@ -571,7 +573,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
             )}
             {q.source && <small>Source · {q.source}</small>}
             {q.detail && <p className="response">{q.detail}</p>}
-            {!!q.tags?.length && <div className="question-tags">{q.tags.map(tag => <small key={tag}>{tag}</small>)}</div>}
+            {!!q.tags?.length && <div className="question-tags">{q.tags.map(tag => <small key={tag.id}>{tag.label}</small>)}</div>}
             {!!q.categoryIds?.length && <div className="question-tags">
               {q.categoryIds.map(id => <small key={id}>{categoryLabels[id]}</small>)}
             </div>}

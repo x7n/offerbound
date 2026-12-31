@@ -4,7 +4,7 @@ import { normalizeName } from "../NameLookup";
 import { defaults } from "../preferences";
 import { z } from "zod";
 import { practiceAssistance, reuse, signal, application, opening, practice, legacyPrompt, prompt, session, stage, type Round } from "../interviews";
-import { newestFirst, questions, type Plan } from "../plan";
+import { answerRubrics, newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
 import { assessments, consistentBehavior, consistentDesign, consistentStatus, consistentTarget, history, runbookHistory } from "./history";
@@ -57,6 +57,7 @@ const fullSession = company.shape.sessions.unwrap().element.safeExtend({
   practiceLevel: session.shape.practiceLevel, practiceRole: session.shape.practiceRole, parts: session.shape.parts,
 });
 const v2 = schema.extend({
+  answerRubrics: answerRubrics.optional(),
   questions: z.array(prompt).optional(), sessions: z.array(fullSession).optional(),
   versions: z.array(version.safeExtend({ savedAt: z.iso.datetime({ precision: 3 }) })),
   schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
@@ -140,6 +141,8 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         : item));
     groups.set(kind, rows);
   }
+  for (const [type, text] of Object.entries(data.answerRubrics ?? {}))
+    add("Answer rubrics", type, text);
   const openings = new Set<string>();
   type Story = { text: string; employer: string; role: string; title?: string };
   const versions = new Map<string, { name: string; number: number; stories: Map<string, Story> }>();
@@ -465,6 +468,7 @@ function exportSession(s: NonNullable<Plan["sessions"]>[number]) {
 export function project(plan: Plan, resumes: { drafts: unknown[]; versions: unknown[]; shared?: unknown }) {
   const data = v2.parse({
     ...header, schemaVersion: 2,
+    answerRubrics: plan.answerRubrics,
     questions: plan.questions,
     sessions: plan.sessions?.map(exportSession),
     companies: plan.companies.map(c => ({

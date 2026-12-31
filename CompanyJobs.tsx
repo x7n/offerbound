@@ -5,7 +5,7 @@ import { recordSubmission } from "./resume/store";
 import { SubmittedResume, VersionPicker } from "./SubmittedResume";
 import { Controls, useWatchResults } from "./Monitoring";
 import Intake, { PostingDetails } from "./Intake";
-import { findOpening, postingLink } from "./postings";
+import { findOpening, postingLink, readPosting } from "./postings";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useState } from "react";
@@ -138,8 +138,18 @@ export function ApplicationEditor({
             existing.role?.id !== assigned.id)
         )
           return "That posting is already saved under another target.";
+        // Generic careers pages can represent multiple distinct positions.
+        const manual =
+          link && !link.endpoint
+            ? company.openings?.find(
+                (o) =>
+                  o.role === assigned.id &&
+                  o.title === get("title") &&
+                  o.source === link.source,
+              )
+            : undefined;
         const added =
-          link && !existing
+          link && !existing && !manual
             ? {
                 id: crypto.randomUUID(),
                 role: assigned.id,
@@ -161,7 +171,11 @@ export function ApplicationEditor({
               : undefined,
             id: app?.id ?? crypto.randomUUID(),
             opening:
-              app?.opening ?? opening?.id ?? existing?.opening.id ?? added?.id,
+              app?.opening ??
+              opening?.id ??
+              existing?.opening.id ??
+              manual?.id ??
+              added?.id,
             role: assigned.id,
             title: get("title"),
             status: get("status") as Application["status"],
@@ -354,12 +368,50 @@ function OpeningEditor(ctx: Context & { listing?: Listing }) {
       <Roles roles={company.roles} />
       <label>
         Source or posting URL
-        <input required name="source" defaultValue={listing?.source} />
+        <input
+          required
+          name="source"
+          readOnly={!!listing}
+          defaultValue={listing?.source}
+        />
       </label>
       <DateSeen />
     </Editor>
   );
 }
+function PostingDescription({
+  opening,
+  company,
+  update,
+}: Context & { opening: Opening }) {
+  return (
+    <Editor
+      quiet
+      title="Read job description"
+      action="Read from Greenhouse"
+      submit={async () => {
+        const data = await readPosting(opening.source).catch(() => undefined);
+        if (!data)
+          return "Description unavailable. Check the original posting and try again.";
+        return update({
+          ...company,
+          openings: put(company.openings, {
+            ...opening,
+            description: data.description,
+            location: opening.location ?? data.location,
+          }),
+        });
+      }}
+    >
+      <p>
+        Read the public posting from Greenhouse to enable resume fit checks.
+        Only the board and posting ID are sent.
+      </p>
+      <small>{opening.source}</small>
+    </Editor>
+  );
+}
+
 function SavedOpenings(ctx: Context) {
   const { company } = ctx;
   return (
@@ -370,7 +422,8 @@ function SavedOpenings(ctx: Context) {
       </div>
       {!company.openings?.length && <p>No saved openings.</p>}
       {company.openings?.map((o) => {
-        const recorded = company.applications?.find((a) => a.opening === o.id);
+        const recorded =
+          company.applications?.filter((a) => a.opening === o.id) ?? [];
         const role = company.roles.find((r) => r.id === o.role);
         return (
           <article
@@ -392,17 +445,25 @@ function SavedOpenings(ctx: Context) {
                 Apply externally ↗
               </a>
             )}
-            {recorded && (
+            {!o.description && postingLink(o.source)?.endpoint && (
+              <PostingDescription {...ctx} opening={o} />
+            )}
+            {recorded.map((application) => (
               <Link
+                key={application.id}
                 href={
                   targetUrl(company, role) +
                   "&view=Applications&application=" +
-                  recorded.id
+                  application.id
                 }
               >
-                Application recorded
+                {recorded.length === 1
+                  ? "Application recorded"
+                  : applicationLabel(company, application) +
+                    " · " +
+                    application.status}
               </Link>
-            )}
+            ))}
             <ApplicationEditor {...ctx} opening={o} />
           </article>
         );

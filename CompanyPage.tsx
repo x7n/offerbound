@@ -63,6 +63,7 @@ export default function CompanyPage({
   const router = useRouter();
   const { areas, remaining, next, goal } = readiness(plan, company, role);
   const views = { Runbook, Questions, Openings, Applications };
+  const processRole = role ?? company.roles.find(r => r.id === plan.selectedRole) ?? company.roles[0];
   const view = String(router.query.view ?? (role ? "Process" : "Overview"));
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]
@@ -271,7 +272,8 @@ export default function CompanyPage({
       <nav aria-label="Company views" className={styles.tabs}>
         {["Overview","Process","Questions","Applications","Runbook","Openings"].map(v => (
           <Link key={v}
-            href={v === "Process" ? targetUrl(company,role ?? company.roles[0]) + "&view=Process" :
+            onNavigate={v === "Process" ? targetLink(navigation, company, processRole).onNavigate : undefined}
+            href={v === "Process" ? targetUrl(company,processRole) + "&view=Process" :
               v === "Overview" ? targetUrl(company) : targetUrl(company,role) + "&view=" + v}
             aria-current={v === view ? "page" : undefined}>
             {v === "Process" ? "Interview Process" : v}

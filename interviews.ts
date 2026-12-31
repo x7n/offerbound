@@ -49,7 +49,7 @@ export const legacyPrompt = z.object({
   focus: z.array(focus).optional(),
   criteria: z.array(z.string()).optional(),
   categoryIds: z.array(category).optional(),
-  tags: z.array(name).optional(),
+  tags: z.array(z.object({ id: z.uuid(), label: name })).optional(),
   companies: z.union([z.literal("all"), z.array(z.uuid()).min(1)]).optional(),
   text: nonblank,
   detail: z.string(),

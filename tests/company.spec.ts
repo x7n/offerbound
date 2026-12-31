@@ -23,13 +23,23 @@ test("empty setup, board search, repeat applications and contextual return", asy
   page,
 }, info) => {
   await page.route("https://boards-api.greenhouse.io/**", (route) =>
-    route.fulfill({
-      json: {
-        jobs: [
-          { id: 123, title: "Core Services", location: { name: "Remote" } },
-        ],
-      },
-    }),
+    route.request().url().endsWith("/jobs/123")
+      ? route.fulfill({
+          json: {
+            id: 123,
+            title: "Core Services",
+            company_name: "Beacon Systems",
+            content: "Build queues",
+            absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/123",
+          },
+        })
+      : route.fulfill({
+          json: {
+            jobs: [
+              { id: 123, title: "Core Services", location: { name: "Remote" } },
+            ],
+          },
+        }),
   );
   await page.goto("/targets");
   await page.getByText("Add target").click();
@@ -57,6 +67,12 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await dialog.getByRole("button", { name: "Save opening" }).click();
   await expect(dialog).toHaveCount(0);
   await tab(page, "Applications").click();
+  await button(page, "Read job description").click();
+  await button(page, "Read from Greenhouse").click();
+  await expect(dialog).toHaveCount(0);
+  expect((await state(page)).companies[0].openings?.[0].description).toBe(
+    "Build queues",
+  );
   for (const status of ["Closed", "Interviewing"]) {
     await page
       .locator("article")
@@ -81,6 +97,8 @@ test("empty setup, board search, repeat applications and contextual return", asy
     "Interviewing",
   ]);
   expect(records[1].opening).toBe(records[2].opening);
+  await page.getByRole("link", { name: /Core Services.*Interviewing/ }).click();
+  await expect(page).toHaveURL(new RegExp("application=" + records[2].id));
   await page.getByText("All targets").click();
   await page.getByLabel("Search targets").fill("Bea");
   await page.getByLabel("Filter by status").selectOption("Interviewing");
@@ -178,6 +196,11 @@ test("parallel appointments, independent copy, role chips, shared references and
   const copy = saved.roles[1].stages![0].interviews[0];
   expect(copy.id).not.toBe(interviews[0].id);
   expect(copy.prep).toBe("Review queues");
+  await tab(page, "Overview").click();
+  await tab(page, "Interview Process").click();
+  await expect(page.locator(".scopes [aria-current]")).toContainText(
+    "Backend Engineer",
+  );
   await tab(page, "Questions").click();
   await button(page, "Add question").click();
   await dialog.getByLabel("Question type").selectOption("Recruiter Screen");
@@ -205,6 +228,8 @@ test("parallel appointments, independent copy, role chips, shared references and
   await filter.press("ArrowDown");
   await filter.press("Enter");
   await expect(page.getByText("Why this team?")).toBeVisible();
+  await expect(page).toHaveURL(/category=/);
+  expect(page.url()).not.toContain("collab");
   await expect
     .poll(async () => (await state(page)).companies[0].questions?.[0].roles)
     .toEqual([roles[1].id, roles[0].id]);
@@ -226,4 +251,57 @@ test("parallel appointments, independent copy, role chips, shared references and
   await expect(page.getByText("Identify the customer impact")).toBeVisible();
   await expect(page.getByText("Queue service")).toHaveCount(0);
   await check(page);
+});
+
+test("backup restores shared rubric settings and protects conflicting edits", async ({
+  page,
+  browser,
+}, info) => {
+  await page.goto("/agents");
+  const answerRubrics = { Coding: "Check edge cases" };
+  await page.evaluate(
+    ({ key, answerRubrics }) => {
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          companies: [],
+          selected: null,
+          attempts: [],
+          answerRubrics,
+        }),
+      );
+    },
+    { key, answerRubrics },
+  );
+  await page.reload();
+  const pending = page.waitForEvent("download");
+  await button(page, "Download backup").click();
+  const file = await (await pending).path();
+  const fresh = await browser.newPage({ baseURL: info.project.use.baseURL });
+  await fresh.goto("/agents");
+  await fresh.getByLabel("Backup file").setInputFiles(file);
+  await fresh.getByLabel("I confirm the changes").check();
+  await button(fresh, "Restore backup").click();
+  await expect(fresh.getByText(/Restore complete/)).toBeVisible();
+  const activeKey = await fresh.evaluate(
+    (key) => key + "." + localStorage.getItem(key + ".generation"),
+    key,
+  );
+  expect(
+    await fresh.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).answerRubrics,
+      activeKey,
+    ),
+  ).toEqual(answerRubrics);
+  await fresh.evaluate((key) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.answerRubrics.Coding = "Local changes";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, activeKey);
+  await fresh.reload();
+  await fresh.getByLabel("Backup file").setInputFiles(file);
+  await expect(
+    fresh.getByText("Resolve conflicts before restoring."),
+  ).toBeVisible();
+  await fresh.close();
 });
