@@ -71,6 +71,10 @@ The rest stay with a note that the report predates the change.
 The report is an optional field, so the evaluation version stays at 6.
 Evaluations saved without it open as before, with no report or warning.
 
+If you have not saved an evaluation Runbook, results from an applied rewrite
+stay visible after the bundled default changes. A new evaluation uses the new
+default and does not reuse a pass from the earlier one.
+
 ## Verification and limits
 
 Automated tests cover the review, rewrite, recheck and apply journey on desktop
