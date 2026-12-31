@@ -169,6 +169,8 @@ test("changing question type keeps evaluation fields specific to the saved forma
   await type.selectOption("System design");
   await dialog.getByLabel("Design prompt").fill("Design a cache");
   await dialog.getByLabel("Constraints or areas to probe").fill("Bound latency");
+  expect((await save()).focus).toBeUndefined();
+  await edit();
   await dialog.getByText("Distributed cache", { exact: true }).click();
   const design = await save();
   expect(design.focus?.length).toBeGreaterThan(0);
@@ -178,7 +180,7 @@ test("changing question type keeps evaluation fields specific to the saved forma
   await category.fill("collab");
   await category.press("Enter");
   const behavioral = await save();
-  expect(behavioral).toMatchObject({ id: design.id, version: 2, detail: "", categoryIds: ["collaboration"] });
+  expect(behavioral).toMatchObject({ id: design.id, version: 3, detail: "", categoryIds: ["collaboration"] });
   expect(behavioral.focus).toBeUndefined();
   await edit();
   await dialog.getByText("Evaluation details").click();
@@ -225,3 +227,91 @@ test("editing retains only weights for remaining scoring rows", async ({ page })
   await dialog.getByLabel("Question type").selectOption("Coding");
   expect(await save()).toBeUndefined();
 });
+
+for (const type of ["Behavioral", "System design"]) {
+  test("Company Questions add and edit " + type + " with one category picker", async ({ page }, info) => {
+    const id = () => crypto.randomUUID();
+    const key = "offerbound.plan.v2";
+    const role = { id: id(), title: "Platform Engineer", level: "Senior", location: "" };
+    const design = type === "System design";
+    const legacy = {
+      id: id(), type, roles: [role.id], text: design ? "Design stable retries" : "Resolve a conflict",
+      detail: "Explain the trade-offs", tags: [{ id: id(), label: "Collaboration" }],
+      ...(design ? { focus: [{ topic: "Availability", check: "Bound retries", priority: "Required",
+        Junior: "", Senior: "Use backoff", Staff: "" }] } : { categoryIds: ["collaboration"] }),
+    };
+    const answer = "We set a retry budget.";
+    const session = { id: id(), question: legacy, label: "Standalone", role: role.id, answer,
+      revision: 1, finished: "2026-05-06", changes: [], evaluations: [
+        { id: id(), answer, revision: 1, rubric: 1, runbook: 2, target: "Senior", complete: true, findings: [] },
+      ] };
+    const company = { id: id(), name: "Maple", roles: [role], questions: [legacy], sessions: [session] };
+    await page.goto("/");
+    await page.evaluate(({ key, company }) => localStorage.setItem(key, JSON.stringify({
+      companies: [company], selected: company.id, attempts: [],
+    })), { key, company });
+    await page.goto("/targets?company=" + company.id + "&view=Questions");
+    const dialog = page.getByRole("dialog");
+    const picker = dialog.getByLabel("Find a category");
+    const checkPicker = async () => {
+      await expect(dialog.getByPlaceholder("Type to find a category")).toHaveCount(1);
+      await expect(dialog.getByText(/Shared category tags|Choose a shared tag/)).toHaveCount(0);
+      await expect(dialog.getByRole("group", { name: "Categories Optional" })).toBeVisible();
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    };
+    const edit = (text: string) => page.locator("article").filter({ hasText: text }).getByText("Edit question").click();
+    const save = async () => {
+      await dialog.getByText("Save question").click();
+      await expect(dialog).toBeHidden();
+      return page.evaluate(key => JSON.parse(localStorage.getItem(key)!).companies[0], key);
+    };
+    await page.getByRole("button", { name: "Add question" }).click();
+    await dialog.getByLabel("Question type").selectOption(type);
+    await checkPicker();
+    const text = design ? "Design a delivery queue" : "How did you lead a migration?";
+    await dialog.getByLabel("Prompt").fill(text);
+    await dialog.getByLabel("Source (optional)").fill("Interview guide");
+    await dialog.getByLabel("Find a role").fill("Platform");
+    await dialog.getByLabel("Find a role").press("Enter");
+    if (design) {
+      await expect(dialog.getByText(/Question focus|Distributed cache|Analytics dashboard|Reliability and guarantees|Preview evaluation brief/)).toHaveCount(0);
+      await expect(dialog.locator('[name="focus"], [name="criteria"]')).toHaveCount(0);
+      await dialog.getByLabel("Constraints or areas to probe").fill("Bound queue depth");
+    } else {
+      await picker.fill("collab");
+      await picker.press("Enter");
+      await expect(picker).toBeFocused();
+      await picker.click();
+      await dialog.getByRole("option", { name: "Delivering results" }).click();
+      await dialog.getByLabel("Remove Delivering results").click();
+      await picker.fill("owner");
+      await picker.press("Enter");
+    }
+    await dialog.screenshot({ path: info.outputPath("add.png") });
+    const added = (await save()).questions.find((q: { text: string }) => q.text === text);
+    expect(added).toMatchObject({ type, companies: [company.id], roles: [role.id], source: "Interview guide" });
+    expect(added.tags).toBeUndefined();
+    expect(added.focus).toBeUndefined();
+    await page.reload();
+    await edit(text);
+    await checkPicker();
+    await expect(dialog.getByLabel("Prompt")).toHaveValue(text);
+    await expect(dialog.getByLabel("Source (optional)")).toHaveValue("Interview guide");
+    if (design) {
+      await expect(dialog.getByLabel("Constraints or areas to probe")).toHaveValue("Bound queue depth");
+    } else {
+      await expect(dialog.getByLabel("Remove Collaboration", { exact: true })).toBeVisible();
+      await expect(dialog.getByLabel("Remove Ownership & initiative")).toBeVisible();
+      await expect(dialog.getByLabel("Remove Delivering results")).toHaveCount(0);
+    }
+    await dialog.getByText("Cancel").click();
+    await edit(legacy.text);
+    await checkPicker();
+    if (design) await expect(dialog.getByLabel("Availability check")).toHaveValue("Bound retries");
+    else await expect(dialog.getByLabel("Remove Collaboration · Shared tag")).toBeVisible();
+    await dialog.getByLabel("Source (optional)").fill("Updated guide");
+    const saved = await save();
+    expect(saved.questions.find((q: { id: string }) => q.id === legacy.id)).toMatchObject(legacy);
+    expect(saved.sessions).toEqual([session]);
+  });
+}

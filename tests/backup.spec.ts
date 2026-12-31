@@ -2365,7 +2365,10 @@ test("private question tags share one record and restore company practice", asyn
   await expect(page.getByText(legacy.text)).toBeVisible();
   await click("Edit question");
   await dialog.getByLabel("Question type").selectOption("Coding");
-  await expect(categories).toHaveCount(0);
+  await expect(categories).toHaveCount(1);
+  await categories.click();
+  await expect(dialog.getByRole("option", { name: "Collaboration" })).toHaveCount(0);
+  await categories.press("Escape");
   await click("Cancel");
   await page.goto("/agents");
   const data = JSON.parse(await download(page));
@@ -2387,7 +2390,10 @@ test("private question tags share one record and restore company practice", asyn
   await page.locator("article").filter({ hasText: shared.text }).getByText("Edit question").click();
   await click("Remove Studio 79");
   await dialog.getByLabel("Question type").selectOption("System design");
-  await expect(categories).toHaveCount(0);
+  await expect(categories).toHaveCount(1);
+  await categories.click();
+  await expect(dialog.getByRole("option", { name: "Collaboration" })).toHaveCount(0);
+  await categories.press("Escape");
   await click("Save question");
   await expect(page.getByText(shared.text)).toHaveCount(0);
   await page.goto("/agents");

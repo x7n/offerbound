@@ -1,18 +1,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+// Keep free-form labels distinct from built-in category IDs in one picker.
+const tagPrefix = "tag:";
+export const tagKey = (label: string) => tagPrefix + label;
+export const tagLabel = (key: string) => key.slice(tagPrefix.length);
+
 export function QuestionTags({
   name, options, selected, onChange, labelsById,
 }: {
-  name: "categoryFilter" | "categoryIds" | "companies" | "roles" | "tags";
+  name: "categoryFilter" | "categoryIds" | "companies" | "roles";
   options: Map<string, string>;
   labelsById?: ReadonlyMap<string, string>;
   selected: string[];
   onChange: (ids: string[]) => void;
 }) {
-  const tags = name === "tags";
-  const categories = name === "categoryIds" || name === "categoryFilter" || tags;
+  const authoring = name === "categoryIds";
+  const categories = authoring || name === "categoryFilter";
   const roles = name === "roles";
-  const label = tags ? "Search shared categories" : roles ? "Find a role" : categories ? "Find a category" : "Find another company";
+  const label = roles ? "Find a role" : categories ? "Find a category" : "Find another company";
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -20,17 +25,19 @@ export function QuestionTags({
   const [active, setActive] = useState(-1);
   const search = query.trim().toLowerCase();
   const expanded = open && (categories || roles || !!search);
-  const identity = (key: string) => tags ? key.toLowerCase() : key;
+  const identity = (key: string) => authoring ? key.toLowerCase() : key;
   const selectedKeys = new Set(selected.map(identity));
   const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
     !selectedKeys.has(identity(key)) && (labelsById?.get(key) ?? title.toLowerCase()).includes(search),
-  ).slice(0, name === "categoryIds" || name === "companies" ? 6 : undefined) : [];
-  if ((tags || labelsById) && search) {
-    const exact = matches.findIndex(([key]) => (tags ? identity(key) : labelsById?.get(key)) === search);
+  ) : [];
+  if ((authoring || labelsById) && search) {
+    const exact = matches.findIndex(([key, title]) => (labelsById?.get(key) ?? title.toLowerCase()) === search);
     if (exact > 0) matches.unshift(...matches.splice(exact, 1));
   }
-  if (tags && search && !selectedKeys.has(search) && !Array.from(options.keys()).some(tag => identity(tag) === search))
-    matches.push([query.trim(), "Add “" + query.trim() + "”"]);
+  if (authoring || name === "companies") matches.splice(6);
+  if (authoring && search && !selectedKeys.has(tagKey(search)) &&
+      !Array.from(options.values()).some(label => label.toLowerCase() === search))
+    matches.push([tagKey(query.trim()), "Add “" + query.trim() + "”"]);
   const highlight = expanded && matches[active] ? id + "-" + active : undefined;
   useEffect(() => {
     if (highlight) document.getElementById(highlight)?.scrollIntoView({ block: "nearest" });
@@ -53,7 +60,9 @@ export function QuestionTags({
       <div className="question-tags" aria-live="polite">
         {selected.map(key => (
           <span key={key}>
-            <input type="hidden" name={name} value={key} />
+            {authoring && key.startsWith(tagPrefix)
+              ? <input type="hidden" name="tags" value={tagLabel(key)} />
+              : <input type="hidden" name={name} value={key} />}
             <button type="button" aria-label={"Remove " + (options.get(key) ?? key)} onClick={() => toggle(key)}>
               {(options.get(key) ?? key)} <span aria-hidden="true">×</span>
             </button>

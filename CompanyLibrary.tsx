@@ -6,7 +6,7 @@ import Link from "next/link";
 import { canPractice, matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
 import { setupOrigin, setupUrl } from "./readiness";
 import { categoryLabels, criteria, scoringNames } from "./runbook";
-import { QuestionTags } from "./QuestionTags";
+import { QuestionTags, tagKey, tagLabel } from "./QuestionTags";
 import { pinDrafts, restartDraft } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useEffect, useState } from "react";
@@ -96,14 +96,15 @@ export function Runbook({ company, update, plan, save }: Context & Pick<Workspac
   );
 }
 const categoryNames = new Map(Object.entries(categoryLabels));
+const scoringLabels = new Set(Array.from(categoryNames.values(), label => label.toLowerCase()));
 const labels = {
   "Recruiter Screen": ["Recruiter prompt","Context (optional)"],
   Behavioral: ["Prompt"],
   "System design": ["Design prompt", "Constraints or areas to probe"],
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
-function QuestionFields({ company, q, names, tags }: { tags: Map<string,string>; company?: Company; q?: Prompt; names: Map<string, string> }) {
-  const [selectedTags,setTags] = useState(q?.tags?.map(t => t.label) ?? []);
+function QuestionFields({ company, q, names, tags }: { tags: ReadonlyMap<string, { label: string }>; company?: Company; q?: Prompt; names: Map<string, string> }) {
+  const [selectedTags, setTags] = useState(q?.tags?.map(t => t.label) ?? []);
   const [categories, setCategories] = useState<string[]>(q?.categoryIds ?? []);
   const [all, setAll] = useState(q?.companies === "all" || (!q && !company));
   const [companies, setCompanies] = useState(Array.isArray(q?.companies) ? q.companies : company ? [company.id] : []);
@@ -112,6 +113,15 @@ function QuestionFields({ company, q, names, tags }: { tags: Map<string,string>;
   const [prompt, setPrompt] = useState(q?.text ?? "");
   const [details, setDetails] = useState<Partial<Record<Prompt["type"], string>>>(q ? { [q.type]: q.detail } : {});
   const [type, setType] = useState<Prompt["type"]>(q?.type ?? "Behavioral");
+  const behavioral = type === "Behavioral";
+  const options = new Map(behavioral ? categoryNames : []);
+  // A shared tag can have the same label as a scoring category.
+  const addTag = (label: string) => {
+    const duplicate = behavioral && scoringLabels.has(label.toLowerCase());
+    options.set(tagKey(label), duplicate ? label + " · Shared tag" : label);
+  };
+  tags.forEach(tag => addTag(tag.label));
+  selectedTags.forEach(addTag);
   const detail = details[type] ?? "";
   const setDetail = (value: string) => setDetails({ ...details, [type]: value });
   return (
@@ -146,7 +156,7 @@ function QuestionFields({ company, q, names, tags }: { tags: Map<string,string>;
           onChange={(e) => setDetail(e.target.value)}
         />
       </label>}
-      {type === "System design" && (
+      {q && type === "System design" && (
         <DesignFocus
           items={items}
           set={setItems}
@@ -155,17 +165,14 @@ function QuestionFields({ company, q, names, tags }: { tags: Map<string,string>;
         />
       )}
       <label>Source (optional)<input name="source" defaultValue={q?.source} /></label>
-      {type === "Behavioral" && (
-        <fieldset className="question-field">
-          <legend>Categories <small>Optional</small></legend>
-          <QuestionTags name="categoryIds" options={categoryNames}
-            selected={categories} onChange={setCategories} />
-        </fieldset>
-      )}
       <fieldset className="question-field">
-        <legend>Shared category tags</legend>
-        <QuestionTags name="tags" options={tags} selected={selectedTags} onChange={setTags} />
-        <small>Choose a shared tag or enter a new one.</small>
+        <legend>Categories <small>Optional</small></legend>
+        <QuestionTags name="categoryIds" options={options}
+          selected={[...(behavioral ? categories : []), ...selectedTags.map(tagKey)]}
+          onChange={keys => {
+            if (behavioral) setCategories(keys.filter(key => categoryNames.has(key)));
+            setTags(keys.filter(key => !categoryNames.has(key)).map(tagLabel));
+          }} />
       </fieldset>
       <fieldset className="question-field">
         <legend>Companies</legend>
@@ -288,10 +295,8 @@ export function questionView(
     }
   }
   const filters = new Map(categoryNames);
-  const tagOptions = new Map<string, string>();
   for (const { id, label } of tags.values()) {
     filters.set(id, label + " · Shared tag");
-    tagOptions.set(label, label);
   }
   const filterTag = labelsById.get(requestedCategory);
   const category = filterTag ? tags.get(filterTag)!.id :
@@ -345,14 +350,14 @@ export function questionView(
     return { open, selectionKey };
   }
   return { global, target, round, role, type, requestedCategory, label, tags, labelsById, bank,
-    snapshots, filters, tagOptions, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve };
+    snapshots, filters, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve };
 }
 
 export function Questions({ company, plan, save, update, triggerOnly, origin, bankView, entry }: BankProps) {
   const router = useRouter();
   const { query, pathname } = router;
   const { global, target, round, role, type, requestedCategory, label, tags, labelsById, bank,
-    snapshots, filters, tagOptions, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve } =
+    snapshots, filters, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve } =
     bankView ?? questionView(plan, company, router);
   const [{ open, selectionKey }] = useState(() => entry ?? resolve());
   const visibleIds = new Set(visible.map(({ question }) => question.id));
@@ -493,7 +498,7 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
           return saved;
         }}
       >
-        <QuestionFields tags={tagOptions} company={owner} q={q} names={names} />
+        <QuestionFields tags={tags} company={owner} q={q} names={names} />
       </Editor>
     );
   }
