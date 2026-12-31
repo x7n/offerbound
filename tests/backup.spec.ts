@@ -22,9 +22,10 @@ async function inspect(page: Page, data: unknown, keyboard = false) {
 }
 
 async function download(page: Page) {
+  const button = page.getByRole("button", { name: "Download backup" });
+  await expect(button).toBeEnabled();
   const pending = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download backup" }).focus();
-  await page.keyboard.press("Enter");
+  await button.press("Enter");
   const file = await pending;
   expect(file.suggestedFilename()).toBe("offerbound-backup-v2.json");
   return readFile(await file.path(), "utf8");

@@ -87,6 +87,7 @@ test("paste on Today, open role setup and reuse canonical posting across views",
     .click();
   await page.getByText("Job description").click();
   expect(await page.locator(".response").innerText()).toBe(description);
+  await page.getByRole("button", { name: "Targets menu" }).click();
   await page.getByRole("link", { name: "All openings" }).click();
   await expect(page).toHaveURL("/openings");
   await expect(

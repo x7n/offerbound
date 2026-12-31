@@ -21,8 +21,7 @@ people edit there. A summary elsewhere links to the same record.
 | Section | Local navigation | Why open it? |
 | --- | --- | --- |
 | Today | Daily plan, Readiness | Decide what to do next. |
-| Targets | Companies, Roles, Goals | Choose a direction early. |
-| Openings | Pipeline, Job detail | Review a posting and prepare to apply. |
+| Targets | Companies, Roles, Goals, [Openings](#openings-and-applications) | Choose a direction and review postings. |
 | Applications | Status list, Interviews, Offers | Track interview rounds. |
 | Resume | Saved resumes, [other areas](#resume) | Reuse evidence. |
 | Question Bank | Private and starter questions | Practice and review work. |
@@ -30,10 +29,10 @@ people edit there. A summary elsewhere links to the same record.
 
 ### Today
 
-- **Daily plan** owns today's order, time blocks and deferrals. Lead with
-  one next action, its reason and the time available. Follow with upcoming
-  interviews and remaining work. On an empty day offer Add a target and
-  Start practice. Neither requires connecting an agent.
+- **Daily plan** owns today's order, time blocks and deferrals. Follow the
+  [Today agenda](../README.md#applications-and-today) for priority order.
+  On a first visit, offer Set a target and Start practice. Neither requires
+  connecting an agent.
 - **Readiness** summarizes Practice by goal and skill. Show the latest
   assessment date, count of assessed attempts for the selected goal and
   skill, and a link to those sessions. Use the same filters as Practice.
@@ -119,7 +118,8 @@ people edit there. A summary elsewhere links to the same record.
 ## Shell and wayfinding
 
 **Desktop.** Place the persistent section links beside the brand. Mark
-the current section by path so company views stay under Targets. Follow with
+the current section by path so company views and `/openings` stay under
+Targets. Keep Settings at the right edge. Follow with
 local links, then the page heading and primary action. On detail pages
 show the parent trail, for example Targets / Northstar / Roles / Staff
 Infrastructure. Keep sibling views close to their record.
@@ -133,9 +133,10 @@ Use the same rule for job detail views. Never require a horizontal swipe
 to discover a destination.
 
 **Navigation state.** Give each section, local view and record a direct
-link. Use links for destinations and buttons for actions. From Today,
-opening an interview selects Applications. Back restores the original day, scroll
-position and focus. Preserve filters when returning to a list. On a direct
+link. Use links for destinations and buttons for actions. For interview links from
+Today, see [Applications and Today](../README.md#applications-and-today).
+Back restores the original day, scroll position and focus. Preserve filters
+when returning to a list. On a direct
 visit without history, offer the canonical parent. If a record becomes
 unavailable, show a safe return link without exposing private details.
 
@@ -192,7 +193,7 @@ on dark backgrounds.
 | Family | Components and states |
 | --- | --- |
 | Shell | Header, section links, local disclosure, breadcrumb, focus bar |
-| Today | Next-action hero, daily queue, readiness bars with text values |
+| Today | Agenda, hero, readiness bars with text values |
 | Collections | Filters, company, question list, pipeline card, stage list |
 | Detail | Record header, related links, evidence picker, source preview |
 | Practice | Prompt, response editor, timer, assessment, attempt history |

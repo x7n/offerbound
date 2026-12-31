@@ -38,13 +38,12 @@ test("the static Prism mark and favicon follow the theme without moving the head
   await expect(page).toHaveURL("/");
 });
 
-test("all seven sections follow Settings at narrow and desktop widths", async ({
+test("all six sections follow Settings at narrow and desktop widths", async ({
   page,
 }) => {
   const sections = [
     ["/", "Today"],
     ["/targets", "Targets"],
-    ["/openings", "Openings"],
     ["/applications", "Applications"],
     ["/experience", "Resume"],
     ["/practice", "Question Bank"],
@@ -54,7 +53,7 @@ test("all seven sections follow Settings at narrow and desktop widths", async ({
   for (const theme of ["light", "dark"]) {
     await page.goto("/agents");
     await page.getByLabel("Appearance").selectOption(theme);
-    for (const [path, label] of sections) {
+    for (const [path, label] of [...sections, ["/openings", "Targets"]]) {
       await page.goto(path);
       await expect(page.locator("main h1").first()).toBeVisible();
       await expect(nav.getByRole("link")).toHaveText(sections.map(([, name]) => name));
@@ -99,4 +98,37 @@ test("a fresh browser starts light and honors each saved appearance across reloa
         effective === "light" ? "rgb(247, 245, 242)" : "rgb(23, 21, 26)");
     }
   }
+});
+
+test("Targets opens the Openings page by keyboard and restores focus on Escape", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Sections" });
+  const menu = nav.getByRole("button", { name: "Targets menu" });
+  const openings = nav.getByRole("link", { name: "Openings" });
+  await nav.getByRole("link", { name: "Targets" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(openings).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.press("Space");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("link", { name: "Applications" })).toBeFocused();
+  await expect(openings).toBeHidden();
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/openings");
+  await expect(page.locator("h1")).toBeFocused();
+  await expect(nav.locator("[aria-current]")).toHaveText("Targets");
+  await expect(openings).toBeHidden();
+  const bank = nav.getByRole("link", { name: "Question Bank" });
+  await bank.hover();
+  await expect(nav.locator("[aria-current]")).not.toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+  await expect(bank).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
 });

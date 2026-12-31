@@ -726,7 +726,8 @@ test("same-day application interviews keep distinct labels and evidence", async 
     "Coding · " + third,
   );
   await view("Today");
-  await expect(page.locator(".hero h2")).toContainText("Coding · " + third);
+  await expect(page.locator(".hero h2")).toHaveText("Coding");
+  await expect(page.locator(".hero p")).toContainText(third);
   await view("Open preparation");
   await click("Start practice");
   await field("Activity").selectOption("Reuse saved attempt");
@@ -820,7 +821,7 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   );
   await click("Cancel");
   await view("Today");
-  await expect(page.locator(".hero h2")).toHaveText("Practice Coding");
+  await expect(page.locator(".hero h2")).toHaveText("Coding");
   await expect(page.locator(".hero")).toContainText("Core · Interview 1");
   await page.locator("header").getByText("Applications").click();
   await page.getByRole("link", { name: /2035-10-10/ }).click();

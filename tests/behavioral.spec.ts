@@ -108,13 +108,40 @@ async function seed(page: Page, named = false, debrief?: string) {
     );
   return { click, state, roles, url, stages, alternate };
 }
+test("Today pairs the newest saved question with the paused round", async ({ page }) => {
+  const { roles, stages, url } = await seed(page);
+  const sessions = ["First", "Second", "Third"].map(text => ({
+    id: crypto.randomUUID(), role: roles[0].id, label: "Standalone",
+    question: { ...question, id: crypto.randomUUID(), text },
+    answer: text + " answer", revision: 1, evaluations: [], changes: [],
+  }));
+  const round = stages[0].interviews[1];
+  const paused = {
+    id: crypto.randomUUID(), role: roles[0].id, round: round.id, name: round.name,
+    kind: "New practice", source: "Self", prompt: "A difficult decision", notes: "My draft",
+    date: "2026-01-01", paused: true, assistance: "",
+  };
+  await page.evaluate(({ key, sessions, paused }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(plan.companies[0], { sessions, practice: [paused] });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, sessions, paused });
+  await page.goto("/");
+  const drafts = page.getByRole("link", { name: "Resume draft" });
+  await expect(drafts).toHaveCount(2);
+  await expect(drafts.first()).toHaveAttribute("href", url + "&view=Questions&draft=" + sessions[2].id);
+  await expect(drafts.last()).toHaveAttribute("href", url + "#round-" + round.id);
+  await drafts.first().click();
+  await expect(page.getByLabel("Your response")).toHaveValue("Third answer");
+});
+
 test("leaving a standalone draft from Today retains the role filter", async ({ page }) => {
   const { roles, click } = await seed(page);
   await page.getByLabel("Filter by role").selectOption(roles[1].id);
   await page.getByText("Other team").locator("..").getByText("Practice question").click();
   await page.getByLabel("Your response").fill("Standalone answer");
   await page.goto("/");
-  await page.locator(".hero").getByRole("link", { name: "Resume practice" }).click();
+  await page.getByRole("link", { name: "Resume draft" }).click();
   await expect(page.getByLabel("Your response")).toHaveValue("Standalone answer");
   await click("Back to questions");
   await expect(page.getByLabel("Filter by role")).toHaveValue(roles[1].id);
@@ -129,7 +156,7 @@ test("Today returns to the exact question draft and clears its link on finish", 
   await click("Practice question");
   await page.getByLabel("Your response").fill("Second round only");
   await page.goto("/");
-  await page.locator(".hero").getByRole("link", { name: "Resume practice" }).click();
+  await page.getByRole("link", { name: "Resume draft" }).click();
   await expect(page.getByLabel("Your response")).toHaveValue("Second round only");
   await page.reload();
   await expect(page.getByLabel("Your response")).toHaveValue("Second round only");
@@ -904,6 +931,33 @@ test("BP: failed reassessment and rewrite retain usage and completed feedback", 
   expect(session.safeParse(record).success).toBe(false);
 });
 
+test("Today distinguishes matching design drafts by saved constraints without revealing notes", async ({ page }) => {
+  const sessions = ["FIFO delivery", "Priority delivery"].map(detail => ({
+    id: crypto.randomUUID(), label: "Standalone",
+    question: { ...question, id: crypto.randomUUID(), type: "System design", text: "Design a queue", detail },
+    answer: "Private notes for " + detail, revision: 1, evaluations: [], changes: [],
+  }));
+  await page.goto("/");
+  const showDrafts = async () => {
+    await page.evaluate(({ key, sessions }) => localStorage.setItem(key, JSON.stringify({
+      companies: [], selected: null, attempts: [], sessions,
+    })), { key, sessions });
+    await page.goto("/");
+  };
+  await showDrafts();
+  const drafts = page.getByRole("region", { name: "Pick up where you left off" });
+  await expect(drafts.locator("small")).toHaveText([/Priority delivery$/, /FIFO delivery$/]);
+  await expect(drafts).not.toContainText("Private notes");
+  await drafts.getByRole("article").filter({ hasText: "FIFO delivery" }).getByRole("link").click();
+  await expect(page.getByLabel("Design notes")).toHaveValue("Private notes for FIFO delivery");
+
+  sessions[1].question.detail = "FIFO delivery";
+  await showDrafts();
+  await expect(drafts.locator("small")).toHaveText([/Draft 1$/, /Draft 2$/]);
+  await expect(drafts).not.toContainText("Private notes");
+  await expect(drafts.getByRole("link").first()).toHaveAttribute("href", "/practice?draft=" + sessions[1].id);
+});
+
 test("QB: changing type keeps distinct drafts for the same question", async ({
   page,
 }) => {
@@ -933,6 +987,14 @@ test("QB: changing type keeps distinct drafts for the same question", async ({
   await card.getByText("Resume practice").click();
   await expect(page.getByLabel("Design notes")).toHaveValue("Partition by region.");
   expect((await state()).sessions).toHaveLength(2);
+  await page.goto("/");
+  const drafts = page.getByRole("region", { name: "Pick up where you left off" });
+  await expect(drafts.locator("strong")).toHaveText([question.text, question.text]);
+  await expect(drafts.locator("small")).toHaveText([
+    /Standalone · System design$/, /Standalone · Behavioral$/,
+  ]);
+  await drafts.getByRole("link", { name: "Resume draft" }).last().click();
+  await expect(page.getByLabel("Your response")).toHaveValue("Updated answer.");
 });
 
 test("PH: reordered interviews use their position at finish", async ({ page }) => {
@@ -950,9 +1012,15 @@ test("PH: reordered interviews use their position at finish", async ({ page }) =
   await click("Practice question");
   await page.getByLabel("Your response").fill(answer);
   await reorder();
+  const label = "Leadership · Stage 1 · Onsite · Interview 2";
+  await page.goto("/");
+  const drafts = page.getByRole("region", { name: "Pick up where you left off" });
+  await expect(drafts).toContainText(label);
+  await drafts.getByRole("link", { name: "Resume draft" }).click();
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  await page.goto(url);
   await browse.last().click();
   await click("Resume practice");
-  const label = "Leadership · Stage 1 · Onsite · Interview 2";
   await expect(page.locator(".practice-session")).toContainText(label);
   await click("Finish practice");
   const saved = await state();

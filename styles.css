@@ -106,10 +106,7 @@ button {
 }
 header .bar {
   min-height: 56px;
-  padding-block: 6px;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 4px 20px;
+  gap: 0 44px;
 }
 a,
 button,
@@ -150,7 +147,6 @@ nav a {
   gap: 4px;
   font-size: var(--compact);
 }
-header nav svg { width: 14px; }
 nav a:is(:hover, [aria-current]) {
   background: var(--accent-bg);
   color: var(--accent);
@@ -168,6 +164,7 @@ nav a:is(:hover, [aria-current]) {
   padding: 10px;
 }
 .skip:focus {
+  z-index: 1;
   top: 0;
 }
 :focus-visible {
@@ -758,13 +755,6 @@ main > .watch-report { margin: 14px 0; }
 .practice-session > h2 { margin-top: 1.25rem; }
 .practice-session article button + button { margin-top: 8px; }
 
-@media (max-width: 44rem) {
-  header nav a { padding-inline: 7px; }
-}
-@media (max-width: 21rem) {
-  header nav a { padding-inline: 5px; font-size: .75rem; }
-}
-
 .status {
   display: inline-flex;
   align-items: center;
@@ -1163,3 +1153,95 @@ span.agent-chip { background: var(--canvas); }
 .question-list > .actions:first-child { margin-top: 0; align-items: center; }
 .question-list > .actions h2 { margin: 0; }
 .question-list .record > small + .actions { margin-top: 10px; }
+
+header nav { flex: 1; gap: 0 24px; }
+header nav a {
+  padding: 22px 0 19px;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  font-size: .9375rem;
+}
+header nav a:is(:hover, [aria-current]) {
+  background: transparent;
+}
+header nav a[aria-current] { border-bottom-color: currentColor; }
+header nav a[href="/agents"] { margin-left: auto; gap: 7px; }
+header nav svg { width: 17px; }
+.target-nav { display: flex; align-items: center; }
+.target-nav button {
+  background: transparent;
+  color: var(--muted);
+  padding: 0 5px;
+  anchor-name: --targets;
+}
+.target-nav button:hover { background: var(--accent-bg); }
+#target-menu {
+  margin: 0;
+  inset: auto;
+  position-anchor: --targets;
+  top: anchor(bottom);
+  left: anchor(center);
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  padding: 6px;
+}
+#target-menu a { padding: 10px 16px; }
+@supports not (top: anchor(bottom)) {
+  #target-menu { inset: 100px auto auto 50%; }
+}
+@media (max-width: 980px) {
+  header .bar { display: block; position: relative; padding-top: 8px; }
+  header .brand { width: fit-content; }
+  header nav { gap: 0 16px; }
+  header nav a { padding: 9px 0 6px; }
+  header nav a[href="/agents"] { position: absolute; right: 0; top: 8px; }
+}
+@media (max-width: 520px) {
+  header nav { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 0 12px; }
+  header nav a { width: fit-content; font-size: .875rem; }
+  header nav a[href="/practice"] { grid-column: span 2; }
+}
+.agenda { margin-bottom: 24px; font-size: 1rem; }
+.agenda-title, .agenda-list article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.agenda-title time, .agenda small { color: var(--muted); font-size: .9375rem; }
+.agenda h1, .agenda h2 {
+  font: 600 1.625rem/1.2 Georgia, serif;
+  color: var(--heading);
+  letter-spacing: -.035em;
+  margin: 0;
+}
+.agenda h1 { font-size: clamp(2.125rem, 5vw, 2.75rem); }
+.agenda section { margin-top: 26px; }
+.agenda section > p { margin: 6px 0; }
+.agenda .hero, .agenda-list {
+  margin: 12px 0 0;
+  border-radius: 5px;
+  border-color: var(--line);
+}
+.agenda .hero { min-height: 305px; border-top: 3px solid var(--accent); }
+.agenda .hero h2 { font-size: clamp(1.94rem, 4vw, 2.44rem); margin: 7px 0; }
+.agenda .hero p { margin: 4px 0 18px; font-size: 1rem; }
+.agenda .hero .caption { color: light-dark(var(--progress), var(--hero-accent)); }
+.agenda-list { border: 1px solid var(--line); background: var(--panel); padding: 4px clamp(16px, 3vw, 26px); }
+.agenda .hero:has(+ .agenda-list) { border-radius: 5px 5px 0 0; }
+.agenda .hero + .agenda-list { margin-top: 0; border-top: 0; border-radius: 0 0 5px 5px; }
+.agenda-list article { padding-block: 16px; }
+.agenda-list article + article { border-top: 1px solid var(--line); }
+.agenda-list article > div { flex: 1 1 16rem; }
+.agenda-list strong { font-size: 1.125rem; }
+.agenda-list strong span { color: var(--caution); margin-right: 10px; }
+.agenda-list small { display: block; margin-top: 4px; }
+.agenda-list .secondary { border: 1px solid var(--control-edge); border-radius: var(--control-radius); padding: var(--control-padding); }
+@media (max-width: 520px) {
+  .agenda-list article { align-items: start; flex-direction: column; }
+  .agenda-list article > div { flex: auto; }
+  .agenda-list strong span { display: block; font-size: .9375rem; }
+}

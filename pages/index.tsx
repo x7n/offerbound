@@ -1,5 +1,4 @@
-import { nextAction } from "../today";
-import { useWatchResults } from "../Monitoring";
+import { agenda } from "../today";
 import { useState } from "react";
 import { useLocalDate, useLocalTime } from "../LocalDate";
 import { preparation, recommendation } from "../interviews";
@@ -28,8 +27,10 @@ export default function Today(props: TargetNavigation) {
   const { plan } = props;
   const today = useLocalDate();
   const now = useLocalTime();
-  const { results, nextMatch } = useWatchResults(props);
-  const priority = nextAction(plan, today, now, nextMatch);
+  const { attention, upcoming, through, drafts } = agenda(plan, today, now);
+  const [first, ...later] = upcoming;
+  const date = new Date(today + "T12:00");
+  const range = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
   const target = plan.companies.find((c) => c.id === plan.selected);
   const role = target?.roles.find((r) => r.id === plan.selectedRole);
   const { history, areas, remaining, goal } = readiness(plan, target, role);
@@ -38,7 +39,7 @@ export default function Today(props: TargetNavigation) {
   );
   const next = remaining[0]?.question;
   const round =
-    !priority && target && role ? preparation(target, role, plan, today, now).next : undefined;
+    !first && target && role ? preparation(target, role, plan, today, now).next : undefined;
   const empty = !target && !history.length;
   const [showIntake, setShowIntake] = useState(empty);
   if (empty && !showIntake) setShowIntake(true);
@@ -47,10 +48,83 @@ export default function Today(props: TargetNavigation) {
 
   return (
     <>
-      <div className="bar">
-        <h1 tabIndex={-1}>Today</h1>
-        {target && <Link href="/targets">{target.name} · Switch</Link>}
+      <div className="agenda">
+        <div className="agenda-title">
+          <h1 tabIndex={-1}>Today</h1>
+          <time dateTime={today}>{date.toLocaleDateString("en-US", { dateStyle: "full" })}</time>
+        </div>
+        {attention.length ? (
+          <section aria-labelledby="attention">
+            <h2 id="attention">Needs your attention</h2>
+            <div className="agenda-list">
+              {attention.map((item, index) => (
+                <article key={item.href}>
+                  <div>
+                    <strong><span>{item.date < today ? "Overdue since" : "Due today"} · {item.date}</span> {item.company}</strong>
+                    <small>{item.context}</small>
+                    {item.reason}
+                  </div>
+                  <Link className={index ? "secondary" : "primary"} href={item.href}>{item.action}</Link>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <section>
+            <h2>You’re caught up</h2>
+            <p>Nothing needs a response today.</p>
+          </section>
+        )}
+        {first && (
+          <section aria-labelledby="coming">
+            <div className="agenda-title">
+              <h2 id="coming">Coming up</h2>
+              {first.date <= through && <small>Next 7 days · {range.format(date)} to {range.format(new Date(through + "T12:00"))}</small>}
+            </div>
+            <article className="hero">
+              <span className="caption">Next interview</span>
+              <h2>{first.title}</h2>
+              <p><strong><time dateTime={first.date}>{first.when}</time></strong><br />{first.context} {first.hint}</p>
+              <div className="actions">
+                <Link className="primary" href={first.prepare}>Open preparation <ArrowRight /></Link>
+                <Link className="secondary" href={first.href}>Open interview</Link>
+              </div>
+              <Orbit />
+            </article>
+            {!!later.length && (
+              <div className="agenda-list">
+                {later.map(item => (
+                  <article key={item.href}>
+                    <div><strong>{item.title}</strong><small>{item.context}</small></div>
+                    <time dateTime={item.date}>{item.when}</time>
+                    <Link className="secondary" href={item.prepare}>Prepare</Link>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+        {!!drafts.length && (
+          <section aria-labelledby="drafts">
+            <h2 id="drafts">Pick up where you left off</h2>
+            <div className="agenda-list">
+              {drafts.map(draft => (
+                <article key={draft.href}>
+                  <div><strong>{draft.title}</strong><small>{draft.context}</small></div>
+                  <Link className="secondary" href={draft.href}>Resume draft</Link>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
+      {first && empty && (
+        <div className="actions">
+          <Link href={practiceUrl()}>Start practice <ArrowRight /></Link>
+          <Link href="/targets">Switch target</Link>
+        </div>
+      )}
+      {target && <Link href="/targets">{target.name} · Switch</Link>}
       {target && (
         <Link href={targetUrl(target, role)}>
           {role ? roleName(role) : "Whole company"} ·{" "}
@@ -60,29 +134,10 @@ export default function Today(props: TargetNavigation) {
             : "View readiness"}
         </Link>
       )}
-      {priority && (
-        <section className="hero">
-          <span className="caption">{priority.caption}</span>
-          <h2>{priority.preparation && "Practice "}<em>{priority.title}</em></h2>
-          <p>{priority.reason}</p>
-          <div className="actions">
-            {priority.href.startsWith("#") ? (
-              <a className="primary" href={priority.href}>{priority.action}<ArrowRight /></a>
-            ) : (
-              <Link className="primary" href={priority.href}>{priority.action}<ArrowRight /></Link>
-            )}
-            {priority.preparation && (
-              <Link className="secondary" href={priority.preparation}>Open preparation</Link>
-            )}
-          </div>
-          <Orbit />
-        </section>
-      )}
-      {results}
       {showIntake && (
         <Intake navigation={props} />
       )}
-      {!priority && <section className="hero">
+      {!first && <section className="hero">
         <span className="caption">
           {round
             ? "Interview preparation"

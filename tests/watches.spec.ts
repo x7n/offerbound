@@ -587,7 +587,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
         write.call(this, key, value);
       };
     });
-    await quota.goto(origin);
+    await quota.goto(origin + "/openings");
     await expect(quota.getByText(/could not save the confirmation/)).toBeVisible();
     await expect(quota.getByRole("heading", { name: "Harbor Labs · Watching" })).toBeVisible();
     await expect(quota.getByText(/Title matches all words in/)).toHaveCount(3);
@@ -646,7 +646,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
         },
       });
     });
-    await next.goto(origin);
+    await next.goto(url);
     await expect(
       next.getByText("New matches found at the last check."),
     ).toBeVisible();
@@ -657,11 +657,9 @@ test("loopback watch runs with browser closed, survives restart and saves into t
       ),
     ).toBe(true);
     await next.screenshot({
-      path: info.outputPath("today.png"),
+      path: info.outputPath("company-matches.png"),
       fullPage: true,
     });
-    await next.getByRole("link", { name: "Review match" }).click();
-    await expect(next.locator(".watch-report article").first()).toBeFocused();
     const editor = await next.context().newPage();
     await editor.goto(origin);
     await next.getByLabel("Save under").selectOption(roles[1].id);
@@ -711,7 +709,8 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     );
     await expect(next.getByText(/The watch changed/)).toHaveCount(0);
     await expect(failure).toBeVisible();
-    await next.getByRole("link", { name: "Openings", exact: true }).click();
+    await next.getByRole("button", { name: "Targets menu" }).click();
+    await next.getByRole("link", { name: "All openings" }).click();
     await expect(next).toHaveURL(origin + "/openings");
     await expect(failure).toBeVisible();
     const competingEdit = await next.evaluate(() => {
@@ -757,7 +756,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(state).toHaveText("Watch active");
     const follows = next.getByRole("checkbox", { name: /^Role:/ });
     await next.route(endpoint, (route) => route.abort());
-    for (const view of [origin, origin + "/openings", url]) {
+    for (const view of [origin + "/openings", url]) {
       await next.goto(view);
       await expect(next.getByText(/Local service unavailable/)).toBeVisible();
       await expect(next.getByText(/Changes are pending/)).toHaveCount(0);
@@ -767,10 +766,8 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     await expect(next.getByText(/Changes are pending/)).toBeVisible();
     await expect(next.getByText("No roles selected.")).toBeVisible();
     await expect(next.getByText(/Paused/)).toHaveCount(0);
-    for (const view of [origin, origin + "/openings"]) {
-      await next.goto(view);
-      await expect(next.getByText(/Changes are pending/)).toBeVisible();
-    }
+    await next.goto(origin + "/openings");
+    await expect(next.getByText(/Changes are pending/)).toBeVisible();
     await next.unroute(endpoint);
     await next.goto(url);
     await expect(next.getByText(/Select a role to restart checks/)).toBeVisible();
@@ -1026,7 +1023,7 @@ test("loopback watch runs with browser closed, survives restart and saves into t
   }
 });
 
-test("Today recommends the first visible watched match across duplicate links", async ({ page }) => {
+test("Watched matches stay off Today and appear once in Openings", async ({ page }) => {
   const company = {
     id: crypto.randomUUID(), name: "Harbor",
     roles: [{ ...roles[0], level: "", location: "", watch: true }],
@@ -1057,10 +1054,11 @@ test("Today recommends the first visible watched match across duplicate links", 
     }));
   }, { company, token: config.token });
   await page.reload();
-  await expect(page.locator(".hero h2")).toHaveText(match.title);
+  await expect(page.getByText("You’re caught up")).toBeVisible();
+  await expect(page.getByText(match.title)).toHaveCount(0);
+  await page.getByRole("button", { name: "Targets menu" }).click();
+  await page.getByRole("link", { name: "Openings", exact: true }).click();
   const card = page.locator(".watch-report article");
   await expect(card).toHaveCount(1);
   await expect(card.locator("strong")).toHaveText(match.title);
-  await page.getByRole("link", { name: "Review match" }).click();
-  await expect(card).toBeFocused();
 });
