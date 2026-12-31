@@ -960,6 +960,14 @@ test("QB: changing type keeps distinct drafts for the same question", async ({
   await card.getByText("Resume practice").click();
   await expect(page.getByLabel("Design notes")).toHaveValue("Partition by region.");
   expect((await state()).sessions).toHaveLength(2);
+  await page.goto("/");
+  const drafts = page.getByRole("region", { name: "Pick up where you left off" });
+  await expect(drafts.locator("strong")).toHaveText([question.text, question.text]);
+  await expect(drafts.locator("small")).toHaveText([
+    /Standalone · System design$/, /Standalone · Behavioral$/,
+  ]);
+  await drafts.getByRole("link", { name: "Resume draft" }).last().click();
+  await expect(page.getByLabel("Your response")).toHaveValue("Updated answer.");
 });
 
 test("PH: reordered interviews use their position at finish", async ({ page }) => {
@@ -977,9 +985,15 @@ test("PH: reordered interviews use their position at finish", async ({ page }) =
   await click("Practice question");
   await page.getByLabel("Your response").fill(answer);
   await reorder();
+  const label = "Leadership · Stage 1 · Onsite · Interview 2";
+  await page.goto("/");
+  const drafts = page.getByRole("region", { name: "Pick up where you left off" });
+  await expect(drafts).toContainText(label);
+  await drafts.getByRole("link", { name: "Resume draft" }).click();
+  await expect(page.getByLabel("Your response")).toHaveValue(answer);
+  await page.goto(url);
   await browse.last().click();
   await click("Resume practice");
-  const label = "Leadership · Stage 1 · Onsite · Interview 2";
   await expect(page.locator(".practice-session")).toContainText(label);
   await click("Finish practice");
   const saved = await state();

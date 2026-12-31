@@ -4,6 +4,7 @@ import {
   comparePreparation,
   compareSlots,
   preparation,
+  roundLabel,
   scheduleLabels,
   type Scheduled,
 } from "./interviews";
@@ -25,40 +26,49 @@ function interviewTime({ date, time }: Scheduled) {
 
 function recentDrafts(plan: Plan, roundsFor: (company: Company, role: Role) => Rounds) {
   // Sessions have insertion order within each workspace, but no edit timestamps.
-  const sessions = [undefined, ...plan.companies].flatMap(company =>
-    (company ?? plan).sessions?.slice().reverse().flatMap(session => {
-      if (session.finished) return [];
+  const sessions = [];
+  workspaces: for (const company of [undefined, ...plan.companies]) {
+    const saved = (company ?? plan).sessions ?? [];
+    for (let i = saved.length - 1; i >= 0; i--) {
+      const session = saved[i];
+      if (session.finished) continue;
       const role = company?.roles.find(r => r.id === session.role);
-      if (session.role && !role) return [];
+      if (session.role && !role) continue;
+      let label = session.label;
       if (session.round) {
-        const round = role?.stages?.flatMap(stage => stage.interviews).find(r => r.id === session.round);
-        if (!round || (round.type !== "Other" && round.type !== session.question.type)) return [];
+        if (!role) continue;
+        const round = role.stages?.flatMap(stage => stage.interviews).find(r => r.id === session.round);
+        if (!round || (round.type !== "Other" && round.type !== session.question.type)) continue;
+        label = roundLabel(role, round);
       }
       const base = company ? targetUrl(company, role) + "&view=Questions&" : "/practice?";
-      return [{
+      sessions.push({
         title: session.question.text,
-        context: [company?.name ?? "Question Bank", role && roleName(role), session.label].filter(Boolean).join(" · "),
+        context: [company?.name ?? "Question Bank", role && roleName(role), label, session.question.type].filter(Boolean).join(" · "),
         href: base + "draft=" + session.id + (session.round ? "&round=" + session.round : ""),
-      }];
-    }) ?? [],
-  );
-  const paused = plan.companies.flatMap(company =>
-    (company.practice ?? []).flatMap(practice => {
-      if (!practice.paused) return [];
+      });
+      if (sessions.length === 2) break workspaces;
+    }
+  }
+  const paused = [];
+  for (const company of plan.companies) {
+    for (const practice of company.practice ?? []) {
+      if (!practice.paused) continue;
       const role = company.roles.find(r => r.id === practice.role);
-      if (!role) return [];
+      if (!role) continue;
       const round = roundsFor(company, role).find(r => r.id === practice.round);
-      if (!round) return [];
-      return [{
+      if (!round) continue;
+      const draft = {
         title: round.label,
         context: company.name + " · " + roleName(role),
         href: targetUrl(company, role) + "#round-" + round.id,
-      }];
-    }),
-  );
-  // Reserve a place for each kind when both are available.
-  if (sessions.length && paused.length) return [sessions[0], paused[0]];
-  return [...sessions, ...paused].slice(0, 2);
+      };
+      if (sessions.length) return [sessions[0], draft];
+      paused.push(draft);
+      if (paused.length === 2) return paused;
+    }
+  }
+  return sessions.length ? sessions : paused;
 }
 
 export function agenda(plan: Plan, today: string, now: string) {
