@@ -26,6 +26,10 @@ test("empty setup, board search, repeat applications and contextual return", asy
     id: 123, title: "Core Services", location: { name: "Remote" },
     absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/123",
   };
+  const otherJob = {
+    id: 456, title: "Data Infrastructure", location: { name: "Boston" },
+    absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/456",
+  };
   await page.route("https://boards-api.greenhouse.io/**", (route) =>
     route.request().url().endsWith("/jobs/123")
       ? route.fulfill({
@@ -39,7 +43,7 @@ test("empty setup, board search, repeat applications and contextual return", asy
         })
       : route.fulfill({
           json: {
-            jobs: [job], meta: { total: 1 },
+            jobs: [job, otherJob], meta: { total: 2 },
           },
         }),
   );
@@ -82,13 +86,23 @@ test("empty setup, board search, repeat applications and contextual return", asy
     await expect(page.getByRole("link", { name: /Apply externally/ })).toHaveCount(0);
   }
   await button(page, "Search openings").click();
-  await expect(page.getByRole("link", { name: /Apply externally/ })).toHaveAttribute("href", job.absolute_url);
-  await button(page, "Save opening").click();
+  const results = page.locator(".record").filter({ has: page.getByRole("link", { name: /Apply externally/ }) });
+  const core = results.filter({ hasText: job.title });
+  const data = results.filter({ hasText: otherJob.title });
+  await expect(core).toBeVisible();
+  await expect(data).toBeVisible();
+  await expect(core.getByRole("link", { name: /Apply externally/ })).toHaveAttribute("href", job.absolute_url);
+  await core.getByRole("button", { name: "Save opening" }).click();
   await dialog.getByLabel("Target role").selectOption({ index: 1 });
   await dialog.getByRole("button", { name: "Save opening" }).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByLabel("Job title or location").fill("Remote");
-  await expect(page.locator(".actions").filter({ hasText: "Apply externally" })).toContainText("Saved");
+  const search = page.getByLabel("Job title or location");
+  await search.fill("Remote");
+  await expect(core).toContainText("Saved");
+  await expect(data).toHaveCount(0);
+  await search.fill("Infrastructure");
+  await expect(data).toBeVisible();
+  await expect(core).toHaveCount(0);
   await tab(page, "Applications").click();
   const external = page.locator('article a[href$="/beacon/jobs/123"]');
   await expect(external).toHaveCount(1);

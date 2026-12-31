@@ -3,7 +3,7 @@ import { DesignFocus } from "./DesignFocus";
 import { focus, level } from "./design";
 import { useRouter } from "next/router";
 import Link from "next/link";
-import { matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
+import { canPractice, matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
 import { targetUrl } from "./readiness";
 import { categoryLabels, criteria, scoringNames } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
@@ -576,6 +576,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
             (s) => s.finished && s.question.id === q.id,
           ) ?? [];
         const saved = resumeDraft(drafts, company, scope(q));
+        const eligible = canPractice(q);
         const restricted = !!q.roles.length && !role && !saved;
         const count = history.length + (past?.length ?? 0);
         return (
@@ -584,7 +585,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
               <span className="caption">{q.type}</span>
               {editor(owner, original)}
             </div>
-            {q.type === "Coding" || q.type === "Recruiter Screen" || restricted ? (
+            {!eligible || restricted ? (
               <strong className="response">{q.text}</strong>
             ) : (
               <button
@@ -607,7 +608,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
               {!!q.roles.length && owner && " · " + owner.roles
                 .filter(r => q.roles.includes(r.id)).map(roleName).join(" / ")}
             </small>
-            {q.type !== "Coding" && q.type !== "Recruiter Screen" && (restricted && owner ? (
+            {eligible && (restricted && owner ? (
               <div className="actions">
                 <small>Choose a role at {owner.name}</small>
                 {owner.roles.filter(r => q.roles.includes(r.id)).map(r =>

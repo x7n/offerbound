@@ -201,10 +201,14 @@ export type Application = z.infer<typeof application>;
 export type Scheduled = z.infer<typeof scheduled>;
 export type Practice = z.infer<typeof practice>;
 
+export function canPractice(question: Prompt) {
+  return question.type !== "Coding" && question.type !== "Recruiter Screen";
+}
+
 export function startPractice(
   scope: Pick<Session, "question" | "role" | "round" | "label">,
 ): Session | undefined {
-  if (scope.question.type === "Coding" || scope.question.type === "Recruiter Screen") return;
+  if (!canPractice(scope.question)) return;
   return {
     ...scope,
     question: scope.question.type === "Behavioral" ? scope.question : { ...scope.question, criteria: undefined },
