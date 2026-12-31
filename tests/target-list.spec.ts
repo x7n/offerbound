@@ -16,6 +16,21 @@ function company(name: string, statuses: Application["status"][], fields: Partia
   };
 }
 
+test("standalone roles distinguish literal middle dots from level separators", async ({ page }) => {
+  await page.goto("/targets");
+  for (const [title, level] of [["Engineer · Staff", ""], ["Engineer", "Staff"], ["Designer", "Senior · II"]]) {
+    await page.getByText("Add target").click();
+    await page.getByText("Save a role only").click();
+    await page.getByLabel("Role title").fill(title);
+    await page.getByLabel("Level (optional)").fill(level);
+    await page.getByText("Save target").click();
+  }
+  const rows = page.getByRole("article");
+  await expect(rows.getByText('Role: "Engineer · Staff"', { exact: true })).toBeVisible();
+  await expect(rows.getByText("Engineer · Staff", { exact: true })).toBeVisible();
+  await expect(rows.getByText('Role: Designer · Level: "Senior · II"', { exact: true })).toBeVisible();
+});
+
 test("company rows combine priority, application progress, cooldowns and independent views", async ({ page }, info) => {
   const companies = [
     company("Atlas", [], { roles: [] }),

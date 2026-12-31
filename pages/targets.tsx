@@ -408,7 +408,10 @@ function Shortlist({
           );
         })}
         {visibleRoles.map(r => <article key={r.id} className={styles.empty}>
-          <strong>{r.title}{r.level && " · " + r.level}</strong><small>Role only</small>
+          <strong>{r.title.includes("·") || r.level.includes("·")
+            ? roleName(r)
+            : r.title + (r.level && " · " + r.level)}</strong>
+          <small>Role only</small>
         </article>)}
       </section>
       <button className="quiet" onClick={() => practice(null)}>Independent practice <ArrowRight /></button>
