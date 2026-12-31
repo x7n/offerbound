@@ -3,6 +3,7 @@ import type { Plan } from "../plan";
 
 // Narrow screens keep the three selects behind one button.
 async function openFilters(page: Page) {
+  await expect(page.getByLabel("Search questions")).toBeVisible();
   const more = page.getByRole("button", { name: /^Filters/ });
   if (await more.isVisible() && await more.getAttribute("aria-expanded") === "false") await more.click();
 }
