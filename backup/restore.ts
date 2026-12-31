@@ -1,3 +1,5 @@
+import { pinnedTarget, practiceTarget } from "../answer";
+import { matchesDraft } from "../interviews";
 import { currentDefaults } from "../LocalDate";
 import { activeGeneration, publishRestore, questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
 import { matchesVersion, openExperience, settleRestore, withLibrary } from "../resume/store";
@@ -18,10 +20,27 @@ function optional<T extends { id: string }>(local?: T[], incoming?: T[]) {
 }
 
 function merge(plan: Plan, data: Incoming["data"]): Plan {
+  function mergeSessions(next: Plan, company?: {
+    saved: Company; incoming: Incoming["data"]["companies"][number]; merged: Company;
+  }) {
+    const { saved, incoming, merged } = company ?? {};
+    const local = (saved ?? plan).sessions;
+    const imported = (incoming ?? data).sessions;
+    const sessions = optional(local, imported?.map(s => ({ ...s, evaluations: s.evaluations ?? [], changes: s.changes ?? [] })));
+    const originals = new Set(local);
+    return sessions?.map(d => {
+      if (d.finished || d.practiceLevel || d.needsLevel) return d;
+      const source = originals.has(d) ? practiceTarget(plan, saved, d) : practiceTarget(data, incoming, d);
+      const target = practiceTarget(next, merged, d);
+      if (source.value === target.value && source.title === target.title &&
+          !sessions.some(other => other !== d && matchesDraft(other, d))) return d;
+      return { ...d, ...pinnedTarget(source) };
+    });
+  }
   const companies = new Map(plan.companies.map(c => [c.id, c]));
   for (const c of data.companies) {
     const saved: Company = companies.get(c.id) ?? { ...companyRecord(c), roles: [] };
-    companies.set(c.id, {
+    const merged: Company = {
       ...saved,
       signals: saved.signals ?? c.signals,
       runbookVersion: saved.runbookVersion ?? c.runbookVersion,
@@ -33,14 +52,14 @@ function merge(plan: Plan, data: Incoming["data"]): Plan {
       applications: optional(saved.applications, c.applications),
       openings: optional(saved.openings, c.openings?.map(o => ({ ...o, source: "Restored opening" }))),
       practice: optional(saved.practice, c.practice?.map(p => ({ ...p, source: "Restored practice" }))),
-      sessions: optional(saved.sessions, c.sessions?.map(s => ({ ...s, evaluations: s.evaluations ?? [], changes: s.changes ?? [] }))),
-    });
+    };
+    merged.sessions = mergeSessions(plan, { saved, incoming: c, merged });
+    companies.set(c.id, merged);
   }
-  return {
+  const next: Plan = {
     ...plan,
     companies: Array.from(companies.values()),
     questions: optional(plan.questions, data.questions),
-    sessions: optional(plan.sessions, data.sessions?.map(s => ({ ...s, evaluations: s.evaluations ?? [], changes: s.changes ?? [] }))),
     standaloneRoles: append(plan.standaloneRoles, data.standaloneRoles),
     attempts: append(plan.attempts, data.attempts.map(({ catalogVersion, assessments, ...a }) => {
       const { prompt, rubric } = questions.find(q => q.id === a.question && q.version === catalogVersion)!;
@@ -49,6 +68,8 @@ function merge(plan: Plan, data: Incoming["data"]): Plan {
       })) };
     })),
   };
+  next.sessions = mergeSessions(next);
+  return next;
 }
 
 export function preview(workspace: Workspace, incoming: Incoming, current: Current) {

@@ -1,12 +1,13 @@
+import { compose, pinnedTarget, practiceTarget } from "../answer";
 import { targetFields } from "../targetList";
 import { normalizeName } from "../NameLookup";
 import { defaults } from "../preferences";
 import { z } from "zod";
-import { practiceAssistance, reuse, signal, application, opening, practice, prompt, session, stage, type Round } from "../interviews";
+import { practiceAssistance, reuse, signal, application, opening, practice, legacyPrompt, prompt, session, stage, type Round } from "../interviews";
 import { newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
-import { assessments, consistentBehavior, consistentDesign, consistentStatus, history, runbookHistory } from "./history";
+import { assessments, consistentBehavior, consistentDesign, consistentStatus, consistentTarget, history, runbookHistory } from "./history";
 import { draft, readResumes, restoredOriginal, shared, version } from "./resumes";
 
 const id = z.uuid();
@@ -21,7 +22,7 @@ const role = z.object({
 const company = z.object({
   id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(role),
   monitor: preferences.optional(),
-  questions: z.array(prompt).optional(),
+  questions: z.array(legacyPrompt).optional(),
   openings: z.array(opening.pick({
     id: true, role: true, title: true, location: true, date: true,
   })).optional(),
@@ -30,9 +31,9 @@ const company = z.object({
     applied: true, submitted: true, followUp: true, next: true, notes: true, schedule: true,
   })).optional(),
   sessions: z.array(session.pick({
-    id: true, role: true, round: true, question: true, label: true, answer: true,
+    id: true, role: true, round: true, label: true, answer: true,
     revision: true, finished: true, story: true, origin: true,
-  }).extend({ revision: z.int().nonnegative() })
+  }).extend({ question: legacyPrompt, revision: z.int().nonnegative() })
     .refine(s => !s.finished || !!s.answer.trim())
     .refine(s => s.question.type === "Behavioral" ||
       (s.question.type === "System design" && s.story === undefined && s.origin === undefined))).optional(),
@@ -51,13 +52,16 @@ const schema = z.object({
   companies: z.array(company), standaloneRoles: z.array(role), attempts: z.array(attempt),
   drafts: z.array(draft), versions: z.array(version),
 });
-const fullSession = company.shape.sessions.unwrap().element.safeExtend(history);
+const fullSession = company.shape.sessions.unwrap().element.safeExtend({
+  ...history, question: prompt,
+  practiceLevel: session.shape.practiceLevel, practiceRole: session.shape.practiceRole, parts: session.shape.parts,
+});
 const v2 = schema.extend({
   questions: z.array(prompt).optional(), sessions: z.array(fullSession).optional(),
   versions: z.array(version.safeExtend({ savedAt: z.iso.datetime({ precision: 3 }) })),
   schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
   companies: z.array(company.extend({
-    ...targetFields,
+    ...targetFields, questions: z.array(prompt).optional(),
     runbookVersion: z.int().positive().optional(), signals: z.array(signal).optional(),
     reuse: z.array(reuse).optional(), sessions: z.array(fullSession).optional(),
   })),
@@ -257,11 +261,9 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     historical.add(id);
   }
   const attempts = new Set(data.attempts.map(a => a.id));
-  function practiceRecords(
-    c: Pick<typeof data.companies[number], "questions" | "sessions" | "signals" | "runbookVersion">,
-    ownerId: string,
-    roles: Set<string>,
-  ) {
+  function practiceRecords(owner: typeof data.companies[number] | undefined, roles: Set<string>) {
+    const ownerId = owner?.id ?? "";
+    const c: Pick<typeof data.companies[number], "questions" | "sessions" | "signals" | "runbookVersion"> = owner ?? data;
     function question(q: z.infer<typeof prompt>, session = false) {
       const current = prompts.get(q.id);
       check(current && (q.version ?? 1) <= (current.q.version ?? 1), "practice question versions");
@@ -282,7 +284,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       const key = q.id + "/" + version;
       // Shared practice snapshots omit role IDs from the original company.
       const activeCriteria = q.type === "Behavioral" ? q.criteria : undefined;
-      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds]);
+      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds, q.weights]);
       if (local) {
         const rolesKey = key + "/roles";
         const ids = JSON.stringify(q.roles);
@@ -305,8 +307,11 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         const type = expected.get(s.round);
         check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type), "practice session rounds");
       }
+      let record = s;
       if (!s.finished) {
-        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round]);
+        const target = practiceTarget(data, owner, s);
+        if (!s.practiceLevel && !s.needsLevel) record = { ...s, ...pinnedTarget(target) };
+        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round, target.value]);
         check(!drafts.has(scope), "practice drafts");
         drafts.add(scope);
       }
@@ -319,9 +324,15 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
           p.name === s.label && p.notes === s.answer && p.date === s.finished &&
           p.kind === "New practice" && !p.paused, "completed practice logs");
       } else check(!log, "practice logs");
+      if (s.needsLevel) check(!s.finished && !s.practiceLevel, "unselected practice level");
+      if (s.parts) check(s.question.type === "Behavioral" && compose(s.parts) === s.answer, "guided answer");
+      if (s.rewriteFields) check(s.rewritten && s.rewriteFields.every(i => (s.parts ?? [s.answer])[i]?.trim()), "rewrite fields");
+      if (s.practiceLevel && s.design) check(s.design.answer.level === s.practiceLevel, "design target");
+      for (const receipt of s.receipts ?? []) uniqueHistory(receipt.id);
       const evaluations = s.evaluations ?? [];
       const changes = s.changes ?? [];
       const session = { ...s, evaluations, changes };
+      check(consistentTarget(session, !ownerId), "submitted practice target");
       check(consistentStatus(session, c), "practice assessment status");
       check(consistentDesign(session, checkSignals, !ownerId), "design revisions");
       check(s.question.type === "Behavioral" ? consistentBehavior(session, checkSignals, promptText(s.question)) :
@@ -346,11 +357,11 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
             label === [prefix, story.employer, story.role, story.title].filter(Boolean).join(" · ").trim(), "practice stories and their linked resume versions");
         }
       }
-      add("Practice sessions", s.id, [ownerId, s]);
+      add("Practice sessions", s.id, [ownerId, record]);
     }
     check(requestsFit(), "assessment request limits");
   }
-  practiceRecords(data, "", new Set());
+  practiceRecords(undefined, new Set());
   for (const c of data.companies) {
     const name = normalized(c.name);
     check(!companyNames.has(name), "duplicate company names");
@@ -364,7 +375,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     if (c.monitor) add("Watches", c.id, c.monitor);
     const roles = new Set(c.roles.map(r => r.id));
     for (const r of c.roles) target(r, c.id);
-    practiceRecords(c, c.id, roles);
+    practiceRecords(c, roles);
     const sources = new Map<string, string>();
     for (const o of c.openings ?? []) {
       check(roles.has(o.role), "saved opening roles");

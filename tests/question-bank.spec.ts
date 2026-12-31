@@ -77,7 +77,7 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await expect(answer).toHaveValue("Independent draft");
   await page.reload();
   await expect(answer).toHaveValue("Independent draft");
-  await click("Finish practice");
+  await click("Submit answer");
   await expect(page).toHaveURL(url);
   await company.selectOption(cedar);
   await expect(category).toHaveValue("collaboration");
@@ -85,7 +85,7 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await click(prompt);
   await expect(answer).toHaveValue("");
   await answer.fill("Cedar example");
-  await click("Finish practice");
+  await click("Submit answer");
   await page.getByText("Practice history (1)").click();
   await expect(row).toContainText("Cedar example");
   await expect(row).not.toContainText("Independent draft");
@@ -99,18 +99,18 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await click(design.text);
   const field = page.getByRole("textbox", { name: "Functional requirements", exact: true });
   await field.fill("Receive new messages");
-  await page.getByRole("link", { name: "Next · Core entities" }).click();
+  await page.getByRole("link", { name: "Entities & interfaces", exact: true }).click();
   await page.getByLabel("Core entities", { exact: true }).fill("Message");
   await click("Back to questions");
   await expect(type).toHaveValue("System design");
   await click(design.text);
   await expect(field).toHaveValue("Receive new messages");
-  await click("Finish practice");
+  await click("Submit answer");
   await type.selectOption("Behavioral");
   await expect(button(legacy.text)).toHaveCount(0);
   await page.locator("article").filter({ hasText: legacy.text }).getByRole("button", { name: /Engineer/ }).click();
   await answer.fill("Staff example");
-  await click("Finish practice");
+  await click("Submit answer");
   await expect(type).toHaveValue("Behavioral");
   const saved = await state();
   expect(saved.selected).toBe(lake);
@@ -192,4 +192,36 @@ test("changing question type keeps evaluation fields specific to the saved forma
   expect(changed.criteria).toBeUndefined();
   expect(changed.categoryIds).toBeUndefined();
   expect(changed.detail).toBe("");
+});
+
+test("editing retains only weights for remaining scoring rows", async ({ page }) => {
+  const key = "offerbound.plan.v2";
+  const question = { id: crypto.randomUUID(), type: "Behavioral", companies: "all", roles: [],
+    text: "Describe a disagreement.", detail: "", criteria: ["Judgment", "Collaboration"],
+    weights: { Senior: { Judgment: 2, Collaboration: 3 }, Staff: { Judgment: 4 } } };
+  await page.goto("/practice");
+  await page.evaluate(({ key, question }) => {
+    const plan = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(key, JSON.stringify({ companies: [], selected: null, attempts: [], ...plan, questions: [question] }));
+  }, { key, question });
+  await page.reload();
+  const dialog = page.getByRole("dialog");
+  const edit = () => page.getByRole("button", { name: "Edit question", exact: true }).click();
+  const save = async () => {
+    await dialog.getByRole("button", { name: "Save question" }).click();
+    await expect(dialog).toHaveCount(0);
+    return page.evaluate(key => JSON.parse(localStorage.getItem(key)!).questions[0].weights, key);
+  };
+  await edit();
+  await dialog.getByText("Evaluation details").click();
+  await dialog.getByLabel("Judgment", { exact: true }).uncheck();
+  expect(await save()).toEqual({ Senior: { Collaboration: 3 } });
+  await edit();
+  const tags = dialog.getByLabel("Find a category");
+  await tags.fill("collab");
+  await tags.press("Enter");
+  expect(await save()).toEqual({ Senior: { Collaboration: 3 } });
+  await edit();
+  await dialog.getByLabel("Question type").selectOption("Coding");
+  expect(await save()).toBeUndefined();
 });

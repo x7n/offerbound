@@ -1,3 +1,4 @@
+import { restorePractice } from "./practiceBackup";
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { type DesignTask, evidence, validateDesign } from "../design";
@@ -252,10 +253,10 @@ test("SD: invisible shapes survive reopening without qualifying for finish", asy
   ]);
   await page.reload();
   await expect(page.getByLabel("Design notes")).toBeEditable();
-  for (const name of ["Check architecture", "Evaluate full design", "Finish practice"])
+  for (const name of ["Check architecture", "Evaluate full design", "Submit answer"])
     await expect(page.getByRole("button", { name })).toBeDisabled();
   await notes.fill("Queue");
-  await expect(page.getByRole("button", { name: "Finish practice" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Submit answer" })).toBeEnabled();
 });
 test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", async ({
   page,
@@ -291,9 +292,12 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.68, box.y + 260, { steps: 5 });
   await page.mouse.up();
+  const draft = async () => (await state()).sessions.find(
+    (s: { round?: string; finished?: string }) => !s.round && !s.finished,
+  );
   const scene = async () =>
     JSON.parse(
-      (await state()).sessions[0].design.answer.scene || '{"elements":[]}',
+      (await draft()).design.answer.scene || '{"elements":[]}',
     ).elements;
   await expect.poll(async () => (await scene())[0]?.type).toBe("rectangle");
   const rect = (await scene())[0];
@@ -332,11 +336,11 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await expect(check).toBeVisible();
   await click("Evaluate full design");
   await click("Approve and send");
-  await expect(page.getByText("1 of 7 sections scored")).toBeVisible();
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Capacity · Skipped" }),
+    page.getByText("Requirements / scope · 3 Meets bar"),
   ).toBeVisible();
-  const { revision, design } = (await state()).sessions[0];
+  const { id: draftId, revision, design } = await draft();
   // Open the actual canvas and scored history on a fresh, unauthorized device.
   const settings = await page.context().newPage();
   await settings.goto("/agents");
@@ -376,7 +380,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
     await fresh.getByRole("button", { name: "Resume practice" }).click();
     const restoredCanvas = fresh.locator(".drawing canvas.excalidraw__canvas.interactive");
     await expect(restoredCanvas).toBeVisible();
-    await expect(fresh.getByText("1 of 7 sections scored")).toBeVisible();
+    await expect(fresh.getByText("Overall · 3.0 / 4")).toBeVisible();
     await expect(fresh.getByLabel("Design notes")).toHaveValue("Delayed queue");
     await restoredCanvas.click();
     await fresh.keyboard.press("ControlOrMeta+a");
@@ -397,7 +401,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await expect(page.getByLabel("Design notes")).toHaveValue("Delayed queue");
   await canvas.click();
 
-  expect((await state()).sessions[0].revision).toBe(revision);
+  expect((await draft()).revision).toBe(revision);
   await expect(check).toBeVisible();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("ArrowRight");
@@ -405,7 +409,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
   await page.keyboard.press("ArrowLeft");
   await expect.poll(async () => (await scene())[0]?.x).toBe(rect.x);
-  const restored = (await state()).sessions[0].design.answer;
+  const restored = (await draft()).design.answer;
   expect(restored.diagramRevision).toBeGreaterThan(design.answer.diagramRevision);
   expect(evidence(restored, "Architecture")).toEqual(checkedEvidence);
   await expect(architecture.getByText(/Check out of date/)).toBeVisible();
@@ -417,18 +421,35 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await click("Practice question");
   await expect(page.getByLabel("Design notes")).toHaveValue("");
   await page.getByLabel("Core entities", { exact: true }).fill("Job");
-  await click("Finish practice");
+  await click("Submit answer");
   expect((await state()).practice[0]).toMatchObject({
     round: round.id,
     assistance: "Unassessed",
   });
   await page.goto(url + "&view=Questions");
   await click("Resume practice");
-  await click("Finish practice");
+  await click("Submit answer");
   expect((await state()).practice).toHaveLength(1);
   expect(
     (await state()).sessions.filter((s: { finished?: string }) => s.finished),
   ).toHaveLength(2);
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  await click("Score this submission");
+  await click("Approve and send");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  const snapshot = (await state()).sessions.find((row: { id: string }) => row.id === draftId);
+  expect(snapshot.design.reports).toHaveLength(1);
+  expect(snapshot.design.reports[0].answer).toEqual(restored);
+  await click("Restart from this version");
+  await expect(page.getByLabel("Design notes")).toHaveValue("Delayed queue");
+  await expect(canvas).toBeVisible();
+  await canvas.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await scene())[0]?.x).toBeGreaterThan(rect.x);
+  expect((await state()).sessions.find((row: { id: string }) => row.id === snapshot.id)).toEqual(snapshot);
 });
 test("SD: consent, retry, scoped checks, stale evidence and level-specific scores", async ({
   page,
@@ -451,7 +472,7 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
       );
     else expect(JSON.stringify(t)).not.toContain("Own recovery");
     if (t.section === "Architecture") {
-      expect(t.context).toContainEqual({
+      expect(t.evidence).toContainEqual({
         field: "Functional requirements",
         value: "Bounded retries",
       });
@@ -569,10 +590,10 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   await expect(page.getByText(/Check out of date/)).toBeVisible();
   await streamProgress();
   await send("Evaluate full design");
-  await finish("Evaluating Requirements · Bounded");
+  await finish("Evaluating Requirements / scope · Bounded");
   const companyProgress = "Checking company signals · Bounded";
   await expect(page.getByText(companyProgress)).toBeVisible();
-  const score = page.getByText("Requirements · Senior · 3 Meets bar");
+  const score = page.getByText("Requirements / scope · Senior · 3 Meets bar");
   await expect(score).toBeVisible();
   const other = await page.context().newPage();
   await other.goto("/agents");
@@ -591,29 +612,27 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   expect((await state()).sessions[0].design.reports).toHaveLength(2);
   await other.close();
   await send("Evaluate full design");
-  await finish("Evaluating Requirements · Bounded");
+  await finish("Evaluating Requirements / scope · Bounded");
   await finish(companyProgress);
-  await expect(page.getByText("3 of 7 sections scored")).toBeVisible();
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
   await send("Evaluate full design");
-  await finish("Evaluating Requirements · Bounded");
+  await finish("Evaluating Requirements / scope · Bounded");
   await expect(page.getByText(companyProgress)).toBeVisible();
   await expect(page.getByText("No documented company signal.")).toHaveCount(0);
   await finish(companyProgress);
-  await expect(page.getByText("Data flow · Skipped")).toBeVisible();
-  await expect(page.getByText("API · Unscored")).toBeVisible();
-  await page
-    .getByText("Architecture · 3 Meets bar", { exact: true })
-    .first()
-    .click();
-  await expect(page).toHaveURL(/#design-Architecture/);
+  for (const name of ["Requirements / scope", "Architecture / data flow", "Technical depth / trade-offs", "Clarity of reasoning"]) {
+    await page.getByRole("link", { name: name + " · 3 Meets bar", exact: true }).click();
+    await expect(page.locator(":target > strong")).toHaveText(name + " · Senior · 3 Meets bar");
+    await expect(page.locator(":target > strong")).toBeInViewport();
+  }
   await page.getByLabel("Target level").selectOption("Staff");
-  await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
+  await expect(page.getByText("Overall · 3.0 / 4")).toHaveCount(0);
   await send("Evaluate full design");
   await expect(
-    page.getByRole("link", { name: "Architecture · 2 Needs detail" }),
+    page.getByText("Architecture / data flow · 2 Needs detail"),
   ).toBeVisible();
-  await click("Finish practice");
-  const saved = (await state()).sessions[0];
+  await click("Submit answer");
+  const saved = (await state()).sessions.find((s: { finished?: string }) => s.finished);
   expect(saved.evaluated).toBe(true);
   await page.getByText("Practice history (1)").click();
   await expect(page.getByText("Target level · Staff")).toBeVisible();
@@ -626,7 +645,7 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
     saved.design.reports.map(
       (r: { answer: { level: string } }) => r.answer.level,
     ),
-  ).toEqual(["Senior", "Senior", "Senior", "Senior", "Staff"]);
+  ).toEqual(["Staff"]);
   expect((await state()).practice).toBeFalsy();
 });
 test("QB-2: focus presets preserve edits, preview exclusions and version the brief", async ({
@@ -680,7 +699,7 @@ test("SD: Back from Settings keeps practice open after a section link", async ({
   await click("Practice question");
   const notes = page.getByLabel("Design notes");
   await notes.fill("Bound retries during failover.");
-  await page.getByRole("link", { name: "High-level design", exact: true }).click();
+  await page.getByRole("link", { name: "High-level architecture", exact: true }).click();
   await expect(page).toHaveURL(/#design-Architecture$/);
   const section = page.url();
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();
@@ -688,4 +707,413 @@ test("SD: Back from Settings keeps practice open after a section link", async ({
   await page.goBack();
   await expect(page).toHaveURL(section);
   await expect(notes).toHaveValue("Bound retries during failover.");
+});
+
+test("the expanded design prompt stays reachable and title-only questions omit it", async ({ page }, info) => {
+  const { click } = await seed(page);
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const questions = plan.companies[0].questions;
+    questions[0].detail = "Merchants register several endpoints.\n\nPlan for 1,000 events per second.\nRetry failures for 24 hours.\n\nExample: billing times out but shipping succeeds.";
+    questions.push({ ...questions[0], id: crypto.randomUUID(), text: "Design a notification platform", detail: "" });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click("Design stable retries");
+  const description = page.getByText(/Merchants register/);
+  await expect(description).toBeVisible();
+  await expect(description).toHaveCSS("white-space", "pre-wrap");
+  await page.screenshot({ path: info.outputPath("detailed.png") });
+  await page.getByRole("link", { name: "Deep dives", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Read prompt" })).toBeInViewport();
+  await click("Read prompt");
+  await expect(description).toBeFocused();
+  await expect(description).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await click("Back to questions");
+  await click("Design a notification platform");
+  await expect(page.getByText("Read prompt")).toHaveCount(0);
+});
+
+for (const legacy of [false, true]) test("deferred scoring keeps the submitted design target through a rename · " +
+  (legacy ? "legacy" : "current"), async ({ page }) => {
+  const { click, state, role } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Partition retries by tenant.");
+  await click("Submit answer");
+  const snapshot = (await state()).sessions[0];
+  await page.evaluate(({ key, legacy }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    if (legacy) {
+      const saved = plan.companies[0].sessions[0];
+      delete saved.submittedTarget;
+      delete saved.practiceLevel;
+      delete saved.practiceRole;
+    }
+    plan.companies[0].name = "Renamed";
+    plan.companies[0].roles[0].title = "Renamed Engineer";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, legacy });
+  await page.reload();
+  await click("Practice question");
+  await expect(page.getByLabel("Target level")).toHaveAccessibleName("Target level Renamed Engineer");
+  await click("History (1)");
+  await click("View answer");
+  await page.route("**/local-assessment", route => {
+    const t: DesignTask = route.request().postDataJSON().coach;
+    expect(t.company).toBe("Harbor");
+    expect(t.role).toBe(role.title);
+    const feedback = { evidence: t.evidence[0].value, judgment: "Supported",
+      strength: "Isolation by tenant", next: "How do retries expire?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  await click("Score this submission");
+  await click("Approve and send");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  const saved = (await state()).sessions[0];
+  expect(saved.design.target).toBe(snapshot.design.target);
+  expect(saved.design.reports[0].target).toBe(snapshot.design.target);
+  expect(saved.design.answer).toEqual(snapshot.design.answer);
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const data = JSON.parse((await readFile(await (await download).path())).toString());
+  expect(data.companies[0].sessions[0].design.target).toEqual(snapshot.design.target);
+});
+
+test("submission uses the exact active report when the target name changes back", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Queue one job per tenant.");
+  await page.route("**/local-assessment", route => {
+    const task: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: task.evidence[0].value, judgment: "Supported",
+      strength: "Bounded queue", next: "How do retries expire?", score: task.company === "Harbor" ? 3 : 4 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  async function rename(name: string) {
+    await page.evaluate(({ key, name }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].name = name;
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, name });
+    await page.reload();
+  }
+  for (const name of ["Harbor", "Renamed"]) {
+    await rename(name);
+    await click("Evaluate full design");
+    await click("Approve and send");
+    await expect(page.getByText(name === "Harbor" ? "Overall · 3.0 / 4" : "Overall · 4.0 / 4")).toBeVisible();
+  }
+  await rename("Harbor");
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+  await click("Submit answer");
+  const [saved] = (await state()).sessions;
+  expect(saved.design.reports).toHaveLength(1);
+  expect(saved.design.reports[0].target).toBe(saved.design.target);
+  expect(saved.design.reports[0].cards[0].feedback.score).toBe(3);
+});
+
+test("design step markers count secondary fields independently", async ({ page }) => {
+  const { click } = await seed(page);
+  await click("Practice question");
+  const steps = page.getByRole("navigation", { name: "Design steps" }).getByRole("link");
+  await expect(steps).toHaveCount(4);
+  for (const [i, name] of ["Peak RPS", "API", "Data flow", "Deep dives"].entries()) {
+    const anchor = await steps.nth(i).getAttribute("href");
+    await expect(page.locator(anchor!).getByRole("textbox", { name, exact: true })).toBeVisible();
+    const field = page.getByRole("textbox", { name, exact: true });
+    await field.fill("100");
+    await expect(steps.nth(i)).toContainText("✓");
+    await field.fill("");
+    await expect(steps.nth(i)).not.toContainText("✓");
+  }
+});
+
+for (const textOnly of [false, true]) test("ambiguous legacy design identity cannot be shared as a guessed role · " +
+  (textOnly ? "text only" : "saved design"), async ({ page }) => {
+  const { click, role } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Queue retries.");
+  await click("Submit answer");
+  await page.evaluate(({ key, textOnly }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const saved = plan.companies[0].sessions[0];
+    delete saved.submittedTarget;
+    if (textOnly) {
+      delete saved.design;
+      delete saved.evaluated;
+      delete saved.practiceLevel;
+      delete saved.practiceRole;
+      plan.companies[0].name = "New company name";
+      plan.companies[0].roles[0].title = "New role";
+    } else saved.design.target = "Harbor · West · Engineer · " + saved.label;
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, textOnly });
+  await page.reload();
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  await expect(page.getByText(/company and role are ambiguous/)).toBeVisible();
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+});
+
+for (const deferred of [false, true]) test("legacy section report survives four-competency scoring " +
+  (deferred ? "after submission" : "before submission"), async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Queue retries.");
+  let scores = 0;
+  await page.route("**/local-assessment", route => {
+    const t: DesignTask = route.request().postDataJSON().coach;
+    if (deferred && t.mode === "Score" && ++scores === 2) return route.fulfill({ status: 502 });
+    const feedback = { evidence: t.evidence[0].value, judgment: "Supported",
+      strength: "Queued", next: "How do retries expire?", score: t.mode === "Check" ? 0 : 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: { input: 17 } } }) + "\n" });
+  });
+  await click("Check architecture");
+  await click("Approve and send");
+  await expect(page.locator("#design-Architecture").getByText(/^Draft check ·/)).toBeVisible();
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const report = plan.companies[0].sessions[0].design.reports[0];
+    delete report.check;
+    Object.assign(report.cards[0].task, { mode: "Score", context: [] });
+    report.cards[0].feedback.score = 3;
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  const legacy = (await state()).sessions[0].design.reports[0];
+  await page.evaluate(({ key, deferred }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const company = plan.companies[0];
+    if (deferred) company.runbookVersion++;
+    else company.name = "Renamed Harbor";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, deferred });
+  await page.reload();
+  if (!deferred) {
+    for (let i = 0; i < 2; i++) {
+      await click("Evaluate full design");
+      await click("Approve and send");
+      await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+    }
+  }
+  const latest = (await state()).sessions[0].design.reports.at(-1);
+  await click("Submit answer");
+  expect((await state()).sessions[0].evaluated).toBe(!deferred);
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  if (deferred) {
+    await click("Score this submission");
+    await click("Approve and send");
+    await expect(page.getByText(/Request failed/)).toBeVisible();
+    expect((await state()).sessions[0].design.reports).toMatchObject([legacy, { complete: false }]);
+    await click("Score this submission");
+    await click("Approve and send");
+  }
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  const reports = (await state()).sessions[0].design.reports;
+  expect(reports).toHaveLength(2);
+  expect(reports[0]).toEqual(legacy);
+  expect(reports[1].cards).toHaveLength(4);
+  if (!deferred) expect(reports[1]).toEqual(latest);
+  await page.locator("summary").filter({ hasText: "Full evaluation" }).last().click();
+  await page.getByRole("link", { name: "Clarity of reasoning · 3 Meets bar" }).click();
+  await expect(page.locator(":target > strong")).toHaveText("Clarity of reasoning · Senior · 3 Meets bar");
+  const restored = await restorePractice(page);
+  expect(restored.evaluated).toBe(true);
+  expect(restored.design?.reports).toMatchObject([
+    { cards: [{ receipt: { id: legacy.cards[0].receipt.id }, feedback: { strength: "Queued" } }] },
+    { competencies: true, complete: true },
+  ]);
+  if (deferred) expect(restored.receipts).toMatchObject([
+    { outcome: "Completed", usage: { input: 17 } }, { outcome: "Failed" },
+  ]);
+  else expect(restored.receipts).toHaveLength(4);
+});
+
+test("deferred scoring preserves the original label on imported standalone designs", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Queue updates per tenant.");
+  await click("Submit answer");
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const saved = plan.companies[0].sessions[0];
+    delete saved.submittedTarget;
+    saved.label = "Practice";
+    saved.design.target = "Harbor · No role · Practice";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  const url = page.url();
+  const snapshot = await restorePractice(page);
+  await page.goto(url);
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  let fail = true;
+  await page.route("**/local-assessment", route => {
+    if (fail) return route.fulfill({ status: 502 });
+    const t: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: t.evidence[0].value, judgment: "Supported",
+      strength: "Tenant isolation", next: "How do retries expire?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  for (const complete of [false, true]) {
+    fail = !complete;
+    await click("Score this submission");
+    await click("Approve and send");
+    await expect.poll(async () => (await state()).sessions[0].design.reports.at(-1)?.complete).toBe(complete);
+    const other = await page.context().newPage();
+    const saved = await restorePractice(other);
+    await other.close();
+    expect(saved.label).toBe(snapshot.label);
+    expect(saved.design?.target).toBe(snapshot.design?.target);
+    expect(saved.design?.reports).toMatchObject([{ complete, target: snapshot.design?.target }]);
+  }
+});
+
+test("design scores distinguish company and role with identical display labels", async ({ page }) => {
+  const { click, state, role } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Partition jobs by tenant.");
+  async function rename(company: string, title: string) {
+    await page.evaluate(({ key, company, title }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].name = company;
+      plan.companies[0].roles[0].title = title;
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, company, title });
+    await page.reload();
+  }
+  await rename("A · B", "C");
+  await page.route("**/local-assessment", route => {
+    const task: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: task.evidence[0].value, judgment: "Supported",
+      strength: "Tenant isolation", next: "How do retries expire?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  await click("Evaluate full design");
+  await click("Approve and send");
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+  await rename("A", "B · C");
+  await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
+  await rename("A · B", "C");
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
+  await click("Submit answer");
+  expect((await state()).sessions[0].evaluated).toBe(true);
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await click("Download backup");
+  const backup = JSON.parse((await readFile(await (await download).path())).toString());
+  const saved = backup.companies[0].sessions[0];
+  for (const { task } of saved.design.reports[0].cards) Object.assign(task, { company: "A", role: "B · C" });
+  await page.getByLabel("Backup file").setInputFiles({
+    name: "wrong-target.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+});
+
+for (const match of ["conflicting identities", "earlier revision", "different answer", "exact answer"])
+test("legacy design checks resolve sharing identity for " + match, async ({ page }) => {
+  const { click, role, state } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Partition jobs by tenant.");
+  await page.route("**/local-assessment", route => {
+    const task: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: task.evidence[0].value, judgment: "Supported",
+      strength: "Tenant isolation", next: "How do retries expire?", score: 0 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  const conflict = match === "conflicting identities";
+  const identities = conflict ? [["A · B", "C"], ["A", "B · C"]] : [["A · B", "C"]];
+  for (const [name, title] of identities) {
+    await page.evaluate(({ key, name, title }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      plan.companies[0].name = name;
+      plan.companies[0].roles[0].title = title;
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, name, title });
+    await page.reload();
+    await click("Check architecture");
+    await click("Approve and send");
+    await expect(page.locator("#design-Architecture").getByText(/^Draft check ·/)).toBeVisible();
+  }
+  await page.evaluate(({ key, match }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const saved = plan.companies[0].sessions[0];
+    plan.companies[0].name = "Renamed";
+    plan.companies[0].roles[0].title = "New title";
+    if (match === "earlier revision") saved.revision += 2;
+    if (match === "different answer") saved.design.reports[0].answer.fields.API = "POST /jobs";
+    delete saved.practiceLevel;
+    delete saved.practiceRole;
+    Object.assign(saved, { finished: "2026-01-01", evaluated: false });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, match });
+  await page.reload();
+  await click("History (1)");
+  await click("View answer");
+  if (match === "exact answer") {
+    await click("Score this submission");
+    const preview = page.getByRole("heading", { name: "Review before sharing" }).locator("..").locator("pre");
+    await expect(preview).toHaveCount(4);
+    for (const request of await preview.allTextContents())
+      expect(JSON.parse(request)).toMatchObject({ company: "A · B", role: "C" });
+    return;
+  }
+  await expect(page.getByText(/Saved company and role are ambiguous/)).toBeVisible();
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  await expect(page.getByText(/^Check Architecture ·/)).toHaveCount(identities.length);
+  await click("Back to questions");
+  await page.getByText("Practice history (1)").click();
+  await click("View submission");
+  await expect(page.getByText(/Saved company and role are ambiguous/)).toBeVisible();
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  expect((await state()).sessions[0].answer).toBe("Partition jobs by tenant.");
+});
+
+test("fresh design selection survives section and score fragments on reload", async ({ page }) => {
+  const { click, role } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  const notes = page.getByLabel("Design notes");
+  const picker = page.getByLabel("Target level");
+  await notes.fill("Senior design");
+  await picker.selectOption("Staff");
+  await notes.fill("Staff design");
+  await picker.selectOption("Senior");
+  await page.getByRole("link", { name: "High-level architecture", exact: true }).click();
+  await expect(page).toHaveURL(/#design-Architecture$/);
+  await page.reload();
+  await expect(notes).toHaveValue("Senior design");
+  await page.getByRole("link", { name: "Next · Deep dives" }).click();
+  await page.getByRole("link", { name: "Previous · High-level architecture" }).click();
+  await page.reload();
+  await expect(picker).toHaveValue("Senior");
+  await page.route("**/local-assessment", route => {
+    const feedback = { evidence: "Senior design", judgment: "Supported",
+      strength: "Defined scope", next: "What are the limits?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  await click("Evaluate full design");
+  await click("Approve and send");
+  await page.getByRole("link", { name: "Requirements / scope · 3 Meets bar" }).click();
+  await expect(page).toHaveURL(/#finding-/);
+  await page.reload();
+  await expect(notes).toHaveValue("Senior design");
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
 });

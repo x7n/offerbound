@@ -44,12 +44,13 @@ test("company prompts launch directly and keep practice in the chosen company", 
     await expect(response).toHaveValue("");
     if (company === "Cedar")
       await page.screenshot({ path: info.outputPath("behavioral-start.png") });
+    await page.getByLabel("Target level").selectOption("Senior");
     await response.fill(company + " example");
     await button("Back to questions").click();
     await expect(page.getByLabel("Filter by type")).toHaveValue("Behavioral");
     await button(shared.text).click();
     await expect(response).toHaveValue(company + " example");
-    await button("Finish practice").click();
+    await button("Submit answer").click();
     await page.getByText("Practice history (1)").click();
     await expect(page.getByText(company + " example")).toBeVisible();
     if (company === "Cedar") await link("All targets").click();
@@ -67,25 +68,32 @@ test("company prompts launch directly and keep practice in the chosen company", 
   await button(design.text).click();
   await expect(workspace.getByRole("heading", { name: design.text })).toBeInViewport();
   const steps = page.getByRole("navigation", { name: "Design steps" });
-  const names = ["Requirements", "Core entities", "API", "Data flow", "High-level design", "Deep dives"];
+  const names = ["Requirements & scale", "Entities & interfaces", "High-level architecture", "Deep dives"];
   await expect(steps.getByRole("link")).toHaveCount(names.length);
   await expect(page.getByLabel("Functional requirements", { exact: true })).toBeInViewport();
   await page.screenshot({ path: info.outputPath("design-start.png") });
-  const fields = ["Functional requirements", "Core entities", "API", "Data flow", "Design notes", "Deep dives"];
+  const fields = ["Functional requirements", "Core entities", "Design notes", "Deep dives"];
   const field = (name: string) => page.getByRole("textbox", { name, exact: true });
   for (const [index, name] of names.entries()) {
     const jump = steps.getByRole("link").nth(index);
     await expect(jump).toHaveAccessibleName(name);
-    if (index === 0) await jump.click();
-    else await link("Next · " + name).click();
+    await jump.click();
     await expect(workspace.getByRole("heading", { name: new RegExp(name) })).toBeInViewport();
     await field(fields[index]).fill("Answer for " + name);
+  }
+  for (const i of [2, 1, 0]) {
+    await page.getByRole("link", { name: "Previous · " + names[i], exact: true }).click();
+    await expect(page.locator(":target > h3")).toContainText(names[i]);
+  }
+  for (const name of names.slice(1)) {
+    await page.getByRole("link", { name: "Next · " + name, exact: true }).click();
+    await expect(page.locator(":target > h3")).toContainText(name);
   }
   await steps.getByRole("link", { name: "Requirements" }).click();
   await field("Non-functional requirements").fill("Deliver within five minutes");
   await field("Out of scope").fill("Billing");
   await expect(workspace.locator("aside")).toContainText("Deliver within five minutes");
-  await expect(field(fields[0])).toHaveValue("Answer for Requirements");
+  await expect(field(fields[0])).toHaveValue("Answer for " + names[0]);
   await button("Back to questions").click();
   await expect(page).toHaveURL(questions);
   await expect(page.getByLabel("Filter by type")).toHaveValue("System design");

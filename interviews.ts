@@ -1,4 +1,5 @@
-import { design, focus } from "./design";
+import { categoryLabels, scoringNames } from "./runbook";
+import { design, focus, level } from "./design";
 import { receipt } from "./agents";
 import { judgment } from "./coaching";
 import { z } from "zod";
@@ -36,20 +37,8 @@ export const signal = z.object({
   source: z.string(),
   notes: z.string(),
 });
-export const categoryLabels = {
-  ownership: "Ownership & initiative",
-  results: "Delivering results",
-  collaboration: "Collaboration",
-  influence: "Communication & influence",
-  conflict: "Conflict & feedback",
-  judgment: "Judgment & trade-offs",
-  customer: "Customer focus",
-  learning: "Learning & adaptability",
-  lead: "Leadership & coaching",
-  problems: "Problem solving",
-};
 const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]);
-export const prompt = z.object({
+export const legacyPrompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
   version: z.number().int().positive().optional(),
@@ -60,6 +49,14 @@ export const prompt = z.object({
   text: nonblank,
   detail: z.string(),
   roles: z.array(z.uuid()),
+});
+export const prompt = legacyPrompt.extend({
+  weights: z.partialRecord(level, z.record(z.string(), z.number().positive().max(100))).optional(),
+}).refine(q => {
+  if (!q.weights) return true;
+  const names = scoringNames(q);
+  return names.length > 0 && Object.values(q.weights).every(group =>
+    Object.keys(group).every(name => names.includes(name)));
 });
 const finding = z.object({
   name,
@@ -75,6 +72,7 @@ const attribution = {
     .optional(),
 };
 export const evaluation = z.object({
+  practiceLevel: level.optional(),
   ...attribution,
   id: z.uuid(),
   revision: z.number(),
@@ -86,6 +84,15 @@ export const evaluation = z.object({
   findings: z.array(finding),
 });
 export const session = z.object({
+  practiceLevel: level.optional(),
+  practiceRole: name.optional(),
+  submittedTarget: z.object({
+    company: name.optional(), role: name.optional(), label: name,
+  }).optional(),
+  parts: z.tuple([z.string(), z.string(), z.string()]).optional(),
+  receipts: z.array(receipt.extend({ rewrite: name.optional(), applied: z.literal(true).optional() })).optional(),
+  copiedRewrite: z.literal(true).optional(),
+  needsLevel: z.literal(true).optional(),
   id: z.uuid(),
   question: prompt,
   design: design.optional(),
@@ -97,6 +104,7 @@ export const session = z.object({
   finished: z.iso.date().optional(),
   evaluated: z.boolean().optional(),
   rewritten: z.boolean().optional(),
+  rewriteFields: z.array(z.int().min(0).max(2)).min(1).max(3).optional(),
   ...attribution,
   evaluations: z.array(evaluation),
   changes: z.array(
