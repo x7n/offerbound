@@ -13,6 +13,7 @@ import {
   targetUrl,
 } from "../readiness";
 import { attachRole, matches } from "../postings";
+import CompanyMark from "../CompanyMark";
 import CompanyPage, { starterTitles } from "../CompanyPage";
 import { CompanyEditors } from "../CompanyEditor";
 
@@ -359,9 +360,7 @@ function Shortlist({
           return (
             <article className={styles.row} key={c.id}>
               <div className={styles.person}>
-                <span aria-hidden="true" className={styles.mono}>
-                  {normalizeName(c.name).split(" ").slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase()}
-                </span>
+                <CompanyMark company={c} />
                 <div>
                   <Link className={styles.name} {...targetLink(navigation, c)} aria-label={c.name + " · View company"}>
                     {c.name}
