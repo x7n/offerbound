@@ -218,9 +218,10 @@ export function Editor({
 }
 
 function CompanyActions({
-  company, editing, rename, remove,
+  company, position, editing, rename, remove,
 }: {
   company: Company;
+  position: number;
   editing: boolean;
   rename: (name: string) => void;
   remove: () => void;
@@ -255,9 +256,9 @@ function CompanyActions({
       >
         <h2 id={title}>Remove {company.employer.trim() || "Company unknown"}?</h2>
         <p id={scope}>
-          This removes the company, {roles.length} {roles.length === 1 ? "role" : "roles"}
+          Removing company {position} from Work Experience also removes {roles.length} {roles.length === 1 ? "role" : "roles"}
           {roles.length > 0 && ` (${roles.map(role => role.title.trim() || "Untitled role").join(", ")})`}
-          {", "}and {stories} {stories === 1 ? "story" : "stories"} from Work Experience.
+          {" "}and {stories} {stories === 1 ? "story" : "stories"}.
           Any unfinished stories here will also be lost. Saved resumes, versions and submissions stay unchanged.
         </p>
         <div className="actions">
@@ -363,6 +364,7 @@ export function Work({
             actions={shared && (
               <CompanyActions
                 company={draft.companies[i]}
+                position={i + 1}
                 editing={!!added && added === id}
                 rename={name => rename(i, name)}
                 remove={() => {

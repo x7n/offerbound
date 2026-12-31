@@ -1007,7 +1007,7 @@ test("shared company names and scoped removal preserve other companies and saved
   await cedar.locator(".company-head").click();
   await remove.press("Enter");
   await expect(dialog).toHaveAccessibleDescription(/unfinished stories here will also be lost/);
-  await expect(dialog).toHaveAccessibleDescription(/2 roles \(Engineer, Manager\), and 1 story/);
+  await expect(dialog).toHaveAccessibleDescription(/company 1 .*2 roles \(Engineer, Manager\) and 1 story/);
   await expect(dialog.getByText("Cancel")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(remove).toBeFocused();
