@@ -151,6 +151,7 @@
 .workspace :global(.bank-filters) details {
   grid-column: 1/-1;
 }
+/* Role and Type share a row at every width, including the narrow layout. */
 .workspace :global(.bank-filters) > label {
   min-width: 0;
 }
