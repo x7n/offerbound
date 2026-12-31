@@ -3002,8 +3002,10 @@ test("restore keeps skipped and repeated appointments editable without recommend
   await page.goto("/targets?company=" + company.id + "&role=" + app.role + "&view=Applications");
   await expect(page.getByText(/Check time zone/)).toHaveCount(3);
   await page.getByText("Reschedule").first().click();
+  await page.getByLabel("Local time").fill("02:45");
   await page.getByText("Save interview").click();
   await expect(page.getByText(/skipped or repeated/)).toBeVisible();
+  await page.getByLabel("Local time").fill("02:30");
   await page.getByLabel("Time zone").selectOption("UTC");
   await page.getByText("Save interview").click();
   await expect(page.getByText(/02:30 · UTC · Spring/)).toBeVisible();
