@@ -648,6 +648,7 @@ test.describe("Los Angeles fall-back", () => {
       ...["09:00", "10:00"].map(time => ({
         id: id(), name: "Panel " + time, date: "2027-11-07", time, timeZone: "UTC",
       })),
+      { id: id(), name: "Repeated local hour", date: "2027-11-07", time: "01:45" },
       { id: id(), name: "Honolulu call", date: "2027-11-06", timeZone: "Pacific/Honolulu" },
     ];
     const app = { id: id(), role: role.id, title: "Payments", status: "Interviewing", next: "", notes: "", schedule };
@@ -657,6 +658,7 @@ test.describe("Los Angeles fall-back", () => {
       [key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] })]);
     await page.reload();
     await expect(page.locator(".hero time")).toContainText("Pacific/Honolulu");
+    await expect(page.locator("main")).not.toContainText("Repeated local hour");
     await page.clock.setFixedTime(new Date("2027-11-07T10:00:00Z"));
     await page.reload();
     await expect(page.locator(".hero time")).toContainText("10:00 · UTC");

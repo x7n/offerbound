@@ -153,28 +153,21 @@ export const interviewZones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 const timing = z.object({
   date: z.iso.date(),
   time: z.iso.time({ precision: -1 }).optional(),
-  // ICU releases enumerate different primary names for the same zone.
-  timeZone: z.string().refine(timeZone => {
-    try {
-      new Intl.DateTimeFormat("en", { timeZone });
-      return true;
-    } catch {
-      return false;
-    }
-  }).optional(),
+  // An older device may not yet recognize a saved IANA identifier.
+  timeZone: z.string().max(128).regex(/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*$/).optional(),
 });
 
 type Timing = z.infer<typeof timing>;
 
 // Leave previously saved appointments editable if zone rules change.
 function zoned(item: Timing) {
-  if (!item.timeZone) return;
   try {
+    const zone = item.timeZone ?? Temporal.Now.timeZoneId();
     const instant = item.time
       ? Temporal.PlainDateTime.from(item.date + "T" + item.time)
-          .toZonedDateTime(item.timeZone, { disambiguation: "reject" })
+          .toZonedDateTime(zone, { disambiguation: "reject" })
       : Temporal.PlainDate.from(item.date).add({ days: 1 })
-          .toZonedDateTime(item.timeZone).subtract({ milliseconds: 1 });
+          .toZonedDateTime(zone).subtract({ milliseconds: 1 });
     if (instant.toPlainDate().toString() === item.date) return instant;
   } catch {
     // A skipped or repeated local time needs clarification before prioritizing it.
@@ -182,7 +175,7 @@ function zoned(item: Timing) {
 }
 
 export function validTiming(item: Timing) {
-  return !item.timeZone || !!zoned(item);
+  return !!zoned(item);
 }
 
 const scheduled = z
@@ -304,8 +297,7 @@ export function compareSlots(a?: Scheduled, b?: Scheduled) {
 
 // Floating times stay in the browser zone. Untimed interviews sort last on their day.
 function slotInstant(item: Timing) {
-  if (item.timeZone) return zoned(item)?.epochMilliseconds;
-  return new Date(item.date + "T" + (item.time ?? "23:59:59.999")).getTime();
+  return zoned(item)?.epochMilliseconds;
 }
 
 export function localSlotDate(item: Timing) {

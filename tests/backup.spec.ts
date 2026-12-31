@@ -2988,6 +2988,7 @@ test("restore keeps skipped and repeated appointments editable without recommend
   const schedule = [
     { id: crypto.randomUUID(), name: "Spring", date: "2027-03-14", time: "02:30", timeZone: "America/New_York" },
     { id: crypto.randomUUID(), name: "Autumn", date: "2027-11-07", time: "01:30", timeZone: "America/New_York" },
+    { id: crypto.randomUUID(), name: "Travel", date: "2027-11-09", time: "11:00", timeZone: "America/Future_City" },
   ];
   Object.assign(app, { schedule });
   await page.clock.setFixedTime(new Date("2027-03-01T11:00:00Z"));
@@ -2999,7 +3000,7 @@ test("restore keeps skipped and repeated appointments editable without recommend
   await expect(page.getByText("You’re caught up")).toBeVisible();
   await expect(page.getByText("Open interview")).toHaveCount(0);
   await page.goto("/targets?company=" + company.id + "&role=" + app.role + "&view=Applications");
-  await expect(page.getByText(/Check time zone/)).toHaveCount(2);
+  await expect(page.getByText(/Check time zone/)).toHaveCount(3);
   await page.getByText("Reschedule").first().click();
   await page.getByText("Save interview").click();
   await expect(page.getByText(/skipped or repeated/)).toBeVisible();
