@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { connectSyntheticAgents } from "./profiles";
-import { checkSelection, planChecks, relatedRecheck, retryChecks, rewriteCheck, summaryCheck, withPriorFindings } from "../resume/checkSelection";
+import { checkSelection, planChecks, relatedRecheck, relatedResult, retryChecks, rewriteCheck, summaryCheck, withPriorFindings } from "../resume/checkSelection";
 import {
   findings,
   checkRequest,
@@ -1818,20 +1818,88 @@ test("only the last request reports, citing verified results from earlier reques
 });
 
 test("a rewrite rechecks Summary with its role or says why it could not", () => {
-  const { task } = checkSelection(fixture(), true);
-  const [role] = task.items;
-  const recheck = (source: CheckTask) => relatedRecheck(source, { ...source, items: [source.items[0]] }, [], checkEnvelope);
-  const { check, uncovered } = recheck(task);
-  expect(uncovered).toBe(false);
+  const recheck = (edit: (draft: ReturnType<typeof fixture>) => void = () => {}) => {
+    const draft = fixture();
+    edit(draft);
+    const selected = checkSelection(draft, true);
+    return relatedRecheck(selected, { ...selected.task, items: [selected.task.items[0]] }, [], checkEnvelope);
+  };
+  const roles = (draft: ReturnType<typeof fixture>) => draft.companies.flatMap(c => c.roles);
+  const both = recheck();
+  const { check, unchecked, limited } = both;
+  expect({ unchecked, limited }).toEqual({ unchecked: undefined, limited: false });
   expect(checkRequest.safeParse(checkEnvelope(check)).success).toBe(true);
   expect(check.items.map(i => i.section)).toEqual(["role", "summary"]);
   expect(check.items[1].careerEvidence!.join(" ")).toContain("Built the index.");
   expect(check.items[1].careerEvidence!.join(" ")).not.toContain("Built release tools.");
-  expect(recheck({ ...task, items: task.items.slice(0, -1) })).toEqual({ check: { ...task, items: [role], recheck: { storyIds: [] } }, uncovered: false });
-  const long = structuredClone(task);
-  long.items[0].stories![0].fields[0].text = "Built release tools. ".repeat(370);
-  long.items.at(-1)!.fields[0].text = "I build accessible sites. ".repeat(300);
-  expect(recheck(long)).toMatchObject({ uncovered: true, check: { items: [{ section: "role" }] } });
+  expect(relatedResult(both, pass(check.items[1])).unchecked).toBeUndefined();
+  expect(relatedResult(both).unchecked).toBe("unverified");
+
+  const absent = recheck(d => { d.template.summary = ""; });
+  expect(absent.check.items).toHaveLength(1);
+  expect(relatedResult(absent)).toMatchObject({ unchecked: undefined, limited: false });
+  for (const repeat of [300, 400]) {
+    const long = recheck(d => {
+      roles(d)[0].stories[0].contribution = "Built release tools. ".repeat(370);
+      d.template.summary = "I build accessible sites. ".repeat(repeat);
+    });
+    expect(long.check.items).toHaveLength(1);
+    expect(relatedResult(long).unchecked).toBe("length");
+  }
+  for (const repeat of [290, 400]) {
+    const partial = recheck(d => {
+      roles(d)[0].stories[0].contribution = "Built release tools. ".repeat(370);
+      roles(d)[1].stories[0].contribution = "Built the index again. ".repeat(repeat);
+    });
+    expect(partial).toMatchObject({ limited: true, check: { items: [{ section: "role" }, { section: "summary" }] } });
+    expect(partial.unchecked).toBeUndefined();
+  }
+});
+
+for (const [name, source, notice, action, count] of [
+  ["an unverified Summary", rich, "Summary was not rechecked. The reply had no verified Summary result. Compare them yourself before applying.", "Apply anyway", "4/5 checked"],
+  ["an oversized Summary", rich.replace("I build accessible sites.", "I build accessible sites. ".repeat(320).trim()),
+    "Summary was not rechecked. This role and Summary are too long to check together. Compare them yourself before applying.", "Apply anyway", "Partial evaluation"],
+  ["no Summary", rich.replace("## Summary\nI build accessible sites.\n\n", ""), "", "Apply to working draft", "Evaluation complete"],
+  ["limited context", rich.replace("Built the index.", "Built the index again. ".repeat(320).trim())
+    .replace("Maintained search.", "Maintained search daily. ".repeat(200).trim())
+    .replace("Reduced build time.", "Reduced build time again. ".repeat(120).trim()),
+    "Limited context. Some other roles or skills were too long to include.", "Apply to working draft", "checked"],
+]) test("a story rewrite applies with " + name, async ({ page }) => {
+  await upload(page, source);
+  const task = await start(page);
+  const complete = (records: unknown[], rejected?: string[]) =>
+    push(page, { type: "complete", data: { feedback: { records, rejected }, usage: {} } }, true);
+  await complete(outcomes(task));
+  if (name === "limited context") {
+    await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(2);
+    await complete((await page.evaluate(() => (window as Harness & typeof globalThis).calls.at(-1)!)).items.map(pass));
+  }
+  await expect(page.locator(".check-bar")).toContainText(name === "an oversized Summary" ? "Partial evaluation" : "Evaluation complete");
+  const calls = () => page.evaluate(() => (window as Harness & typeof globalThis).calls);
+  const before = (await calls()).length;
+  const role = task.items[0];
+  const { storyId, fields } = role.stories![0];
+  const answer = "Release engineers used the tools daily.";
+  const region = page.locator(".role-review").first();
+  await region.getByText("Help me rewrite").click();
+  await region.getByRole("textbox").fill(answer);
+  await region.getByRole("checkbox").check();
+  await start(page, "Approve and draft rewrite", before + 1);
+  await push(page, { type: "complete", data: { usage: {}, feedback:
+    { roleId: role.roleId, storyId, safe: true, question: null, passages: [fields[0].text, answer] } } }, true);
+  await expect.poll(async () => (await calls()).length).toBe(before + 2);
+  const { items } = (await calls()).at(-1)!;
+  if (name === "an unverified Summary") await complete([pass(items[0])], ["summary"]);
+  else await complete(items.map(pass));
+  await expect(region.getByText("Proposed wording")).toBeVisible();
+  if (notice) await expect(region).toContainText(notice);
+  else await expect(region).not.toContainText("Summary");
+  await region.screenshot({ path: test.info().outputPath("proposal.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await region.getByText(action, { exact: true }).click();
+  await expect(page.locator(".review-role").first()).toContainText(fields[0].text + " " + answer);
+  await expect(page.locator(".check-bar")).toContainText(count);
 });
 
 test("the full report opens in the approved order and follows an applied rewrite", async ({ page }) => {
@@ -2018,7 +2086,11 @@ test("Refine Story 3 checks only its role and applies only the confirmed story",
   await open();
   await check(8);
   await complete({records:[pass(role)]});
-  await expect(region.getByText(/No verified proposal/)).toBeVisible();
+  await expect(region.getByRole("alert")).toContainText("The reply had no verified Summary result.");
+  await expect(region.getByText("Apply anyway")).toBeVisible();
+  await expect(region.getByText("Apply to working draft")).toHaveCount(0);
+  await region.getByText("Dismiss proposal").click();
+  await open();
   await check(10);
   await complete({records:[pass(role), overview]});
   await expect(region.getByText("Proposed wording")).toBeVisible();
@@ -2340,8 +2412,13 @@ test("guided role checks selected changes and preserves the prior version", asyn
   await expect(card.getByText("Apply selected changes")).toHaveCount(0);
   const partial = await start(page,"Check selected changes",11);
   expect(partial.items[0].stories![2].storyId).toBe(refs[3].storyId);
-  await complete({records:partial.items.map(pass)});
-  await card.getByText("Apply selected changes").click();
+  const unquoted = {itemId:"summary",roleId:null,state:"gap",gap:{criterion:"Overall",fieldId:"summary",
+    quote:"Text that is not in Summary.",reason:"The focus is unclear.",question:"Which focus is current?"}};
+  await complete({records:[pass(partial.items[0]),unquoted]});
+  await expect(card.getByRole("alert")).toContainText("The reply had no verified Summary result.");
+  await expect(card.getByText("Apply selected changes")).toHaveCount(0);
+  await card.getByText("Apply anyway").click();
+  await expect(page.locator(".check-bar")).toContainText("4/5 checked");
   const expected = [stories[0],stories[1]+" "+stories[2],stories[3],stories[4]+" "+result,action+" "+outcome];
   await expect(bullets).toHaveText(expected);
   await card.screenshot({path:test.info().outputPath("role-applied.png")});

@@ -50,7 +50,16 @@ role summary and every story in the role are part of the same check.
   button reads **Apply anyway**, so the decision stays with the candidate.
   The Summary finding is saved with the evaluation.
 - If the role and Summary are too long to check together, the page says that
-  Summary was not rechecked. The same **Apply anyway** choice appears.
+  Summary was not rechecked. The same **Apply anyway** choice appears. This
+  includes a Summary that is too long to send on its own.
+- If the reply has no verified Summary result, the page says so and keeps the
+  verified role rewrite. The same **Apply anyway** choice appears.
+- If some other roles or skills are too long to include, the page says
+  **Limited context**. This does not block the change.
+
+A resume without a Summary has no extra step. If the edited text itself has no
+verified result, nothing can be applied and the page offers a retry. When
+Summary was not rechecked, no Summary result is saved and it stays unchecked.
 
 After a rewrite is applied, report entries about the changed text disappear.
 The rest stay with a note that the report predates the change.

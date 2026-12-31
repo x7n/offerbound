@@ -29,7 +29,7 @@ import {
 import { visibleStory, confirmedAnswers, supportedNumbers, storyFacts, type Confirmation } from "./protocol";
 import { z } from "zod";
 import { carryReport, checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
-import { checkSelection, relatedRecheck, rewriteCheck } from "./checkSelection";
+import { checkSelection, relatedRecheck, relatedResult, rewriteCheck, type RelatedResult } from "./checkSelection";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import { postResume, readResult, readEvents, terminal } from "./events";
 import { compose, composeRefinement, currentBullet, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
@@ -134,13 +134,17 @@ export function Feedback({ story }: { story: Story }) {
 export type RewriteSession = Pick<Session, "workspace" | "busy" | "setBusy" | "activeRef" | "record" | "change" | "ready">;
 
 // The unresolved Summary finding belongs to the user to weigh before Apply.
-export function RelatedSummary({ row, uncovered }: { row?: CheckRecord; uncovered: boolean }) {
-  if (uncovered) return <p role="alert">Summary was not rechecked. This role and Summary are too long to check together. Compare them yourself before applying.</p>;
-  if (!row?.gap) return row ? <small>Summary still matches this role.</small> : null;
-  return <div role="alert" className="related-summary">
-    <strong>Summary needs attention</strong> · “{row.gap.quote}”
-    <p>{row.gap.reason} {row.gap.question}</p>
-  </div>;
+export function RelatedSummary({ summary, unchecked, limited }: RelatedResult) {
+  return <>
+    {unchecked ? <p role="alert">Summary was not rechecked. {unchecked === "length"
+      ? "This role and Summary are too long to check together."
+      : "The reply had no verified Summary result."} Compare them yourself before applying.</p> :
+      summary?.gap ? <div role="alert" className="related-summary">
+        <strong>Summary needs attention</strong> · “{summary.gap.quote}”
+        <p>{summary.gap.reason} {summary.gap.question}</p>
+      </div> : summary && <small>Summary still matches this role.</small>}
+    {limited && <small>Limited context. Some other roles or skills were too long to include.</small>}
+  </>;
 }
 
 export async function runRewrite<T>(
@@ -185,10 +189,8 @@ export async function runRewrite<T>(
     if (!end) throw Error();
     row.usage = end.type === "complete" ? end.data.usage : end.usage;
     if (end.type !== "complete") throw Error();
-    const { length } = request.task.items;
-    const raw = z.strictObject({records: z.array(z.unknown()).length(length)}).parse(end.data.feedback);
-    const result = validateChecks(request.task, raw)?.records;
-    if (result?.length !== length) throw Error();
+    const result = validateChecks(request.task, end.data.feedback, true)?.records;
+    if (result?.[0]?.itemId !== request.task.items[0].itemId) throw Error();
     row.outcome = "Completed";
     return result;
   }
@@ -512,7 +514,7 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
   const prompt = followUp || question;
   const [running, setRunning] = useState("");
   const [message, setMessage] = useState("");
-  const [verified, setProposal] = useState<{wording: string; row: CheckRecord; summary?: CheckRecord; uncovered: boolean; requestId: string; revision: number}>();
+  const [verified, setProposal] = useState<{wording: string; row: CheckRecord; related: RelatedResult; requestId: string; revision: number}>();
   const proposal = verified?.revision === record.draft.revision ? verified : undefined;
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), []);
@@ -583,21 +585,21 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
           setRunning("Checking " + (item.section === "summary" ? "professional positioning" : "role context"));
           const edited = rewriteCheck(task, itemId, validationRequest, storyId, draft.wording);
           if (!edited) throw Error();
-          const { check, uncovered } = relatedRecheck(task, edited, storyId ? [storyId] : [], validationRequest);
-          const validation = checkRequest.parse(validationRequest(check));
+          const related = relatedRecheck(checkSelection(record.draft, true, task.document), edited, storyId ? [storyId] : [], validationRequest);
+          const validation = checkRequest.parse(validationRequest(related.check));
           if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
           const [row, summary] = await recheck(validation);
           const remaining = row.review?.recommendations.find(r => r.evidence.some(e => e.storyId === storyId));
           // A sibling can still need work. In a mixed result require an
           // explicit keep for this story before making Apply available.
-          if (row.state === "pass" || remaining?.action === "keep") return {wording: draft.wording, row, summary, uncovered};
+          if (row.state === "pass" || remaining?.action === "keep") return {wording: draft.wording, row, related: relatedResult(related, summary)};
           if (storyId) return {question: remaining?.question ?? remaining?.reason ??
             "This role still has gaps and the selected story was not verified."};
           const followUp = row.gap?.question;
           if (!followUp) throw Error();
           return {question:followUp};
         });
-      if (result.wording) setProposal({wording: result.wording, row: result.row, summary: result.summary, uncovered: result.uncovered, requestId, revision: record.draft.revision + 1});
+      if (result.wording) setProposal({wording: result.wording, row: result.row, related: result.related, requestId, revision: record.draft.revision + 1});
       else if (story) setMessage(result.question || question);
       else setFollowUp(result.question || question);
     } catch {
@@ -638,14 +640,15 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
         ? prior.records.filter(r => r.itemId !== itemId && r.roleId !== itemId && r.itemId !== "summary")
         : [];
       if (JSON.stringify(rewriteCheck(next, itemId, validationRequest, storyId)) !== JSON.stringify(rewriteCheck(task, itemId, validationRequest, storyId, proposal.wording))) throw Error();
-      records.push(proposal.row, ...(proposal.summary ? [proposal.summary] : []));
+      const { summary, unchecked } = proposal.related;
+      records.push(proposal.row, ...(summary ? [summary] : []));
       d.evaluation = {
         requestId: proposal.requestId, revision: d.revision, snapshot: JSON.stringify(next),
         rewriteDocument: document,
         validatedRewrite: proposal.row.state === "pass" ? {itemId, storyId, document} : undefined,
         records, report: sameRules ? carryReport(prior.report, task, next) : undefined, summary: true,
         guideId: next.guideId, version: next.version, rubric: next.rubric, document: next.document,
-        status: !missingContributions.size && records.length === next.items.length ? "complete" : "partial",
+        status: !missingContributions.size && !unchecked && records.length === next.items.length ? "complete" : "partial",
       };
       if (item.section === "role" && d.baseline) d.baseline.changed = true;
       if (!await commitRewrite(d, controller.signal)) throw Error();
@@ -669,6 +672,7 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
     </div> : proposal ? <>
       <strong>Proposed wording</strong>
       <div className="role-diff"><del>{original}</del><ins>{proposal.wording}</ins></div>
+      <RelatedSummary {...proposal.related} />
       <div className="actions">
         <button className="main" disabled={!ready} onClick={apply}>Apply to working draft</button>
         <button onClick={()=>setProposal(undefined)}>Edit answer</button>
@@ -704,9 +708,9 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
       <strong>Current wording</strong><p>{original}</p>
       <strong>Proposed wording</strong><p>{proposal.wording}</p>
       <small>Checked against {label}</small>
-      <RelatedSummary row={proposal.summary} uncovered={proposal.uncovered} />
+      <RelatedSummary {...proposal.related} />
       <div className="actions">
-        <button className="main" disabled={!ready} onClick={apply}>{proposal.uncovered || proposal.summary?.gap ? "Apply anyway" : "Apply to working draft"}</button>
+        <button className="main" disabled={!ready} onClick={apply}>{proposal.related.unchecked || proposal.related.summary?.gap ? "Apply anyway" : "Apply to working draft"}</button>
         <button onClick={close}>Dismiss proposal</button>
       </div>
     </> : <>

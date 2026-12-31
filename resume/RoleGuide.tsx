@@ -4,7 +4,7 @@ import { defaultModel } from "../plan";
 import { carryReport, checkRequest, type CheckRecord, type CheckTask } from "./checks";
 import { activeDocument, rewriteFile, shareableRunbook } from "./documents";
 import { RelatedSummary, runRewrite, type RewriteSession } from "./Feedback";
-import { relatedRecheck } from "./checkSelection";
+import { relatedRecheck, relatedResult, type RelatedResult } from "./checkSelection";
 import { changesFor, materialize, type Change } from "./roleChanges";
 import { readGuide, type GuideResult, type GuideTask, type Turn } from "./guideProtocol";
 import { boundary, maskContacts } from "./rolePrivacy";
@@ -77,8 +77,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
   const [verified, setVerified] = useState<{
     snapshot: string;
     row: CheckRecord;
-    summary?: CheckRecord;
-    uncovered: boolean;
+    related: RelatedResult;
     requestId: string;
     revision: number;
   }>();
@@ -220,12 +219,12 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
       }
       const engine = { provider: model.provider, engine: model.engine };
       if (choice === "check") {
-        const { next: revised, check: edited } = materialize(record, task, roleId, selected);
+        const { next: revised, excluded, check: edited } = materialize(record, task, roleId, selected);
         const envelope = (task: CheckTask) => ({ ...engine, task });
         const changed = new Set(selected.flatMap((c) => c.ids));
         const storyIds = edited.items[0].stories!.map((s) => s.storyId).filter((id) => changed.has(id));
-        const { check, uncovered } = relatedRecheck(revised, edited, storyIds, envelope);
-        const input = checkRequest.parse(envelope(check));
+        const related = relatedRecheck({ task: revised, excluded }, edited, storyIds, envelope);
+        const input = checkRequest.parse(envelope(related.check));
         if (new Blob([JSON.stringify(input)]).size > 65536) throw Error();
         setCalls((n) => n + 1);
         const { proposal: [row, summary], requestId } = await runRewrite(
@@ -240,8 +239,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
         if (row.state === "pass" || (summaryOnly && row.review?.summaryState === "pass")) {
           setVerified({
             row,
-            summary,
-            uncovered,
+            related: relatedResult(related, summary),
             requestId,
             snapshot: JSON.stringify(edited),
             revision: record.draft.revision + 1,
@@ -326,7 +324,8 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
         sameRules
           ? prior.records.filter((r) => r.itemId !== roleId && r.roleId !== roleId && r.itemId !== "summary")
           : [];
-      records.push(checked.row, ...(checked.summary ? [checked.summary] : []));
+      const { summary, unchecked } = checked.related;
+      records.push(checked.row, ...(summary ? [summary] : []));
       draft.evaluation = {
         requestId: checked.requestId,
         revision: draft.revision,
@@ -340,7 +339,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
         version: next.version,
         rubric: next.rubric,
         document: next.document,
-        status: !missingContributions.size && records.length === next.items.length ? "complete" : "partial",
+        status: !missingContributions.size && !unchecked && records.length === next.items.length ? "complete" : "partial",
       };
       if (draft.baseline) draft.baseline.changed = true;
       if (!(await commitRewrite(draft, controller.signal))) throw Error();
@@ -532,7 +531,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
                   : "Uncheck changes to keep the original wording. Check the selected role before applying."}
               </p>
             )}
-            {checked && <RelatedSummary row={checked.summary} uncovered={checked.uncovered} />}
+            {checked && <RelatedSummary {...checked.related} />}
             {!remaining && !checked && (
               <p role="status">Call limit reached. Cancel to return to the original role.</p>
             )}
@@ -554,7 +553,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
                 retry !== "check" &&
                 (checked ? (
                   <button className="main" disabled={!ready} onClick={apply}>
-                    {checked.uncovered || checked.summary?.gap ? "Apply anyway" : "Apply selected changes"}
+                    {checked.related.unchecked || checked.related.summary?.gap ? "Apply anyway" : "Apply selected changes"}
                   </button>
                 ) : (
                   <button

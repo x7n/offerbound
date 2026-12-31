@@ -420,25 +420,44 @@ export function rewriteCheck(
   return {...task, items:[{...role, stories}]};
 }
 
+export type RelatedResult = {
+  summary?: CheckRecord;
+  unchecked?: "length" | "unverified";
+  limited: boolean;
+};
+
 // A role rewrite can leave the resume Summary unsupported or contradictory.
 // Recheck both together, with the other roles and skills as its evidence.
 export function relatedRecheck(
-  task: CheckTask,
+  { task, excluded }: Pick<ReturnType<typeof checkSelection>, "task" | "excluded">,
   edited: CheckTask,
   storyIds: string[],
   envelope: (evaluation: CheckTask) => unknown,
-) {
+): { check: CheckTask } & Pick<RelatedResult, "unchecked" | "limited"> {
   const check: CheckTask = { ...edited, recheck: { storyIds } };
   const [role] = edited.items;
   const summary = task.items.find(i => i.section === "summary");
-  if (role.section !== "role" || !summary) return { check, uncovered: false };
+  const omitted = [...excluded].some(id =>
+    id !== "summary" && id !== "education" && !id.startsWith("section-"));
+  if (role.section === "summary") {
+    const included = role.careerEvidence?.length ?? 0;
+    return { check, limited: omitted || included < task.items.filter(careerItem).length };
+  }
+  if (!summary) return { check, unchecked: excluded.has("summary") ? "length" : undefined, limited: false };
   const fits = (candidate: CheckItem) => {
     const input = { ...check, items: [role, candidate] };
     return checkTask.safeParse(input).success && new Blob([JSON.stringify(envelope(input))]).size <= 65536;
   };
-  if (!fits(summary)) return { check, uncovered: true };
-  const { item } = withCareerEvidence(summary, task.items.filter(i => i.itemId !== role.itemId), fits);
-  return { check: { ...check, items: [role, item] }, uncovered: false };
+  if (!fits(summary)) return { check, unchecked: "length", limited: false };
+  const { item, limited } = withCareerEvidence(summary, task.items.filter(i => i.itemId !== role.itemId), fits);
+  return { check: { ...check, items: [role, item] }, limited: limited || omitted };
+}
+
+export function relatedResult(
+  { check, unchecked, limited }: ReturnType<typeof relatedRecheck>,
+  summary?: CheckRecord,
+): RelatedResult {
+  return { summary, limited, unchecked: unchecked ?? (check.items.length > 1 && !summary ? "unverified" : undefined) };
 }
 
 // Only a completed rewrite recheck can pin a pass. A role's evidence is
