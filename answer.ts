@@ -1,5 +1,5 @@
 import { roleName } from "./readiness";
-import { noRoleTarget } from "./runbook";
+import { noRoleTarget, scoringNames } from "./runbook";
 import { level, type Answer, type Report } from "./design";
 import type { Company, Plan } from "./plan";
 import { matchesDraft, type Evaluation, type Prompt, type Session } from "./interviews";
@@ -92,10 +92,11 @@ export function rewrittenParts(s: Session, context: string, prepend: boolean) {
 
 export function overall(rows: { name: string; score: number }[], question: Prompt, target?: Level) {
   const weights = target && question.weights?.[target];
+  const names = weights && scoringNames(question);
   let points = 0;
   let total = 0;
   for (const row of rows) {
-    const weight = weights?.[row.name] ?? 1;
+    const weight = names?.includes(row.name) ? weights?.[row.name] ?? 1 : 1;
     points += row.score * weight;
     total += weight;
   }

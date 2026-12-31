@@ -1,7 +1,7 @@
 import { restorePractice } from "./practiceBackup";
 import { setDefault, manageConnections, namedProfiles, changeDefault, recoverModel } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
-import { session } from "../interviews";
+import { session, type Prompt } from "../interviews";
 import { defaultModel, testedModels, type Plan } from "../plan";
 import { anchors } from "../runbook";
 import { coaching, rewrite, validateCoach } from "../coaching";
@@ -1455,10 +1455,15 @@ test("guided answers keep independent targets and score only the submitted revis
 test("runbook weights only affect the configured question and level", async () => {
   const { overall } = await import("../answer");
   const rows = [{ name: "Collaboration", score: 3 }, { name: "Judgment", score: 1 }];
-  const weighted = { ...question, weights: { Staff: { Collaboration: 3 } } };
-  expect(overall(rows, question, "Staff")).toBe("2.0");
+  const weighted = { ...question, criteria: ["Collaboration", "Judgment"], weights: { Staff: { Collaboration: 3 } } };
+  expect(overall(rows, { ...question, criteria: weighted.criteria }, "Staff")).toBe("2.0");
   expect(overall(rows, weighted, "Staff")).toBe("2.5");
   expect(overall(rows, weighted, "Junior")).toBe("2.0");
+  const mapped: Prompt = { ...question, categoryIds: ["judgment", "collaboration"],
+    weights: { Senior: { "Judgment & trade-offs": 3 } } };
+  const checks = anchors(mapped, undefined, "Senior");
+  expect(checks.map(c => c.name)).toEqual(["Judgment & trade-offs", "Collaboration"]);
+  expect(overall(checks.map((c, i) => ({ name: c.name, score: i ? 3 : 1 })), mapped, "Senior")).toBe("1.5");
 });
 
 test("replacing a story while other guided fields are populated removes its attribution", async ({ page }) => {

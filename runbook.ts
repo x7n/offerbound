@@ -1,5 +1,18 @@
 import type { Company, Role } from "./plan";
-import { categoryLabels, type Prompt } from "./interviews";
+import { competencies } from "./design";
+
+export const categoryLabels = {
+  ownership: "Ownership & initiative",
+  results: "Delivering results",
+  collaboration: "Collaboration",
+  influence: "Communication & influence",
+  conflict: "Conflict & feedback",
+  judgment: "Judgment & trade-offs",
+  customer: "Customer focus",
+  learning: "Learning & adaptability",
+  lead: "Leadership & coaching",
+  problems: "Problem solving",
+};
 
 export const rubricVersion = 1;
 export const noRoleTarget = "No role · General baseline";
@@ -35,7 +48,25 @@ export const levels = {
 };
 const general = "General baseline · Describe a concrete decision, your contribution and its effect.";
 
-export function anchors(question: Prompt, role?: Role, practiceLevel?: string) {
+function activeCriteria(selected?: string[]) {
+  return Object.entries(criteria).filter(([name]) => !selected?.length || selected.includes(name));
+}
+
+type Rubric = {
+  type: string;
+  criteria?: string[];
+  categoryIds?: (keyof typeof categoryLabels)[];
+};
+
+export function scoringNames(question: Rubric): string[] {
+  if (question.type === "System design") return competencies.map(([, name]) => name);
+  if (question.type !== "Behavioral") return [];
+  return question.categoryIds?.length
+    ? question.categoryIds.map(id => categoryLabels[id])
+    : activeCriteria(question.criteria).map(([name]) => name);
+}
+
+export function anchors(question: Rubric, role?: Role, practiceLevel?: string) {
   const level = (practiceLevel ?? role?.level)?.trim().toLowerCase();
   const engineering = /\b(engineer|developer|sre)$/i.test(role?.title.trim() ?? "");
   const anchor =
@@ -44,12 +75,7 @@ export function anchors(question: Prompt, role?: Role, practiceLevel?: string) {
       ? "Engineering · " + levels[level]
       : general;
 
-  const mapped = practiceLevel && question.categoryIds?.length ? question.categoryIds : [];
-  const rules = Object.entries(criteria)
-    .filter(
-      ([name]) =>
-        !question.criteria?.length || question.criteria.includes(name),
-    )
+  const rules = activeCriteria(question.criteria)
     .map(([name, [meets, below]]) => ({
       name,
       expectation: [
@@ -59,10 +85,10 @@ export function anchors(question: Prompt, role?: Role, practiceLevel?: string) {
         "Insufficient evidence: the answer does not establish this behavior.",
       ].join(" "),
     }));
-  if (!mapped.length) return rules;
-  return mapped.map(id => ({
-    name: categoryLabels[id],
-    expectation: "Assess " + categoryLabels[id] + " using the relevant evidence from these checks. " +
+  if (!practiceLevel || !question.categoryIds?.length) return rules;
+  return scoringNames(question).map(name => ({
+    name,
+    expectation: "Assess " + name + " using the relevant evidence from these checks. " +
       rules.map(r => r.name + ": " + r.expectation).join(" "),
   }));
 }

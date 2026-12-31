@@ -2835,3 +2835,31 @@ test("submitted practice targets agree with saved identities and session scope",
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   expect(JSON.parse(await download(page))).toEqual(backup);
 });
+
+test("v2 weights must match the rubric of each question and earlier snapshot", async ({ page }) => {
+  const question = { id: crypto.randomUUID(), text: "Describe a decision.", type: "Behavioral",
+    detail: "", roles: [], companies: "all" };
+  const weights = { Senior: { Judgment: 2 } };
+  const tagged = { ...question, categoryIds: ["judgment"], weights };
+  const design = { ...question, type: "System design" };
+  const backup = { format: "offerbound.local-backup", schemaVersion: 2, companies: [],
+    standaloneRoles: [], attempts: [], drafts: [], versions: [] };
+  await page.goto("/agents");
+  for (const invalid of [
+    { ...question, type: "Coding", weights },
+    tagged,
+    { ...question, criteria: ["Collaboration"], weights },
+    { ...design, weights: { Staff: { Architecture: 2 } } },
+  ]) {
+    await inspect(page, { ...backup, questions: [invalid] });
+    await expect(page.getByText(/Invalid or unknown records/)).toBeVisible();
+  }
+  const current = { ...backup, questions: [{ ...question, version: 2, weights },
+    { ...design, id: crypto.randomUUID(), weights: { Staff: { "Architecture / data flow": 2 } } }] };
+  const draft = { id: crypto.randomUUID(), answer: "I checked.", label: "Practice", revision: 1 };
+  await inspect(page, { ...current, sessions: [{ ...draft, question: tagged }] });
+  await expect(page.getByText(/Invalid or unknown records/)).toBeVisible();
+  const valid = { ...tagged, weights: { Senior: { "Judgment & trade-offs": 2 } } };
+  await inspect(page, { ...current, sessions: [{ ...draft, question: valid }] });
+  await expect(page.getByText("Restore preview", { exact: true })).toBeVisible();
+});

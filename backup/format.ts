@@ -3,7 +3,7 @@ import { targetFields } from "../targetList";
 import { normalizeName } from "../NameLookup";
 import { defaults } from "../preferences";
 import { z } from "zod";
-import { practiceAssistance, reuse, signal, application, opening, practice, prompt, session, stage, type Round } from "../interviews";
+import { practiceAssistance, reuse, signal, application, opening, practice, legacyPrompt, prompt, session, stage, type Round } from "../interviews";
 import { newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
@@ -19,7 +19,6 @@ const role = z.object({
   id: followedRole.shape.id, title: followedRole.shape.title, level: text.max(80), location: text.max(80),
   stages: z.array(stage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
 });
-const legacyPrompt = prompt.omit({ weights: true });
 const company = z.object({
   id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(role),
   monitor: preferences.optional(),

@@ -193,3 +193,35 @@ test("changing question type keeps evaluation fields specific to the saved forma
   expect(changed.categoryIds).toBeUndefined();
   expect(changed.detail).toBe("");
 });
+
+test("editing retains only weights for remaining scoring rows", async ({ page }) => {
+  const key = "offerbound.plan.v2";
+  const question = { id: crypto.randomUUID(), type: "Behavioral", companies: "all", roles: [],
+    text: "Describe a disagreement.", detail: "", criteria: ["Judgment", "Collaboration"],
+    weights: { Senior: { Judgment: 2, Collaboration: 3 }, Staff: { Judgment: 4 } } };
+  await page.goto("/practice");
+  await page.evaluate(({ key, question }) => {
+    const plan = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(key, JSON.stringify({ companies: [], selected: null, attempts: [], ...plan, questions: [question] }));
+  }, { key, question });
+  await page.reload();
+  const dialog = page.getByRole("dialog");
+  const edit = () => page.getByText("Edit question", { exact: true }).click();
+  const save = async () => {
+    await dialog.getByRole("button", { name: "Save question" }).click();
+    await expect(dialog).toHaveCount(0);
+    return page.evaluate(key => JSON.parse(localStorage.getItem(key)!).questions[0].weights, key);
+  };
+  await edit();
+  await dialog.getByText("Evaluation details").click();
+  await dialog.getByLabel("Judgment", { exact: true }).uncheck();
+  expect(await save()).toEqual({ Senior: { Collaboration: 3 } });
+  await edit();
+  const tags = dialog.getByLabel("Find a category");
+  await tags.fill("collab");
+  await tags.press("Enter");
+  expect(await save()).toEqual({ Senior: { Collaboration: 3 } });
+  await edit();
+  await dialog.getByLabel("Question type").selectOption("Coding");
+  expect(await save()).toBeUndefined();
+});

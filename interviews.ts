@@ -1,3 +1,4 @@
+import { categoryLabels, scoringNames } from "./runbook";
 import { design, focus, level } from "./design";
 import { receipt } from "./agents";
 import { judgment } from "./coaching";
@@ -36,32 +37,26 @@ export const signal = z.object({
   source: z.string(),
   notes: z.string(),
 });
-export const categoryLabels = {
-  ownership: "Ownership & initiative",
-  results: "Delivering results",
-  collaboration: "Collaboration",
-  influence: "Communication & influence",
-  conflict: "Conflict & feedback",
-  judgment: "Judgment & trade-offs",
-  customer: "Customer focus",
-  learning: "Learning & adaptability",
-  lead: "Leadership & coaching",
-  problems: "Problem solving",
-};
 const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]);
-export const prompt = z.object({
+export const legacyPrompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
   version: z.number().int().positive().optional(),
   focus: z.array(focus).optional(),
-  // Versioned runbook defaults are overridden only for the selected level.
-  weights: z.partialRecord(level, z.record(name, z.number().positive().max(100))).optional(),
   criteria: z.array(z.string()).optional(),
   categoryIds: z.array(category).optional(),
   companies: z.union([z.literal("all"), z.array(z.uuid()).min(1)]).optional(),
   text: nonblank,
   detail: z.string(),
   roles: z.array(z.uuid()),
+});
+export const prompt = legacyPrompt.extend({
+  weights: z.partialRecord(level, z.record(z.string(), z.number().positive().max(100))).optional(),
+}).refine(q => {
+  if (!q.weights) return true;
+  const names = scoringNames(q);
+  return names.length > 0 && Object.values(q.weights).every(group =>
+    Object.keys(group).every(name => names.includes(name)));
 });
 const finding = z.object({
   name,

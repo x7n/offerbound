@@ -1,16 +1,16 @@
 import { DesignFocus } from "./DesignFocus";
-import { focus } from "./design";
+import { focus, level } from "./design";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
 import { targetUrl } from "./readiness";
-import { criteria } from "./runbook";
+import { categoryLabels, criteria, scoringNames } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
 import { restartDraft } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
-import { categoryLabels, questionBank, formats, provenance, type Prompt } from "./interviews";
+import { questionBank, formats, provenance, type Prompt } from "./interviews";
 import { roleLabel, roleName } from "./readiness";
 import type { Company, Workspace } from "./plan";
 
@@ -307,14 +307,24 @@ export function Questions({ company, plan, save, update }: BankProps) {
           const prior = q?.type === "Behavioral" ? q.criteria : undefined;
           const criteriaChanged = selected.length !== (prior?.length ?? 0) ||
             selected.some(name => !prior?.includes(name));
+          const criteria = type === "Behavioral" ? (criteriaChanged ? selected : prior) : undefined;
+          const categoryIds = type === "Behavioral" ? data.getAll("categoryIds") as Prompt["categoryIds"] : undefined;
+          const names = scoringNames({ type, criteria, categoryIds });
+          const weights: NonNullable<Prompt["weights"]> = {};
+          for (const target of level.options) {
+            const group = q?.type === type && q.weights?.[target];
+            if (!group) continue;
+            const kept = Object.entries(group).filter(([name]) => names.includes(name));
+            if (kept.length) weights[target] = Object.fromEntries(kept);
+          }
           const questions = put((owner ?? plan).questions, {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
               focus: type === "System design" && brief.data.length ? brief.data : undefined,
-              weights: q?.type === type ? q.weights : undefined,
-              criteria: type === "Behavioral" ? (criteriaChanged ? selected : prior) : undefined,
+              weights: Object.keys(weights).length ? weights : undefined,
+              criteria,
               companies,
-              categoryIds: type === "Behavioral" ? data.getAll("categoryIds") as Prompt["categoryIds"] : undefined,
+              categoryIds,
               type,
               text: get("text"),
               detail: get("detail"),
