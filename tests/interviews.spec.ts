@@ -1359,6 +1359,14 @@ for (const appearance of ["light", "dark"]) {
   });
 }
 
+async function saveDraftGoal(page: Page, hours: string, action = "Set a goal") {
+  const { click } = controls(page);
+  await click(action);
+  await page.getByLabel("Hours per week").fill(hours);
+  await click("Save goal");
+  await expect(page.getByText("Preparation goal saved.")).toBeVisible();
+}
+
 test("initial draft notes remain accurate after corrections and resume", async ({ page }) => {
   const stream = await startDraft(page);
   const { click } = controls(page);
@@ -1367,9 +1375,11 @@ test("initial draft notes remain accurate after corrections and resume", async (
     .getByRole("link", { name: "Interview Process" });
   await expect(page.getByText(/Waiting for the agent/)).toBeVisible();
   await processTab.click();
+  await saveDraftGoal(page, "2");
   await stream.evaluate((send, first) => send(0, { type: "process", draft: { stages: [first] } }), screen63);
   await expect(page.getByLabel("Round name")).toHaveValue("Recruiter screen");
   await processTab.press("Enter");
+  await saveDraftGoal(page, "3", "Edit goal");
   await stream.evaluate((send, stages) => send(0, {
     type: "complete", data: { feedback: { stages }, usage: {} },
   }, true), [screen63, onsite63]);
@@ -1389,6 +1399,22 @@ test("initial draft notes remain accurate after corrections and resume", async (
     await expect(form).toContainText("The original estimate for Recruiter screen was about 30 minutes.");
     await expect(form).toContainText("The original description stated 5 rounds for virtual on-site. The initial draft had 6.");
   }
+});
+
+test("a goal save cannot revive a process draft after another workspace edit", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  await click("Draft with AI");
+  await expect(page.getByText(/Waiting for the agent/)).toBeVisible();
+  await click("Priority ▾");
+  await page.getByRole("dialog").getByLabel("Priority").selectOption("High");
+  await click("Save priority");
+  await saveDraftGoal(page, "2");
+  await stream.evaluate((send, stages) => send(0, {
+    type: "complete", data: { feedback: { stages }, usage: {} },
+  }, true), [screen63, onsite63]);
+  await expect(page.getByText(/Your workspace changed/)).toBeVisible();
+  expect((await state()).roles[0].goal.hours).toBe(2);
 });
 
 test("stopped, invalid and stale interview drafts preserve the source and manual edits", async ({ page }) => {
@@ -1435,6 +1461,7 @@ test("stopped, invalid and stale interview drafts preserve the source and manual
   await stream.evaluate((send, event) => send(5, event, true), complete);
   await expect(page.getByText(/Could not verify a draft/)).toBeVisible();
   await click("Draft with AI");
+  await saveDraftGoal(page, "2");
   await page.evaluate(key => {
     const plan = JSON.parse(localStorage.getItem(key)!);
     localStorage.setItem(key, JSON.stringify({ ...plan, destinationRevision: crypto.randomUUID() }));
@@ -1579,6 +1606,7 @@ test("an unusable agent result recovers listed rounds and saves only manual timi
   for (const [index, event] of cases.entries()) {
     await click("Draft with AI");
     await expect(page.getByText("Following draft")).toBeVisible();
+    if (!index) await saveDraftGoal(page, "2");
     await stream.evaluate((send, { index, event }) => send(index, event, true), { index, event });
     await expect(page.getByText(/extracted locally/)).toBeVisible();
     await expect(times).toHaveCount(6);
@@ -1632,6 +1660,7 @@ test("stalled provider can be replaced by the grounded local list", async ({ pag
     type: "process", draft: { stages: draft.stages.slice(0, 1) },
   }), listedDraft);
   await expect(page.getByText("1 stage · 1 round ready")).toBeVisible();
+  await saveDraftGoal(page, "2");
   await click("Use local draft");
   await expect(page.getByText(/extracted locally/)).toBeVisible();
   await expect(page.getByText("2 stages · 6 rounds ready")).toBeVisible();

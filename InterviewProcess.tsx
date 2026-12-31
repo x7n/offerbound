@@ -2,7 +2,7 @@ import { useRouter } from "next/router";
 import { useLocalDate, useLocalTime } from "./LocalDate";
 import { useState } from "react";
 import Link from "next/link";
-import { ProcessEditor } from "./ProcessEditor";
+import { ProcessEditor, type ProcessRequest } from "./ProcessEditor";
 import { Editor, type Context } from "./CompanyEditor";
 import {
   interviewStatus,
@@ -196,7 +196,7 @@ function PracticeFields({
   );
 }
 export default function InterviewProcess(
-  props: Props & { goalPanel: React.ReactNode },
+  props: Props & { goalPanel: React.ReactNode; processDraft: React.RefObject<ProcessRequest | null> },
 ) {
   const { role, company, plan, update } = props;
   const today = useLocalDate();

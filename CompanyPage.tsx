@@ -6,6 +6,7 @@ import { targetStatus, priorities } from "./targetList";
 import { Editor } from "./CompanyEditor";
 import { Openings, Applications, ApplicationEditor } from "./CompanyJobs";
 import InterviewProcess from "./InterviewProcess";
+import type { ProcessRequest } from "./ProcessEditor";
 import { put } from "./CompanyEditor";
 import Link from "next/link";
 import NameLookup, { normalizeName, roleKey } from "./NameLookup";
@@ -99,6 +100,7 @@ export default function CompanyPage({
   const fresh = !goal && remaining.length === areas.length;
   const focus = role ? roleName(role) : "Whole company";
   const dialog = useRef<HTMLDialogElement>(null);
+  const processDraft = useRef<ProcessRequest | null>(null);
   const [draft, setDraft] = useState<{
     mode: DialogMode;
     role?: Role;
@@ -185,6 +187,7 @@ export default function CompanyPage({
             : company.roles.map((r) => (r.id === entry.id ? entry : r)),
       };
     }
+    const running = mode === "goal" && role ? processDraft.current : null;
     if (
       !save({
         ...plan,
@@ -193,7 +196,7 @@ export default function CompanyPage({
         ),
         selected: company.id,
         selectedRole: selected?.id ?? rememberedRole?.id,
-      })
+      }, running?.isCurrent() ? isCurrent => { running.isCurrent = isCurrent; } : undefined)
     )
       return setError("Could not save. Check browser storage and try again.");
     dialog.current?.close("saved");
@@ -318,6 +321,7 @@ export default function CompanyPage({
               key={role.id}
               {...context}
               role={role}
+              processDraft={processDraft}
               goalPanel={goalPanel}
             />
           )}

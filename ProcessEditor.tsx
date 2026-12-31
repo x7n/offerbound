@@ -12,6 +12,7 @@ import {
   useState,
   type DragEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { roleName } from "./readiness";
 import { profileLabel, usage } from "./agents";
@@ -712,10 +713,13 @@ function Builder({
   );
 }
 
+export type ProcessRequest = { controller: AbortController; isCurrent: () => boolean };
+
 export function ProcessEditor({
   children,
+  processDraft: active,
   ...props
-}: Props & { children: ReactNode }) {
+}: Props & { children: ReactNode; processDraft: RefObject<ProcessRequest | null> }) {
   const { events } = useRouter();
   const saved = props.role.stages;
   const sources = props.company.roles.filter(r => r.id !== props.role.id && r.stages?.length);
@@ -726,13 +730,15 @@ export function ProcessEditor({
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
   const [running, setRunning] = useState<{ useLocal?: () => void }>();
-  const active = useRef<AbortController | null>(null);
   const agent = defaultModel(props.plan);
   const runbook = savedInterviewRunbook(props.plan.documents);
   const consent = modelConsentKey(props.plan, agent);
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => {
+    active.current?.controller.abort();
+    active.current = null;
+  }, [active]);
   function stop() {
-    active.current?.abort();
+    active.current?.controller.abort();
     active.current = null;
     setDraft(undefined);
     setRunning(undefined);
@@ -758,18 +764,20 @@ export function ProcessEditor({
     if (!currentRole || currentRole.stages?.length)
       return setError("This process changed. Reopen it before drafting.");
     const controller = new AbortController();
-    active.current = controller;
+    const request = { controller, isCurrent: workspace.isCurrent };
+    active.current = request;
     setDraft({ description: coach.description, stages: [], notes: [], generated: "new" });
     setError("");
     const { provider, engine } = agent;
     function cancelOnNavigation() {
-      if (active.current === controller) stop();
+      if (active.current === request) stop();
     }
     events.on("routeChangeStart", cancelOnNavigation);
     const url = location.href;
+    const stale = () => !request.isCurrent() || location.href !== url;
     function check() {
       controller.signal.throwIfAborted();
-      if (!workspace?.isCurrent() || location.href !== url) throw Error();
+      if (stale()) throw Error();
     }
     const local = recoverProcess(coach.description);
     let previous: Draft | undefined;
@@ -788,11 +796,11 @@ export function ProcessEditor({
       });
     }
     function useLocal() {
-      if (active.current !== controller) return;
+      if (active.current !== request) return;
       controller.abort();
       active.current = null;
       setRunning(undefined);
-      if (!workspace?.isCurrent() || location.href !== url) {
+      if (stale()) {
         setDraft(undefined);
         setError("Your workspace changed. Check the description and try again.");
       } else recover("Agent request stopped.");
@@ -849,17 +857,17 @@ export function ProcessEditor({
       setDraft(materialize(coach.description, resolved, previous));
     } catch {
       if (controller.signal.aborted) return;
-      const stale = !workspace.isCurrent() || location.href !== url;
-      if (!stale && local) return recover(failure);
+      const changed = stale();
+      if (!changed && local) return recover(failure);
       setDraft(undefined);
       setError(
-        stale
+        changed
           ? "Your workspace changed. Check the description and try again."
           : "Could not verify a draft. Check the local agent, revise the description or build manually.",
       );
     } finally {
       events.off("routeChangeStart", cancelOnNavigation);
-      if (active.current === controller) {
+      if (active.current === request) {
         active.current = null;
         setRunning(undefined);
       }
