@@ -114,7 +114,7 @@ test("leaving a standalone draft from Today retains the role filter", async ({ p
   await page.getByText("Other team").locator("..").getByText("Practice question").click();
   await page.getByLabel("Your response").fill("Standalone answer");
   await page.goto("/");
-  await page.locator(".hero").getByRole("link", { name: "Resume practice" }).click();
+  await page.getByRole("link", { name: "Resume draft" }).click();
   await expect(page.getByLabel("Your response")).toHaveValue("Standalone answer");
   await click("Back to questions");
   await expect(page.getByLabel("Filter by role")).toHaveValue(roles[1].id);
@@ -129,7 +129,7 @@ test("Today returns to the exact question draft and clears its link on finish", 
   await click("Practice question");
   await page.getByLabel("Your response").fill("Second round only");
   await page.goto("/");
-  await page.locator(".hero").getByRole("link", { name: "Resume practice" }).click();
+  await page.getByRole("link", { name: "Resume draft" }).click();
   await expect(page.getByLabel("Your response")).toHaveValue("Second round only");
   await page.reload();
   await expect(page.getByLabel("Your response")).toHaveValue("Second round only");

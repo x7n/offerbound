@@ -2,157 +2,123 @@ import {
   activeInterview,
   applicationLabel,
   comparePreparation,
-  compareSlots,
   preparation,
   scheduleLabels,
-  slot,
+  type Scheduled,
 } from "./interviews";
-import type { Plan } from "./plan";
-import { targetUrl } from "./readiness";
+import type { Company, Plan, Role } from "./plan";
+import { roleName, targetUrl } from "./readiness";
 
-type Action = {
-  caption: string;
-  title: string;
-  reason: string;
-  href: string;
-  action: string;
-  preparation?: string;
-};
+type Rounds = ReturnType<typeof preparation>["rounds"];
 
-export function nextAction(
-  plan: Plan,
-  today: string,
-  now: string,
-  match?: Action,
-): Action | undefined {
+function interviewTime({ date, time }: Scheduled) {
+  const local = new Date(date + "T" + (time ?? "12:00"));
+  const day = local.toLocaleDateString("en-US", {
+    weekday: "short", month: "short", day: "numeric", year: "numeric",
+  });
+  if (!time) return day;
+  const zone = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
+    .formatToParts(local).find(part => part.type === "timeZoneName")?.value;
+  return [day, time, zone].filter(Boolean).join(" · ");
+}
+
+function recentDrafts(plan: Plan, roundsFor: (company: Company, role: Role) => Rounds) {
+  // Sessions have insertion order within each workspace, but no edit timestamps.
+  const sessions = [undefined, ...plan.companies].flatMap(company =>
+    (company ?? plan).sessions?.slice().reverse().flatMap(session => {
+      if (session.finished) return [];
+      const role = company?.roles.find(r => r.id === session.role);
+      if (session.role && !role) return [];
+      if (session.round) {
+        const round = role?.stages?.flatMap(stage => stage.interviews).find(r => r.id === session.round);
+        if (!round || (round.type !== "Other" && round.type !== session.question.type)) return [];
+      }
+      const base = company ? targetUrl(company, role) + "&view=Questions&" : "/practice?";
+      return [{
+        title: session.question.text,
+        context: [company?.name ?? "Question Bank", role && roleName(role), session.label].filter(Boolean).join(" · "),
+        href: base + "draft=" + session.id + (session.round ? "&round=" + session.round : ""),
+      }];
+    }) ?? [],
+  );
+  const paused = plan.companies.flatMap(company =>
+    (company.practice ?? []).flatMap(practice => {
+      if (!practice.paused) return [];
+      const role = company.roles.find(r => r.id === practice.role);
+      if (!role) return [];
+      const round = roundsFor(company, role).find(r => r.id === practice.round);
+      if (!round) return [];
+      return [{
+        title: round.label,
+        context: company.name + " · " + roleName(role),
+        href: targetUrl(company, role) + "#round-" + round.id,
+        date: practice.date,
+      }];
+    }),
+  ).sort((a, b) => b.date.localeCompare(a.date));
+  // Reserve a place for each kind when both are available.
+  if (sessions.length && paused.length) return [sessions[0], paused[0]];
+  return [...sessions, ...paused].slice(0, 2);
+}
+
+export function agenda(plan: Plan, today: string, now: string) {
+  const end = new Date(today + "T12:00");
+  end.setDate(end.getDate() + 6);
+  const through = end.toLocaleDateString("sv-SE");
+  const rounds = new Map<Role, Rounds>();
+  function roundsFor(company: Company, role: Role) {
+    const cached = rounds.get(role);
+    if (cached) return cached;
+    const result = preparation(company, role, plan, today, now).rounds;
+    rounds.set(role, result);
+    return result;
+  }
   const interviews = [];
-  const followUps = [];
-  let draft: Action | undefined;
-  let opening: Action | undefined;
+  const attention = [];
   for (const company of plan.companies) {
     for (const app of company.applications ?? []) {
       if (app.status === "Closed" || app.status === "Accepted") continue;
-      const role = company.roles.find((r) => r.id === app.role);
+      const role = company.roles.find(r => r.id === app.role);
       if (!role) continue;
       const base = targetUrl(company, role) + "&application=" + app.id;
       const href = base + "&view=Applications";
-      if (app.followUp && !app.followUp.done && app.followUp.date <= today)
-        followUps.push({ company, app, href, date: app.followUp.date });
+      const context = company.name + " · " + roleName(role);
+      if (app.followUp && !app.followUp.done && app.followUp.date <= today) {
+        attention.push({
+          company: company.name,
+          date: app.followUp.date,
+          context: roleName(role) + " · " + applicationLabel(company, app) + " · " + app.status,
+          reason: app.next.trim() || "Follow up on this application.",
+          action: app.status === "Offer" ? "Review offer" : "Open application",
+          href,
+        });
+      }
       for (const item of app.schedule) {
         if (!activeInterview(app, item, today, now)) continue;
-        interviews.push({ company, role, app, item, base, href });
+        const id = item.expected ?? item.id;
+        const round = roundsFor(company, role).find(r => r.id === id);
+        const labels = scheduleLabels(company, app, item);
+        const interview = "&interview=" + item.id;
+        interviews.push({
+          order: interviews.length, schedule: item, round,
+          title: labels.linked ?? labels.label,
+          context: context + " · " + labels.context,
+          href: href + interview,
+          prepare: base + interview + "#round-" + id,
+        });
       }
     }
-    const session = company.sessions?.find((s) => !s.finished);
-    if (!draft && session) {
-      const role = company.roles.find((r) => r.id === session.role);
-      draft = {
-        caption: "Resume practice",
-        title: session.question.text,
-        reason:
-          company.name + " · " + session.label + " · Resume your saved draft.",
-        href:
-          targetUrl(company, role) +
-          "&view=Questions&draft=" +
-          session.id +
-          (session.round ? "&round=" + session.round : ""),
-        action: "Resume practice",
-      };
-    }
-    const paused = company.practice?.find((p) => p.paused);
-    if (!draft && paused) {
-      const role = company.roles.find((r) => r.id === paused.role);
-      const round =
-        role &&
-        preparation(company, role, plan, today, now).rounds.find(
-          (r) => r.id === paused.round,
-        );
-      if (round)
-        draft = {
-          caption: "Resume practice",
-          title: round.label,
-          reason: company.name + " · Resume your saved draft.",
-          href: targetUrl(company, role) + "#round-" + round.id,
-          action: "Resume practice",
-        };
-    }
-    const saved = company.openings?.find(
-      (o) => !company.applications?.some((a) => a.opening === o.id),
-    );
-    if (!opening && saved)
-      opening = {
-        caption: "Saved opening",
-        title: "Review your saved opening",
-        reason:
-          company.name +
-          " · " +
-          saved.title +
-          " · No application recorded yet." +
-          (saved.description ? " Check resume fit before applying." : ""),
-        href:
-          targetUrl(
-            company,
-            company.roles.find((r) => r.id === saved.role),
-          ) +
-          "&view=Openings#opening-" +
-          saved.id,
-        action: "Review opening",
-      };
   }
-
-  // Today’s remaining slots precede due work. Future slots follow it.
-  // Preserve plan order on equal dates, times and preparation evidence.
-  const follow = followUps.sort((a, b) => a.date.localeCompare(b.date))[0];
-  const ordered = interviews.sort((a, b) => compareSlots(a.item, b.item));
-  const first = ordered[0]?.item;
-  if (follow && first?.date !== today) {
-    const { company, app, href, date } = follow;
-    return {
-      caption: "Application follow-up",
-      title: app.next || "Follow up on your application",
-      reason:
-        company.name +
-        " · " +
-        applicationLabel(company, app) +
-        (date < today ? " · Overdue since " : " · Due today · ") +
-        date +
-        (first ? ". Your next interview is " + slot(first) + "." : "."),
-      href,
-      action: "Open application",
-    };
-  }
-  if (!first) return draft ?? match ?? opening;
-
-  const tied = ordered.filter(
-    ({ item }) => compareSlots(item, first) === 0,
-  );
-  const candidates = tied.map((entry, order) => {
-    const { company, role, item } = entry;
-    const round = preparation(company, role, plan, today, now).rounds.find(
-      (r) => r.id === (item.expected ?? item.id),
-    );
-    return { entry, round, schedule: item, order };
-  });
-  const { entry, round } = candidates.sort(comparePreparation)[0];
-  const { company, app, item, base, href } = entry;
-  const labels = scheduleLabels(company, app, item);
-  const interview = "&interview=" + item.id;
+  interviews.sort(comparePreparation);
+  const upcoming = interviews.filter(({ schedule }, i) => i === 0 || schedule.date <= through)
+    .map(({ schedule, round, ...entry }) => ({
+      ...entry, date: schedule.date,
+      when: interviewTime(schedule),
+      hint: round?.draftPrompt ? "Resume your saved draft." :
+        round?.attempts.length ? "Review earlier practice." : "",
+    }));
   return {
-    caption: "Scheduled interview",
-    title: labels.linked ?? labels.label,
-    reason:
-      company.name +
-      " · " +
-      labels.context +
-      " · Next interview " +
-      slot(item) +
-      (round?.draftPrompt
-        ? ". Resume your saved draft."
-        : round?.attempts.length
-          ? ". Review earlier practice."
-          : ". Prepare for this round."),
-    href: href + interview,
-    action: "Open interview",
-    preparation: base + interview + "#round-" + (item.expected ?? item.id),
+    attention: attention.sort((a, b) => a.date.localeCompare(b.date)),
+    upcoming, through, drafts: recentDrafts(plan, roundsFor),
   };
 }

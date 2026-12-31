@@ -64,6 +64,12 @@ test("Question Bank owns one record and keeps independent, company and role prac
   const url = page.url();
   await click(prompt);
   await answer.fill("Independent draft");
+  const today = await page.context().newPage();
+  await today.goto("/");
+  await today.getByRole("link", { name: "Resume draft" }).click();
+  await expect(today).toHaveURL(/\/practice\?draft=/);
+  await expect(today.getByLabel("Your response")).toHaveValue("Independent draft");
+  await today.close();
   await page.goBack();
   await expect(page).toHaveURL(url);
   await click(prompt);

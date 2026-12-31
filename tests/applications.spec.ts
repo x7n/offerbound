@@ -330,7 +330,7 @@ test("completion advances Applications, Today and Overview together", async ({
   await page.reload();
   await expect(page.getByRole("link", { name: /Next · Scheduled/ })).toContainText("Panel");
   await page.getByRole("link", { name: "Today" }).click();
-  await expect(page.locator(".hero h2")).toHaveText("Practice Panel");
+  await expect(page.locator(".hero h2")).toHaveText("Panel");
   await page.getByText("Open preparation").click();
   await expect(page.locator(".process .next-up h2")).toHaveText("Panel");
 });
@@ -370,7 +370,10 @@ test.describe("UTC browser", () => {
     await page.getByLabel("Follow-up due").fill("2035-01-01");
     await page.getByText("Save application").click();
     await today.click();
-    await expect(hero).toContainText("18:00");
+    const due = page.getByRole("region", { name: "Needs your attention" });
+    await expect(due).toContainText("Due today");
+    await expect(page.locator(".agenda section h2").first()).toHaveText("Needs your attention");
+    await expect(hero).toContainText("18:00 · UTC");
     await hero.getByText("Open preparation").click();
     await expect(page).toHaveURL(new RegExp("#round-" + round.id));
     await page.reload();
@@ -384,15 +387,15 @@ test.describe("UTC browser", () => {
     await page.getByLabel("Scheduled date").fill("2035-01-04");
     await page.getByText("Save interview").click();
     await today.click();
-    await expect(hero).toContainText("Due today");
-    await expect(hero).toContainText("2035-01-04");
-    await expect(hero).toContainText(app.next);
+    await expect(due).toContainText("Due today");
+    await expect(hero.locator("time")).toHaveAttribute("datetime", "2035-01-04");
+    await expect(due).toContainText(app.next);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath("follow.png") });
     await page.clock.setFixedTime(new Date("2035-01-02T10:00:00Z"));
     await page.reload();
-    await expect(hero).toContainText("Overdue");
-    await hero.getByText("Open application").click();
+    await expect(due).toContainText("Overdue");
+    await due.getByText("Open application").click();
     await page.getByText("Mark follow-up done").click();
     await today.click();
     await hero.getByText("Open interview").click();
@@ -401,7 +404,7 @@ test.describe("UTC browser", () => {
     await page.getByLabel("Interview cancelled").check();
     await page.getByText("Save interview").click();
     await today.click();
-    await hero.getByRole("link", { name: "Resume practice" }).click();
+    await page.getByRole("link", { name: "Resume draft" }).click();
     await card.getByText("Resume practice").click();
     await expect(page.getByLabel("Response")).toHaveValue("Draft answer");
     expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).companies[1].practice, key)).toEqual(practice);
@@ -443,7 +446,7 @@ test("Overview follows the earliest appointment before a later draft", async ({ 
   await expect(next).toContainText("Interview 3");
 });
 
-test("Today suggests fit only for openings with a description", async ({ page }) => {
+test("Undated openings stay in Targets and only descriptions enable fit", async ({ page }) => {
   const role = { id: id(), title: "Engineer", level: "", location: "" };
   const opening = { id: id(), role: role.id, title: "Core", date: "2026-01-01", source: "Board" };
   const company = { id: id(), name: "Cedar", roles: [role] };
@@ -454,10 +457,9 @@ test("Today suggests fit only for openings with a description", async ({ page })
       localStorage.setItem(key, JSON.stringify({ companies: [saved], selected: saved.id, attempts: [] }));
     }, { key, saved });
     await page.reload();
-    const hero = page.locator(".hero");
-    await expect(hero).toContainText("No application recorded yet.");
-    await expect(hero.getByText(/Check resume fit/)).toHaveCount(description ? 1 : 0);
-    await hero.getByText("Review opening").click();
+    await expect(page.getByText("You’re caught up")).toBeVisible();
+    await expect(page.getByText("Review opening")).toHaveCount(0);
+    await page.goto("/targets?company=" + company.id + "&role=" + role.id + "&view=Openings#opening-" + opening.id);
     const card = page.locator("#opening-" + opening.id);
     await expect(card).toBeVisible();
     await expect(card.getByRole("button", { name: "Check resume fit" })).toHaveCount(description ? 1 : 0);
@@ -484,8 +486,49 @@ test("Today and Overview break equal preparation ties in saved appointment order
     localStorage.setItem(key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] }));
   }, { key, company });
   await page.reload();
-  await expect(page.locator(".hero h2")).toHaveText("Practice Screen");
+  await expect(page.locator(".hero h2")).toHaveText("Screen");
   await page.getByText("Open preparation").click();
   await expect(page).toHaveURL(new RegExp("interview=" + schedule[0].id + "#round-" + screen.id + "$"));
   await expect(page.locator(".process .next-up h2")).toHaveText("Screen");
+});
+
+test("Today opens the due offer, the last day of the week and a distant next round", async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date("2035-01-01T08:00:00"));
+  const role = { id: id(), title: "Staff Engineer", level: "", location: "" };
+  const offer = {
+    id: id(), role: role.id, title: "Infrastructure", status: "Offer",
+    followUp: { date: "2035-01-01", done: false },
+    next: "Respond to the written offer", notes: "", schedule: [],
+  };
+  const schedule = ["System design", "Architecture review", "Outside the week"].map((name, i) => ({
+    name, id: id(), date: ["2035-01-01", "2035-01-07", "2035-02-08"][i], time: "10:30",
+  }));
+  const loop = { ...offer, id: id(), status: "Interviewing", next: "", followUp: undefined, schedule };
+  const company = {
+    id: id(), name: "Beacon Systems", roles: [role],
+    applications: [loop, offer, { ...offer, id: id(), status: "Accepted" }],
+  };
+  await page.goto("/");
+  await page.evaluate(({ company, key }) => localStorage.setItem(key, JSON.stringify({
+    companies: [company], selected: company.id, attempts: [],
+  })), { company, key });
+  await page.reload();
+  const agenda = page.locator(".agenda");
+  await expect(agenda).toContainText(offer.next);
+  await expect(agenda).toContainText("Architecture review");
+  await expect(agenda).not.toContainText("Outside the week");
+  await expect(agenda).not.toContainText("Accepted");
+  await expect(agenda).not.toContainText("Pick up where you left off");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("agenda.png"), fullPage: true });
+  await page.getByRole("link", { name: "Review offer" }).click();
+  await expect(page).toHaveURL(new RegExp("application=" + offer.id));
+  await page.getByText("Mark follow-up done").click();
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  await expect(agenda).toContainText("You’re caught up");
+  await agenda.getByRole("link", { name: "Prepare", exact: true }).click();
+  await expect(page.locator("#round-" + schedule[1].id)).toBeFocused();
+  await page.clock.setFixedTime(new Date("2035-01-07T12:00:00"));
+  await page.goto("/");
+  await expect(page.locator(".hero")).toContainText("Outside the week");
 });

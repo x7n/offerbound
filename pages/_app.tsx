@@ -6,7 +6,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
-import { CircleCheck } from "lucide-react";
+import { ChevronDown, CircleCheck, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { usePlan } from "../plan";
@@ -18,7 +18,6 @@ import "@excalidraw/excalidraw/index.css";
 const sections = {
   "/": "Today",
   "/targets": "Targets",
-  "/openings": "Openings",
   "/applications": "Applications",
   "/experience": "Resume",
   "/practice": "Question Bank",
@@ -55,7 +54,8 @@ export default function App({ Component, pageProps }: AppProps) {
       router.events.off("routeChangeComplete", navigated);
     };
   }, [router.events, setMessage]);
-  const section = sections[router.pathname as keyof typeof sections];
+  const section = router.pathname === "/openings" ? "Openings" : sections[router.pathname as keyof typeof sections];
+  const active = section === "Openings" ? "Targets" : router.pathname === "/assess" ? "Question Bank" : section;
   const ready = typeof workspace !== "string" && router.isReady;
   const agentPage = ready && (router.pathname === "/agents" || router.pathname === "/assess");
   // Keep one editor in memory during a Settings visit. Its query must stay
@@ -115,17 +115,25 @@ export default function App({ Component, pageProps }: AppProps) {
           </Link>
           <nav aria-label="Sections">
             {Object.entries(sections).map(([path, label]) => {
-              return (
-                <Link
-                  key={path}
-                  href={path}
-                  aria-label={
-                    path === "/openings" && router.query.company ? "All openings" : undefined
-                  }
-                  aria-current={section === label || (router.pathname === "/assess" && path === "/practice") ? "page" : undefined}
-                >
+              const link = (
+                <Link key={path} href={path} aria-current={active === label ? "page" : undefined}>
+                  {path === "/agents" && <Settings aria-hidden="true" />}
                   {label}
                 </Link>
+              );
+              if (path !== "/targets") return link;
+              return (
+                <div className="target-nav" key={path}>
+                  {link}
+                  <button type="button" aria-label="Targets menu" popoverTarget="target-menu">
+                    <ChevronDown aria-hidden="true" />
+                  </button>
+                  <div popover="auto" id="target-menu" key={router.asPath}>
+                    <Link href="/openings" onClick={event => event.currentTarget.parentElement?.hidePopover()}>
+                      {router.query.company ? "All openings" : "Openings"}
+                    </Link>
+                  </div>
+                </div>
               );
             })}
           </nav>

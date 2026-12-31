@@ -820,7 +820,7 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   );
   await click("Cancel");
   await view("Today");
-  await expect(page.locator(".hero h2")).toHaveText("Practice Coding");
+  await expect(page.locator(".hero h2")).toHaveText("Coding");
   await expect(page.locator(".hero")).toContainText("Core · Interview 1");
   await page.locator("header").getByText("Applications").click();
   await page.getByRole("link", { name: /2035-10-10/ }).click();
