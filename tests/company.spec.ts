@@ -447,8 +447,8 @@ test("parallel appointments, independent copy, role chips, shared references and
   ).toHaveCount(0);
   await picker.fill("plat");
   await picker.press("Enter");
-  await dialog.getByLabel("Search shared categories").fill("collab");
-  await dialog.getByLabel("Search shared categories").press("Enter");
+  await dialog.getByLabel("Find a category").fill("collab");
+  await dialog.getByLabel("Find a category").press("Enter");
   await button(page, "Save question").click();
   await expect(
     page.locator("article").filter({ hasText: "Why this team?" }),
@@ -620,7 +620,7 @@ test("equivalent imported category names filter together without changing stored
   await expect(page.locator("article")).toHaveCount(2);
   await page.locator("article").filter({ hasText: "Second question" }).getByText("Edit question").click();
   const dialog = page.getByRole("dialog");
-  const picker = dialog.getByLabel("Search shared categories");
+  const picker = dialog.getByLabel("Find a category");
   await picker.fill("scope");
   await expect(dialog.getByRole("option", { name: "Team scope" })).toBeVisible();
   await expect(dialog.getByRole("option", { name: /^scope$/i })).toHaveCount(0);

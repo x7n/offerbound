@@ -56,9 +56,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 - **Question Bank** lists each private question once. Filter by company,
   type or behavioral category. **Add question** defaults to all current and
   future companies here and the current company in **Targets**. Clear
-  **All companies** to select individual companies. Behavioral questions
-  can have optional categories. Edits apply
-  wherever that question appears. Choose a prompt to practice independently,
+  **All companies** to select individual companies. Edits apply wherever
+  that question appears. Choose a prompt to practice independently,
   filter by company to save there, or choose an eligible role when required.
   Use **Back to questions** to return with the filters intact.
   The three infrastructure starter questions keep separate **Starter history**
@@ -237,10 +236,17 @@ Custom rubrics are for reference only. Automated evaluation does not yet
 use them.
 
 In **Questions**, choose **Add question** to save a Behavioral, System
-design, Coding or Recruiter Screen prompt. Optionally add a source and
-search for or create shared category tags. Under **Roles at** the original
-company, select roles to limit the prompt there. Remove all role chips to
-make it company-wide. Other selected companies see it company-wide.
+design, Coding or Recruiter Screen prompt. Optionally add a source.
+Under **Roles at** the original company, select roles to limit the prompt
+there. Remove all role chips to make it company-wide. Other selected
+companies see it company-wide.
+
+When adding or editing a question in **Question Bank** or a company’s
+**Questions**, use the optional **Categories** picker to search for or
+create shared tags. You can select several and remove any with ×.
+Only Behavioral questions also offer scoring categories. If a tag has
+the same name as a scoring category, choose the entry marked **Shared tag**
+to tag the question without changing its scoring.
 
 Combine **Type** and **Role** with a category under **More filters**.
 Search by tag or behavioral category. Type a full tag name and press Enter
