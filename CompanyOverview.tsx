@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useLocalDate, useLocalTime } from "./LocalDate";
+import { useLocalTime } from "./LocalDate";
 import {
   activeApplication,
   applicationLabel,
@@ -27,12 +27,11 @@ export function CompanyOverview({
   addRole: () => void;
   question: React.ReactNode;
 }) {
-  const today = useLocalDate();
   const now = useLocalTime();
   const active = company.applications?.filter(activeApplication) ?? [];
   const accepted = company.applications?.filter(a => a.status === "Accepted") ?? [];
   const displayed = [...active, ...accepted];
-  const next = nextAppointment(company, navigation.plan, today, now);
+  const next = nextAppointment(company, navigation.plan, now);
   const labels = next && scheduleLabels(company, next.app, next.schedule);
   const date =
     next && new Date(next.schedule.date + "T" + (next.schedule.time ?? "12:00"));

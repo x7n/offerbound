@@ -2981,14 +2981,29 @@ test("an unrecognized independent target can be reopened without guessing its id
   expect(JSON.parse(await download(page)).sessions).toContainEqual(entry);
 });
 
-test("restore rejects skipped and ambiguous interview times", async ({ page }) => {
+test("restore keeps skipped and repeated appointments editable without recommending them", async ({ page }) => {
   const data = legacyBackup();
+  const company = data.companies[0];
+  const app = company.applications[0];
+  const schedule = [
+    { id: crypto.randomUUID(), name: "Spring", date: "2027-03-14", time: "02:30", timeZone: "America/New_York" },
+    { id: crypto.randomUUID(), name: "Autumn", date: "2027-11-07", time: "01:30", timeZone: "America/New_York" },
+  ];
+  Object.assign(app, { schedule });
+  await page.clock.setFixedTime(new Date("2027-03-01T11:00:00Z"));
   await page.goto("/agents");
-  for (const [date, time] of [["2027-03-14", "02:30"], ["2027-11-07", "01:30"]]) {
-    Object.assign(data.companies[0].applications[0].schedule[0], {
-      date, time, timeZone: "America/New_York",
-    });
-    await inspect(page, data);
-    await expect(page.getByText("Invalid or unknown")).toBeVisible();
-  }
+  await inspect(page, data);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText("You’re caught up")).toBeVisible();
+  await expect(page.getByText("Open interview")).toHaveCount(0);
+  await page.goto("/targets?company=" + company.id + "&role=" + app.role + "&view=Applications");
+  await expect(page.getByText(/Check time zone/)).toHaveCount(2);
+  await page.getByText("Reschedule").first().click();
+  await page.getByText("Save interview").click();
+  await expect(page.getByText(/skipped or repeated/)).toBeVisible();
+  await page.getByLabel("Time zone").selectOption("UTC");
+  await page.getByText("Save interview").click();
+  await expect(page.getByText(/02:30 · UTC · Spring/)).toBeVisible();
 });

@@ -14,7 +14,7 @@ import {
   type Application,
   type Scheduled,
 } from "../interviews";
-import { useLocalDate, useLocalTime } from "../LocalDate";
+import { useLocalTime } from "../LocalDate";
 import type { Company, Workspace } from "../plan";
 import { roleLabel, targetUrl } from "../readiness";
 
@@ -27,14 +27,13 @@ function ApplicationRow({
   app: Application;
   filter: string;
 }) {
-  const today = useLocalDate();
   const now = useLocalTime();
   const role = company.roles.find((r) => r.id === app.role);
   const url =
     targetUrl(company, role) + "&view=Applications&application=" + app.id;
   const ordered = [...app.schedule].sort(compareSlots);
   function upcoming(item: Scheduled) {
-    return activeInterview(app, item, today, now);
+    return activeInterview(app, item, now);
   }
   const next = ordered.find(upcoming);
   const matches = ordered.filter((item) => interviewStatus(item) === filter);

@@ -1,4 +1,3 @@
-import type { InterviewClock } from "./LocalDate";
 import { Temporal } from "@js-temporal/polyfill";
 import { categoryLabels, scoringNames } from "./runbook";
 import { design, focus, level } from "./design";
@@ -167,22 +166,23 @@ const timing = z.object({
 
 type Timing = z.infer<typeof timing>;
 
+// Leave previously saved appointments editable if zone rules change.
 function zoned(item: Timing) {
   if (!item.timeZone) return;
-  if (!item.time)
-    return Temporal.PlainDate.from(item.date).add({ days: 1 })
-      .toZonedDateTime(item.timeZone).subtract({ milliseconds: 1 });
-  return Temporal.PlainDateTime.from(item.date + "T" + item.time)
-    .toZonedDateTime(item.timeZone, { disambiguation: "reject" });
+  try {
+    const instant = item.time
+      ? Temporal.PlainDateTime.from(item.date + "T" + item.time)
+          .toZonedDateTime(item.timeZone, { disambiguation: "reject" })
+      : Temporal.PlainDate.from(item.date).add({ days: 1 })
+          .toZonedDateTime(item.timeZone).subtract({ milliseconds: 1 });
+    if (instant.toPlainDate().toString() === item.date) return instant;
+  } catch {
+    // A skipped or repeated local time needs clarification before prioritizing it.
+  }
 }
 
 export function validTiming(item: Timing) {
-  try {
-    const instant = zoned(item);
-    return !instant || instant.toPlainDate().toString() === item.date;
-  } catch {
-    return false;
-  }
+  return !item.timeZone || !!zoned(item);
 }
 
 const scheduled = z
@@ -193,12 +193,11 @@ const scheduled = z
     completed: z.boolean().optional(),
     debrief: z.string().optional(),
     ...timing.shape,
-    previous: z.array(timing.refine(validTiming)).optional(),
+    previous: z.array(timing).optional(),
     onsite: name.optional(),
     recruiterNotes: z.string().optional(),
     name: name.optional(),
   })
-  .refine(validTiming)
   .refine((s) => !(s.completed && s.cancelled))
   .refine((s) => !!s.expected || !!s.name);
 export const application = z.object({
@@ -300,13 +299,13 @@ export function interviewStatus(item: Scheduled) {
 
 export function compareSlots(a?: Scheduled, b?: Scheduled) {
   if (!a || !b) return Number(!!b) - Number(!!a);
-  return slotInstant(a) - slotInstant(b);
+  return (slotInstant(a) ?? Number.MAX_SAFE_INTEGER) - (slotInstant(b) ?? Number.MAX_SAFE_INTEGER);
 }
 
 // Floating times stay in the browser zone. Untimed interviews sort last on their day.
 function slotInstant(item: Timing) {
-  return zoned(item)?.epochMilliseconds ??
-    new Date(item.date + "T" + (item.time ?? "23:59:59.999")).getTime();
+  if (item.timeZone) return zoned(item)?.epochMilliseconds;
+  return new Date(item.date + "T" + (item.time ?? "23:59:59.999")).getTime();
 }
 
 export function localSlotDate(item: Timing) {
@@ -314,18 +313,17 @@ export function localSlotDate(item: Timing) {
 }
 
 export function slot(item: Timing) {
-  return [item.date, item.time, item.timeZone].filter(Boolean).join(" · ");
+  return [item.date, item.time, item.timeZone, !validTiming(item) && "Check time zone"].filter(Boolean).join(" · ");
 }
 
 export function activeApplication(app: Application) {
   return app.status !== "Closed" && app.status !== "Accepted";
 }
 
-export function activeInterview(app: Application, item: Scheduled, today: string, now: InterviewClock) {
+export function activeInterview(app: Application, item: Scheduled, now: number) {
   if (item.completed || item.cancelled || !activeApplication(app)) return false;
-  if (!item.timeZone)
-    return item.date > today || (item.date === today && (!item.time || item.time >= now.wall));
-  return slotInstant(item) >= now.epochMinute * 60000;
+  const instant = slotInstant(item);
+  return instant !== undefined && instant >= now;
 }
 
 function position(role: Role, id: string) {
@@ -487,11 +485,11 @@ function roundPractice(company: Company, roleId: string, roundId: string, record
   return { attempts, draft, draftPrompt };
 }
 
-export function nextAppointment(company: Company, plan: Plan, today: string, now: InterviewClock) {
+export function nextAppointment(company: Company, plan: Plan, now: number) {
   const tied: { app: Application; schedule: Scheduled }[] = [];
   for (const app of company.applications ?? []) {
     for (const schedule of app.schedule) {
-      if (!activeInterview(app, schedule, today, now)) continue;
+      if (!activeInterview(app, schedule, now)) continue;
       const order = compareSlots(schedule, tied[0]?.schedule);
       if (order < 0) tied.length = 0;
       if (order <= 0) tied.push({ app, schedule });
@@ -510,7 +508,7 @@ export function preparation(
   role: Role,
   plan: Plan,
   date: string,
-  now: InterviewClock,
+  now: number,
 ) {
   const records = history(plan);
   const library = questionBank(plan, company).map(entry => entry.question);
@@ -522,7 +520,7 @@ export function preparation(
         ...scheduleLabels(company, a, s),
         status: a.status,
         past: localSlotDate(s) < date,
-        active: activeInterview(a, s, date, now),
+        active: activeInterview(a, s, now),
       })),
     );
   const rounds = [

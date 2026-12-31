@@ -1,4 +1,3 @@
-import type { InterviewClock } from "./LocalDate";
 import {
   activeInterview,
   applicationLabel,
@@ -76,7 +75,7 @@ function recentDrafts(plan: Plan, roundsFor: (company: Company, role: Role) => R
   return sessions.length ? sessions : paused;
 }
 
-export function agenda(plan: Plan, today: string, now: InterviewClock) {
+export function agenda(plan: Plan, today: string, now: number) {
   const end = new Date(today + "T12:00");
   end.setDate(end.getDate() + 6);
   const through = end.toLocaleDateString("sv-SE");
@@ -109,7 +108,7 @@ export function agenda(plan: Plan, today: string, now: InterviewClock) {
         });
       }
       for (const item of app.schedule) {
-        if (!activeInterview(app, item, today, now)) continue;
+        if (!activeInterview(app, item, now)) continue;
         if (compareSlots(item, earliest) < 0) earliest = item;
         interviews.push({ company, role, app, schedule: item, base, href });
       }
