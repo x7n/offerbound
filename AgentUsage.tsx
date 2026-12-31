@@ -224,8 +224,9 @@ export function AgentUsage({ plan }: { plan: Plan }) {
         <details ref={daily}>
           <summary>Daily values</summary>
           <div className="usage-values" tabIndex={0} role="region" aria-label="Daily values">
+            {/* Soft hyphens let headings break at 320px in wider system fonts. */}
             <table>
-              <thead><tr>{["Date", unit === "usd" ? "Est. USD" : "Tokens", "Included", "Unpriced", "Unreported"].map(name =>
+              <thead><tr>{["Date", unit === "usd" ? "Est. USD" : "Tokens", "In\u00adcluded", "Un\u00adpriced", "Un\u00adreported"].map(name =>
                 <th key={name} scope="col">{name}</th>)}</tr></thead>
               <tbody>{data?.days.map(day => (
                 <tr key={day.day}>

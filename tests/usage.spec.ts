@@ -199,6 +199,10 @@ test("usage stays compact, then explains partial totals by unit, date and group"
   await expect(groups.getByRole("listitem").first()).toContainText("Claude Code$0.21");
   expect(await table.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
   await usage.screenshot({ path: info.outputPath("usd.png") });
+  // System fonts differ by platform, so the narrow table needs room for a wide one.
+  await page.addStyleTag({ content: ".usage-values { font-family: Verdana, 'DejaVu Sans', sans-serif; }" });
+  expect(await table.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await usage.screenshot({ path: info.outputPath("wide-font.png") });
 
   await usage.getByLabel("Date range").selectOption("Last 7 days");
   await expect(summary).toContainText("$0.01 estimated USD1 of 3 priced");

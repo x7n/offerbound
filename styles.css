@@ -1092,12 +1092,11 @@ span.agent-chip { background: var(--canvas); }
 .usage-values thead { position: sticky; top: 0; background: var(--panel); }
 @media (max-width: 480px) {
   .usage-tools { width: 100%; }
-  .usage .usage-tools select { flex: 1 1 0; min-width: 0; }
+  .usage .usage-tools select { flex: 1 1 auto; min-width: 0; padding-inline: 6px; }
   .usage summary { min-height: 36px; }
   .usage-bars { gap: 3px; }
   .usage-values table { font-size: .6875rem; letter-spacing: -.01em; }
   .usage-values :is(th, td) { padding-inline: 1px; }
-  .usage-values thead { font-size: .625rem; }
 }
 
 .runbook-row, .book-line {
