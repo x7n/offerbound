@@ -49,9 +49,8 @@ people edit there. A summary elsewhere links to the same record.
   entry. A saved interest holds priority, notes and reminders per person.
   There is no catalog browsing destination. Matching the company later
   preserves those private fields and reveals no other person's interest.
-- **Company detail** contains Overview, Roles and Interview process.
-  Capture expected stages, sources, dates and uncertainties. A role can
-  refine the company process. Link to actual rounds in Applications.
+- The [company workspace](../README.md#company-workspace) keeps expected
+  stages with each role. Link them to actual rounds in Applications.
 - **Roles** lists the candidate's roles across companies. Each role opens
   under its company and can exist without a posting. Removing the last
   role leaves the company on the shortlist.

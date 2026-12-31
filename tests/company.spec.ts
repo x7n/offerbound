@@ -337,7 +337,16 @@ test("parallel appointments, independent copy, role chips, shared references and
   await dialog
     .getByLabel("Answer quality criteria")
     .fill("Identify the customer impact");
-  await button(page, "Save rubric").click();
+  // Open the next type before the browser delivers the previous close event.
+  const nextRubric = await button(page, "Customize Coding rubric").elementHandle();
+  await button(page, "Save rubric").evaluate(async (save, next) => {
+    (save as HTMLButtonElement).click();
+    (next as HTMLButtonElement).click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, nextRubric);
+  await expect(dialog).toHaveAccessibleName("Customize Coding rubric");
+  await expect(dialog.getByLabel("Answer quality criteria")).not.toHaveValue("Identify the customer impact");
+  await dialog.press("Escape");
   await expect(dialog).toHaveCount(0);
   await page.reload();
   await expect(page.getByText("Queue service")).toBeVisible();
