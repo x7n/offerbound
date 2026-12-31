@@ -2142,3 +2142,41 @@ for (const type of ["Behavioral", "System design"]) test("text-only history rest
   await expect(page.getByRole("button", { name: "Submit answer" })).toBeEnabled();
   expect((await state()).sessions.find((s: {finished?: string}) => s.finished).submittedTarget).toBeUndefined();
 });
+
+test("legacy history retains the completed target after a failed retry", async ({ page }) => {
+  const { click, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByLabel("Situation").fill(answer);
+  await page.route("**/local-assessment", route => route.fulfill({ json: { usage: {}, feedback: {
+    evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
+    reason: "Owned the decision.", followUp: "What happened next?",
+  } } }));
+  await click("Evaluate answer");
+  await click("Approve and send");
+  await expect(page.getByText("Improve with agent")).toBeVisible();
+  await click("Submit answer");
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const saved = plan.companies[0].sessions[0];
+    delete saved.submittedTarget;
+    delete saved.practiceLevel;
+    delete saved.practiceRole;
+    const [completed] = saved.evaluations;
+    delete completed.practiceLevel;
+    const retry = structuredClone(completed);
+    Object.assign(retry, { id: crypto.randomUUID(), target: "Role: Platform Engineer · Level: Staff", complete: false });
+    delete retry.findings[0].feedback;
+    Object.assign(retry.findings[0].receipt, { id: crypto.randomUUID(), outcome: "Failed" });
+    saved.evaluations.push(retry);
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click("Practice question");
+  await click("History (1)");
+  await expect(page.getByText("Version 1 · Senior")).toBeVisible();
+  await click("View answer");
+  await click("Restart from this version");
+  await expect(page.getByLabel("Target level")).toHaveValue("Senior");
+});
