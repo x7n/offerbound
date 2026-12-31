@@ -12,6 +12,7 @@ import type { Company, Plan, Role } from "./plan";
 import { roleName, targetUrl } from "./readiness";
 
 type Rounds = ReturnType<typeof preparation>["rounds"];
+type Draft = { title: string; context: string; href: string; detail?: string };
 
 function interviewTime({ date, time }: Scheduled) {
   const local = new Date(date + "T" + (time ?? "12:00"));
@@ -24,7 +25,7 @@ function interviewTime({ date, time }: Scheduled) {
   return [day, time, zone].filter(Boolean).join(" · ");
 }
 
-function recentDrafts(plan: Plan, roundsFor: (company: Company, role: Role) => Rounds) {
+function recentDrafts(plan: Plan, roundsFor: (company: Company, role: Role) => Rounds): Draft[] {
   // Sessions have insertion order within each workspace, but no edit timestamps.
   const sessions = [];
   workspaces: for (const company of [undefined, ...plan.companies]) {
@@ -44,6 +45,7 @@ function recentDrafts(plan: Plan, roundsFor: (company: Company, role: Role) => R
       const base = company ? targetUrl(company, role) + "&view=Questions&" : "/practice?";
       sessions.push({
         title: session.question.text,
+        detail: session.question.detail,
         context: [company?.name ?? "Question Bank", role && roleName(role), label, session.question.type].filter(Boolean).join(" · "),
         href: base + "draft=" + session.id + (session.round ? "&round=" + session.round : ""),
       });
@@ -135,8 +137,18 @@ export function agenda(plan: Plan, today: string, now: string) {
           round?.attempts.length ? "Review earlier practice." : "",
       };
     });
+  const drafts = recentDrafts(plan, roundsFor);
+  const [first, second] = drafts;
+  const visible = (text: string) => text.trim().replace(/\s+/g, " ");
+  if (second && visible(first.title) === visible(second.title) && visible(first.context) === visible(second.context)) {
+    const details = drafts.map(draft => visible(draft.detail ?? ""));
+    drafts.forEach((draft, index) => {
+      const label = details[0] === details[1] ? "Draft " + (index + 1) : details[index];
+      if (label) draft.context += " · " + label;
+    });
+  }
   return {
     attention: attention.sort((a, b) => a.date.localeCompare(b.date)),
-    upcoming, through, drafts: recentDrafts(plan, roundsFor),
+    upcoming, through, drafts,
   };
 }

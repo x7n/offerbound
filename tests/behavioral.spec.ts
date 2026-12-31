@@ -931,6 +931,33 @@ test("BP: failed reassessment and rewrite retain usage and completed feedback", 
   expect(session.safeParse(record).success).toBe(false);
 });
 
+test("Today distinguishes matching design drafts by saved constraints without revealing notes", async ({ page }) => {
+  const sessions = ["FIFO delivery", "Priority delivery"].map(detail => ({
+    id: crypto.randomUUID(), label: "Standalone",
+    question: { ...question, id: crypto.randomUUID(), type: "System design", text: "Design a queue", detail },
+    answer: "Private notes for " + detail, revision: 1, evaluations: [], changes: [],
+  }));
+  await page.goto("/");
+  const showDrafts = async () => {
+    await page.evaluate(({ key, sessions }) => localStorage.setItem(key, JSON.stringify({
+      companies: [], selected: null, attempts: [], sessions,
+    })), { key, sessions });
+    await page.goto("/");
+  };
+  await showDrafts();
+  const drafts = page.getByRole("region", { name: "Pick up where you left off" });
+  await expect(drafts.locator("small")).toHaveText([/Priority delivery$/, /FIFO delivery$/]);
+  await expect(drafts).not.toContainText("Private notes");
+  await drafts.getByRole("article").filter({ hasText: "FIFO delivery" }).getByRole("link").click();
+  await expect(page.getByLabel("Design notes")).toHaveValue("Private notes for FIFO delivery");
+
+  sessions[1].question.detail = "FIFO delivery";
+  await showDrafts();
+  await expect(drafts.locator("small")).toHaveText([/Draft 1$/, /Draft 2$/]);
+  await expect(drafts).not.toContainText("Private notes");
+  await expect(drafts.getByRole("link").first()).toHaveAttribute("href", "/practice?draft=" + sessions[1].id);
+});
+
 test("QB: changing type keeps distinct drafts for the same question", async ({
   page,
 }) => {
