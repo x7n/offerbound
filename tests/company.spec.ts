@@ -187,7 +187,7 @@ test("a shared careers URL does not identify a saved requisition", async ({ page
   const openings = ["Remote", "London"].map(location => ({
     id: id(), role: role.id, title: "Developer", source, location, date: "2026-01-01",
   }));
-  const company = { id: id(), name: "Atlas", roles: [role], openings };
+  const company = { id: id(), name: "Atlas", roles: [role, { ...role, id: id(), title: "Analyst" }], openings };
   await page.goto("/");
   await page.evaluate(({ key, company }) => {
     localStorage.setItem(key, JSON.stringify({
@@ -210,6 +210,7 @@ test("a shared careers URL does not identify a saved requisition", async ({ page
   expect(saved.openings![2].source).toBe(source);
   await tab(page, "Overview").click();
   await expect(page.getByText("Accepted", { exact: true })).toHaveCount(2);
+  await expect(page.getByRole("heading", { name: /^(Roles|Applications|Accepted applications)$/ }).first()).toHaveText("Roles");
   await expect(page.getByText("Get started")).toHaveCount(0);
 });
 

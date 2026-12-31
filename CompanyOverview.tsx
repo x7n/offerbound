@@ -90,6 +90,25 @@ export function CompanyOverview({
       </section>
     );
   }
+  const applicationPanel = (
+    <section className="panel">
+      <div className="actions spread">
+        <h2>{accepted.length ? "Applications" : "Active applications"}</h2>
+        <Link href={applications}>View all</Link>
+      </div>
+      {displayed.map((a) => (
+        <div className={styles.row} key={a.id}>
+          <div>
+            <Link href={applicationUrl(a.id, a.role)} onNavigate={selectRole(a.role)}>
+              {applicationLabel(company, a)}
+            </Link>
+            <small>{roleLabel(company, a.role)}</small>
+          </div>
+          <span data-outcome={a.status}>{a.status}</span>
+        </div>
+      ))}
+    </section>
+  );
   return (
     <>
       {next && date && labels && (
@@ -123,25 +142,7 @@ export function CompanyOverview({
         </section>
       )}
       <div className={styles.columns}>
-        {!!displayed.length && (
-          <section className="panel">
-            <div className="actions spread">
-              <h2>{accepted.length ? "Applications" : "Active applications"}</h2>
-              <Link href={applications}>View all</Link>
-            </div>
-            {displayed.map((a) => (
-              <div className={styles.row} key={a.id}>
-                <div>
-                  <Link href={applicationUrl(a.id, a.role)} onNavigate={selectRole(a.role)}>
-                    {applicationLabel(company, a)}
-                  </Link>
-                  <small>{roleLabel(company, a.role)}</small>
-                </div>
-                <span data-outcome={a.status}>{a.status}</span>
-              </div>
-            ))}
-          </section>
-        )}
+        {!!active.length && applicationPanel}
         <section className="panel">
           <div className="actions spread">
             <h2>Roles</h2>
@@ -182,6 +183,7 @@ export function CompanyOverview({
             </div>
           ))}
         </section>
+        {!active.length && !!accepted.length && applicationPanel}
         {!displayed.length && (
           <section className="panel">
             <h2>Researching roles</h2>
