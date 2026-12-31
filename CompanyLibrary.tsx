@@ -4,7 +4,7 @@ import { focus, level } from "./design";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { canPractice, matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
-import { targetUrl } from "./readiness";
+import { setupUrl } from "./readiness";
 import { categoryLabels, criteria, scoringNames } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
 import { pinDrafts, restartDraft } from "./answer";
@@ -478,7 +478,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           <p>
             Preparing for {label} · {roleLabel(company, role)}
           </p>
-          <Link href={targetUrl(company, target) + "&view=Questions"}>
+          <Link href={setupUrl(company, target, query.fromOpening, "Questions")}>
             Leave round and browse all questions
           </Link>
         </>

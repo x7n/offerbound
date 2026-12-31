@@ -71,7 +71,7 @@ function OpeningCard({
         </Link>
       )}
       {role && (
-        <Link {...targetLink(navigation, company, role)}>
+        <Link {...targetLink(navigation, company, role, opening.id)}>
           Continue company setup
         </Link>
       )}
@@ -195,7 +195,7 @@ export default function Intake({
       </form>
       <div aria-live="polite">{message && <p>{message}</p>}</div>
       {record && companyId === record.company.id && (
-        <Link {...targetLink(navigation, record.company, record.role)}>
+        <Link {...targetLink(navigation, record.company, record.role, record.opening.id)}>
           {record.opening.title} · Continue company setup
         </Link>
       )}

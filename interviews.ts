@@ -1,3 +1,4 @@
+import { Temporal } from "@js-temporal/polyfill";
 import { categoryLabels, scoringNames } from "./runbook";
 import { design, focus, level } from "./design";
 import { receipt } from "./agents";
@@ -148,6 +149,25 @@ export const opening = z.object({
   location: name.optional(),
   date: z.iso.date(),
 });
+export const interviewZones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
+const timing = z.object({
+  date: z.iso.date(),
+  time: z.iso.time({ precision: -1 }).optional(),
+  timeZone: z.string().refine(zone => interviewZones.includes(zone)).optional(),
+});
+
+type Timing = z.infer<typeof timing>;
+
+function zoned(item: Timing) {
+  if (!item.timeZone || !item.time) return;
+  return Temporal.PlainDateTime.from(item.date + "T" + item.time).toZonedDateTime(item.timeZone);
+}
+
+export function validTiming(item: Timing) {
+  const instant = zoned(item);
+  return !instant || instant.toPlainDateTime().equals(item.date + "T" + item.time);
+}
+
 const scheduled = z
   .object({
     id: z.uuid(),
@@ -155,13 +175,11 @@ const scheduled = z
     cancelled: z.boolean().optional(),
     completed: z.boolean().optional(),
     debrief: z.string().optional(),
-    time: z.iso.time({ precision: -1 }).optional(),
-    previous: z.array(z.object({
-      date: z.iso.date(),
-      time: z.iso.time({ precision: -1 }).optional(),
-    })).optional(),
+    ...timing.shape,
+    previous: z.array(timing).optional(),
+    onsite: name.optional(),
+    recruiterNotes: z.string().optional(),
     name: name.optional(),
-    date: z.iso.date(),
   })
   .refine((s) => !(s.completed && s.cancelled))
   .refine((s) => !!s.expected || !!s.name);
@@ -264,12 +282,24 @@ export function interviewStatus(item: Scheduled) {
 
 export function compareSlots(a?: Scheduled, b?: Scheduled) {
   if (!a || !b) return Number(!!b) - Number(!!a);
-  return a.date.localeCompare(b.date) ||
-    (a.time ?? "24:00").localeCompare(b.time ?? "24:00");
+  if (!a.timeZone && !b.timeZone)
+    return a.date.localeCompare(b.date) ||
+      (a.time ?? "24:00").localeCompare(b.time ?? "24:00");
+  return slotStart(a) - slotStart(b);
 }
 
-export function slot(item: Pick<Scheduled, "date" | "time">) {
-  return item.date + (item.time ? " · " + item.time : "");
+// Floating times stay in the browser zone. Untimed interviews sort last on their day.
+function slotStart(item: Timing) {
+  return zoned(item)?.epochMilliseconds ??
+    new Date(item.date + "T" + (item.time ?? "23:59:59.999")).getTime();
+}
+
+export function localSlotDate(item: Timing) {
+  return zoned(item)?.withTimeZone(Temporal.Now.timeZoneId()).toPlainDate().toString() ?? item.date;
+}
+
+export function slot(item: Timing) {
+  return [item.date, item.time, item.timeZone].filter(Boolean).join(" · ");
 }
 
 export function activeApplication(app: Application) {
@@ -277,8 +307,10 @@ export function activeApplication(app: Application) {
 }
 
 export function activeInterview(app: Application, item: Scheduled, today: string, now: string) {
-  return !item.completed && !item.cancelled && activeApplication(app) && (item.date > today ||
-      (item.date === today && (!item.time || item.time >= now)));
+  if (item.completed || item.cancelled || !activeApplication(app)) return false;
+  if (!item.timeZone || !item.time)
+    return item.date > today || (item.date === today && (!item.time || item.time >= now));
+  return slotStart(item) >= new Date(today + "T" + (now || "00:00")).getTime();
 }
 
 function position(role: Role, id: string) {
@@ -474,7 +506,7 @@ export function preparation(
         ...s,
         ...scheduleLabels(company, a, s),
         status: a.status,
-        past: s.date < date,
+        past: localSlotDate(s) < date,
         active: activeInterview(a, s, date, now),
       })),
     );

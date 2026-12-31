@@ -228,7 +228,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   await expect(page.getByRole("heading", { name: "Cedar" })).toBeVisible();
   await expect(selected).toHaveCount(0);
   await page.getByRole("button", { name: "Schedule interview" }).click();
-  await dialog.getByLabel("Recruiter").fill("Intro");
+  await dialog.getByLabel("Recruiter’s label").fill("Intro");
   await dialog.getByLabel("Scheduled date").fill("2035-06-01");
   await save();
   await back();

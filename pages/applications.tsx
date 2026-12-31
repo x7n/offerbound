@@ -55,6 +55,7 @@ function ApplicationRow({
           <small>
             {slot(item)}
             {!item.time && " · Time unset"} · {label}
+            {item.onsite && " · Onsite: " + item.onsite}
           </small>
           {stage && stage.order !== "Single" && (
             <small>

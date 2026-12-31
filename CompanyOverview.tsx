@@ -124,7 +124,7 @@ export function CompanyOverview({
             <p>
               {roleLabel(company, next.app.role)} ·{" "}
               {date.toLocaleString(undefined, { weekday: "long" })} ·{" "}
-              {next.schedule.time ?? "Time pending"}
+              {next.schedule.time ?? "Time pending"}{next.schedule.timeZone && " · " + next.schedule.timeZone}
             </p>
             <small>{labels.context}</small>
           </div>

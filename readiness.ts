@@ -36,6 +36,13 @@ export function targetUrl(company: Company, role?: Role) {
   return "/targets?company=" + company.id + (role ? "&role=" + role.id : "");
 }
 
+export function setupUrl(company: Company, role: Role | undefined, fromOpening: unknown, view?: string) {
+  const origin = role && company.openings?.find(o => o.role === role.id && o.id === fromOpening);
+  const base = targetUrl(company, role) + (view ? "&view=" + view : "");
+  if (!origin) return base;
+  return base + "&fromOpening=" + origin.id + (view === "Openings" ? "#opening-" + origin.id : "");
+}
+
 export type TargetNavigation = Pick<Workspace, "plan" | "save"> & {
   onSaveError: (message: string) => void;
 };
@@ -44,9 +51,10 @@ export function targetLink(
   { plan, save, onSaveError }: TargetNavigation,
   company: Company,
   role?: Role,
+  fromOpening?: string,
 ) {
   return {
-    href: targetUrl(company, role),
+    href: setupUrl(company, role, fromOpening),
     onNavigate(event: { preventDefault: () => void }) {
       if (plan.selected === company.id && plan.selectedRole === role?.id)
         return;

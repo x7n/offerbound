@@ -3,6 +3,7 @@ import {
   applicationLabel,
   comparePreparation,
   compareSlots,
+  localSlotDate,
   preparation,
   roundLabel,
   scheduleLabels,
@@ -14,11 +15,12 @@ import { roleName, targetUrl } from "./readiness";
 type Rounds = ReturnType<typeof preparation>["rounds"];
 type Draft = { title: string; context: string; href: string; detail?: string };
 
-function interviewTime({ date, time }: Scheduled) {
+function interviewTime({ date, time, timeZone }: Scheduled) {
   const local = new Date(date + "T" + (time ?? "12:00"));
   const day = local.toLocaleDateString("en-US", {
     weekday: "short", month: "short", day: "numeric", year: "numeric",
   });
+  if (timeZone) return [day, time, timeZone].filter(Boolean).join(" · ");
   if (!time) return day;
   const zone = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
     .formatToParts(local).find(part => part.type === "timeZoneName")?.value;
@@ -113,25 +115,27 @@ export function agenda(plan: Plan, today: string, now: string) {
     }
   }
   const upcoming = interviews
-    .filter(({ schedule }) => schedule.date <= through || compareSlots(schedule, earliest) === 0)
+    .filter(({ schedule }) => localSlotDate(schedule) <= through || compareSlots(schedule, earliest) === 0)
     .map((entry, order) => {
       const id = entry.schedule.expected ?? entry.schedule.id;
       const round = roundsFor(entry.company, entry.role).find(r => r.id === id);
       return { ...entry, order, id, round };
     })
     .sort(comparePreparation)
-    .filter(({ schedule }, i) => i === 0 || schedule.date <= through)
+    .filter(({ schedule }, i) => i === 0 || localSlotDate(schedule) <= through)
     .map(({ company, role, app, schedule, base, href, id, round }) => {
       const labels = scheduleLabels(company, app, schedule);
       const title = labels.linked ?? labels.name;
       const context = [company.name, roleName(role), labels.context];
       if (labels.name !== title) context.push(labels.name);
+      if (schedule.onsite) context.push("Onsite: " + schedule.onsite);
       const interview = "&interview=" + schedule.id;
       return {
         title, context: context.join(" · "),
         href: href + interview,
         prepare: base + interview + "#round-" + id,
         date: schedule.date,
+        withinWeek: localSlotDate(schedule) <= through,
         when: interviewTime(schedule),
         hint: round?.draftPrompt ? "Resume your saved draft." :
           round?.attempts.length ? "Review earlier practice." : "",

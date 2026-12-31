@@ -1485,7 +1485,9 @@ for (const schemaVersion of [1, 2]) {
     const application = data.companies[0].applications[0];
     const legacy = application.schedule[0];
     const debrief = "  Discussed retries.\nFollow up on idempotency.  ";
-    const schedule = [legacy, { id: crypto.randomUUID(), date: "2026-01-03", name: "Panel", debrief }];
+    const schedule = [legacy, { id: crypto.randomUUID(), date: "2026-01-03", name: "Panel", debrief,
+      onsite: "Final", recruiterNotes: "  Join privately.  ", time: "09:30", timeZone: "Asia/Tokyo",
+      previous: [{ date: "2026-01-02", time: "15:00", timeZone: "UTC" }] }];
     Object.assign(application, { schedule });
     const incoming = { ...data, schemaVersion };
     await page.goto("/agents");

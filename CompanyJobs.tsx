@@ -18,6 +18,9 @@ import {
   filterHash,
   hasRoundHistory,
   interviewStatus,
+  compareSlots,
+  interviewZones,
+  validTiming,
   slot,
   roundLabel,
   scheduleLabels,
@@ -609,6 +612,18 @@ function Debrief({
   );
 }
 
+function InterviewZone({ value }: { value?: string }) {
+  return (
+    <label>
+      Time zone (optional)
+      <select name="timeZone" defaultValue={value ?? ""}>
+        <option value="">Browser default</option>
+        {interviewZones.map(zone => <option key={zone}>{zone}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function Schedule({
   company,
   update,
@@ -626,13 +641,16 @@ function Schedule({
       submit={(get) => {
         const date = get("date");
         const time = get("time") || undefined;
+        const timeZone = get("timeZone") || undefined;
+        if (!validTiming({ date, time, timeZone }))
+          return "This time does not exist in that time zone. Choose a different time.";
         const cancelled = !!get("cancelled");
         const completed = !!get("completed");
         if (completed && cancelled)
           return "Choose either completed or cancelled.";
         const previous =
-          item && (item.date !== date || item.time !== time)
-            ? [...(item.previous ?? []), { date: item.date, time: item.time }]
+          item && (item.date !== date || item.time !== time || item.timeZone !== timeZone)
+            ? [...(item.previous ?? []), { date: item.date, time: item.time, timeZone: item.timeZone }]
             : item?.previous;
         const id = item?.id ?? crypto.randomUUID();
         const expected = get("expected") || undefined;
@@ -653,6 +671,9 @@ function Schedule({
               name,
               date,
               time,
+              timeZone,
+              onsite: get("onsite") || undefined,
+              recruiterNotes: get("recruiterNotes") || undefined,
             }),
           }),
         });
@@ -716,6 +737,21 @@ function Schedule({
       <label>
         Local time (optional)
         <input type="time" name="time" defaultValue={item?.time} />
+      </label>
+      <InterviewZone value={item?.timeZone} />
+      <label>
+        Onsite group (optional)
+        <input name="onsite" list="onsite-groups" defaultValue={item?.onsite}
+          aria-describedby="onsite-hint" />
+      </label>
+      <small id="onsite-hint">Use the same name for interviews in this application’s onsite.</small>
+      <datalist id="onsite-groups">
+        {[...new Set(app.schedule.map(s => s.onsite))].map(group =>
+          group && <option key={group} value={group} />)}
+      </datalist>
+      <label>
+        Recruiter notes (private, optional)
+        <textarea name="recruiterNotes" rows={2} defaultValue={item?.recruiterNotes} />
       </label>
     </Editor>
   );
@@ -832,9 +868,8 @@ export function Applications(ctx: Context) {
                 </div>
               )}
               <p className="response">{a.notes}</p>
-              {(focused && selected
-                ? [selected, ...a.schedule.filter((s) => s !== selected)]
-                : a.schedule
+              {[...a.schedule].sort((x, y) =>
+                x === selected ? -1 : y === selected ? 1 : compareSlots(x, y)
               ).map((s) => {
                 const { label, linked } = scheduleLabels(company, a, s);
                 const role = company.roles.find((r) => r.id === a.role);
@@ -865,6 +900,15 @@ export function Applications(ctx: Context) {
                       <small>
                         {linked ? "Linked to " + linked : "Different round"}
                       </small>
+                      {s.onsite && (
+                        <small>Onsite: {s.onsite} · {a.schedule.filter(i => i.onsite === s.onsite).length} in group</small>
+                      )}
+                      {s.recruiterNotes && (
+                        <details>
+                          <summary>Private recruiter notes</summary>
+                          <p className="response">{s.recruiterNotes}</p>
+                        </details>
+                      )}
                       {s.debrief && (
                         <details>
                           <summary>Private debrief</summary>

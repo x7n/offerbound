@@ -558,3 +558,46 @@ test.describe("Los Angeles device", () => {
     });
   }
 });
+
+test("setup and round practice return to the originating posting for the same role", async ({ page }) => {
+  await page.route(api.slice(0, -3) + "*", route => {
+    const id = Number(route.request().url().split("/").pop());
+    return route.fulfill({ headers, json: { ...job, id, absolute_url: url.slice(0, -3) + id } });
+  });
+  await page.goto("/openings");
+  for (const id of [123, 124]) {
+    await paste(page, url.slice(0, -3) + id);
+    await expect(page.getByText("Continue company setup")).toHaveCount(id - 122);
+  }
+  const [company] = (await plan(page)).companies;
+  expect(company.roles).toHaveLength(1);
+  for (const [index, opening] of company.openings!.entries()) {
+    await page.goto("/openings");
+    const card = page.locator("article").filter({ has: page.locator('a[href="' + opening.source + '"]') });
+    await card.getByText("Continue company setup").press("Enter");
+    await page.getByText("Runbook", { exact: true }).click();
+    await page.getByText("Interview Process", { exact: true }).click();
+    if (!index) {
+      await page.getByText("Build manually").click();
+      await page.getByLabel("Stage name").fill("Onsite");
+      await page.getByLabel("Round name").fill("Reliability");
+      await page.getByText("Save process").click();
+    }
+    await page.getByText("Browse questions").click();
+    await expect(page).toHaveURL(/round=/);
+    await page.reload();
+    const back = index ? page.getByText("Return to opening") :
+      page.getByRole("navigation", { name: "Company views" }).getByText("Openings");
+    await back.press("Enter");
+    const target = page.locator("#opening-" + opening.id);
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+    await page.reload();
+    await expect(target).toBeFocused();
+  }
+  await page.goto("/targets?company=" + company.id + "&role=" + company.roles[0].id +
+    "&fromOpening=" + crypto.randomUUID());
+  await expect(page.getByText("Find openings")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Company views" }).getByText("Openings"))
+    .not.toHaveAttribute("href", /fromOpening|#opening/);
+});

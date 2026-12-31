@@ -20,6 +20,7 @@ import {
   proficiencyLabel,
   roleName,
   sameRole,
+  setupUrl,
   targetLink,
   targetUrl,
   type TargetNavigation,
@@ -73,7 +74,9 @@ export default function CompanyPage({
     href: router.asPath,
     onNavigate: (event: { preventDefault: () => void }) => event.preventDefault(),
   } : undefined;
-  const processLink = activeProcess ?? targetLink(navigation, company, processRole);
+  const origin = role && company.openings?.find(o =>
+    o.id === router.query.fromOpening && o.role === role.id)?.id;
+  const processLink = activeProcess ?? targetLink(navigation, company, processRole, origin);
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]
     : null;
@@ -208,7 +211,7 @@ export default function CompanyPage({
       mode === "goal" ? "Preparation goal saved." : "Target role saved.",
       mode !== "goal",
     );
-    if (mode !== "goal") void router.replace(targetUrl(updated, selected));
+    if (mode !== "goal") void router.replace(setupUrl(updated, selected, origin));
   }
 
   const goalPanel = (
@@ -267,7 +270,9 @@ export default function CompanyPage({
               <option value="">Unset</option>{priorities.map(p => <option key={p}>{p}</option>)}
             </select></label>
           </Editor>
-          <Link className={styles.outline} href={targetUrl(company,role) + "&view=Openings"}>Find openings</Link>
+          <Link className={styles.outline} href={setupUrl(company, role, origin, "Openings")}>
+            {origin ? "Return to opening" : "Find openings"}
+          </Link>
           <ApplicationEditor {...context} quick />
         </div>
       </div>
@@ -278,7 +283,7 @@ export default function CompanyPage({
             onNavigate={v === "Process" ? processLink.onNavigate :
               v === "Overview" && role ? targetLink(navigation, company, role).onNavigate : undefined}
             href={v === "Process" ? processLink.href + (processRole ? "" : "&view=Process") :
-              v === "Overview" ? targetUrl(company) : targetUrl(company,role) + "&view=" + v}
+              v === "Overview" ? targetUrl(company) : setupUrl(company, role, origin, v)}
             aria-current={v === view ? "page" : undefined}>
             {v === "Process" ? "Interview Process" : v}
           </Link>
