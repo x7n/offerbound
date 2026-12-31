@@ -108,6 +108,33 @@ async function seed(page: Page, named = false, debrief?: string) {
     );
   return { click, state, roles, url, stages, alternate };
 }
+test("Today pairs the newest saved question with the paused round", async ({ page }) => {
+  const { roles, stages, url } = await seed(page);
+  const sessions = ["First", "Second", "Third"].map(text => ({
+    id: crypto.randomUUID(), role: roles[0].id, label: "Standalone",
+    question: { ...question, id: crypto.randomUUID(), text },
+    answer: text + " answer", revision: 1, evaluations: [], changes: [],
+  }));
+  const round = stages[0].interviews[1];
+  const paused = {
+    id: crypto.randomUUID(), role: roles[0].id, round: round.id, name: round.name,
+    kind: "New practice", source: "Self", prompt: "A difficult decision", notes: "My draft",
+    date: "2026-01-01", paused: true, assistance: "",
+  };
+  await page.evaluate(({ key, sessions, paused }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(plan.companies[0], { sessions, practice: [paused] });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, sessions, paused });
+  await page.goto("/");
+  const drafts = page.getByRole("link", { name: "Resume draft" });
+  await expect(drafts).toHaveCount(2);
+  await expect(drafts.first()).toHaveAttribute("href", url + "&view=Questions&draft=" + sessions[2].id);
+  await expect(drafts.last()).toHaveAttribute("href", url + "#round-" + round.id);
+  await drafts.first().click();
+  await expect(page.getByLabel("Your response")).toHaveValue("Third answer");
+});
+
 test("leaving a standalone draft from Today retains the role filter", async ({ page }) => {
   const { roles, click } = await seed(page);
   await page.getByLabel("Filter by role").selectOption(roles[1].id);

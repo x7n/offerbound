@@ -409,6 +409,47 @@ test.describe("UTC browser", () => {
     await expect(page.getByLabel("Response")).toHaveValue("Draft answer");
     expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).companies[1].practice, key)).toEqual(practice);
   });
+
+  test("Today opens the due offer, the last day of the week and a distant next round", async ({ page }, info) => {
+    await page.clock.setFixedTime(new Date("2035-01-01T08:00:00Z"));
+    const role = { id: id(), title: "Staff Engineer", level: "", location: "" };
+    const offer = {
+      id: id(), role: role.id, title: "Infrastructure", status: "Offer",
+      followUp: { date: "2035-01-01", done: false },
+      next: "Respond to the written offer", notes: "", schedule: [],
+    };
+    const schedule = ["System design", "Architecture review", "Outside the week"].map((name, i) => ({
+      name, id: id(), date: ["2035-01-01", "2035-01-07", "2035-02-08"][i], time: "10:30",
+    }));
+    const loop = { ...offer, id: id(), status: "Interviewing", next: "", followUp: undefined, schedule };
+    const company = {
+      id: id(), name: "Beacon Systems", roles: [role],
+      applications: [loop, offer, { ...offer, id: id(), status: "Accepted" }],
+    };
+    await page.goto("/");
+    await page.evaluate(({ company, key }) => localStorage.setItem(key, JSON.stringify({
+      companies: [company], selected: company.id, attempts: [],
+    })), { company, key });
+    await page.reload();
+    const agenda = page.locator(".agenda");
+    await expect(agenda).toContainText(offer.next);
+    await expect(agenda).toContainText("Architecture review");
+    await expect(agenda).not.toContainText("Outside the week");
+    await expect(agenda).not.toContainText("Accepted");
+    await expect(agenda).not.toContainText("Pick up where you left off");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("agenda.png"), fullPage: true });
+    await page.getByRole("link", { name: "Review offer" }).click();
+    await expect(page).toHaveURL(new RegExp("application=" + offer.id));
+    await page.getByText("Mark follow-up done").click();
+    await page.getByRole("link", { name: "Today", exact: true }).click();
+    await expect(agenda).toContainText("You’re caught up");
+    await agenda.getByRole("link", { name: "Prepare", exact: true }).click();
+    await expect(page.locator("#round-" + schedule[1].id)).toBeFocused();
+    await page.clock.setFixedTime(new Date("2035-01-07T12:00:00Z"));
+    await page.goto("/");
+    await expect(page.locator(".hero")).toContainText("Outside the week");
+  });
 });
 
 test("Overview follows the earliest appointment before a later draft", async ({ page }) => {
@@ -490,45 +531,4 @@ test("Today and Overview break equal preparation ties in saved appointment order
   await page.getByText("Open preparation").click();
   await expect(page).toHaveURL(new RegExp("interview=" + schedule[0].id + "#round-" + screen.id + "$"));
   await expect(page.locator(".process .next-up h2")).toHaveText("Screen");
-});
-
-test("Today opens the due offer, the last day of the week and a distant next round", async ({ page }, info) => {
-  await page.clock.setFixedTime(new Date("2035-01-01T08:00:00"));
-  const role = { id: id(), title: "Staff Engineer", level: "", location: "" };
-  const offer = {
-    id: id(), role: role.id, title: "Infrastructure", status: "Offer",
-    followUp: { date: "2035-01-01", done: false },
-    next: "Respond to the written offer", notes: "", schedule: [],
-  };
-  const schedule = ["System design", "Architecture review", "Outside the week"].map((name, i) => ({
-    name, id: id(), date: ["2035-01-01", "2035-01-07", "2035-02-08"][i], time: "10:30",
-  }));
-  const loop = { ...offer, id: id(), status: "Interviewing", next: "", followUp: undefined, schedule };
-  const company = {
-    id: id(), name: "Beacon Systems", roles: [role],
-    applications: [loop, offer, { ...offer, id: id(), status: "Accepted" }],
-  };
-  await page.goto("/");
-  await page.evaluate(({ company, key }) => localStorage.setItem(key, JSON.stringify({
-    companies: [company], selected: company.id, attempts: [],
-  })), { company, key });
-  await page.reload();
-  const agenda = page.locator(".agenda");
-  await expect(agenda).toContainText(offer.next);
-  await expect(agenda).toContainText("Architecture review");
-  await expect(agenda).not.toContainText("Outside the week");
-  await expect(agenda).not.toContainText("Accepted");
-  await expect(agenda).not.toContainText("Pick up where you left off");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: info.outputPath("agenda.png"), fullPage: true });
-  await page.getByRole("link", { name: "Review offer" }).click();
-  await expect(page).toHaveURL(new RegExp("application=" + offer.id));
-  await page.getByText("Mark follow-up done").click();
-  await page.getByRole("link", { name: "Today", exact: true }).click();
-  await expect(agenda).toContainText("You’re caught up");
-  await agenda.getByRole("link", { name: "Prepare", exact: true }).click();
-  await expect(page.locator("#round-" + schedule[1].id)).toBeFocused();
-  await page.clock.setFixedTime(new Date("2035-01-07T12:00:00"));
-  await page.goto("/");
-  await expect(page.locator(".hero")).toContainText("Outside the week");
 });

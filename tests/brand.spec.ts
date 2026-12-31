@@ -115,6 +115,13 @@ test("Targets opens the Openings page by keyboard and restores focus on Escape",
   await expect(menu).toBeFocused();
   await menu.press("Space");
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("link", { name: "Applications" })).toBeFocused();
+  await expect(openings).toBeHidden();
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/openings");
   await expect(page.locator("h1")).toBeFocused();

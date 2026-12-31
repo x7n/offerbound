@@ -125,13 +125,18 @@ export default function App({ Component, pageProps }: AppProps) {
               return (
                 <div className="target-nav" key={path}>
                   {link}
-                  <button type="button" aria-label="Targets menu" popoverTarget="target-menu">
-                    <ChevronDown aria-hidden="true" />
-                  </button>
-                  <div popover="auto" id="target-menu" key={router.asPath}>
-                    <Link href="/openings" onClick={event => event.currentTarget.parentElement?.hidePopover()}>
-                      {router.query.company ? "All openings" : "Openings"}
-                    </Link>
+                  <div onBlur={event => {
+                    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+                      event.currentTarget.querySelector<HTMLElement>(":popover-open")?.hidePopover();
+                  }}>
+                    <button type="button" aria-label="Targets menu" popoverTarget="target-menu">
+                      <ChevronDown aria-hidden="true" />
+                    </button>
+                    <div popover="auto" id="target-menu" key={router.asPath}>
+                      <Link href="/openings" onClick={event => event.currentTarget.parentElement?.hidePopover()}>
+                        {router.query.company ? "All openings" : "Openings"}
+                      </Link>
+                    </div>
                   </div>
                 </div>
               );
