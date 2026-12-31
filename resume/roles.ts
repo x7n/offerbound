@@ -319,11 +319,26 @@ function continuationPhrase(value: string) {
   return !!prefix && trailingConnective.test(prefix);
 }
 
+// Dates or columns beside other text make a heading, even if its title is not
+// known. Dates alone below a wrapped line close a heading too.
+function separateHeading(passage: string, line: string) {
+  if (!period.test(line) && !/[|｜]/.test(line)) return false;
+  if (metadataOnly(line)) return passage.includes("\n");
+  return !narrative(line.replace(period, ""));
+}
+
+// Whether a Chinese passage runs on into the next line.
+function wraps(passage: string, line: string) {
+  if (!zh.present.test(passage + line) || bullet.test(line) || separateHeading(passage, line)) return false;
+  if (sectionBoundary(line)) return !/^\s*#/.test(line) && zh.openPhrase(passage);
+  return zh.wraps(passage, line, hasRole(line));
+}
+
 export function continuesBullet(previous: string, line: string, legacy = false) {
   const role = legacy ? legacyRole : hasRole;
-  if (!legacy && zh.present.test(previous + line)) return !bullet.test(line) &&
-    (zh.wraps(previous, line) ? !(role(line) && period.test(line)) : zh.continues(previous, line) &&
-      !sectionBoundary(line) && !metadataOnly(line) && !role(line) && !period.test(line));
+  if (!legacy && zh.present.test(previous + line)) return wraps(previous, line) ||
+    (zh.continues(previous, line) && !bullet.test(line) && !sectionBoundary(line) && !metadataOnly(line) &&
+      !role(line) && !period.test(line));
   const value = clean(line);
   const connected = connects(clean(previous), value, role);
   const wrapped = connected || /^\s/.test(line);
@@ -365,9 +380,7 @@ export function wrapsBullet(lines: string[], start: number, index: number) {
   const line = lines[index];
   let from = index - 1;
   while (from > start && lines[from].trim() && !bullet.test(lines[from])) from--;
-  if (from < start || bullet.test(line) || !bullet.test(lines[from])) return false;
-  const passage = lines.slice(from, index).join("\n");
-  if (!zh.present.test(passage + line) || !zh.wraps(passage, line)) return false;
+  if (from < start || !bullet.test(lines[from]) || !wraps(lines.slice(from, index).join("\n"), line)) return false;
   if (!hasRole(line) && titleIndex(lines, index) === undefined) return true;
   const { dates, location } = describe(lines, index);
   return !dates && !location;
@@ -507,6 +520,8 @@ export function wrappedPrivateLabel(line: string, next: string) {
 export function emptyPrivateLabel(line: string) {
   const label = plainLabel(clean(line).replace(bullet, ""));
   if (/[:：=＝|·•▪●◦\p{Pd}]$/u.test(label)) return true;
+  const chinese = label.match(zh.privateLabel);
+  if (chinese && chinese.index! + chinese[0].length === label.length) return true;
   const start = label.search(privateToken);
   return start >= 0 && !/(?:[:：=＝|·•▪●◦]|\s\p{Pd}\s)\s*\S/u.test(label.slice(start));
 }

@@ -97,7 +97,8 @@ removal was applied.
 - An undated Chinese job directly below a bullet can be read as a wrapped line
   when nothing marks it as a heading, for example a bare company name without a
   word such as `公司` or `科技`. It also joins a bullet that ends in a connector
-  such as `和` or `，`, or that it is indented under.
+  such as `和` or `，`, or that it is indented under when the bullet has no
+  final punctuation.
 - A PDF has no paragraph marks. Wrapped lines in Summary and other sections
   keep their line breaks. Bullets show them in the editor, and downloads join
   the lines of untouched bullets.

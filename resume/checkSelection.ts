@@ -209,7 +209,11 @@ export function checkSelection(
     "skills",
     "skills",
     "Skills",
-    t.skills.map((s, i) => ({ fieldId: "skill-" + i, text: s.value })),
+    t.skills.flatMap((s, i) => {
+      if (!privateLabel.test(s.label + "：" + s.value)) return { fieldId: "skill-" + i, text: s.value };
+      omitted = true;
+      return [];
+    }),
   );
   add("education", "education", "Education", [
     { fieldId: "education", text: t.education },

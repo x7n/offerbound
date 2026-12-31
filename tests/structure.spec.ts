@@ -337,7 +337,11 @@ test("a private Chinese label is recognized whatever comes before it", () => {
     "電話：87654321", "现居上海浦东", "出生于1980年1月",
     ...["邮寄地址", "学校邮箱", "父母电话", "我的微信", "手机及微信", "座机号", "电话号", "钉钉", "QQ群", "邮编", "WeChat",
       "紧急联络人", "配偶", "直属上级", "婚否", "身高", "健康状况", "薪水"].map(label => label + "：甲乙丙"),
-    "微信号abc123", "籍贯湖南", "家住上海", "年龄30", "十年经验，现居上海浦东"];
+    "微信号abc123", "籍贯湖南", "家住上海", "年龄30", "十年经验，现居上海浦东",
+    "对接人微信：abc123", "对接人电话：8765 4321", "集成商联系人：王某", "实现人姓名：王某", "对接微信：abc123", "对接微信：王某",
+    "微信同号：abc123", "WeChat: abc123", "WeChat ID mingyuan", "WeChat abc123", "飞书 abc123", "钉钉 abc123",
+    "生日1980年1月", "地址上海市浦东新区示例路1号", "公司地址上海浦东", "居住上海浦东", "目前居住上海浦东",
+    "姓名王某", "证明人王某", "民族汉族", "身高180", "QQ12345678"];
   const role = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
   for (const line of lines) {
     expect(safeLine(line), line).toBe(false);
@@ -352,9 +356,23 @@ test("a private Chinese label is recognized whatever comes before it", () => {
   // The value of a combined label can hold several people.
   expect(maskContacts("证明人及电话：王某，李某")).toBe("█");
   for (const work of ["对接微信支付与邮件通知，覆盖 30 万用户。", "优化地址解析服务，准确率提升 8%。", "对接企业微信：打通审批流程", "微信 SDK",
-    "微信小程序：支持扫码下单", "邮件系统：延迟降低 40%", "实现居家办公系统", "表现居团队前列", "接入钉钉与飞书"]) {
+    "微信小程序：支持扫码下单", "邮件系统：延迟降低 40%", "实现居家办公系统", "表现居团队前列", "接入钉钉与飞书",
+    "居住证系统后端开发", "姓名脱敏服务与权限审计", "地址解析服务，准确率提升 8%。"]) {
     expect(safeLine("- " + work), work).toBe(true);
     expect(maskContacts(work), work).toBe(work);
+  }
+});
+
+test("a private Chinese label among the skills keeps its value local", () => {
+  for (const [row, secret] of [["微信：abc123", "abc123"], ["证明人：王某", "王某"], ["紧急联系人：王某", "王某"],
+    ["现居住地：上海浦东", "上海浦东"], ["姓名\n王某", "王某"], ["性别 男\n联系人 王某", "王某"]]) {
+    const text = "技能\n语言：Java\n" + row + "\n\n工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
+    const { fields } = normalizeImport(text);
+    const { task, omitted } = checkSelection({ ...fields, revision: 0, receipts: [], findings: [] }, true);
+    expect(task.items.find(item => item.section === "skills")?.fields, row).toEqual([{ fieldId: "skill-0", text: "Java" }]);
+    expect(omitted, row).toBe(true);
+    expect(JSON.stringify(task), row).not.toContain(secret);
+    expect(JSON.stringify(prepare(text, destination).approval!.input), row).not.toContain(secret);
   }
 });
 
@@ -400,6 +418,34 @@ test("a wrapped Chinese bullet never becomes a job or a section", () => {
         ["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 1], ["云帆物流有限公司", "技术经理", "2011年4月 - 2015年6月", 1]]);
   const centered = normalizeImport(head + "• 主导网关重构\n" + " ".repeat(20) + "教育背景\n示例大学").fields;
   expect(centered.template.education).toBe("示例大学");
+});
+
+test("a dated job or a section below a Chinese bullet is never part of it", () => {
+  const head = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n";
+  const first = ["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 1];
+  const job = "字节跳动 | 首席布道师 | 2015年3月 - 2019年2月";
+  for (const above of ["- 编写规范，\n", "- 编写规范。\n  ", "- 编写规范\n  ", "- 编写规范和\n"]) {
+    const text = head + above + job + "\n- 设计产品";
+    const { fields, matches } = normalizeImport(text);
+    expect(roles(fields), above).toEqual([first]);
+    expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text.trim()), above)
+      .toEqual([job, "- 设计产品"]);
+  }
+  for (const next of ["字节跳动 首席布道师 2015年3月 - 2019年2月", "2015年3月 - 2019年2月 字节跳动 首席布道师",
+    "字节跳动\n  首席布道师\n  2015年3月 - 2019年2月", "首席布道师，字节跳动，2015年3月 - 2019年2月"]) {
+    const text = head + "- 编写规范\n  " + next + "\n- 设计产品";
+    const { fields, matches } = normalizeImport(text);
+    expect(JSON.stringify(fields.companies), next).not.toContain("字节跳动");
+    expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text).join("\n"), next).toContain("字节跳动");
+    expect(JSON.stringify(prepare(text, destination).approval ?? ""), next).not.toContain("字节跳动");
+  }
+  const undated = normalizeImport(head + "- 编写规范。\n  字节跳动 首席布道师\n- 设计产品").fields;
+  expect(JSON.stringify(undated.companies)).not.toContain("字节跳动");
+  for (const above of ["- 编写规范，\n", "- 编写规范。\n  ", "- 编写规范\n  "]) {
+    const { fields } = normalizeImport(head + above + "教育背景\n示例大学");
+    expect(roles(fields), above).toEqual([first]);
+    expect(fields.template.education, above).toBe("示例大学");
+  }
 });
 
 test("work history in a table keeps its section position and heading", () => {
