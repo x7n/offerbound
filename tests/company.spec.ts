@@ -19,6 +19,53 @@ async function check(page: Page) {
   ).toBe(true);
 }
 
+test("Overview retires Get started after the first role without a process", async ({ page }, info) => {
+  const title = "Engineering Manager";
+  const setup = page.getByRole("heading", { name: "Get started" });
+  const role = page.getByRole("link", { name: "Role: " + title, exact: true });
+  const overview = async () => {
+    await expect(page.getByRole("heading", { name: "Roles", exact: true })).toBeVisible();
+    await expect(setup).toHaveCount(0);
+    await expect(button(page, "Add role")).toHaveText("Add role");
+    await expect(role).toBeVisible();
+    await expect(page.getByText("Set up interview process", { exact: true })).toBeVisible();
+    await check(page);
+  };
+
+  await page.goto("/targets");
+  await page.getByText("Add target").click();
+  await page.getByLabel("Company name").fill("Beacon Systems");
+  await page.getByText("Save target").click();
+  await expect(setup).toBeVisible();
+  await expect(button(page, "Add role")).toHaveText("Add a role");
+  await check(page);
+  await page.screenshot({ path: info.outputPath("empty.png") });
+  await button(page, "Add role").press("Enter");
+  await page.getByLabel("Role title").fill(title);
+  await button(page, "Save role").press("Enter");
+  await expect(button(page, "Build manually")).toBeVisible();
+  await tab(page, "Overview").press("Enter");
+  await expect(tab(page, "Overview")).toHaveAttribute("aria-current", "page");
+  await page.screenshot({ path: info.outputPath("first-role.png") });
+  await overview();
+  await page.reload();
+  await overview();
+  await page.getByText("All targets").click();
+  await page.getByText("Beacon Systems", { exact: true }).click();
+  await overview();
+  await button(page, "Add role").press("Enter");
+  await expect(page.getByLabel("Role title")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Add role")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(role).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Edit role")).toBeVisible();
+  await button(page, "Build manually").press("Enter");
+  await expect(page.getByLabel("Stage name")).toBeVisible();
+  await check(page);
+});
+
 test("empty setup, board search, repeat applications and contextual return", async ({
   page,
 }, info) => {

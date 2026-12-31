@@ -40,48 +40,24 @@ export function CompanyOverview({
     applications + "&role=" + role + "&application=" + id;
   const selectRole = (id: string) =>
     targetLink(navigation, company, company.roles.find(r => r.id === id)).onNavigate;
-  const first = company.roles[0];
-  if (
-    !displayed.length &&
-    (!first || (company.roles.length === 1 && !first.stages?.length))
-  ) {
+  if (!company.roles.length) {
     return (
       <section className="panel">
         <h2>Get started</h2>
         <div className={styles.row}>
           <div>
             <strong>1. Add a role</strong>
-            <small>
-              {first
-                ? roleName(first)
-                : "Choose the role you’re targeting. Level is optional."}
-            </small>
+            <small>Choose the role you’re targeting. Level is optional.</small>
           </div>
-          <button
-            aria-label="Add role"
-            className={first ? "quiet" : ""}
-            onClick={addRole}
-          >
-            {first ? "Add another role" : "Add a role"}
+          <button aria-label="Add role" onClick={addRole}>
+            Add a role
           </button>
         </div>
         <div className={styles.row}>
           <div>
             <strong>2. Set up interview process</strong>
-            <small>
-              {first
-                ? "Outline the expected stages whenever you’re ready."
-                : "Available once you add a role."}
-            </small>
+            <small>Available once you add a role.</small>
           </div>
-          {first && (
-            <Link
-              className="primary"
-              {...targetLink(navigation, company, first)}
-            >
-              Set up interview process
-            </Link>
-          )}
         </div>
         <div className={styles.row}>
           Collect questions for the whole company or a specific role.{question}
