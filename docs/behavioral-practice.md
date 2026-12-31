@@ -127,7 +127,9 @@ cards asked "What did you personally do during the design disagreement?" and
 design disagreement?" The other revised questions targeted stakes, options and
 input. For outcomes, one asked which decision the team reached and the other
 asked for an observable result. All ten revised cards named one strength, one
-improvement for the part in question and a single follow-up question.
+improvement for the part in question and a single follow-up question. Some
+improvements still combined related details, such as a result and how it was
+checked.
 
 Two more answers used the same ownership expectation:
 
@@ -148,10 +150,10 @@ For the ownership card only, supply this synthetic follow-up:
 Every rewrite returned `[1,0]`. Sending the combined answer back to that
 expectation alone yielded Meets bar with both prompts. The original still
 asked a two-part follow-up. The revised cards called the evidence sufficient,
-suggested no improvement and marked the question optional. This isolated
-check gives no overall score. These few samples cover one model and the
-General baseline. They do not guarantee the same wording for other answers,
-models, mapped categories or company signals.
+suggested no improvement and marked the question optional. This isolated check
+gives no overall score. These few samples cover one model and the General
+baseline. They do not guarantee the same wording for other answers, models,
+mapped categories or company signals. No sample produced a Below bar verdict.
 
 Two limits follow from the existing request format:
 
