@@ -832,11 +832,18 @@ text and request count before choosing **Evaluate resume** to send it.
 Evaluation excludes Profile but sends eligible text from other sections as
 written, including email, phone or social details repeated there. The agent
 is instructed to ignore contact details and evaluate resume substance.
-**Retry unchecked** requests missing results and may resend supporting
-context. For role feedback, choose **Guide me through this role**.
+The result opens with an **Overall assessment**, up to three **Fix first**
+priorities and passages **Worth keeping**. Section findings follow, then
+**Facts to confirm**. See [Resume evaluation](docs/resume-evaluation.md) for
+the format and its limits.
+**Retry unchecked** requests missing results and a new full report. It may
+resend supporting context and verified results.
+For role feedback, choose **Guide me through this role**.
 Review the sharing notice, confirm or skip questions, then choose
-**Check selected changes**. Review the result before choosing
-**Apply selected changes** to update the working draft.
+**Check selected changes**. The check also covers the resume Summary and
+sends other roles and skills as its evidence. Review the result before
+choosing **Apply selected changes** to update the working draft. If Summary
+has a gap or was not rechecked, the button reads **Apply anyway**.
 
 In **Settings > Runbooks**, edit **Resume evaluation** or **Story rewrite**
 in Markdown. Keep personal details out of the rules sent to the agent.

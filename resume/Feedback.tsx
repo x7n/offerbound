@@ -28,8 +28,8 @@ import {
 } from "./evaluation";
 import { visibleStory, confirmedAnswers, supportedNumbers, storyFacts, type Confirmation } from "./protocol";
 import { z } from "zod";
-import { checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
-import { checkSelection, rewriteCheck } from "./checkSelection";
+import { carryReport, checkEvent, validateChecks, checkRequest, type CheckRequest, type CheckRecord, type CheckTask } from "./checks";
+import { checkSelection, relatedRecheck, relatedResult, rewriteCheck, type RelatedResult } from "./checkSelection";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import { postResume, readResult, readEvents, terminal } from "./events";
 import { compose, composeRefinement, currentBullet, composeSummary, rewriteMessage, rewriteRequest, type RewriteRequest } from "./rewrite";
@@ -133,13 +133,27 @@ export function Feedback({ story }: { story: Story }) {
 
 export type RewriteSession = Pick<Session, "workspace" | "busy" | "setBusy" | "activeRef" | "record" | "change" | "ready">;
 
+// The unresolved Summary finding belongs to the user to weigh before Apply.
+export function RelatedSummary({ summary, unchecked, limited }: RelatedResult) {
+  return <>
+    {unchecked ? <p role="alert">Summary was not rechecked. {unchecked === "length"
+      ? "This role and Summary are too long to check together."
+      : "The reply had no verified Summary result."} Compare them yourself before applying.</p> :
+      summary?.gap ? <div role="alert" className="related-summary">
+        <strong>Summary needs attention</strong> · “{summary.gap.quote}”
+        <p>{summary.gap.reason} {summary.gap.question}</p>
+      </div> : summary && <small>Summary still matches this role.</small>}
+    {limited && <small>Limited context. Some other roles or skills could not be included.</small>}
+  </>;
+}
+
 export async function runRewrite<T>(
   session: RewriteSession,
   input: RewriteRequest | CheckRequest,
   label: string,
   controller: AbortController,
   started: () => void,
-  verify: (feedback: unknown, recheck: (input: CheckRequest) => Promise<CheckRecord>) => T | Promise<T>,
+  verify: (feedback: unknown, recheck: (input: CheckRequest) => Promise<CheckRecord[]>) => T | Promise<T>,
 ) {
   const { workspace, setBusy, activeRef, record, change } = session;
   const { signal } = controller;
@@ -175,9 +189,8 @@ export async function runRewrite<T>(
     if (!end) throw Error();
     row.usage = end.type === "complete" ? end.data.usage : end.usage;
     if (end.type !== "complete") throw Error();
-    const raw = z.strictObject({records: z.array(z.unknown()).length(1)}).parse(end.data.feedback);
-    const result = validateChecks(request.task, raw)?.records[0];
-    if (!result) throw Error();
+    const result = validateChecks(request.task, end.data.feedback, true)?.records;
+    if (result?.[0]?.itemId !== request.task.items[0].itemId) throw Error();
     row.outcome = "Completed";
     return result;
   }
@@ -501,7 +514,7 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
   const prompt = followUp || question;
   const [running, setRunning] = useState("");
   const [message, setMessage] = useState("");
-  const [verified, setProposal] = useState<{wording: string; row: CheckRecord; requestId: string; revision: number}>();
+  const [verified, setProposal] = useState<{wording: string; row: CheckRecord; related: RelatedResult; requestId: string; revision: number}>();
   const proposal = verified?.revision === record.draft.revision ? verified : undefined;
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), []);
@@ -570,22 +583,23 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
             }})) throw Error();
           }
           setRunning("Checking " + (item.section === "summary" ? "professional positioning" : "role context"));
-          const checked = rewriteCheck(task, itemId, validationRequest, storyId, draft.wording);
-          if (!checked) throw Error();
-          const validation = checkRequest.parse(validationRequest(checked));
+          const edited = rewriteCheck(task, itemId, validationRequest, storyId, draft.wording);
+          if (!edited) throw Error();
+          const related = relatedRecheck(checkSelection(record.draft, true, task.document), edited, storyId ? [storyId] : [], validationRequest);
+          const validation = checkRequest.parse(validationRequest(related.check));
           if (new Blob([JSON.stringify(validation)]).size > 65536) throw Error();
-          const row = await recheck(validation);
+          const [row, summary] = await recheck(validation);
           const remaining = row.review?.recommendations.find(r => r.evidence.some(e => e.storyId === storyId));
           // A sibling can still need work. In a mixed result require an
           // explicit keep for this story before making Apply available.
-          if (row.state === "pass" || remaining?.action === "keep") return {wording: draft.wording, row};
+          if (row.state === "pass" || remaining?.action === "keep") return {wording: draft.wording, row, related: relatedResult(related, summary)};
           if (storyId) return {question: remaining?.question ?? remaining?.reason ??
             "This role still has gaps and the selected story was not verified."};
           const followUp = row.gap?.question;
           if (!followUp) throw Error();
           return {question:followUp};
         });
-      if (result.wording) setProposal({wording: result.wording, row: result.row, requestId, revision: record.draft.revision + 1});
+      if (result.wording) setProposal({wording: result.wording, row: result.row, related: result.related, requestId, revision: record.draft.revision + 1});
       else if (story) setMessage(result.question || question);
       else setFollowUp(result.question || question);
     } catch {
@@ -621,18 +635,20 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
       (d.earlierEvaluations ??= []).push(prior);
       // A role change affects its stories' context and the career overview.
       // Never transfer a pass to changed evidence.
-      const records = prior.version === task.version && JSON.stringify(prior.document) === JSON.stringify(task.document)
+      const sameRules = prior.version === task.version && JSON.stringify(prior.document) === JSON.stringify(task.document);
+      const records = sameRules
         ? prior.records.filter(r => r.itemId !== itemId && r.roleId !== itemId && r.itemId !== "summary")
         : [];
       if (JSON.stringify(rewriteCheck(next, itemId, validationRequest, storyId)) !== JSON.stringify(rewriteCheck(task, itemId, validationRequest, storyId, proposal.wording))) throw Error();
-      records.push(proposal.row);
+      const { summary, unchecked } = proposal.related;
+      records.push(proposal.row, ...(summary ? [summary] : []));
       d.evaluation = {
         requestId: proposal.requestId, revision: d.revision, snapshot: JSON.stringify(next),
         rewriteDocument: document,
         validatedRewrite: proposal.row.state === "pass" ? {itemId, storyId, document} : undefined,
-        records, summary: true,
+        records, report: sameRules ? carryReport(prior.report, task, next) : undefined, summary: true,
         guideId: next.guideId, version: next.version, rubric: next.rubric, document: next.document,
-        status: !missingContributions.size && records.length === next.items.length ? "complete" : "partial",
+        status: !missingContributions.size && !unchecked && records.length === next.items.length ? "complete" : "partial",
       };
       if (item.section === "role" && d.baseline) d.baseline.changed = true;
       if (!await commitRewrite(d, controller.signal)) throw Error();
@@ -656,6 +672,7 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
     </div> : proposal ? <>
       <strong>Proposed wording</strong>
       <div className="role-diff"><del>{original}</del><ins>{proposal.wording}</ins></div>
+      <RelatedSummary {...proposal.related} />
       <div className="actions">
         <button className="main" disabled={!ready} onClick={apply}>Apply to working draft</button>
         <button onClick={()=>setProposal(undefined)}>Edit answer</button>
@@ -691,8 +708,9 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
       <strong>Current wording</strong><p>{original}</p>
       <strong>Proposed wording</strong><p>{proposal.wording}</p>
       <small>Checked against {label}</small>
+      <RelatedSummary {...proposal.related} />
       <div className="actions">
-        <button className="main" disabled={!ready} onClick={apply}>Apply to working draft</button>
+        <button className="main" disabled={!ready} onClick={apply}>{proposal.related.unchecked || proposal.related.summary?.gap ? "Apply anyway" : "Apply to working draft"}</button>
         <button onClick={close}>Dismiss proposal</button>
       </div>
     </> : <>
@@ -707,7 +725,7 @@ export function ReviewInterview({ session, task, itemId, question, advice }: {
         <details><summary>Review exact request</summary>
           <pre className="source" tabIndex={0}>{rewriteMessage(input.task)}</pre>
         </details>
-        <small>Up to two calls send this recommendation, confirmed answer, this role’s evidence and {label}. The second checks the proposed text with the same evidence. Profile stays local. Other evaluated text may contain personal details. Usage may incur charges.</small>
+        <small>Up to two calls send this recommendation, confirmed answer, this role’s evidence and {label}. The second checks the proposed text with the same evidence, plus Summary with other roles and skills when the resume has one. Profile stays local. Other evaluated text may contain personal details. Usage may incur charges.</small>
         <label className="choice"><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
           I confirm these facts and reviewed the selected evidence, including the original story and its qualifications</label>
       </> : answer.trim() && <p role="alert">Remove private details or shorten the evidence before sharing.</p>}

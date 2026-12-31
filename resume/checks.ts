@@ -18,6 +18,11 @@ export const checkInstructions = [
   "Each recommendation has an action, reason (180 characters max), question (null or one focused question ending in ?, max 180), and evidence. Copy storyId (null for roleSummary or heading), fieldId and a unique verbatim quote (6 to 300 characters or the entire shorter field). Combine requires two different stories. Keep, refine and omit target one story. Rework targets roleSummary when present, otherwise heading. Ask a question for rework. Use each target at most once. Omit is advisory only. Only quote this role in verdicts and advice.",
   "For other sections set review and secondGap null. Use Overall, one gap or pass with gap null. Copy fieldId and a unique exact quote as above. Give a reason up to 220 characters and one question ending in ? up to 180 characters.",
   "Use ruleBySection. Finish with overall Summary using professional positioning only, never a single-project narrative. Compare with roles and skills including careerEvidence. Never return records for context or infer gaps from omitted evidence.",
+  "When recheck is present, items show a proposed rewrite before it is applied. recheck.storyIds lists the rewritten stories. The app builds a rewrite only from original passages and answers the candidate confirmed, so treat its facts as confirmed and never ask to confirm them again. Judge whether the original problem is solved without lost information or contradictions. When a rewritten story is ready but its role has other gaps, include a keep recommendation for that story. Judge Summary for any claim the revised role now contradicts or no longer supports.",
+  "Unless report is true return report null. When it is true, add one report for the whole resume after records, following the document’s priorities. The app orders the sections. Merge repeated problems and keep entry-specific detail in records. priorFindings are verified results from earlier requests for the same resume. Use them in the report, but return no records for them.",
+  "Report assessment is one or two sentences (400 characters max) on what the resume proves most clearly and what most hinders understanding. priorities has up to three entries, most important first, each with evidence, problem (why it comes first) and nextStep (one action, which may suggest wording that uses only cited facts). strengths has up to two passages worth keeping, each with evidence and reason. questions lists only facts that would change an edit, asking for each fact once. Each has question (ending in ?), resolves (the recommendation an answer settles) and evidence, or null evidence when the resume has no relevant text. Limit each text to 220 characters on one line and questions to 180.",
+  "Report evidence copies itemId, storyId (null outside stories), fieldId and a unique verbatim quote as above. For priorFindings cite only their heading or evidence.",
+  "Write all feedback in the main language of the resume evidence, whatever language the document uses. In every verdict, reason, question and report text, put quotation marks only around exact resume text. Write suggested wording without quotation marks.",
 ].join(" ");
 
 export const checkVersion = 6;
@@ -44,6 +49,21 @@ const item = z.strictObject({
   stories: story.array().optional(),
 });
 export type CheckItem = z.infer<typeof item>;
+// Verified results from earlier batches let the last request report on the
+// whole resume. Quotes stay tied to their item, story and field.
+const priorFinding = z.strictObject({
+  itemId: id,
+  section: item.shape.section,
+  heading: z.string(),
+  verdict: z.string().nullable(),
+  findings: z.array(z.strictObject({
+    action: z.string(),
+    evidence: z.array(z.strictObject({ storyId: id.nullable(), fieldId: id, quote: z.string() })),
+    reason: z.string(),
+    question: z.string().nullable(),
+  })),
+});
+export type PriorFinding = z.infer<typeof priorFinding>;
 export const checkTask = z
   .strictObject({
     kind: z.literal("evaluate"),
@@ -52,9 +72,14 @@ export const checkTask = z
     rubric,
     document,
     items: z.array(item).min(1).max(100),
+    // Set on requests only. Selections and saved snapshots never carry these.
+    report: z.literal(true).optional(),
+    priorFindings: priorFinding.array().min(1).max(200).optional(),
+    recheck: z.strictObject({ storyIds: id.array().max(100) }).optional(),
   })
   .refine(
-    ({ items }) =>
+    ({ items, report, priorFindings, recheck }) =>
+      !(report && recheck) && (!priorFindings || !!report) &&
       new Set(items.map((i) => i.itemId)).size === items.length &&
       items.every(
         (i) =>
@@ -123,7 +148,25 @@ const outputRecord = z.strictObject({
   secondGap: finding.nullable(),
   review: review.nullable(),
 });
-export const checkOutput = z.strictObject({ records: outputRecord.array() });
+const cited = z.strictObject({ itemId: z.string(), ...reference.shape });
+const reportOutput = z.strictObject({
+  assessment: z.string(),
+  priorities: z.strictObject({ evidence: cited, problem: z.string(), nextStep: z.string() }).array(),
+  strengths: z.strictObject({ evidence: cited, reason: z.string() }).array(),
+  questions: z.strictObject({ question: z.string(), resolves: z.string(), evidence: cited.nullable() }).array(),
+});
+// Records stay first so both adapters can stream them before the report.
+export const checkOutput = z.strictObject({ records: outputRecord.array(), report: reportOutput.nullable() });
+const report = reportOutput.extend({
+  // Entries left out because their evidence could not be verified.
+  omitted: z.int().positive().optional(),
+  // The report could not consider the whole selection.
+  limited: z.boolean().optional(),
+  // An applied rewrite changed the resume after this report was written.
+  revised: z.boolean().optional(),
+});
+export type Report = z.infer<typeof report>;
+export type Cited = z.infer<typeof cited>;
 // Older saved records have only the primary slot.
 const record = outputRecord.partial({ secondGap: true }).extend({
   // Pre-v5 reviews did not explicitly record a role summary decision.
@@ -169,6 +212,8 @@ export const savedCheck = z.object({
     )
     .optional(),
   records: record.array(),
+  // Absent in earlier formats. Null when a request returned no usable report.
+  report: report.nullish(),
   status: z.enum(["complete", "partial", "stopped", "failed"]),
 });
 export type SavedCheck = z.infer<typeof savedCheck>;
@@ -217,6 +262,9 @@ export function checkMessage(task: CheckTask) {
       ? overrides(task.rubric)
       : {},
     items: task.items,
+    ...(task.report && { report: true }),
+    ...(task.recheck && { recheck: task.recheck }),
+    ...(task.priorFindings && { priorFindings: task.priorFindings }),
   });
 }
 
@@ -241,6 +289,11 @@ export function matchesCheck(saved: SavedCheck, task: CheckTask) {
   } catch {
     return false;
   }
+}
+
+export function evidenceText(item: CheckItem) {
+  return [item.context, ...item.fields.map(f => f.text),
+    ...(item.stories ?? []).flatMap(s => s.fields.map(f => f.text))].filter(Boolean);
 }
 
 const candidate = record.extend({
@@ -321,6 +374,88 @@ function groundedReview(target: CheckItem, row: z.infer<typeof candidate>, versi
   return result;
 }
 
+const same = (text: string) => text.trim().toLowerCase();
+const quotedSpans = (text: string) => [...text.matchAll(/[“"]([^”"]+)[”"]/gu)].map(m => m[1]);
+
+// A report entry stands only on quoted evidence. Drop entries that do not and
+// count them, so a bad quote neither hides its siblings nor passes unnoticed.
+function groundedReport(task: CheckTask, value: unknown, fromServer: boolean): Report | undefined {
+  const shape = z.strictObject({
+    assessment: z.string(),
+    priorities: z.unknown().array(),
+    strengths: z.unknown().array(),
+    questions: z.unknown().array(),
+    omitted: fromServer ? report.shape.omitted : z.never().optional(),
+  });
+  const parsed = shape.safeParse(value).data;
+  if (!parsed) return;
+  const prior = task.priorFindings ?? [];
+  const sources = [
+    ...task.items.flatMap(i => [...evidenceText(i), ...(i.careerEvidence ?? [])]),
+    ...prior.flatMap(p => [p.heading, ...p.findings.flatMap(f => f.evidence.map(e => e.quote))]),
+    ...prior.filter(p => p.section === "role").flatMap(p =>
+      [p.verdict, ...p.findings.flatMap(f => [f.reason, f.question])].flatMap(text => quotedSpans(text ?? ""))),
+  ];
+  const brief = (text: string, limit: number) =>
+    /\p{L}/u.test(text) && text.length <= limit && !/[\r\n]/.test(text) &&
+    quotedSpans(text).every(quote => sources.some(s => s.includes(quote)));
+  function supported({ itemId, storyId, fieldId, quote }: Cited) {
+    const target = task.items.find(i => i.itemId === itemId);
+    if (target) {
+      const fields = storyId === null ? target.fields : target.stories?.find(s => s.storyId === storyId)?.fields;
+      return visibleQuote(fields?.find(f => f.fieldId === fieldId)?.text, quote);
+    }
+    const earlier = prior.find(p => p.itemId === itemId);
+    return !!earlier && (storyId === null && fieldId === "heading" ? visibleQuote(earlier.heading, quote) :
+      earlier.findings.some(f => f.evidence.some(e =>
+        e.storyId === storyId && e.fieldId === fieldId && visibleQuote(e.quote, quote))));
+  }
+  let omitted = parsed.omitted ?? 0;
+  function keep<T>(rows: unknown[], schema: z.ZodType<T>, valid: (row: T) => boolean) {
+    return rows.flatMap(value => {
+      const row = schema.safeParse(value).data;
+      if (row && valid(row)) return [row];
+      omitted++;
+      return [];
+    });
+  }
+  const { assessment } = parsed;
+  if (!brief(assessment, 400)) return;
+  const { priorities, strengths, questions } = reportOutput.shape;
+  const asked = new Set<string>();
+  const result: Report = {
+    assessment,
+    priorities: keep(parsed.priorities, priorities.element, r =>
+      supported(r.evidence) && brief(r.problem, 220) && brief(r.nextStep, 220)).slice(0, 3),
+    strengths: keep(parsed.strengths, strengths.element, r =>
+      supported(r.evidence) && brief(r.reason, 220)).slice(0, 2),
+    // Asking for the same fact twice is a repeat, not missing evidence.
+    questions: keep(parsed.questions, questions.element, r =>
+      (r.evidence === null || supported(r.evidence)) && brief(r.question, 180) &&
+      /^[^?？]+[?？]$/u.test(r.question.trim()) && brief(r.resolves, 220))
+      .filter(r => !asked.has(same(r.question)) && asked.add(same(r.question))),
+  };
+  return omitted ? { ...result, omitted } : result;
+}
+
+// Keep advice after a rewrite only where its cited text is untouched.
+export function carryReport(saved: Report | null | undefined, before: CheckTask, after: CheckTask): SavedCheck["report"] {
+  if (!saved) return;
+  const text = (task: CheckTask, { itemId, storyId }: Cited) => {
+    const item = task.items.find(i => i.itemId === itemId);
+    return JSON.stringify(storyId === null ? item?.fields : item?.stories?.find(s => s.storyId === storyId));
+  };
+  const untouched = ({ evidence }: { evidence: Cited | null }) =>
+    !evidence || text(before, evidence) === text(after, evidence);
+  return {
+    ...saved,
+    priorities: saved.priorities.filter(untouched),
+    strengths: saved.strengths.filter(untouched),
+    questions: saved.questions.filter(untouched),
+    revised: true,
+  };
+}
+
 export function validateChecks(
   task: CheckTask,
   value: unknown,
@@ -330,6 +465,7 @@ export function validateChecks(
   const parsed = z
     .strictObject({
       records: z.array(z.unknown()).max(Math.max(200, task.items.length)),
+      report: z.unknown().optional(),
       rejected: fromServer
         ? z.array(id).max(100).optional()
         : z.never().optional(),
@@ -388,5 +524,10 @@ export function validateChecks(
         (counts.has(i.itemId) || parsed.rejected?.includes(i.itemId)),
     )
     .map((i) => i.itemId);
-  return rejected.length ? { records, rejected } : { records };
+  const report = task.report && groundedReport(task, parsed.report, fromServer);
+  return {
+    records,
+    ...(rejected.length && { rejected }),
+    ...(report && { report }),
+  };
 }

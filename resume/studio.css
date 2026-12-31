@@ -988,6 +988,20 @@ html:has(.studio) {
     line-height: 1.5;
     p { margin: 4px 0 0; }
   }
+  .report {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    h2 { margin-top: 0; }
+    h3 { margin: 16px 0 6px; font-size: 1rem; }
+    p { margin: 4px 0; }
+    > small { display: block; }
+    :is(ol, ul) { margin: 0; padding-left: 1.4rem; }
+    li + li { margin-top: 12px; }
+    a { display: inline; text-decoration: underline; text-underline-offset: 2px; }
+  }
+  #report-questions { margin-bottom: 16px; }
+  .report-evidence { font-size: .92rem; color: var(--muted); }
+  .related-summary p { margin: 4px 0 0; }
   .checking { position: relative; border-radius: var(--control-radius); outline: 1px solid var(--accent); }
   .checking:not(section, .review-role) { padding: 8px 10px; }
 }

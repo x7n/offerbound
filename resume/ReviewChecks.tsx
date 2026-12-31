@@ -11,7 +11,7 @@ import {
 import { currentRevision, type Change, type Resume } from "./store";
 import { ReviewInterview } from "./Feedback";
 import { activeDocument, evaluationFile, rewriteFile } from "./documents";
-import { checkSelection, planChecks, pinnedRewrites, retryChecks } from "./checkSelection";
+import { checkSelection, planChecks, pinnedRewrites, retryChecks, withPriorFindings } from "./checkSelection";
 import {
   findings,
   matchesCheck,
@@ -19,6 +19,7 @@ import {
   validateChecks,
   type CheckItem,
   type CheckRecord,
+  type Cited,
   type SavedCheck,
 } from "./checks";
 import { postResume, readEvents, terminal } from "./events";
@@ -88,10 +89,16 @@ export function useReviewChecks(
     record.draft.receipts.some((r) => r.id === saved.requestId)
       ? saved
       : undefined;
+  // A new bundled default changes neither the evidence nor the user's rules.
+  // Show a saved rewrite result under its own Runbook, but never reuse it.
+  const savedDefault = workspace.plan.documents?.[evaluationFile] ? undefined : previous?.document;
+  const shownPins = useMemo(() => savedDefault
+    ? pinnedRewrites(record.draft, {...task, document: savedDefault}, activeDocument(workspace.plan.documents, rewriteFile)).passes
+    : pins, [savedDefault, pins, record.draft, task, workspace.plan.documents]);
   const priorRecords = previous && validateChecks(historical ?? task, { records: previous.records }, false,
     {savedVersion:previous.version})?.records.filter(row =>
     !missingContributions.has(row.itemId) &&
-    (!!historical || row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId)));
+    (!!historical || row.itemId !== previous.validatedRewrite?.itemId || shownPins.has(row.itemId)));
   const records = live?.records ?? priorRecords;
   // A Settings change must not change coverage midway through a run.
   const plannedItems = model ? planned.flatMap(request => request.task.items) : task.items;
@@ -163,6 +170,8 @@ export function useReviewChecks(
     const restorePasses = (rows: CheckRecord[]) => rows.map(row => pins.get(row.itemId) ?? row);
     let accepted: CheckRecord[] = retry ? priorRecords : [];
     const unchecked: NonNullable<SavedCheck["unchecked"]> = [];
+    // A retry covers the same resume text, so an earlier report still applies.
+    let report: SavedCheck["report"] = (retry && previous.report) || null;
     let inFlight: CheckItem[] = [];
     let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     function stillCurrent() {
@@ -221,6 +230,7 @@ export function useReviewChecks(
           snapshot,
           summary: true,
           records: validateChecks(task, { records: accepted })!.records,
+          report,
           unchecked: plannedItems.filter(i => !accepted.some(r => r.itemId === i.itemId)).map(i =>
             unchecked.find(u => u.itemId === i.itemId) ?? {
               itemId: i.itemId,
@@ -271,8 +281,9 @@ export function useReviewChecks(
     try {
       if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
         throw Error();
-      for (const [index, input] of requests.entries()) {
+      for (const [index, request] of requests.entries()) {
         await guard();
+        const { input, limited: partialReport } = withPriorFindings(request, plannedItems, accepted);
         const receipt = newReceipt();
         receipts.push(receipt);
         batches.push({
@@ -337,6 +348,18 @@ export function useReviewChecks(
         }
         inFlight = [];
         accepted = prior.concat(restorePasses(final.records));
+        if (final.report) {
+          const incomplete = partialReport || final.records.length < input.task.items.length ||
+            !!limited.length || !!oversized.length || !!missingContributions.size;
+          const replaced = new Set(final.records.filter(r => r.state === "gap" && pins.has(r.itemId)).map(r => r.itemId));
+          const open = ({ evidence }: { evidence: Cited | null }) => !evidence || !replaced.has(evidence.itemId);
+          report = {
+            ...final.report,
+            priorities: final.report.priorities.filter(open),
+            questions: final.report.questions.filter(open),
+            ...(incomplete && { limited: true }),
+          };
+        }
         receipt.outcome =
           final.records.length === input.task.items.length
             ? "Completed"
@@ -388,6 +411,12 @@ export function useReviewChecks(
     active,
     live,
     records,
+    report: live ? undefined : previous?.report,
+    // Earlier formats have no report field, so they need no explanation.
+    reportNote: live || previous?.report !== null || !priorRecords?.length ? undefined
+      : previous.status === "stopped" || previous.unchecked?.some(u => u.reason === "failed" || u.reason === "pending")
+        ? "No full report. The evaluation did not finish. Section results so far are below."
+        : "The full report could not be verified. Section results are below. Evaluate again for a new report.",
     items,
     guide(roleId:string) {
       const row = priorRecords?.find(r => r.itemId === roleId);
@@ -467,10 +496,12 @@ export function useReviewChecks(
                   ? "checks only " + retryItems.length + " unchecked " + (retryItems.length === 1 ? "item" : "items")
                   : "evaluates eligible resume text"}
                 {requests.length > 1 && " in " + requests.length + " requests"}. Profile stays local. Other evaluated text may contain personal details.
+                {requests.length > 1 && " Earlier results accompany the last request for the full report."}
                 {!retry && plannedItems.some(i => i.careerEvidence) && " Earlier role or skills evidence accompanies the overall Summary."}
                 {retry && (retryItems.some(i => i.earlierStories || i.careerEvidence)
                   ? " Supporting evidence is resent for summaries."
                   : retryItems.some(i => i.roleId) && " Role context is resent.")}
+                {retry && " Verified results are resent for the full report."}
               </small>
               <details>
                 <summary>Evaluation details</summary>

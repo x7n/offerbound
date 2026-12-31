@@ -3,6 +3,9 @@ import {
   checkRequest,
   checkTask,
   checkVersion,
+  evidenceText,
+  findings,
+  type PriorFinding,
   type CheckRequest,
   selection,
   type CheckTask,
@@ -236,11 +239,6 @@ export function checkSelection(
   };
 }
 
-function evidenceText(item: CheckItem) {
-  return [item.context, ...item.fields.map(f => f.text),
-    ...(item.stories ?? []).flatMap(s => s.fields.map(f => f.text))].filter(Boolean);
-}
-
 function careerItem(item: CheckItem) {
   return !!item.roleId || item.section === "skills";
 }
@@ -275,7 +273,7 @@ export function planChecks(
     const input = checkRequest.safeParse({
       provider: model.provider,
       engine: model.engine,
-      task: { ...task, items },
+      task: { ...task, items, report: true },
     }).data;
     return input && new Blob([JSON.stringify(input)]).size <= 65536
       ? input
@@ -284,7 +282,7 @@ export function planChecks(
   const ids = task.items.flatMap(i => [i.itemId, ...(i.stories ?? []).map(s => s.storyId)]);
   if (new Set(ids).size !== ids.length) return { requests, oversized, limited };
   const single = fit(task.items);
-  if (single) return { requests: [single], oversized, limited };
+  if (single) return { requests: reportLast([single]), oversized, limited };
   let pending: CheckRequest | undefined;
   for (const item of task.items) {
     const combined = fit([...(pending?.task.items ?? []), item]);
@@ -308,14 +306,54 @@ export function planChecks(
     if (result.limited) limited.push("overall Summary");
   }
   if (pending) requests.push(pending);
-  return { requests, oversized, limited };
+  return { requests: reportLast(requests), oversized, limited };
+}
+
+// One report covers the whole run, written once every other result is known.
+function reportLast(requests: CheckRequest[]) {
+  return requests.map((request, index): CheckRequest => ({
+    ...request,
+    task: { ...request.task, report: index === requests.length - 1 ? true : undefined },
+  }));
+}
+
+// Attach verified results the reporting request does not evaluate itself.
+export function withPriorFindings(input: CheckRequest, items: CheckItem[], records: CheckRecord[]) {
+  if (!input.task.report) return { input, limited: false };
+  const included = new Set(input.task.items.map(i => i.itemId));
+  let result = input;
+  let limited = false;
+  for (const item of items) {
+    if (included.has(item.itemId)) continue;
+    const row = records.find(r => r.itemId === item.itemId);
+    if (!row) {
+      limited = true;
+      continue;
+    }
+    const entry: PriorFinding = {
+      itemId: item.itemId,
+      section: item.section,
+      heading: item.fields.find(f => f.fieldId === "heading")?.text ?? "",
+      verdict: row.review?.verdict ?? null,
+      findings: row.review?.recommendations ?? findings(row).map(gap => ({
+        action: "gap",
+        evidence: [{ storyId: null, fieldId: gap.fieldId, quote: gap.quote }],
+        reason: gap.reason,
+        question: gap.question,
+      })),
+    };
+    const next = { ...result, task: { ...result.task, priorFindings: [...(result.task.priorFindings ?? []), entry] } };
+    if (checkRequest.safeParse(next).success && new Blob([JSON.stringify(next)]).size <= 65536) result = next;
+    else limited = true;
+  }
+  return { input: result, limited };
 }
 
 // A retry keeps the original batch boundaries. Already checked items can
 // supply evidence for an unchecked summary, never another result slot.
 export function retryChecks(batches: CheckRequest[], completed: CheckRecord[]) {
   const done = new Set(completed.map((r) => r.itemId));
-  return batches.flatMap((input) => {
+  return reportLast(batches.flatMap((input) => {
     const remaining = input.task.items.filter((i) => !done.has(i.itemId));
     if (!remaining.length) return [];
     const prior = input.task.items.filter((i) => done.has(i.itemId));
@@ -333,11 +371,11 @@ export function retryChecks(batches: CheckRequest[], completed: CheckRecord[]) {
       }
       return item;
     });
-    const next = { ...input, task: { ...input.task, items } };
+    const next: CheckRequest = { ...input, task: { ...input.task, items, report: true } };
     if (checkRequest.safeParse(next).success && new Blob([JSON.stringify(next)]).size <= 65536)
       return [next];
     return [{ ...input, task: { ...input.task, items: remaining } }];
-  });
+  }));
 }
 
 // No other role or Profile fields travel with a role summary.
@@ -380,6 +418,46 @@ export function rewriteCheck(
     ...s, fields: [...s.fields.filter(f => f.fieldId !== "wording"), {fieldId:"wording", text:wording}],
   });
   return {...task, items:[{...role, stories}]};
+}
+
+export type RelatedResult = {
+  summary?: CheckRecord;
+  unchecked?: "length" | "unverified";
+  limited: boolean;
+};
+
+// A role rewrite can leave the resume Summary unsupported or contradictory.
+// Recheck both together, with the other roles and skills as its evidence.
+export function relatedRecheck(
+  { task, excluded, missingContributions }: Pick<ReturnType<typeof checkSelection>, "task" | "excluded" | "missingContributions">,
+  edited: CheckTask,
+  storyIds: string[],
+  envelope: (evaluation: CheckTask) => unknown,
+): { check: CheckTask } & Pick<RelatedResult, "unchecked" | "limited"> {
+  const check: CheckTask = { ...edited, recheck: { storyIds } };
+  const [role] = edited.items;
+  const summary = task.items.find(i => i.section === "summary");
+  const omitted = !!missingContributions.size || [...excluded].some(id =>
+    id !== "summary" && id !== "education" && !id.startsWith("section-"));
+  if (role.section === "summary") {
+    const included = role.careerEvidence?.length ?? 0;
+    return { check, limited: omitted || included < task.items.filter(careerItem).length };
+  }
+  if (!summary) return { check, unchecked: excluded.has("summary") ? "length" : undefined, limited: false };
+  const fits = (candidate: CheckItem) => {
+    const input = { ...check, items: [role, candidate] };
+    return checkTask.safeParse(input).success && new Blob([JSON.stringify(envelope(input))]).size <= 65536;
+  };
+  if (!fits(summary)) return { check, unchecked: "length", limited: false };
+  const { item, limited } = withCareerEvidence(summary, task.items.filter(i => i.itemId !== role.itemId), fits);
+  return { check: { ...check, items: [role, item] }, limited: limited || omitted };
+}
+
+export function relatedResult(
+  { check, unchecked, limited }: ReturnType<typeof relatedRecheck>,
+  summary?: CheckRecord,
+): RelatedResult {
+  return { summary, limited, unchecked: unchecked ?? (check.items.length > 1 && !summary ? "unverified" : undefined) };
 }
 
 // Only a completed rewrite recheck can pin a pass. A role's evidence is

@@ -272,6 +272,13 @@ exit 1
     }
     // Simulate the documented app-server protocol, using a fake home and no
     // login. Only the pinned thread's final answer may supply scan fields.
+    const report = {
+      assessment: "The deployment work is clear. The alert story hides your part.",
+      priorities: [{ evidence: { itemId: "role", storyId: "story", fieldId: "contribution", quote: "Helped with alerts." },
+        problem: "Personal contribution is unclear.", nextStep: "Name the part you built." }],
+      strengths: [{ evidence: { itemId: "role", storyId: "gates", fieldId: "contribution", quote: "Added deploy gates." }, reason: "A clear action." }],
+      questions: [{ question: "Which alert did you build?", resolves: "The alert story.", evidence: null }],
+    };
     const records = [{ itemId: "role", roleId: "role", state: "gap", gap:null,
       review:{summaryState:"pass",verdict:"Deployment ownership is clear. Alert impact is missing.",recommendations:[{
         action:"combine",evidence:[
@@ -308,7 +315,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   const task = JSON.parse(params.input[0].text);
   if(task.document?.filename==="resume-evaluation.md" && params.outputSchema.properties.records.items.required.includes("review")){
     require("node:fs").writeFileSync(process.env.HOME+"/evaluation",JSON.stringify({task,schema:params.outputSchema}));
-    answer=JSON.stringify({records:${JSON.stringify(records)}});
+    answer=JSON.stringify({records:${JSON.stringify(records)},report:${JSON.stringify(report)}});
   }
   if(task.kind==="process"){
     answer=JSON.stringify(task.description===${JSON.stringify(typedList)}
@@ -405,7 +412,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
       { itemId: "summary", roleId: null, section: "summary", context: "Summary",
         fields: [{ fieldId: "summary", text: "I build deployment tools." }] }]);
     const result = { type: "result", subtype: "success", is_error: false,
-      modelUsage: { "claude-sonnet-5-6": {} }, structured_output: { records } };
+      modelUsage: { "claude-sonnet-5-6": {} }, structured_output: { records, report } };
     await writeFile(join(bin, "claude"), `#!${process.execPath}
 const fs = require("node:fs");
 const task = JSON.parse(fs.readFileSync(0,"utf8"));
@@ -419,19 +426,20 @@ console.log(JSON.stringify(${JSON.stringify(result)}));
       await writeFile(join(home,"instructions"),"");
       const response = await request.post(origin + "/local-resume", {
         headers: { origin, "sec-fetch-site": "same-origin", Accept: "application/x-ndjson" },
-        data: { provider, engine, task: evaluation },
+        data: { provider, engine, task: { ...evaluation, report: true } },
       });
       const events = (await response.text()).trim().split("\n").map(line=>JSON.parse(line));
-      expect(events.at(-1)).toEqual({type:"complete",data:{feedback:{records},usage:{}}});
+      expect(events.at(-1)).toEqual({type:"complete",data:{feedback:{records,report},usage:{}}});
       const sent = JSON.parse(await readFile(join(home,"evaluation"),"utf8"));
       const instructions = await readFile(join(home,"instructions"),"utf8");
       expect(instructions).toBe(checkInstructions);
       expect(instructions).toContain("Ignore contact details as evidence");
-      expect(sent.task.document.markdown).toContain("Ignore contact details as evidence");
+      expect(sent.task.document.markdown).toContain("排除联系方式和 Profile 数据");
       expect(sent.task).toEqual({
-        document: evaluation.document, items: evaluation.items, overrides: {}, ruleBySection: { role: roleRule, summary: summaryRule },
+        document: evaluation.document, items: evaluation.items, overrides: {}, ruleBySection: { role: roleRule, summary: summaryRule }, report: true,
       });
-      expect(sent.task.document).toMatchObject({version:7,markdown:expect.stringContaining("Evaluate one role as a unit")});
+      expect(sent.schema.required).toEqual(["records", "report"]);
+      expect(sent.task.document).toMatchObject({version:8,markdown:expect.stringContaining("岗位经历按任职段归纳")});
       const schema = sent.schema.properties.records.items;
       expect(schema.required).toContain("review");
       const review = schema.properties.review.anyOf.find((branch: { type: string }) => branch.type === "object");
