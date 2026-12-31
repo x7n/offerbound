@@ -8,8 +8,8 @@ slice runs locally with Next.js and TypeScript.
 Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
 [Offerbound](http://127.0.0.1:3000). No credentials are required.
 
-- **Today** offers **Start practice** on your first visit. Browse questions
-  freely. Independent practice shows coverage after your first saved answer.
+- **Today** offers **Start practice** on your first visit, which opens a
+  sample question. Independent practice shows coverage after your first saved answer.
   You can pause or resume the orbit. With reduced motion enabled, the orbit
   stays still and the playback control is hidden.
 - **Targets** lists companies alphabetically within each priority group,
@@ -53,17 +53,23 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   process or schedule in place, the link reads **Starter practice**.
   The readiness link below [Today’s agenda](#applications-and-today)
   returns to the selected focus.
-- **Question Bank** lists each private question once. Filter by company,
-  type or behavioral category. **Add question** defaults to all current and
-  future companies here and the current company in **Targets**. Clear
-  **All companies** to select individual companies. Edits apply wherever
-  that question appears. Choose a prompt to practice independently,
-  filter by company to save there, or choose an eligible role when required.
-  Use **Back to questions** to return with the filters intact.
-  The three infrastructure starter questions keep separate **Starter history**
-  and assessment links. Choose **Practice for** your current target to open
-  its starter plan. Existing focused links and open answers keep their scope
-  when you switch targets in another tab.
+- **Question Bank** lists each private question once, eight per page.
+  Search the prompt, details, source, companies, categories and tags, or
+  filter by type, company or behavioral category. On narrow screens choose
+  **Filters** first. Select a question to see its details, history and
+  **Edit question**. Choose **Practice** or **Resume** to open the same
+  answer workspace as a company’s **Questions**. The line above the list
+  shows where answers are saved. Practice is independent until you choose
+  a company. Role-specific questions ask you to choose a role first.
+  **Back to questions** restores the search, filters and page.
+  **Add question** defaults to all current and future companies here and
+  the current company in **Targets**. Clear **All companies** to select
+  individual companies. Edits apply wherever that question appears. If the
+  current results hide a saved question, choose **View question**.
+  Look below the list for **Other drafts**, **Past questions** and
+  **Starter history**. The three infrastructure starter questions open from
+  **Today** and a company’s readiness instead of this list. Existing links
+  and open answers keep their scope when you switch targets in another tab.
 - **Resume** opens the [resume studio](#resume-studio) to manage resume
   versions, reuse profile details and work stories, and export approved wording.
 
@@ -272,9 +278,10 @@ For round credit, start from **Browse questions** on an expected interview
 in **Interview Process**. Your response and diagram save locally as you work.
 Return through the same round or standalone role selection and choose
 **Resume practice** to continue with the original prompt. If the question's
-type or role links changed, look above the question list for **Resume**
-followed by the original prompt. **Submit answer** saves the attempt in
-**Practice history** under the question. Standalone attempts stay there
+type or role links changed, look for **Resume** followed by the original
+prompt above a company’s questions or under **Other drafts** in Question
+Bank. **Submit answer** saves the attempt in **Practice history** under the
+question. Standalone attempts stay there
 even when you select a role. Changing the target level resumes that level’s
 draft or copies your current answer into a separate draft.
 

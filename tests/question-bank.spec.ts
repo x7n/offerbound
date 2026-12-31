@@ -1,5 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { Plan } from "../plan";
+
+// Narrow screens keep the three selects behind one button.
+async function openFilters(page: Page) {
+  const more = page.getByRole("button", { name: /^Filters/ });
+  if (await more.isVisible() && await more.getAttribute("aria-expanded") === "false") await more.click();
+}
+async function details(page: Page, text: string) {
+  const toggle = page.locator("article").filter({ hasText: text }).getByRole("button", { name: /^Details: / });
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+}
 
 test("Question Bank owns one record and keeps independent, company and role practice separate", async ({ page }, info) => {
   const id = () => crypto.randomUUID();
@@ -37,7 +47,8 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await tags.fill("Collaboration");
   await dialog.getByRole("option", { name: "Add “Collaboration”" }).click();
   await click("Save question");
-  await expect(button(prompt)).toBeVisible();
+  await expect(button("Practice: " + prompt)).toBeVisible();
+  await expect(page.getByText("Question saved locally.")).toBeVisible();
   expect((await state()).companies).toHaveLength(0);
   const question = (await state()).questions![0];
   await page.evaluate(({ key, companies, lake }) => {
@@ -47,10 +58,11 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await page.reload();
   await expect(row).toHaveCount(1);
   await expect(page.getByRole("navigation", {name:"Sections"}).locator('[aria-current]')).toHaveText("Question Bank");
-  await expect(button(coding.text)).toHaveCount(0);
-  await expect(page.getByText(coding.text)).toBeVisible();
+  await expect(button("Practice: " + coding.text)).toHaveCount(0);
+  await expect(page.locator("article").filter({ hasText: coding.text })).toContainText("View only");
   await page.screenshot({ path: info.outputPath("bank.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await details(page, prompt);
   await row.getByText("Edit question").click();
   await dialog.getByLabel("Remove Collaboration · Shared tag").click();
   await tags.fill("Collaboration");
@@ -65,12 +77,13 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await expect(row).toContainText("Cedar, Lake");
   expect(question.tags?.[0].label).toBe("Collaboration");
   expect((await state()).questions![0].tags).toEqual(question.tags);
+  await openFilters(page);
   await type.selectOption("Behavioral");
   await expect(page.getByText(coding.text)).toHaveCount(0);
   await category.selectOption("collaboration");
   await expect(page.locator("article")).toHaveCount(1);
   const url = page.url();
-  await click(prompt);
+  await click("Practice: " + prompt);
   await answer.fill("Independent draft");
   const today = await page.context().newPage();
   await today.goto("/");
@@ -80,42 +93,55 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await today.close();
   await page.goBack();
   await expect(page).toHaveURL(url);
-  await click(prompt);
+  await click("Resume: " + prompt);
   await expect(answer).toHaveValue("Independent draft");
   await page.reload();
   await expect(answer).toHaveValue("Independent draft");
   await click("Submit answer");
   await expect(page).toHaveURL(url);
+  await expect(button("Practice: " + prompt)).toBeFocused();
+  await openFilters(page);
+  await company.focus();
   await company.selectOption(cedar);
+  await expect(company).toBeFocused();
+  await details(page, prompt);
   await expect(category).toHaveValue("collaboration");
   await expect(page.getByText(/Practice history/)).toHaveCount(0);
-  await click(prompt);
+  await click("Practice: " + prompt);
   await expect(answer).toHaveValue("");
   await answer.fill("Cedar example");
   await click("Submit answer");
+  await details(page, prompt);
   await page.getByText("Practice history (1)").click();
   await expect(row).toContainText("Cedar example");
   await expect(row).not.toContainText("Independent draft");
+  await openFilters(page);
   await company.selectOption(lake);
+  await details(page, prompt);
   await expect(page.getByText(/Practice history/)).toHaveCount(0);
   await company.selectOption("");
+  await details(page, prompt);
   await page.getByText("Practice history (1)").click();
   await expect(row).toContainText("Independent draft");
   await type.selectOption("System design");
   await expect(category).toHaveValue("");
-  await click(design.text);
+  await click("Practice: " + design.text);
   const field = page.getByRole("textbox", { name: "Functional requirements", exact: true });
   await field.fill("Receive new messages");
   await page.getByRole("link", { name: "Entities & interfaces", exact: true }).click();
   await page.getByLabel("Core entities", { exact: true }).fill("Message");
   await click("Back to questions");
   await expect(type).toHaveValue("System design");
-  await click(design.text);
+  await click("Resume: " + design.text);
   await expect(field).toHaveValue("Receive new messages");
   await click("Submit answer");
+  await openFilters(page);
   await type.selectOption("Behavioral");
-  await expect(button(legacy.text)).toHaveCount(0);
-  await page.locator("article").filter({ hasText: legacy.text }).getByRole("button", { name: /Engineer/ }).click();
+  await click("Practice: " + legacy.text);
+  await expect(page.locator(".practice-session")).toHaveCount(0);
+  const chooseRole = page.locator("article").filter({ hasText: legacy.text }).getByRole("button", { name: /^Role: Engineer/ });
+  await expect(chooseRole).toBeFocused();
+  await chooseRole.click();
   await answer.fill("Staff example");
   await click("Submit answer");
   await expect(type).toHaveValue("Behavioral");
@@ -131,7 +157,7 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await dialog.getByLabel("Prompt").fill("Revised wording");
   await click("Save question");
   await page.goto("/practice");
-  await expect(button("Revised wording")).toBeVisible();
+  await expect(button("Practice: Revised wording")).toBeVisible();
   expect((await state()).sessions![0].question.text).toEqual(prompt);
   expect(calls).toEqual([]);
 });
@@ -143,7 +169,8 @@ test("starter links preserve legacy scope and independent history", async ({ pag
     companies: [{ id: company, name: "Cedar", roles: [] }], selected: company, attempts: [],
   })), company);
   await page.reload();
-  await page.getByText("A stalled rollout").click();
+  await expect(page.getByText(/Infrastructure starter|A stalled rollout/)).toHaveCount(0);
+  await page.goto("/practice?question=incident&independent=1&from=bank");
   await page.getByLabel("Your response").fill("Unscoped answer");
   await page.getByText("Save attempt").click();
   await expect(page).toHaveURL("/");
@@ -165,7 +192,10 @@ test("changing question type keeps evaluation fields specific to the saved forma
   await page.goto("/practice");
   const dialog = page.getByRole("dialog");
   const type = dialog.getByLabel("Question type");
-  const edit = () => page.getByRole("button", { name: "Edit question", exact: true }).click();
+  const edit = async () => {
+    await details(page, "");
+    await page.getByRole("button", { name: "Edit question", exact: true }).click();
+  };
   const save = async () => {
     await dialog.getByText("Save question", { exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -215,7 +245,10 @@ test("editing retains only weights for remaining scoring rows", async ({ page })
   }, { key, question });
   await page.reload();
   const dialog = page.getByRole("dialog");
-  const edit = () => page.getByRole("button", { name: "Edit question", exact: true }).click();
+  const edit = async () => {
+    await details(page, "");
+    await page.getByRole("button", { name: "Edit question", exact: true }).click();
+  };
   const save = async () => {
     await dialog.getByRole("button", { name: "Save question" }).click();
     await expect(dialog).toHaveCount(0);
@@ -351,7 +384,8 @@ test("Question Bank keeps exact shared matches visible beside scoring categories
   await dialog.getByLabel("Design prompt").fill("Design a shared notebook");
   await dialog.getByText("Save question").click();
   await page.reload();
-  await page.locator("article").filter({ hasText: "Design a shared notebook" }).getByText("Edit question").click();
+  await details(page, "Design a shared notebook");
+  await page.getByText("Edit question").click();
   await expect(picker).toHaveCount(1);
   await expect(dialog.getByLabel("Remove Collaboration", { exact: true })).toBeVisible();
   await dialog.getByText("Cancel").click();
@@ -362,3 +396,184 @@ test("Question Bank keeps exact shared matches visible beside scoring categories
   await filter.press("Enter");
   await expect(page).toHaveURL(new RegExp("category=" + tags.at(-1)!.id));
 });
+
+function bankPlan() {
+  const id = () => crypto.randomUUID();
+  const base = { roles: [], detail: "", companies: "all" };
+  const behavioral = { ...base, id: id(), type: "Behavioral", text: "When did you change a plan?",
+    categoryIds: ["judgment"], source: "Mock notes" };
+  const design = { ...base, id: id(), type: "System design", text: "Design a webhook service",
+    detail: "Handle duplicate events.", tags: [{ id: id(), label: "Retries" }] };
+  const filler = Array.from({ length: 18 }, (_, i) => ({ ...base, id: id(),
+    type: i % 2 ? "System design" : "Behavioral", text: "Synthetic prompt " + (i + 1) }));
+  const role = { id: id(), title: "Engineer", level: "Staff", location: "" };
+  const company = { id: id(), name: "Cedar", roles: [role] };
+  return { behavioral, design, role, company,
+    plan: { companies: [company], selected: company.id, selectedRole: role.id, attempts: [],
+      questions: [...filler.slice(0, 9), behavioral, ...filler.slice(9), design] } };
+}
+const planKey = "offerbound.plan.v2";
+async function open(page: Page, plan: unknown, url = "/practice") {
+  await page.goto("/practice");
+  await page.evaluate(([key, plan]) => localStorage.setItem(key, plan), [planKey, JSON.stringify(plan)]);
+  await page.goto(url);
+}
+
+test("the bank searches, filters and pages one compact list and restores it from practice", async ({ page }, info) => {
+  const { plan, behavioral } = bankPlan();
+  await open(page, plan);
+  const rows = page.locator("article");
+  const summary = page.locator("#bank-summary");
+  const pages = page.getByRole("navigation", { name: "Question pages" });
+  const search = page.getByLabel("Search questions");
+  const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
+  await expect(rows).toHaveCount(8);
+  await expect(summary).toContainText("1–8 of 20 questions · Independent practice");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button("Next").click();
+  await expect(summary).toContainText("9–16 of 20");
+  await expect(rows.first().getByRole("button").first()).toBeFocused();
+  await expect(pages).toContainText("Page 2 of 3");
+  await button(/^Details: When did you change a plan\?/).click();
+  await expect(rows.filter({ hasText: behavioral.text })).toContainText("Local question · Mock notes · All companies");
+  await expect(page.locator(".practice-session")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("bank-details.png"), fullPage: true });
+
+  // Both the workspace button and browser Back return to the same page.
+  const second = page.url();
+  for (const leave of ["button", "browser"]) {
+    await button("Practice: " + behavioral.text).click();
+    await expect(page.locator(".practice-session")).toContainText("Independent practice");
+    if (leave === "button") await button("Back to questions").click();
+    else await page.goBack();
+    await expect(page).toHaveURL(second);
+    await expect(summary).toContainText("9–16 of 20");
+  }
+
+  await search.pressSequentially("SYNTHETIC prompt");
+  await expect(search).toHaveValue("SYNTHETIC prompt");
+  await expect(search).toBeFocused();
+  await expect(summary).toContainText("1–8 of 18");
+  await openFilters(page);
+  await page.getByLabel("Filter by type").selectOption("System design");
+  await expect(summary).toContainText("1–8 of 9");
+  await button("Next").click();
+  const url = page.url();
+  await button("Practice: Synthetic prompt 18").click();
+  await page.getByRole("textbox", { name: "Core entities", exact: true }).fill("Account");
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Core entities", exact: true })).toHaveValue("Account");
+  await button("Back to questions").click();
+  await expect(page).toHaveURL(url);
+  await expect(search).toHaveValue("SYNTHETIC prompt");
+  await expect(summary).toContainText("9–9 of 9");
+  await expect(button("Resume: Synthetic prompt 18")).toBeFocused();
+  await search.fill("nothing like this");
+  await expect(page.getByText("No questions match your search or filters.")).toBeVisible();
+  await button("Show all questions").click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(page).toHaveURL("/practice");
+  await search.fill("retries webhook");
+  await expect(rows).toHaveCount(1);
+});
+
+test("a question added to the bank can be found and practiced, even outside the current results", async ({ page }) => {
+  const { plan } = bankPlan();
+  await open(page, plan);
+  const dialog = page.getByRole("dialog");
+  const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
+  const add = async (text: string) => {
+    await button("Add question").click();
+    await dialog.getByLabel("Prompt").fill(text);
+    await button("Save question").click();
+    await expect(dialog).toBeHidden();
+  };
+  await add("How did you calm an outage?");
+  await expect(page.locator("#bank-summary")).toContainText("17–21 of 21");
+  await expect(button(/^Details: How did you calm an outage\?/)).toBeFocused();
+  await page.getByLabel("Search questions").fill("webhook");
+  await expect(page.locator("article")).toHaveCount(1);
+  await add("What did you delegate?");
+  await expect(page.getByText(/outside your current results/)).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(1);
+  await button("View question").click();
+  await expect(button(/^Details: What did you delegate\?/)).toBeFocused();
+  await expect(page.getByLabel("Search questions")).toHaveValue("");
+  await button("Restore previous results").click();
+  await expect(page.getByLabel("Search questions")).toHaveValue("webhook");
+  await expect(page.locator("article")).toHaveCount(1);
+  await page.getByLabel("Search questions").fill("delegate");
+  await button("Practice: What did you delegate?").click();
+  await expect(page.locator(".practice-session")).toContainText("Independent practice");
+  await expect(page.getByLabel("Your response")).toBeEditable();
+});
+
+for (const type of ["Behavioral", "System design"] as const) {
+  test("bank and company open one " + type + " workspace with separate scopes", async ({ page }, info) => {
+    const { plan, behavioral, design, company, role } = bankPlan();
+    const question = type === "Behavioral" ? behavioral : design;
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const workspace = page.locator(".practice-session");
+    const field = type === "Behavioral" ? page.getByLabel("Your response")
+      : page.getByRole("textbox", { name: "Functional requirements", exact: true });
+    // Compare what the candidate sees, ignoring labels that name the scope.
+    const shape = () => workspace.evaluate(el => [...el.querySelectorAll("h2, h3, label, button, a, textarea, input, select, summary")]
+      .filter(e => e.checkVisibility() && !/Company signals/.test(e.textContent!))
+      .map(e => {
+        const { font, color, padding } = getComputedStyle(e);
+        const { width, height, x } = e.getBoundingClientRect();
+        return [e.tagName, e.getAttribute("aria-label") ?? e.textContent, font, color, padding, width, height, x].join(" | ");
+      }));
+    const list = "/targets?" + new URLSearchParams({ company: company.id, view: "Questions", type, bankRole: role.id });
+    await open(page, plan, list);
+    const companyList = page.url();
+    await button(question.text).click();
+    await expect(workspace).toContainText("Cedar");
+    await expect(page.getByLabel("Target level")).toHaveValue("Staff");
+    if (type === "System design") await expect(page.locator(".excalidraw canvas").first()).toBeVisible();
+    const reference = await shape();
+    await page.screenshot({ path: info.outputPath("company.png"), fullPage: true });
+    await field.fill("Cedar answer");
+    await button("Back to questions").click();
+    await expect(page).toHaveURL(companyList);
+    await expect(page.getByLabel("Filter by type")).toHaveValue(type);
+    await expect(page.getByLabel("Filter by role")).toHaveValue(role.id);
+
+    await page.goto("/practice?q=" + encodeURIComponent(question.text));
+    await button("Practice: " + question.text).click();
+    await expect(field).toHaveValue("");
+    if (type === "System design") await expect(page.locator(".excalidraw canvas").first()).toBeVisible();
+    await expect.poll(shape).toEqual(reference);
+    await page.screenshot({ path: info.outputPath("bank.png"), fullPage: true });
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await field.fill("Independent answer");
+    await button("Submit answer").click();
+    await expect(page.getByLabel("Search questions")).toHaveValue(question.text);
+    await details(page, question.text);
+    await page.getByText("Practice history (1)").click();
+    await expect(page.locator("article")).toContainText("Independent answer");
+    await button("View submission").click();
+    await expect(page.getByText("Submitted", { exact: false }).or(page.getByText("Independent answer")).first()).toBeVisible();
+    await button("Back to questions").click();
+    await expect(page.getByLabel("Search questions")).toHaveValue(question.text);
+
+    // An explicit company opens company scope without the role's draft.
+    await openFilters(page);
+    await page.getByLabel("Filter by company").selectOption("Cedar");
+    await expect(page.locator("#bank-summary")).toContainText("Cedar");
+    await button("Practice: " + question.text).click();
+    await expect(field).toHaveValue("");
+    await page.goto(list);
+    await button(question.text).click();
+    await expect(field).toHaveValue("Cedar answer");
+    await button("Submit answer").click();
+    await expect(page).toHaveURL(companyList);
+    const saved = await page.evaluate((key): Plan => JSON.parse(localStorage.getItem(key)!), planKey);
+    expect(saved.sessions).toMatchObject([{ question: { id: question.id }, finished: expect.any(String) }]);
+    expect(saved.sessions![0].role).toBeUndefined();
+    expect(saved.companies[0].sessions).toMatchObject([{ question: { id: question.id }, role: role.id, finished: expect.any(String) }]);
+    expect(saved.companies[0].practice).toBeUndefined();
+    expect(saved.questions).toEqual(plan.questions);
+  });
+}

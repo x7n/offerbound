@@ -521,7 +521,7 @@ test.describe("UTC browser", () => {
     await expect(agenda.locator(".hero h2")).toHaveText("System design");
     await expect(agenda.locator(".hero p")).toContainText("Interview 1");
     await expect(page.getByRole("link", { name: "Start practice" })).toHaveAttribute(
-      "href", "/practice?independent=1",
+      "href", "/practice?question=incident&independent=1",
     );
     await expect(agenda).toContainText("Architecture review");
     await expect(agenda).not.toContainText("Outside the week");

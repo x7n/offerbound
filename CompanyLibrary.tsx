@@ -1,7 +1,9 @@
 import { ReferenceSettings } from "./ReferenceSettings";
 import { DesignFocus } from "./DesignFocus";
+import { BankList, bankFilters, bankPage, noFilters, type BankNotice, type BankQuery } from "./BankList";
+import companyStyles from "./Company.module.css";
 import { focus, level } from "./design";
-import { useRouter } from "next/router";
+import { useRouter, type NextRouter } from "next/router";
 import Link from "next/link";
 import { canPractice, matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
 import { setupOrigin, setupUrl } from "./readiness";
@@ -9,7 +11,7 @@ import { categoryLabels, criteria, scoringNames } from "./runbook";
 import { QuestionTags, tagKey, tagLabel } from "./QuestionTags";
 import { pinDrafts, restartDraft } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import { questionBank, questionTypes, provenance, type Prompt } from "./interviews";
 import { roleLabel, roleName } from "./readiness";
@@ -103,7 +105,10 @@ const labels = {
   "System design": ["Design prompt", "Constraints or areas to probe"],
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
-function QuestionFields({ company, q, names, tags }: { tags: ReadonlyMap<string, { label: string }>; company?: Company; q?: Prompt; names: Map<string, string> }) {
+function QuestionFields({ company, q, names, tags, initialType }: {
+  tags: ReadonlyMap<string, { label: string }>; company?: Company; q?: Prompt;
+  names: Map<string, string>; initialType?: Prompt["type"];
+}) {
   const [categories, setCategories] = useState<string[]>(() => [
     ...q?.categoryIds ?? [], ...q?.tags?.map(tag => tagKey(tag.label)) ?? [],
   ]);
@@ -113,7 +118,7 @@ function QuestionFields({ company, q, names, tags }: { tags: ReadonlyMap<string,
   const [items, setItems] = useState(q?.type === "System design" ? q.focus ?? [] : []);
   const [prompt, setPrompt] = useState(q?.text ?? "");
   const [details, setDetails] = useState<Partial<Record<Prompt["type"], string>>>(q ? { [q.type]: q.detail } : {});
-  const [type, setType] = useState<Prompt["type"]>(q?.type ?? "Behavioral");
+  const [type, setType] = useState<Prompt["type"]>(q?.type ?? initialType ?? "Behavioral");
   const behavioral = type === "Behavioral";
   const options = new Map(behavioral ? categoryNames : []);
   // A shared tag can have the same label as a scoring category.
@@ -269,7 +274,7 @@ function resumeDraft(sessions: Session[], owner: Company | undefined, scope: Dra
 }
 
 export function questionView(
-  plan: Workspace["plan"], company: Company | undefined, { query, pathname }: ReturnType<typeof useRouter>,
+  plan: Workspace["plan"], company: Company | undefined, { query, pathname }: Pick<NextRouter, "query" | "pathname">,
 ) {
   const global = pathname === "/practice";
   const target = company?.roles.find(r => r.id === query.role);
@@ -361,16 +366,18 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
     bankView ?? questionView(plan, company, router);
   const [{ open, selectionKey }] = useState(() => entry ?? resolve());
   const visibleIds = new Set(visible.map(({ question }) => question.id));
-  const historical = (company ?? plan).sessions?.filter(s =>
-    s.finished && !visibleIds.has(s.question.id) &&
-    (!round || s.round === round.id) && (!role || role === s.role) &&
-    (!type || type === s.question.type) &&
-    inCategory(s.question) && (!companyWide || !s.question.roles.length)) ?? [];
+  // Keep typed text until its own navigation settles, so a slower earlier
+  // update cannot replace newer keystrokes.
+  const [typed, setTyped] = useState<string>();
+  const search = global ? typed ?? String(query.q ?? "") : "";
+  const [notice, setNotice] = useState<BankNotice>();
   function scope(question: Prompt) {
     return { question, round: round?.id, role: role || undefined };
   }
   function questionQuery(changes: Record<string, string | undefined>, attempt?: DraftScope) {
-    const params = { ...query, ...changes };
+    const params: Record<string, string | string[] | undefined> = {
+      ...query, ...(global && { q: search || undefined, submission: undefined }), ...changes,
+    };
     if (company && params.fromOpening && (!origin || !setupOrigin(company, params, attempt)))
       delete params.fromOpening;
     for (const key in params) if (params[key] === undefined) delete params[key];
@@ -392,6 +399,14 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
   }, [selectionKey, open]);
   const [submission, setSubmission] = useState(() => snapshots.find(s =>
     s.id === query.submission && s.finished && !s.evaluated && s.question.type !== "Coding"));
+  function answerPage(content: ReactNode) {
+    // Company supplies its own heading and answer styles. The bank borrows
+    // those styles so both entry points show the same workspace.
+    return global ? <>
+      <h1 tabIndex={-1}>Question Bank</h1>
+      <div className={companyStyles.workspace}>{content}</div>
+    </> : content;
+  }
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;
   if (query.draft || query.answer) {
@@ -401,8 +416,8 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
           document.getElementById("question-" + open?.question.id)?.focus());
     }
     if (!open || (open.role && !context))
-      return <p>Draft unavailable. <button onClick={close}>Back to questions</button></p>;
-    return <PracticeWorkspace company={context} plan={plan} initial={open} label={round ? label : open.label}
+      return answerPage(<p>Draft unavailable. <button onClick={close}>Back to questions</button></p>);
+    return answerPage(<PracticeWorkspace company={context} plan={plan} initial={open} label={round ? label : open.label}
       onDraftChange={id => {
         const key = query.draft ? "draft" : query.resume ? "resume" : undefined;
         if (key && query[key] !== id) {
@@ -414,16 +429,16 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
       }}
       close={close} persist={(sessions, practice) => context
         ? updateCompany({ ...context, sessions, practice })
-        : save({ ...plan, sessions })} />;
+        : save({ ...plan, sessions })} />);
   }
-  if (submission) return <PracticeWorkspace company={company} plan={plan} initial={submission}
+  if (submission) return answerPage(<PracticeWorkspace company={company} plan={plan} initial={submission}
     label={submission.label} close={() => {
       if (query.submission) void replace({ submission: undefined });
       else setSubmission(undefined);
     }}
     persist={(sessions, practice) => company
       ? updateCompany({ ...company, sessions, practice })
-      : save({ ...plan, sessions })} />;
+      : save({ ...plan, sessions })} />);
   function restart(source: Session) {
     const pinned = pinDrafts(plan, company, source);
     const draft = restartDraft(plan, company, source, pinned);
@@ -436,11 +451,68 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
   function historyEntry(s: Session) {
     return <SessionHistory key={s.id} session={s} company={company} restart={restart}
       view={entry => {
-        if (query.fromOpening && entry.role !== query.role) void replace({ submission: entry.id });
+        // The bank keeps its list mounted while filters change, so an open
+        // submission needs its own address.
+        if (global) void router.push({ pathname, query: questionQuery({ submission: entry.id }) });
+        else if (query.fromOpening && entry.role !== query.role) void replace({ submission: entry.id });
         else setSubmission(entry);
       }} />;
   }
   const names = new Map(plan.companies.map(c => [c.id, c.name]));
+  function companyLabel(q: Prompt, owner?: Company) {
+    return q.companies === "all" ? "All companies"
+      : q.companies?.map(id => names.get(id)).join(", ") ?? (global ? owner?.name : "Company-wide");
+  }
+  function searchable(q: Prompt, owner?: Company) {
+    return [q.text, q.type, q.detail, q.source, companyLabel(q, owner),
+      ...q.tags?.map(tag => tag.label) ?? [], ...q.categoryIds?.map(id => categoryLabels[id]) ?? []].join(" ").toLowerCase();
+  }
+  const words = search.toLowerCase().split(/\s+/);
+  function inSearch(q: Prompt, owner?: Company) {
+    const text = searchable(q, owner);
+    return words.every(word => text.includes(word));
+  }
+  // Compare with the list before searching, so a question hidden only by the
+  // search does not reappear as a detached draft or past question.
+  const historical = (company ?? plan).sessions?.filter(s =>
+    s.finished && !visibleIds.has(s.question.id) &&
+    (!round || s.round === round.id) && (!role || role === s.role) &&
+    (!type || type === s.question.type) &&
+    inCategory(s.question) && inSearch(s.question) && (!companyWide || !s.question.roles.length)) ?? [];
+  const detached = drafts.filter(s =>
+    (!role || s.role === role) &&
+    (!type || type === s.question.type) &&
+    inCategory(s.question) && inSearch(s.question) && (!companyWide || !s.question.roles.length) &&
+    !visible.some(({ question }) => matchesDraft(s, scope(question))));
+  function bankIndex(plan: Workspace["plan"], id: string, query: BankQuery) {
+    const view = questionView(plan, plan.companies.find(c => c.id === query.company), { query, pathname });
+    return view.visible.filter(entry => inSearch(entry.question, entry.owner) || !query.q)
+      .findIndex(entry => entry.question.id === id);
+  }
+  // Follow a saved question to its page. If the filters hide it, say so and
+  // leave the current results alone.
+  function reveal(plan: Workspace["plan"], id: string, changes: BankQuery) {
+    const index = bankIndex(plan, id, bankFilters(questionQuery(changes)));
+    const focus = index < 0 ? "bank-notice" : "details-" + id;
+    setNotice(index < 0 ? { text: "Saved locally. This question is outside your current results.", question: id }
+      : { text: "Question saved locally.", previous: notice?.previous });
+    void replace({ ...changes, ...(index >= 0 && { page: bankPage(index) }) }).then(() =>
+      document.getElementById(focus)?.focus());
+  }
+  function filter(changes: BankQuery) {
+    setNotice(undefined);
+    return replace({ page: undefined, ...changes });
+  }
+  function searchFor(text: string) {
+    setTyped(text);
+    void filter({ q: text || undefined }).then(() =>
+      setTyped(current => current === text ? undefined : current));
+  }
+  function show(changes: BankQuery, next: BankNotice, focus: string) {
+    setTyped(undefined);
+    setNotice(next);
+    void replace(changes).then(() => document.getElementById(focus)?.focus());
+  }
   function editor(owner?: Company, q?: Prompt) {
     return (
       <Editor
@@ -471,8 +543,9 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
             if (kept.length) weights[target] = Object.fromEntries(kept);
           }
           const selectedTags = data.getAll("tags").map(String);
+          const id = q?.id ?? crypto.randomUUID();
           const questions = put((owner ?? plan).questions, {
-              id: q?.id ?? crypto.randomUUID(),
+              id,
               version: (q ? (q.version ?? 1) : 0) + 1,
               focus: type === "System design" && brief.data.length ? brief.data : undefined,
               weights: Object.keys(weights).length ? weights : undefined,
@@ -490,23 +563,110 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
                 ? data.getAll("roles").map(String) : q?.roles ?? [],
           });
           const saved = owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
+          let category = query.category?.toString();
           if (saved && filterTag && q?.tags?.some(tag => tag.id === requestedCategory) &&
               !selectedTags.some(label => label.toLowerCase() === filterTag)) {
             const remaining = [...bank.filter(({question}) => question.id !== q.id), ...snapshots].flatMap(({ question }) => question.tags ?? []);
-            void replace({ category: remaining.find(tag => tag.label.toLowerCase() === filterTag)?.id });
+            category = remaining.find(tag => tag.label.toLowerCase() === filterTag)?.id;
+            if (!global) void replace({ category });
           }
+          if (saved && global) reveal(owner
+            ? { ...plan, companies: put(plan.companies, { ...owner, questions }) }
+            : { ...plan, questions }, id, { category });
           return saved;
         }}
       >
-        <QuestionFields tags={tags} company={owner} q={q} names={names} />
+        <QuestionFields tags={tags} company={owner} q={q} names={names}
+          initialType={global ? questionTypes.find(t => t === type) : undefined} />
       </Editor>
     );
   }
   if (triggerOnly) return editor(company);
+  function record({ owner, question: q }: (typeof visible)[number]) {
+    const past = company?.practice?.filter(
+      (p) =>
+        !p.paused &&
+        p.question === q.id &&
+        !company.sessions?.some((s) => s.id === p.id),
+    );
+    const history =
+      (company ?? plan).sessions?.filter(
+        (s) => s.finished && s.question.id === q.id,
+      ) ?? [];
+    const saved = resumeDraft(drafts, company, scope(q));
+    const count = history.length + (past?.length ?? 0);
+    return {
+      saved,
+      eligible: canPractice(q),
+      roles: q.roles.length && !role && !saved ? owner?.roles.filter(r => q.roles.includes(r.id)) : undefined,
+      companies: companyLabel(q, owner),
+      history: !!count && (
+        <details>
+          <summary>Practice history ({count})</summary>
+          {history.map(historyEntry)}
+          {company && past?.map((p) => (
+            <div key={p.id}>
+              <strong>
+                {p.date} · {p.name} · {roleLabel(company, p.role)}
+              </strong>
+              <small>{provenance(company, p)}</small>
+              <p className="response">{p.prompt}</p>
+              <p className="response">{p.notes}</p>
+            </div>
+          ))}
+        </details>
+      ),
+    };
+  }
+  const detachedDrafts = detached.map((s) => (
+    <button key={s.id} className="quiet" onClick={() => launch(s.question, s)}>
+      Resume {s.question.text} · {s.question.type} ·{" "}
+      {s.role && company ? roleLabel(company, s.role) : label}
+      {selectedDraft(restartKey(company, s)) === s.id && " · Restarted"}
+    </button>
+  ));
+  const pastQuestions = !!historical.length && (
+    <details>
+      <summary>Past questions ({historical.length})</summary>
+      {historical.map(historyEntry)}
+    </details>
+  );
+  if (global) {
+    const context = [company?.name ?? "Independent practice", target && roleName(target)].filter(Boolean).join(" · ");
+    return <BankList
+      add={editor(company)}
+      rows={visible.filter(entry => inSearch(entry.question, entry.owner)).map(entry => ({
+        ...record(entry), question: entry.question, ownerName: entry.owner?.name,
+        roleNames: entry.owner?.roles.filter(r => entry.question.roles.includes(r.id)).map(roleName).join(" / "),
+        edit: editor(entry.owner, entry.original),
+        practice: (saved, roleId) => launch(entry.question, saved, roleId),
+      }))}
+      total={bank.length}
+      context={context}
+      page={Number(query.page)}
+      turn={page => { setNotice(undefined); return replace({ page: page > 1 ? String(page) : undefined }); }}
+      search={search} onSearch={searchFor}
+      company={company?.id ?? ""} type={type} category={category} filters={filters}
+      companies={plan.companies} onFilter={filter}
+      clear={() => { setTyped(undefined); return filter(noFilters); }}
+      notice={notice}
+      view={id => show({ ...noFilters, page: bankPage(bankIndex(plan, id, {})) },
+        { text: "Showing the saved question.", previous: bankFilters(questionQuery({})) }, "details-" + id)}
+      restore={previous => show(previous, { text: "Previous results restored." }, "bank-notice")}
+    >
+      {!!detached.length && <details>
+        <summary>Other drafts ({detached.length})</summary>
+        {detachedDrafts}
+      </details>}
+      {pastQuestions}
+      <StarterHistory attempts={plan.attempts.filter(a =>
+        a.company === (company?.id ?? null) && a.role === target?.id)} />
+    </BankList>;
+  }
   return (
     <section className="panel question-list">
       <div className="actions spread">
-        <h2>{global ? "Private questions" : "Company questions"}</h2>
+        <h2>Company questions</h2>
         {editor(company)}
       </div>
       {round && company ? (
@@ -518,26 +678,14 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
             Leave round and browse all questions
           </Link>
         </>
-      ) : global ? (
-        <p>{company ? "Practice for " + company.name + "." : "Practice independently or filter by company to save answers there."}</p>
       ) : (
         <p>
           Standalone practice stays in question history. Select a role to use
           its level.
         </p>
       )}
-      <div className={global ? "bank-filters global-filters" : "bank-filters"}>
-        {global && <label>Company
-          <select aria-label="Filter by company" value={company?.id ?? ""}
-            onChange={e => {
-              const next = plan.companies.find(c => c.id === e.target.value);
-              void replace({ company: next?.id, goal: next?.goal?.id, role: undefined, independent: undefined });
-            }}>
-            <option value="">All companies</option>
-            {plan.companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </label>}
-        {!global && company && <label>
+      <div className="bank-filters">
+        {company && <label>
           Role
           <select
             disabled={!!round}
@@ -562,7 +710,7 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
             aria-label="Filter by type"
             value={type}
             onChange={e => void replace({ type: e.target.value || undefined,
-              category: global && e.target.value && e.target.value !== "Behavioral" ? undefined : category || undefined })}
+              category: category || undefined })}
           >
             <option value="">All types</option>
             {questionTypes.map((f) => (
@@ -570,59 +718,26 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
             ))}
           </select>
         </label>
-        {global ? <label>Behavioral category
-          <select aria-label="Filter by behavioral category" value={category}
-            disabled={!!type && type !== "Behavioral"}
-            onChange={e => void replace({ category: e.target.value || undefined })}>
-            <option value="">All categories</option>
-            {Array.from(categoryNames, ([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        </label> : <details open={!!category || undefined}>
+        <details open={!!category || undefined}>
           <summary>More filters{category ? " · " + filters.get(category) : ""}</summary>
           <QuestionTags name="categoryFilter" options={filters} labelsById={labelsById} selected={category ? [category] : []}
             onChange={ids => void replace({category:ids.at(-1)})} />
-        </details>}
+        </details>
       </div>
-      {!global && !round && (category || role || type || companyWide) && <button className="quiet"
+      {!round && (category || role || type || companyWide) && <button className="quiet"
         onClick={() => void replace({bankRole:undefined, filterRole:undefined,companyWide:undefined,type:undefined,category:undefined})}>Clear filters</button>}
-      {drafts
-        ?.filter(
-          (s) =>
-            (!role || s.role === role) &&
-            (!type || type === s.question.type) &&
-            inCategory(s.question) && (!companyWide || !s.question.roles.length) &&
-            !visible.some(({ question }) => matchesDraft(s, scope(question))),
-        )
-        .map((s) => (
-          <button key={s.id} className="quiet" onClick={() => launch(s.question, s)}>
-            Resume {s.question.text} · {s.question.type} ·{" "}
-            {s.role && company ? roleLabel(company, s.role) : label}
-            {selectedDraft(restartKey(company, s)) === s.id && " · Restarted"}
-          </button>
-        ))}
+      {detachedDrafts}
       {!visible?.length && <p>No questions in this view.</p>}
-      {visible.map(({ owner, original, question: q }) => {
-        const past = company?.practice?.filter(
-          (p) =>
-            !p.paused &&
-            p.question === q.id &&
-            !company.sessions?.some((s) => s.id === p.id),
-        );
-        const history =
-          (company ?? plan).sessions?.filter(
-            (s) => s.finished && s.question.id === q.id,
-          ) ?? [];
-        const saved = resumeDraft(drafts, company, scope(q));
-        const eligible = canPractice(q);
-        const restricted = !!q.roles.length && !role && !saved;
-        const count = history.length + (past?.length ?? 0);
+      {visible.map(entry => {
+        const { owner, original, question: q } = entry;
+        const { saved, eligible, roles, companies, history } = record(entry);
         return (
           <article className="record" key={q.id}>
             <div className="actions spread">
               <span className="caption">{q.type}</span>
               {editor(owner, original)}
             </div>
-            {!eligible || restricted ? (
+            {!eligible || roles ? (
               <strong className="response">{q.text}</strong>
             ) : (
               <button
@@ -640,15 +755,14 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
               {q.categoryIds.map(id => <small key={id}>{categoryLabels[id]}</small>)}
             </div>}
             <small>
-              {q.companies === "all" ? "All companies"
-                : q.companies?.map(id => names.get(id)).join(", ") ?? (global ? owner?.name : "Company-wide")}
+              {companies}
               {!!q.roles.length && owner && " · " + owner.roles
                 .filter(r => q.roles.includes(r.id)).map(roleName).join(" / ")}
             </small>
-            {eligible && (restricted && owner ? (
+            {eligible && (roles && owner ? (
               <div className="actions">
                 <small>Choose a role at {owner.name}</small>
-                {owner.roles.filter(r => q.roles.includes(r.id)).map(r =>
+                {roles.map(r =>
                   <button key={r.id} onClick={() => launch(q, undefined, r.id)}>{roleName(r)}</button>)}
               </div>
             ) : (
@@ -661,31 +775,27 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
                 )}
               </div>
             ))}
-            {!!count && (
-              <details>
-                <summary>Practice history ({count})</summary>
-                {history.map(historyEntry)}
-                {company && past?.map((p) => (
-                  <div key={p.id}>
-                    <strong>
-                      {p.date} · {p.name} · {roleLabel(company, p.role)}
-                    </strong>
-                    <small>{provenance(company, p)}</small>
-                    <p className="response">{p.prompt}</p>
-                    <p className="response">{p.notes}</p>
-                  </div>
-                ))}
-              </details>
-            )}
+            {history}
           </article>
         );
       })}
-      {!!historical.length && (
-        <details>
-          <summary>Past questions ({historical.length})</summary>
-          {historical.map(historyEntry)}
-        </details>
-      )}
+      {pastQuestions}
     </section>
+  );
+}
+
+function StarterHistory({ attempts }: { attempts: Workspace["plan"]["attempts"] }) {
+  return !!attempts.length && (
+    <details>
+      <summary>Starter history ({attempts.length})</summary>
+      {attempts.map(a => (
+        <div key={a.id} className="record">
+          <strong>{a.prompt}</strong>
+          <small>{new Date(a.date).toLocaleString()}</small>
+          <p className="response">{a.response}</p>
+          <Link href={"/assess?id=" + a.id}>Review attempt</Link>
+        </div>
+      ))}
+    </details>
   );
 }

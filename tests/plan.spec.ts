@@ -70,9 +70,7 @@ test("a failed plan switch preserves selection and allows retry", async ({
   await restore.evaluate((restoreStorage) => restoreStorage());
   await independent.click();
   await expect(page).toHaveURL("/practice");
-  await expect(
-    page.getByText(/Independent attempts stay separate/),
-  ).toBeVisible();
+  await expect(page.locator("#bank-summary")).toContainText("Independent practice");
   await expect(page.getByRole("status")).toBeEmpty();
 });
 
@@ -101,7 +99,7 @@ test("a failed switch stays visible when pending Practice navigation completes",
     release();
   }
   await expect(page.getByRole("heading", {name: "Question Bank"})).toBeVisible();
-  await expect(page.locator(".caption").filter({ hasText: "Cedar Harbor" })).toBeVisible();
+  await expect(page.locator("#bank-summary")).toContainText("Cedar Harbor");
   await expect(error).toBeVisible();
   await expect(status).toBeEmpty();
   await page.getByRole("link", { name: "Targets", exact: true }).click();
@@ -152,15 +150,16 @@ test("a saved attempt stays announced through overlapping navigation", async ({
   await expect(status).toBeEmpty();
 });
 
-test("independent practice offers target setup only before editing", async ({
+test("independent starter practice opens from Today and stays out of the bank list", async ({
   page,
 }) => {
   await page.goto("/practice");
-  const add = page.getByRole("link", { name: "Add a target" });
-  await expect(add).toHaveAttribute("href", "/targets");
-  await page.getByText("A stalled rollout").click();
+  await expect(page.getByText("No questions yet.")).toBeVisible();
+  await expect(page.getByText(/A stalled rollout|starter/i)).toHaveCount(0);
+  await page.goto("/");
+  await page.getByRole("link", { name: "Start practice" }).click();
+  await expect(page.getByRole("heading", { name: "A stalled rollout" })).toBeVisible();
   await page.getByLabel("Your response").fill("Pause rollout.");
-  await expect(add).toHaveCount(0);
   await expect(
     page.getByText(/Independent attempts stay separate/),
   ).toBeVisible();
@@ -219,7 +218,7 @@ test("switching plans does not announce a new target", async ({ page }) => {
     await page.getByRole("link", { name: "Targets", exact: true }).click();
     await page.getByRole("button", { name }).click();
     await expect(page.getByRole("heading", {name: "Question Bank"})).toBeVisible();
-    await expect(page.locator(".caption").filter({ hasText: name })).toBeVisible();
+    await expect(page.locator("#bank-summary")).toContainText(name);
     await expect(status).toBeEmpty();
   }
 });
@@ -230,7 +229,6 @@ test("independent coverage starts with a saved response, not browsing", async ({
   await page.goto("/");
   const start = page.getByRole("link", { name: "Start practice" });
   const today = page.getByRole("link", { name: "Today" });
-  const question = page.getByRole("link", { name: /A stalled rollout/ });
   async function openFirstQuestion() {
     await expect(start).toBeVisible();
     await expect(page.getByText(/coverage|areas attempted|To do/i)).toHaveCount(
@@ -240,10 +238,7 @@ test("independent coverage starts with a saved response, not browsing", async ({
     await start.focus();
     await expect(start).toBeFocused();
     await start.press("Enter");
-    await expect(
-      page.getByText("Infrastructure starter questions"),
-    ).toBeVisible();
-    await question.press("Enter");
+    await expect(page.getByRole("heading", { name: "A stalled rollout" })).toBeVisible();
     await expect(page.getByLabel("Your response")).toBeVisible();
   }
 
@@ -447,8 +442,6 @@ test("Today supports pausing the orbit and reduced motion", async ({
   await start.focus();
   await expect(start.locator("svg")).toHaveCSS("animation-name", "none");
   await start.press("Enter");
-  await expect(
-    page.getByText("Infrastructure starter questions"),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "A stalled rollout" })).toBeVisible();
   await expect(canvas).toHaveCount(0);
 });

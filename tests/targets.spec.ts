@@ -245,9 +245,14 @@ test("Today and Practice follow explicit scope switches, including after a faile
     await expect(link(company + " · Switch")).toBeVisible();
     await expect(link(focus + " · View readiness")).toBeVisible();
     await link("Question Bank").click();
-    await page.getByRole("link", { name: "Practice for " + company }).click();
-    await expect(page.locator(".caption").filter({ hasText: company })).toBeVisible();
-    await link(focus + " · General practice").click();
+    // The bank stays independent until a company is chosen there or carried in.
+    await expect(page.locator("#bank-summary")).toContainText("Independent practice");
+    await link("Today").click();
+    await link("All questions").click();
+    await expect(page.locator("#bank-summary")).toContainText(
+      company + (focus === "Whole company" ? "" : " · " + focus));
+    await link("Today").click();
+    await link(focus + " · View readiness").click();
     await expect(link(focus)).toHaveAttribute("aria-current", "page");
   }
 
@@ -379,7 +384,7 @@ test("company composer, fresh readiness and grounded role suggestions", async ({
   });
 });
 
-test("unscoped Practice follows other tabs without moving an open draft", async ({
+test("switching targets in another tab does not move an open starter draft", async ({
   page,
   context,
 }) => {
@@ -389,8 +394,6 @@ test("unscoped Practice follows other tabs without moving an open draft", async 
   await targets.getByLabel("Company name").fill("Cedar");
   await targets.getByText("Save target").click();
   await targets.getByRole("heading", { name: "Cedar" }).waitFor();
-  await page.goto("/practice");
-  await expect(page.getByRole("link", {name: "Practice for Cedar"})).toBeVisible();
   const draft = await context.newPage();
   await draft.goto("/practice?question=incident");
   await draft.getByLabel("Your response").fill("Pause rollout.");
@@ -401,9 +404,9 @@ test("unscoped Practice follows other tabs without moving an open draft", async 
   await targets.getByText("Save target").click();
   await addRole(targets, "Engineer");
   await goal(targets, "2030-03-01", "3");
-  await page.getByRole("link", {name: /Practice for Lakefield/}).click();
+  await page.goto(targets.url());
+  await page.getByText("Start practice").click();
   await expect(page.getByText("Role: Engineer · Goal 2030-03-01")).toBeVisible();
-  await page.getByText("A stalled rollout").click();
   await expect(page.getByLabel("Your response")).toBeVisible();
   await targets.getByRole("link", { name: "Whole company" }).click();
   await expect(targets.locator(".scopes [aria-current]")).toHaveText("Whole company");

@@ -2427,7 +2427,7 @@ test("legacy scoped design criteria survive restore without entering new practic
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   expect(JSON.parse(await download(page))).toEqual(legacy);
   await page.goto("/practice");
-  await page.getByRole("button", { name: question.text, exact: true }).click();
+  await page.getByRole("button", { name: "Practice: " + question.text, exact: true }).click();
   await page.getByRole("textbox", { name: "Core entities", exact: true }).fill("Account");
   await page.getByRole("button", { name: "Back to questions" }).click();
   await expect(page.getByRole("button", { name: "Add question" })).toBeVisible();
@@ -2450,7 +2450,7 @@ test("Question Bank restores independent drafts and completed answers without a 
     await page.getByLabel("Question type").selectOption(type);
     await page.getByPlaceholder("Write the question you want to practice").fill(type + " prompt");
     await button("Save question").click();
-    await button(type + " prompt").click();
+    await button("Practice: " + type + " prompt").click();
     if (type === "Behavioral") {
       await page.getByLabel("Target level").selectOption("Junior");
       await page.getByLabel("Your response").fill("Independent example");
@@ -2474,9 +2474,10 @@ test("Question Bank restores independent drafts and completed answers without a 
     await expect(fresh.getByText(/Restore complete/)).toBeVisible();
     expect(JSON.parse(await download(fresh))).toEqual(backup);
     await fresh.goto("/practice");
+    await fresh.getByRole("button", { name: /^Details: Behavioral prompt/ }).click();
     await fresh.getByText("Practice history (1)").click();
     await expect(fresh.getByText("Independent example")).toBeVisible();
-    await fresh.getByRole("button", { name: "Resume practice" }).click();
+    await fresh.getByRole("button", { name: "Resume: System design prompt" }).click();
     await expect(fresh.getByRole("textbox", { name: "Core entities", exact: true })).toHaveValue("Account");
   } finally {
     await fresh.close();
@@ -2821,7 +2822,7 @@ test("restore pins sibling drafts before role additions in " + (independent ? "i
   ]));
   if (inferred) await restore([], [architect]);
   await page.goto(independent ? "/practice" : "/targets?company=" + company.id + "&view=Questions");
-  await page.getByRole("button", { name: question.text, exact: true }).click();
+  await page.getByRole("button", { name: (independent ? "Resume: " : "") + question.text, exact: true }).click();
   const picker = page.getByLabel("Target level");
   await expect(picker).toBeEnabled();
   await picker.selectOption("Staff");
@@ -2948,7 +2949,7 @@ test("restored standalone design drafts with an older label remain exportable af
   await confirmRestore(page);
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.goto("/practice");
-  await page.getByRole("button", { name: question.text, exact: true }).click();
+  await page.getByRole("button", { name: "Resume: " + question.text, exact: true }).click();
   await expect(page.getByLabel("Design notes")).toHaveValue(draft.answer);
   await page.getByLabel("Target level").selectOption("Senior");
   await page.getByRole("button", { name: "Submit answer" }).click();
@@ -2974,7 +2975,7 @@ test("an unrecognized independent target can be reopened without guessing its id
   await expect(page.getByText(/Restore complete/)).toBeVisible();
   await page.goto("/practice");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await click(question.text);
+  await click("Practice: " + question.text);
   await click("History (1)");
   await click("View answer");
   await expect(page.getByText(/company and role are ambiguous/)).toBeVisible();

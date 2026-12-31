@@ -120,7 +120,7 @@ export default function Today(props: TargetNavigation) {
       </div>
       {first && empty && (
         <div className="actions">
-          <Link href={practiceUrl()}>Start practice <ArrowRight /></Link>
+          <Link href={practiceUrl(undefined, undefined, next?.id)}>Start practice <ArrowRight /></Link>
           <Link href="/targets">Switch target</Link>
         </div>
       )}
@@ -170,7 +170,7 @@ export default function Today(props: TargetNavigation) {
           {round
             ? recommendation(round)
             : empty
-              ? "Explore the starter set. Save your first response to see your progress here."
+              ? "Start with a sample question. Save your first response to see your progress here."
               : next
                 ? next.preview
                 : "Revisit a question and try a different approach."}
@@ -181,7 +181,7 @@ export default function Today(props: TargetNavigation) {
             href={
               round && target
                 ? targetUrl(target, role)
-                : practiceUrl(target, role, empty ? undefined : next?.id)
+                : practiceUrl(target, role, next?.id)
             }
           >
             {round

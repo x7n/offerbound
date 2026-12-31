@@ -24,7 +24,7 @@ people edit there. A summary elsewhere links to the same record.
 | Targets | Companies, Roles, Goals, [Openings](#openings-and-applications) | Choose a direction and review postings. |
 | Applications | Status list, Interviews, Offers | Track interview rounds. |
 | Resume | Saved resumes, [other areas](#resume) | Reuse evidence. |
-| Question Bank | Private and starter questions | Practice and review work. |
+| Question Bank | Private questions | Practice and review work. |
 | Settings | Personal agents, Runbooks, General | Set preferences and rules. |
 
 ### Today
