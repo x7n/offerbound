@@ -120,8 +120,8 @@ with Claude Code `claude-sonnet-5-6`.
   agreed."
 
 In one run of the original prompt and two of the revised prompt, all five
-judgments stayed at Insufficient evidence. Four of the five original questions
-combined several requests, and no original card labeled a strength or a retry
+judgments stayed at Insufficient evidence. All five original questions combined
+several requests, and no original card labeled a strength or a retry
 scope. The original ownership card asked "In that design disagreement, what were
 you personally responsible for, and what specific action did you take that
 affected the decision the team reached?" The revised ownership cards asked "What
