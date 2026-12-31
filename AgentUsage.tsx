@@ -153,7 +153,8 @@ export function AgentUsage({ plan }: { plan: Plan }) {
         {!data ? <span>Reading recorded usage…</span> : !data.count ? <>
           <strong>{entries?.length ? "No evaluations in these dates" : "No evaluations recorded yet"}</strong>
           <span>{entries?.length ? "Try a different date range." :
-            "Usage appears here after you evaluate a resume or an interview answer with an agent."}</span>
+            "Usage appears here after you evaluate a resume or an interview answer with an agent."}{" "}
+            Other agent requests, such as resume scans and rewrites, are not counted.</span>
         </> : <>
           <strong>{data.total === undefined
             ? unit === "usd" ? "Cost estimate unknown" : "Token total unknown"

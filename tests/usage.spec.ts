@@ -224,6 +224,7 @@ test("usage stays compact, then explains partial totals by unit, date and group"
 
   await usage.getByLabel("Date range").selectOption("November");
   await expect(summary).toContainText("No evaluations in these dates");
+  await expect(summary).toContainText("Other agent requests, such as resume scans and rewrites, are not counted.");
   await expect(usage.getByText("Usage details")).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -231,6 +232,7 @@ test("usage stays compact, then explains partial totals by unit, date and group"
 test("an empty log explains itself and creates no resume library", async ({ page }, info) => {
   const usage = await open(page, []);
   await expect(usage).toContainText("No evaluations recorded yet");
+  await expect(usage).toContainText("Other agent requests, such as resume scans and rewrites, are not counted.");
   await expect(usage.getByText("Usage details")).toBeHidden();
   await usage.screenshot({ path: info.outputPath("empty.png") });
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
