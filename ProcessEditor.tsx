@@ -12,7 +12,9 @@ import {
   useState,
   type DragEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { roleName } from "./readiness";
 import { profileLabel, usage } from "./agents";
 import { put, type Context } from "./CompanyEditor";
 import { hasRoundHistory, stage, type Stage, type Round } from "./interviews";
@@ -58,6 +60,7 @@ const draftEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("complete"), data: result }),
 ]);
 type Draft = {
+  copied?: boolean;
   stages: Stage[];
   notes: string[];
   generated?: "new" | "edited";
@@ -562,6 +565,11 @@ function Builder({
                         <span>Remove</span>
                         <X size={16} aria-hidden />
                       </button>
+                      <details style={{flexBasis:"100%"}}>
+                        <summary>Prep notes{r.prep ? " · Added" : " (optional)"}</summary>
+                        <textarea aria-label="Prep notes" value={r.prep ?? ""}
+                          onChange={e => patch({prep:e.target.value || undefined})} />
+                      </details>
                     </div>
                   );
                 })}
@@ -705,32 +713,39 @@ function Builder({
   );
 }
 
+export type ProcessRequest = { controller: AbortController; isCurrent: () => boolean };
+
 export function ProcessEditor({
   children,
+  processDraft: activeRef,
   ...props
-}: Props & { children: ReactNode }) {
+}: Props & { children: ReactNode; processDraft: RefObject<ProcessRequest | null> }) {
   const { events } = useRouter();
   const saved = props.role.stages;
+  const sources = props.company.roles.filter(r => r.id !== props.role.id && r.stages?.length);
   const [draft, setDraft] = useState<Draft>();
   const [generated, setGenerated] = useState<Draft>();
   const [manual, setManual] = useState<Draft>();
+  const [copy, setCopy] = useState<Draft>();
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
   const [running, setRunning] = useState<{ useLocal?: () => void }>();
-  const active = useRef<AbortController | null>(null);
   const agent = defaultModel(props.plan);
   const runbook = savedInterviewRunbook(props.plan.documents);
   const consent = modelConsentKey(props.plan, agent);
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => {
+    activeRef.current?.controller.abort();
+    activeRef.current = null;
+  }, [activeRef]);
   function stop() {
-    active.current?.abort();
-    active.current = null;
+    activeRef.current?.controller.abort();
+    activeRef.current = null;
     setDraft(undefined);
     setRunning(undefined);
     setError("Stopped. Already sent text cannot be recalled.");
   }
   async function send() {
-    if (active.current) return;
+    if (activeRef.current) return;
     const coach = { kind: "process", description: description.trim(), runbook };
     if (!coach.description)
       return setError("Describe at least one interview stage.");
@@ -749,18 +764,20 @@ export function ProcessEditor({
     if (!currentRole || currentRole.stages?.length)
       return setError("This process changed. Reopen it before drafting.");
     const controller = new AbortController();
-    active.current = controller;
+    const request = { controller, isCurrent: workspace.isCurrent };
+    activeRef.current = request;
     setDraft({ description: coach.description, stages: [], notes: [], generated: "new" });
     setError("");
     const { provider, engine } = agent;
     function cancelOnNavigation() {
-      if (active.current === controller) stop();
+      if (activeRef.current === request) stop();
     }
     events.on("routeChangeStart", cancelOnNavigation);
     const url = location.href;
+    const stale = () => !request.isCurrent() || location.href !== url;
     function check() {
       controller.signal.throwIfAborted();
-      if (!workspace?.isCurrent() || location.href !== url) throw Error();
+      if (stale()) throw Error();
     }
     const local = recoverProcess(coach.description);
     let previous: Draft | undefined;
@@ -779,11 +796,11 @@ export function ProcessEditor({
       });
     }
     function useLocal() {
-      if (active.current !== controller) return;
+      if (activeRef.current !== request) return;
       controller.abort();
-      active.current = null;
+      activeRef.current = null;
       setRunning(undefined);
-      if (!workspace?.isCurrent() || location.href !== url) {
+      if (stale()) {
         setDraft(undefined);
         setError("Your workspace changed. Check the description and try again.");
       } else recover("Agent request stopped.");
@@ -840,18 +857,18 @@ export function ProcessEditor({
       setDraft(materialize(coach.description, resolved, previous));
     } catch {
       if (controller.signal.aborted) return;
-      const stale = !workspace.isCurrent() || location.href !== url;
-      if (!stale && local) return recover(failure);
+      const changed = stale();
+      if (!changed && local) return recover(failure);
       setDraft(undefined);
       setError(
-        stale
+        changed
           ? "Your workspace changed. Check the description and try again."
           : "Could not verify a draft. Check the local agent, revise the description or build manually.",
       );
     } finally {
       events.off("routeChangeStart", cancelOnNavigation);
-      if (active.current === controller) {
-        active.current = null;
+      if (activeRef.current === request) {
+        activeRef.current = null;
         setRunning(undefined);
       }
     }
@@ -872,6 +889,19 @@ export function ProcessEditor({
                 </button>
               )}
             </div>
+            <small>Expected stages for this role. Booked interviews keep their dates and history.</small>
+            {!!sources.length && <label>Copy from role
+              <select value="" onChange={event => {
+                const source = sources.find(r => r.id === event.target.value);
+                if (!source?.stages) return;
+                setDraft({copied:true,notes:[],stages:[...(saved ?? []), ...source.stages.map(s => ({
+                  ...s,id:crypto.randomUUID(),interviews:s.interviews.map(r => ({...r,id:crypto.randomUUID()})),
+                }))]});
+              }}>
+                <option value="">{saved?.length ? "Append stages from another role" : "Choose a process to copy"}</option>
+                {sources.map(r => <option key={r.id} value={r.id}>{roleName(r)}</option>)}
+              </select>
+            </label>}
             {!saved?.length && (
               <>
                 <label>
@@ -910,6 +940,7 @@ export function ProcessEditor({
                   >
                     Build manually
                   </button>
+                  {copy && <button className="quiet" onClick={() => setDraft(copy)}>Resume copied draft</button>}
                   {generated && (
                     <button
                       className="quiet"
@@ -937,7 +968,8 @@ export function ProcessEditor({
             live={running && { ...running, stop }}
             close={(success, current) => {
               if (!saved?.length && current) {
-                if (!draft.generated) setManual({ ...draft, stages: current });
+                if (draft.copied) setCopy({ ...draft, stages: current });
+                else if (!draft.generated) setManual({ ...draft, stages: current });
                 else if (current !== draft.stages)
                   setGenerated({
                     ...draft,
@@ -947,6 +979,7 @@ export function ProcessEditor({
                 else if (generated?.generated !== "edited") setGenerated(draft);
               }
               if (success) {
+                setCopy(undefined);
                 setManual(undefined);
                 setGenerated(undefined);
                 setDescription("");

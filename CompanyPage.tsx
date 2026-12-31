@@ -1,10 +1,15 @@
 import { useLocalDate } from "./LocalDate";
 import { Runbook, Questions } from "./CompanyLibrary";
-import { Openings, Applications } from "./CompanyJobs";
+import styles from "./Company.module.css";
+import { CompanyOverview } from "./CompanyOverview";
+import { targetStatus, priorities } from "./targetList";
+import { Editor } from "./CompanyEditor";
+import { Openings, Applications, ApplicationEditor } from "./CompanyJobs";
 import InterviewProcess from "./InterviewProcess";
+import type { ProcessRequest } from "./ProcessEditor";
 import { put } from "./CompanyEditor";
 import Link from "next/link";
-import NameLookup, { normalizeName } from "./NameLookup";
+import NameLookup, { normalizeName, roleKey } from "./NameLookup";
 import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Layers, Plus } from "lucide-react";
@@ -58,8 +63,17 @@ export default function CompanyPage({
   const navigation = { plan, save, onSaveError };
   const router = useRouter();
   const { areas, remaining, next, goal } = readiness(plan, company, role);
+  const outcome = company.archived ? "Archived"
+    : company.applications?.some(a => a.status === "Accepted") ? "Accepted" : targetStatus(company);
   const views = { Runbook, Questions, Openings, Applications };
-  const view = String(router.query.view ?? "Overview");
+  const rememberedRole = company.roles.find(r => r.id === plan.selectedRole);
+  const processRole = role ?? rememberedRole ?? company.roles[0];
+  const view = String(router.query.view ?? (role ? "Process" : "Overview"));
+  const activeProcess = view === "Process" && role ? {
+    href: router.asPath,
+    onNavigate: (event: { preventDefault: () => void }) => event.preventDefault(),
+  } : undefined;
+  const processLink = activeProcess ?? targetLink(navigation, company, processRole);
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]
     : null;
@@ -90,6 +104,7 @@ export default function CompanyPage({
   const fresh = !goal && remaining.length === areas.length;
   const focus = role ? roleName(role) : "Whole company";
   const dialog = useRef<HTMLDialogElement>(null);
+  const processDraft = useRef<ProcessRequest | null>(null);
   const [draft, setDraft] = useState<{
     mode: DialogMode;
     role?: Role;
@@ -162,16 +177,8 @@ export default function CompanyPage({
         level: field("level"),
         location: field("location"),
       };
-      const entry = selected;
-      if (
-        company.roles.some(
-          (r) =>
-            r.id !== editing?.id &&
-            r.title.toLowerCase() === entry.title.toLowerCase() &&
-            r.level.toLowerCase() === entry.level.toLowerCase() &&
-            r.location.toLowerCase() === entry.location.toLowerCase(),
-        )
-      )
+      const key = roleKey(selected);
+      if (company.roles.some(r => r.id !== editing?.id && roleKey(r) === key))
         return setError("This role is already saved.");
     }
     if (selected) {
@@ -184,6 +191,7 @@ export default function CompanyPage({
             : company.roles.map((r) => (r.id === entry.id ? entry : r)),
       };
     }
+    const running = mode === "goal" && role ? processDraft.current : null;
     if (
       !save({
         ...plan,
@@ -191,16 +199,16 @@ export default function CompanyPage({
           c.id === company.id ? updated : c,
         ),
         selected: company.id,
-        selectedRole: selected?.id,
-      })
+        selectedRole: selected?.id ?? rememberedRole?.id,
+      }, running?.isCurrent() ? isCurrent => { running.isCurrent = isCurrent; } : undefined)
     )
       return setError("Could not save. Check browser storage and try again.");
     dialog.current?.close("saved");
     onSaved(
       mode === "goal" ? "Preparation goal saved." : "Target role saved.",
-      true,
+      mode !== "goal",
     );
-    void router.replace(targetUrl(updated, selected));
+    if (mode !== "goal") void router.replace(targetUrl(updated, selected));
   }
 
   const goalPanel = (
@@ -244,77 +252,78 @@ export default function CompanyPage({
     </div>
   );
   return (
-    <>
-      <Link href="/targets">
-        <ArrowLeft />
-        All targets
-      </Link>
-      <div className="actions identity">
-        <span
-          className="monogram"
-          aria-hidden="true"
-          style={
-            company.logo
-              ? { backgroundImage: "url(" + company.logo + ")" }
-              : undefined
-          }
-        >
-          {!company.logo &&
-            company.name
-              .trim()
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((w) => Array.from(w)[0])
-              .join("")
-              .toUpperCase()}
-        </span>
-        <h1 className="target-title" tabIndex={-1}>
-          {company.name}
-        </h1>
-        <button className="quiet" onClick={() => open("add")}>
-          <Plus />
-          Add role
-        </button>
+    <div className={styles.workspace}>
+      <Link href="/targets"><ArrowLeft /> All targets</Link>
+      <div className={styles.title}>
+        <div className="actions">
+          {company.logo && <span className="monogram" aria-hidden style={{backgroundImage:"url(" + company.logo + ")"}} />}
+          <h1 className="target-title" tabIndex={-1}>{company.name}</h1>
+          <span data-outcome={outcome}>{outcome}</span>
+        </div>
+        <div className="actions">
+          <Editor quiet title="Manage priority" action="Save priority" label={(company.priority ? company.priority + " priority" : "Priority") + " ▾"}
+            submit={get => context.update({...company,priority: priorities.find(p => p === get("priority"))})}>
+            <label>Priority<select name="priority" defaultValue={company.priority ?? ""}>
+              <option value="">Unset</option>{priorities.map(p => <option key={p}>{p}</option>)}
+            </select></label>
+          </Editor>
+          <Link className={styles.outline} href={targetUrl(company,role) + "&view=Openings"}>Find openings</Link>
+          <ApplicationEditor {...context} quick />
+        </div>
       </div>
-      <nav aria-label="Company views" className="company-views">
-        {["Overview", ...Object.keys(views)].map((v) => (
-          <Link
-            key={v}
-            href={
-              targetUrl(company, role) + (v === "Overview" ? "" : "&view=" + v)
-            }
-            aria-current={v === (View ? view : "Overview") ? "page" : undefined}
-          >
-            {v}
+      {company.cooldown && <small>{company.cooldown.reapply ? "Reapply " + company.cooldown.reapply : "Cooldown unconfirmed"} · {company.cooldown.scope} · {company.cooldown.source}</small>}
+      <nav aria-label="Company views" className={styles.tabs}>
+        {["Overview","Process","Questions","Applications","Runbook","Openings"].map(v => (
+          <Link key={v}
+            onNavigate={v === "Process" ? processLink.onNavigate :
+              v === "Overview" && role ? targetLink(navigation, company, role).onNavigate : undefined}
+            href={v === "Process" ? processLink.href + (processRole ? "" : "&view=Process") :
+              v === "Overview" ? targetUrl(company) : targetUrl(company,role) + "&view=" + v}
+            aria-current={v === view ? "page" : undefined}>
+            {v === "Process" ? "Interview Process" : v}
           </Link>
         ))}
       </nav>
       {View ? (
         <View key={company.id} {...context} />
+      ) : view === "Process" && !role ? (
+        <section className="panel">
+          <h2>Interview process</h2>
+          {company.roles.length ? company.roles.map(r => (
+            <Link key={r.id} {...targetLink(navigation,company,r)}>{roleName(r)}</Link>
+          )) : <p>Add a role to set up its expected interview stages.</p>}
+          <button onClick={() => open("add")}>Add role</button>
+        </section>
       ) : (
         <>
+          {!role && <CompanyOverview company={company} navigation={navigation} addRole={() => open("add")}
+            question={<Questions {...context} triggerOnly />} />}
           <div className="actions scopes">
+
             <Link
               {...targetLink(navigation, company)}
               aria-current={!role ? "page" : undefined}
             >
               Whole company
             </Link>
-            {company.roles.map((r) => (
+            {role && company.roles.map((r) => (
               <Link
                 key={r.id}
-                {...targetLink(navigation, company, r)}
-                aria-current={role?.id === r.id ? "page" : undefined}
+                {...(activeProcess && role.id === r.id ? activeProcess : targetLink(navigation, company, r))}
+                aria-current={role.id === r.id ? "page" : undefined}
               >
                 {roleName(r)}
               </Link>
             ))}
+            {role && <button className="quiet" onClick={() => open("add")}><Plus />Add role</button>}
+            {role && !linked && <button className="quiet" onClick={() => open("edit")}>Edit role</button>}
           </div>
           {role && (
             <InterviewProcess
               key={role.id}
               {...context}
               role={role}
+              processDraft={processDraft}
               goalPanel={goalPanel}
             />
           )}
@@ -327,11 +336,7 @@ export default function CompanyPage({
               </h2>
               <div className="actions">
                 <strong>{focus}</strong>
-                {role && !linked && (
-                  <button className="quiet" onClick={() => open("edit")}>
-                    Edit role
-                  </button>
-                )}
+
               </div>
               {!hasProcess && goalPanel}{" "}
               {!fresh && (
@@ -542,6 +547,6 @@ export default function CompanyPage({
           </div>
         </form>
       </dialog>
-    </>
+    </div>
   );
 }

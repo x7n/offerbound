@@ -2,7 +2,7 @@ import { useRouter } from "next/router";
 import { useLocalDate, useLocalTime } from "./LocalDate";
 import { useState } from "react";
 import Link from "next/link";
-import { ProcessEditor } from "./ProcessEditor";
+import { ProcessEditor, type ProcessRequest } from "./ProcessEditor";
 import { Editor, type Context } from "./CompanyEditor";
 import {
   interviewStatus,
@@ -196,7 +196,7 @@ function PracticeFields({
   );
 }
 export default function InterviewProcess(
-  props: Props & { goalPanel: React.ReactNode },
+  props: Props & { goalPanel: React.ReactNode; processDraft: React.RefObject<ProcessRequest | null> },
 ) {
   const { role, company, plan, update } = props;
   const today = useLocalDate();
@@ -298,6 +298,7 @@ export default function InterviewProcess(
             {practice(r)}
           </div>
         </div>
+        {template?.prep && <p className="response">{template.prep}</p>}
         {linked && <small>Historical round · Linked to {linked}</small>}
         {focused && selected && application ? (
           <p>
@@ -347,6 +348,38 @@ export default function InterviewProcess(
   }
   return (
     <div className="stack process">
+      <section className="panel">
+        <ProcessEditor {...props}>
+          {planned.length > 0 && (
+            <p>
+              {planned.filter((r) => r.attempts.length).length} of{" "}
+              {planned.length} expected interviews practiced · Proficiency
+              unassessed · Retention unknown
+            </p>
+          )}
+          {role.stages?.map((s, i) => (
+            <details open className="stage" key={s.id}>
+              <summary>
+                <span className="caption">
+                  Stage {i + 1}
+                  {s.order !== "Single" && " · " + s.order}
+                </span>
+                <strong> · {s.name}</strong>
+                {s.interviews.length > 1 && " · " + s.interviews.length + " interviews"}
+              </summary>
+              {s.interviews.map((r) =>
+                interview(rounds.find((x) => x.id === r.id)!, r),
+              )}
+            </details>
+          ))}
+        </ProcessEditor>
+        {rounds.length > expectedCount && (
+          <>
+            <h3>Different application rounds</h3>
+            {rounds.slice(expectedCount).map(r => interview(r))}
+          </>
+        )}
+      </section>
       {(expectedCount > 0 || rounds.length > 0) && (
         <div className="grid shortlist">
           <section className="panel">
@@ -398,35 +431,6 @@ export default function InterviewProcess(
           </section>
         </div>
       )}
-      <section className="panel">
-        <ProcessEditor {...props}>
-          {planned.length > 0 && (
-            <p>
-              {planned.filter((r) => r.attempts.length).length} of{" "}
-              {planned.length} expected interviews practiced · Proficiency
-              unassessed · Retention unknown
-            </p>
-          )}
-          {role.stages?.map((s, i) => (
-            <div className="stage" key={s.id}>
-              <span className="caption">
-                Stage {i + 1}
-                {s.order !== "Single" && " · " + s.order}
-              </span>
-              {(s.order !== "Single" || s.name !== s.interviews[0].name) && <h3>{s.name}</h3>}
-              {s.interviews.map((r) =>
-                interview(rounds.find((x) => x.id === r.id)!, r),
-              )}
-            </div>
-          ))}
-        </ProcessEditor>
-        {rounds.length > expectedCount && (
-          <>
-            <h3>Different application rounds</h3>
-            {rounds.slice(expectedCount).map(r => interview(r))}
-          </>
-        )}
-      </section>
     </div>
   );
 }

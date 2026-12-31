@@ -415,6 +415,11 @@ test.describe("UTC browser", () => {
     await expect(cards).toHaveCount(1);
     await expect(cards.locator("h2")).toHaveText("Design");
     await expect(cards.locator("time")).toContainText("09:00");
+    await page.goto("/targets?company=" + company.id);
+    await expect(page.getByRole("heading", { name: "Design", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: /Open round/ }).click();
+    await expect(page).toHaveURL(new RegExp("interview=" + tied[1].id + "$"));
+    await expect(page.locator('div[aria-current="true"]')).toContainText("Design");
   });
 
   test("Harbor Labs priorities follow the browser clock and retain linked practice", async ({ page }, info) => {
@@ -616,4 +621,20 @@ test("Today and Overview break equal preparation ties in saved appointment order
   await page.getByText("Open preparation").click();
   await expect(page).toHaveURL(new RegExp("interview=" + schedule[0].id + "#round-" + screen.id + "$"));
   await expect(page.locator(".process .next-up h2")).toHaveText("Screen");
+  const overview = "/targets?company=" + company.id;
+  await page.goto(overview);
+  const open = page.getByRole("link", { name: /Open round/ });
+  await expect(open).toHaveAttribute("href", new RegExp("interview=" + schedule[0].id + "$"));
+  const practice = [{
+    id: id(), role: role.id, round: screen.id, name: "Screen", prompt: "Introduce yourself",
+    kind: "New practice", source: "Self", date: "2034-12-30", assistance: "", notes: "Completed",
+  }];
+  await page.evaluate(({ key, practice }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].practice = practice;
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, practice });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Panel", exact: true })).toBeVisible();
+  await expect(open).toHaveAttribute("href", new RegExp("interview=" + schedule[1].id + "$"));
 });

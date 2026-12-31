@@ -3,7 +3,7 @@ import { z } from "zod";
 import { normalizeName } from "./NameLookup";
 import type { Company, Plan, Role } from "./plan";
 
-import { postingLink, publicJSON } from "./greenhouse";
+import { postingLink, postingTitle, publicJSON } from "./greenhouse";
 export { postingLink };
 
 const job = z.object({
@@ -13,7 +13,7 @@ const job = z.object({
     .string()
     .transform(normalizeName)
     .pipe(z.string().min(1).max(100)),
-  title: z.string().transform(normalizeName).pipe(z.string().min(1).max(100)),
+  title: postingTitle,
   content: z.string(),
   location: z.object({ name: z.string().trim().nullish() }).nullish(),
 });
@@ -46,11 +46,13 @@ function description(content: string) {
     .join("\n");
 }
 
-export async function readPosting(source: string) {
+export async function readPosting(source: string, mode: "capture" | "description" = "capture") {
   const link = postingLink(source);
   if (!link?.endpoint) return;
   const data = job.parse(await publicJSON(link.endpoint, 512 * 1024));
   if (
+    // Capture can create a role from the title. Description reads keep the saved role.
+    (mode === "capture" && data.title.length > 100) ||
     data.id !== link.id ||
     postingLink(data.absolute_url)?.source !== link.source
   )

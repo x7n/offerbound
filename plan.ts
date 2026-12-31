@@ -116,8 +116,10 @@ const attempt = z.object({
     .default([])
     .transform((records) => records.sort(newestFirst)),
 });
+export const answerRubrics = z.partialRecord(prompt.shape.type, z.string().trim().min(1));
 const schema = z
   .object({
+    answerRubrics: answerRubrics.optional(),
     documents: documents.optional(),
     monitor: identity.optional(),
     restoreId: z.uuid().optional(),
@@ -228,7 +230,7 @@ export function defaultModel(plan: Pick<Plan, "connections" | "tests" | "profile
 export type Workspace = {
   plan: Plan;
   isCurrent: () => boolean;
-  save: (next: Plan) => boolean;
+  save: (next: Plan, onCommit?: (isCurrent: () => boolean) => void) => boolean;
 };
 
 const tenantKey = "offerbound.watch.tenant";
@@ -357,7 +359,7 @@ export function readWorkspace(
     return {
       plan,
       isCurrent,
-      save(next) {
+      save(next, onCommit) {
         try {
           const parsed = schema.safeParse(next);
           if (!parsed.success || !isCurrent()) return false;
@@ -388,6 +390,7 @@ export function readWorkspace(
             if (!isCurrent()) return false;
             localStorage.setItem(generationKey, id);
           } else if (!writeWorkspace(isCurrent, generationPlan(previous), serialized)) return false;
+          onCommit?.(() => readPlanStorage() === serialized);
           notifyPlanChange();
           return true;
         } catch {

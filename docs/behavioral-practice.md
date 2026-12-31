@@ -2,7 +2,9 @@
 
 This slice of [#14](https://github.com/x7n/offerbound/issues/14) covers private
 questions and behavioral practice. See also [system design
-practice](system-design-practice.md). Coding stays authoring-only.
+practice](system-design-practice.md). The [company workspace
+guide](../README.md#company-workspace) lists which question types support
+practice.
 Public changes belong in
 [#17](https://github.com/x7n/offerbound/issues/17).
 
@@ -23,10 +25,10 @@ Public changes belong in
 
 ## Launch and persistence
 
-- QB-1 and QB-2. Type and Role default to All on one row. Match both filters,
-  including company-wide prompts for any role. Trim-check the prompt, preserve
-  formatting and snapshot its type, details, selected criteria and version.
-  Empty role lists mean all roles in this company.
+- QB-1 and QB-2. Standalone company browsing defaults to all types and
+  roles. Trim-check the prompt, preserve formatting and snapshot its type,
+  details, source, tags, selected criteria and version. Empty role lists
+  mean all roles in this company.
 - QB-3 and QB-4. Select a prompt or its practice button to open the
   saved draft or start writing immediately ([#70](https://github.com/x7n/offerbound/issues/70)).
   Back to questions restores the list and filters. A shared prompt keeps
@@ -50,7 +52,8 @@ Public changes belong in
   scoring and restarting saved answers. Retrying a failed assessment
   requires fresh approval. If only local storage failed, Retry saving
   keeps the result without another assessment request.
-- PH-2. All completed sessions appear under the question. Only round launches
+- PH-2. See the [company workspace guide](../README.md#company-workspace)
+  for finding past submissions when filters hide a question. Only round launches
   also write a practice record for that exact role and interview in the same
   transaction. Drafts and standalone sessions add no round coverage. An
   unassessed response can count toward coverage. Evaluation never changes

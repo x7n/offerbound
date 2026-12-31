@@ -59,6 +59,7 @@ function merge(plan: Plan, data: Incoming["data"]): Plan {
   const next: Plan = {
     ...plan,
     companies: Array.from(companies.values()),
+    answerRubrics: data.answerRubrics ? { ...data.answerRubrics, ...plan.answerRubrics } : plan.answerRubrics,
     questions: optional(plan.questions, data.questions),
     standaloneRoles: append(plan.standaloneRoles, data.standaloneRoles),
     attempts: append(plan.attempts, data.attempts.map(({ catalogVersion, assessments, ...a }) => {

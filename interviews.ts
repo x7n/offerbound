@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Company, Plan, Role } from "./plan";
 
 import { formats, roundTypes, specialties, minutes } from "./processDraft";
-export { formats, roundTypes };
+export { roundTypes };
 export const statuses = [
   "Applied",
   "Recruiter screen",
@@ -17,20 +17,26 @@ export const statuses = [
 ] as const;
 const name = z.string().trim().min(1);
 const nonblank = z.string().regex(/\S/);
-const round = z.object({
+const legacyRound = z.object({
   id: z.uuid(), name, type: z.enum(roundTypes),
   specialty: z.enum(specialties).optional(),
   minutes: minutes.optional(),
 });
-export const stage = z
+export const legacyStage = z
   .object({
     id: z.uuid(),
     name,
     order: z.enum(["Single", "Parallel", "Flexible"]),
-    interviews: z.array(round).min(1),
+    interviews: z.array(legacyRound).min(1),
   })
   .refine((s) => s.order !== "Single" || s.interviews.length === 1);
+const round = legacyRound.extend({ prep: z.string().optional() });
+export const stage = legacyStage.safeExtend({
+  interviews: z.array(round).min(1),
+});
+export const references = ["Culture & values", "Terminology", "Technology"] as const;
 export const signal = z.object({
+  reference: z.enum(references).optional(),
   id: z.uuid(),
   name,
   example: z.string().optional(),
@@ -38,6 +44,7 @@ export const signal = z.object({
   notes: z.string(),
 });
 const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]);
+export const questionTypes = [...formats, "Recruiter Screen"] as const;
 export const legacyPrompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
@@ -51,6 +58,9 @@ export const legacyPrompt = z.object({
   roles: z.array(z.uuid()),
 });
 export const prompt = legacyPrompt.extend({
+  type: z.enum(questionTypes),
+  source: z.string().optional(),
+  tags: z.array(z.object({ id: z.uuid(), label: name })).optional(),
   weights: z.partialRecord(level, z.record(z.string(), z.number().positive().max(100))).optional(),
 }).refine(q => {
   if (!q.weights) return true;
@@ -195,10 +205,14 @@ export type Application = z.infer<typeof application>;
 export type Scheduled = z.infer<typeof scheduled>;
 export type Practice = z.infer<typeof practice>;
 
+export function canPractice(question: Prompt) {
+  return question.type !== "Coding" && question.type !== "Recruiter Screen";
+}
+
 export function startPractice(
   scope: Pick<Session, "question" | "role" | "round" | "label">,
 ): Session | undefined {
-  if (scope.question.type === "Coding") return;
+  if (!canPractice(scope.question)) return;
   return {
     ...scope,
     question: scope.question.type === "Behavioral" ? scope.question : { ...scope.question, criteria: undefined },
@@ -258,9 +272,12 @@ export function slot(item: Pick<Scheduled, "date" | "time">) {
   return item.date + (item.time ? " · " + item.time : "");
 }
 
+export function activeApplication(app: Application) {
+  return app.status !== "Closed" && app.status !== "Accepted";
+}
+
 export function activeInterview(app: Application, item: Scheduled, today: string, now: string) {
-  return !item.completed && !item.cancelled && app.status !== "Closed" &&
-    app.status !== "Accepted" && (item.date > today ||
+  return !item.completed && !item.cancelled && activeApplication(app) && (item.date > today ||
       (item.date === today && (!item.time || item.time >= now)));
 }
 
@@ -405,6 +422,42 @@ export function questionBank(plan: Plan, company?: Company) {
   return [...records.values()];
 }
 
+function roundPractice(company: Company, roleId: string, roundId: string, records: ReturnType<typeof history>) {
+  const links = new Set(
+    company.reuse?.filter((l) => l.round === roundId).map((l) => l.attempt),
+  );
+  const attempts = records.filter(
+    (p) =>
+      (p.company === company.id && p.role === roleId && p.round === roundId) ||
+      links.has(p.id),
+  );
+  const draft = company.practice?.find((p) => p.round === roundId && p.paused);
+  const draftPrompt =
+    draft?.prompt ??
+    company.sessions?.find(
+      (s) => !s.finished && s.round === roundId && s.role === roleId,
+    )?.question.text;
+  return { attempts, draft, draftPrompt };
+}
+
+export function nextAppointment(company: Company, plan: Plan, today: string, now: string) {
+  const tied: { app: Application; schedule: Scheduled }[] = [];
+  for (const app of company.applications ?? []) {
+    for (const schedule of app.schedule) {
+      if (!activeInterview(app, schedule, today, now)) continue;
+      const order = compareSlots(schedule, tied[0]?.schedule);
+      if (order < 0) tied.length = 0;
+      if (order <= 0) tied.push({ app, schedule });
+    }
+  }
+  if (tied.length < 2) return tied[0];
+  const records = history(plan);
+  return tied.map(({ app, schedule }, order) => ({
+    app, schedule, order,
+    round: roundPractice(company, app.role, schedule.expected ?? schedule.id, records),
+  })).sort(comparePreparation)[0];
+}
+
 export function preparation(
   company: Company,
   role: Role,
@@ -438,14 +491,6 @@ export function preparation(
         type: "Other" as const,
       })),
   ].map((r) => {
-    const links = new Set(
-      company.reuse?.filter((l) => l.round === r.id).map((l) => l.attempt),
-    );
-    const attempts = records.filter(
-      (p) =>
-        (p.company === company.id && p.role === role.id && p.round === r.id) ||
-        links.has(p.id),
-    );
     const original = dates.find((s) => s.id === r.id);
     const schedule = dates
       .filter((s) => (s.expected ?? s.id) === r.id && s.active)
@@ -455,13 +500,7 @@ export function preparation(
         (q.type === r.type || r.type === "Other") &&
         (!q.roles.length || q.roles.includes(role.id)),
     );
-    const draft = company.practice?.find((p) => p.round === r.id && p.paused);
-    const draftPrompt =
-      draft?.prompt ??
-      company.sessions?.find(
-        (s) => !s.finished && s.round === r.id && s.role === role.id,
-      )?.question.text;
-    return { ...r, attempts, original, schedule, questions, draft, draftPrompt };
+    return { ...r, original, schedule, questions, ...roundPractice(company, role.id, r.id, records) };
   });
   const next = rounds
     .filter((r) => r.schedule || !r.original)

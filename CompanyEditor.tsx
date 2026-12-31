@@ -47,19 +47,25 @@ export function CompanyEditors({ children }: { children: ReactNode }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Draft>();
+  const [generation, setGeneration] = useState(0);
   useEffect(() => {
     if (draft) dialog.current?.showModal();
   }, [draft]);
   return (
-    <OpenEditor.Provider value={setDraft}>
+    <OpenEditor.Provider value={(next) => {
+      // Isolate each editor from queued close events and fields of its predecessor.
+      setGeneration(value => value + 1);
+      setError("");
+      setDraft(next);
+    }}>
       {children}
       <dialog
+        key={generation}
         ref={dialog}
         aria-label={draft?.title}
         onCancel={(event) => { if (saving) event.preventDefault(); }}
         onClose={() => {
           setDraft(undefined);
-          setError("");
         }}
       >
         {draft && (

@@ -55,6 +55,7 @@ download and comparison, even with a valid file. Keep the original resume
 and its saved versions while those links exist.
 
 - Companies and roles retain IDs, goals, stages and expected interviews.
+  Only version 2 supports optional interview prep notes.
   Preview checks the combined workspace for duplicate company names and
   standalone role titles, ignoring case and extra whitespace. Roles within
   one company must differ in title, level or location.
@@ -77,14 +78,21 @@ and its saved versions while those links exist.
   nested. Starter catalog responses remain in `attempts`.
 - Private questions, practice sessions with question snapshots and interview
   practice entries retain their IDs. Each question version must be consistent
-  across sessions. Behavioral sessions can include pasted or linked stories.
+  across sessions. Recruiter Screen questions require version 2, as do
+  optional sources and shared tags on questions and snapshots. Sources and
+  ordered tag IDs and labels must agree for the same question version.
+  Within a question, tag IDs and case-insensitive labels must be unique.
+  Across questions and snapshots in the combined workspace, each tag ID
+  must keep one label ignoring case. Different IDs can share a label.
+  Behavioral sessions can include pasted or linked stories.
   For System Design, version 1 includes only saved answer text and private
   question focus areas. Topics, checks, priorities and guidance for Junior,
   Senior and Staff must match in order across snapshots of the same question
   version. Older questions and sessions may omit focus. Version 1 omits
-  diagrams, structured design fields, and feedback reports. Coding questions can
-  have independent practice logs but no sessions. Role selections must be
-  unique. Only Behavioral questions can select criteria, each once from
+  diagrams, structured design fields, and feedback reports. Only Behavioral
+  and System design questions support answer sessions. Coding questions
+  can still have independent practice logs. Role selections must be unique.
+  Only Behavioral questions can select criteria, each once from
   the evaluation rubric. Round sessions must match the expected role and
   format (Other accepts either session type). A finished round session
   requires a matching practice entry with the same ID. Independent logs
@@ -150,14 +158,18 @@ Downloads use version 2. It extends the five required version 1 arrays.
   including priority, archive status, pursuit outcome and cooldown scope,
   date and source. Differences in these details count as company conflicts
   even when the list does not display the source.
-- Companies can include runbook signals and revision, and links to reused
-  practice. Private questions and their snapshots can carry level weights
+- Version 2 stores customized criteria in the optional `answerRubrics`
+  field, keyed by question type. Different customizations for the same
+  type count as a conflict.
+- Companies can include runbook signals (including company references),
+  the runbook revision and links to reused practice.
+  Private questions and their snapshots can carry level weights
   for the [applicable scoring names](../runbook.ts). Sessions can include
   guided answers, target levels, behavioral evaluations, story references,
   structured design answers, vector diagrams and feedback reports.
   New submissions record the target identity at submission. Older records
   may omit it. Drafts keep rewrite history. New submissions keep rewrite
-  receipts and the final answer.
+  receipts and the final answer. History travels with the owning record.
   Behavioral evaluations interrupted between requests can retain successful
   findings when more checks remained. Inspection checks reconstructible
   requests against the editor's input limits, including remaining known

@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { z } from "zod";
-import { postingLink, publicJSON, source } from "../greenhouse.ts";
+import type { z } from "zod";
+import { parseBoard, publicJSON, source } from "../greenhouse.ts";
 import {
   frequencies,
   type Config,
@@ -10,30 +10,12 @@ import {
   type syncRequest,
 } from "../watches.ts";
 
-const boardResponse = z.object({
-  jobs: z.array(
-    z.object({
-      id: z.int().positive().max(999999999999999),
-      title: z.string().trim().min(1).max(500),
-      absolute_url: z.string(),
-    }),
-  ),
-  meta: z.object({ total: z.int() }).optional(),
-});
-
 export async function readBoard(board: string) {
   const data = await publicJSON(
     `https://boards-api.greenhouse.io/v1/boards/${board}/jobs`,
     8 * 1024 * 1024,
   );
-  const { jobs, meta } = boardResponse.parse(data);
-  if (meta && meta.total !== jobs.length) throw Error("Incomplete board");
-  return jobs.map((job) => {
-    const url = source(board, job.id);
-    if (postingLink(job.absolute_url)?.source !== url)
-      throw Error("Unsupported board");
-    return { source: url, title: job.title.replace(/\s+/g, " ") };
-  });
+  return parseBoard(board, data).map(({ source, title }) => ({ source, title }));
 }
 
 type Watch = Report & { config: Config };

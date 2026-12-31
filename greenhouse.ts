@@ -1,3 +1,11 @@
+import { z } from "zod";
+
+export function boardFromUrl(url: string) {
+  return /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([a-z0-9_-]{1,100})\/?$/i.exec(
+    url.trim(),
+  )?.[1];
+}
+
 export function source(board: string, id: number) {
   return `https://job-boards.greenhouse.io/${board}/jobs/${id}`;
 }
@@ -21,6 +29,31 @@ export function postingLink(input: string) {
     endpoint: `https://boards-api.greenhouse.io/v1/boards/${board}/jobs/${id}`,
     id: Number(id),
   };
+}
+
+export const postingTitle = z.string().trim().transform(title => title.replace(/\s+/g, " ")).pipe(z.string().min(1).max(500));
+
+const boardResponse = z.object({
+  jobs: z.array(
+    z.object({
+      id: z.int().positive().max(999999999999999),
+      title: postingTitle,
+      absolute_url: z.string(),
+      location: z.unknown().optional(),
+    }),
+  ),
+  meta: z.object({ total: z.int() }).optional(),
+});
+
+export function parseBoard(board: string, data: unknown) {
+  const { jobs, meta } = boardResponse.parse(data);
+  if (meta && meta.total !== jobs.length) throw Error("Incomplete board");
+  return jobs.map((job) => {
+    const url = source(board, job.id);
+    if (postingLink(job.absolute_url)?.source !== url)
+      throw Error("Unsupported board");
+    return { source: url, location: job.location, title: job.title };
+  });
 }
 
 export async function publicJSON(endpoint: string, limit: number) {

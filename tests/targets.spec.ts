@@ -314,8 +314,11 @@ test("company composer, fresh readiness and grounded role suggestions", async ({
   await company.fill("Airbnb");
   await page.getByText("Save target").click();
   await expect(page.getByRole("heading", { name: "Airbnb" })).toBeFocused();
-  await expect(page.getByText("No goal yet", { exact: true })).toBeInViewport();
-  await expect(page.getByText("Proficiency unassessed")).toBeInViewport();
+  // The first screen now starts with the company setup guide.
+  await expect(page.getByRole("heading", { name: "Get started" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Add role" })).toBeInViewport();
+  await expect(page.getByText("No goal yet", { exact: true })).toBeVisible();
+  await expect(page.getByText("Proficiency unassessed")).toBeVisible();
   await expect(page.getByText("Set a goal")).toHaveCount(1);
   await fit(page);
   await page.screenshot({ path: info.outputPath("fresh.png"), fullPage: true });

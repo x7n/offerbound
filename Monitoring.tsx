@@ -1,3 +1,4 @@
+import { boardFromUrl } from "./greenhouse";
 import { usePreferences } from "./LocalDate";
 import Link from "next/link";
 import {
@@ -342,10 +343,7 @@ export function Controls({ company, update, plan }: Context) {
           onSubmit={async (e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
-            const board =
-              /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([a-z0-9_-]{1,100})\/?$/i.exec(
-                String(data.get("board")).trim(),
-              )?.[1];
+            const board = boardFromUrl(String(data.get("board")));
             if (!board)
               return setError(
                 "Enter a hosted Greenhouse board URL without a job path or query.",

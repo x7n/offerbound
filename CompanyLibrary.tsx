@@ -1,8 +1,9 @@
+import { ReferenceSettings } from "./ReferenceSettings";
 import { DesignFocus } from "./DesignFocus";
 import { focus, level } from "./design";
 import { useRouter } from "next/router";
 import Link from "next/link";
-import { matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
+import { canPractice, matchesDraft, roundLabel, startPractice, type Session } from "./interviews";
 import { targetUrl } from "./readiness";
 import { categoryLabels, criteria, scoringNames } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
@@ -10,12 +11,12 @@ import { pinDrafts, restartDraft } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useEffect, useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
-import { questionBank, formats, provenance, type Prompt } from "./interviews";
+import { questionBank, questionTypes, provenance, type Prompt } from "./interviews";
 import { roleLabel, roleName } from "./readiness";
 import type { Company, Workspace } from "./plan";
 
 type Signal = NonNullable<Company["signals"]>[number];
-export function Runbook({ company, update }: Context) {
+export function Runbook({ company, update, plan, save }: Context & Pick<Workspace,"save">) {
   function editor(signal?: Signal) {
     return (
       <Editor
@@ -69,6 +70,8 @@ export function Runbook({ company, update }: Context) {
     );
   }
   return (
+    <div className="stack">
+    <ReferenceSettings {...{company,update,plan,save}} />
     <section className="panel">
       <div className="actions spread">
         <h2>Runbook · v{company.runbookVersion ?? 1}</h2>
@@ -78,7 +81,7 @@ export function Runbook({ company, update }: Context) {
         Keep culture and evaluation signals here for every role at{" "}
         {company.name}. Saved locally in this browser profile.
       </p>
-      {company.signals?.map((s) => (
+      {company.signals?.filter((s,i,all) => !s.reference || all.findIndex(other => other.reference === s.reference) !== i).map((s) => (
         <article className="record" key={s.id}>
           <div className="actions spread">
             <strong>{s.name}</strong>
@@ -89,17 +92,19 @@ export function Runbook({ company, update }: Context) {
           <small>Example · {s.example || "None recorded"}</small>
         </article>
       ))}
-    </section>
+    </section></div>
   );
 }
 const categoryNames = new Map(Object.entries(categoryLabels));
 const labels = {
+  "Recruiter Screen": ["Recruiter prompt","Context (optional)"],
   Behavioral: ["Prompt"],
   "System design": ["Design prompt", "Constraints or areas to probe"],
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
-function QuestionFields({ company, q, names }: { company?: Company; q?: Prompt; names: Map<string, string> }) {
-  const [categories, setCategories] = useState<string[]>(q?.type === "Behavioral" ? q.categoryIds ?? [] : []);
+function QuestionFields({ company, q, names, tags }: { tags: Map<string,string>; company?: Company; q?: Prompt; names: Map<string, string> }) {
+  const [selectedTags,setTags] = useState(q?.tags?.map(t => t.label) ?? []);
+  const [categories, setCategories] = useState<string[]>(q?.categoryIds ?? []);
   const [all, setAll] = useState(q?.companies === "all" || (!q && !company));
   const [companies, setCompanies] = useState(Array.isArray(q?.companies) ? q.companies : company ? [company.id] : []);
   const [roles, setRoles] = useState(q?.roles ?? []);
@@ -118,7 +123,7 @@ function QuestionFields({ company, q, names }: { company?: Company; q?: Prompt; 
           value={type}
           onChange={(e) => setType(e.target.value as Prompt["type"])}
         >
-          {formats.map((f) => (
+          {questionTypes.map((f) => (
             <option key={f}>{f}</option>
           ))}
         </select>
@@ -149,6 +154,7 @@ function QuestionFields({ company, q, names }: { company?: Company; q?: Prompt; 
           detail={detail}
         />
       )}
+      <label>Source (optional)<input name="source" defaultValue={q?.source} /></label>
       {type === "Behavioral" && (
         <fieldset className="question-field">
           <legend>Categories <small>Optional</small></legend>
@@ -156,6 +162,11 @@ function QuestionFields({ company, q, names }: { company?: Company; q?: Prompt; 
             selected={categories} onChange={setCategories} />
         </fieldset>
       )}
+      <fieldset className="question-field">
+        <legend>Shared category tags</legend>
+        <QuestionTags name="tags" options={tags} selected={selectedTags} onChange={setTags} />
+        <small>Choose a shared tag or enter a new one.</small>
+      </fieldset>
       <fieldset className="question-field">
         <legend>Companies</legend>
         {!all && <QuestionTags name="companies" options={names} selected={companies} onChange={setCompanies} />}
@@ -184,22 +195,18 @@ function QuestionFields({ company, q, names }: { company?: Company; q?: Prompt; 
         </details>
       )}
       {!!company?.roles.length && (all || companies.includes(company.id)) && (
-        <details className="question-roles" open={type !== "Behavioral" || !!q?.roles.length}>
-          <summary>Roles at {company.name}</summary>
-          <small>Leave unchecked for company-wide use.</small>
-          {company.roles.map(r => (
-            <label key={r.id} className="check">
-              <input type="checkbox" name="roles" value={r.id} checked={roles.includes(r.id)}
-                onChange={event => setRoles(event.target.checked ? [...roles, r.id] : roles.filter(id => id !== r.id))} />
-              {roleName(r)}
-            </label>
-          ))}
-        </details>
+        <fieldset className="question-field">
+          <legend>Roles at {company.name} (optional)</legend>
+          <QuestionTags name="roles" options={new Map(company.roles.map(r => [r.id,roleName(r)]))}
+            selected={roles} onChange={setRoles} />
+          <small>Leave empty for company-wide use.</small>
+        </fieldset>
       )}
     </>
   );
 }
 type BankProps = Pick<Workspace, "plan" | "save"> & {
+  triggerOnly?: boolean;
   company?: Company;
   update?: Context["update"];
 };
@@ -251,7 +258,7 @@ function resumeDraft(sessions: Session[], owner: Company | undefined, scope: Dra
   return matches.find(s => s.id === restarted) ?? matches.find(s => s.id === selected) ?? matches.at(-1);
 }
 
-export function Questions({ company, plan, save, update }: BankProps) {
+export function Questions({ company, plan, save, update, triggerOnly }: BankProps) {
   const router = useRouter();
   const { query, pathname } = router;
   const global = pathname === "/practice";
@@ -261,19 +268,46 @@ export function Questions({ company, plan, save, update }: BankProps) {
   const role = round || global ? target?.id ?? "" :
     String(query.bankRole ?? (query.filterRole === "1" ? target?.id ?? "" : ""));
   const type = round && round.type !== "Other" ? round.type : String(query.type ?? "");
-  const category = global ? String(query.category ?? "") : "";
+  const requestedCategory = String(query.category ?? "");
   const label = round && target ? roundLabel(target, round) : "Standalone";
   const entries = questionBank(plan, company);
+  // Two independent backups may contain different IDs for the same tag.
+  // Match by label across imports, but keep the original IDs when editing.
+  const tags = new Map<string, {id:string;label:string}>();
+  const labelsById = new Map<string,string>();
+  const bank = questionBank(plan);
+  const snapshots = (company ?? plan).sessions ?? [];
+  for (const {question} of [...bank, ...snapshots]) {
+    for (const tag of question.tags ?? []) {
+      const key = tag.label.toLowerCase();
+      labelsById.set(tag.id,key);
+      if (!tags.has(key)) tags.set(key,tag);
+    }
+  }
+  const filters = new Map(categoryNames);
+  const tagOptions = new Map<string, string>();
+  for (const { id, label } of tags.values()) {
+    filters.set(id, label + " · Shared tag");
+    tagOptions.set(label, label);
+  }
+  const filterTag = labelsById.get(requestedCategory);
+  const category = filterTag ? tags.get(filterTag)!.id :
+    categoryNames.has(requestedCategory) ? requestedCategory : "";
+  function inCategory(q:Prompt) {
+    return !category || q.categoryIds?.some(id => id === category) ||
+      q.tags?.some(tag => tag.label.toLowerCase() === filterTag);
+  }
+  const companyWide = !global && !round && query.companyWide === "1";
   const visible = entries.filter(({ question: q }) =>
     (!type || type === q.type) &&
-    (!category || q.categoryIds?.some(id => id === category)) &&
+    inCategory(q) && (!companyWide || !q.roles.length) &&
     (!role || !q.roles.length || q.roles.includes(role)));
-  const currentIds = new Set(entries.map(({ question }) => question.id));
+  const visibleIds = new Set(visible.map(({ question }) => question.id));
   const historical = (company ?? plan).sessions?.filter(s =>
-    s.finished && !currentIds.has(s.question.id) &&
+    s.finished && !visibleIds.has(s.question.id) &&
     (!round || s.round === round.id) && (!role || role === s.role) &&
     (!type || type === s.question.type) &&
-    (!category || s.question.categoryIds?.some(id => id === category))) ?? [];
+    inCategory(s.question) && (!companyWide || !s.question.roles.length)) ?? [];
   const drafts = (company ?? plan).sessions?.filter(s => !s.finished && s.round === round?.id) ?? [];
   function scope(question: Prompt) {
     return { question, round: round?.id, role: role || undefined };
@@ -400,6 +434,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
             const kept = Object.entries(group).filter(([name]) => names.includes(name));
             if (kept.length) weights[target] = Object.fromEntries(kept);
           }
+          const selectedTags = data.getAll("tags").map(String);
           const questions = put((owner ?? plan).questions, {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
@@ -408,19 +443,30 @@ export function Questions({ company, plan, save, update }: BankProps) {
               criteria,
               companies,
               categoryIds,
+              tags: selectedTags.length ? selectedTags.map(label =>
+                q?.tags?.find(tag => tag.label.toLowerCase() === label.toLowerCase()) ??
+                tags.get(label.toLowerCase()) ?? { id: crypto.randomUUID(), label }) : undefined,
+              source: get("source") || undefined,
               type,
               text: get("text"),
               detail: get("detail"),
               roles: owner && (companies === "all" || companies.includes(owner.id))
                 ? data.getAll("roles").map(String) : q?.roles ?? [],
           });
-          return owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
+          const saved = owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
+          if (saved && filterTag && q?.tags?.some(tag => tag.id === requestedCategory) &&
+              !selectedTags.some(label => label.toLowerCase() === filterTag)) {
+            const remaining = [...bank.filter(({question}) => question.id !== q.id), ...snapshots].flatMap(({ question }) => question.tags ?? []);
+            void replace({ category: remaining.find(tag => tag.label.toLowerCase() === filterTag)?.id });
+          }
+          return saved;
         }}
       >
-        <QuestionFields company={owner} q={q} names={names} />
+        <QuestionFields tags={tagOptions} company={owner} q={q} names={names} />
       </Editor>
     );
   }
+  if (triggerOnly) return editor(company);
   return (
     <section className="panel question-list">
       <div className="actions spread">
@@ -455,6 +501,24 @@ export function Questions({ company, plan, save, update }: BankProps) {
             {plan.companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>}
+        {!global && company && <label>
+          Role
+          <select
+            disabled={!!round}
+            aria-label="Filter by role"
+            value={companyWide ? "wide" : role}
+            onChange={e => void replace({ bankRole: e.target.value === "wide" ? undefined : e.target.value || undefined,
+              companyWide:e.target.value === "wide" ? "1" : undefined, filterRole: undefined })}
+          >
+            <option value="">All roles</option>
+            <option value="wide">Company-wide only</option>
+            {company.roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {roleName(r)}
+              </option>
+            ))}
+          </select>
+        </label>}
         <label>
           Type
           <select
@@ -462,10 +526,10 @@ export function Questions({ company, plan, save, update }: BankProps) {
             aria-label="Filter by type"
             value={type}
             onChange={e => void replace({ type: e.target.value || undefined,
-              category: e.target.value && e.target.value !== "Behavioral" ? undefined : category || undefined })}
+              category: global && e.target.value && e.target.value !== "Behavioral" ? undefined : category || undefined })}
           >
             <option value="">All types</option>
-            {formats.map((f) => (
+            {questionTypes.map((f) => (
               <option key={f}>{f}</option>
             ))}
           </select>
@@ -477,29 +541,20 @@ export function Questions({ company, plan, save, update }: BankProps) {
             <option value="">All categories</option>
             {Array.from(categoryNames, ([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
-        </label> : company && <label>
-          Role
-          <select
-            disabled={!!round}
-            aria-label="Filter by role"
-            value={role}
-            onChange={e => void replace({ bankRole: e.target.value || undefined, filterRole: undefined })}
-          >
-            <option value="">All roles</option>
-            {company.roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {roleName(r)}
-              </option>
-            ))}
-          </select>
-        </label>}
+        </label> : <details open={!!category || undefined}>
+          <summary>More filters{category ? " · " + filters.get(category) : ""}</summary>
+          <QuestionTags name="categoryFilter" options={filters} labelsById={labelsById} selected={category ? [category] : []}
+            onChange={ids => void replace({category:ids.at(-1)})} />
+        </details>}
       </div>
+      {!global && !round && (category || role || type || companyWide) && <button className="quiet"
+        onClick={() => void replace({bankRole:undefined, filterRole:undefined,companyWide:undefined,type:undefined,category:undefined})}>Clear filters</button>}
       {drafts
         ?.filter(
           (s) =>
             (!role || s.role === role) &&
             (!type || type === s.question.type) &&
-            (!category || s.question.categoryIds?.some(id => id === category)) &&
+            inCategory(s.question) && (!companyWide || !s.question.roles.length) &&
             !visible.some(({ question }) => matchesDraft(s, scope(question))),
         )
         .map((s) => (
@@ -522,6 +577,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
             (s) => s.finished && s.question.id === q.id,
           ) ?? [];
         const saved = resumeDraft(drafts, company, scope(q));
+        const eligible = canPractice(q);
         const restricted = !!q.roles.length && !role && !saved;
         const count = history.length + (past?.length ?? 0);
         return (
@@ -530,7 +586,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
               <span className="caption">{q.type}</span>
               {editor(owner, original)}
             </div>
-            {q.type === "Coding" || restricted ? (
+            {!eligible || restricted ? (
               <strong className="response">{q.text}</strong>
             ) : (
               <button
@@ -541,17 +597,19 @@ export function Questions({ company, plan, save, update }: BankProps) {
                 {q.text}
               </button>
             )}
+            {q.source && <small>Source · {q.source}</small>}
             {q.detail && <p className="response">{q.detail}</p>}
+            {!!q.tags?.length && <div className="question-tags">{q.tags.map(tag => <small key={tag.id}>{tag.label}</small>)}</div>}
             {!!q.categoryIds?.length && <div className="question-tags">
               {q.categoryIds.map(id => <small key={id}>{categoryLabels[id]}</small>)}
             </div>}
             <small>
               {q.companies === "all" ? "All companies"
                 : q.companies?.map(id => names.get(id)).join(", ") ?? (global ? owner?.name : "Company-wide")}
-              {!restricted && !!q.roles.length && owner && " · " + owner.roles
+              {!!q.roles.length && owner && " · " + owner.roles
                 .filter(r => q.roles.includes(r.id)).map(roleName).join(" / ")}
             </small>
-            {q.type !== "Coding" && (restricted && owner ? (
+            {eligible && (restricted && owner ? (
               <div className="actions">
                 <small>Choose a role at {owner.name}</small>
                 {owner.roles.filter(r => q.roles.includes(r.id)).map(r =>

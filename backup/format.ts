@@ -1,10 +1,10 @@
 import { compose, pinnedTarget, practiceTarget } from "../answer";
 import { targetFields } from "../targetList";
-import { normalizeName } from "../NameLookup";
+import { normalizeName, roleKey } from "../NameLookup";
 import { defaults } from "../preferences";
 import { z } from "zod";
-import { practiceAssistance, reuse, signal, application, opening, practice, legacyPrompt, prompt, session, stage, type Round } from "../interviews";
-import { newestFirst, questions, type Plan } from "../plan";
+import { practiceAssistance, reuse, signal, application, opening, practice, legacyPrompt, prompt, session, legacyStage, stage, type Round } from "../interviews";
+import { answerRubrics, newestFirst, questions, type Plan } from "../plan";
 import { criteria } from "../runbook";
 import { followedRole, preferences } from "../watches";
 import { assessments, consistentBehavior, consistentDesign, consistentStatus, consistentTarget, history, runbookHistory } from "./history";
@@ -15,12 +15,20 @@ const text = z.string();
 const goal = z.object({
   id, date: z.iso.date().optional(), hours: z.number().min(0.5).max(80).multipleOf(0.5).optional(),
 }).refine(g => g.date !== undefined || g.hours !== undefined);
-const role = z.object({
+const legacyRole = z.object({
   id: followedRole.shape.id, title: followedRole.shape.title, level: text.max(80), location: text.max(80),
-  stages: z.array(stage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
+  stages: z.array(legacyStage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
 });
+const role = legacyRole.extend({ stages: z.array(stage).optional() });
+const savedSession = session.pick({
+    id: true, role: true, round: true, label: true, answer: true,
+    revision: true, finished: true, story: true, origin: true,
+  }).extend({ question: prompt, revision: z.int().nonnegative() })
+    .refine(s => !s.finished || !!s.answer.trim())
+    .refine(s => s.question.type === "Behavioral" ||
+      (s.question.type === "System design" && s.story === undefined && s.origin === undefined));
 const company = z.object({
-  id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(role),
+  id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(legacyRole),
   monitor: preferences.optional(),
   questions: z.array(legacyPrompt).optional(),
   openings: z.array(opening.pick({
@@ -30,13 +38,7 @@ const company = z.object({
     id: true, title: true, role: true, opening: true, status: true,
     applied: true, submitted: true, followUp: true, next: true, notes: true, schedule: true,
   })).optional(),
-  sessions: z.array(session.pick({
-    id: true, role: true, round: true, label: true, answer: true,
-    revision: true, finished: true, story: true, origin: true,
-  }).extend({ question: legacyPrompt, revision: z.int().nonnegative() })
-    .refine(s => !s.finished || !!s.answer.trim())
-    .refine(s => s.question.type === "Behavioral" ||
-      (s.question.type === "System design" && s.story === undefined && s.origin === undefined))).optional(),
+  sessions: z.array(savedSession.safeExtend({ question: legacyPrompt })).optional(),
   practice: z.array(practice.pick({
     id: true, role: true, round: true, name: true, question: true, paused: true, prompt: true,
     kind: true, date: true, assistance: true, notes: true,
@@ -49,18 +51,21 @@ const attempt = z.object({
 const header = { format: "offerbound.local-backup", schemaVersion: 1 } as const;
 const schema = z.object({
   format: z.literal(header.format), schemaVersion: z.literal(header.schemaVersion),
-  companies: z.array(company), standaloneRoles: z.array(role), attempts: z.array(attempt),
+  companies: z.array(company), standaloneRoles: z.array(legacyRole), attempts: z.array(attempt),
   drafts: z.array(draft), versions: z.array(version),
 });
-const fullSession = company.shape.sessions.unwrap().element.safeExtend({
-  ...history, question: prompt,
+const fullSession = savedSession.safeExtend({
+  ...history,
   practiceLevel: session.shape.practiceLevel, practiceRole: session.shape.practiceRole, parts: session.shape.parts,
 });
 const v2 = schema.extend({
+  answerRubrics: answerRubrics.optional(),
   questions: z.array(prompt).optional(), sessions: z.array(fullSession).optional(),
   versions: z.array(version.safeExtend({ savedAt: z.iso.datetime({ precision: 3 }) })),
   schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
+  standaloneRoles: z.array(role),
   companies: z.array(company.extend({
+    roles: z.array(role),
     ...targetFields, questions: z.array(prompt).optional(),
     runbookVersion: z.int().positive().optional(), signals: z.array(signal).optional(),
     reuse: z.array(reuse).optional(), sessions: z.array(fullSession).optional(),
@@ -140,6 +145,8 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         : item));
     groups.set(kind, rows);
   }
+  for (const [type, text] of Object.entries(data.answerRubrics ?? {}))
+    add("Answer rubrics", type, text);
   const openings = new Set<string>();
   type Story = { text: string; employer: string; role: string; title?: string };
   const versions = new Map<string, { name: string; number: number; stories: Map<string, Story> }>();
@@ -232,7 +239,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   }
   function target(r: z.infer<typeof role>, parent: string | null) {
     const identity = JSON.stringify(parent === null ? [normalized(r.title)] :
-      [parent, normalized(r.title), normalized(r.level), normalized(r.location)]);
+      [parent, roleKey(r)]);
     check(!roleNames.has(identity), "duplicate target roles");
     roleNames.add(identity);
     add("Roles", r.id, { parent, ...r });
@@ -252,6 +259,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
   const prompts = new Map(data.companies.flatMap(c =>
     (c.questions ?? []).map(q => [q.id, { owner: c.id, q }] as const)));
   for (const q of data.questions ?? []) prompts.set(q.id, { owner: "", q });
+  const tagLabels = new Map<string, string>();
   const snapshots = new Map<string, string>();
   const logs = new Map(data.companies.flatMap(c =>
     (c.practice ?? []).map(p => [p.id, { company: c.id, practice: p }] as const)));
@@ -273,6 +281,15 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         scope.every(id => companies.has(id)) && (!session || !ownerId || scope.includes(ownerId))), "private question companies");
       if (q.categoryIds)
         check(q.type === "Behavioral" && new Set(q.categoryIds).size === q.categoryIds.length, "private question categories");
+      if (q.tags) {
+        const labels = new Set<string>();
+        for (const tag of q.tags) {
+          const label = tag.label.toLowerCase();
+          check(!labels.has(label) && (!tagLabels.has(tag.id) || tagLabels.get(tag.id) === label), "private question tags");
+          labels.add(label);
+          tagLabels.set(tag.id, label);
+        }
+      }
       const local = current.owner === ownerId;
       check(local || !q.roles.length, "private question roles");
       check(new Set(q.roles).size === q.roles.length && q.roles.every(role => roles.has(role)), "private question roles");
@@ -284,7 +301,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       const key = q.id + "/" + version;
       // Shared practice snapshots omit role IDs from the original company.
       const activeCriteria = q.type === "Behavioral" ? q.criteria : undefined;
-      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds, q.weights]);
+      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds, q.weights, q.source, q.tags]);
       if (local) {
         const rolesKey = key + "/roles";
         const ids = JSON.stringify(q.roles);
@@ -465,6 +482,7 @@ function exportSession(s: NonNullable<Plan["sessions"]>[number]) {
 export function project(plan: Plan, resumes: { drafts: unknown[]; versions: unknown[]; shared?: unknown }) {
   const data = v2.parse({
     ...header, schemaVersion: 2,
+    answerRubrics: plan.answerRubrics,
     questions: plan.questions,
     sessions: plan.sessions?.map(exportSession),
     companies: plan.companies.map(c => ({

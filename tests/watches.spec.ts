@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import type { Plan } from "../plan";
 import { monitoring, readBoard } from "../local/watches";
-import { postingLink, source } from "../greenhouse";
+import { boardFromUrl, postingLink, source } from "../greenhouse";
 import { syncBody, syncRequest, type Sync } from "../watches";
 
 const roles = [
@@ -56,6 +56,17 @@ test("a stale predecessor cannot resume or recreate a withdrawn watch", async ({
     expect(resumed?.[0].next).toBe(watches.length ? day * 2 : day);
   }
   db.close();
+});
+
+test("hosted board URLs preserve board names and exclude posting links and queries", () => {
+  expect(boardFromUrl(" https://boards.greenhouse.io/Harbor_1/ ")).toBe("Harbor_1");
+  expect(boardFromUrl("https://job-boards.greenhouse.io/harbor-labs")).toBe("harbor-labs");
+  for (const url of [
+    "http://boards.greenhouse.io/harbor",
+    "https://example.test/harbor",
+    "https://boards.greenhouse.io/harbor/jobs/123",
+    "https://job-boards.greenhouse.io/harbor?ref=private",
+  ]) expect(boardFromUrl(url)).toBeUndefined();
 });
 
 test("watch roles reject private fields and links share the hosted identity", () => {

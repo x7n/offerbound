@@ -1,25 +1,36 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 export function QuestionTags({
-  name, options, selected, onChange,
+  name, options, selected, onChange, labelsById,
 }: {
-  name: "categoryIds" | "companies";
+  name: "categoryFilter" | "categoryIds" | "companies" | "roles" | "tags";
   options: Map<string, string>;
+  labelsById?: ReadonlyMap<string, string>;
   selected: string[];
   onChange: (ids: string[]) => void;
 }) {
-  const categories = name === "categoryIds";
-  const label = categories ? "Find a category" : "Find another company";
+  const tags = name === "tags";
+  const categories = name === "categoryIds" || name === "categoryFilter" || tags;
+  const roles = name === "roles";
+  const label = tags ? "Search shared categories" : roles ? "Find a role" : categories ? "Find a category" : "Find another company";
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const search = query.trim().toLowerCase();
-  const expanded = open && (categories || !!search);
-  const matches = search || categories ? Array.from(options).filter(([key, title]) =>
-    !selected.includes(key) && title.toLowerCase().includes(search),
-  ).slice(0, 6) : [];
+  const expanded = open && (categories || roles || !!search);
+  const identity = (key: string) => tags ? key.toLowerCase() : key;
+  const selectedKeys = new Set(selected.map(identity));
+  const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
+    !selectedKeys.has(identity(key)) && (labelsById?.get(key) ?? title.toLowerCase()).includes(search),
+  ).slice(0, name === "categoryIds" || name === "companies" ? 6 : undefined) : [];
+  if ((tags || labelsById) && search) {
+    const exact = matches.findIndex(([key]) => (tags ? identity(key) : labelsById?.get(key)) === search);
+    if (exact > 0) matches.unshift(...matches.splice(exact, 1));
+  }
+  if (tags && search && !selectedKeys.has(search) && !Array.from(options.keys()).some(tag => identity(tag) === search))
+    matches.push([query.trim(), "Add “" + query.trim() + "”"]);
   const highlight = expanded && matches[active] ? id + "-" + active : undefined;
   useEffect(() => {
     if (highlight) document.getElementById(highlight)?.scrollIntoView({ block: "nearest" });
@@ -30,7 +41,8 @@ export function QuestionTags({
     setActive(-1);
   }
   function toggle(key: string) {
-    onChange(selected.includes(key) ? selected.filter(k => k !== key) : [...selected, key]);
+    const value = identity(key);
+    onChange(selectedKeys.has(value) ? selected.filter(k => identity(k) !== value) : [...selected, key]);
     setQuery("");
     input.current?.focus();
     close();
@@ -42,8 +54,8 @@ export function QuestionTags({
         {selected.map(key => (
           <span key={key}>
             <input type="hidden" name={name} value={key} />
-            <button type="button" aria-label={"Remove " + options.get(key)} onClick={() => toggle(key)}>
-              {options.get(key)} <span aria-hidden="true">×</span>
+            <button type="button" aria-label={"Remove " + (options.get(key) ?? key)} onClick={() => toggle(key)}>
+              {(options.get(key) ?? key)} <span aria-hidden="true">×</span>
             </button>
           </span>
         ))}
@@ -57,7 +69,7 @@ export function QuestionTags({
         aria-autocomplete="list"
         aria-activedescendant={highlight}
         autoComplete="off"
-        placeholder={categories ? "Type to find a category" : "Type to add a company"}
+        placeholder={roles ? "Search roles" : categories ? "Type to find a category" : "Type to add a company"}
         value={query}
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
@@ -90,7 +102,7 @@ export function QuestionTags({
         }}
       />
       <div className="question-options" hidden={!expanded}>
-        <div id={id} role="listbox" aria-label={categories ? "Matching categories" : "Matching companies"}>
+        <div id={id} role="listbox" aria-label={roles ? "Matching roles" : categories ? "Matching categories" : "Matching companies"}>
           {matches.map(([key, title], index) => (
             <button key={key} type="button" role="option" tabIndex={-1} id={id + "-" + index}
               aria-selected={index === active}

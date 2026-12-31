@@ -438,6 +438,7 @@ test("System Design preserves answer revisions and consistent focus without exte
     Junior: "Estimate reads", Senior: "Explain bursts", Staff: "Bound overload" };
   const api = { ...capacity, topic: "API", check: "Handle retries", priority: "Deep dive" };
   const question = { id: id(), type: "System design", version: 2, text: "Design a queue",
+    source: "Team handbook", tags: [{ id: id(), label: "Queues" }],
     detail: "", roles: [], focus: [capacity, api] };
   const shape = {
     x: 0, y: 0, width: 100, height: 30, angle: 0, strokeColor: "#111111",
@@ -495,6 +496,16 @@ test("System Design preserves answer revisions and consistent focus without exte
   expect(JSON.parse(saved.sessions[0].design.answer.scene).elements[0].text).toBe("PRIVATE_SCENE");
   await inspect(page, raw);
   await expect(page.getByText("Practice sessions (1)").locator("..")).toContainText("1 identical");
+  for (const change of [
+    { source: "Engineering blog" },
+    { tags: [{ ...question.tags[0], id: id() }] },
+    { tags: [{ ...question.tags[0], label: "Storage" }] },
+  ]) {
+    const invalid = JSON.parse(raw);
+    Object.assign(invalid.companies[0].sessions[0].question, change);
+    await inspect(page, invalid);
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
   const reordered = JSON.parse(raw);
   const design = reordered.companies[0].sessions[0].design;
   for (const snapshot of [design.answer, design.reports[0].answer]) {
@@ -883,6 +894,41 @@ async function confirmRestore(page: Page) {
   await page.getByLabel("I confirm the changes").check();
   await apply.click();
 }
+
+test("tag IDs identify one category across questions, history and combined restores", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const tag = { id: id(), label: "Scope" };
+  const equivalent = { id: id(), label: "scope" };
+  const other = { ...tag, label: "Delivery" };
+  const question = { id: id(), type: "Behavioral", companies: "all", roles: [],
+    text: "Why?", detail: "", tags: [tag], version: 2 };
+  const data = { format: "offerbound.local-backup", schemaVersion: 2, companies: [],
+    standaloneRoles: [], attempts: [], drafts: [], versions: [], questions: [question] };
+  await page.goto("/agents");
+  const conflict = { ...question, id: id(), tags: [other] };
+  const session = { id: id(), question: { ...question, version: 1, tags: [other] },
+    label: "Standalone", answer: "", revision: 0, evaluations: [], changes: [] };
+  for (const change of [
+    { questions: [{ ...question, tags: [tag, equivalent] }] },
+    { sessions: [{ ...session, question: { ...session.question, tags: [tag, equivalent] } }] },
+    { questions: [{ ...question, tags: [tag, tag] }] },
+    { questions: [{ ...question, tags: [tag, other] }] },
+    { questions: [question, conflict] },
+    { sessions: [session] },
+  ]) {
+    await inspect(page, { ...data, ...change });
+    await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
+  }
+  await inspect(page, { ...data, questions: [question,
+    { ...question, id: id(), tags: [equivalent] }] });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await inspect(page, { ...data, questions: [], companies: [
+    { id: id(), name: "Atlas", roles: [], questions: [conflict] },
+  ] });
+  await expect(page.getByText(/Review local private question tags/)).toBeVisible();
+  await expect(page.getByLabel("I confirm the changes")).toHaveCount(0);
+});
 
 test("combined targets reject equivalent names and allow distinct levels and locations", async ({ page }) => {
   const id = () => crypto.randomUUID();
@@ -2689,6 +2735,28 @@ for (const standalone of [false, true]) test("restore distinguishes unassigned a
   expect((standalone ? saved : saved.companies[0]).sessions).toMatchObject([
     { answer: "Original", practiceLevel: "Senior" }, { answer: "Incoming", needsLevel: true },
   ]);
+});
+
+test("interview prep requires v2 for company and standalone roles", async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const role = (title: string) => ({
+    id: id(), title, level: "", location: "",
+    stages: [{ id: id(), name: "Panel", order: "Single",
+      interviews: [{ id: id(), name: "Call", type: "Behavioral", prep: "Review " + title }] }],
+  });
+  const company = { id: id(), name: "Cedar", roles: [role("Engineer")] };
+  const standaloneRoles = [role("Designer")];
+  const backup = { format: "offerbound.local-backup", schemaVersion: 1, attempts: [], drafts: [], versions: [] };
+  await page.goto("/agents");
+  for (const records of [{ companies: [company], standaloneRoles: [] }, { companies: [], standaloneRoles }]) {
+    await inspect(page, { ...backup, ...records });
+    await expect(page.getByText(/Invalid or unknown records/)).toBeVisible();
+  }
+  const current = { ...backup, schemaVersion: 2, companies: [company], standaloneRoles };
+  await inspect(page, current);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page))).toEqual(current);
 });
 
 test("practice targets, guided fields and weights require v2 and round-trip there", async ({ page }) => {

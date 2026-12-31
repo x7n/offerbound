@@ -17,7 +17,8 @@ Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
   level and combine the search with a status filter. Each row shows up to
   two roles. Search includes all roles, even those behind **+N more**.
   Select a company or **+N more** to open its overview, or select a listed
-  role to open that role. **All targets** returns to the list.
+  role to open its **Interview Process**. **All targets** returns to the
+  filtered list.
   **Active** and **Archived** keep separate searches and status filters
   until reload. If nothing matches, choose **Clear filters** to reset the
   current view. Saving a target switches to **Active** and clears its filters.
@@ -104,9 +105,14 @@ The response ID and hosted URL must agree with the link. Custom career
 sites and embedded boards are outside this scope.
 
 A complete posting saves its company, title, plain-text description and
-available location. The posting determines the company even when you
+available location. Capture can create a role, so the normalized title
+must fit the 100-character role limit. Board listings and **Read job
+description** accept titles up to 500 characters. Reading a description
+keeps the saved title and role.
+
+The posting determines the company even when you
 paste from another company's tab. **Continue company setup** opens the
-company overview with the role selected.
+role’s **Interview Process**.
 Company and title matching ignores case and extra spaces. Posting details
 stay separate from role preferences, interview stages and runbook entries.
 
@@ -165,8 +171,15 @@ exact evidence and select **Approve and send** to recheck it.
 
 ## Company workspace
 
-In **Overview**, choose a role and find **Interview process**. Choose
-**Edit process** to change a saved process. For a new process, choose
+**Overview** shows the next scheduled interview above active applications
+and roles. Choose **Open round** to see the appointment. When no applications
+are active, the roles you’re researching appear before any accepted offers.
+If you see **Get started**, use it to add a role, set up its process or
+save a question. Use the priority
+menu beside the company name to change its ranking in Targets.
+
+Select a role to open **Interview Process**. Choose **Edit process** to
+change a saved process. For a new process, choose
 **Build manually** or type a description and choose **Draft with AI**.
 Drafting requires a tested default model in
 [local agent settings](#optional-local-agents). Check the displayed agent and model
@@ -188,11 +201,16 @@ Use **Back to description** to revise the text or retry.
 **Build manually** reopens manual edits. **Resume AI draft** keeps your
 edited AI draft if you go back without editing a new result.
 
+Use **Copy from role** to append another role’s stages and prep notes
+from the same company. Review the copy before saving. The two processes
+stay independent, and the copy excludes appointments and practice history.
+
 Name each stage and add rounds individually or choose **Paste rounds**
 to enter one name per line. Pasted times stay in the name. To add an
 optional duration, pick a preset or enter custom minutes.
-For multiple rounds in a
-stage, choose **Parallel** or **Flexible**. Set each round’s type.
+Expand **Prep notes** on a round to record what to review.
+For multiple rounds in a stage, choose **Parallel** or **Flexible**.
+Set each round’s type.
 Recruiter, Hiring manager, Technical and Cross-functional rounds use
 **Other** for practice.
 
@@ -202,16 +220,34 @@ You can also tap the grip or use the keyboard to open its move options.
 Scheduled rounds and rounds with linked work keep their names and types
 and cannot be removed. Choose **Save process** to apply your changes.
 
-The Overview role selection narrows preparation. Other company views
+Selecting a role narrows preparation. Other company views
 include all roles unless you filter questions or browse from a round.
-Use **Runbook** for company-wide signals, sources, examples and private notes.
+Use **Runbook** to edit company references and their sources for all roles,
+alongside signals, examples and private notes. When you approve company
+checks for behavioral or system design feedback, the model can receive
+these references, sources, notes and examples.
 
-In **Questions**, use **Roles at** the original company to limit a prompt
-to specific roles there. Other selected companies see it company-wide.
-Filter by **Type** and **Role** together. Company-wide prompts appear for
-every role. Choose **Practice question** to write a behavioral response or
-a [system design](docs/system-design-practice.md). You can also add and edit
-coding questions here.
+Under **Answer rubrics**,
+customize the criteria for each question type across all companies.
+To undo a customization, choose **Restore default** and **Save rubric**.
+Custom rubrics are for reference only. Automated evaluation does not yet
+use them.
+
+In **Questions**, choose **Add question** to save a Behavioral, System
+design, Coding or Recruiter Screen prompt. Optionally add a source and
+search for or create shared category tags. Under **Roles at** the original
+company, select roles to limit the prompt there. Remove all role chips to
+make it company-wide. Other selected companies see it company-wide.
+
+Combine **Type** and **Role** with a category under **More filters**.
+Search by tag or behavioral category. Type a full tag name and press Enter
+to select it ahead of partial matches. If a submission matches the
+filters but the current question no longer does, look under **Past questions**.
+Selecting a role includes company-wide prompts. Choose **Company-wide only**
+to exclude role-specific prompts.
+**Practice question** opens a behavioral response or a
+[system design](docs/system-design-practice.md). Coding and Recruiter
+Screen questions can be saved and edited without an answer workspace.
 
 For optional system design feedback, [set a tested default
 model](#optional-local-agents). Check one section for coaching or choose
@@ -219,7 +255,7 @@ model](#optional-local-agents). Check one section for coaching or choose
 before choosing **Approve and send**.
 
 For round credit, start from **Browse questions** on an expected interview
-in **Overview**. Your response and diagram save locally as you work.
+in **Interview Process**. Your response and diagram save locally as you work.
 Return through the same round or standalone role selection and choose
 **Resume practice** to continue with the original prompt. If the question's
 type or role links changed, look above the question list for **Resume**
@@ -240,8 +276,8 @@ For behavioral questions, write your answer or choose **Start from a
 private story** and confirm the text to copy. For optional feedback,
 [set a tested default model](#optional-local-agents), then choose
 **Evaluate answer**. Review the model, request count and text before
-**Approve and send**. Company checks can share private runbook notes and
-examples. Choose **Improve with agent** on a finding to add evidence.
+**Approve and send**. Choose **Improve with agent** on a finding to add
+evidence.
 Unsent evidence stays in the editor. Copy it before leaving or returning
 to evaluation. Choose **Propose rewrite** to review a separate request.
 **Apply rewrite** replaces your answer.
@@ -259,13 +295,25 @@ starter assessments stay with their original goal.
 
 ### Applications and Today
 
-The company’s **Openings** tab also saves manual postings and watch
-preferences. See [Local opening watches](#local-opening-watches). From a
-saved posting, choose **View application options** to reach that tab.
-After applying externally, choose **Record application** and confirm
-**I applied externally**. **Date applied** defaults to today and can be
-cleared. Offerbound submits nothing. In the company’s **Applications** tab,
-update the status and next step or schedule a linked or different interview.
+Choose **Find openings** and enter a hosted Greenhouse board URL.
+**Search openings** fetches the public board once. Filter by title or
+location in your browser. This does not start a
+[watch](#local-opening-watches). For other sites, choose **Open careers
+site** and add a posting manually. When saving an opening or logging an
+application, select a role or create one in the same form.
+
+From the cross-company list, choose **View application options** to open
+the saved posting in the company’s **Openings** tab. For a Greenhouse
+listing saved without a description, choose **Read job description** to
+enable resume fit checks.
+
+Apply on the employer’s site. Offerbound submits nothing. After applying,
+choose **Log application** or use **Record application** on a saved opening
+to fill in the title, role and posting. Confirm **I applied externally**.
+**Date applied** defaults to today and can be cleared. Record each new
+attempt separately, even for the same opening. In **Applications**, each
+attempt has its own status, next step and interview schedule. Link a
+scheduled interview to an expected round or add a different interview.
 If you later link a different interview to an expected round, earlier work
 stays with the original interview.
 
@@ -322,7 +370,8 @@ interviews and follow-ups for **Closed** or **Accepted** applications.
   Times include the local time zone when scheduled. Timed interviews
   drop out once their time passes. Tied slots favor drafts, then fewer
   attempts, then saved order. **Open interview** shows the appointment.
-  **Open preparation** and **Prepare** go to the round in Overview.
+  **Open preparation** and **Prepare** go to the round in
+  **Interview Process**.
   Completing, cancelling or moving an interview keeps practice history.
 - **Pick up where you left off** appears when you have resumable work.
   **Resume draft** opens one of up to two saved practice sessions or
@@ -509,9 +558,10 @@ Use a private browser profile and synthetic data. Offerbound stores your
 company shortlist, role titles, levels, locations, goal dates, weekly hours
 and selected focus in localStorage. It also stores prompts, responses,
 timestamps, connection choices, assessment copies and receipts there.
-The same plan holds signals, question links, interview processes, practice
-drafts and history (including diagrams), watch preferences, openings,
-pending URLs, applications and schedules.
+The same plan holds company references, other signals, custom rubrics,
+question links, interview processes, practice drafts and history (including
+diagrams), watch preferences, openings, pending URLs, applications and
+schedules.
 See [Resume studio](#resume-studio) for resume storage. Anyone with
 access to the profile can read this data. Clearing site data erases browser
 records. First follow the [watch removal steps](#local-opening-watches)
