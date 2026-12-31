@@ -14,7 +14,6 @@ import {
   localCompanies,
   needsQualificationReview,
   newRole,
-  type Company,
   type Draft,
   sourceChecks,
   type Change,
@@ -218,9 +217,12 @@ export function Editor({
 }
 
 function CompanyActions({
-  company, position, editing, rename, remove,
+  employer, roles, displayName, stories, position, editing, rename, remove,
 }: {
-  company: Company;
+  employer: string;
+  roles: Role[];
+  displayName: string;
+  stories: number;
   position: number;
   editing: boolean;
   rename: (name: string) => void;
@@ -230,19 +232,17 @@ function CompanyActions({
   const scope = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const roles = company.roles;
-  const stories = roles.reduce((sum, role) => sum + role.stories.length, 0);
   return (
     <div
       className="actions work-company"
       role="group"
-      aria-label={`Company ${position}: ${company.employer.trim() || "Company unknown"}`}
+      aria-label={`Company ${position}: ${displayName}`}
     >
       <Field
         label="Company name"
         action="Edit company name"
         initialEditing={editing}
-        value={company.employer}
+        value={employer}
         update={rename}
       />
       <button ref={trigger} onClick={() => dialog.current?.showModal()}>
@@ -254,7 +254,7 @@ function CompanyActions({
         aria-describedby={scope}
         onClose={() => trigger.current?.focus()}
       >
-        <h2 id={title}>Remove {company.employer.trim() || "Company unknown"}?</h2>
+        <h2 id={title}>Remove {displayName}?</h2>
         <p id={scope}>
           Removing company {position} from Work Experience also removes {roles.length} {roles.length === 1 ? "role" : "roles"}
           {roles.length > 0 && ` (${roles.map(role => role.title.trim() || "Untitled role").join(", ")})`}
@@ -352,8 +352,10 @@ export function Work({
           " Verify each contribution and the wording it supports before approving."}
       </p>
       <div className="experience">
-        {draft.companies.map(({ id, employer, roles }, i) => (
-          <Folder
+        {draft.companies.map(({ id, employer, roles }, i) => {
+          const displayName = (shared ? employer.trim() : employer) || "Company unknown";
+          const stories = roles.reduce((n, r) => n + r.stories.length, 0);
+          return <Folder
             key={id}
             activity={roles.some(role => role.stories.some(story =>
               story.id && evaluation?.pending?.ids.includes(story.id)))
@@ -363,7 +365,7 @@ export function Work({
                 ? "Review feedback" : undefined}
             actions={shared && (
               <CompanyActions
-                company={draft.companies[i]}
+                {...{ employer, roles, displayName, stories }}
                 position={i + 1}
                 editing={!!added && added === id}
                 rename={name => rename(i, name)}
@@ -375,11 +377,11 @@ export function Work({
                 }}
               />
             )}
-            name={shared ? employer.trim() : employer}
+            name={displayName}
             description={[roles[0]?.title, roles[0]?.dates]
               .filter(Boolean)
               .join(" · ")}
-            count={roles.reduce((n, r) => n + r.stories.length, 0)}
+            count={stories}
             initial={!employer && !roles[0]?.stories[0]?.proposal}
           >
             {roles.map((role, j) => {
@@ -422,8 +424,8 @@ export function Work({
                 Add role or team
               </button>
             </Sheet>
-          </Folder>
-        ))}
+          </Folder>;
+        })}
       </div>
     </details>
   );

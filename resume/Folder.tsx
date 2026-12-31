@@ -96,7 +96,7 @@ export function Folder({
         onClick={toggle}
       >
         <span className="process">
-          <strong>{name || "Company unknown"}</strong>
+          <strong>{name}</strong>
           <small>{description || "Role unknown"}</small>
           {activity && <small>{activity}</small>}
         </span>
