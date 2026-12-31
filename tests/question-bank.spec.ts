@@ -206,7 +206,7 @@ test("editing retains only weights for remaining scoring rows", async ({ page })
   }, { key, question });
   await page.reload();
   const dialog = page.getByRole("dialog");
-  const edit = () => page.getByText("Edit question", { exact: true }).click();
+  const edit = () => page.getByRole("button", { name: "Edit question", exact: true }).click();
   const save = async () => {
     await dialog.getByRole("button", { name: "Save question" }).click();
     await expect(dialog).toHaveCount(0);
