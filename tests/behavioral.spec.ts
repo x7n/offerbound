@@ -2510,3 +2510,70 @@ for (const scope of ["independent", "role", "round"] as const) {
     await expect(field).toHaveValue("Staff draft");
   });
 }
+
+for (const route of ["draft", "resume"]) {
+  test("opening survives level switches and history restart via " + route, async ({ page }) => {
+    const { roles, stages, url, click } = await seed(page);
+    const role = roles[0].id;
+    const round = stages[0].interviews[0].id;
+    const openings = [123, 124].map(id => ({
+      id: crypto.randomUUID(), role, title: "Platform", date: "2026-01-01",
+      source: "https://job-boards.greenhouse.io/harbor/jobs/" + id,
+    }));
+    const draft = {
+      id: crypto.randomUUID(), role, round, question, label: "Leadership", practiceLevel: "Senior",
+      answer, revision: 1, evaluations: [], changes: [],
+    };
+    const previous = { ...draft, id: crypto.randomUUID(), practiceLevel: "Junior", finished: "2026-01-02" };
+    await page.evaluate(({ key, openings, sessions }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      Object.assign(plan.companies[0], { openings, sessions });
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, openings, sessions: [draft, previous] });
+    const origin = openings[1].id;
+    await page.goto(url + "&view=Questions&fromOpening=" + origin + "&round=" + round +
+      (route === "draft" ? "&draft=" : "&answer=" + question.id + "&resume=") + draft.id);
+    const picker = page.getByLabel("Target level");
+    await expect(picker).toHaveValue("Senior");
+    await picker.selectOption("Staff");
+    await expect(page).not.toHaveURL(new RegExp(draft.id));
+    await page.reload();
+    await expect(picker).toHaveValue("Staff");
+    await expect(page.getByText("Return to opening")).toHaveAttribute("href", new RegExp("#opening-" + origin + "$"));
+    const staff = page.url();
+    await click("History (1)");
+    await click("View answer");
+    await click("Restart from this version");
+    await expect(page).not.toHaveURL(staff);
+    await page.reload();
+    await expect(picker).toHaveValue("Junior");
+    await page.getByText("Return to opening").click();
+    await expect(page.locator("#opening-" + origin)).toBeFocused();
+  });
+}
+
+test("submission history drops unrelated opening links but keeps the answer accessible", async ({ page }) => {
+  const { url, roles, click } = await seed(page);
+  const opening = { id: crypto.randomUUID(), role: roles[0].id, title: "Platform",
+    source: "https://job-boards.greenhouse.io/harbor/jobs/123", date: "2026-01-01" };
+  const sessions = roles.map(role => ({
+    id: crypto.randomUUID(), role: role.id, question, label: "Standalone", finished: "2026-01-02",
+    answer: role.level + " answer", revision: 1, evaluations: [], changes: [],
+  }));
+  await page.evaluate(({ key, opening, sessions }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(plan.companies[0], { openings: [opening], sessions });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, opening, sessions });
+  await page.goto(url + "&view=Questions&fromOpening=" + opening.id);
+  for (const [index, entry] of sessions.entries()) {
+    await page.getByText("Practice history (2)").click();
+    await page.getByRole("button", { name: "View submission" }).nth(index).click();
+    await expect(page.getByRole("heading", { name: question.text })).toBeVisible();
+    await expect(page.getByText(entry.answer, { exact: true })).toBeVisible();
+    await expect(page.getByText(index ? "Find openings" : "Return to opening")).toBeVisible();
+    await click("Back to questions");
+    await expect(page.getByLabel("Filter by role")).toBeVisible();
+  }
+  await expect(page).not.toHaveURL(/fromOpening/);
+});

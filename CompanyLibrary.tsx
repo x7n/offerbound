@@ -370,7 +370,8 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   useEffect(() => {
     if (selectionKey && open) rememberDraft(selectionKey, open.id);
   }, [selectionKey, open]);
-  const [submission, setSubmission] = useState<Session>();
+  const [submission, setSubmission] = useState(() => snapshots.find(s =>
+    s.id === query.submission && s.finished && !s.evaluated && s.question.type !== "Coding"));
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;
   if (query.draft || query.answer) {
@@ -383,9 +384,12 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
       return <p>Draft unavailable. <button onClick={close}>Back to questions</button></p>;
     return <PracticeWorkspace company={context} plan={plan} initial={open} label={round ? label : open.label}
       onDraftChange={id => {
-        if (query.draft && query.draft !== id) void replace({ draft: id });
-        else if (query.resume && query.resume !== id) void replace({ resume: id });
-        else if (selectionKey) rememberDraft(selectionKey, id);
+        const key = query.draft ? "draft" : query.resume ? "resume" : undefined;
+        if (key && query[key] !== id) {
+          const params = questionQuery({});
+          params[key] = id;
+          void router.replace({ pathname, query: params }, undefined, { scroll: false });
+        } else if (selectionKey) rememberDraft(selectionKey, id);
         rememberDraft(restartKey(context, open));
       }}
       close={close} persist={(sessions, practice) => context
@@ -393,7 +397,10 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
         : save({ ...plan, sessions })} />;
   }
   if (submission) return <PracticeWorkspace company={company} plan={plan} initial={submission}
-    label={submission.label} close={() => setSubmission(undefined)}
+    label={submission.label} close={() => {
+      if (query.submission) void replace({ submission: undefined });
+      else setSubmission(undefined);
+    }}
     persist={(sessions, practice) => company
       ? updateCompany({ ...company, sessions, practice })
       : save({ ...plan, sessions })} />;
@@ -407,7 +414,11 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
     return saved;
   }
   function historyEntry(s: Session) {
-    return <SessionHistory key={s.id} session={s} company={company} view={setSubmission} restart={restart} />;
+    return <SessionHistory key={s.id} session={s} company={company} restart={restart}
+      view={entry => {
+        if (query.fromOpening && entry.role !== query.role) void replace({ submission: entry.id });
+        else setSubmission(entry);
+      }} />;
   }
   const names = new Map(plan.companies.map(c => [c.id, c.name]));
   function editor(owner?: Company, q?: Prompt) {

@@ -41,8 +41,9 @@ export function setupOrigin(company: Company, query: Record<string, string | str
   if (!opening) return;
   if (query.bankRole !== undefined && query.bankRole !== opening.role) return;
   if (query.answerRole !== undefined && query.answerRole !== opening.role) return;
-  const session = query.draft ?? query.resume;
-  if (session !== undefined && !company.sessions?.some(s => s.id === session && s.role === opening.role)) return;
+  for (const session of [query.draft, query.resume, query.submission]) {
+    if (session !== undefined && !company.sessions?.some(s => s.id === session && s.role === opening.role)) return;
+  }
   if (query.application !== undefined && !company.applications?.some(a =>
     a.id === query.application && a.role === opening.role && a.opening === opening.id &&
     (query.interview === undefined || a.schedule.some(s => s.id === query.interview)))) return;
