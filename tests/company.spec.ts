@@ -23,7 +23,7 @@ test("empty setup, board search, repeat applications and contextual return", asy
   page,
 }, info) => {
   const job = {
-    id: 123, title: "Core Services", location: { name: "Remote" },
+    id: 123, title: "Core Services " + "A".repeat(87), location: { name: "Remote" },
     absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/123",
   };
   const otherJob = {
@@ -35,7 +35,7 @@ test("empty setup, board search, repeat applications and contextual return", asy
       ? route.fulfill({
           json: {
             id: 123,
-            title: "Core Services",
+            title: job.title,
             company_name: "Beacon Systems",
             content: "Build queues",
             absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/123",
@@ -121,7 +121,7 @@ test("empty setup, board search, repeat applications and contextual return", asy
       .getByText("Record application")
       .click();
     await expect(dialog.getByLabel("Application title")).toHaveValue(
-      "Core Services",
+      job.title,
     );
     await expect(dialog).toContainText("Staff");
     await expect(dialog).toContainText("/beacon/jobs/123");
@@ -258,6 +258,11 @@ test("parallel appointments, independent copy, role chips, shared references and
   await button(page, "Edit process").click();
   await page.getByText("Prep notes (optional)").first().click();
   await page.getByLabel("Prep notes").first().fill("Review queues");
+  await button(page, "Set a goal").click();
+  await page.getByLabel("Hours per week").fill("2");
+  await button(page, "Save goal").click();
+  await expect(page.getByText(/Flexible date/)).toBeVisible();
+  await expect(page.getByLabel("Prep notes").first()).toHaveValue("Review queues");
   await button(page, "Save process").click();
   await page.getByRole("link", { name: /Role: Backend Engineer/ }).click();
   await button(page,"Build manually").click();

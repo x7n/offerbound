@@ -197,7 +197,7 @@ export default function CompanyPage({
       mode === "goal" ? "Preparation goal saved." : "Target role saved.",
       true,
     );
-    void router.replace(targetUrl(updated, selected));
+    if (mode !== "goal") void router.replace(targetUrl(updated, selected));
   }
 
   const goalPanel = (

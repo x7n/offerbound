@@ -31,11 +31,13 @@ export function postingLink(input: string) {
   };
 }
 
+export const postingTitle = z.string().trim().min(1).max(500).transform(title => title.replace(/\s+/g, " "));
+
 const boardResponse = z.object({
   jobs: z.array(
     z.object({
       id: z.int().positive().max(999999999999999),
-      title: z.string().trim().min(1).max(500),
+      title: postingTitle,
       absolute_url: z.string(),
       location: z.unknown().optional(),
     }),
@@ -50,7 +52,7 @@ export function parseBoard(board: string, data: unknown) {
     const url = source(board, job.id);
     if (postingLink(job.absolute_url)?.source !== url)
       throw Error("Unsupported board");
-    return { source: url, location: job.location, title: job.title.replace(/\s+/g, " ") };
+    return { source: url, location: job.location, title: job.title };
   });
 }
 

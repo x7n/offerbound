@@ -370,7 +370,7 @@ function PostingDescription({
       title="Read job description"
       action="Read from Greenhouse"
       submit={async () => {
-        const data = await readPosting(opening.source).catch(() => undefined);
+        const data = await readPosting(opening.source, "description").catch(() => undefined);
         if (!data)
           return "Description unavailable. Check the original posting and try again.";
         return update({
