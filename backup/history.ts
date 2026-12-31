@@ -119,6 +119,7 @@ export const history = {
   receipts: z.array(historyReceipt).optional(),
   copiedRewrite: session.shape.copiedRewrite,
   needsLevel: session.shape.needsLevel,
+  submittedTarget: session.shape.submittedTarget,
   evaluated: session.shape.evaluated,
   rewritten: session.shape.rewritten,
   evaluations: z.array(evaluation.extend({

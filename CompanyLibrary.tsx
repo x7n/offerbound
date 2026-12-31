@@ -6,6 +6,7 @@ import { matchesDraft, roundLabel, startPractice, type Session } from "./intervi
 import { targetUrl } from "./readiness";
 import { criteria } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
+import { copyDraft, practiceTarget } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
@@ -281,6 +282,16 @@ export function Questions({ company, plan, save, update }: BankProps) {
         ? updateCompany({ ...context, sessions, practice })
         : save({ ...plan, sessions })} />;
   }
+  function restart(source: Session) {
+    const sessions = (company ?? plan).sessions ?? [];
+    const { value = "General", title } = practiceTarget(plan, company, source);
+    const existing = sessions.find(d => matchesDraft(d, source) &&
+      practiceTarget(plan, company, d).value === value);
+    if (existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return false;
+    const draft = copyDraft(source, existing?.id ?? crypto.randomUUID(), value, title);
+    const updated = [draft, ...sessions.filter(d => d.id !== draft.id)];
+    return company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated });
+  }
   const names = new Map(plan.companies.map(c => [c.id, c.name]));
   function editor(owner?: Company, q?: Prompt) {
     return (
@@ -471,7 +482,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
               <details>
                 <summary>Practice history ({count})</summary>
                 {history.map((s) => (
-                  <SessionHistory key={s.id} session={s} company={company} />
+                  <SessionHistory key={s.id} session={s} company={company} restart={restart} />
                 ))}
                 {company && past?.map((p) => (
                   <div key={p.id}>
@@ -491,7 +502,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
       {!!historical.length && (
         <details>
           <summary>Past questions ({historical.length})</summary>
-          {historical.map(s => <SessionHistory key={s.id} session={s} company={company} />)}
+          {historical.map(s => <SessionHistory key={s.id} session={s} company={company} restart={restart} />)}
         </details>
       )}
     </section>

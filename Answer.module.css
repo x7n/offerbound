@@ -68,3 +68,5 @@
   .sticky .line { gap: 10px; }
   .sticky button { font-size: .875rem; }
 }
+.sheet > article > h3 span { font: 650 1rem/1.2 "Source Sans 3", sans-serif; margin-right: 8px; }
+.guide > div:first-child > small { border-left: 2px solid var(--accent); padding-left: 10px; }

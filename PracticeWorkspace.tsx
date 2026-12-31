@@ -1,5 +1,5 @@
 import styles from "./Answer.module.css";
-import { behaviorScores, compose, overall, practiceTarget, submitted, type Level } from "./answer";
+import { behaviorScores, compose, copyDraft, overall, practiceTarget, submitted, type Level } from "./answer";
 import { level } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
@@ -60,7 +60,7 @@ function activeEvaluation(s: Session, company?: Company) {
   return matching.findLast((e) => e.complete) ?? matching.at(-1);
 }
 function target(company: Company | undefined, s: Session) {
-  return company && s.role ? roleLabel(company, s.role) : noRoleTarget;
+  return s.submittedTarget?.label ?? (company && s.role ? roleLabel(company, s.role) : noRoleTarget);
 }
 function Evidence({ card, index }: { card: Card; index: number }) {
   const { feedback, receipt } = card;
@@ -142,10 +142,13 @@ function Reports({ session: s }: { session: Session }) {
 export function SessionHistory({
   company,
   session: s,
+  restart,
 }: {
   company?: Company;
   session: Session;
+  restart?: (s: Session) => boolean;
 }) {
+  const [copied, setCopied] = useState(false);
   return (
     <div className={s.design ? "record design" : "record"}>
       <strong>
@@ -168,6 +171,8 @@ export function SessionHistory({
       </div>) : <p className="response">{s.answer}</p>}
       <DesignHistory s={s} />
       <Reports session={s} />
+      {restart && <button onClick={() => setCopied(restart(s))}>Restart from this version</button>}
+      {copied && <p role="status">Draft saved. Resume it from {s.round ? s.label : "the question list"}.</p>}
       {!!s.receipts?.length && <details>
         <summary>Earlier request receipts</summary>
         {s.receipts.map(r => <ReceiptView key={r.id} entry={r} task="Practice" />)}
@@ -215,7 +220,10 @@ export function PracticeWorkspace({
   function save(next: Session) {
     if (conflict) return false;
     const pending = next;
-    if (next.finished) next = submitted(next);
+    if (next.finished) next = submitted({
+      ...next,
+      submittedTarget: { company: company?.name, role: role?.title, label: target(company, next) },
+    });
     const discard =
       !next.finished &&
       !next.answer.trim() &&
@@ -258,16 +266,11 @@ export function PracticeWorkspace({
     const existing = draftFor(value);
     if (source && existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return;
     const base = source ?? s;
-    const copy = source || !existing;
-    const next: Session = copy ? {
-      ...base, id: existing?.id ?? (!s.practiceLevel && !source ? s.id : crypto.randomUUID()),
-      practiceLevel: value, needsLevel: undefined, practiceRole: source?.practiceRole ?? role?.title ??
-        practiceTarget(plan, company, { ...s, practiceRole: undefined, needsLevel: undefined, practiceLevel: value }).title,
-      finished: undefined, evaluated: undefined, evaluations: [], changes: [],
-      rewritten: base.rewritten, receipts: undefined, revision: base.revision + 1,
-      copiedRewrite: base.rewritten || undefined,
-      design: base.design && { ...base.design, reports: [], answer: { ...base.design.answer, level: value } },
-    } : existing;
+    const id = existing?.id ?? (!s.practiceLevel && !source ? s.id : crypto.randomUUID());
+    const title = source?.practiceRole ?? role?.title ?? practiceTarget(plan, company, {
+      ...s, practiceRole: undefined, needsLevel: undefined, practiceLevel: value,
+    }).title;
+    const next = existing && !source ? existing : copyDraft(base, id, value, title);
     const keep = sessions.filter(d => d.id !== next.id);
     const hasContent = !!next.answer.trim() || !!next.design?.answer.scene || !!existing;
     if (hasContent && !persist([next, ...keep], company?.practice)) {
@@ -285,7 +288,10 @@ export function PracticeWorkspace({
     if (!selected || selected.evaluated || !selected.finished ||
         JSON.stringify(selected) !== JSON.stringify(sessions.find(d => d.id === selected.id))) return false;
     const complete = result.design ? result.design.reports.at(-1)?.complete : result.evaluations.at(-1)?.complete;
-    const next = submitted({ ...selected, design: result.design, evaluations: result.evaluations, evaluated: !!complete });
+    const design = selected.design && result.design
+      ? { ...selected.design, reports: result.design.reports }
+      : result.design;
+    const next = submitted({ ...selected, design, evaluations: result.evaluations, evaluated: !!complete });
     const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
     if (!persist(put(sessions, next), practice)) {
       window.alert("Could not save the evaluation. Your submission is unchanged.");
@@ -677,10 +683,11 @@ function BehavioralPractice({
             value={parts[0]}
             onChange={(e) => {
               const answer = e.target.value;
-              if (parts[1] || parts[2]) {
+              const update = (patch: Partial<Session> = {}) => {
+                if (!parts[1] && !parts[2]) return edit(answer, patch);
                 const next: Session["parts"] = [answer, parts[1], parts[2]];
-                return edit(compose(next), { parts: next });
-              }
+                edit(compose(next), { ...patch, parts: next });
+              };
               const { inputType } = e.nativeEvent as InputEvent;
               const previous = removed.current;
               const undo = inputType === "historyUndo";
@@ -692,28 +699,28 @@ function BehavioralPractice({
               else
                 deletion.current = { ...group, caret: e.target.selectionStart };
               const replace = redo
-                ? previous?.replacedAnswer === s.answer
+                ? previous?.replacedAnswer === parts[0]
                 : replacing.current && !undo;
               replacing.current = false;
               const restored =
                 previous?.replacedAnswer === answer ||
-                (!s.answer.trim() &&
+                (!parts[0].trim() &&
                   (previous?.beforeDeletion === answer ||
                     previous?.original === answer));
               if (undo && previous && restored) {
-                edit(answer, previous.source);
+                update(previous.source);
               } else if (empty || replace) {
                 const { story, origin, rewritten } = s;
                 if (story || rewritten)
                   removed.current = {
-                    replacedAnswer: s.answer,
+                    replacedAnswer: parts[0],
                     beforeDeletion: group?.start,
                     original: rewritten
                       ? s.changes.findLast((change) => change.applied)?.proposal
                       : story,
                     source: { story, origin, rewritten },
                   };
-                edit(answer, {
+                update({
                   story: undefined,
                   origin: undefined,
                   rewritten: undefined,
@@ -721,7 +728,7 @@ function BehavioralPractice({
               } else {
                 if (!undo && !redo && (s.story || s.rewritten))
                   removed.current = null;
-                edit(answer);
+                update();
               }
             }}
           />

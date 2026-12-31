@@ -91,6 +91,9 @@ export const evaluation = z.object({
 export const session = z.object({
   practiceLevel: level.optional(),
   practiceRole: name.optional(),
+  submittedTarget: z.object({
+    company: name.optional(), role: name.optional(), label: name,
+  }).optional(),
   parts: z.tuple([z.string(), z.string(), z.string()]).optional(),
   receipts: z.array(receipt).optional(),
   copiedRewrite: z.literal(true).optional(),

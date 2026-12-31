@@ -4,7 +4,10 @@ import type { Evaluation, Prompt, Session } from "./interviews";
 
 export type Level = Answer["level"];
 export function practiceTarget(plan: Plan, company: Company | undefined, s: Session) {
-  const roles = company?.roles ?? plan.companies.flatMap(c => c.roles);
+  const roles = company?.roles ?? [
+    ...(plan.standaloneRoles ?? []),
+    ...plan.companies.filter(c => !c.archived).flatMap(c => c.roles),
+  ];
   const eligible = roles.filter(r => s.role ? r.id === s.role :
     !s.question.roles.length || s.question.roles.includes(r.id));
   const options = level.options.slice().reverse();
@@ -36,6 +39,18 @@ export function behaviorScores(e: Evaluation) {
     score: f.feedback!.relationship === "demonstrates" ? 3 :
       f.feedback!.relationship === "inconclusive" ? 2 : 1,
   }));
+}
+
+export function copyDraft(base: Session, id: string, value: Level, title?: string): Session {
+  return {
+    ...base, id, practiceLevel: value, practiceRole: title, needsLevel: undefined,
+    submittedTarget: undefined, finished: undefined, evaluated: undefined,
+    evaluations: [], changes: [], receipts: undefined, revision: base.revision + 1,
+    copiedRewrite: base.rewritten || undefined,
+    design: base.design && {
+      ...base.design, reports: [], answer: { ...base.design.answer, level: value },
+    },
+  };
 }
 
 export function submitted(s: Session): Session {

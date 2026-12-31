@@ -429,6 +429,23 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   expect(
     (await state()).sessions.filter((s: { finished?: string }) => s.finished),
   ).toHaveLength(2);
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  await click("Score this submission");
+  await click("Approve and send");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  const snapshot = (await state()).sessions.find((row: { round?: string }) => !row.round);
+  expect(snapshot.design.reports).toHaveLength(1);
+  expect(snapshot.design.reports[0].answer).toEqual(restored);
+  await click("Restart from this version");
+  await expect(page.getByLabel("Design notes")).toHaveValue("Delayed queue");
+  await expect(canvas).toBeVisible();
+  await canvas.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await scene())[0]?.x).toBeGreaterThan(rect.x);
+  expect((await state()).sessions.find((row: { id: string }) => row.id === snapshot.id)).toEqual(snapshot);
 });
 test("SD: consent, retry, scoped checks, stale evidence and level-specific scores", async ({
   page,
@@ -708,4 +725,39 @@ test("the expanded design prompt stays reachable and title-only questions omit i
   await click("Back to questions");
   await click("Design a notification platform");
   await expect(page.getByText("Read prompt")).toHaveCount(0);
+});
+
+test("deferred scoring keeps the submitted design target through a rename", async ({ page }) => {
+  const { click, state, role } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(role.id);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Partition retries by tenant.");
+  await click("Submit answer");
+  const snapshot = (await state()).sessions[0];
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].name = "Renamed";
+    plan.companies[0].roles[0].title = "Renamed Engineer";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  await page.route("**/local-assessment", route => {
+    const t: DesignTask = route.request().postDataJSON().coach;
+    expect(t.company).toBe("Harbor");
+    expect(t.role).toBe(role.title);
+    const feedback = { evidence: t.evidence[0].value, judgment: "Supported",
+      strength: "Isolation by tenant", next: "How do retries expire?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  await click("Score this submission");
+  await click("Approve and send");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  const saved = (await state()).sessions[0];
+  expect(saved.design.target).toBe(snapshot.design.target);
+  expect(saved.design.reports[0].target).toBe(snapshot.design.target);
+  expect(saved.design.answer).toEqual(snapshot.design.answer);
 });

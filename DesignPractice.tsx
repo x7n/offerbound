@@ -218,7 +218,7 @@ export function DesignPractice({
   role, tabs, picker, history,
 }: PracticeProps) {
   const q = s.question;
-  const target = designTarget(company?.name ?? "Independent practice", role?.title ?? "", role?.level ?? "", label);
+  const target = (s.finished && s.design?.target) || designTarget(company?.name ?? "Independent practice", role?.title ?? "", role?.level ?? "", label);
   const answer: Answer = s.design?.answer ?? {
     fields: { "Design notes": s.answer },
     scene: "",
@@ -247,8 +247,8 @@ export function DesignPractice({
     version: q.version ?? 1,
     rubric,
     runbook,
-    company: company?.name ?? "",
-    role: role?.title ?? "",
+    company: s.submittedTarget?.company ?? company?.name ?? "",
+    role: s.submittedTarget?.role ?? role?.title ?? "",
     level: answer.level,
     anchor: anchors[answer.level],
     brief,

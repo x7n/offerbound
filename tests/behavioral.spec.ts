@@ -1453,3 +1453,23 @@ test("runbook weights only affect the configured question and level", async () =
   expect(overall(rows, weighted, "Staff")).toBe("2.5");
   expect(overall(rows, weighted, "Junior")).toBe("2.0");
 });
+
+test("replacing a story while other guided fields are populated removes its attribution", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click(question.text);
+  await page.getByText("Start from a private story").click();
+  await page.getByLabel("Paste a Work Experience story").fill("Private example.");
+  await click("Use this story");
+  await page.getByLabel("Behavior", { exact: true }).fill("I measured retry rates.");
+  const field = page.getByLabel("Situation");
+  await field.selectText();
+  await page.keyboard.insertText("A delivery service was failing.");
+  await click("Submit answer");
+  const [saved] = (await state()).sessions;
+  expect(JSON.stringify(saved)).not.toContain("Private example.");
+  expect(saved.answer).toContain("I measured retry rates.");
+  await page.getByText("Practice history (1)").click();
+  await click("Restart from this version");
+  await click("Resume practice");
+  await expect(field).toHaveValue("A delivery service was failing.");
+});
