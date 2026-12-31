@@ -16,12 +16,13 @@ type Rounds = ReturnType<typeof preparation>["rounds"];
 type Draft = { title: string; context: string; href: string; detail?: string };
 
 function interviewTime({ date, time, timeZone }: Scheduled) {
-  const local = new Date(date + "T" + (time ?? "12:00"));
-  const day = local.toLocaleDateString("en-US", {
+  const day = new Date(date).toLocaleDateString("en-US", {
+    timeZone: "UTC",
     weekday: "short", month: "short", day: "numeric", year: "numeric",
   });
   if (timeZone) return [day, time, timeZone].filter(Boolean).join(" · ");
   if (!time) return day;
+  const local = new Date(date + "T" + time);
   const zone = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
     .formatToParts(local).find(part => part.type === "timeZoneName")?.value;
   return [day, time, zone].filter(Boolean).join(" · ");

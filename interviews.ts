@@ -154,7 +154,7 @@ const timing = z.object({
   date: z.iso.date(),
   time: z.iso.time({ precision: -1 }).optional(),
   // An older device may not yet recognize a saved IANA identifier.
-  timeZone: z.string().max(128).regex(/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*$/).optional(),
+  timeZone: z.string().max(128).regex(/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/).optional(),
 });
 
 type Timing = z.infer<typeof timing>;
