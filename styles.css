@@ -1162,9 +1162,9 @@ header nav a {
   font-size: .9375rem;
 }
 header nav a:is(:hover, [aria-current]) {
-  border-color: currentColor;
   background: transparent;
 }
+header nav a[aria-current] { border-bottom-color: currentColor; }
 header nav a[href="/agents"] { margin-left: auto; gap: 7px; }
 header nav svg { width: 17px; }
 .target-nav { display: flex; align-items: center; }

@@ -127,4 +127,8 @@ test("Targets opens the Openings page by keyboard and restores focus on Escape",
   await expect(page.locator("h1")).toBeFocused();
   await expect(nav.locator("[aria-current]")).toHaveText("Targets");
   await expect(openings).toBeHidden();
+  const bank = nav.getByRole("link", { name: "Question Bank" });
+  await bank.hover();
+  await expect(nav.locator("[aria-current]")).not.toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+  await expect(bank).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
 });
