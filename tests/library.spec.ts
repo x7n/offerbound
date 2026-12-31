@@ -975,7 +975,6 @@ test("shared company names and scoped removal preserve other companies and saved
   await expect(name).toBeFocused();
   await name.fill("   ");
   await expect(page.locator(".company-head").last()).toContainText("Company unknown");
-  await name.clear();
   await click("Done");
   await expect(saved).toBeVisible();
   await page.reload();
@@ -983,9 +982,10 @@ test("shared company names and scoped removal preserve other companies and saved
   await click("Work Experience");
   const unknown = page.locator(".folder").filter({ hasText: "Company unknown" });
   await expect(unknown.locator(".company-head")).toContainText("Company unknown");
-  await unknown.locator(".company-head").click();
+  await expect(unknown.locator(".company-head")).toHaveAttribute("aria-expanded", "false");
   await unknown.getByText("Edit company name").press("Enter");
   await expect(name).toBeFocused();
+  await expect(name).toHaveValue("   ");
   await name.fill("Lake Studio");
   await name.press("Enter");
   await expect(page.locator(".company-head").last()).toHaveAttribute("aria-expanded", "false");
@@ -1031,6 +1031,7 @@ test("shared company names and scoped removal preserve other companies and saved
   await expect(page.locator(".company-head")).toHaveText([/Lake Studio/]);
   await shared.click();
   await click("Open and edit");
+  await expect(page.locator(".company-head")).toContainText("Cedar Labs");
   await page.getByRole("button", { name: /^Version 1 ·/ }).click();
   await expect(page.locator(".snapshot")).toContainText("Cedar Labs");
 });

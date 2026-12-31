@@ -256,7 +256,7 @@ function CompanyActions({
         <h2 id={title}>Remove {company.employer.trim() || "Company unknown"}?</h2>
         <p id={scope}>
           This removes the company, {roles.length} {roles.length === 1 ? "role" : "roles"}
-          {roles.length > 0 && ` (${roles.map(role => role.title || "Untitled role").join(", ")})`}
+          {roles.length > 0 && ` (${roles.map(role => role.title.trim() || "Untitled role").join(", ")})`}
           {", "}and {stories} {stories === 1 ? "story" : "stories"} from Work Experience.
           Any unfinished stories here will also be lost. Saved resumes, versions and submissions stay unchanged.
         </p>
