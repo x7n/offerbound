@@ -281,6 +281,13 @@ test("parallel appointments, independent copy, role chips, shared references and
   await page.screenshot({ path: info.outputPath("overview.png") });
   await page.getByRole("link", { name: "View process for Backend Engineer" }).click();
   await tab(page, "Overview").click();
+  await tab(page, "Applications").click();
+  await page.getByRole("link", { name: "Manage schedule and history" }).click();
+  await tab(page, "Overview").click();
+  await tab(page, "Interview Process").click();
+  await expect(page).toHaveURL(new RegExp("role=" + roles[0].id));
+  await page.getByRole("link", { name: /Role: Backend Engineer/ }).click();
+  await tab(page, "Overview").click();
   await page.getByText("Open round").press("Enter");
   await expect(page.locator('div[aria-current="true"]')).toContainText(
     "Values",
