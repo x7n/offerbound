@@ -915,7 +915,7 @@ test("BP: failed reassessment and rewrite retain usage and completed feedback", 
     outcome: "Failed",
     usage: assessmentUsage,
   });
-  expect(record.changes[0].receipt).toMatchObject({
+  expect(record.receipts[1]).toMatchObject({
     outcome: "Failed",
     usage: rewriteUsage,
   });
@@ -1139,11 +1139,13 @@ test("BP: rewrite receipts distinguish identically named findings", async ({ pag
   await expect(page.getByText("Proposed rewrite")).toBeVisible();
   await click("Keep my response");
   await click("Submit answer");
-  expect((await state()).sessions[0].changes[0].criterion).toBe(
+  const [submitted] = (await state()).sessions;
+  expect(JSON.stringify(submitted)).not.toContain(context);
+  expect(submitted.receipts[0].rewrite).toBe(
     "Company signal · 3 · Personal ownership",
   );
   await page.getByText("Practice history (1)").click();
-  await page.getByText(/Evaluation · Response/).click();
+  await page.getByText("Earlier request receipts").click();
   await expect(page.getByText("Rewrite · Company signal · 3 · Personal ownership · Completed")).toBeVisible();
 });
 

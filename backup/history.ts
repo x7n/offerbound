@@ -116,7 +116,7 @@ const savedReport = report.extend({
   revision: integer, rubric: z.literal(rubric), runbook: z.int().positive(), answer: storedAnswer, cards: z.array(card).min(1),
 });
 export const history = {
-  receipts: z.array(historyReceipt).optional(),
+  receipts: z.array(session.shape.receipts.unwrap().element.omit({ profileId: true, profileName: true })).optional(),
   copiedRewrite: session.shape.copiedRewrite,
   needsLevel: session.shape.needsLevel,
   submittedTarget: session.shape.submittedTarget,
@@ -269,7 +269,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
       if (next && next !== JSON.stringify([change.proposal, e.story, e.origin])) return false;
     }
   }
-  return s.rewritten ? applied.size > 0 || !!s.copiedRewrite || (!!s.finished && !!s.receipts?.some(r => r.outcome === "Completed")) : !applied.has(s.revision - 1);
+  return s.rewritten ? applied.size > 0 || !!s.copiedRewrite || (!!s.finished && !!s.receipts?.some(r => r.rewrite && r.applied && r.outcome === "Completed")) : !applied.has(s.revision - 1);
 }
 
 const signalText = /^Company signal: [^\n]+\nSource: [^\n]+\nCandidate notes: .*\nExample in action: [^\n]+$/s;

@@ -95,7 +95,7 @@ export const session = z.object({
     company: name.optional(), role: name.optional(), label: name,
   }).optional(),
   parts: z.tuple([z.string(), z.string(), z.string()]).optional(),
-  receipts: z.array(receipt).optional(),
+  receipts: z.array(receipt.extend({ rewrite: name.optional(), applied: z.literal(true).optional() })).optional(),
   copiedRewrite: z.literal(true).optional(),
   needsLevel: z.literal(true).optional(),
   id: z.uuid(),

@@ -175,7 +175,7 @@ export function SessionHistory({
       {copied && <p role="status">Draft saved. Resume it from {s.round ? s.label : "the question list"}.</p>}
       {!!s.receipts?.length && <details>
         <summary>Earlier request receipts</summary>
-        {s.receipts.map(r => <ReceiptView key={r.id} entry={r} task="Practice" />)}
+        {s.receipts.map(r => <ReceiptView key={r.id} entry={r} task={r.rewrite ? "Rewrite · " + r.rewrite : "Practice"} />)}
       </details>}
     </div>
   );
@@ -291,7 +291,10 @@ export function PracticeWorkspace({
     const design = selected.design && result.design
       ? { ...selected.design, reports: result.design.reports }
       : result.design;
-    const next = submitted({ ...selected, design, evaluations: result.evaluations, evaluated: !!complete });
+    const next = submitted({
+      ...selected, design, practiceLevel: selected.practiceLevel ?? result.practiceLevel,
+      evaluations: result.evaluations, evaluated: !!complete,
+    });
     const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
     if (!persist(put(sessions, next), practice)) {
       window.alert("Could not save the evaluation. Your submission is unchanged.");
@@ -318,7 +321,11 @@ export function PracticeWorkspace({
       </div>)}
     </div>
   </section>;
-  const entry = selected ?? s;
+  // Older behavioral submissions predate explicit levels. Use the saved
+  // role when available and a labeled general baseline otherwise.
+  const entry = selected && !selected.practiceLevel && selected.question.type === "Behavioral"
+    ? { ...selected, practiceLevel: selected.role ? practiceTarget(plan, company, selected).value ?? "General" : "General" as const }
+    : selected ?? s;
   const props: PracticeProps = {
     s: entry, company, plan, role, label: selected?.label ?? label,
     save: selected ? attach : draft => save({ ...draft, label }),
@@ -656,6 +663,7 @@ function BehavioralPractice({
     {prompt}
     {history}
     {!s.evaluated && <>
+      <small>Scoring level · {s.practiceLevel}</small>
       <DefaultModel model={agent} />
       <button disabled={disabled || !canSend} onClick={() => setReview(consent)}>Score this submission</button>
       {approve}

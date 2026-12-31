@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Prompt } from "./interviews";
 import styles from "./Answer.module.css";
 
@@ -11,6 +11,7 @@ export function PracticePrompt({ question, busy, unsaved, close, children }: {
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const prompt = useRef<HTMLParagraphElement>(null);
+  const [longTitle, setLongTitle] = useState(false);
   const design = question.type === "System design";
   const detail = !!question.detail.trim();
   useEffect(() => {
@@ -18,9 +19,12 @@ export function PracticePrompt({ question, busy, unsaved, close, children }: {
     const header = title.parentElement!.parentElement!;
     title.focus({ preventScroll: true });
     header.parentElement?.scrollIntoView({ block: "start" });
-    const observer = new ResizeObserver(() =>
-      header.parentElement?.style.setProperty("--offset", header.offsetHeight + 12 + "px"));
+    const observer = new ResizeObserver(() => {
+      header.parentElement?.style.setProperty("--offset", header.offsetHeight + 12 + "px");
+      setLongTitle(title.scrollHeight > title.clientHeight + 1);
+    });
     observer.observe(header);
+    observer.observe(title);
     return () => observer.disconnect();
   }, [question.id]);
   return (
@@ -38,6 +42,7 @@ export function PracticePrompt({ question, busy, unsaved, close, children }: {
           }}>Read prompt</button>}
         </div>
       </div>
+      {design && longTitle && <p className={styles.prompt}>{question.text}</p>}
       {detail && <p ref={prompt} tabIndex={-1} className={styles.prompt}>{question.detail}</p>}
       {children}
     </>

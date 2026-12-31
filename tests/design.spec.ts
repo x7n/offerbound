@@ -727,19 +727,26 @@ test("the expanded design prompt stays reachable and title-only questions omit i
   await expect(page.getByText("Read prompt")).toHaveCount(0);
 });
 
-test("deferred scoring keeps the submitted design target through a rename", async ({ page }) => {
+for (const legacy of [false, true]) test("deferred scoring keeps the submitted design target through a rename · " +
+  (legacy ? "legacy" : "current"), async ({ page }) => {
   const { click, state, role } = await seed(page);
   await page.getByLabel("Filter by role").selectOption(role.id);
   await click("Practice question");
   await page.getByLabel("Design notes").fill("Partition retries by tenant.");
   await click("Submit answer");
   const snapshot = (await state()).sessions[0];
-  await page.evaluate(key => {
+  await page.evaluate(({ key, legacy }) => {
     const plan = JSON.parse(localStorage.getItem(key)!);
+    if (legacy) {
+      const saved = plan.companies[0].sessions[0];
+      delete saved.submittedTarget;
+      delete saved.practiceLevel;
+      delete saved.practiceRole;
+    }
     plan.companies[0].name = "Renamed";
     plan.companies[0].roles[0].title = "Renamed Engineer";
     localStorage.setItem(key, JSON.stringify(plan));
-  }, key);
+  }, { key, legacy });
   await page.reload();
   await click("Practice question");
   await click("History (1)");
@@ -760,4 +767,9 @@ test("deferred scoring keeps the submitted design target through a rename", asyn
   expect(saved.design.target).toBe(snapshot.design.target);
   expect(saved.design.reports[0].target).toBe(snapshot.design.target);
   expect(saved.design.answer).toEqual(snapshot.design.answer);
+  await page.goto("/agents");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const data = JSON.parse((await readFile(await (await download).path())).toString());
+  expect(data.companies[0].sessions[0].design.target).toEqual(snapshot.design.target);
 });

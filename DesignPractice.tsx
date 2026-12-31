@@ -204,6 +204,20 @@ export type PracticeProps = {
   picker: (busy: boolean) => React.ReactNode;
   history?: React.ReactNode;
 };
+// Before structured target snapshots, the full display label was persisted.
+// Only recover identity from that label, never from a renamed live role.
+function legacyIdentity(s: Session, independent: boolean) {
+  if (!s.finished || !s.design || s.submittedTarget) return;
+  if (independent) return { company: "", role: "" };
+  const previous = s.design.reports.find(r => r.target === s.design?.target)?.cards[0]?.task;
+  if (previous) return { company: previous.company, role: previous.role };
+  const label = s.design.target.slice(0, -(" · " + s.label).length);
+  if (!s.role) return { company: label.slice(0, -" · No role".length), role: "" };
+  const identity = label.replace(/ · Role level: .+$/s, "");
+  const separator = identity.indexOf(" · ");
+  return { company: identity.slice(0, separator), role: identity.slice(separator + 3) };
+}
+
 export function DesignPractice({
   s,
   company,
@@ -240,6 +254,7 @@ export function DesignPractice({
   const locked = !!running || conflict;
   const disabled = locked || unsaved;
   const brief = designBrief(q.focus, answer.level);
+  const savedIdentity = s.submittedTarget ?? legacyIdentity(s, !company);
   const shared = {
     kind: "design" as const,
     question: q.text,
@@ -247,8 +262,8 @@ export function DesignPractice({
     version: q.version ?? 1,
     rubric,
     runbook,
-    company: s.submittedTarget?.company ?? company?.name ?? "",
-    role: s.submittedTarget?.role ?? role?.title ?? "",
+    company: savedIdentity?.company ?? company?.name ?? "",
+    role: savedIdentity?.role ?? role?.title ?? "",
     level: answer.level,
     anchor: anchors[answer.level],
     brief,

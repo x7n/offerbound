@@ -56,16 +56,15 @@ export function copyDraft(base: Session, id: string, value: Level, title?: strin
 export function submitted(s: Session): Session {
   const evaluation = s.evaluated && s.evaluations.findLast(e => e.complete && e.revision === s.revision);
   const report = s.evaluated && s.design?.reports.findLast(r => r.complete && !r.check && r.revision === s.revision);
-  const changes = s.changes.filter(c => evaluation && c.evaluation === evaluation.id);
   // Keep usage and attribution without carrying old answers into submission history.
   const receipts = [
     ...s.receipts ?? [],
     ...s.evaluations.filter(e => e !== evaluation).flatMap(e => e.findings.map(f => f.receipt)),
-    ...s.changes.filter(c => !changes.includes(c)).map(c => c.receipt),
+    ...s.changes.map(c => ({ ...c.receipt, rewrite: c.criterion, applied: c.applied ? true as const : undefined })),
     ...s.design?.reports.filter(r => r !== report).flatMap(r => r.cards.map(c => c.receipt)) ?? [],
   ];
   return {
-    ...s, receipts, changes, evaluations: evaluation ? [evaluation] : [],
+    ...s, receipts, changes: [], evaluations: evaluation ? [evaluation] : [],
     design: s.design && { ...s.design, reports: report ? [report] : [] },
   };
 }
