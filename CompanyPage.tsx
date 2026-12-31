@@ -195,7 +195,7 @@ export default function CompanyPage({
     dialog.current?.close("saved");
     onSaved(
       mode === "goal" ? "Preparation goal saved." : "Target role saved.",
-      true,
+      mode !== "goal",
     );
     if (mode !== "goal") void router.replace(targetUrl(updated, selected));
   }
