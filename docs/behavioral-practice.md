@@ -50,7 +50,7 @@ Public changes belong in
   stays readable without counting toward the new score.
   See the [practice instructions](../README.md#company-workspace) for
   scoring and restarting saved answers. Retrying a failed assessment
-  requires fresh approval. If only local storage failed, Retry saving
+  requires another explicit action. If only local storage failed, Retry saving
   keeps the result without another assessment request.
 - PH-2. See the [company workspace guide](../README.md#company-workspace)
   for finding past submissions when filters hide a question. Only round launches
@@ -65,8 +65,14 @@ Public changes belong in
   latest saved versions.
   Only stories confirmed from saved versions include source IDs in local
   practice history. Pasted stories carry no resume identifiers.
-  No resume is read automatically. Review the exact text and tested destination
-  before sending. Each scored category or individual check uses a separate
+  No resume is read automatically. The tested destination, request count,
+  shared content and possible charges appear above Evaluate answer, with the
+  exact text in a preview. Choosing Evaluate answer authorizes one run and
+  starts it at once ([#87](https://github.com/x7n/offerbound/issues/87)).
+  Editing, reopening or autosaving never starts one, and further clicks
+  during a run send nothing. Progress, cancellation and errors appear beside
+  the action. Score this submission and Propose rewrite still open Review
+  before sharing. Each scored category or individual check uses a separate
   local agent request. Completed findings appear in order. Active cards
   use the shared orb and border beam, with readable progress even when
   animation is disabled.
@@ -91,7 +97,8 @@ Public changes belong in
 - RB-4. Signal changes advance the company runbook version. Keep old results
   with their target, answer revision, question snapshot, rubric, expectations,
   signal provenance and request receipts. Show stale feedback separately.
-  Failed requests allow another explicit review and retry.
+  After a failure, choose Evaluate answer again to rerun every check,
+  including any that had completed.
 - BP-2. Supply additional evidence for one finding. Review sharing again.
   Proposals order both inputs as intact passages. Reject
   unknown indices and invented excerpts. Only Apply rewrite revises the

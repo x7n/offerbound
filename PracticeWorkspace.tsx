@@ -605,18 +605,18 @@ function BehavioralPractice({
       revision: s.revision + 1,
     });
   }
-  async function send() {
+  async function send(approved = review) {
     if (
       !agent ||
       controller.current ||
-      consent !== review ||
+      consent !== approved ||
       conflict ||
       unsaved
     )
       return;
     const workspace = readWorkspace();
     if (!workspace || JSON.stringify(workspace.plan) !== JSON.stringify(plan)) {
-      setMessage("Plan changed. Review again.");
+      setMessage("Plan changed. Nothing was sent. Review the details and try again.");
       setReview(undefined);
       return;
     }
@@ -744,7 +744,7 @@ function BehavioralPractice({
         </p>
       ))}
       <div className="actions">
-        <button className="main" disabled={disabled} onClick={send}>
+        <button className="main" disabled={disabled} onClick={() => send()}>
           Approve and send
         </button>
         <button onClick={() => setReview(undefined)}>Cancel sharing</button>
@@ -752,6 +752,8 @@ function BehavioralPractice({
     </section>
   );
   const cancelRequest = busy && <button onClick={() => controller.current?.abort()}>Cancel request</button>;
+  const evaluating = index === undefined;
+  const status = <p aria-live="polite">{message}</p>;
   const parts = s.parts ?? [s.answer, "", ""];
   const weights = s.practiceLevel && q.weights?.[s.practiceLevel];
   const hint = s.practiceLevel && s.practiceLevel !== "General" ?
@@ -812,9 +814,27 @@ function BehavioralPractice({
         {unsaved && !conflict && (
           <button onClick={retry}>Retry saving</button>
         )}
+        <DefaultModel model={agent} />
+        {evaluating && agent && <div className={styles.disclosure}>
+          <p id="evaluation-disclosure">
+            Evaluate answer sends {tasks.length} {tasks.length === 1 ? "request" : "requests"} to{" "}
+            {profileLabel(agent.provider, agent.profileName)} · {agent.engine}. Each shares this question, your
+            answer and one {coreCount < checks.length ? "rubric or company signal" : "rubric"} expectation.
+            Your provider may charge for each request.
+          </p>
+          <details>
+            <summary>Preview exact text</summary>
+            <p className="response">{question}</p>
+            <p className="response">{s.answer}</p>
+            {tasks.map((t, i) => <p className="response" key={i}>{t.expectation}</p>)}
+          </details>
+        </div>}
         <div className="actions">
-          {index === undefined && !busy && <button className="main"
-            disabled={disabled || !canSend || !s.practiceLevel} onClick={() => setReview(consent)}>Evaluate answer</button>}
+          {/* The first click authorizes one run. Ignore the rest of a double click,
+              even if the request fails before the second click arrives. */}
+          {evaluating && <button className="main" aria-describedby={agent && "evaluation-disclosure"}
+            disabled={disabled || !canSend || !s.practiceLevel}
+            onClick={e => { if (e.detail < 2) void send(consent); }}>Evaluate answer</button>}
           <button
             disabled={disabled || !s.answer.trim() || !s.practiceLevel}
             onClick={() => {
@@ -826,11 +846,18 @@ function BehavioralPractice({
           >
             Submit answer
           </button>
-          <small>
-            {s.round ? "Counts toward this round only." : "No round coverage."}{" "}
-            No proficiency assigned.
-          </small>
         </div>
+        {evaluating && <>
+          {active && <div className="actions">
+            <p role="status">Evaluation in progress{!stale && ` · ${active.index + 1} of ${checks.length}`}</p>
+            {cancelRequest}
+          </div>}
+          {status}
+        </>}
+        <small>
+          {s.round ? "Counts toward this round only." : "No round coverage."}{" "}
+          No proficiency assigned.
+        </small>
       </div>
       <aside className={styles.guide}>
         <div><h3>Practice target</h3>{picker(busy)}<small>{hint}</small></div>
@@ -853,7 +880,6 @@ function BehavioralPractice({
             Core rubric v{rubricVersion} · Runbook v{runbook} · Response{" "}
             {s.revision}
           </small>
-          <DefaultModel model={agent} />
           {stale && (
             <p role="status">Target or runbook changed. Feedback is out of date.</p>
           )}
@@ -882,9 +908,7 @@ function BehavioralPractice({
               characters and 3,000 per expectation.
             </p>
           )}
-          {index === undefined && approve}
-          {cancelRequest}
-          <p aria-live="polite">{message}</p>
+          {!evaluating && <>{cancelRequest}{status}</>}
           {(busy || cards.length ? checks : []).map((check, i) => {
             const card = cards[i];
             const running = !stale && i === active?.index;
@@ -897,7 +921,7 @@ function BehavioralPractice({
                     {check.name}
                   </h3>
                   {running && (
-                    <p role="status">
+                    <p role={chosen && "status"}>
                       {chosen
                         ? "Preparing rewrite"
                         : "Evaluating " + (i + 1) + " of " + checks.length}
