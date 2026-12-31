@@ -509,6 +509,27 @@ test("backup restores shared rubric settings and protects conflicting edits", as
   await fresh.close();
 });
 
+test("category search ignores the shared tag suffix when selecting with Enter", async ({ page }) => {
+  const questions = ["Scope", "Shared ownership"].map(label => ({
+    id: id(), type: "Recruiter Screen", text: label + " question", roles: [], detail: "",
+    tags: [{ id: id(), label }],
+  }));
+  const company = { id: id(), name: "Atlas", roles: [], questions };
+  await page.goto("/");
+  await page.evaluate(({ key, company }) => localStorage.setItem(key, JSON.stringify({
+    companies: [company], selected: company.id, attempts: [],
+  })), { key, company });
+  await page.goto("/targets?company=" + company.id + "&view=Questions");
+  await page.getByText("More filters").click();
+  const filter = page.getByLabel("Find a category");
+  await filter.fill("sha");
+  await expect(page.getByRole("listbox").getByRole("option")).toHaveText(["Shared ownership · Shared tag"]);
+  await filter.press("Enter");
+  await expect(page).toHaveURL(new RegExp("category=" + questions[1].tags[0].id));
+  await expect(page.getByText("Shared ownership question")).toBeVisible();
+  await expect(page.getByText("Scope question")).toHaveCount(0);
+});
+
 test("equivalent imported category names filter together without changing stored tag IDs", async ({
   page,
 }) => {

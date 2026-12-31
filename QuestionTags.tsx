@@ -23,7 +23,7 @@ export function QuestionTags({
   const identity = (key: string) => tags ? key.toLowerCase() : key;
   const selectedKeys = new Set(selected.map(identity));
   const matches = search || categories || roles ? Array.from(options).filter(([key, title]) =>
-    !selectedKeys.has(identity(key)) && title.toLowerCase().includes(search),
+    !selectedKeys.has(identity(key)) && (labelsById?.get(key) ?? title.toLowerCase()).includes(search),
   ).slice(0, name === "categoryIds" || name === "companies" ? 6 : undefined) : [];
   if ((tags || labelsById) && search) {
     const exact = matches.findIndex(([key]) => (tags ? identity(key) : labelsById?.get(key)) === search);
