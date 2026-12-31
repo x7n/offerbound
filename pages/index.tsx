@@ -33,7 +33,7 @@ export default function Today(props: TargetNavigation) {
   const range = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
   const target = plan.companies.find((c) => c.id === plan.selected);
   const role = target?.roles.find((r) => r.id === plan.selectedRole);
-  const { history, areas, remaining, goal } = readiness(plan, target, role);
+  const { history, areas, remaining, next: starter, goal } = readiness(plan, target, role);
   const tried = new Set(
     areas.filter((a) => a.attempts.length).map((a) => a.question.id),
   );
@@ -120,7 +120,7 @@ export default function Today(props: TargetNavigation) {
       </div>
       {first && empty && (
         <div className="actions">
-          <Link href={practiceUrl(undefined, undefined, next?.id)}>Start practice <ArrowRight /></Link>
+          <Link href={practiceUrl(undefined, undefined, starter.question.id)}>Start practice <ArrowRight /></Link>
           <Link href="/targets">Switch target</Link>
         </div>
       )}
@@ -181,7 +181,7 @@ export default function Today(props: TargetNavigation) {
             href={
               round && target
                 ? targetUrl(target, role)
-                : practiceUrl(target, role, next?.id)
+                : practiceUrl(target, role, starter.question.id)
             }
           >
             {round
@@ -243,8 +243,8 @@ export default function Today(props: TargetNavigation) {
             </h2>
             {!history.length && (
               <p>
-                No starter attempts yet. Save a response in Question Bank to see it
-                here.
+                No starter attempts yet. Open a starter question from the coverage
+                list and save a response to see it here.
               </p>
             )}
             {history.map((a) => (

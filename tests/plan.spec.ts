@@ -328,6 +328,15 @@ test("a company plan counts distinct areas and preserves responses", async ({
     path: info.outputPath("reloaded.png"),
     fullPage: true,
   });
+  await recovery.click();
+  await page.getByLabel("Your response").fill("Compare both write logs.");
+  await page.getByText("Save attempt").click();
+  await expect(coverage).toContainText("Cedar Harbor · 3 of 3");
+  await expect(page.getByRole("heading", { name: "You’ve tried every area." })).toBeVisible();
+  await page.getByRole("link", { name: "Practice again" }).click();
+  await expect(page.getByRole("heading", { name: "A stalled rollout" })).toBeVisible();
+  await expect(page.locator(".caption")).toHaveText("Cedar Harbor");
+  await expect(page.getByLabel("Your response")).toBeEditable();
   await page.getByText("Targets", { exact: true }).click();
   await addCompany(page, "Lakefield");
   await page.getByRole("link", { name: "Today" }).click();
