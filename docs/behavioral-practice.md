@@ -124,9 +124,10 @@ were you personally responsible for, what did you do to help reach the
 decision, and what was decided and resulted from it?" The revised ownership
 cards asked "What did you personally do during the design disagreement?" and
 "What did you personally do, if anything, to help the team work through the
-design disagreement?" The other revised questions targeted stakes, options,
-input and results. All ten revised cards named one strength, one improvement
-for the part in question and a single follow-up question.
+design disagreement?" The other revised questions targeted stakes, options and
+input. For outcomes, one asked which decision the team reached and the other
+asked for an observable result. All ten revised cards named one strength, one
+improvement for the part in question and a single follow-up question.
 
 Two more answers used the same ownership expectation:
 
@@ -135,7 +136,8 @@ Two more answers used the same ownership expectation:
   prompt also suggested retrying only the candidate's own part.
 - "I organized an office picnic. Everyone had fun." Both prompts asked for a
   technical disagreement. The revised prompt also called for a whole-answer
-  retry.
+  retry. One run said no strength was established, while the other credited
+  organizing the picnic.
 
 For the ownership card only, supply this synthetic follow-up:
 
@@ -154,8 +156,9 @@ models, mapped categories or company signals.
 Two limits follow from the existing request format:
 
 - The evaluator sees only the submitted answer. It can build on a story
-  mentioned there but cannot see or suggest other saved stories. Candidates
-  can browse those in the editor.
+  mentioned there but cannot see or suggest other saved stories. The editor
+  offers saved stories only while the response is empty, so a candidate who
+  is stuck or off topic must clear the response to browse them.
 - A fresh evaluation omits the earlier follow-up, so it judges the revised
   evidence without knowing which gap was chosen. Applying a rewrite
   invalidates the prior evaluation, and evaluating again runs all configured
