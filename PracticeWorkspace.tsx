@@ -333,9 +333,12 @@ export function PracticeWorkspace({
     </div>
   </section>;
   const entry = selected ? behaviorSnapshot(selected, company) : s;
+  // Older imports can have a custom standalone label. Keep the draft and
+  // its serialized design target consistent without relabeling history.
+  const draftLabel = !s.round && s.question.type === "System design" ? "Standalone" : label;
   const props: PracticeProps = {
-    s: pendingResult ?? entry, company, plan, role, label: selected?.label ?? label,
-    save: selected ? attach : (draft, result) => save({ ...draft, label }, result),
+    s: pendingResult ?? entry, company, plan, role, label: selected?.label ?? draftLabel,
+    save: selected ? attach : (draft, result) => save({ ...draft, label: draftLabel }, result),
     retry: () => save(s), close, conflict, unsaved, stored: !!stored, tabs,
     history: selected && (busy => <>
       {submissionChanged && <p role="alert">This submission changed elsewhere. Reopen the submission to see the saved result.</p>}

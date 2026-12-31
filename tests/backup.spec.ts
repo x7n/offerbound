@@ -2863,3 +2863,26 @@ test("v2 weights must match the rubric of each question and earlier snapshot", a
   await inspect(page, { ...current, sessions: [{ ...draft, question: valid }] });
   await expect(page.getByText("Restore preview", { exact: true })).toBeVisible();
 });
+
+test("restored standalone design drafts with an older label remain exportable after submission", async ({ page }) => {
+  const question = { id: crypto.randomUUID(), text: "Design a ledger", detail: "",
+    type: "System design", companies: "all", roles: [] };
+  const draft = { id: crypto.randomUUID(), question, label: "Practice", answer: "Queue ledger updates", revision: 1 };
+  await page.goto("/agents");
+  await inspect(page, { format: "offerbound.local-backup", schemaVersion: 2, companies: [], standaloneRoles: [],
+    attempts: [], drafts: [], versions: [], questions: [question], sessions: [draft] });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/practice");
+  await page.getByRole("button", { name: question.text, exact: true }).click();
+  await expect(page.getByLabel("Design notes")).toHaveValue(draft.answer);
+  await page.getByLabel("Target level").selectOption("Senior");
+  await page.getByRole("button", { name: "Submit answer" }).click();
+  await expect(page.getByRole("button", { name: "Add question" })).toBeVisible();
+  await page.goto("/agents");
+  const saved = JSON.parse(await download(page));
+  expect(saved.sessions).toMatchObject([{ id: draft.id, label: "Standalone", answer: draft.answer,
+    design: { target: "Independent practice · No role · Standalone" } }]);
+  await inspect(page, saved);
+  await expect(page.getByText("No changes selected.")).toBeVisible();
+});
