@@ -346,7 +346,9 @@ test("failed shared writes can retry and imported resumes remain independent", a
   await expectNoSharedEditor(page);
   await expect(page.getByLabel("Paste resume")).toHaveValue("Private local input");
   await click("Scan text");
-  await page.getByText("Resume tools", { exact: true }).click();
+  await expect(button("Resume tools")).toBeVisible();
+  await expectNoSharedEditor(page);
+  await click("Resume tools");
   await expectNoSharedEditor(page);
   await expect(button("Use current shared profile")).toHaveCount(0);
   await expect(button("Copy from Work Experience")).toHaveCount(0);
@@ -357,7 +359,9 @@ test("failed shared writes can retry and imported resumes remain independent", a
   await expect(button("Open resume")).toBeVisible();
   await expectNoSharedEditor(page);
   await click("Open resume");
-  await page.getByText("Resume tools", { exact: true }).click();
+  await expect(button("Resume tools")).toBeVisible();
+  await expectNoSharedEditor(page);
+  await click("Resume tools");
   await expect(page.getByText("Draft name", { exact: true })).toBeVisible();
   await expectNoSharedEditor(page);
   await expect(page.getByText("Riley Chen", { exact: true })).toHaveCount(0);
@@ -975,6 +979,8 @@ test("pending file import and cancellation keep shared editors absent", async ({
   await expect(button("Stop scan")).toBeVisible();
   await expectNoSharedEditor(page);
   await click("Stop scan");
+  await expect(button("Start a blank resume")).toBeEnabled();
+  await expectNoSharedEditor(page);
   await click("Start a blank resume");
   await click("Add company");
   await click("Add story");
