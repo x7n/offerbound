@@ -48,7 +48,7 @@ function ApplicationRow({
     return (
       <Link key={item.id} href={url + "&interview=" + item.id + filterHash(filter)}>
         <span>
-          <span className="status">
+          <span className="status" data-outcome={interviewStatus(item)}>
             {item === next && "Next · "}
             {interviewStatus(item)}
           </span>
@@ -81,7 +81,7 @@ function ApplicationRow({
       </td>
       <td>
         <span className="mobile-label" aria-hidden="true">Application status</span>
-        <span className="status">{app.status}</span>
+        <span className="status" data-outcome={app.status}>{app.status}</span>
         <SubmittedResume app={app} company={company} list="global" filter={filter} />
         {app.followUp && !app.followUp.done && <small>Follow-up due · {app.followUp.date}</small>}
       </td>

@@ -481,7 +481,7 @@ export function Applications(ctx: Context) {
           <article key={a.id} className="record">
             <div className="actions spread">
               <strong>
-                {applicationLabel(company, a)} · {a.status}
+                {applicationLabel(company, a)} · <span data-outcome={a.status}>{a.status}</span>
               </strong>
               <ApplicationEditor {...ctx} app={a} />
             </div>
@@ -541,7 +541,7 @@ export function Applications(ctx: Context) {
                   aria-current={focused && s === selected ? "true" : undefined}
                 >
                   <div>
-                    <small>
+                    <small data-outcome={interviewStatus(s)}>
                       {interviewStatus(s)}
                       {focused && s === selected && " · Selected interview"}
                     </small>

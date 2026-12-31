@@ -60,6 +60,16 @@ test("all seven sections follow Settings at narrow and desktop widths", async ({
       await expect(nav.getByRole("link")).toHaveText(sections.map(([, name]) => name));
       await expect(nav.locator("[aria-current=page]")).toHaveText(label);
       await expect(page.locator("main")).toHaveCSS("color-scheme", theme);
+      const settings = path === "/agents";
+      const dark = theme === "dark";
+      await expect(page.locator("body")).toHaveCSS(
+        "background-color",
+        dark ? "rgb(23, 21, 26)" : settings ? "rgb(247, 245, 242)" : "rgb(248, 245, 239)",
+      );
+      await expect(nav.locator("[aria-current=page]")).toHaveCSS(
+        "color",
+        dark ? "rgb(210, 183, 250)" : settings ? "rgb(94, 57, 165)" : "rgb(160, 68, 47)",
+      );
       if (path === "/experience") {
         await expect(page.locator(".studio").first()).toHaveCSS("color-scheme", theme);
       }

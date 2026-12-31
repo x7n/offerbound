@@ -41,9 +41,9 @@ activity.
 ### Interaction decisions
 
 The **Prism Refraction** study sets the visual direction. Keep the working
-surface quiet, with restrained spectral accents for focus and selection. Use
-text and shape alongside color. Preserve readable contrast, keyboard focus and a
-clear primary action.
+surface quiet. Follow the [Prism theme contract](prism.md) for focus and
+selection colors. Use text and shape alongside color. Preserve readable
+contrast, keyboard focus and a clear primary action.
 
 Adapt the layout to the task. A practice session can fill the screen with
 conversation. Job tracking needs a pipeline with a focused detail view.

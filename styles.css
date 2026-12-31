@@ -1,17 +1,30 @@
 :root {
   color-scheme: light;
-  --ink: light-dark(#25212b, #f2edf4);
-  --canvas: light-dark(#f7f5f2, #17151a);
-  --panel: light-dark(#fffdfb, #201d24);
-  --muted: light-dark(#645f6c, #b7aebb);
-  --line: light-dark(#e2dce6, #3a323f);
-  --accent: light-dark(#5e39a5, #d2b7fa);
+  --ink: light-dark(var(--light-ink, #33434f), #f2edf4);
+  --canvas: light-dark(var(--light-canvas, #f8f5ef), #17151a);
+  --panel: light-dark(var(--light-panel, #fffdf8), #201d24);
+  --muted: light-dark(var(--light-muted, #566978), #b7aebb);
+  --line: light-dark(var(--light-line, #d0d9dc), #3a323f);
+  --accent: light-dark(var(--light-accent, #a0442f), #d2b7fa);
   --on-accent: light-dark(#fff, #221731);
-  --accent-bg: light-dark(#eee7fb, #352745);
-  --success: light-dark(#285b49, #a0d7bf);
-  --success-bg: light-dark(#e5f2eb, #25392f);
-  --caution: light-dark(#865411, #f4cc8c);
-  --caution-bg: light-dark(#f8eedf, #3b2d24);
+  --accent-bg: light-dark(var(--light-accent-bg, #f6e6de), #352745);
+  --success: light-dark(var(--light-success, #166141), #a0d7bf);
+  --success-bg: light-dark(var(--light-success-bg, #e3f2e9), #25392f);
+  --caution: light-dark(var(--light-caution, #925600), #f4cc8c);
+  --caution-bg: light-dark(var(--light-caution-bg, #fff0c9), #3b2d24);
+  --heading: light-dark(var(--light-ink, #382a25), var(--ink));
+  --progress: #185996;
+  --progress-bg: #e6f1fd;
+  --closed: #834b5b;
+  --closed-bg: #f6e8eb;
+  --beam-start: light-dark(var(--accent), #936af8);
+  --beam-center: light-dark(#d59652, #a4dcff);
+  --beam-end: light-dark(#ba6638, #f4bdff);
+  --review-beam-start: light-dark(var(--beam-start), #9065f7);
+  --review-beam-center: light-dark(var(--beam-center), #43cafa);
+  --review-beam-end: light-dark(var(--beam-end), #d188ff);
+  --orbit: #582d20 #a0442f #ba6638 #97601e;
+  --orbit-dark: #50d2ff #c2b1ff #ec9aff #fff;
   --compact: .8125rem;
   --control-edge: color-mix(in srgb, var(--muted) 70%, var(--line));
   --control-radius: 7px;
@@ -21,10 +34,25 @@
   --brand-dark: url("/prism-dark.png");
   --brand: var(--brand-light);
 }
+/* Keep the entire Settings visit, including the shared header, on its original palette. */
+:root:has(nav a[href="/agents"][aria-current]) {
+  --light-ink: #25212b;
+  --light-canvas: #f7f5f2;
+  --light-panel: #fffdfb;
+  --light-muted: #645f6c;
+  --light-line: #e2dce6;
+  --light-accent: #5e39a5;
+  --light-accent-bg: #eee7fb;
+  --light-success: #285b49;
+  --light-success-bg: #e5f2eb;
+  --light-caution: #865411;
+  --light-caution-bg: #f8eedf;
+}
 @media (prefers-color-scheme: dark) {
   :root[data-appearance="system"] {
     color-scheme: dark;
     --brand: var(--brand-dark);
+    --orbit: var(--orbit-dark);
     --unsupported-opacity: .65;
   }
 }
@@ -35,6 +63,7 @@
 :root[data-appearance="dark"] {
   color-scheme: dark;
   --brand: var(--brand-dark);
+  --orbit: var(--orbit-dark);
   --unsupported-opacity: .65;
 }
 * {
@@ -100,7 +129,7 @@ button.row:hover {
   font-size: 1.0625rem;
   font-weight: 750;
   letter-spacing: -0.05em;
-  color: var(--ink);
+  color: var(--heading);
 }
 /* Static Prism canvas exports at phase 1.2, with the same strands as Orbit. */
 .brand span {
@@ -158,6 +187,7 @@ main .bar a {
 }
 h1[tabindex="-1"]:focus { outline: none; }
 h1, h2, h3 { text-wrap: balance; }
+h1, .panel > h2, .application-table h2 { color: var(--heading); }
 p { text-wrap: pretty; }
 h2 {
   font-size: 1.1875rem;
@@ -189,11 +219,13 @@ small {
   padding: clamp(18px, 3vw, 28px);
 }
 .hero {
-  --hero-ink: #faf3ff;
-  --hero-accent: #d4b9ff;
-  --hero-muted: #cfc1da;
-  --hero-edge: #594568;
-  --hero: light-dark(#20172d, #21172e);
+  --hero-ink: light-dark(var(--ink), #faf3ff);
+  --hero-glow: light-dark(#d596522e, #5f46705e);
+  --hero-hover: light-dark(#a0442f12, #ffffff15);
+  --hero-accent: light-dark(var(--accent), #d4b9ff);
+  --hero-muted: light-dark(var(--muted), #cfc1da);
+  --hero-edge: light-dark(var(--control-edge), #594568);
+  --hero: light-dark(var(--panel), #21172e);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -206,7 +238,7 @@ small {
   margin-bottom: 18px;
   padding: clamp(24px, 3.5vw, 40px);
   color: var(--hero-ink);
-  background: radial-gradient(ellipse 28% 65% at 77% 52%, #5f46705e, transparent), var(--hero);
+  background: radial-gradient(ellipse 28% 65% at 77% 52%, var(--hero-glow), transparent), var(--hero);
 }
 .hero canvas {
   position: absolute;
@@ -232,7 +264,7 @@ small {
   width: 16px;
 }
 .hero .motion:is(:hover, :focus-visible) {
-  background: #ffffff15;
+  background: var(--hero-hover);
 }
 .caption {
   color: var(--accent);
@@ -399,7 +431,7 @@ p a {
     background:
       radial-gradient(
         ellipse 65% var(--orbit-height) at 50% calc(var(--orbit-height) / 2),
-        #5f46705e,
+        var(--hero-glow),
         transparent 88%
       ),
       var(--hero);
@@ -744,6 +776,36 @@ main > .watch-report { margin: 14px 0; }
   font-weight: 630;
   line-height: 1.125rem;
   padding: 3px 7px;
+}
+[data-outcome] {
+  color: light-dark(var(--state-ink, var(--progress)), currentColor);
+}
+small[data-outcome] {
+  color: light-dark(var(--state-ink, var(--progress)), var(--muted));
+}
+.status[data-outcome] {
+  color: light-dark(var(--state-ink, var(--progress)), var(--accent));
+  background: light-dark(var(--state-bg, var(--progress-bg)), var(--accent-bg));
+}
+[data-outcome="Applied"] {
+  --state-ink: var(--caution);
+  --state-bg: var(--caution-bg);
+}
+:is([data-outcome="Offer"], [data-outcome="Accepted"], [data-outcome="Completed"]) {
+  --state-ink: var(--success);
+  --state-bg: var(--success-bg);
+}
+:is([data-outcome="Closed"], [data-outcome="Cancelled"]) {
+  --state-ink: var(--closed);
+  --state-bg: var(--closed-bg);
+}
+.coverage .row small {
+  color: light-dark(var(--caution), var(--muted));
+  background: light-dark(var(--caution-bg), transparent);
+}
+.coverage .row .lucide-circle-check ~ small {
+  color: light-dark(var(--progress), var(--muted));
+  background: light-dark(var(--progress-bg), transparent);
 }
 .success { background: var(--success-bg); color: var(--success); }
 .caution { background: var(--caution-bg); color: var(--caution); }

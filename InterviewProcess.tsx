@@ -302,16 +302,17 @@ export default function InterviewProcess(
         {focused && selected && application ? (
           <p>
             {slot(selected)} · {focused.context} · {focused.name} ·{" "}
-            {interviewStatus(selected)} · {application.status}
+            <span data-outcome={interviewStatus(selected)}>{interviewStatus(selected)}</span> ·{" "}
+            <span data-outcome={application.status}>{application.status}</span>
           </p>
         ) : schedule && (
           <p>
-            {schedule.cancelled && "Cancelled · "}
-            {schedule.completed && "Completed · "}
+            {schedule.cancelled && <><span data-outcome="Cancelled">Cancelled</span> · </>}
+            {schedule.completed && <><span data-outcome="Completed">Completed</span> · </>}
             {schedule.past && "Past · "}
             {schedule.date} · {r.original ? schedule.application : schedule.context} ·{" "}
             {schedule.name} ·{" "}
-            {schedule.status}
+            <span data-outcome={schedule.status}>{schedule.status}</span>
           </p>
         )}
         {focused && selected?.debrief && (

@@ -22,9 +22,9 @@
     conic-gradient(
       from var(--angle),
       var(--line) 0% 62%,
-      #936af8 78%,
-      #a4dcff 88%,
-      #f4bdff 94%,
+      var(--beam-start) 78%,
+      var(--beam-center) 88%,
+      var(--beam-end) 94%,
       var(--line) 100%
     )
     border-box;
@@ -853,8 +853,16 @@ html:has(.studio) {
   border-radius: inherit;
   pointer-events: none;
   padding: 3px;
-  background: conic-gradient(from var(--angle), #9065f7 0%, #43cafa 9%, #d188ff 17%,
-    var(--accent) 26%, transparent 40% 75%, var(--accent) 92%, #9065f7);
+  background: conic-gradient(
+    from var(--angle),
+    var(--review-beam-start) 0%,
+    var(--review-beam-center) 9%,
+    var(--review-beam-end) 17%,
+    var(--accent) 26%,
+    transparent 40% 75%,
+    var(--accent) 92%,
+    var(--review-beam-start)
+  );
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
   animation: beam 3s linear infinite;
