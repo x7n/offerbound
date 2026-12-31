@@ -45,7 +45,7 @@ type Props = {
   company?: Company;
   persist: (sessions: Session[], practice?: Company["practice"]) => boolean;
   initial: Session;
-  onDraftChange: (id: string) => void;
+  onDraftChange?: (id: string) => void;
   label: string;
   close: () => void;
 };
@@ -144,10 +144,12 @@ function Reports({ session: s }: { session: Session }) {
 export function SessionHistory({
   company,
   session: saved,
+  view,
   restart,
 }: {
   company?: Company;
   session: Session;
+  view?: (s: Session) => void;
   restart?: (s: Session) => boolean;
 }) {
   const [copied, setCopied] = useState(false);
@@ -175,6 +177,8 @@ export function SessionHistory({
       </div>) : <p className="response">{s.answer}</p>}
       <DesignHistory s={s} />
       <Reports session={s} />
+      {view && !s.evaluated && s.question.type !== "Coding" &&
+        <button onClick={() => view(saved)}>View submission</button>}
       {restart && <button onClick={() => setCopied(restart(s))}>Restart from this version</button>}
       {copied && <p role="status">Draft saved. Resume it from {s.round ? s.label : "the question list"}.</p>}
       {!!s.receipts?.length && <details>
@@ -194,12 +198,14 @@ export function PracticeWorkspace({
   label,
   close,
 }: Props) {
+  const direct = !!initial.finished;
   const [s, setSession] = useState<Session>(() => {
+    if (direct) return initial;
     const { value, title } = practiceTarget(plan, company, initial);
     return { ...initial, practiceLevel: value, practiceRole: title, needsLevel: value ? undefined : true };
   });
-  const [history, setHistory] = useState(false);
-  const [selected, select] = useState<Session>();
+  const [history, setHistory] = useState(direct);
+  const [selected, select] = useState<Session | undefined>(direct ? initial : undefined);
   const [draftUnsaved, setDraftUnsaved] = useState(false);
   const [pendingResult, setPendingResult] = useState<Session>();
   const unsaved = draftUnsaved || !!pendingResult;
@@ -219,15 +225,17 @@ export function PracticeWorkspace({
   const unassigned = draftFor();
   const submissionChanged = selected && JSON.stringify(selected) !==
     JSON.stringify(sessions.find(d => d.id === selected.id));
+  const draftChanged = !direct && (
+    JSON.stringify(stored) !== JSON.stringify(sessions.find(d => d.id === s.id)) ||
+    sessions.some(d => d.id !== s.id && matchesDraft(d, s) &&
+      practiceTarget(plan, company, d).value === s.practiceLevel)
+  );
   const conflict =
+    draftChanged ||
     !!submissionChanged ||
     (!!s.role && !role) ||
     (!!s.round &&
-      (!round || (round.type !== "Other" && round.type !== s.question.type))) ||
-    JSON.stringify(stored) !==
-      JSON.stringify(sessions.find((d) => d.id === s.id)) ||
-    !!sessions.some(d => d.id !== s.id && matchesDraft(d, s) &&
-      practiceTarget(plan, company, d).value === s.practiceLevel);
+      (!round || (round.type !== "Other" && round.type !== s.question.type)));
   function save(next: Session, selectedResult?: Report | Evaluation) {
     if (conflict) return false;
     next = { ...next, practiceRole };
@@ -302,7 +310,7 @@ export function PracticeWorkspace({
     select(undefined);
     setHistory(false);
 
-    onDraftChange(next.id);
+    onDraftChange?.(next.id);
   }
   function attach(result: Session) {
     if (!selected || selected.evaluated || !selected.finished || submissionChanged) return false;
@@ -316,7 +324,7 @@ export function PracticeWorkspace({
     select(session.parse(next));
     return true;
   }
-  const tabs = (busy: boolean) => <nav aria-label="Answer" className={styles.tabs}>
+  const tabs = (busy: boolean) => !direct && <nav aria-label="Answer" className={styles.tabs}>
     <button disabled={busy || !!pendingResult} aria-current={!history ? "page" : undefined}
       onClick={() => { setHistory(false); select(undefined); }}>Draft</button>
     <button disabled={busy || unsaved || conflict} aria-current={history ? "page" : undefined}
@@ -349,12 +357,12 @@ export function PracticeWorkspace({
         {!submissionChanged && <button onClick={() => attach(pendingResult)}>Retry saving</button>}
       </div>}
       <SessionHistory session={pendingResult ?? entry} company={company} />
-      <button disabled={busy || conflict || unsaved} onClick={() => {
+      {!direct && <button disabled={busy || conflict || unsaved} onClick={() => {
         const updated = restartDraft(plan, company, entry, s);
         if (updated) openDraft(updated);
       }}>
         Restart from this version
-      </button>
+      </button>}
     </>),
     picker: busy => <label>Target level
       <select disabled={busy || unsaved || conflict} value={s.practiceLevel ?? ""}

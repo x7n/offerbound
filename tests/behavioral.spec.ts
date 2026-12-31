@@ -2180,3 +2180,82 @@ test("legacy history retains the completed target after a failed retry", async (
   await click("Restart from this version");
   await expect(page.getByLabel("Target level")).toHaveValue("Senior");
 });
+
+test("restart identifies the saved level and version across both entry points", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click(question.text);
+  await page.getByLabel("Situation").fill(answer);
+  await click("Submit answer");
+  await page.getByText("Practice history (1)").click();
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].questions[0].version = 2;
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click(question.text);
+  await page.getByLabel("Situation").fill("Keep this Senior draft.");
+  await page.getByLabel("Target level").selectOption("Staff");
+  await page.getByLabel("Situation").fill("Keep this Staff draft.");
+  const before = (await state()).sessions;
+  await click("History (1)");
+  await click("View answer");
+  for (const list of [false, true]) {
+    if (list) {
+      await click("Back to questions");
+      await page.getByText("Practice history (1)").click();
+    }
+    const dialog = page.waitForEvent("dialog");
+    const restart = click("Restart from this version");
+    const confirmation = await dialog;
+    await confirmation.dismiss();
+    await restart;
+    expect(confirmation.message()).toMatch(/Senior draft.*question v2.*question v1/i);
+    expect((await state()).sessions).toEqual(before);
+  }
+});
+
+for (const design of [false, true]) test("score directly from " + (design ? "past questions" : "changed format history"), async ({ page }) => {
+  const { click, state } = await seed(page);
+  const prompt = design ? "Design a queue" : question.text;
+  await click(prompt);
+  await page.getByLabel(design ? "Design notes" : "Situation").fill(answer);
+  await click("Submit answer");
+  await page.getByText("Practice history (1)").click();
+  const [original] = (await state()).sessions;
+  await page.evaluate(({ key, design }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const questions = plan.companies[0].questions;
+    if (design) questions.splice(2, 1);
+    else Object.assign(questions[0], { type: "Coding", text: "Sort a list", version: 2, criteria: undefined });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, design });
+  const filter = design ? "System design" : "Coding";
+  await page.goto(page.url() + "&type=" + encodeURIComponent(filter));
+  const url = page.url();
+  await page.getByText(design ? "Past questions (1)" : "Practice history (1)").click();
+  let sent = 0;
+  await page.route("**/local-assessment", route => {
+    sent++;
+    const feedback = design
+      ? { evidence: answer, judgment: "Supported", strength: "Clear decision.", next: "Why?", score: 3 }
+      : { evidence: answer, relationship: "demonstrates", verdict: "Meets bar", reason: "Owned it.", followUp: "Why?" };
+    const data = { feedback, usage: { input: 17, output: 9 } };
+    return route.fulfill(design ? { contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data }) + "\n" } : { json: data });
+  });
+  await click("View submission");
+  await expect(page.getByRole("heading", { name: prompt })).toBeVisible();
+  await click("Score this submission");
+  await expect(page.getByText("Review before sharing")).toBeVisible();
+  expect(sent).toBe(0);
+  expect((await state()).sessions).toEqual([original]);
+  await click("Approve and send");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  expect(sent).toBe(design ? 4 : 1);
+  await click("Back to questions");
+  await expect(page).toHaveURL(url);
+  await expect(page.getByLabel("Filter by type")).toHaveValue(filter);
+  expect((await state()).sessions).toMatchObject([{ id: original.id, question: original.question,
+    answer: original.answer, submittedTarget: original.submittedTarget, evaluated: true }]);
+});

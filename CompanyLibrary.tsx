@@ -262,6 +262,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
     return (context ?? plan).sessions?.find(s => matchesDraft(s, attempt)) ??
       startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
   });
+  const [submission, setSubmission] = useState<Session>();
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;
   if (query.draft || query.answer) {
@@ -282,10 +283,18 @@ export function Questions({ company, plan, save, update }: BankProps) {
         ? updateCompany({ ...context, sessions, practice })
         : save({ ...plan, sessions })} />;
   }
+  if (submission) return <PracticeWorkspace company={company} plan={plan} initial={submission}
+    label={submission.label} close={() => setSubmission(undefined)}
+    persist={(sessions, practice) => company
+      ? updateCompany({ ...company, sessions, practice })
+      : save({ ...plan, sessions })} />;
   function restart(source: Session) {
     const updated = restartDraft(plan, company, source);
     if (!updated) return false;
     return company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated });
+  }
+  function historyEntry(s: Session) {
+    return <SessionHistory key={s.id} session={s} company={company} view={setSubmission} restart={restart} />;
   }
   const names = new Map(plan.companies.map(c => [c.id, c.name]));
   function editor(owner?: Company, q?: Prompt) {
@@ -486,9 +495,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
             {!!count && (
               <details>
                 <summary>Practice history ({count})</summary>
-                {history.map((s) => (
-                  <SessionHistory key={s.id} session={s} company={company} restart={restart} />
-                ))}
+                {history.map(historyEntry)}
                 {company && past?.map((p) => (
                   <div key={p.id}>
                     <strong>
@@ -507,7 +514,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
       {!!historical.length && (
         <details>
           <summary>Past questions ({historical.length})</summary>
-          {historical.map(s => <SessionHistory key={s.id} session={s} company={company} restart={restart} />)}
+          {historical.map(historyEntry)}
         </details>
       )}
     </section>

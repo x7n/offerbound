@@ -134,7 +134,10 @@ export function restartDraft(plan: Plan, company: Company | undefined, source: S
   const sessions = pinDrafts(plan, company, current);
   const { value, title } = practiceTarget(plan, company, source);
   const existing = sessions.find(d => matchesDraft(d, source) && d.practiceLevel === value);
-  if (existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return;
+  if (existing && !window.confirm(
+    `Replace the ${existing.practiceLevel ?? "unassigned"} draft for question v${existing.question.version ?? 1} ` +
+    `with this submission from question v${source.question.version ?? 1}? Saved submissions will stay unchanged.`,
+  )) return;
   const draft = copyDraft(source, existing?.id ?? crypto.randomUUID(), value, title);
   return [draft, ...sessions.filter(d => d.id !== draft.id)];
 }
