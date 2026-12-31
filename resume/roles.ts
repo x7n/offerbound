@@ -327,17 +327,28 @@ function separateHeading(passage: string, line: string) {
   return !narrative(line.replace(period, ""));
 }
 
+// A short line of separate fields can be a job heading without a full period:
+// 字节跳动 · 首席布道师, Google 首席布道师, 字节跳动 首席布道师 2015年.
+const separateDate = new RegExp(String.raw`(?<![^\s·/(（-])${endpoint}起?(?![^\s·/)）-]|\s*年)`, "i");
+function fieldHeading(line: string) {
+  const value = clean(line);
+  if (value.length > 40 || /[，。；：！？、]/.test(value) || narrative(value) || metadataOnly(value)) return false;
+  const words = value.split(/\s+|\//).filter(Boolean);
+  return parts(value).length > 1 || separateDate.test(value) ||
+    (words.length > 1 && (words.some(zh.titleShape) || legacyTitle.test(value) || /\p{Lu}\p{Ll}+ist$/u.test(value)));
+}
+
 // Whether a Chinese passage runs on into the next line.
 function wraps(passage: string, line: string) {
   if (!zh.present.test(passage + line) || bullet.test(line) || separateHeading(passage, line)) return false;
   if (sectionBoundary(line)) return !/^\s*#/.test(line) && zh.openPhrase(passage);
-  return zh.wraps(passage, line, hasRole(line));
+  return zh.wraps(passage, line, hasRole(line) || fieldHeading(line));
 }
 
 export function continuesBullet(previous: string, line: string, legacy = false) {
   const role = legacy ? legacyRole : hasRole;
   if (!legacy && zh.present.test(previous + line)) return wraps(previous, line) ||
-    (zh.continues(previous, line) && !bullet.test(line) && !sectionBoundary(line) && !metadataOnly(line) &&
+    (zh.continues(previous, line) && !fieldHeading(line) && !bullet.test(line) && !sectionBoundary(line) && !metadataOnly(line) &&
       !role(line) && !period.test(line));
   const value = clean(line);
   const connected = connects(clean(previous), value, role);

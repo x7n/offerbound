@@ -43,8 +43,8 @@ rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
 - Labels such as `工作职责：` or Key achievements are context, not bullets.
 
 Name, contact and identity labels in Chinese follow the same privacy rule as
-English. A line with such a label is not sent to an agent. If it sits inside a
-role, a scan leaves out that whole role and it stays in the local draft. An
+English. A line with a recognized label is not sent to an agent. If it sits
+inside a role, a scan leaves out that whole role and it stays in the local draft. An
 evaluation leaves out only the story, summary or skill that holds the label.
 
 ## Leaving stories out
@@ -96,9 +96,14 @@ removal was applied.
 - A job with a title the app does not know needs manual placement.
 - An undated Chinese job directly below a bullet can be read as a wrapped line
   when nothing marks it as a heading, for example a bare company name without a
-  word such as `公司` or `科技`. It also joins a bullet that ends in a connector
+  word such as `公司` or `科技`, or a heading written with a comma such as
+  `字节跳动，首席布道师`. It also joins a bullet that ends in a connector
   such as `和` or `，`, or that it is indented under when the bullet has no
   final punctuation.
+- Personal details written as free text, without a recognized label or contact
+  format, can still be sent. Check the sharing notice and the text first.
+- A label can also keep a line of ordinary work local, for example
+  `对接企业微信：打通审批流程`.
 - A PDF has no paragraph marks. Wrapped lines in Summary and other sections
   keep their line breaks. Bullets show them in the editor, and downloads join
   the lines of untouched bullets.

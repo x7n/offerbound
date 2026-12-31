@@ -320,7 +320,7 @@ test("Chinese contact and identity label variants never leave the device", () =>
     expect(maskContacts(line), line).toBe("█");
   }
   expect(maskContacts("姓名：\n甲乙丙")).toBe("█");
-  for (const work of ["微信 SDK 接入与维护", "接入支付宝、微信", "负责校验用户邮箱", "对接企业微信：打通审批流程", "重构用户 地址 解析"]) {
+  for (const work of ["微信 SDK 接入与维护", "接入支付宝、微信", "负责校验用户邮箱", "重构用户 地址 解析"]) {
     expect(safeLine("- " + work), work).toBe(true);
     expect(maskContacts(work)).toBe(work);
   }
@@ -341,7 +341,10 @@ test("a private Chinese label is recognized whatever comes before it", () => {
     "对接人微信：abc123", "对接人电话：8765 4321", "集成商联系人：王某", "实现人姓名：王某", "对接微信：abc123", "对接微信：王某",
     "微信同号：abc123", "WeChat: abc123", "WeChat ID mingyuan", "WeChat abc123", "飞书 abc123", "钉钉 abc123",
     "生日1980年1月", "地址上海市浦东新区示例路1号", "公司地址上海浦东", "居住上海浦东", "目前居住上海浦东",
-    "姓名王某", "证明人王某", "民族汉族", "身高180", "QQ12345678"];
+    "姓名王某", "证明人王某", "民族汉族", "身高180", "QQ12345678",
+    "微信mingyuan", "个人微信mingyuan_li", "微信是abc123", "加微信abc123", "领英 mingyuan", "个人主页 mingyuan.dev", "邮编 200000", "邮编200000",
+    "联系：87654321", "联系我：87654321", "VX：mingyuan", "V信：mingyuan", "wx：mingyuan", "VX mingyuan", "驾照：C1", "驾照C1", "姓名是王某",
+    "对接微信：王某某某某", "对接企业微信：打通审批流程"];
   const role = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
   for (const line of lines) {
     expect(safeLine(line), line).toBe(false);
@@ -355,7 +358,7 @@ test("a private Chinese label is recognized whatever comes before it", () => {
   }
   // The value of a combined label can hold several people.
   expect(maskContacts("证明人及电话：王某，李某")).toBe("█");
-  for (const work of ["对接微信支付与邮件通知，覆盖 30 万用户。", "优化地址解析服务，准确率提升 8%。", "对接企业微信：打通审批流程", "微信 SDK",
+  for (const work of ["对接微信支付与邮件通知，覆盖 30 万用户。", "优化地址解析服务，准确率提升 8%。", "微信 SDK", "微信小程序", "VxWorks 驱动开发",
     "微信小程序：支持扫码下单", "邮件系统：延迟降低 40%", "实现居家办公系统", "表现居团队前列", "接入钉钉与飞书",
     "居住证系统后端开发", "姓名脱敏服务与权限审计", "地址解析服务，准确率提升 8%。"]) {
     expect(safeLine("- " + work), work).toBe(true);
@@ -387,7 +390,10 @@ test("a Chinese name is recognized in padded forms and found inside a sentence",
 
 test("an undated Chinese job never joins the bullet above it", () => {
   for (const job of ["腾云科技有限公司 首席布道师", "腾云科技有限公司", "腾云科技有限公司\n首席布道师（2017年起）",
-    "腾云动力 首席布道师", "首席布道师\n腾云动力", "腾云动力\n首席布道师"]) {
+    "腾云动力 首席布道师", "首席布道师\n腾云动力", "腾云动力\n首席布道师",
+    "腾云动力 · 首席布道师", "腾云动力 - 首席布道师", "腾云动力/首席布道师", "Google 腾云 首席布道师", "Google 首席腾云布道师",
+    "腾云动力 Evangelist", "腾云动力 Staff Engineer", "腾云动力 首席布道师 2015年", "腾云动力 首席布道师 2015年3月起",
+    "腾云动力 · 首席布道师 · 2015年", "2015年 腾云动力 布道师"]) {
     const text = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构\n" + job + "\n- 设计产品";
     const { fields, matches } = normalizeImport(text);
     expect(fields.companies.flatMap(c => c.roles.flatMap(r => r.stories.map(s => s.contribution))).join("\n")).not.toContain("腾云");
@@ -395,9 +401,10 @@ test("an undated Chinese job never joins the bullet above it", () => {
       .toEqual(expect.arrayContaining(job.split("\n")));
     expect(JSON.stringify(prepare(text, destination).approval ?? "")).not.toContain("腾云");
   }
-  // Wrapped prose about companies stays in its bullet.
-  const wrapped = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 搭建风控平台，服务\n20 家上市公司\n- 设计产品";
-  expect(roles(normalizeImport(wrapped).fields)).toEqual([["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 2]]);
+  // Ordinary wrapped prose stays in its bullet.
+  for (const wrapped of ["搭建风控平台，服务\n20 家上市公司", "把日志管道迁移到\n消息队列 Kafka", "保障平台稳定，支撑\n2019 年双十一大促", "统一数据采集\nJava/Go 服务的埋点规范"])
+    expect(roles(normalizeImport("工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- " + wrapped + "\n- 设计产品").fields), wrapped)
+      .toEqual([["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 2]]);
 });
 
 test("a wrapped Chinese bullet never becomes a job or a section", () => {
@@ -439,8 +446,8 @@ test("a dated job or a section below a Chinese bullet is never part of it", () =
     expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text).join("\n"), next).toContain("字节跳动");
     expect(JSON.stringify(prepare(text, destination).approval ?? ""), next).not.toContain("字节跳动");
   }
-  const undated = normalizeImport(head + "- 编写规范。\n  字节跳动 首席布道师\n- 设计产品").fields;
-  expect(JSON.stringify(undated.companies)).not.toContain("字节跳动");
+  for (const undated of ["字节跳动 首席布道师", "字节跳动 · 首席布道师", "字节跳动 首席布道师 2015年"])
+    expect(JSON.stringify(normalizeImport(head + "- 编写规范。\n  " + undated + "\n- 设计产品").fields.companies), undated).not.toContain("字节跳动");
   for (const above of ["- 编写规范，\n", "- 编写规范。\n  ", "- 编写规范\n  "]) {
     const { fields } = normalizeImport(head + above + "教育背景\n示例大学");
     expect(roles(fields), above).toEqual([first]);
