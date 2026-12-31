@@ -270,8 +270,16 @@ export function PracticeWorkspace({
     const title = source?.practiceRole ?? role?.title ?? practiceTarget(plan, company, {
       ...s, practiceRole: undefined, needsLevel: undefined, practiceLevel: value,
     }).title;
-    const next = existing && !source ? existing : copyDraft(base, id, value, title);
-    const keep = sessions.filter(d => d.id !== next.id);
+    const next = existing && !source ? existing :
+      !source && !s.practiceLevel && s.id === id ? {
+        ...s, practiceLevel: value, practiceRole: title, needsLevel: undefined,
+        revision: s.revision + 1,
+        design: s.design && { ...s.design, answer: { ...s.design.answer, level: value } },
+      } : copyDraft(base, id, value, title);
+    // Freeze inferred levels on pre-upgrade drafts in the same transaction.
+    // Otherwise changing a role later could make two targets collide.
+    const keep = sessions.filter(d => d.id !== next.id)
+      .map(d => d.id === s.id && !d.practiceLevel ? s : d);
     // An explicit target selection is itself resumable, even if the
     // previous level only retains request history after the text was cleared.
     if (!persist([next, ...keep], company?.practice)) {

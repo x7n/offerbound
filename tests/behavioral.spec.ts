@@ -1501,3 +1501,43 @@ for (const evaluated of [false, true]) test("clearing a resumed answer then swit
   await expect(field).toHaveValue("Staff draft.");
   await expect(page.getByLabel("Target level")).toHaveValue("Staff");
 });
+
+test("legacy drafts keep their inferred level and request history when switching targets", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click(question.text);
+  await page.getByLabel("Situation").fill("I stopped a rollout.");
+  await page.route("**/local-assessment", route => route.fulfill({ json: { usage: {}, feedback: {
+    evidence: "I stopped a rollout.", relationship: "inconclusive", verdict: "Insufficient evidence",
+    reason: "Missing context.", followUp: "What was at stake?",
+  } } }));
+  await click("Evaluate answer");
+  await click("Approve and send");
+  await expect(page.getByText("Improve with agent")).toBeVisible();
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const company = plan.companies[0];
+    const draft = company.sessions[0];
+    delete draft.practiceLevel;
+    delete draft.practiceRole;
+    delete draft.evaluations[0].practiceLevel;
+    for (const role of company.roles) role.level = "";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  const target = page.getByLabel("Target level");
+  await target.selectOption("Senior");
+  expect((await state()).sessions[0].evaluations).toHaveLength(1);
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const company = plan.companies[0];
+    delete company.sessions[0].practiceLevel;
+    company.roles[0].level = "Senior";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await target.selectOption("Staff");
+  const drafts = (await state()).sessions;
+  expect(drafts[1].practiceLevel).toBe("Senior");
+  expect(drafts[1].evaluations).toHaveLength(1);
+  expect(drafts[0].practiceLevel).toBe("Staff");
+});
