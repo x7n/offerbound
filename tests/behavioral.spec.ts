@@ -2472,9 +2472,41 @@ test("fresh launches without the Navigation API respect the current format", asy
   await click(question.text);
   await expect(page.getByLabel("Design notes")).toHaveValue("");
   await page.getByLabel("Design notes").fill("Design draft");
+  const picker = page.getByLabel("Target level");
+  await picker.selectOption("Staff");
+  await page.getByLabel("Design notes").fill("Staff design");
+  await picker.selectOption("Senior");
   await page.reload();
+  await expect(picker).toHaveValue("Senior");
   await expect(page.getByLabel("Design notes")).toHaveValue("Design draft");
+  await picker.selectOption("Staff");
+  await expect(page.getByLabel("Design notes")).toHaveValue("Staff design");
   await click("Back to questions");
   await page.getByRole("button", { name: /Resume Describe.*Behavioral/ }).click();
   await expect(page.getByLabel("Situation")).toHaveValue(answer);
 });
+
+for (const scope of ["independent", "role", "round"] as const) {
+  test("selected level survives reload without the Navigation API for " + scope, async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
+    const { click, url, stages } = await seed(page);
+    if (scope === "round") await page.goto(url + "&view=Questions&round=" + stages[0].interviews[1].id);
+    else await page.goto("/practice");
+    if (scope === "role") {
+      await page.locator("article").filter({ hasText: "Other team" }).getByRole("button", { name: /Platform Engineer/ }).click();
+    } else await click(question.text);
+    const field = page.getByLabel("Situation");
+    const picker = page.getByLabel("Target level");
+    const original = await picker.inputValue();
+    await field.fill(answer);
+    await picker.selectOption("Staff");
+    await field.fill("Staff draft");
+    await picker.selectOption(original);
+    await expect(field).toHaveValue(answer);
+    await page.reload();
+    await expect(picker).toHaveValue(original);
+    await expect(field).toHaveValue(answer);
+    await picker.selectOption("Staff");
+    await expect(field).toHaveValue("Staff draft");
+  });
+}

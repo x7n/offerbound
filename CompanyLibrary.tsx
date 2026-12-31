@@ -243,11 +243,12 @@ function restartKey(owner: Company | undefined, { question, role, round }: Draft
   return "offerbound.restart." + JSON.stringify([owner?.id, question.id, question.type, role, round]);
 }
 
-function resumeDraft(sessions: Session[], owner: Company | undefined, scope: DraftScope) {
+function resumeDraft(sessions: Session[], owner: Company | undefined, scope: DraftScope, fallbackKey?: string) {
   const matches = sessions.filter(s => matchesDraft(s, scope));
   if (matches.length < 2) return matches[0];
   const restarted = selectedDraft(restartKey(owner, scope));
-  return matches.find(s => s.id === restarted) ?? matches.at(-1);
+  const selected = fallbackKey && selectedDraft(fallbackKey);
+  return matches.find(s => s.id === restarted) ?? matches.find(s => s.id === selected) ?? matches.at(-1);
 }
 
 export function Questions({ company, plan, save, update }: BankProps) {
@@ -292,13 +293,19 @@ export function Questions({ company, plan, save, update }: BankProps) {
   }
   const chosen = String(query.answerRole ?? role);
   const context = company ?? (chosen ? plan.companies.find(c => c.roles.some(r => r.id === chosen)) : undefined);
-  const [selectionKey] = useState(() => {
+  const [entryKey] = useState(() => {
     if (!query.answer || query.draft || query.resume) return;
     const entry = answerEntryKey();
     return entry && "offerbound.practice." + JSON.stringify([
       entry, pathname, context?.id, query.answer, chosen, round?.id,
     ]);
   });
+  function fallbackKey(question: Prompt) {
+    if (entryKey || query.draft || query.resume) return;
+    return "offerbound.practice.fallback." + JSON.stringify([
+      pathname, context?.id, question.id, question.type, chosen, round?.id,
+    ]);
+  }
   // The route fixes the attempt context. Freeze the version while editing,
   // including when another tab updates the question or completes a draft.
   const [open] = useState(() => {
@@ -307,7 +314,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
       (!role || s.role === role));
     if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
     const sessions = (context ?? plan).sessions;
-    const selected = selectionKey && selectedDraft(selectionKey);
+    const selected = entryKey && selectedDraft(entryKey);
     const saved = selected && sessions?.find(s => s.id === selected && !s.finished &&
       s.question.id === query.answer && s.role === (chosen || undefined) && s.round === round?.id);
     if (saved) return saved;
@@ -317,9 +324,10 @@ export function Questions({ company, plan, save, update }: BankProps) {
     if (!company && chosen && (owner !== context || !question.roles.includes(chosen))) return;
     if (question.roles.length && !question.roles.includes(chosen)) return;
     const attempt = { question, role: chosen || undefined, round: round?.id };
-    return resumeDraft(sessions ?? [], context, attempt) ??
+    return resumeDraft(sessions ?? [], context, attempt, fallbackKey(question)) ??
       startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
   });
+  const selectionKey = entryKey || (open && fallbackKey(open.question));
   useEffect(() => {
     if (selectionKey && open) rememberDraft(selectionKey, open.id);
   }, [selectionKey, open]);
