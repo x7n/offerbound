@@ -598,8 +598,8 @@
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     overflow-anchor: none;
-    padding: 0 6px 10px 0;
-    margin-top: 10px;
+    padding: 0 var(--bleed) 10px;
+    margin: 10px calc(-1 * var(--bleed)) 0;
     scroll-padding: 8px;
   }
   .scan-viewport:focus-visible {
@@ -637,7 +637,6 @@
   @container (max-width:430px) {
     .scan-viewport {
       max-height: min(48dvh, 340px);
-      padding-right: 0;
     }
     .scanning .cap {
       font-size: 0.65rem;

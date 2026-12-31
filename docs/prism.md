@@ -17,7 +17,8 @@ resolves to one of the same two palettes.
   which is zero on phones where nothing stays in place.
 - `main` is a size container. Respond to its width with `@container` so a page
   adapts when the sidebar hides. CSS modules use unnamed queries.
-- At 550 px and below, the sidebar becomes a two-column grid above the page.
+- At 550 px and below, the toolbar is 46 px high and scrolls with the page.
+  The sidebar becomes a two-column grid above the page.
 - The sidebar and Openings start open on each load. Neither state is saved.
 
 ## Surfaces and actions

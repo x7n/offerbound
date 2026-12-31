@@ -877,6 +877,10 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
       await expect(
         page.locator("[data-section=experience].running"),
       ).toBeVisible();
+      expect(await viewport.evaluate((el) => ({
+        sideways: el.scrollWidth > el.clientWidth,
+        clipped: el.querySelector("[data-section=experience]")!.getBoundingClientRect().left < el.getBoundingClientRect().left,
+      }))).toEqual({ sideways: false, clipped: false });
       expect(await stream.evaluate((s) => s.calls.length)).toBe(1);
       expect(await page.evaluate(() => scrollY)).toBe(y);
       await emit(rest);
