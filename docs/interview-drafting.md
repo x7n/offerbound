@@ -30,9 +30,10 @@ without invented themes. A note containing a number, such as “(one coding, one
 design)”, keeps the phrase in one row.
 
 Under a heading with a round count, notes are descriptive. Wording such as
-“(PM or design)” or “(first principles)” is kept verbatim and is not read as an
-alternative or an order. A note that excludes a round, such as “(cancelled)”,
-still rejects the draft, and text outside the notes is still checked.
+“(PM or design)”, “(first principles)” or “(no coding)” is kept verbatim and is
+not read as an alternative, an order or an excluded round. A note that excludes
+the round itself, such as “(cancelled)” or “(not required)”, still rejects the
+draft, and text outside the notes is still checked.
 
 New onsite groups default to **Parallel**, which does not claim a sequence.
 
@@ -48,7 +49,7 @@ request has no code and points to the local agent instead.
 | `quote` | A quote is missing from the description or out of order. |
 | `group` | The description does not show the returned grouping. |
 | `choice` | The description has alternatives or excluded rounds. |
-| `order` | The returned order conflicts with the description. |
+| `order` | The description mentions an order or sequence that the draft does not show. |
 | `timing` | A time cannot be tied to one round. |
 
 ## Issue 85 findings

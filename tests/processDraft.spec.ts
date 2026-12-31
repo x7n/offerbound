@@ -2015,7 +2015,8 @@ test("focus notes under a counted heading do not trigger choice or order checks"
       stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
     });
   for (const heading of ["Onsite 2 rounds each 60 mins", "Onsite: 2 rounds"])
-    for (const note of ["(PM or design)", "(first principles)", "(design, then code)", "(after an incident)"]) {
+    for (const note of ["(PM or design)", "(first principles)", "(design, then code)", "(after an incident)",
+      "(no coding)", "(no leetcode)", "(without IDE)", "(not a whiteboard)"]) {
       const lines = ["Coding " + note, "Leadership"];
       for (const sources of [lines, ["Coding", "Leadership"]]) {
         const result = resolveProcess(heading + "\n" + lines.join("\n"), {
@@ -2027,7 +2028,7 @@ test("focus notes under a counted heading do not trigger choice or order checks"
     }
   const counted = "Onsite 2 rounds each 60 mins";
   for (const heading of [counted, "Onsite: 2 rounds"])
-    for (const note of ["(cancelled)", "(not required)", "(skipped)", "(no coding)"])
+    for (const note of ["(cancelled)", "(canceled)", "(not required)", "(no longer happening)", "(isn’t needed)", "(skipped)"])
       expect(reject(heading, ["Coding " + note, "Leadership"])).toBe("choice");
   expect(reject(counted, ["Coding (PM or design) or Design", "Leadership"])).toBe("choice");
   expect(reject(counted, ["Coding (30min or 45min)", "Leadership"])).toBeDefined();
@@ -2055,6 +2056,16 @@ test("a rejected draft reports a fixed cause without agent text", () => {
   expect(cause("Onsite\nCoding\nDesign", "Coding", "Design")).toBe("group");
   expect(cause("Onsite: Coding or Design", "Coding", "Design")).toBe("choice");
   expect(cause("Onsite: Coding and Design in sequence", "Coding", "Design")).toBe("order");
+  expect(cause("Onsite: Coding before lunch, Design", "Coding before lunch", "Design")).toBe("order");
+  expect(cause("Onsite:\nCoding (design, then code)\nLeadership", "Coding (design, then code)", "Leadership")).toBe("order");
+  expect(cause("Onsite: Coding, Design", "Cod", "Design")).toBe("quote");
+  for (const [description, name, expected] of [
+    ["Onsite after lunch: Coding, Design", "Onsite after lunch", "order"],
+    ["Onsite: Coding, Design", "site", "group"],
+  ])
+    expect(rejectedProcess(description, {
+      stages: [{ name, rounds: ["Coding", "Design"].map(source => ({ source, type: "Other" })) }],
+    })).toBe(expected);
   expect(cause("Onsite: Coding 30 min?", "Coding 30 min")).toBe("timing");
   expect(rejectedProcess(typedList, typedDraft)).toBeUndefined();
 });

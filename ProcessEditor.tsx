@@ -68,7 +68,7 @@ const causes: Record<ProcessCause | "changed", string> = {
   quote: "The agent’s draft used wording that is not in your description, or listed it out of order.",
   group: "The agent’s draft grouped rounds in a way your description does not show.",
   choice: "The description includes alternatives or excluded rounds, so the draft could not tell which ones apply.",
-  order: "The agent’s draft did not match the order in your description.",
+  order: "The description mentions an order or sequence that the draft does not show.",
   timing: "The agent’s draft used a time your description does not clearly give to that round.",
 };
 type Draft = {

@@ -502,9 +502,12 @@ function skippedItems(text: string, first: RegExpMatchArray) {
   return { length, timed };
 }
 
-// "(PM or design)" describes a round, but "(cancelled)" excludes it.
+const excludedRound =
+  /\b(?:cancell?ed|removed|skip(?:ped)?|omitted|excluded|(?:not|no longer|\w+n['’]t) (?:required|needed|happening|included))\b/i;
+
+// "(PM or design)" and "(no coding)" describe a round, but "(cancelled)" excludes it.
 function descriptive(note: string) {
-  return !hasTime.test(note) && !exclusion.test(note.replace(/\b(?:either|or)\b/gi, " "));
+  return !hasTime.test(note) && !excludedRound.test(note);
 }
 
 const headingCount = new RegExp(
@@ -629,7 +632,8 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
       const headed = firstItem && /\bon[ -]?site\b/i.test(stage.name) && intro?.[0].length !== heading.length
         ? countedHeading(heading)
         : undefined;
-      if (!(intro || headed) || !wholePhrase(description, groupStart, end)) return "group";
+      if (!(intro || headed) || !wholePhrase(description, groupStart, end))
+        return sequence.test(stage.name) ? "order" : "group";
       if (firstItem?.groups && headed && !firstItem.groups.number && !firstItem.groups.bullet)
         firstItem.groups = { ...firstItem.groups, indent: undefined! };
       const afterIntro = headed ? "" : heading.slice(intro![0].length);
@@ -734,7 +738,8 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
         plain = plain.slice(0, at) +
           source.replace(focusNotes, text => descriptive(text) ? " ".repeat(text.length) : text) +
           plain.slice(at + source.length);
-      if (!wholePhrase(plain, at, at + source.length)) return "quote";
+      if (!wholePhrase(plain, at, at + source.length))
+        return sequence.test(plain.slice(at, at + source.length)) ? "order" : "quote";
       const separator = description.slice(offset, i === 0 ? groupStart : at);
       const afterHeading = i === 0 && explicit;
       const preceding = afterHeading ? leadingCount : precedingCount(separator, source);
