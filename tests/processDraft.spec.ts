@@ -1,8 +1,8 @@
-import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList } from "./dictation";
+import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList, typedList, typedDraft, typedRounds } from "./dictation";
 import { project } from "../local/progress";
 import { test, expect } from "@playwright/test";
 import { coaching, validateCoach } from "../coaching";
-import { parseRound, resolveProcess, recoverProcess } from "../processDraft";
+import { parseRound, resolveProcess, recoverProcess, rejectedProcess } from "../processDraft";
 
 test("standalone timing corrections flag conflicting minutes in drafts", () => {
   const source = "Phone screen";
@@ -1924,4 +1924,151 @@ test("repeated shared declarations agree before a timed group is published", () 
       }
     }
   }
+});
+
+test("a typed list keeps every counted round, focus note and shared time", () => {
+  const [screen, onsite] = typedDraft.stages;
+  const shortened = ["two system design", "2 behavioral interviews", "business partner", "In-experience interview"]
+    .map((source, i) => ({ ...onsite.rounds[i], source }));
+  for (const newline of ["\n", "\r\n"]) {
+    const description = typedList.replace(/\n/g, newline);
+    const results = [recoverProcess(description)];
+    for (const name of [onsite.name, "virtual on-site 6 rounds", "virtual on-site 6 rounds each 60 mins"])
+      for (const rounds of [onsite.rounds, shortened])
+        for (const partial of [true, false])
+          results.push(resolveProcess(description, { stages: [screen, { name, rounds }] }, partial));
+    for (const result of results) {
+      expect(result?.notes).toEqual([]);
+      expect(result?.stages.map(stage => stage.name)).toEqual(["recruiter screen", "virtual on-site"]);
+      expect(result?.stages[0].interviews.map(row => [row.name, row.minutes])).toEqual([["recruiter screen", 30]]);
+      expect(result?.stages[1].interviews.map(row => row.name)).toEqual(typedRounds);
+      expect(result?.stages[1].interviews.map(row => row.minutes)).toEqual(Array(6).fill(60));
+    }
+  }
+});
+
+test("a counted heading applies only certain per-round times", () => {
+  const sources = ["Coding (Python)", "Design", "Leadership"];
+  const resolve = (heading: string, names = sources, list = sources) => {
+    const description = "30 min recruiter screen\nOnsite " + heading + "\n" + list.join("\n ");
+    return resolveProcess(description, { stages: [
+      typedDraft.stages[0],
+      { name: "Onsite", rounds: names.map(source => ({ source, type: "Other" })) },
+    ] });
+  };
+  const times = (...args: Parameters<typeof resolve>) =>
+    resolve(...args)?.stages[1].interviews.map(row => row.minutes);
+  for (const heading of ["3 rounds each 60 mins", "3 rounds, 60 min each", "with three rounds, each 1 hour",
+    "(3 rounds, each 60 mins)", "- 3 interviews, each round is 60 minutes:",
+    "3 rounds of 60 mins each", "3 rounds (60 mins each)", "3 rounds - 60 mins each", "3 rounds: 60 mins each",
+    "3 rounds, 60 mins per round"])
+    expect(times(heading)).toEqual([60, 60, 60]);
+  for (const heading of ["3 rounds each 45-60 mins", "3 rounds each 1-2 hours", "3 rounds each 60 mins or 45 mins",
+    "3 rounds of 45-60 mins each", "3 rounds (45 or 60 mins each)", "3 rounds, 45-60 mins per round"]) {
+    expect(times(heading)).toEqual([undefined, undefined, undefined]);
+    expect(resolve(heading)?.notes.join(" ")).toContain("Confirm the duration for Onsite");
+  }
+  expect(times("3 rounds")).toEqual([undefined, undefined, undefined]);
+  expect(resolve("3 rounds each about 60 mins")?.notes.join(" ")).toContain("Confirm the estimate");
+  for (const heading of ["3 rounds total 60 mins", "2-3 rounds each 60 mins", "no 3 rounds each 60 mins", "",
+    "3 rounds of 60 mins", "3 rounds (60 mins total)", "3 rounds: 60 mins"])
+    expect(resolve(heading)).toBeUndefined();
+  const own = ["Coding (45 min)", "Design", "Leadership"];
+  expect(times("3 rounds each 60 mins", own, own)).toEqual([45, 60, 60]);
+  expect(resolve("4 rounds each 60 mins")?.notes.join(" ")).toContain("stated 4 rounds");
+  expect(resolve("3 rounds each 60 mins", ["Coding (Python)", "Leadership"])?.notes.join(" ")).toContain("missing");
+  // A numbered note may list the counted interviews, so never repeat it.
+  const listed = ["two interviews (one coding, one design)", "Leadership"];
+  expect(times("3 rounds each 60 mins", listed, listed)).toHaveLength(2);
+});
+
+test("a timed step omitted before a group is rejected", () => {
+  const onsite = { name: "Onsite", rounds: ["Coding", "Design", "Leadership"].map(source => ({ source, type: "Other" })) };
+  const list = "\nCoding\nDesign\nLeadership";
+  const dictated = "Onsite with 3 rounds, each round is 60 minutes, including Coding, Design, Leadership";
+  for (const [before, group] of [
+    ["45 min take-home\n", "Onsite 3 rounds each 60 mins" + list],
+    ["45 min take-home\n", "Onsite 3 rounds (60 mins each)" + list],
+    ["45 min take-home. ", dictated],
+  ]) {
+    const screen = "30 min recruiter screen" + (group === dictated ? ". " : "\n");
+    const stages = [typedDraft.stages[0], onsite];
+    expect(rejectedProcess(screen + before + group, { stages })).toBe("timing");
+    expect(resolveProcess(screen + group, { stages })?.stages[1].interviews.map(row => row.minutes)).toEqual([60, 60, 60]);
+  }
+});
+
+test("times outside a group leave its per-round time intact", () => {
+  const stages = [{ name: "Onsite", rounds: ["Coding", "Design", "Leadership"].map(source => ({ source, type: "Other" })) }];
+  const dictated = "Onsite with 3 rounds, each round is 60 minutes, including Coding, Design, Leadership";
+  for (const description of [
+    dictated + ". Expect 2 hours of prep.",
+    "The process takes 3 hours. " + dictated,
+    "Onsite 3 rounds each 60 mins\nCoding\nDesign\nLeadership\nDecision within 48 hours",
+  ])
+    expect(resolveProcess(description, { stages })?.stages[0].interviews.map(row => row.minutes)).toEqual([60, 60, 60]);
+});
+
+test("focus notes under a counted heading do not trigger choice or order checks", () => {
+  const reject = (heading: string, lines: string[], sources = lines) =>
+    rejectedProcess(heading + "\n" + lines.join("\n"), {
+      stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+    });
+  for (const heading of ["Onsite 2 rounds each 60 mins", "Onsite: 2 rounds"])
+    for (const note of ["(PM or design)", "(first principles)", "(design, then code)", "(after an incident)",
+      "(no coding)", "(no leetcode)", "(without IDE)", "(not a whiteboard)",
+      "(skip-level)", "(skip level)", "(coding not required)", "(laptop not needed)"]) {
+      const lines = ["Coding " + note, "Leadership"];
+      for (const sources of [lines, ["Coding", "Leadership"]]) {
+        const result = resolveProcess(heading + "\n" + lines.join("\n"), {
+          stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+        });
+        expect(result?.stages[0].interviews.map(row => row.name)).toEqual(lines);
+        expect(result?.notes).toEqual([]);
+      }
+    }
+  const counted = "Onsite 2 rounds each 60 mins";
+  for (const heading of [counted, "Onsite: 2 rounds"])
+    for (const note of ["(cancelled)", "(canceled)", "(not required)", "(no longer happening)", "(isn’t needed)", "(skipped)",
+      "(no longer part of the loop)", "(not part of the onsite)", "(won't be held)", "(isn't being held)",
+      "(will not be required)", "(is not required)"])
+      expect(reject(heading, ["Coding " + note, "Leadership"])).toBe("choice");
+  expect(reject(counted, ["Coding (PM or design) or Design", "Leadership"])).toBe("choice");
+  expect(reject(counted, ["Coding (30min or 45min)", "Leadership"])).toBeDefined();
+  expect(reject(counted, ["Coding (Python)", "second Leadership"])).toBe("order");
+  expect(reject(counted, ["Coding", "Design (PM or data)", "Leadership"], ["Coding", "Leadership"])).toBe("choice");
+  expect(reject("Onsite:", ["Coding (PM or design)", "Leadership"])).toBe("choice");
+  expect(reject("Onsite:", ["Coding (first principles)", "second Leadership"])).toBe("order");
+});
+
+test("local line recovery requires known interviews that match the stated count", () => {
+  const list = "Onsite 3 rounds each 60 mins\n";
+  expect(recoverProcess(list + "- coding\n- system design\n- behavioral")?.stages[0].interviews).toHaveLength(3);
+  for (const rest of ["coding\nsystem design", "coding\nsystem design\nbehavioral\nhiring manager call",
+    "coding\nsystem design\nlunch", "coding\nsystem design or behavioral\nbehavioral"])
+    expect(recoverProcess(list + rest)).toBeUndefined();
+  expect(recoverProcess("Onsite\ncoding")).toBeUndefined();
+});
+
+test("a rejected draft reports a fixed cause without agent text", () => {
+  const cause = (description: string, ...sources: string[]) => rejectedProcess(description, {
+    stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+  });
+  expect(rejectedProcess("Coding", { stages: [] })).toBe("format");
+  expect(cause("Onsite: Coding", "Invented")).toBe("quote");
+  expect(cause("Onsite\nCoding\nDesign", "Coding", "Design")).toBe("group");
+  expect(cause("Onsite: Coding or Design", "Coding", "Design")).toBe("choice");
+  expect(cause("Onsite: Coding and Design in sequence", "Coding", "Design")).toBe("order");
+  expect(cause("Onsite: Coding before lunch, Design", "Coding before lunch", "Design")).toBe("order");
+  expect(cause("Onsite:\nCoding (design, then code)\nLeadership", "Coding (design, then code)", "Leadership")).toBe("order");
+  expect(cause("Onsite: Coding, Design", "Cod", "Design")).toBe("quote");
+  for (const [description, name, expected] of [
+    ["Onsite after lunch: Coding, Design", "Onsite after lunch", "order"],
+    ["Onsite: Coding, Design", "site", "group"],
+  ])
+    expect(rejectedProcess(description, {
+      stages: [{ name, rounds: ["Coding", "Design"].map(source => ({ source, type: "Other" })) }],
+    })).toBe(expected);
+  expect(cause("Onsite: Coding 30 min?", "Coding 30 min")).toBe("timing");
+  expect(rejectedProcess(typedList, typedDraft)).toBeUndefined();
 });

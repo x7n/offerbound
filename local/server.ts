@@ -121,7 +121,7 @@ const server = createServer(async (req, res) => {
       emit(
         "feedback" in result
           ? { type: "complete", data: result }
-          : { type: "failed", usage: result.usage },
+          : { type: "failed", usage: result.usage, ...("cause" in result && { cause: result.cause }) },
       );
       res.end();
       return;
