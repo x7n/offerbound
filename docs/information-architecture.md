@@ -6,7 +6,7 @@ practice a design question and collect evidence of their work without ever
 creating a job.
 
 **Chosen direction.** Follow the [sitemap](#sitemap-and-ownership) order.
-Use Prism Refraction, an adaptive workspace and a personal agent
+Use the Classic desktop layout, an adaptive workspace and a personal agent
 that works within a task. Support one candidate first. Keep each person's
 activity private as more people join.
 
@@ -116,15 +116,16 @@ people edit there. A summary elsewhere links to the same record.
 
 ## Shell and wayfinding
 
-**Desktop.** Place the persistent section links beside the brand. Mark
-the current section by path so company views and `/openings` stay under
-Targets. Keep Settings at the right edge. Follow with
-local links, then the page heading and primary action. On detail pages
+**Desktop.** Place the persistent section links in the sidebar, with Openings
+under Targets. Mark the current section by path so company views and
+`/openings` stay under Targets. Keep Settings at the bottom. The toolbar
+control hides the sidebar. In the page, start with local links, then the page
+heading and primary action. On detail pages
 show the parent trail, for example Targets / Northstar / Roles / Staff
 Infrastructure. Keep sibling views close to their record.
 
-**Mobile.** Keep the same order and labels. Let section links wrap
-when they no longer fit in one row.
+**Mobile.** Keep the same labels. Show section links in two columns above
+the page, with Openings below Targets.
 Keep the local level separate. Replace its row with a named disclosure
 such as “Question Bank views · History” as soon as the row would wrap. Opening
 it shows every sibling in desktop order with the current one marked.
@@ -178,21 +179,17 @@ If a request fails, retain the local draft and offer Retry or Continue
 manually. Review proposed changes before saving them. Neither a successful
 agent run nor resume approval sends an application.
 
-## Prism Refraction
+## Classic appearance
 
-Follow the [Prism theme contract](prism.md) across all sections.
-
-Use the static Prism artwork beside the Offerbound wordmark and for the
-favicon. Preserve the crossing curves and negative space in both themes.
-Use blue, violet and plum on light backgrounds and cyan, lavender and pink
-on dark backgrounds.
+Follow the [Classic theme contract](prism.md) across all sections. The
+[coverage matrix](appearance-coverage.md) lists the pages and states.
 
 ### Component inventory
 
 | Family | Components and states |
 | --- | --- |
-| Shell | Header, section links, local disclosure, breadcrumb, focus bar |
-| Today | Agenda, hero, readiness bars with text values |
+| Shell | Toolbar, sidebar, local disclosure, breadcrumb, focus bar |
+| Today | Agenda, featured row, readiness bars with text values |
 | Collections | Filters, company, question list, pipeline card, stage list |
 | Detail | Record header, related links, evidence picker, source preview |
 | Practice | Prompt, response editor, timer, assessment, attempt history |

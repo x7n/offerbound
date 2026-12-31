@@ -91,8 +91,8 @@ Retention remains unknown.
 
 ## Capture a posting
 
-To see saved postings across companies, open the **Targets menu** beside
-**Targets** in the top bar and choose **Openings** (**All openings** when
+To see saved postings across companies, choose **Openings** under
+**Targets** in the sidebar (**All openings** when
 viewing a company). Direct links to `/openings` still work.
 Paste a public job URL there, on empty **Today** or in a company's
 **Openings** tab.
@@ -501,7 +501,7 @@ Open **Settings** at `/agents`. Preferences are saved in this browser
 at this origin. Appearance starts in Light. Choose Dark for a dark theme
 or System to follow your device. Resume Studio, the Today
 hero and the architecture diagram editor follow this choice. Light uses
-the Review Journal palette on every page. See the [Prism theme contract](docs/prism.md).
+the Classic Light palette on every page. See the [Classic theme contract](docs/prism.md).
 The device clock sets today for goal dates, new round practice entries
 and manual openings. For interview timing and priority, see
 [Applications and Today](#applications-and-today).

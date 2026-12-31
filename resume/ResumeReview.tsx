@@ -631,7 +631,7 @@ function followCard(card: HTMLElement, result?: HTMLElement | null) {
   const inset = header && ["sticky", "fixed"].includes(getComputedStyle(header).position)
     ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
   const bar = document.querySelector(".check-bar.live");
-  const top = Math.max(inset, bar?.getBoundingClientRect().height ?? 0, window.visualViewport?.offsetTop ?? 0);
+  const top = Math.max(inset + (bar?.getBoundingClientRect().height ?? 0), window.visualViewport?.offsetTop ?? 0);
   const bottom = window.visualViewport
     ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
   const height = bottom - top;

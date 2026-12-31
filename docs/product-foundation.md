@@ -40,8 +40,8 @@ activity.
 
 ### Interaction decisions
 
-The **Prism Refraction** study sets the visual direction. Keep the working
-surface quiet. Follow the [Prism theme contract](prism.md) for focus and
+The **Classic** desktop layout sets the visual direction. Keep the working
+surface quiet. Follow the [Classic theme contract](prism.md) for focus and
 selection colors. Use text and shape alongside color. Preserve readable
 contrast, keyboard focus and a clear primary action.
 

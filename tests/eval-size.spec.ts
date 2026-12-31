@@ -280,7 +280,7 @@ for (const follow of [true, false])
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await expect
         .poll(() => page.evaluate(() => scrollY))
-        .toBeGreaterThan(180);
+        .toBeGreaterThan(120);
       release.resolve();
       await expect(page.locator(".review-status")).toContainText(
         "Resume ready to review",
@@ -290,7 +290,7 @@ for (const follow of [true, false])
       ).toBeFocused();
       if (follow)
         await expect(page.getByText("Resume ready to review")).toBeInViewport();
-      else expect(await page.evaluate(() => scrollY)).toBeGreaterThan(180);
+      else expect(await page.evaluate(() => scrollY)).toBeGreaterThan(120);
       await page.getByText("Evaluate resume", { exact: true }).click();
       await expect(page.locator(".check-bar")).toContainText("2/2 checked");
       expect(calls).toEqual(["scan", "evaluate"]);

@@ -1,41 +1,55 @@
 import { expect, test } from "@playwright/test";
 import { connectSyntheticAgents } from "./profiles";
 
-test("the static Prism mark and favicon follow the theme without moving the header", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/agents");
-  await page.getByLabel("Appearance").selectOption("system");
+test("the favicon follows the device and the toolbar stays free of branding", async ({ page }) => {
   await page.goto("/");
-  const brand = page.getByRole("link", { name: "Offerbound", exact: true });
-  const mark = brand.locator('[aria-hidden="true"]');
-  const bounds = await brand.boundingBox();
+  await expect(page.getByRole("banner").locator("img, a")).toHaveCount(0);
+  await expect(page.getByRole("banner")).toHaveText("");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
-    await expect(mark).toHaveCSS("background-image", new RegExp(`/prism-${colorScheme}\\.png`));
-    const sizes = await mark.evaluate(async (element) => {
-      const background = getComputedStyle(element).backgroundImage.slice(5, -2);
+    expect(await page.evaluate(async () => {
       const icon = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]'))
         .filter((link) => !link.media || matchMedia(link.media).matches)
-        .at(-1);
-      if (!icon) throw new Error("Missing favicon");
-      return Promise.all([background, icon.href].map(async (src) => {
-        const image = new Image();
-        image.src = src;
-        await image.decode();
-        return [new URL(src).pathname, image.naturalWidth, image.naturalHeight];
-      }));
-    });
-    expect(sizes).toEqual([
-      [`/prism-${colorScheme}.png`, 64, 64],
-      [`/prism-${colorScheme}-small.png`, 32, 32],
-    ]);
-    expect(await brand.boundingBox()).toEqual(bounds);
+        .at(-1)!;
+      const image = new Image();
+      image.src = icon.href;
+      await image.decode();
+      return [new URL(icon.href).pathname, image.naturalWidth, image.naturalHeight];
+    })).toEqual([`/prism-${colorScheme}-small.png`, 32, 32]);
   }
-  await page.getByRole("link", { name: "Resume", exact: true }).click();
-  await expect(page).toHaveURL("/experience");
-  await brand.click();
+});
+
+test("the sidebar hides and returns without losing the page or a draft", async ({ page }, info) => {
+  await page.goto("/practice?question=incident");
+  const draft = page.getByLabel("Your response");
+  await draft.fill("Unsaved response");
+  const nav = page.locator("#sidebar");
+  const toggle = page.getByRole("button", { name: "Hide sidebar" });
+  if (info.project.name === "desktop") {
+    expect((await page.getByRole("banner").boundingBox())!.height).toBe(49);
+    expect((await nav.getByRole("link", { name: "Today" }).boundingBox())!.height).toBe(35);
+  }
+  await toggle.press("Enter");
+  await expect(nav).toBeHidden();
+  const show = page.getByRole("button", { name: "Show sidebar" });
+  await expect(show).toBeFocused();
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await show.press("Enter");
+  await nav.getByRole("link", { name: "Settings" }).click();
+  await page.getByLabel("Appearance").focus();
+  await page.getByLabel("Appearance").selectOption("dark");
+  await expect(page.getByLabel("Appearance")).toBeFocused();
+  await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgb(41, 43, 47)");
+  await expect(nav).toHaveCSS("background-color", "rgb(27, 29, 32)");
+  await page.goBack();
+  await expect(draft).toHaveValue("Unsaved response");
+});
+
+test("an unknown address keeps the shell and offers a way back", async ({ page }) => {
+  await page.goto("/nope");
+  await expect(page.getByRole("heading", { name: "Page unavailable" })).toBeVisible();
+  await expect(page.locator("#sidebar [aria-current]")).toHaveCount(0);
+  await page.getByRole("link", { name: "Go to Today" }).click();
   await expect(page).toHaveURL("/");
 });
 
@@ -57,17 +71,18 @@ test("all six sections follow Settings at narrow and desktop widths", async ({
     for (const [path, label] of [...sections, ["/openings", "Targets"]]) {
       await page.goto(path);
       await expect(page.locator("main h1").first()).toBeVisible();
-      await expect(nav.getByRole("link")).toHaveText(sections.map(([, name]) => name));
+      await expect(nav.getByRole("link")).toHaveText(
+        sections.flatMap(([, name]) => name === "Targets" ? [name, "Openings"] : [name]));
       await expect(nav.locator("[aria-current=page]")).toHaveText(label);
       await expect(page.locator("main")).toHaveCSS("color-scheme", theme);
       const dark = theme === "dark";
       await expect(page.locator("body")).toHaveCSS(
         "background-color",
-        dark ? "rgb(23, 21, 26)" : "rgb(248, 245, 239)",
+        dark ? "rgb(35, 37, 40)" : "rgb(252, 253, 252)",
       );
       await expect(nav.locator("[aria-current=page]")).toHaveCSS(
         "color",
-        dark ? "rgb(210, 183, 250)" : "rgb(160, 68, 47)",
+        dark ? "rgb(214, 248, 239)" : "rgb(11, 75, 68)",
       );
       if (path === "/experience") {
         await expect(page.locator(".studio").first()).toHaveCSS("color-scheme", theme);
@@ -85,7 +100,7 @@ test("a fresh browser starts light and honors each saved appearance across reloa
   const appearance = page.getByRole("combobox", { name: "Appearance" });
   const body = page.locator("body");
   await expect(appearance).toHaveValue("light");
-  await expect(body).toHaveCSS("background-color", "rgb(248, 245, 239)");
+  await expect(body).toHaveCSS("background-color", "rgb(252, 253, 252)");
   expect(await page.evaluate(() => localStorage.getItem("offerbound.preferences.v1"))).toBeNull();
   for (const theme of ["dark", "light", "system"]) {
     await appearance.selectOption(theme);
@@ -95,12 +110,12 @@ test("a fresh browser starts light and honors each saved appearance across reloa
       await page.emulateMedia({ colorScheme });
       const effective = theme === "system" ? colorScheme : theme;
       await expect(body).toHaveCSS("background-color",
-        effective === "light" ? "rgb(248, 245, 239)" : "rgb(23, 21, 26)");
+        effective === "light" ? "rgb(252, 253, 252)" : "rgb(35, 37, 40)");
     }
   }
 });
 
-test("Targets opens the Openings page by keyboard and restores focus on Escape", async ({ page }) => {
+test("Openings sits under Targets by keyboard and folds away on Escape", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Sections" });
   const menu = nav.getByRole("button", { name: "Targets menu" });
@@ -108,29 +123,26 @@ test("Targets opens the Openings page by keyboard and restores focus on Escape",
   await nav.getByRole("link", { name: "Targets" }).focus();
   await page.keyboard.press("Tab");
   await expect(menu).toBeFocused();
-  await menu.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Tab");
   await expect(openings).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
-  await menu.press("Space");
-  await page.keyboard.press("Tab");
+  await expect(openings).toBeHidden();
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("link", { name: "Applications" })).toBeFocused();
-  await expect(openings).toBeHidden();
   await page.keyboard.press("Shift+Tab");
-  await expect(menu).toBeFocused();
-  await menu.press("Enter");
+  await menu.press("Space");
+  await expect(openings).toBeVisible();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/openings");
   await expect(page.locator("h1")).toBeFocused();
   await expect(nav.locator("[aria-current]")).toHaveText("Targets");
-  await expect(openings).toBeHidden();
   const bank = nav.getByRole("link", { name: "Question Bank" });
+  const selected = await nav.locator("[aria-current]").evaluate(e => getComputedStyle(e).backgroundColor);
   await bank.hover();
-  await expect(nav.locator("[aria-current]")).not.toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
-  await expect(bank).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+  await expect(bank).not.toHaveCSS("background-color", selected);
 });
 
 test("Settings keeps readable text, focus and hover states in Light and Dark", async ({ page }, info) => {
@@ -215,7 +227,7 @@ test("Settings keeps readable text, focus and hover states in Light and Dark", a
       await page.keyboard.press("Tab");
       const summary = page.getByText("Usage details");
       await expect(summary).toBeFocused();
-      await expect(summary).toHaveCSS("outline-color", theme === "dark" ? "rgb(210, 183, 250)" : "rgb(160, 68, 47)");
+      await expect(summary).toHaveCSS("outline-color", theme === "dark" ? "rgb(161, 227, 219)" : "rgb(22, 106, 98)");
       await expect(summary).not.toHaveCSS("outline-style", "none");
       await page.getByRole("button", { name: /^Resume evaluation/ }).click();
       await check("dialog[open]");
