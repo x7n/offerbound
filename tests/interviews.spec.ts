@@ -723,6 +723,15 @@ test("same-day application interviews keep distinct labels and evidence", async 
     await field("Activity").selectOption("External practice");
     await field("Source").fill("Coach");
     await click("Log practice");
+    if (index === 0) {
+      await view("Overview");
+      const overview = page.locator("section").filter({ hasText: "Next interview" });
+      await expect(overview.locator("small")).toHaveText(second);
+      await expect(overview.getByRole("link", { name: /Open round/ })).toHaveAttribute(
+        "href", new RegExp("interview=" + (await state()).applications[0].schedule[1].id),
+      );
+      await page.goBack();
+    }
   }
   await expect(page.locator(".process .next-up h2")).toHaveText(
     "Coding · " + third,

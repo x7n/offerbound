@@ -31,6 +31,7 @@ export function CompanyOverview({
   const now = useLocalTime();
   const active = company.applications?.filter(activeApplication) ?? [];
   const next = nextAppointment(company, navigation.plan, today, now);
+  const labels = next && scheduleLabels(company, next.app, next.schedule);
   const date =
     next && new Date(next.schedule.date + "T" + (next.schedule.time ?? "12:00"));
   const applications = targetUrl(company) + "&view=Applications";
@@ -87,7 +88,7 @@ export function CompanyOverview({
   }
   return (
     <>
-      {next && date && (
+      {next && date && labels && (
         <section className={"panel " + styles.hero}>
           <time dateTime={next.schedule.date}>
             {date.toLocaleString("en-US", { month: "short" })}
@@ -96,13 +97,13 @@ export function CompanyOverview({
           </time>
           <div>
             <span className="caption">Next interview</span>
-            <h2>{scheduleLabels(company, next.app, next.schedule).name}</h2>
+            <h2>{labels.name}</h2>
             <p>
               {roleLabel(company, next.app.role)} ·{" "}
               {date.toLocaleString(undefined, { weekday: "long" })} ·{" "}
               {next.schedule.time ?? "Time pending"}
             </p>
-            <small>{applicationLabel(company, next.app)}</small>
+            <small>{labels.context}</small>
           </div>
           <Link
             className="primary"
