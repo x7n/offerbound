@@ -1,3 +1,4 @@
+import { pinDrafts } from "../answer";
 import { currentDefaults } from "../LocalDate";
 import { activeGeneration, publishRestore, questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
 import { matchesVersion, openExperience, settleRestore, withLibrary } from "../resume/store";
@@ -21,7 +22,7 @@ function merge(plan: Plan, data: Incoming["data"]): Plan {
   const companies = new Map(plan.companies.map(c => [c.id, c]));
   for (const c of data.companies) {
     const saved: Company = companies.get(c.id) ?? { ...companyRecord(c), roles: [] };
-    companies.set(c.id, {
+    const merged: Company = {
       ...saved,
       signals: saved.signals ?? c.signals,
       runbookVersion: saved.runbookVersion ?? c.runbookVersion,
@@ -34,9 +35,11 @@ function merge(plan: Plan, data: Incoming["data"]): Plan {
       openings: optional(saved.openings, c.openings?.map(o => ({ ...o, source: "Restored opening" }))),
       practice: optional(saved.practice, c.practice?.map(p => ({ ...p, source: "Restored practice" }))),
       sessions: optional(saved.sessions, c.sessions?.map(s => ({ ...s, evaluations: s.evaluations ?? [], changes: s.changes ?? [] }))),
-    });
+    };
+    if (merged.sessions) merged.sessions = pinDrafts(plan, merged);
+    companies.set(c.id, merged);
   }
-  return {
+  const next: Plan = {
     ...plan,
     companies: Array.from(companies.values()),
     questions: optional(plan.questions, data.questions),
@@ -49,6 +52,8 @@ function merge(plan: Plan, data: Incoming["data"]): Plan {
       })) };
     })),
   };
+  if (next.sessions) next.sessions = pinDrafts(next, undefined);
+  return next;
 }
 
 export function preview(workspace: Workspace, incoming: Incoming, current: Current) {

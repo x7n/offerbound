@@ -19,10 +19,11 @@ const role = z.object({
   id: followedRole.shape.id, title: followedRole.shape.title, level: text.max(80), location: text.max(80),
   stages: z.array(stage).optional(), goal: goal.optional(), watch: z.boolean().optional(),
 });
+const legacyPrompt = prompt.omit({ weights: true });
 const company = z.object({
   id, name: text.trim().min(1), goal: goal.optional(), roles: z.array(role),
   monitor: preferences.optional(),
-  questions: z.array(prompt).optional(),
+  questions: z.array(legacyPrompt).optional(),
   openings: z.array(opening.pick({
     id: true, role: true, title: true, location: true, date: true,
   })).optional(),
@@ -31,10 +32,9 @@ const company = z.object({
     applied: true, submitted: true, followUp: true, next: true, notes: true, schedule: true,
   })).optional(),
   sessions: z.array(session.pick({
-    id: true, role: true, round: true, question: true, label: true, answer: true,
+    id: true, role: true, round: true, label: true, answer: true,
     revision: true, finished: true, story: true, origin: true,
-    practiceLevel: true, practiceRole: true, parts: true,
-  }).extend({ revision: z.int().nonnegative() })
+  }).extend({ question: legacyPrompt, revision: z.int().nonnegative() })
     .refine(s => !s.finished || !!s.answer.trim())
     .refine(s => s.question.type === "Behavioral" ||
       (s.question.type === "System design" && s.story === undefined && s.origin === undefined))).optional(),
@@ -53,13 +53,16 @@ const schema = z.object({
   companies: z.array(company), standaloneRoles: z.array(role), attempts: z.array(attempt),
   drafts: z.array(draft), versions: z.array(version),
 });
-const fullSession = company.shape.sessions.unwrap().element.safeExtend(history);
+const fullSession = company.shape.sessions.unwrap().element.safeExtend({
+  ...history, question: prompt,
+  practiceLevel: session.shape.practiceLevel, practiceRole: session.shape.practiceRole, parts: session.shape.parts,
+});
 const v2 = schema.extend({
   questions: z.array(prompt).optional(), sessions: z.array(fullSession).optional(),
   versions: z.array(version.safeExtend({ savedAt: z.iso.datetime({ precision: 3 }) })),
   schemaVersion: z.literal(2), defaults: defaults.optional(), shared: shared.optional(),
   companies: z.array(company.extend({
-    ...targetFields,
+    ...targetFields, questions: z.array(prompt).optional(),
     runbookVersion: z.int().positive().optional(), signals: z.array(signal).optional(),
     reuse: z.array(reuse).optional(), sessions: z.array(fullSession).optional(),
   })),

@@ -2690,3 +2690,66 @@ for (const standalone of [false, true]) test("restore distinguishes unassigned a
     { answer: "Original", practiceLevel: "Senior" }, { answer: "Incoming", needsLevel: true },
   ]);
 });
+
+test("practice targets, guided fields and weights require v2 and round-trip there", async ({ page }) => {
+  const question = { id: crypto.randomUUID(), text: "Describe a decision.", type: "Behavioral", detail: "", roles: [] };
+  const session = { id: crypto.randomUUID(), question, answer: "I checked.", label: "Practice", revision: 1 };
+  const company = { id: crypto.randomUUID(), name: "Cedar", roles: [] };
+  const backup = { format: "offerbound.local-backup", schemaVersion: 1, standaloneRoles: [], attempts: [], drafts: [], versions: [] };
+  const weights = { Senior: { Judgment: 2 } };
+  const fields = { practiceLevel: "Senior", practiceRole: "Engineer", parts: ["", session.answer, ""] };
+  await page.goto("/agents");
+  for (const [name, value] of Object.entries(fields)) {
+    await inspect(page, { ...backup, companies: [{ ...company, questions: [question], sessions: [{ ...session, [name]: value }] }] });
+    await expect(page.getByText(/Invalid or unknown records/)).toBeVisible();
+  }
+  const weighted = { ...question, weights };
+  for (const embedded of [false, true]) {
+    await inspect(page, { ...backup, companies: [{ ...company, questions: [embedded ? question : weighted],
+      sessions: [{ ...session, question: embedded ? weighted : question }] }] });
+    await expect(page.getByText(/Invalid or unknown records/)).toBeVisible();
+  }
+  const current = { ...backup, schemaVersion: 2, companies: [{ ...company, questions: [weighted],
+    sessions: [{ ...session, ...fields, question: weighted }] }] };
+  await inspect(page, current);
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  expect(JSON.parse(await download(page))).toEqual(current);
+});
+
+for (const independent of [false, true]) for (const inferred of [false, true])
+test("restore pins sibling drafts before role additions in " + (independent ? "independent" : "company") +
+  " practice with " + (inferred ? "an inferred level" : "no level"), async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const question = { id: id(), text: "Describe a decision.", type: "Behavioral", detail: "", roles: [], companies: "all" };
+  const legacy = { id: id(), question, answer: "Original", label: "Practice", revision: 1 };
+  const submission = { ...legacy, id: id(), answer: "Submitted", finished: "2026-01-01" };
+  const staff = { ...legacy, id: id(), answer: "Staff answer", practiceLevel: "Staff" };
+  const company = { id: id(), name: "Cedar" };
+  const senior = { id: id(), title: "Engineer", level: "Senior", location: "" };
+  const roles = inferred ? [senior] : [];
+  async function restore(sessions: typeof legacy[], targets = roles) {
+    const records = { questions: [question], sessions };
+    await inspect(page, { format: "offerbound.local-backup", schemaVersion: 2, attempts: [], drafts: [], versions: [],
+      ...(independent ? { companies: [], standaloneRoles: targets, ...records }
+        : { companies: [{ ...company, roles: targets, ...records }], standaloneRoles: [] }) });
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+  }
+  await page.goto("/agents");
+  await restore([independent ? staff : legacy, submission]);
+  await restore([independent ? legacy : staff]);
+  const saved = JSON.parse(await download(page));
+  expect((independent ? saved : saved.companies[0]).sessions).toEqual(expect.arrayContaining([
+    submission, staff, inferred ? { ...legacy, practiceLevel: "Senior", practiceRole: "Engineer" } : { ...legacy, needsLevel: true },
+  ]));
+  await restore([], [{ ...senior, id: id(), title: "Architect", level: "Staff" }]);
+  await page.goto(independent ? "/practice" : "/targets?company=" + company.id + "&view=Questions");
+  await page.getByRole("button", { name: question.text, exact: true }).click();
+  const picker = page.getByLabel("Target level");
+  await expect(picker).toBeEnabled();
+  await picker.selectOption("Staff");
+  await expect(page.getByLabel("Situation")).toHaveValue("Staff answer");
+  await picker.selectOption(inferred ? "Senior" : "");
+  await expect(page.getByLabel("Situation")).toHaveValue("Original");
+});
