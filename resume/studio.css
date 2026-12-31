@@ -805,7 +805,47 @@ html:has(.studio) {
     nav { gap: 6px; }
     nav a { border: 1px solid var(--line); background: var(--panel); min-height: 36px; }
     .section { scroll-margin-top: 12px; padding: clamp(12px, 2cqw, 20px); }
-    .section.running > h2 {
+    .review-section, .long-story {
+      border: 0;
+      margin: 0;
+      padding: 0;
+      > summary {
+        cursor: pointer;
+        padding: 0;
+        min-height: 36px;
+        align-content: center;
+        &::marker { color: var(--accent); }
+      }
+    }
+    .review-section > summary h2 {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: calc(100% - 24px);
+      margin: 0;
+    }
+    .review-section[open] > summary { margin-bottom: 10px; }
+    .section:has(> .review-section:not([open])) { padding-block: 6px; }
+    li:has(> .long-story) {
+      list-style: none;
+      margin-block: 6px 12px;
+    }
+    .long-story > summary {
+      color: var(--accent);
+      font-weight: 500;
+      span {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        max-width: 65ch;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        font-weight: 400;
+        color: var(--ink);
+      }
+    }
+    .long-story[open] > summary span { display: none; }
+    .section.running > details > summary {
       position: sticky;
       top: var(--follow-inset, 0);
       z-index: 1;
@@ -861,7 +901,7 @@ html:has(.studio) {
     textarea, input:not([type=checkbox]) { width: 100%; min-width: 0; margin: 0; }
     textarea { min-height: 66px; }
     .waiting { height: 42px; background: var(--canvas); border-radius: var(--control-radius); }
-    [inert] { opacity: .72; }
+    .review-section > fieldset:disabled { opacity: .72; }
   }
 }
 
@@ -1010,7 +1050,7 @@ html:has(.studio) {
   > .summary-finding { display: none; }
 }
 .studio .resume-review .focused-guide { background: var(--canvas); }
-.studio .resume-review #section-summary > div:has(> .check-gap .focused-guide :is(blockquote, .role-diff)) > .inline-value {
+.studio .resume-review #section-summary > details > fieldset:has(> .check-gap .focused-guide :is(blockquote, .role-diff)) > .inline-value {
   display: none;
 }
 
