@@ -830,19 +830,27 @@ test("design step markers count secondary fields independently", async ({ page }
   }
 });
 
-test("ambiguous legacy design identity cannot be shared as a guessed role", async ({ page }) => {
+for (const textOnly of [false, true]) test("ambiguous legacy design identity cannot be shared as a guessed role · " +
+  (textOnly ? "text only" : "saved design"), async ({ page }) => {
   const { click, role } = await seed(page);
   await page.getByLabel("Filter by role").selectOption(role.id);
   await click("Practice question");
   await page.getByLabel("Design notes").fill("Queue retries.");
   await click("Submit answer");
-  await page.evaluate(key => {
+  await page.evaluate(({ key, textOnly }) => {
     const plan = JSON.parse(localStorage.getItem(key)!);
     const saved = plan.companies[0].sessions[0];
     delete saved.submittedTarget;
-    saved.design.target = "Harbor · West · Engineer · " + saved.label;
+    if (textOnly) {
+      delete saved.design;
+      delete saved.evaluated;
+      delete saved.practiceLevel;
+      delete saved.practiceRole;
+      plan.companies[0].name = "New company name";
+      plan.companies[0].roles[0].title = "New role";
+    } else saved.design.target = "Harbor · West · Engineer · " + saved.label;
     localStorage.setItem(key, JSON.stringify(plan));
-  }, key);
+  }, { key, textOnly });
   await page.reload();
   await click("Practice question");
   await click("History (1)");

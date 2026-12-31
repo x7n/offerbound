@@ -211,7 +211,8 @@ export type PracticeProps = {
 // Before structured target snapshots, the full display label was persisted.
 // Only recover identity from that label, never from a renamed live role.
 function legacyIdentity(s: Session, independent: boolean) {
-  if (!s.finished || !s.design || s.submittedTarget) return;
+  if (!s.finished || s.submittedTarget) return;
+  if (!s.design) return null;
   if (independent) return s.design.target === designTarget("Independent practice", "", "", s.label)
     ? { company: "", role: "" } : null;
   const previous = s.design.reports.find(r => r.target === s.design?.target)?.cards[0]?.task;
