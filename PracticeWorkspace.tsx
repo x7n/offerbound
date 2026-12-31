@@ -251,8 +251,10 @@ export function PracticeWorkspace({
       !next.design?.reports.length &&
       !next.evaluations.length &&
       !next.changes.length;
-    const others = sessions.filter(d => d.id !== next.id);
-    const updated = discard ? others : next.finished ? [...others, next] : [next, ...others];
+    const updated = discard || next.finished
+      ? sessions.filter(d => d.id !== next.id)
+      : put(sessions, next);
+    if (next.finished) updated.push(next);
     let practice = company?.practice;
     if (company && next.finished && next.round && next.role) {
       const { question, source } = practiceText(next);
@@ -284,7 +286,7 @@ export function PracticeWorkspace({
   function switchDraft(value?: Level) {
     if (conflict || unsaved) return;
     const existing = draftFor(value);
-    if (existing) return openDraft([existing, ...drafts.filter(d => d.id !== existing.id)]);
+    if (existing) return openDraft(existing);
     if (!value) return;
     const id = !stored || !s.practiceLevel ? s.id : crypto.randomUUID();
     const title = practiceTarget(plan, company, {
@@ -295,13 +297,12 @@ export function PracticeWorkspace({
       revision: s.design && s.design.answer.level !== value ? s.revision + 1 : s.revision,
       design: s.design && { ...s.design, answer: { ...s.design.answer, level: value } },
     } : copyDraft(s, id, value, title);
-    openDraft([next, ...drafts.filter(d => d.id !== next.id)]);
+    openDraft(next);
   }
-  function openDraft(updated: Session[]) {
-    const next = updated[0];
+  function openDraft(next: Session) {
     // An explicit target selection is itself resumable, even if the
     // previous level only retains request history after the text was cleared.
-    if (!persist(updated, company?.practice)) {
+    if (!persist(put(drafts, next), company?.practice)) {
       window.alert("Could not save this draft. Your previous draft is unchanged.");
       return;
     }
@@ -358,8 +359,8 @@ export function PracticeWorkspace({
       </div>}
       <SessionHistory session={pendingResult ?? entry} company={company} />
       {!direct && <button disabled={busy || conflict || unsaved} onClick={() => {
-        const updated = restartDraft(plan, company, entry, s);
-        if (updated) openDraft(updated);
+        const draft = restartDraft(plan, company, entry, drafts);
+        if (draft) openDraft(draft);
       }}>
         Restart from this version
       </button>}

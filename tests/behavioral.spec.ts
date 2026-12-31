@@ -1547,9 +1547,8 @@ test("legacy drafts keep their inferred level and request history when switching
   await page.reload();
   await target.selectOption("Staff");
   const drafts = (await state()).sessions;
-  expect(drafts[1].practiceLevel).toBe("Senior");
-  expect(drafts[1].evaluations).toHaveLength(1);
-  expect(drafts[0].practiceLevel).toBe("Staff");
+  expect(drafts.find((d: { practiceLevel: string }) => d.practiceLevel === "Senior").evaluations).toHaveLength(1);
+  expect(drafts).toContainEqual(expect.objectContaining({ practiceLevel: "Staff" }));
 });
 
 for (const fromList of [true, false]) test("unassigned draft survives restart from " +
@@ -1677,17 +1676,20 @@ for (const name of ["Behavior", "Impact"]) test("rewrite attribution follows edi
   for (const action of ["Evaluate answer", "Approve and send", "Improve with agent"]) await click(action);
   await page.getByLabel(/Additional evidence/).fill(context);
   for (const action of ["Propose rewrite", "Approve and send", "Apply rewrite"]) await click(action);
+  const activeDraft = async () => (await state()).sessions.find(
+    (d: { practiceLevel: string }) => d.practiceLevel === (name === "Impact" ? "Staff" : "Senior"),
+  );
   if (name === "Impact") {
     await page.getByLabel("Target level").selectOption("Staff");
     await situation.fill("");
-    expect((await state()).sessions[0].rewritten).toBe(true);
+    expect((await activeDraft()).rewritten).toBe(true);
   }
   await field.selectText();
   await page.keyboard.insertText("Unrelated answer.");
-  expect((await state()).sessions[0].rewritten).toBeUndefined();
+  expect((await activeDraft()).rewritten).toBeUndefined();
   await field.evaluate(() => document.execCommand("undo"));
   await expect(field).toHaveValue(answer + "\n\n" + context);
-  expect((await state()).sessions[0].rewritten).toBe(true);
+  expect((await activeDraft()).rewritten).toBe(true);
   await field.evaluate(() => document.execCommand("redo"));
   await click("Submit answer");
   expect((await state()).practice[0].assistance).toBe("Unassessed");
@@ -2258,4 +2260,64 @@ for (const design of [false, true]) test("score directly from " + (design ? "pas
   await expect(page.getByLabel("Filter by type")).toHaveValue(filter);
   expect((await state()).sessions).toMatchObject([{ id: original.id, question: original.question,
     answer: original.answer, submittedTarget: original.submittedTarget, evaluated: true }]);
+});
+
+test("Today offers the newest two of three drafts saved through practice", async ({ page }) => {
+  const { click, state, roles } = await seed(page);
+  await page.getByLabel("Filter by role").selectOption(roles[1].id);
+  for (const prompt of [question.text, "Other team", "Design a queue"]) {
+    await click(prompt);
+    await page.getByLabel(prompt === "Design a queue" ? "Design notes" : "Situation").fill(prompt + " answer");
+    await click("Back to questions");
+  }
+  const sessions = (await state()).sessions;
+  const draftId = (text: string) => sessions.find((s: { question: Prompt }) => s.question.text === text).id;
+  await page.goto("/");
+  const links = page.getByRole("link", { name: "Resume draft" });
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAttribute("href", new RegExp("draft=" + draftId("Design a queue") + "$"));
+  await expect(links.last()).toHaveAttribute("href", new RegExp("draft=" + draftId("Other team") + "$"));
+  await links.last().click();
+  const picker = page.getByLabel("Target level");
+  await picker.selectOption("Staff");
+  await expect.poll(() => new URL(page.url()).searchParams.get("draft")).not.toBe(draftId("Other team"));
+  await page.getByLabel("Situation").fill("Staff answer");
+  await picker.selectOption("Junior");
+  await expect.poll(() => new URL(page.url()).searchParams.get("draft")).toBe(draftId("Other team"));
+  await page.reload();
+  await expect(page.getByLabel("Situation")).toHaveValue("Other team answer");
+  await click("Back to questions");
+  await click("Other team");
+  await expect(page.getByLabel("Situation")).toHaveValue("Staff answer");
+  await page.goBack();
+  await expect(page.getByLabel("Filter by role")).toHaveValue(roles[1].id);
+});
+
+test("submission history follows completion order through confirmed restart", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click(question.text);
+  const field = page.getByLabel("Situation");
+  const picker = page.getByLabel("Target level");
+  await field.fill("Senior submission");
+  await picker.selectOption("Staff");
+  await field.fill("Staff submission");
+  await click("Submit answer");
+  await click(question.text);
+  await click("Submit answer");
+  await click(question.text);
+  await field.fill("Replace me");
+  await picker.selectOption("Staff");
+  await field.fill("Keep me");
+  const before = (await state()).sessions;
+  await click("History (2)");
+  await expect(page.getByText(/^Version [12] ·/)).toHaveText(["Version 2 · Senior", "Version 1 · Staff"]);
+  await page.getByRole("button", { name: "View answer" }).first().click();
+  page.once("dialog", dialog => dialog.accept());
+  await click("Restart from this version");
+  await expect(field).toHaveValue("Senior submission");
+  const after = (await state()).sessions;
+  expect(after.map((s: { id: string }) => s.id)).toEqual(before.map((s: { id: string }) => s.id));
+  expect(after.filter((s: { finished?: string }) => s.finished)).toEqual(before.filter((s: { finished?: string }) => s.finished));
+  await picker.selectOption("Staff");
+  await expect(field).toHaveValue("Keep me");
 });

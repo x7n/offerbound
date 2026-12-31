@@ -6,7 +6,7 @@ import { matchesDraft, roundLabel, startPractice, type Session } from "./intervi
 import { targetUrl } from "./readiness";
 import { categoryLabels, criteria, scoringNames } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
-import { restartDraft } from "./answer";
+import { pinDrafts, restartDraft } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
 import { useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
@@ -259,7 +259,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
     if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
     if (question.roles.length && !question.roles.includes(chosen)) return;
     const attempt = { question, role: chosen || undefined, round: round?.id };
-    return (context ?? plan).sessions?.find(s => matchesDraft(s, attempt)) ??
+    return (context ?? plan).sessions?.findLast(s => matchesDraft(s, attempt)) ??
       startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
   });
   const [submission, setSubmission] = useState<Session>();
@@ -289,8 +289,10 @@ export function Questions({ company, plan, save, update }: BankProps) {
       ? updateCompany({ ...company, sessions, practice })
       : save({ ...plan, sessions })} />;
   function restart(source: Session) {
-    const updated = restartDraft(plan, company, source);
-    if (!updated) return false;
+    const pinned = pinDrafts(plan, company, source);
+    const draft = restartDraft(plan, company, source, pinned);
+    if (!draft) return false;
+    const updated = put(pinned, draft);
     return company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated });
   }
   function historyEntry(s: Session) {
@@ -446,7 +448,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
           (company ?? plan).sessions?.filter(
             (s) => s.finished && s.question.id === q.id,
           ) ?? [];
-        const saved = drafts?.find((s) => matchesDraft(s, scope(q)));
+        const saved = drafts.findLast(s => matchesDraft(s, scope(q)));
         const restricted = !!q.roles.length && !role && !saved;
         const count = history.length + (past?.length ?? 0);
         return (
