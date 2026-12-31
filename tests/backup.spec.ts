@@ -2737,13 +2737,15 @@ test("restore pins sibling drafts before role additions in " + (independent ? "i
     await expect(page.getByText(/Restore complete/)).toBeVisible();
   }
   await page.goto("/agents");
-  await restore([independent ? staff : legacy, submission]);
-  await restore([independent ? legacy : staff]);
+  const architect = { ...senior, id: id(), title: "Architect", level: "Staff" };
+  const staffRoles = inferred ? roles : [architect];
+  await restore([independent ? staff : legacy, submission], independent ? staffRoles : roles);
+  await restore([independent ? legacy : staff], independent ? roles : staffRoles);
   const saved = JSON.parse(await download(page));
   expect((independent ? saved : saved.companies[0]).sessions).toEqual(expect.arrayContaining([
     submission, staff, inferred ? { ...legacy, practiceLevel: "Senior", practiceRole: "Engineer" } : { ...legacy, needsLevel: true },
   ]));
-  await restore([], [{ ...senior, id: id(), title: "Architect", level: "Staff" }]);
+  if (inferred) await restore([], [architect]);
   await page.goto(independent ? "/practice" : "/targets?company=" + company.id + "&view=Questions");
   await page.getByRole("button", { name: question.text, exact: true }).click();
   const picker = page.getByLabel("Target level");
@@ -2752,4 +2754,47 @@ test("restore pins sibling drafts before role additions in " + (independent ? "i
   await expect(page.getByLabel("Situation")).toHaveValue("Staff answer");
   await picker.selectOption(inferred ? "Senior" : "");
   await expect(page.getByLabel("Situation")).toHaveValue("Original");
+});
+
+for (const independent of [false, true]) for (const legacyFirst of [false, true])
+test("simultaneous role and draft restore preserves " + (independent ? "independent" : "company") +
+  " targets with the legacy draft " + (legacyFirst ? "local" : "incoming"), async ({ page }) => {
+  const id = () => crypto.randomUUID();
+  const company = { id: id(), name: "Cedar" };
+  const senior = { id: id(), title: "Engineer", level: "Senior", location: "" };
+  const staff = { id: id(), title: "Architect", level: "Staff", location: "" };
+  const question = { id: id(), text: "Describe a decision.", type: "Behavioral", detail: "", roles: [], companies: "all" };
+  const other = { ...question, id: id(), text: "What changed?" };
+  const legacy = { id: id(), question, answer: "Senior answer", label: "Practice", revision: 1 };
+  const second = { ...legacy, id: id(), question: other, answer: "Another Senior answer" };
+  const explicit = { ...legacy, id: id(), practiceLevel: "Staff", answer: "Staff answer" };
+  const junior = { ...explicit, id: id(), question: other, practiceLevel: "Junior", answer: "Junior answer" };
+  function backup(role: typeof senior, sessions: typeof legacy[]) {
+    const records = { questions: [question, other], sessions };
+    return { format: "offerbound.local-backup", schemaVersion: 2, attempts: [], drafts: [], versions: [],
+      ...(independent ? { companies: [], standaloneRoles: [role], ...records }
+        : { companies: [{ ...company, roles: [role], ...records }], standaloneRoles: [] }) };
+  }
+  const original = backup(senior, [legacy, second]);
+  const additions = backup(staff, [explicit, junior]);
+  await page.goto("/agents");
+  for (const input of legacyFirst ? [original, additions] : [additions, original]) {
+    await inspect(page, input);
+    await confirmRestore(page);
+    await expect(page.getByText(/Restore complete/)).toBeVisible();
+  }
+  const saved = JSON.parse(await download(page));
+  expect((independent ? saved : saved.companies[0]).sessions).toEqual(expect.arrayContaining([
+    { ...legacy, practiceLevel: "Senior", practiceRole: "Engineer" },
+    { ...second, practiceLevel: "Senior", practiceRole: "Engineer" }, explicit, junior,
+  ]));
+  for (const input of [original, additions]) {
+    await inspect(page, input);
+    await expect(page.getByText("No changes selected.")).toBeVisible();
+  }
+  await inspect(page, backup(senior, [{ ...legacy, id: id() }]));
+  await expect(page.getByText(/Review local practice drafts/)).toBeVisible();
+  await inspect(page, backup(senior, [{ ...legacy, answer: "Changed answer" }]));
+  await expect(page.getByText(/Resolve conflicts before restoring/)).toBeVisible();
+  expect(JSON.parse(await download(page))).toEqual(saved);
 });

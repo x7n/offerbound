@@ -1,4 +1,4 @@
-import { compose, practiceTarget } from "../answer";
+import { compose, pinnedTarget, practiceTarget } from "../answer";
 import { targetFields } from "../targetList";
 import { normalizeName } from "../NameLookup";
 import { defaults } from "../preferences";
@@ -308,8 +308,11 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         const type = expected.get(s.round);
         check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type), "practice session rounds");
       }
+      let record = s;
       if (!s.finished) {
-        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round, practiceTarget(data, owner, s).value]);
+        const target = practiceTarget(data, owner, s);
+        if (!s.practiceLevel && !s.needsLevel) record = { ...s, ...pinnedTarget(target) };
+        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round, target.value]);
         check(!drafts.has(scope), "practice drafts");
         drafts.add(scope);
       }
@@ -354,7 +357,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
             label === [prefix, story.employer, story.role, story.title].filter(Boolean).join(" · ").trim(), "practice stories and their linked resume versions");
         }
       }
-      add("Practice sessions", s.id, [ownerId, s]);
+      add("Practice sessions", s.id, [ownerId, record]);
     }
     check(requestsFit(), "assessment request limits");
   }

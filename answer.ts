@@ -22,15 +22,16 @@ export function practiceTarget(
   return { value, title: s.practiceRole ?? title };
 }
 
+export function pinnedTarget({ value, title }: ReturnType<typeof practiceTarget>) {
+  return { practiceLevel: value, practiceRole: title, needsLevel: value ? undefined : true as const };
+}
+
 // Freeze the inferred target (including an unresolved choice) before a
 // sibling draft is created. A later role edit must not merge their scopes.
-export function pinDrafts(plan: Plan, company: Company | undefined, current?: Session) {
-  const sessions = (company ?? plan).sessions ?? [];
-  return sessions.map(d => {
-    if (d.finished || d.practiceLevel || d.needsLevel) return d;
-    if (current ? !matchesDraft(d, current) : !sessions.some(other => other !== d && matchesDraft(other, d))) return d;
-    const { value, title } = practiceTarget(plan, company, current?.id === d.id ? current : d);
-    return { ...d, practiceLevel: value, practiceRole: title, needsLevel: value ? undefined : true as const };
+export function pinDrafts(plan: Plan, company: Company | undefined, current: Session) {
+  return ((company ?? plan).sessions ?? []).map(d => {
+    if (!matchesDraft(d, current) || d.practiceLevel || d.needsLevel) return d;
+    return { ...d, ...pinnedTarget(practiceTarget(plan, company, d.id === current.id ? current : d)) };
   });
 }
 
