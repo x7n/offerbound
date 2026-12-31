@@ -1024,7 +1024,8 @@ test("design scores distinguish company and role with identical display labels",
   await expect(page.getByText("Duplicate ID or broken reference")).toBeVisible();
 });
 
-test("conflicting legacy design checks keep history readable without proposing a target", async ({ page }) => {
+for (const match of ["conflicting identities", "earlier revision", "different answer", "exact answer"])
+test("legacy design checks resolve sharing identity for " + match, async ({ page }) => {
   const { click, role, state } = await seed(page);
   await page.getByLabel("Filter by role").selectOption(role.id);
   await click("Practice question");
@@ -1036,7 +1037,9 @@ test("conflicting legacy design checks keep history readable without proposing a
     return route.fulfill({ contentType: "application/x-ndjson",
       body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
   });
-  for (const [name, title] of [["A · B", "C"], ["A", "B · C"]]) {
+  const conflict = match === "conflicting identities";
+  const identities = conflict ? [["A · B", "C"], ["A", "B · C"]] : [["A · B", "C"]];
+  for (const [name, title] of identities) {
     await page.evaluate(({ key, name, title }) => {
       const plan = JSON.parse(localStorage.getItem(key)!);
       plan.companies[0].name = name;
@@ -1048,20 +1051,32 @@ test("conflicting legacy design checks keep history readable without proposing a
     await click("Approve and send");
     await expect(page.locator("#design-Architecture").getByText(/^Draft check ·/)).toBeVisible();
   }
-  await page.evaluate(key => {
+  await page.evaluate(({ key, match }) => {
     const plan = JSON.parse(localStorage.getItem(key)!);
     const saved = plan.companies[0].sessions[0];
+    plan.companies[0].name = "Renamed";
+    plan.companies[0].roles[0].title = "New title";
+    if (match === "earlier revision") saved.revision += 2;
+    if (match === "different answer") saved.design.reports[0].answer.fields.API = "POST /jobs";
     delete saved.practiceLevel;
     delete saved.practiceRole;
     Object.assign(saved, { finished: "2026-01-01", evaluated: false });
     localStorage.setItem(key, JSON.stringify(plan));
-  }, key);
+  }, { key, match });
   await page.reload();
   await click("History (1)");
   await click("View answer");
+  if (match === "exact answer") {
+    await click("Score this submission");
+    const preview = page.getByRole("heading", { name: "Review before sharing" }).locator("..").locator("pre");
+    await expect(preview).toHaveCount(4);
+    for (const request of await preview.allTextContents())
+      expect(JSON.parse(request)).toMatchObject({ company: "A · B", role: "C" });
+    return;
+  }
   await expect(page.getByText(/Saved company and role are ambiguous/)).toBeVisible();
   await expect(page.getByText("Score this submission")).toHaveCount(0);
-  await expect(page.getByText(/^Check Architecture ·/)).toHaveCount(2);
+  await expect(page.getByText(/^Check Architecture ·/)).toHaveCount(identities.length);
   await click("Back to questions");
   await page.getByText("Practice history (1)").click();
   await click("View submission");

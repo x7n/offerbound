@@ -2441,6 +2441,40 @@ for (const past of [false, true]) test("confirmed question bank restart selects 
     await page.locator("article").filter({ hasText: prompt }).getByRole("button", { name: /Platform Engineer/ }).click();
   }
   await expect(field).toHaveValue(answer);
+  if (!past) {
+    await field.fill("Edited after restart");
+    const other = await page.context().newPage();
+    await other.goto(list);
+    await other.evaluate(key => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      Object.assign(plan.companies[0].questions[1], { roles: [], text: "Changed prompt", version: 2 });
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, key);
+    await other.close();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: prompt })).toBeVisible();
+    await expect(field).toHaveValue("Edited after restart");
+  }
   await page.getByLabel("Target level").selectOption("Staff");
   await expect(field).toHaveValue("Keep this");
+});
+
+test("fresh launches without the Navigation API respect the current format", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
+  const { click } = await seed(page);
+  await click(question.text);
+  await page.getByLabel("Situation").fill(answer);
+  await click("Back to questions");
+  const card = page.locator("article").filter({ hasText: question.text });
+  await card.getByText("Edit question").click();
+  await page.getByLabel("Question type").selectOption("System design");
+  await click("Save question");
+  await click(question.text);
+  await expect(page.getByLabel("Design notes")).toHaveValue("");
+  await page.getByLabel("Design notes").fill("Design draft");
+  await page.reload();
+  await expect(page.getByLabel("Design notes")).toHaveValue("Design draft");
+  await click("Back to questions");
+  await page.getByRole("button", { name: /Resume Describe.*Behavioral/ }).click();
+  await expect(page.getByLabel("Situation")).toHaveValue(answer);
 });

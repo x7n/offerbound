@@ -8,7 +8,7 @@ import { categoryLabels, criteria, scoringNames } from "./runbook";
 import { QuestionTags } from "./QuestionTags";
 import { pinDrafts, restartDraft } from "./answer";
 import { PracticeWorkspace, SessionHistory } from "./PracticeWorkspace";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Editor, put, type Context } from "./CompanyEditor";
 import { questionBank, formats, provenance, type Prompt } from "./interviews";
 import { roleLabel, roleName } from "./readiness";
@@ -292,9 +292,13 @@ export function Questions({ company, plan, save, update }: BankProps) {
   }
   const chosen = String(query.answerRole ?? role);
   const context = company ?? (chosen ? plan.companies.find(c => c.roles.some(r => r.id === chosen)) : undefined);
-  const [selectionKey] = useState(() => "offerbound.practice." + JSON.stringify([
-    answerEntryKey(), pathname, context?.id, query.answer, chosen, round?.id,
-  ]));
+  const [selectionKey] = useState(() => {
+    if (!query.answer || query.draft || query.resume) return;
+    const entry = answerEntryKey();
+    return entry && "offerbound.practice." + JSON.stringify([
+      entry, pathname, context?.id, query.answer, chosen, round?.id,
+    ]);
+  });
   // The route fixes the attempt context. Freeze the version while editing,
   // including when another tab updates the question or completes a draft.
   const [open] = useState(() => {
@@ -303,7 +307,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
       (!role || s.role === role));
     if (chosen && (!context?.roles.some(r => r.id === chosen) || (role && chosen !== role))) return;
     const sessions = (context ?? plan).sessions;
-    const selected = selectedDraft(selectionKey);
+    const selected = selectionKey && selectedDraft(selectionKey);
     const saved = selected && sessions?.find(s => s.id === selected && !s.finished &&
       s.question.id === query.answer && s.role === (chosen || undefined) && s.round === round?.id);
     if (saved) return saved;
@@ -316,6 +320,9 @@ export function Questions({ company, plan, save, update }: BankProps) {
     return resumeDraft(sessions ?? [], context, attempt) ??
       startPractice({ ...attempt, label: !context && question.type === "Behavioral" ? "Independent practice" : label });
   });
+  useEffect(() => {
+    if (selectionKey && open) rememberDraft(selectionKey, open.id);
+  }, [selectionKey, open]);
   const [submission, setSubmission] = useState<Session>();
   if (query.round && !round)
     return <p>Round unavailable. Return to Overview.</p>;
@@ -331,7 +338,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
       onDraftChange={id => {
         if (query.draft && query.draft !== id) void replace({ draft: id });
         else if (query.resume && query.resume !== id) void replace({ resume: id });
-        else if (!query.draft && !query.resume) rememberDraft(selectionKey, id);
+        else if (selectionKey) rememberDraft(selectionKey, id);
         rememberDraft(restartKey(context, open));
       }}
       close={close} persist={(sessions, practice) => context

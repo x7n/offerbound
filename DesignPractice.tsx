@@ -221,8 +221,12 @@ function legacyIdentity(s: Session, independent: boolean) {
     ? { company: "", role: "" } : null;
   const reports = s.design.reports.filter(r => r.target === s.design?.target);
   const previous = reports[0]?.cards[0]?.task;
-  if (previous) return reports.every(r => matchesDesignIdentity(r, previous))
-    ? { company: previous.company, role: previous.role } : null;
+  if (previous) {
+    if (!reports.every(r => matchesDesignIdentity(r, previous))) return null;
+    const answer = JSON.stringify(s.design.answer);
+    if (reports.some(r => r.revision === s.revision && JSON.stringify(r.answer) === answer))
+      return { company: previous.company, role: previous.role };
+  }
   const label = s.design.target.slice(0, -(" · " + s.label).length);
   if (!s.role) return { company: label.slice(0, -" · No role".length), role: "" };
   const [company, role, level, extra] = label.split(" · ");
