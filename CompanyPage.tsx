@@ -1,5 +1,5 @@
 import { useLocalDate } from "./LocalDate";
-import { Runbook, Questions } from "./CompanyLibrary";
+import { Runbook, Questions, questionView } from "./CompanyLibrary";
 import styles from "./Company.module.css";
 import { CompanyOverview } from "./CompanyOverview";
 import { targetStatus, priorities } from "./targetList";
@@ -75,11 +75,9 @@ export default function CompanyPage({
     href: router.asPath,
     onNavigate: (event: { preventDefault: () => void }) => event.preventDefault(),
   } : undefined;
-  const [entryDraft] = useState(() => {
-    const id = router.query.draft ?? router.query.resume;
-    if (view === "Questions" && id) return company.sessions?.find(s => s.id === id);
-  });
-  const origin = setupOrigin(company, router.query, entryDraft);
+  const bankView = view === "Questions" ? questionView(plan, company, router) : undefined;
+  const [entry] = useState(() => bankView?.resolve());
+  const origin = setupOrigin(company, router.query, entry?.open);
   const processLink = activeProcess ?? targetLink(navigation, company, processRole, origin);
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]
@@ -87,6 +85,8 @@ export default function CompanyPage({
   const context = {
     ...navigation,
     origin,
+    bankView,
+    entry,
     company,
     update: (updated: Company, resolvedPosting?: string) => {
       clearStatus();

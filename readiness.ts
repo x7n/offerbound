@@ -1,3 +1,4 @@
+import type { Session } from "./interviews";
 import {
   questions,
   type Company,
@@ -39,7 +40,7 @@ export function targetUrl(company: Company, role?: Role) {
 export function setupOrigin(
   company: Company,
   query: Record<string, string | string[] | undefined>,
-  entryDraft?: NonNullable<Company["sessions"]>[number],
+  attempt?: Pick<Session, "question" | "role" | "round"> & Partial<Pick<Session, "id" | "finished">>,
 ) {
   const opening = company.openings?.find(o => o.id === query.fromOpening && o.role === query.role);
   if (!opening) return;
@@ -48,16 +49,14 @@ export function setupOrigin(
   const role = company.roles.find(r => r.id === opening.role);
   if (!role || (query.round !== undefined && !role.stages?.some(stage =>
     stage.interviews.some(round => round.id === query.round)))) return;
-  if (query.answer && !query.draft && !query.resume && !query.answerRole && !query.bankRole &&
-      query.filterRole !== "1" && !query.round) return;
+  if (query.submission !== undefined) return;
   if (query.draft !== undefined || query.resume !== undefined) {
     const id = query.draft ?? query.resume;
-    const draft = company.sessions?.find(s => s.id === id) ?? entryDraft;
+    const draft = company.sessions?.find(s => s.id === id) ?? attempt;
     if (!draft || draft.id !== id || draft.finished || draft.role !== role.id || draft.round !== query.round) return;
     if (query.resume !== undefined && (query.draft !== undefined || draft.question.id !== query.answer)) return;
-  }
-  if (query.submission !== undefined && !company.sessions?.some(s =>
-    s.id === query.submission && s.role === role.id && s.finished && !s.evaluated && s.question.type !== "Coding")) return;
+  } else if (query.answer !== undefined && (!attempt || attempt.question.id !== query.answer ||
+      attempt.role !== role.id || attempt.round !== query.round)) return;
   if (query.application !== undefined && !company.applications?.some(a =>
     a.id === query.application && a.role === opening.role && a.opening === opening.id &&
     (query.interview === undefined || a.schedule.some(s => s.id === query.interview)))) return;

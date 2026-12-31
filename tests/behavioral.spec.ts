@@ -2578,6 +2578,51 @@ test("submission history drops unrelated opening links but keeps the answer acce
   await expect(page).not.toHaveURL(/fromOpening/);
 });
 
+test("a bookmarked answer keeps its opening only for eligible practice or a saved snapshot", async ({ page }) => {
+  const { roles, stages, url, click } = await seed(page);
+  const opening = { id: crypto.randomUUID(), role: roles[0].id, title: "Platform",
+    source: "https://job-boards.greenhouse.io/harbor/jobs/124", date: "2026-01-01" };
+  const questions = url + "&view=Questions&fromOpening=" + opening.id;
+  const round = questions + "&round=" + stages[0].interviews[0].id;
+  async function setQuestion(prompt: Prompt) {
+    await page.evaluate(({ key, opening, prompt }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      const company = plan.companies[0];
+      company.openings = [opening];
+      company.questions[0] = prompt;
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, opening, prompt });
+  }
+  await setQuestion(question);
+  await page.goto(round);
+  await click(question.text);
+  await expect(page.getByLabel("Situation")).toBeVisible();
+  await expect(page.getByText("Return to opening")).toBeVisible();
+  const bookmark = page.url();
+  const filtered = questions + "&bankRole=" + roles[0].id + "&answer=" + question.id;
+  const stale: [string, Prompt][] = [
+    [bookmark, { ...question, roles: [roles[1].id] }],
+    [bookmark, { ...question, type: "System design", criteria: undefined }],
+    [bookmark, { ...question, companies: [crypto.randomUUID()] }],
+    [filtered + "&category=ownership", question],
+    [filtered + "&type=Coding", question],
+  ];
+  for (const [link, prompt] of stale) {
+    await setQuestion(prompt);
+    await page.goto(link);
+    await expect(page.getByText(/Draft unavailable/)).toBeVisible();
+    await expect(page.getByText("Find openings")).toBeVisible();
+    await click("Back to questions");
+    await expect(page).not.toHaveURL(/fromOpening/);
+  }
+  await page.goto(bookmark);
+  await page.getByLabel("Situation").fill(answer);
+  await setQuestion({ ...question, roles: [roles[1].id] });
+  await page.reload();
+  await expect(page.getByLabel("Situation")).toHaveValue(answer);
+  await expect(page.getByText("Return to opening")).toHaveAttribute("href", new RegExp("#opening-" + opening.id + "$"));
+});
+
 test("only role-scoped practice keeps an opening after launch or discard", async ({ page }) => {
   const { roles, stages, url, click, state } = await seed(page);
   const role = roles[0].id;
@@ -2643,8 +2688,7 @@ test("only role-scoped practice keeps an opening after launch or discard", async
     await expect(page.getByText("Find openings")).toBeVisible();
   }
   await page.goto(questions + "&submission=" + senior.id);
-  await expect(page.getByRole("heading", { name: question.text })).toBeVisible();
-  await expect(page.getByText("Return to opening")).toBeVisible();
+  await expect(page.getByText("Find openings")).toBeVisible();
   for (const filter of ["", "&companyWide=1"]) {
     await page.goto(questions + filter);
     await expect(page.getByText("Return to opening")).toBeVisible();
