@@ -23,19 +23,20 @@ test("empty setup, board search, repeat applications and contextual return", asy
   page,
 }, info) => {
   const job = {
-    id: 123, title: "Core Services " + "A".repeat(87), location: { name: "Remote" },
+    id: 123, title: "Core Services ".padEnd(500, "A"), location: { name: "Remote" },
     absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/123",
   };
   const otherJob = {
     id: 456, title: "Data Infrastructure", location: { name: "Boston" },
     absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/456",
   };
+  let postingTitle = job.title + "A";
   await page.route("https://boards-api.greenhouse.io/**", (route) =>
     route.request().url().endsWith("/jobs/123")
       ? route.fulfill({
           json: {
             id: 123,
-            title: job.title,
+            title: postingTitle,
             company_name: "Beacon Systems",
             content: "Build queues",
             absolute_url: "https://job-boards.greenhouse.io/beacon/jobs/123",
@@ -73,6 +74,7 @@ test("empty setup, board search, repeat applications and contextual return", asy
     .getByLabel("Careers site or Greenhouse")
     .fill("https://job-boards.greenhouse.io/beacon");
   for (const json of [
+    { jobs: [{ ...job, title: job.title + "A" }] },
     { jobs: [{ ...job, absolute_url: "https://example.test/jobs" }] },
     { jobs: [{ ...job, absolute_url: "https://job-boards.greenhouse.io/other/jobs/123" }] },
     { jobs: [{ ...job, id: 124 }] },
@@ -108,6 +110,10 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await expect(external).toHaveCount(1);
   await expect(external).toHaveText(/Original posting/);
   await button(page, "Read job description").click();
+  await button(page, "Read from Greenhouse").click();
+  await expect(dialog.getByRole("alert")).toContainText("Description unavailable");
+  expect((await state(page)).companies[0].openings?.[0].description).toBeUndefined();
+  postingTitle = job.title;
   await button(page, "Read from Greenhouse").click();
   await expect(dialog).toHaveCount(0);
   expect((await state(page)).companies[0].openings?.[0].description).toBe(
@@ -148,6 +154,25 @@ test("empty setup, board search, repeat applications and contextual return", asy
   await page.getByText("All targets").click();
   await expect(page.getByLabel("Search targets")).toHaveValue("Bea");
   await expect(page.getByLabel("Filter by status")).toHaveValue("Interviewing");
+});
+
+test("Greenhouse capture rejects 101 characters and creates a role at 100", async ({ page }) => {
+  const source = "https://job-boards.greenhouse.io/beacon/jobs/123";
+  let title = "A".repeat(101);
+  await page.route("https://boards-api.greenhouse.io/**", route =>
+    route.fulfill({
+      json: { id: 123, title, absolute_url: source, company_name: "Beacon", content: "Build queues" },
+    }),
+  );
+  await page.goto("/openings");
+  await page.getByLabel("Paste a job URL").fill(source);
+  await button(page, "Save link").click();
+  await expect(page.getByText("Posting unavailable or incomplete. Link saved for retry.")).toBeVisible();
+  expect((await state(page)).companies).toHaveLength(0);
+  title = "A".repeat(100);
+  await button(page, "Retry").click();
+  await expect(page.getByText("Opening saved.")).toBeVisible();
+  expect((await state(page)).companies[0].roles[0].title).toBe(title);
 });
 
 test("a shared careers URL does not identify a saved requisition", async ({ page }) => {
@@ -255,10 +280,19 @@ test("parallel appointments, independent copy, role chips, shared references and
     "Values",
   );
   await tab(page, "Interview Process").click();
+  await button(page, "Set a goal").click();
+  await page.getByLabel("Hours per week").fill("1");
+  await button(page, "Save goal").click();
+  const confirmation = page.getByText("Preparation goal saved.");
+  await expect(confirmation).toBeVisible();
+  await tab(page, "Overview").click();
+  await expect(page.getByRole("heading", { name: "Values" })).toBeVisible();
+  await expect(confirmation).toHaveCount(0);
+  await tab(page, "Interview Process").click();
   await button(page, "Edit process").click();
   await page.getByText("Prep notes (optional)").first().click();
   await page.getByLabel("Prep notes").first().fill("Review queues");
-  await button(page, "Set a goal").click();
+  await button(page, "Edit goal").click();
   await page.getByLabel("Hours per week").fill("2");
   await button(page, "Save goal").click();
   await expect(page.getByText(/Flexible date/)).toBeVisible();
