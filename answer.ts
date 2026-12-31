@@ -13,6 +13,7 @@ export function practiceTarget(plan: Plan, company: Company | undefined, s: Sess
   const options = level.options.slice().reverse();
   const selected = options.find(l => eligible.some(r => r.level.trim().toLowerCase() === l.toLowerCase()));
   const value = s.needsLevel ? undefined : s.practiceLevel ?? s.design?.answer.level ?? selected;
+  if (s.role) return { value, title: eligible[0]?.title };
   const title = eligible.find(r => r.level.trim().toLowerCase() === value?.toLowerCase())?.title;
   return { value, title: s.practiceRole ?? title };
 }
@@ -96,26 +97,47 @@ export function restartDraft(plan: Plan, company: Company | undefined, source: S
   return [draft, ...sessions.filter(d => d.id !== draft.id)];
 }
 
-export function submitted(s: Session, selected?: Report | Evaluation): Session {
-  // The editor resolves the active target, rubric and runbook. A revision
-  // alone cannot distinguish two evaluations after a company rename.
-  const exact = selected?.complete && selected.revision === s.revision ? selected : undefined;
+function assessmentHistory(s: Session, exact?: Report | Evaluation) {
   const evaluation = exact && "findings" in exact ? exact : undefined;
   const evaluations = s.evaluations.filter(e => e === evaluation ||
-    (!e.practiceLevel && e.complete && e.revision === s.revision && e.answer === s.answer));
+    (!e.practiceLevel && (!s.submittedTarget || (e.complete && e.revision === s.revision && e.answer === s.answer))));
   const score = exact && "cards" in exact && exact.competencies && !exact.check ? exact : undefined;
   const reports = s.design?.reports.filter(r => r === score ||
-    (!r.competencies && !r.check && r.complete && r.revision === s.revision &&
-      JSON.stringify(r.answer) === JSON.stringify(s.design?.answer))) ?? [];
+    (!r.competencies && (!s.submittedTarget || (!r.check && r.complete && r.revision === s.revision &&
+      JSON.stringify(r.answer) === JSON.stringify(s.design?.answer))))) ?? [];
   // Keep usage and attribution without carrying old answers into submission history.
   const receipts = [
     ...s.receipts ?? [],
     ...s.evaluations.filter(e => !evaluations.includes(e)).flatMap(e => e.findings.map(f => f.receipt)),
-    ...s.changes.map(c => ({ ...c.receipt, rewrite: c.criterion, applied: c.applied ? true as const : undefined })),
     ...s.design?.reports.filter(r => !reports.includes(r)).flatMap(r => r.cards.map(c => c.receipt)) ?? [],
   ];
   return {
-    ...s, evaluated: !!(evaluation?.practiceLevel || score), receipts, changes: [], evaluations,
+    ...s, evaluated: !!(exact?.complete && (evaluation?.practiceLevel || score)), receipts, evaluations,
     design: s.design && { ...s.design, reports },
+  };
+}
+
+export function attached(selected: Session, result: Session): Session {
+  const latest = result.design ? result.design.reports.at(-1) : result.evaluations.at(-1);
+  return assessmentHistory({
+    ...selected, practiceLevel: selected.practiceLevel ?? result.practiceLevel,
+    evaluations: result.evaluations, receipts: result.receipts,
+    design: selected.design && result.design
+      ? { ...selected.design, reports: result.design.reports }
+      : result.design,
+  }, latest);
+}
+
+export function submitted(s: Session, selected?: Report | Evaluation): Session {
+  // The editor resolves the active target, rubric and runbook. A revision
+  // alone cannot distinguish two evaluations after a company rename.
+  const exact = selected?.complete && selected.revision === s.revision ? selected : undefined;
+  const history = assessmentHistory(s, exact);
+  return {
+    ...history, changes: [],
+    receipts: [
+      ...history.receipts,
+      ...s.changes.map(c => ({ ...c.receipt, rewrite: c.criterion, applied: c.applied ? true as const : undefined })),
+    ],
   };
 }

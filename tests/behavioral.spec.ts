@@ -1378,7 +1378,7 @@ test("guided answers keep independent targets and score only the submitted revis
   await page.route("**/local-assessment", route => {
     const { coach } = route.request().postDataJSON();
     calls.push(coach.answer);
-    if (calls.length === 2) return route.fulfill({ status: 502, json: { usage: {} } });
+    if (calls.length === 2) return route.fulfill({ status: 502, json: { usage: { input: 42 } } });
     return route.fulfill({ json: { usage: {}, feedback: {
       evidence: "I isolated retries by tenant.", relationship: "demonstrates",
       verdict: "Meets bar", reason: "You separated noisy tenants.",
@@ -1421,9 +1421,9 @@ test("guided answers keep independent targets and score only the submitted revis
   expect(calls.slice(1)).toEqual([snapshot.answer, snapshot.answer]);
   const saved = (await state()).sessions.find((s: { finished?: string }) => s.finished);
   expect(saved.evaluations).toMatchObject([
-    { complete: false, findings: [{ receipt: { outcome: "Failed" } }] },
     { complete: true, answer: snapshot.answer, revision: snapshot.revision },
   ]);
+  expect(saved.receipts).toMatchObject([...snapshot.receipts, { outcome: "Failed", usage: { input: 42 } }]);
   await click("Restart from this version");
   await expect(target).toHaveValue("Senior");
   await expect(impact).toHaveValue("Escalations fell by 20%.");
@@ -1794,13 +1794,12 @@ test("deferred scoring retries only storage for " + prompt + (stale ? " unless r
   await click(prompt);
   await page.getByLabel(design ? "Design notes" : "Situation").fill(answer);
   await click("Submit answer");
-  const [original] = (await state()).sessions;
   await click(prompt);
   await click("History (1)");
   await click("View answer");
   let requests = 0;
   await page.route("**/local-assessment", route => {
-    requests++;
+    if (++requests === 1) return route.fulfill({ status: 502, json: { usage: {} } });
     const usage = { input: 72, output: 19 };
     if (!design) return route.fulfill({ json: { usage, feedback: {
       evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
@@ -1811,6 +1810,11 @@ test("deferred scoring retries only storage for " + prompt + (stale ? " unless r
     return route.fulfill({ contentType: "application/x-ndjson",
       body: JSON.stringify({ type: "complete", data: { feedback, usage } }) + "\n" });
   });
+  await click("Score this submission");
+  await click("Approve and send");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  const [original] = (await state()).sessions;
+  expect(original.evaluated).toBe(false);
   await click("Score this submission");
   await page.evaluate(key => {
     const write = Storage.prototype.setItem;
@@ -1848,8 +1852,20 @@ test("deferred scoring retries only storage for " + prompt + (stale ? " unless r
   const cards = design ? saved.design.reports[0].cards : saved.evaluations[0].findings;
   expect(cards).toHaveLength(design ? 4 : 1);
   expect(cards[0].receipt).toMatchObject({ outcome: "Completed", usage: { input: 72, output: 19 } });
-  expect(requests).toBe(design ? 4 : 1);
+  expect(requests).toBe(design ? 5 : 2);
+  const restored = await restorePractice(page);
+  expect(restored.design?.reports ?? restored.evaluations).toHaveLength(1);
+  expect(restored.receipts).toMatchObject([{ outcome: "Failed" }]);
 });
+
+async function renamePracticeRole(page: Page, title: string) {
+  await page.evaluate(({ key, title }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].roles[0].title = title;
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, title });
+  await page.reload();
+}
 
 test("renaming a role retires draft scores and preserves the submitted target", async ({ page }) => {
   const { click, state, url } = await seed(page);
@@ -1861,33 +1877,95 @@ test("renaming a role retires draft scores and preserves the submitted target", 
     evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
     reason: "Owned the decision.", followUp: "What happened next?",
   } } }));
-  async function rename(title: string) {
-    await page.evaluate(({ key, title }) => {
-      const plan = JSON.parse(localStorage.getItem(key)!);
-      plan.companies[0].roles[0].title = title;
-      localStorage.setItem(key, JSON.stringify(plan));
-    }, { key, title });
-    await page.reload();
-  }
   await click("Evaluate answer");
   await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
-  await rename("Reliability Engineer");
+  await renamePracticeRole(page, "Reliability Engineer");
+  const picker = page.getByLabel("Target level");
+  await expect(picker).toHaveAccessibleName("Target level Reliability Engineer");
+  await picker.selectOption("Staff");
+  await expect(picker).toHaveAccessibleName("Target level Reliability Engineer");
+  await picker.selectOption("Senior");
+  await expect(picker).toHaveAccessibleName("Target level Reliability Engineer");
   await expect(page.getByText("Improve with agent")).toHaveCount(0);
   await click("Submit answer");
-  const [saved] = (await state()).sessions;
+  const saved = (await state()).sessions.find((s: { finished?: string }) => s.finished);
+  expect(saved.practiceRole).toBe("Reliability Engineer");
   expect(saved.evaluated).toBe(false);
   expect(saved.evaluations).toEqual([]);
   expect(saved.submittedTarget.label).toBe("Role: Reliability Engineer · Level: Senior");
   await expect(page.getByText("Practice history (1)")).toBeVisible();
-  await rename("Systems Engineer");
-  await click("Practice question");
+  await renamePracticeRole(page, "Systems Engineer");
+  await click("Resume practice");
   await click("History (1)");
   await click("View answer");
+  const identity = page.getByText(/^Role: Reliability Engineer/);
+  await expect(identity).toHaveCount(1);
+  await expect(identity).not.toContainText("Platform Engineer");
+  await expect(identity).not.toContainText(/Reliability Engineer.*Reliability Engineer/);
   await click("Score this submission");
   await click("Approve and send");
   await expect(page.getByText("Score this submission")).toHaveCount(0);
-  const restored = await restorePractice(page);
+  await click("Restart from this version");
+  await expect(picker).toHaveAccessibleName("Target level Systems Engineer");
+  await expect(picker).toHaveValue("Senior");
+  const restored = await restorePractice(page, saved.id);
   expect(restored.evaluations[0].target).toBe(saved.submittedTarget.label);
   expect(restored.submittedTarget).toEqual(saved.submittedTarget);
+});
+
+test("rewrites survive backup when returning to an earlier role title", async ({ page }) => {
+  const { click, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  await page.getByLabel("Situation").fill(answer);
+  await page.route("**/local-assessment", route => {
+    const feedback = route.request().postDataJSON().coach.kind === "rewrite"
+      ? { order: [0, 1] }
+      : { evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
+          reason: "Owned the decision.", followUp: "What happened next?" };
+    return route.fulfill({ json: { usage: {}, feedback } });
+  });
+  for (const title of ["Platform Engineer", "Reliability Engineer"]) {
+    await renamePracticeRole(page, title);
+    await click("Evaluate answer");
+    await click("Approve and send");
+    await expect(page.getByText("Improve with agent")).toBeVisible();
+  }
+  for (const action of ["Keep my response", "Apply rewrite"]) {
+    if (action === "Apply rewrite") await renamePracticeRole(page, "Platform Engineer");
+    await click("Improve with agent");
+    await page.getByLabel(/Additional evidence/).fill(context);
+    await click("Propose rewrite");
+    await click("Approve and send");
+    await expect(page.getByText("Apply rewrite")).toBeVisible();
+    await click(action);
+  }
+  const restored = await restorePractice(page);
+  expect(restored.changes.map(c => c.evaluation)).toEqual([restored.evaluations[1].id, restored.evaluations[0].id]);
+  expect(restored.changes[1].applied).toBe(true);
+  expect(restored.answer).toBe(answer + "\n\n" + context);
+});
+
+test("new guided fields stay independent of a legacy copied rewrite", async ({ page }) => {
+  const { click, state, url } = await seed(page);
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const situation = page.getByLabel("Situation");
+  await situation.fill(answer);
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(plan.companies[0].sessions[0], { rewritten: true, copiedRewrite: true });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await page.getByLabel("Behavior", { exact: true }).fill("I organized the response.");
+  await page.getByRole("textbox", { name: "Impact", exact: true }).fill("We recovered.");
+  expect((await state()).sessions[0].rewriteFields).toEqual([0]);
+  await situation.fill("");
+  await click("Submit answer");
+  expect((await state()).practice[0].assistance).toBe("Unassessed");
+  expect((await restorePractice(page)).rewritten).toBeUndefined();
 });

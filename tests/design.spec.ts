@@ -754,6 +754,7 @@ for (const legacy of [false, true]) test("deferred scoring keeps the submitted d
   }, { key, legacy });
   await page.reload();
   await click("Practice question");
+  await expect(page.getByLabel("Target level")).toHaveAccessibleName("Target level Renamed Engineer");
   await click("History (1)");
   await click("View answer");
   await page.route("**/local-assessment", route => {
@@ -855,12 +856,14 @@ for (const deferred of [false, true]) test("legacy section report survives four-
   const { click, state } = await seed(page);
   await click("Practice question");
   await page.getByLabel("Design notes").fill("Queue retries.");
+  let scores = 0;
   await page.route("**/local-assessment", route => {
     const t: DesignTask = route.request().postDataJSON().coach;
+    if (deferred && t.mode === "Score" && ++scores === 2) return route.fulfill({ status: 502 });
     const feedback = { evidence: t.evidence[0].value, judgment: "Supported",
       strength: "Queued", next: "How do retries expire?", score: t.mode === "Check" ? 0 : 3 };
     return route.fulfill({ contentType: "application/x-ndjson",
-      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: { input: 17 } } }) + "\n" });
   });
   await click("Check architecture");
   await click("Approve and send");
@@ -899,6 +902,10 @@ for (const deferred of [false, true]) test("legacy section report survives four-
   if (deferred) {
     await click("Score this submission");
     await click("Approve and send");
+    await expect(page.getByText(/Request failed/)).toBeVisible();
+    expect((await state()).sessions[0].design.reports).toMatchObject([legacy, { complete: false }]);
+    await click("Score this submission");
+    await click("Approve and send");
   }
   await expect(page.getByText("Score this submission")).toHaveCount(0);
   const reports = (await state()).sessions[0].design.reports;
@@ -915,5 +922,8 @@ for (const deferred of [false, true]) test("legacy section report survives four-
     { cards: [{ receipt: { id: legacy.cards[0].receipt.id }, feedback: { strength: "Queued" } }] },
     { competencies: true, complete: true },
   ]);
-  expect(restored.receipts).toHaveLength(deferred ? 0 : 4);
+  if (deferred) expect(restored.receipts).toMatchObject([
+    { outcome: "Completed", usage: { input: 17 } }, { outcome: "Failed" },
+  ]);
+  else expect(restored.receipts).toHaveLength(4);
 });

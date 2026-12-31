@@ -1,5 +1,5 @@
 import styles from "./Answer.module.css";
-import { attributedFields, behaviorScores, compose, copyDraft, evaluationScope, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
+import { attached, attributedFields, behaviorScores, compose, copyDraft, evaluationScope, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
 import { level, type Report } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
@@ -59,7 +59,9 @@ function target(company: Company | undefined, s: Session) {
 }
 function displayTarget(identity: string, level?: Level, title?: string) {
   if (!level) return identity;
-  return [identity === noRoleTarget ? "No role" : identity, title, level].filter(Boolean).join(" · ");
+  return identity === noRoleTarget
+    ? ["No role", title, level].filter(Boolean).join(" · ")
+    : [identity, level].join(" · ");
 }
 function Evidence({ card, index }: { card: Card; index: number }) {
   const { feedback, receipt } = card;
@@ -202,6 +204,7 @@ export function PracticeWorkspace({
     sessions.find((d) => d.id === initial.id),
   );
   const role = company?.roles.find((r) => r.id === s.role);
+  const practiceRole = s.role ? role?.title : s.practiceRole;
   const round = role?.stages
     ?.flatMap((stage) => stage.interviews)
     .find((r) => r.id === s.round);
@@ -223,6 +226,7 @@ export function PracticeWorkspace({
       practiceTarget(plan, company, d).value === s.practiceLevel);
   function save(next: Session, selectedResult?: Report | Evaluation) {
     if (conflict) return false;
+    next = { ...next, practiceRole };
     const pending = next;
     if (next.finished) next = submitted({
       ...next,
@@ -271,7 +275,7 @@ export function PracticeWorkspace({
     if (existing) return openDraft([existing, ...drafts.filter(d => d.id !== existing.id)]);
     if (!value) return;
     const id = !stored || !s.practiceLevel ? s.id : crypto.randomUUID();
-    const title = role?.title ?? practiceTarget(plan, company, {
+    const title = practiceTarget(plan, company, {
       ...s, practiceRole: undefined, needsLevel: undefined, practiceLevel: value,
     }).title;
     const next = !s.practiceLevel ? {
@@ -298,15 +302,7 @@ export function PracticeWorkspace({
   }
   function attach(result: Session) {
     if (!selected || selected.evaluated || !selected.finished || submissionChanged) return false;
-    const latest = result.design ? result.design.reports.at(-1) : result.evaluations.at(-1);
-    const design = selected.design && result.design
-      ? { ...selected.design, reports: result.design.reports }
-      : result.design;
-    const next: Session = {
-      ...selected, design, practiceLevel: selected.practiceLevel ?? result.practiceLevel,
-      evaluations: result.evaluations,
-      evaluated: !!latest?.complete,
-    };
+    const next = attached(selected, result);
     const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
     if (!persist(put(sessions, next), practice)) {
       setPendingResult(next);
@@ -363,7 +359,7 @@ export function PracticeWorkspace({
         <option disabled={!unassigned} value="">{unassigned ? "Unassigned draft" : "Choose"}</option>
         {level.options.map(l => <option key={l}>{l}</option>)}
       </select>
-      {s.practiceRole && <small>{s.practiceRole}</small>}
+      {practiceRole && <small>{practiceRole}</small>}
     </label>,
   };
   return <PracticeAnswer key={entry.id} {...props} />;
@@ -588,6 +584,7 @@ function BehavioralPractice({
     save({
       ...s,
       parts: undefined,
+      rewriteFields: s.rewritten ? attributedFields(s) : undefined,
       ...patch,
       answer,
       revision: s.revision + 1,

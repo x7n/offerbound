@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import type { Session } from "../interviews";
 
-export async function restorePractice(page: Page): Promise<Session> {
+export async function restorePractice(page: Page, sessionId?: string): Promise<Session> {
   await page.goto("/agents");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download backup" }).click();
@@ -16,11 +16,12 @@ export async function restorePractice(page: Page): Promise<Session> {
     await fresh.getByLabel("I confirm the changes").check();
     await fresh.getByRole("button", { name: "Restore backup" }).click();
     await expect(fresh.getByText(/Restore complete/)).toBeVisible();
-    return await fresh.evaluate(() => {
+    return await fresh.evaluate(id => {
       const key = "offerbound.plan.v2";
       const plan = JSON.parse(localStorage.getItem(key + "." + localStorage.getItem(key + ".generation"))!);
-      return plan.companies[0].sessions[0];
-    });
+      const sessions: Session[] = plan.companies[0].sessions;
+      return id ? sessions.find(s => s.id === id)! : sessions[0];
+    }, sessionId);
   } finally {
     await fresh.close();
   }

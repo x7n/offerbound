@@ -252,13 +252,17 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
     if (!checkSignals(e.runbook, signals, e.complete, { moreSignals: betweenRequests && e.findings.length >= core.length })) return false;
   }
   const applied = new Set<number>();
-  let previous = -1;
+  const previousByScope = new Map<string, number>();
+  let previous: Session["evaluations"][number] | undefined;
   for (const change of s.changes) {
     const index = rewriteSources.get(change.evaluation);
-    if (index === undefined || index < previous) return false;
-    previous = index;
+    if (index === undefined) return false;
     const e = s.evaluations[index];
-    if (applied.has(e.revision)) return false;
+    const scope = evaluationScope(e);
+    if (previous && (e.revision < previous.revision || e.runbook < previous.runbook)) return false;
+    if (index < (previousByScope.get(scope) ?? 0) || applied.has(e.revision)) return false;
+    previous = e;
+    previousByScope.set(scope, index);
     const f = e.findings.find((item, i) => findingLabel(item, i) === change.criterion);
     if (!f?.feedback || change.context.length > evidenceLimit(e.answer)) return false;
     const task = { kind: "rewrite" as const, question, answer: e.answer, expectation: f.expectation,
@@ -268,7 +272,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
     } else if (change.proposal !== undefined || change.applied) return false;
     if (change.applied) {
       if (e.revision >= s.revision || latestRunbook.get(e.revision) !== e.runbook ||
-          activeByScope.get(evaluationScope(e)) !== e) return false;
+          activeByScope.get(scope) !== e) return false;
       applied.add(e.revision);
       const next = revisions.get(e.revision + 1);
       if (next && next !== JSON.stringify([change.proposal, e.story, e.origin])) return false;
