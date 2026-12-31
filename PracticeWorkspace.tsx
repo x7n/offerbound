@@ -75,7 +75,7 @@ function Evidence({ card, index }: { card: Card; index: number }) {
               ? "“" + feedback.evidence + "”"
               : "No evidence supplied."}
           </p>
-          <p>{feedback.reason}</p>
+          <p className="response">{feedback.reason}</p>
           <p>{feedback.followUp}</p>
         </>
       )}

@@ -1639,6 +1639,7 @@ for (const unassigned of [false, true]) test("unchanged legacy feedback survives
     const level = page.getByLabel("Target level");
     await expect(level).toHaveValue("");
     await expect(page.getByText("Owned the decision.", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Owned the decision.", { exact: true }).first()).toHaveCSS("white-space", "pre-wrap");
     await expect(page.getByText(/Overall ·|Personal ownership · [123] \/ 3/)).toHaveCount(0);
     await level.selectOption("Senior");
   }
