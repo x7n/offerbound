@@ -288,10 +288,11 @@ submission and its feedback stay intact.
 
 For behavioral questions, write your answer or choose **Start from a
 private story** and confirm the text to copy. For optional feedback,
-[set a tested default model](#optional-local-agents), then choose
-**Evaluate answer**. Review the model, request count and text before
-**Approve and send**. Choose **Improve with agent** on a finding to add
-evidence.
+[set a tested default model](#optional-local-agents). Check the model,
+request count and charge notice above **Evaluate answer**, and open
+**Preview exact text** to see everything that will be sent. Choosing
+**Evaluate answer** starts the requests right away. Choose
+**Improve with agent** on a finding to add evidence.
 Unsent evidence stays in the editor. Copy it before leaving or returning
 to evaluation. Choose **Propose rewrite** to review a separate request.
 **Apply rewrite** replaces your answer.

@@ -228,28 +228,130 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
     notes: "First round",
   });
 });
-test("practice keeps the response but revokes approval when a default disappears", async ({ page }) => {
+test("practice keeps the response and blocks evaluation when a default disappears", async ({ page }) => {
   const { roles, click } = await seed(page, true);
   await page.getByLabel("Filter by type").selectOption("Behavioral");
   await page.getByLabel("Filter by role").selectOption(roles[0].id);
   await click("Practice question");
   const draft = page.getByLabel("Your response");
   await draft.fill(answer);
-  await click("Evaluate answer");
-  await expect(page.getByText("Approve and send")).toBeVisible();
+  let requests = 0;
+  await page.route("**/local-assessment", route => {
+    requests++;
+    return route.fulfill({ status: 502, json: { usage: {} } });
+  });
+  await expect(page.getByText(/sends 1 request to Preferred · Codex/)).toBeVisible();
   const other = await page.context().newPage();
   await other.goto("/agents");
   await other.getByLabel("Default agent and model").selectOption("");
-  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await expect(page.getByText(/sends 1 request/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Evaluate answer" })).toBeDisabled();
   await other.close();
   await page.getByRole("main").getByRole("link", { name: "Settings" }).press("Enter");
   await setDefault(page, "Preferred");
   await page.goBack();
   await expect(draft).toHaveValue(answer);
-  await expect(page.getByText("Approve and send")).toHaveCount(0);
+  await expect(page.getByText(/sends 1 request to Preferred · Codex/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Evaluate answer" })).toBeEnabled();
+  expect(requests).toBe(0);
+});
+
+test("BP: Evaluate answer starts once, shows progress and recovers from cancellation and failure", async ({ page }, info) => {
+  const { click, state, url } = await seed(page);
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.companies[0].questions[0].criteria.push("Judgment");
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  const requests: { provider: string; engine: string; coach: Record<string, string> }[] = [];
+  const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  await page.route("**/local-assessment", async route => {
+    const count = requests.push(route.request().postDataJSON());
+    if (count < 3) await held[count - 1].promise;
+    if (count === 2) return route.fulfill({ status: 502, json: { usage: { input: 9 } } });
+    return route.fulfill({ json: { usage: {}, feedback: {
+      evidence: answer, relationship: "demonstrates", verdict: "Meets bar",
+      reason: "Owned the decision.", followUp: "What happened next?",
+    } } }).catch(() => {}); // The canceled request is already gone.
+  });
+  await page.goto(url);
+  await page.getByText("Browse questions").first().click();
+  await click("Practice question");
+  const response = page.getByLabel("Your response");
+  await response.fill("I paused");
+  await response.fill(answer);
+  await page.reload();
+  await expect(response).toHaveValue(answer);
+  await click("Back to questions");
+  await click("Resume practice");
+  await expect(response).toHaveValue(answer);
+
+  const evaluate = page.getByRole("button", { name: "Evaluate answer", exact: true });
+  await expect(evaluate).toHaveAccessibleDescription(
+    /sends 2 requests to Codex · gpt-6\.2-sol\. Each shares this question, your answer and one rubric expectation\. Your provider may charge for each request\./);
+  const sheet = page.locator("div", { has: page.getByRole("heading", { name: "Your answer" }) }).last();
+  await sheet.getByText("Preview exact text").click();
+  const preview = await sheet.locator("details .response").allTextContents();
+  await sheet.getByText("Preview exact text").click();
+  expect(preview).toHaveLength(4);
+  expect(requests).toHaveLength(0);
+
+  try {
+    await evaluate.dblclick();
+    const progress = sheet.getByRole("status");
+    await expect(progress).toHaveText("Evaluation in progress · 1 of 2");
+    await expect(progress).toBeInViewport();
+    await expect(evaluate).toBeDisabled();
+    await expect(page.getByText("Review before sharing")).toHaveCount(0);
+    await evaluate.dispatchEvent("click");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toEqual({ provider: "codex", engine: "gpt-6.2-sol", coach: {
+      kind: "criterion", question: preview[0], answer: preview[1], expectation: preview[2],
+    } });
+    await page.screenshot({ path: info.outputPath("progress.png") });
+    await click("Cancel request");
+    await expect(sheet.getByText(/Canceled. Sent text cannot be recalled/)).toBeInViewport();
+
+    await click("Evaluate answer");
+    await expect(progress).toBeVisible();
+    held[1].resolve();
+    await expect(sheet.getByText(/Request failed/)).toBeInViewport();
+  } finally {
+    held.forEach(request => request.resolve());
+  }
+  await expect(response).toHaveValue(answer);
+  await expect(evaluate).toBeEnabled();
+  expect(requests).toHaveLength(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("failed.png") });
+
   await click("Evaluate answer");
-  await expect(page.getByText(/request\(s\) to Preferred · Codex/)).toBeVisible();
+  await expect(page.getByText("Overall · 3.0 / 3").first()).toBeVisible();
+  await expect(sheet.getByText(/Request failed/)).toHaveCount(0);
+  expect(requests).toHaveLength(4);
+  expect(requests[3].coach.expectation).toBe(preview[3]);
+  const [draft] = (await state()).sessions;
+  expect(draft.evaluations.map((e: { complete: boolean }) => e.complete)).toEqual([false, false, true]);
+  expect(draft.evaluations.slice(0, 2).map((e: { findings: { receipt: { outcome: string } }[] }) =>
+    e.findings[0].receipt.outcome)).toEqual(["Canceled", "Failed"]);
+  await click("Submit answer");
+  expect((await state()).sessions[0].evaluated).toBe(true);
+});
+
+test("BP: a double click sends one request even when it fails at once", async ({ page }) => {
+  const { click } = await seed(page);
+  await click(question.text);
+  await page.getByLabel("Situation").fill(answer);
+  let requests = 0;
+  await page.route("**/local-assessment", route => {
+    requests++;
+    return route.fulfill({ status: 502, json: { usage: {} } });
+  });
+  const evaluate = page.getByRole("button", { name: "Evaluate answer", exact: true });
+  await evaluate.dblclick({ delay: 100 });
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(evaluate).toBeEnabled();
+  expect(requests).toBe(1);
 });
 
 test("BP: private story, consent, retry and evidence-only rewrite approval", async ({
@@ -291,8 +393,7 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await click("Use this story");
   await expect(page.getByText(/No documented company signal/)).toBeVisible();
   await changeDefault(page);
-  await click("Evaluate answer");
-  await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
+  await expect(page.getByText(/sends 1 request to Alternate · Codex/)).toBeVisible();
   const settings = await page.context().newPage();
   await settings.route("**/local-assessment", (route) =>
     route.fulfill({ json: { feedback: { finding: "Sample", exercise: "Retry" }, usage: {} } }),
@@ -300,22 +401,15 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await settings.goto("/agents");
   await recoverModel(settings);
   await settings.reload();
-  await expect(page.getByText("Approve and send")).toHaveCount(0);
   await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
-  await click("Evaluate answer");
-  await expect(page.getByText("Approve and send")).toBeVisible();
   await manageConnections(settings);
   await settings.getByText("Test Alternate", { exact: true }).click();
-  await expect(page.getByText("Approve and send")).toHaveCount(0);
   await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
   await settings.close();
-  await click("Evaluate answer");
-  await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
   expect(requests).toHaveLength(0);
-  await click("Approve and send");
+  await click("Evaluate answer");
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible({
     timeout: 100000,
   });
@@ -453,7 +547,6 @@ test("RB: separate company checks retain their own runbook and core evidence", a
       await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
     }
     await click("Evaluate answer");
-    await click("Approve and send");
     if (!i) {
       await expect(page.getByText("Evaluating 2 of 2")).toBeVisible();
       await expect(page.locator(".running .orb3")).toHaveCSS(
@@ -714,7 +807,6 @@ test("BP: retry saves the proposal and replacement retires assistance", async ({
     await route.fulfill({ json: { usage: {}, feedback } });
   });
   await click("Evaluate answer");
-  await click("Approve and send");
   await click("Improve with agent");
   const additional = page.getByLabel(/Additional evidence/);
   await expect(page.getByText("98 characters remaining for additional evidence.")).toBeVisible();
@@ -892,10 +984,8 @@ test("BP: failed reassessment and rewrite retain usage and completed feedback", 
     });
   });
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await expect(page.getByText(/Draft saved locally · Evaluated/)).toBeVisible();
   await click("Improve with agent");
@@ -1132,7 +1222,6 @@ test("BP: rewrite receipts distinguish identically named findings", async ({ pag
   await click("Practice question");
   await page.getByLabel("Your response").fill(answer);
   await click("Evaluate answer");
-  await click("Approve and send");
   const improve = page.getByRole("button", { name: "Improve with agent" });
   await expect(improve).toHaveCount(3);
   await improve.last().click();
@@ -1176,9 +1265,8 @@ for (const kind of ["criterion", "rewrite"]) {
           };
       await route.fulfill({ json: { usage: {}, feedback } });
     });
-    await click("Evaluate answer");
     if (kind === "rewrite") {
-      await click("Approve and send");
+      await click("Evaluate answer");
       await click("Improve with agent");
       await page.getByLabel(/Additional evidence/).fill(context);
       await click("Propose rewrite");
@@ -1186,7 +1274,7 @@ for (const kind of ["criterion", "rewrite"]) {
     const other = await page.context().newPage();
     await other.goto(page.url());
     await expect(other.getByLabel("Your response")).toHaveValue(answer);
-    await click("Approve and send");
+    await click(kind === "rewrite" ? "Approve and send" : "Evaluate answer");
     await expect(page.getByText("Cancel request")).toBeVisible();
     await other.getByLabel("Your response").fill("Newer saved answer.");
     await expect(page.getByText(/This draft changed elsewhere/)).toBeVisible();
@@ -1240,13 +1328,12 @@ test("RB: streaming feedback never appears under revised company checks", async 
     } });
   });
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText("Evaluating 3 of 3")).toBeVisible();
   await expect(page.getByText("First assessment")).toBeVisible();
   await other.getByRole("button", { name: "Edit signal" }).first().click();
   await other.getByLabel("Private notes").fill("Revised expectation");
   await other.getByRole("button", { name: "Save signal" }).click();
-  await expect(page.getByText(/Revised expectation/)).toBeVisible();
+  await expect(page.getByText(/Revised expectation/).filter({ visible: true })).toBeVisible();
   await expect(page.getByText("First assessment")).toHaveCount(0);
   await expect(page.locator(".running")).toHaveCount(0);
   await expect(page.getByText("Cancel request")).toBeVisible();
@@ -1290,7 +1377,6 @@ test("BP: persistent quota failure allows discarding only the unsaved evaluation
     };
   }, key);
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText(/Unsaved · Evaluated/)).toBeVisible();
   await click("Retry saving");
   await expect(page.getByText("Retry saving")).toBeVisible();
@@ -1329,7 +1415,6 @@ for (const change of ["runbook change", "response edit"]) {
       });
     });
     await click("Evaluate answer");
-    await click("Approve and send");
     await click("Improve with agent");
     const evidence = page.getByLabel(/Additional evidence/);
     const privateText = "I checked the report.\n  Only the first page.";
@@ -1361,7 +1446,6 @@ for (const change of ["runbook change", "response edit"]) {
     expect(JSON.stringify(await state())).not.toContain("Only the first page.");
     await click("Return to evaluation");
     await click("Evaluate answer");
-    await click("Approve and send");
     const improve = page.getByRole("button", { name: "Improve with agent" });
     await expect(improve).toHaveCount(change === "response edit" ? 1 : 2);
     await expect(evidence).toHaveCount(0);
@@ -1393,9 +1477,8 @@ test("guided answers keep independent targets and score only the submitted revis
   const impact = page.getByRole("textbox", { name: "Impact", exact: true });
   await impact.fill("We shipped on time.");
   await page.screenshot({ path: info.outputPath("guided.png") });
-  await click("Evaluate answer");
   expect(calls).toEqual([]);
-  await click("Approve and send");
+  await click("Evaluate answer");
   await expect(page.getByText("Overall · 3.0 / 3").first()).toBeVisible();
   await target.selectOption("Staff");
   await impact.fill("Two teams adopted the new queue.");
@@ -1498,7 +1581,6 @@ for (const evaluated of [false, true]) test("clearing a resumed answer then swit
       reason: "Missing action.", followUp: "What did you do?",
     } } }));
     await click("Evaluate answer");
-    await click("Approve and send");
     await expect(page.getByText("Improve with agent")).toBeVisible();
   }
   await click("Back to questions");
@@ -1521,7 +1603,6 @@ test("legacy drafts keep their inferred level and request history when switching
     reason: "Missing context.", followUp: "What was at stake?",
   } } }));
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
   await page.evaluate(key => {
     const plan = JSON.parse(localStorage.getItem(key)!);
@@ -1596,7 +1677,7 @@ for (const prepend of [true, false]) test("guided rewrite preserves fields when 
   await page.getByLabel("Situation").fill("Traffic spiked.");
   await page.getByLabel("Behavior", { exact: true }).fill(answer);
   await page.getByRole("textbox", { name: "Impact", exact: true }).fill("Errors fell.");
-  for (const action of ["Evaluate answer", "Approve and send", "Improve with agent"]) await click(action);
+  for (const action of ["Evaluate answer", "Improve with agent"]) await click(action);
   await page.getByLabel(/Additional evidence/).fill(context);
   for (const action of ["Propose rewrite", "Approve and send", "Apply rewrite", "Submit answer"]) await click(action);
   const [saved] = (await state()).sessions;
@@ -1618,7 +1699,6 @@ for (const unassigned of [false, true]) test("unchanged legacy feedback survives
     reason: "Owned the decision.", followUp: "What happened next?",
   } } }));
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
   await page.evaluate(({ key, unassigned, expectation }) => {
     const plan = JSON.parse(localStorage.getItem(key)!);
@@ -1674,7 +1754,7 @@ for (const name of ["Behavior", "Impact"]) test("rewrite attribution follows edi
           reason: "Owned the decision.", followUp: "What did you check?" };
     return route.fulfill({ json: { usage: {}, feedback } });
   });
-  for (const action of ["Evaluate answer", "Approve and send", "Improve with agent"]) await click(action);
+  for (const action of ["Evaluate answer", "Improve with agent"]) await click(action);
   await page.getByLabel(/Additional evidence/).fill(context);
   for (const action of ["Propose rewrite", "Approve and send", "Apply rewrite"]) await click(action);
   const activeDraft = async () => (await state()).sessions.find(
@@ -1769,7 +1849,6 @@ for (const change of ["first level", "role rename"]) test("partial reassessment 
     return route.fulfill({ json: { usage: {}, feedback } });
   });
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText("Overall · 3.0 / 3").first()).toBeVisible();
   await page.evaluate(({ key, change }) => {
     const plan = JSON.parse(localStorage.getItem(key)!);
@@ -1787,7 +1866,6 @@ for (const change of ["first level", "role rename"]) test("partial reassessment 
   if (change === "first level") await page.getByLabel("Target level").selectOption("Senior");
   await expect(page.getByText("Feedback is out of date. Evaluate again.")).toBeVisible();
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await click("Improve with agent");
   await page.getByLabel(/Additional evidence/).fill(context);
@@ -1892,7 +1970,6 @@ test("renaming a role retires draft scores and preserves the submitted target", 
     reason: "Owned the decision.", followUp: "What happened next?",
   } } }));
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
   await renamePracticeRole(page, "Reliability Engineer");
   const picker = page.getByLabel("Target level");
@@ -1944,7 +2021,6 @@ test("rewrites survive backup when returning to an earlier role title", async ({
   for (const title of ["Platform Engineer", "Reliability Engineer"]) {
     await renamePracticeRole(page, title);
     await click("Evaluate answer");
-    await click("Approve and send");
     await expect(page.getByText("Improve with agent")).toBeVisible();
   }
   for (const action of ["Keep my response", "Apply rewrite"]) {
@@ -2060,7 +2136,6 @@ for (const stale of [false, true]) test("legacy behavioral scoring after role ch
     } } });
   });
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText(/Request failed/)).toBeVisible();
   const [evaluation] = (await state()).sessions[0].evaluations;
   delete evaluation.practiceLevel;
@@ -2157,7 +2232,6 @@ test("legacy history retains the completed target after a failed retry", async (
     reason: "Owned the decision.", followUp: "What happened next?",
   } } }));
   await click("Evaluate answer");
-  await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
   await click("Submit answer");
   await page.evaluate(key => {
