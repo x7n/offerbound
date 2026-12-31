@@ -1856,6 +1856,19 @@ test("a rewrite rechecks Summary with its role or says why it could not", () => 
   }
 });
 
+test("a Summary recheck reports limited context when another role has no Contribution", () => {
+  const draft = fixture();
+  const story = draft.companies.flatMap(c => c.roles)[1].stories[0];
+  Object.assign(story, { wording: story.contribution, contribution: "", approved: true });
+  const selected = checkSelection(draft, true);
+  const summary = summaryCheck(selected.task, "summary", checkEnvelope)!;
+  for (const edited of [{ ...selected.task, items: [selected.task.items[0]] }, summary]) {
+    const { check, unchecked, limited } = relatedRecheck(selected, edited, [], checkEnvelope);
+    expect(JSON.stringify(check)).not.toContain("Built the index.");
+    expect({ unchecked, limited }).toEqual({ unchecked: undefined, limited: true });
+  }
+});
+
 for (const [name, source, notice, action, count] of [
   ["an unverified Summary", rich, "Summary was not rechecked. The reply had no verified Summary result. Compare them yourself before applying.", "Apply anyway", "4/5 checked"],
   ["an oversized Summary", rich.replace("I build accessible sites.", "I build accessible sites. ".repeat(320).trim()),
@@ -1864,7 +1877,7 @@ for (const [name, source, notice, action, count] of [
   ["limited context", rich.replace("Built the index.", "Built the index again. ".repeat(320).trim())
     .replace("Maintained search.", "Maintained search daily. ".repeat(200).trim())
     .replace("Reduced build time.", "Reduced build time again. ".repeat(120).trim()),
-    "Limited context. Some other roles or skills were too long to include.", "Apply to working draft", "checked"],
+    "Limited context. Some other roles or skills could not be included.", "Apply to working draft", "checked"],
 ]) test("a story rewrite applies with " + name, async ({ page }) => {
   await upload(page, source);
   const task = await start(page);

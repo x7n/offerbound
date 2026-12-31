@@ -429,7 +429,7 @@ export type RelatedResult = {
 // A role rewrite can leave the resume Summary unsupported or contradictory.
 // Recheck both together, with the other roles and skills as its evidence.
 export function relatedRecheck(
-  { task, excluded }: Pick<ReturnType<typeof checkSelection>, "task" | "excluded">,
+  { task, excluded, missingContributions }: Pick<ReturnType<typeof checkSelection>, "task" | "excluded" | "missingContributions">,
   edited: CheckTask,
   storyIds: string[],
   envelope: (evaluation: CheckTask) => unknown,
@@ -437,7 +437,7 @@ export function relatedRecheck(
   const check: CheckTask = { ...edited, recheck: { storyIds } };
   const [role] = edited.items;
   const summary = task.items.find(i => i.section === "summary");
-  const omitted = [...excluded].some(id =>
+  const omitted = !!missingContributions.size || [...excluded].some(id =>
     id !== "summary" && id !== "education" && !id.startsWith("section-"));
   if (role.section === "summary") {
     const included = role.careerEvidence?.length ?? 0;

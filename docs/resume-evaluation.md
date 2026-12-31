@@ -54,8 +54,9 @@ role summary and every story in the role are part of the same check.
   includes a Summary that is too long to send on its own.
 - If the reply has no verified Summary result, the page says so and keeps the
   verified role rewrite. The same **Apply anyway** choice appears.
-- If some other roles or skills are too long to include, the page says
-  **Limited context**. This does not block the change.
+- If some other roles or skills could not be included, the page says
+  **Limited context**. They are too long or a story has no Contribution. This
+  does not block the change.
 
 A resume without a Summary has no extra step. If the edited text itself has no
 verified result, nothing can be applied and the page offers a retry. When

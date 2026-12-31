@@ -143,7 +143,7 @@ export function RelatedSummary({ summary, unchecked, limited }: RelatedResult) {
         <strong>Summary needs attention</strong> · “{summary.gap.quote}”
         <p>{summary.gap.reason} {summary.gap.question}</p>
       </div> : summary && <small>Summary still matches this role.</small>}
-    {limited && <small>Limited context. Some other roles or skills were too long to include.</small>}
+    {limited && <small>Limited context. Some other roles or skills could not be included.</small>}
   </>;
 }
 

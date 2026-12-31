@@ -219,11 +219,11 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
       }
       const engine = { provider: model.provider, engine: model.engine };
       if (choice === "check") {
-        const { next: revised, excluded, check: edited } = materialize(record, task, roleId, selected);
+        const { next: revised, excluded, missingContributions, check: edited } = materialize(record, task, roleId, selected);
         const envelope = (task: CheckTask) => ({ ...engine, task });
         const changed = new Set(selected.flatMap((c) => c.ids));
         const storyIds = edited.items[0].stories!.map((s) => s.storyId).filter((id) => changed.has(id));
-        const related = relatedRecheck({ task: revised, excluded }, edited, storyIds, envelope);
+        const related = relatedRecheck({ task: revised, excluded, missingContributions }, edited, storyIds, envelope);
         const input = checkRequest.parse(envelope(related.check));
         if (new Blob([JSON.stringify(input)]).size > 65536) throw Error();
         setCalls((n) => n + 1);
