@@ -2633,3 +2633,23 @@ test("clearing an edited table citation cannot authorize a new claim", async ({ 
     { approved: false, excerpt: "" }, { approved: true, contribution: "Tuned queries." },
   ]);
 });
+
+test("target metadata survives restore and participates in conflict checks", async ({ page }) => {
+  const data = legacyBackup();
+  const target = {
+    priority: "High", archived: true, pursuit: "Rejected",
+    cooldown: { scope: "Platform", reapply: "2028-02-03", source: "Recruiter" },
+  };
+  Object.assign(data.companies[0], target);
+  await page.goto("/agents");
+  await inspect(page, { ...data, schemaVersion: 2 });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.reload();
+  const saved = JSON.parse(await download(page));
+  expect(saved.companies[0]).toMatchObject(target);
+  saved.companies[0].archived = false;
+  await inspect(page, saved);
+  await expect(page.getByText("Companies (1)").locator("..")).toContainText("1 conflict");
+  await expect(page.getByRole("button", { name: "Restore backup" })).toHaveCount(0);
+});

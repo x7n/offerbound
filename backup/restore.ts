@@ -2,7 +2,7 @@ import { currentDefaults } from "../LocalDate";
 import { activeGeneration, publishRestore, questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
 import { matchesVersion, openExperience, settleRestore, withLibrary } from "../resume/store";
 import { projection } from "../watches";
-import { BackupError, compare, inspect, project, unchanged, type Snapshot } from "./format";
+import { BackupError, companyRecord, compare, inspect, project, unchanged, type Snapshot } from "./format";
 import { readUnlocked, restoredOriginal } from "./resumes";
 
 type Incoming = ReturnType<typeof inspect>;
@@ -20,7 +20,7 @@ function optional<T extends { id: string }>(local?: T[], incoming?: T[]) {
 function merge(plan: Plan, data: Incoming["data"]): Plan {
   const companies = new Map(plan.companies.map(c => [c.id, c]));
   for (const c of data.companies) {
-    const saved: Company = companies.get(c.id) ?? { id: c.id, name: c.name, goal: c.goal, roles: [] };
+    const saved: Company = companies.get(c.id) ?? { ...companyRecord(c), roles: [] };
     companies.set(c.id, {
       ...saved,
       signals: saved.signals ?? c.signals,

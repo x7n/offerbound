@@ -63,6 +63,11 @@ const v2 = schema.extend({
   })),
   attempts: z.array(attempt.extend({ assessments })),
 });
+export function companyRecord(c: z.infer<typeof v2>["companies"][number]) {
+  const { id, name, goal, priority, archived, pursuit, cooldown } = c;
+  return { id, name, goal, priority, archived, pursuit, cooldown };
+}
+
 export type Snapshot = z.infer<typeof schema>;
 function migrateV1(data: Snapshot) {
   // V1 had no settings. Never synthesize them from the receiving device.
@@ -354,7 +359,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       for (const signal of c.signals ?? []) uniqueHistory(signal.id);
       add("Runbooks", c.id, [c.runbookVersion, c.signals]);
     }
-    add("Companies", c.id, { name: c.name, goal: c.goal });
+    add("Companies", c.id, companyRecord(c));
     uniqueGoal(c.goal);
     if (c.monitor) add("Watches", c.id, c.monitor);
     const roles = new Set(c.roles.map(r => r.id));

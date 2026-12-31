@@ -109,6 +109,8 @@ test("matching role names and levels never select an arbitrary location", async 
   await page.getByLabel("Role (optional)").fill("Designer");
   await page.getByLabel("Level (optional)").fill("Senior");
   await page.getByText("Save target").click();
-  await expect(page.getByRole("alert")).toContainText("Several locations match");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Several locations match");
+  await expect(page.getByRole("link", { name: "Designer · Senior · Boston" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Designer · Senior · London" })).toBeVisible();
   await expect(page).toHaveURL("/targets");
 });

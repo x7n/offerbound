@@ -387,6 +387,9 @@ function Shortlist({
                 {c.roles.slice(0, 2).map(r => (
                   <Link key={r.id} {...targetLink(navigation, c, r)}>
                     {r.title}{r.level && <span> · {r.level}</span>}
+                    {r.location && c.roles.some(other => other !== r &&
+                      matches(other.title, r.title) && matches(other.level, r.level)) &&
+                      <span> · {r.location}</span>}
                   </Link>
                 ))}
                 {c.roles.length > 2 && <Link className={styles.more} {...targetLink(navigation, c)}>+{c.roles.length - 2} more</Link>}
