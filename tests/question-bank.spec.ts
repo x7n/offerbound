@@ -59,6 +59,7 @@ test("Question Bank owns one record and keeps independent, company and role prac
   await click("Save question");
   await expect(row).toContainText("Cedar, Lake");
   await type.selectOption("Behavioral");
+  await expect(page.getByText(coding.text)).toHaveCount(0);
   await category.selectOption("collaboration");
   await expect(page.locator("article")).toHaveCount(1);
   const url = page.url();
