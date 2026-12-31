@@ -20,6 +20,7 @@ import {
   proficiencyLabel,
   roleName,
   sameRole,
+  setupOrigin,
   setupUrl,
   targetLink,
   targetUrl,
@@ -74,8 +75,7 @@ export default function CompanyPage({
     href: router.asPath,
     onNavigate: (event: { preventDefault: () => void }) => event.preventDefault(),
   } : undefined;
-  const origin = role && company.openings?.find(o =>
-    o.id === router.query.fromOpening && o.role === role.id)?.id;
+  const origin = setupOrigin(company, router.query);
   const processLink = activeProcess ?? targetLink(navigation, company, processRole, origin);
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]

@@ -1,3 +1,4 @@
+import type { InterviewClock } from "./LocalDate";
 import {
   activeInterview,
   applicationLabel,
@@ -75,7 +76,7 @@ function recentDrafts(plan: Plan, roundsFor: (company: Company, role: Role) => R
   return sessions.length ? sessions : paused;
 }
 
-export function agenda(plan: Plan, today: string, now: string) {
+export function agenda(plan: Plan, today: string, now: InterviewClock) {
   const end = new Date(today + "T12:00");
   end.setDate(end.getDate() + 6);
   const through = end.toLocaleDateString("sv-SE");

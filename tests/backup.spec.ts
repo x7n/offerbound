@@ -1486,7 +1486,7 @@ for (const schemaVersion of [1, 2]) {
     const legacy = application.schedule[0];
     const debrief = "  Discussed retries.\nFollow up on idempotency.  ";
     const schedule = [legacy, { id: crypto.randomUUID(), date: "2026-01-03", name: "Panel", debrief,
-      onsite: "Final", recruiterNotes: "  Join privately.  ", time: "09:30", timeZone: "Asia/Tokyo",
+      onsite: "Final", recruiterNotes: "  Join privately.  ", time: "09:30", timeZone: "Asia/Kolkata",
       previous: [{ date: "2026-01-02", time: "15:00", timeZone: "UTC" }] }];
     Object.assign(application, { schedule });
     const incoming = { ...data, schemaVersion };
@@ -2979,4 +2979,14 @@ test("an unrecognized independent target can be reopened without guessing its id
   await expect(page.getByLabel("Design notes")).toHaveValue(entry.answer);
   await page.goto("/agents");
   expect(JSON.parse(await download(page)).sessions).toContainEqual(entry);
+});
+
+test("restore rejects a nonexistent interview time in a spring-forward gap", async ({ page }) => {
+  const data = legacyBackup();
+  Object.assign(data.companies[0].applications[0].schedule[0], {
+    date: "2027-03-14", time: "02:30", timeZone: "America/New_York",
+  });
+  await page.goto("/agents");
+  await inspect(page, data);
+  await expect(page.getByText("Invalid or unknown")).toBeVisible();
 });

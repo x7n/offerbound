@@ -638,3 +638,22 @@ test("Today and Overview break equal preparation ties in saved appointment order
   await expect(page.getByRole("heading", { name: "Panel", exact: true })).toBeVisible();
   await expect(open).toHaveAttribute("href", new RegExp("interview=" + schedule[1].id + "$"));
 });
+
+test.describe("Los Angeles fall-back", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+  test("Today uses the actual instant in the second 01:30", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2027-11-07T09:30:00Z"));
+    const role = { id: id(), title: "Platform", level: "", location: "" };
+    const schedule = ["09:00", "10:00"].map(time => ({
+      id: id(), name: "Panel " + time, date: "2027-11-07", time, timeZone: "UTC",
+    }));
+    const app = { id: id(), role: role.id, title: "Payments", status: "Interviewing", next: "", notes: "", schedule };
+    const company = { id: id(), name: "Harbor Labs", roles: [role], applications: [app] };
+    await page.goto("/");
+    await page.evaluate(([k, data]) => localStorage.setItem(k, data),
+      [key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] })]);
+    await page.reload();
+    await expect(page.locator(".hero time")).toContainText("10:00 · UTC");
+    await expect(page.locator("main")).not.toContainText("09:00 · UTC");
+  });
+});

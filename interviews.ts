@@ -1,3 +1,4 @@
+import type { InterviewClock } from "./LocalDate";
 import { Temporal } from "@js-temporal/polyfill";
 import { categoryLabels, scoringNames } from "./runbook";
 import { design, focus, level } from "./design";
@@ -153,7 +154,15 @@ export const interviewZones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 const timing = z.object({
   date: z.iso.date(),
   time: z.iso.time({ precision: -1 }).optional(),
-  timeZone: z.string().refine(zone => interviewZones.includes(zone)).optional(),
+  // ICU releases enumerate different primary names for the same zone.
+  timeZone: z.string().refine(timeZone => {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone });
+      return true;
+    } catch {
+      return false;
+    }
+  }).optional(),
 });
 
 type Timing = z.infer<typeof timing>;
@@ -164,8 +173,12 @@ function zoned(item: Timing) {
 }
 
 export function validTiming(item: Timing) {
-  const instant = zoned(item);
-  return !instant || instant.toPlainDateTime().equals(item.date + "T" + item.time);
+  try {
+    const instant = zoned(item);
+    return !instant || instant.toPlainDateTime().equals(item.date + "T" + item.time);
+  } catch {
+    return false;
+  }
 }
 
 const scheduled = z
@@ -176,11 +189,12 @@ const scheduled = z
     completed: z.boolean().optional(),
     debrief: z.string().optional(),
     ...timing.shape,
-    previous: z.array(timing).optional(),
+    previous: z.array(timing.refine(validTiming)).optional(),
     onsite: name.optional(),
     recruiterNotes: z.string().optional(),
     name: name.optional(),
   })
+  .refine(validTiming)
   .refine((s) => !(s.completed && s.cancelled))
   .refine((s) => !!s.expected || !!s.name);
 export const application = z.object({
@@ -306,11 +320,11 @@ export function activeApplication(app: Application) {
   return app.status !== "Closed" && app.status !== "Accepted";
 }
 
-export function activeInterview(app: Application, item: Scheduled, today: string, now: string) {
+export function activeInterview(app: Application, item: Scheduled, today: string, now: InterviewClock) {
   if (item.completed || item.cancelled || !activeApplication(app)) return false;
   if (!item.timeZone || !item.time)
-    return item.date > today || (item.date === today && (!item.time || item.time >= now));
-  return slotStart(item) >= new Date(today + "T" + (now || "00:00")).getTime();
+    return item.date > today || (item.date === today && (!item.time || item.time >= now.wall));
+  return slotStart(item) >= now.epochMinute * 60000;
 }
 
 function position(role: Role, id: string) {
@@ -472,7 +486,7 @@ function roundPractice(company: Company, roleId: string, roundId: string, record
   return { attempts, draft, draftPrompt };
 }
 
-export function nextAppointment(company: Company, plan: Plan, today: string, now: string) {
+export function nextAppointment(company: Company, plan: Plan, today: string, now: InterviewClock) {
   const tied: { app: Application; schedule: Scheduled }[] = [];
   for (const app of company.applications ?? []) {
     for (const schedule of app.schedule) {
@@ -495,7 +509,7 @@ export function preparation(
   role: Role,
   plan: Plan,
   date: string,
-  now: string,
+  now: InterviewClock,
 ) {
   const records = history(plan);
   const library = questionBank(plan, company).map(entry => entry.question);

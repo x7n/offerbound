@@ -76,7 +76,8 @@ test("paste on Today, open role setup and reuse canonical posting across views",
   await page.getByText("Continue company setup").click();
   const [company] = (await plan(page)).companies;
   await expect(page).toHaveURL(
-    "/targets?company=" + company.id + "&role=" + company.roles[0].id,
+    "/targets?company=" + company.id + "&role=" + company.roles[0].id +
+      "&fromOpening=" + company.openings![0].id,
   );
   await expect(
     page.getByRole("link", { name: "Role: Platform Engineer" }),

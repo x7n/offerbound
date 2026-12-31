@@ -36,7 +36,16 @@ export function targetUrl(company: Company, role?: Role) {
   return "/targets?company=" + company.id + (role ? "&role=" + role.id : "");
 }
 
-export function setupUrl(company: Company, role: Role | undefined, fromOpening: unknown, view?: string) {
+export function setupOrigin(company: Company, query: Record<string, string | string[] | undefined>) {
+  const opening = company.openings?.find(o => o.id === query.fromOpening && o.role === query.role);
+  if (!opening) return;
+  if (query.application !== undefined && !company.applications?.some(a =>
+    a.id === query.application && a.role === opening.role && a.opening === opening.id &&
+    (query.interview === undefined || a.schedule.some(s => s.id === query.interview)))) return;
+  return opening.id;
+}
+
+export function setupUrl(company: Company, role: Role | undefined, fromOpening: string | undefined, view?: string) {
   const origin = role && company.openings?.find(o => o.role === role.id && o.id === fromOpening);
   const base = targetUrl(company, role) + (view ? "&view=" + view : "");
   if (!origin) return base;

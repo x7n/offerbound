@@ -15,7 +15,7 @@ import {
   type Practice,
 } from "./interviews";
 import type { Role } from "./plan";
-import { roleName, setupUrl } from "./readiness";
+import { roleName, setupOrigin, setupUrl } from "./readiness";
 
 type Props = Context & { role: Role };
 type Prep = ReturnType<typeof preparation>;
@@ -210,7 +210,7 @@ export default function InterviewProcess(
     role.stages?.reduce((n, s) => n + s.interviews.length, 0) ?? 0;
   const planned = rounds.slice(0, expectedCount);
   function questionsUrl(r: Interview) {
-    return setupUrl(company, role, query.fromOpening, "Questions") + "&round=" + r.id;
+    return setupUrl(company, role, setupOrigin(company, query), "Questions") + "&round=" + r.id;
   }
   function practice(r: Interview, primary = false) {
     if (primary && r.draftPrompt && !r.draft)
@@ -420,7 +420,7 @@ export default function InterviewProcess(
               <Link
                 key={view}
                 className="record"
-                href={setupUrl(company, role, query.fromOpening, view)}
+                href={setupUrl(company, role, setupOrigin(company, query), view)}
               >
                 {view} ·{" "}
                 {(i ? company.applications : company.openings)?.filter(

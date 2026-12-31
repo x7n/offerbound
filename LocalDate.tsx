@@ -14,7 +14,8 @@ const key = "offerbound.preferences.v1";
 
 const LocalDate = createContext("");
 
-const LocalTime = createContext("");
+const LocalTime = createContext({ wall: "", epochMinute: 0 });
+export type InterviewClock = ReturnType<typeof useLocalTime>;
 
 export function useLocalTime() {
   return useContext(LocalTime);
@@ -148,7 +149,9 @@ export function LocalDateProvider({ children }: { children: ReactNode }) {
   });
   return (
     <LocalDate.Provider value={date}>
-      <LocalTime.Provider value={time}>{children}</LocalTime.Provider>
+      <LocalTime.Provider value={{ wall: time, epochMinute: Math.floor(now.getTime() / 60000) }}>
+        {children}
+      </LocalTime.Provider>
     </LocalDate.Provider>
   );
 }

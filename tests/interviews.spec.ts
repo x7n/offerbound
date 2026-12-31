@@ -280,14 +280,14 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await expect(page.locator(".hero")).toContainText("Team match");
   await view("Open preparation");
   await view("Applications");
-  await page.getByText("Reschedule").last().click();
+  await page.locator("article .actions.spread").filter({ hasText: "Team match" }).getByText("Reschedule").click();
   await field("Interview cancelled").check();
   await click("Save interview");
   await view("Interview Process");
   await expect(next).toContainText("Architecture");
   await expect(page.getByText(/Cancelled · 2035-10-10/)).toBeVisible();
   await view("Applications");
-  await page.getByText("Reschedule").last().click();
+  await page.locator("article .actions.spread").filter({ hasText: "Team match" }).getByText("Reschedule").click();
   await field("Interview cancelled").uncheck();
   await field("Expected interview").selectOption(id);
   await click("Save interview");

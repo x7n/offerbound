@@ -31,7 +31,8 @@ import {
 import {
   roleLabel,
   roleName,
-  targetUrl,
+  setupOrigin,
+  setupUrl,
   type TargetNavigation,
 } from "./readiness";
 import type { Company, Role } from "./plan";
@@ -396,6 +397,7 @@ function PostingDescription({
 }
 
 function SavedOpenings(ctx: Context) {
+  const { query } = useRouter();
   const { company } = ctx;
   return (
     <section className="panel">
@@ -426,8 +428,8 @@ function SavedOpenings(ctx: Context) {
               <Link
                 key={application.id}
                 href={
-                  targetUrl(company, role) +
-                  "&view=Applications&application=" +
+                  setupUrl(company, role, setupOrigin(company, query) === o.id ? o.id : undefined, "Applications") +
+                  "&application=" +
                   application.id
                 }
               >
@@ -618,6 +620,7 @@ function InterviewZone({ value }: { value?: string }) {
       Time zone (optional)
       <select name="timeZone" defaultValue={value ?? ""}>
         <option value="">Browser default</option>
+        {value && !interviewZones.includes(value) && <option>{value}</option>}
         {interviewZones.map(zone => <option key={zone}>{zone}</option>)}
       </select>
     </label>
@@ -773,7 +776,7 @@ export function Applications(ctx: Context) {
       <section className="panel">
         {focused ? (
           <>
-            <Link href={targetUrl(company, focusedRole) + "&view=Applications"}>
+            <Link href={setupUrl(company, focusedRole, setupOrigin(company, query), "Applications")}>
               All company applications
             </Link>
             {" · "}
@@ -801,6 +804,8 @@ export function Applications(ctx: Context) {
           </>
         )}
         {records?.map((a, i) => {
+          const role = company.roles.find(r => r.id === a.role);
+          const origin = a.opening === setupOrigin(company, query) ? a.opening : undefined;
           return (
             <article key={a.id} className="record">
               {!focused && (!i || activeApplication(records[i - 1]) !== activeApplication(a)) && (
@@ -819,10 +824,8 @@ export function Applications(ctx: Context) {
               {!focused && (
                 <Link
                   href={
-                    targetUrl(company) +
-                    "&role=" +
-                    a.role +
-                    "&view=Applications&application=" +
+                    setupUrl(company, role, origin, "Applications") +
+                    "&application=" +
                     a.id
                   }
                 >
@@ -872,9 +875,8 @@ export function Applications(ctx: Context) {
                 x === selected ? -1 : y === selected ? 1 : compareSlots(x, y)
               ).map((s) => {
                 const { label, linked } = scheduleLabels(company, a, s);
-                const role = company.roles.find((r) => r.id === a.role);
                 const practice =
-                  targetUrl(company, role) +
+                  setupUrl(company, role, origin) +
                   "&application=" +
                   a.id +
                   "&interview=" +
