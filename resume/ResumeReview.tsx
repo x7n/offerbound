@@ -1,7 +1,7 @@
 import { RoleGuide, type Diff } from "./RoleGuide";
 import { labels } from "./Sharing";
 import { visibleStory } from "./protocol";
-import { findingLabel, findings } from "./checks";
+import { findingLabel, findings, type Cited } from "./checks";
 import { CircleCheck, Pencil } from "lucide-react";
 import type { ReviewChecks } from "./ReviewChecks";
 import {
@@ -193,6 +193,67 @@ function Outcome({itemId, role}:{itemId?:string; role?: Role}) {
     {itemId && checks.rewrite(itemId)}
   </aside> : <small className="check-result">{record ? coverage ? "No gap found in evaluated text" : "Checked · No gap found" :
     !checks.live ? "Not checked · " + checks.incomplete(itemId!) : checks.active === itemId ? "Checking" : "Waiting"}</small>}</>;
+}
+
+const nonRoles = { summary: "Summary", skills: "Skills", education: "Education" };
+
+// Name a cited passage the way the page labels it and link to its place.
+function Citation({ evidence, document }: { evidence: Cited; document: ReviewDocument }) {
+  const { itemId, storyId, quote, fieldId } = evidence;
+  const jobs = document.companies.flatMap(company => company.roles.map(role => ({ role, employer: company.employer })));
+  const job = jobs.find(({ role }) => role.id === itemId);
+  const part = itemId.startsWith("section-") ? document.template.sections[Number(itemId.slice(8))]?.label
+    : nonRoles[itemId as keyof typeof nonRoles];
+  const label = job ? [[job.role.title, job.employer].filter(Boolean).join(", "), storyId ? "Story " + (job.role.stories.findIndex(s => s.id === storyId) + 1)
+    : fieldId === "heading" ? "Heading" : "Role summary"].filter(Boolean).join(" · ") : part;
+  const target = storyId ? "story-" + storyId : job ? (fieldId === "heading" ? "role-" : "role-summary-") + itemId
+    : itemId.startsWith("section-") ? itemId : "section-" + itemId;
+  return <div className="report-evidence"><a href={"#" + target}>{label}</a> · “{quote}”</div>;
+}
+
+// The approved order is overall judgment, priorities and strengths, then the
+// section details, then one list of facts to confirm.
+function ReportSummary({ document }: { document: ReviewDocument }) {
+  const checks = useContext(Checks);
+  if (checks?.reportNote) return <p className="section report" role="status">{checks.reportNote}</p>;
+  const report = checks?.report;
+  if (!report) return null;
+  const { assessment, priorities, strengths, omitted, limited, revised } = report;
+  return <section className="section report" aria-label="Full report">
+    <h2>Overall assessment</h2>
+    {revised && <small>Written before your last applied change. Evaluate again for a new report.</small>}
+    {limited && <small>Limited context · This report could not cover every part of the resume.</small>}
+    <p>{assessment}</p>
+    {!!priorities.length && <>
+      <h3>Fix first</h3>
+      <ol>{priorities.map(({ evidence, problem, nextStep }, i) => <li key={i}>
+        <Citation evidence={evidence} document={document} />
+        <p>{problem}</p>
+        <p><strong>Next step</strong> · {nextStep}</p>
+      </li>)}</ol>
+    </>}
+    {!!strengths.length && <>
+      <h3>Worth keeping</h3>
+      <ul>{strengths.map(({ evidence, reason }, i) => <li key={i}>
+        <Citation evidence={evidence} document={document} />
+        <p>{reason}</p>
+      </li>)}</ul>
+    </>}
+    {!!omitted && <small>{omitted} report {omitted === 1 ? "entry" : "entries"} left out because the cited text could not be verified.</small>}
+  </section>;
+}
+
+function ReportQuestions({ document }: { document: ReviewDocument }) {
+  const questions = useContext(Checks)?.report?.questions;
+  if (!questions?.length) return null;
+  return <section className="section report" id="report-questions" tabIndex={-1} aria-label="Facts to confirm">
+    <h2>Facts to confirm</h2>
+    <ol>{questions.map(({ question, resolves, evidence }, i) => <li key={i}>
+      <strong>{question}</strong>
+      {evidence && <Citation evidence={evidence} document={document} />}
+      <p>Settles · {resolves}</p>
+    </li>)}</ol>
+  </section>;
 }
 
 // Earlier evaluations checked individual items. Keep those decisions together
@@ -794,8 +855,10 @@ export function ResumeReview({
                   {sections[key]}
                 </a>
               ))}
+              {!!checks?.report?.questions.length && <a href="#report-questions">Facts to confirm</a>}
             </nav>
           )}
+          {!activity && document && <ReportSummary document={document} />}
           {!activity && !!pending.length && document && change && (
             <details className="section needs-review">
               <summary>
@@ -830,6 +893,7 @@ export function ResumeReview({
               </details>
             </section>
           ))}
+          {!activity && document && <ReportQuestions document={document} />}
         </div>
       </Pending.Provider>
       </Checks.Provider>

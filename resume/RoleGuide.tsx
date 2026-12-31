@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { profileLabel } from "../agents";
 import { defaultModel } from "../plan";
-import { checkRequest, type CheckRecord, type CheckTask } from "./checks";
+import { carryReport, checkRequest, type CheckRecord, type CheckTask } from "./checks";
 import { activeDocument, rewriteFile, shareableRunbook } from "./documents";
-import { runRewrite, type RewriteSession } from "./Feedback";
+import { RelatedSummary, runRewrite, type RewriteSession } from "./Feedback";
+import { relatedRecheck } from "./checkSelection";
 import { changesFor, materialize, type Change } from "./roleChanges";
 import { readGuide, type GuideResult, type GuideTask, type Turn } from "./guideProtocol";
 import { boundary, maskContacts } from "./rolePrivacy";
@@ -76,6 +77,8 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
   const [verified, setVerified] = useState<{
     snapshot: string;
     row: CheckRecord;
+    summary?: CheckRecord;
+    uncovered: boolean;
     requestId: string;
     revision: number;
   }>();
@@ -217,24 +220,30 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
       }
       const engine = { provider: model.provider, engine: model.engine };
       if (choice === "check") {
-        const { check } = materialize(record, task, roleId, selected);
-        const input = checkRequest.parse({ ...engine, task: check });
+        const { next: revised, check: edited } = materialize(record, task, roleId, selected);
+        const envelope = (task: CheckTask) => ({ ...engine, task });
+        const changed = new Set(selected.flatMap((c) => c.ids));
+        const storyIds = edited.items[0].stories!.map((s) => s.storyId).filter((id) => changed.has(id));
+        const { check, uncovered } = relatedRecheck(revised, edited, storyIds, envelope);
+        const input = checkRequest.parse(envelope(check));
         if (new Blob([JSON.stringify(input)]).size > 65536) throw Error();
         setCalls((n) => n + 1);
-        const { proposal: row, requestId } = await runRewrite(
+        const { proposal: [row, summary], requestId } = await runRewrite(
           session,
           input,
           label,
           controller,
           () => {},
-          (value) => value as CheckRecord,
+          (value) => value as CheckRecord[],
         );
         const summaryOnly = selected.length === 1 && selected[0].operation === "summary";
         if (row.state === "pass" || (summaryOnly && row.review?.summaryState === "pass")) {
           setVerified({
             row,
+            summary,
+            uncovered,
             requestId,
-            snapshot: JSON.stringify(check),
+            snapshot: JSON.stringify(edited),
             revision: record.draft.revision + 1,
           });
           setFeedback("");
@@ -311,11 +320,13 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
       if (JSON.stringify(check) !== checked.snapshot) throw Error();
       const prior = draft.evaluation!;
       (draft.earlierEvaluations ??= []).push(prior);
+      const sameRules =
+        JSON.stringify(prior.document) === JSON.stringify(task.document) && prior.version === task.version;
       const records =
-        JSON.stringify(prior.document) === JSON.stringify(task.document) && prior.version === task.version
+        sameRules
           ? prior.records.filter((r) => r.itemId !== roleId && r.roleId !== roleId && r.itemId !== "summary")
           : [];
-      records.push(checked.row);
+      records.push(checked.row, ...(checked.summary ? [checked.summary] : []));
       draft.evaluation = {
         requestId: checked.requestId,
         revision: draft.revision,
@@ -323,6 +334,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
         rewriteDocument: document,
         validatedRewrite: checked.row.state === "pass" ? { itemId: roleId, document } : undefined,
         records,
+        report: sameRules ? carryReport(prior.report, task, next) : undefined,
         summary: true,
         guideId: next.guideId,
         version: next.version,
@@ -414,7 +426,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
   const disclosure = (
     <small>
       Send this role, recommendations, rules and confirmed answers to{" "}
-      {profileLabel(model.provider, model.profileName)}. Profile stays local. Other evaluated text may contain personal details. Charges may apply.
+      {profileLabel(model.provider, model.profileName)}. The check before applying also sends Summary with other roles and skills when the resume has one. Profile stays local. Other evaluated text may contain personal details. Charges may apply.
     </small>
   );
   const cancel = (
@@ -520,6 +532,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
                   : "Uncheck changes to keep the original wording. Check the selected role before applying."}
               </p>
             )}
+            {checked && <RelatedSummary row={checked.summary} uncovered={checked.uncovered} />}
             {!remaining && !checked && (
               <p role="status">Call limit reached. Cancel to return to the original role.</p>
             )}
@@ -541,7 +554,7 @@ export function RoleGuide({ session, task, role, review, assessment, onPreview, 
                 retry !== "check" &&
                 (checked ? (
                   <button className="main" disabled={!ready} onClick={apply}>
-                    Apply selected changes
+                    {checked.uncovered || checked.summary?.gap ? "Apply anyway" : "Apply selected changes"}
                   </button>
                 ) : (
                   <button

@@ -963,6 +963,15 @@ function Studio({
                     <pre className="source">{result.document.markdown}</pre>
                   </>}
                   {Object.entries(result.document ? overrides(result.rubric) : result.rubric.criteria).map(([key,text]) => <p key={key}>{key} · {text}</p>)}
+                  {result.report && <>
+                    <strong>{result.report.assessment}</strong>
+                    {result.report.priorities.map((r, i) => <p key={"priority" + i}>
+                      Fix first {i + 1} · “{r.evidence.quote}” · {r.problem} {r.nextStep}
+                    </p>)}
+                    {result.report.strengths.map((r, i) => <p key={"strength" + i}>
+                      Worth keeping · “{r.evidence.quote}” · {r.reason}
+                    </p>)}
+                  </>}
                   {result.records.map(row => row.review ? <div key={row.itemId}>
                     <strong>{row.review.verdict}</strong>
                     {row.review.recommendations.map((r, i) => <p key={i}>
@@ -971,6 +980,9 @@ function Studio({
                   </div> : checkFindings(row).map(gap => <p key={row.itemId + gap.criterion}>
                     <strong>{findingLabel(gap)}</strong> · “{gap.quote}” {gap.reason} {gap.question}
                   </p>))}
+                  {result.report?.questions.map((r, i) => <p key={"question" + i}>
+                    Fact to confirm · {r.question} {r.resolves}
+                  </p>)}
                 </details>
               ))}
             </details>

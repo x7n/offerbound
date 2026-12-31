@@ -11,7 +11,7 @@ import {
 import { currentRevision, type Change, type Resume } from "./store";
 import { ReviewInterview } from "./Feedback";
 import { activeDocument, evaluationFile, rewriteFile } from "./documents";
-import { checkSelection, planChecks, pinnedRewrites, retryChecks } from "./checkSelection";
+import { checkSelection, planChecks, pinnedRewrites, retryChecks, withPriorFindings } from "./checkSelection";
 import {
   findings,
   matchesCheck,
@@ -163,6 +163,8 @@ export function useReviewChecks(
     const restorePasses = (rows: CheckRecord[]) => rows.map(row => pins.get(row.itemId) ?? row);
     let accepted: CheckRecord[] = retry ? priorRecords : [];
     const unchecked: NonNullable<SavedCheck["unchecked"]> = [];
+    // A retry covers the same resume text, so an earlier report still applies.
+    let report: SavedCheck["report"] = (retry && previous.report) || null;
     let inFlight: CheckItem[] = [];
     let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     function stillCurrent() {
@@ -221,6 +223,7 @@ export function useReviewChecks(
           snapshot,
           summary: true,
           records: validateChecks(task, { records: accepted })!.records,
+          report,
           unchecked: plannedItems.filter(i => !accepted.some(r => r.itemId === i.itemId)).map(i =>
             unchecked.find(u => u.itemId === i.itemId) ?? {
               itemId: i.itemId,
@@ -271,8 +274,9 @@ export function useReviewChecks(
     try {
       if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
         throw Error();
-      for (const [index, input] of requests.entries()) {
+      for (const [index, request] of requests.entries()) {
         await guard();
+        const { input, limited: partialReport } = withPriorFindings(request, plannedItems, accepted);
         const receipt = newReceipt();
         receipts.push(receipt);
         batches.push({
@@ -337,6 +341,11 @@ export function useReviewChecks(
         }
         inFlight = [];
         accepted = prior.concat(restorePasses(final.records));
+        if (final.report) {
+          const incomplete = partialReport || final.records.length < input.task.items.length ||
+            !!limited.length || !!oversized.length || !!missingContributions.size;
+          report = { ...final.report, ...(incomplete && { limited: true }) };
+        }
         receipt.outcome =
           final.records.length === input.task.items.length
             ? "Completed"
@@ -388,6 +397,12 @@ export function useReviewChecks(
     active,
     live,
     records,
+    report: live ? undefined : previous?.report,
+    // Earlier formats have no report field, so they need no explanation.
+    reportNote: live || previous?.report !== null || !priorRecords?.length ? undefined
+      : previous.status === "stopped" || previous.unchecked?.some(u => u.reason === "failed" || u.reason === "pending")
+        ? "No full report. The evaluation did not finish. Section results so far are below."
+        : "The full report could not be verified. Section results are below. Evaluate again for a new report.",
     items,
     guide(roleId:string) {
       const row = priorRecords?.find(r => r.itemId === roleId);
@@ -467,10 +482,12 @@ export function useReviewChecks(
                   ? "checks only " + retryItems.length + " unchecked " + (retryItems.length === 1 ? "item" : "items")
                   : "evaluates eligible resume text"}
                 {requests.length > 1 && " in " + requests.length + " requests"}. Profile stays local. Other evaluated text may contain personal details.
+                {requests.length > 1 && " Earlier results accompany the last request for the full report."}
                 {!retry && plannedItems.some(i => i.careerEvidence) && " Earlier role or skills evidence accompanies the overall Summary."}
                 {retry && (retryItems.some(i => i.earlierStories || i.careerEvidence)
                   ? " Supporting evidence is resent for summaries."
                   : retryItems.some(i => i.roleId) && " Role context is resent.")}
+                {retry && " Verified results are resent for the full report."}
               </small>
               <details>
                 <summary>Evaluation details</summary>

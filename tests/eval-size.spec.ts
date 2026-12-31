@@ -125,6 +125,13 @@ for (const cancel of [false, true])
                 experience: [],
               }
             : {
+                report: (task as CheckTask).report ? {
+                  assessment: "Release tooling spans every role.", strengths: [], questions: [],
+                  priorities: calls[0].items.slice(0, 1).map(({ itemId, stories }) => ({
+                    evidence: { itemId, storyId: stories![0].storyId, fieldId: "contribution", quote: "Built release tools" },
+                    problem: "Adoption is unclear in every role.", nextStep: "Name the users once.",
+                  })),
+                } : null,
                 records: (task as CheckTask).items.map(
                   ({ itemId, roleId, stories }, index) => ({
                     itemId, roleId, state: index || !roleId ? "pass" : "gap", gap:null,
@@ -168,6 +175,8 @@ for (const cancel of [false, true])
       expect(calls[0].document).toEqual(calls[1].document);
       expect(new Set(all.map((i) => i.itemId)).size).toBe(9);
       const partial = calls[0].items.length;
+      expect(calls.map(c => !!c.report)).toEqual([false, true]);
+      expect(calls[1].priorFindings?.map(p => p.itemId)).toEqual(calls[0].items.map(i => i.itemId));
       await expect(page.locator(".check-bar")).toContainText(
         "batch 2 of 2 · " + partial + "/9",
       );
@@ -180,6 +189,9 @@ for (const cancel of [false, true])
       await page.getByText("Save resume", { exact: true }).click();
       await page.getByText("Open resume", { exact: true }).click();
       await expect(page.locator(".check-bar")).toContainText(status);
+      const report = page.getByRole("region", { name: "Full report" });
+      if (cancel) await expect(page.getByText(/No full report[.] The evaluation did not finish/)).toBeVisible();
+      else await expect(report).toContainText("Senior Software Engineer, Cedar Labs · Story 1 · “Built release tools”Adoption is unclear in every role.");
       await expect(page.getByText(/Adoption is unclear[.] Who used the tools[?]/)).toHaveCount(cancel ? 1 : 2);
       expect(calls).toHaveLength(2);
     },
