@@ -1934,10 +1934,9 @@ test("only adjacent occurrences of repeated roles share an employer", () => {
       const text = ["EXPERIENCE", engineer, gap, manager, engineer, manager].join(newline);
       expect(experienceBlocks(text)).toEqual([engineer, manager, engineer, manager]);
       expect(localCompanies(text)).toMatchObject([
-        { employer: "Acme", roles: [
-          { title: "Engineer" }, { title: "Engineer" }, { title: "Manager", sourceEmployer: "Acme" },
-        ] },
+        { employer: "Acme", roles: [{ title: "Engineer" }] },
         { employer: "", roles: [{ title: "Manager", sourceEmployer: "" }] },
+        { employer: "Acme", roles: [{ title: "Engineer" }, { title: "Manager", sourceEmployer: "Acme" }] },
       ]);
     }
   }

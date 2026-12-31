@@ -714,6 +714,10 @@ readable text to keep with the attachment or choose **Remove attachment**.
 Profile links can come from labeled fields, visible URLs and Markdown
 link targets. Hidden hyperlink destinations in PDF and DOCX files are
 not imported.
+English and Chinese resumes are recognized. Sections, roles and bullets
+stay in their original order. A job heading that cannot be recognized stays
+in **Needs review**. See [resume structure](docs/resume-structure.md) for
+supported headings and limits.
 Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
 Saved files stay available byte for byte. Pasted text is saved with
@@ -801,7 +805,8 @@ filename. PDF embeds subsets of locally packaged Noto Sans and Noto Sans SC
 (SIL Open Font License). If a character is unavailable, use Word or TXT.
 Word paragraphs are editable and use fonts available on the reader’s
 device. Line and page breaks can vary.
-Neither format reproduces the imported layout.
+Downloads keep the section order and headings of the imported resume.
+Neither format reproduces its visual layout.
 
 **Compare versions** shows resume text and story facts side by side
 when versions differ. **Restore as draft** replaces the

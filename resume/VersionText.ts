@@ -1,4 +1,6 @@
-import type { ResumeVersion } from "./store";
+import { bullet } from "./roles";
+import type { ResumeVersion, Story } from "./store";
+import { placements } from "./template";
 
 function join(values: (string | undefined)[], separator = " · ") {
   return values.filter((v) => v?.trim()).join(separator);
@@ -16,8 +18,18 @@ export function targetText({
 
 export type ResumeLine = {
   text: string;
-  kind: "name" | "section" | "company" | "role" | "story" | "body";
+  kind: "name" | "section" | "company" | "role" | "story" | "bullet" | "body";
 };
+
+const han = /\p{Script=Han}|[，。；：、！？）]/u;
+
+// A file import keeps the page's line breaks inside a bullet for exact source
+// checks. Untouched text exports as one passage. Edited line breaks stay.
+export function storyText({ wording, excerpt }: Pick<Story, "wording" | "excerpt">) {
+  if (!wording?.includes("\n") || excerpt?.replace(bullet, "").trim() !== wording) return wording;
+  return wording.split(/\s*\n\s*/).reduce((text, line) =>
+    text + (han.test(text.at(-1) ?? "") && han.test(line[0] ?? "") ? "" : " ") + line);
+}
 
 export function resumeSections({ template: t, companies }: ResumeVersion) {
   const line = (text = "", kind: ResumeLine["kind"] = "body") => ({ text, kind });
@@ -34,24 +46,32 @@ export function resumeSections({ template: t, companies }: ResumeVersion) {
     line(t.name, "name"), line(t.email), line(t.phone), line(t.location),
     line(t.authorization), ...pairs(t.links), ...pairs(t.custom),
   ]);
-  section("Summary", [line(t.summary)]);
-  section("Skills", pairs(t.skills));
-  section("Experience", ...companies.map(({ employer, roles }) => [
-    line(employer, "company"),
-    ...roles.flatMap(r => [
-      line(join([r.title, r.team, r.dates, r.location]), "role"),
-      line(r.summary),
-      line(join(r.skills ?? [], ", ")),
-      ...r.stories.flatMap(s => [line(s.title, "story"), line(s.wording)]),
-    ]),
-  ]));
-  section("Education", [
-    line(t.education),
-    ...(t.schools ?? []).map(s => line(join([
-      s.school, s.degree, s.subject, s.dates, s.location, s.details,
-    ]))),
-  ]);
-  for (const { label, value } of t.sections) {
+  const content = {
+    summary: ["Summary", [line(t.summary)]],
+    skills: ["Skills", pairs(t.skills)],
+    experience: ["Experience", ...companies.map(({ employer, roles }) => [
+      line(employer, "company"),
+      ...roles.flatMap(r => [
+        line(join([r.title, r.team, r.dates, r.location]), "role"),
+        line(r.summary),
+        line(join(r.skills ?? [], ", ")),
+        ...r.stories.flatMap(s => [line(s.title, "story"), line(storyText(s), "bullet")]),
+      ]),
+    ])],
+    education: ["Education", [
+      line(t.education),
+      ...(t.schools ?? []).map(s => line(join([
+        s.school, s.degree, s.subject, s.dates, s.location, s.details,
+      ]))),
+    ]],
+  } satisfies Record<string, [string, ...ResumeLine[][]]>;
+  for (const { part, title, index } of placements(t)) {
+    if (part !== "sections") {
+      const [standard, ...groups] = content[part];
+      section(title || standard, ...groups);
+      continue;
+    }
+    const { label, value } = t.sections[index];
     if (label.trim() || value.trim()) sections.push({ title: label, groups: [[line(value)]] });
   }
   return sections;
@@ -60,7 +80,8 @@ export function resumeSections({ template: t, companies }: ResumeVersion) {
 export function versionSections(version: ResumeVersion) {
   return resumeSections(version).map(({ title, groups }) => [
     title,
-    groups.map(group => group.map(({ text }) => text).join("\n")).join("\n\n"),
+    groups.map(group => group.map(({ text, kind }) =>
+      kind === "bullet" ? "• " + text.replaceAll("\n", "\n  ") : text).join("\n")).join("\n\n"),
   ]);
 }
 

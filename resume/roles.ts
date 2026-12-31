@@ -1,14 +1,24 @@
+import * as zh from "./chinese.ts";
+
 // Keep offsets implicit by returning exact contiguous source blocks. Do not
 // synthesize a heading for a promotion or borrow facts from another role.
 const occupation =
   /\b(?:engineer|developer|manager|product owner|director|designer|analyst|scientist|researcher|architect|specialist|consultant|associate|coordinator|administrator|officer|intern|lead|founder|technician|teacher|nurse|writer|editor|executive|president|accountant|recruiter|counsel|vp|cto|ceo)\b/i;
 const titleStem = occupation.source + String.raw`(?:\s+(?:i{1,3}|iv|[1-5]))?`;
 const legacyTitle = new RegExp(titleStem + "$", "i");
-const title = new RegExp(titleStem + String.raw`(?:\s*\([^()\n]{1,40}\))?$`, "i");
-const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:[-./]\d{1,2})?`;
-const ongoing = ["present", "now", "current"];
+const titlePattern = new RegExp(titleStem + String.raw`(?:\s*\([^()\n]{1,40}\))?$`, "i");
+// A leader can be titled by what they lead: Director of Billing Engineering.
+const ledArea = /^(?:\p{Lu}[\p{L}.-]*\s+){0,3}(?:Director|Head|Chief|VP|President|Manager)\s+of\s+\p{Lu}[\p{L}\p{N}&-]*(?:\s+(?:(?:and|of|for)\s+)?[\p{Lu}&][\p{L}\p{N}&-]*){0,5}$/u;
+const title = {
+  test(value: string) {
+    if (zh.present.test(value)) return zh.isTitle(value);
+    return titlePattern.test(value) || ledArea.test(value);
+  },
+};
+const endpoint = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?\s+|\d{1,2}\/)?(?:19|20)\d\d(?:\s*年(?:\s*\d{1,2}\s*月)?|[-./]\d{1,2})?`;
+const ongoing = ["present", "now", "current", ...zh.ongoing];
 const period = new RegExp(
-  String.raw`(?<![a-z0-9])(${endpoint})\s*(?:[-–]|to)\s*(${ongoing.join("|")}|${endpoint})(?![a-z0-9])`,
+  String.raw`(?<![a-z0-9])(${endpoint})\s*(?:[-–\u2014~～]{1,2}|to|至|到)\s*(${ongoing.join("|")}|${endpoint})(?![a-z0-9])`,
   "i",
 );
 const phoneCandidate = /\+?\d(?:[ ().+-]*\d){9,}/g;
@@ -21,7 +31,7 @@ export function readPeriod(dates: string) {
   const match = dates.match(period);
   const parts = match && match[0] === dates
     ? match.slice(1)
-    : dates.split(/\s+(?:-|–|to)\s+/i);
+    : dates.split(/\s+(?:-|–|\u2014|to)\s+/i);
   const present = ongoing.includes(parts[1]?.toLowerCase());
   return {
     start: parts.length === 2 ? parts[0] : dates,
@@ -31,7 +41,7 @@ export function readPeriod(dates: string) {
 }
 export const cityState = /^([\p{L} .'-]+),\s*[A-Z]{2}$/u;
 const place = /^(?:remote|hybrid|on.site|[\p{L} .'-]+,\s*[\p{L} .'-]+)$/iu;
-export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+)/;
+export const bullet = /^\s*(?:[-+*–]\s+|[•▪◦●◆‣►▸·○■✓✔]\s*|\d+[.)]\s+|\d{1,2}(?:[、．]|[.)）](?=\p{Script=Han}))\s*|[（(]\d{1,2}[)）]\s*(?=\p{Script=Han}))/u;
 export const profileKeys = new Map<
   string,
   "name" | "email" | "phone" | "location" | "authorization"
@@ -43,11 +53,12 @@ export const profileKeys = new Map<
   ["location", "location"],
   ["work authorization", "authorization"],
   ["work authorisation", "authorization"],
+  ...zh.profileKeys,
 ]);
 
 export const linkLabels = new Set(["linkedin", "github", "portfolio", "website", "social", "link"]);
 
-const privateLabels = [...profileKeys.keys(), ...linkLabels, "authori[sz]ation", "contact", "address", "visa", "references?", "referees?"].join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
+const privateLabels = [...profileKeys.keys()].filter(key => !zh.present.test(key)).concat([...linkLabels, "authori[sz]ation", "contact", "address", "visa", "references?", "referees?"]).join("|").replaceAll(" ", String.raw`[\s_\p{Pd}]+`);
 const qualifier = String.raw`[\s_\p{Pd}]+(?:user[\s_\p{Pd}]*name|handle|profile|account|id|url|link|website|address|page)\b`;
 const technology = String.raw`github\s+(?:actions|copilot|enterprise|pages)`;
 const technologyReference = String.raw`${technology}(?:\s+workflows?)?(?=\s*(?:$|[^\p{L}\p{N}\s_-]|(?:and|or|for|to|with)\s+))`;
@@ -104,6 +115,7 @@ export function clean(line: string) {
 const experienceHeading =
   /^(?:(?:work|professional|relevant|career|employment|industry) )?(?:experience|employment|work history|history|work|career highlights)$/i;
 export function knownHeading(line: string) {
+  if (zh.present.test(line)) return zh.heading(clean(line));
   const title = clean(line.trim().replace(/:$/, ""))
     .replace(/^#{1,6}\s+/, "")
     .replace(/:$/, "")
@@ -141,14 +153,16 @@ export function sectionBoundary(line: string) {
 
 export function parts(line: string) {
   return clean(line)
-    .split(/\s*(?:[|·•]|\t)\s*|\s+(?:[-–]|at)\s+|\s{2,}/i)
+    .split(/\s*(?:[|｜·•]|\t)\s*|\s+(?:[-–\u2014]|at)\s+|\s{2,}/i)
     .map(clean)
-    .filter(Boolean);
+    .filter(Boolean)
+    .flatMap(zh.spacedFields);
 }
 const corporateSuffix = /\b(?:Inc|Corp|Ltd)\.$/i;
 const percentage = /^[+＋−－-]?\s*(?:\p{Nd}*[.,٫．，])?\p{Nd}+\s*[%％٪]/u;
 export const actionVerb = /^(?:built|led|cut|taught|grew|ran|wrote|oversaw|managed|designed|developed|created|implemented|delivered|improved|worked|owned|reduced|increased|launched|migrated|shipped|maintained|supported|mentored|hired)\b/i;
 export function isAction(text: string) {
+  if (zh.present.test(text) && zh.isAction(text)) return true;
   return (
     percentage.test(text) ||
     actionVerb.test(text) || /^(?:responsible|i|we)\b/i.test(text) ||
@@ -156,6 +170,7 @@ export function isAction(text: string) {
   );
 }
 function isPlace(value: string) {
+  if (zh.isPlace(value)) return true;
   return (
     place.test(value) &&
     !isAction(value) &&
@@ -169,7 +184,7 @@ function nameField(s: string, safe: (line: string) => boolean) {
     s.length <= 90 &&
     !bullet.test(s) &&
     safe(s) &&
-    !/[!?;:]/.test(s) &&
+    !/[!?;:！？；：，。、]/.test(s) &&
     !narrative(s)
   );
 }
@@ -191,11 +206,18 @@ export function hasRole(s: string) {
   return (
     s.length < 240 &&
     !bullet.test(s) &&
-    headingParts(s.replace(period, "")).some((v) => title.test(v) && isName(v))
+    headingParts(s.replace(period, "")).map(titleValue).some((v) => title.test(v) && isName(v))
   );
 }
 const singleDate = new RegExp(`^${endpoint}$`, "i");
-const metadataLabel = /^(location|dates|team)\s*:\s*/i;
+const metadataLabel = new RegExp(String.raw`^(location|dates|team|${zh.metadataLabels.join("|")})\s*[:：]\s*`, "i");
+function metadataKey(label: string) {
+  return zh.metadataKeys.get(label) ?? label.toLowerCase();
+}
+function titleValue(part: string) {
+  const label = part.match(metadataLabel);
+  return label && metadataKey(label[1]) === "title" ? part.slice(label[0].length) : part;
+}
 export function hasInlineClaim(header: string) {
   const fields = header.split("\n").flatMap(parts);
   return /[:：]\s*\S/.test(fields.map((field) => field.replace(metadataLabel, "")).join("|"));
@@ -208,7 +230,7 @@ export function metadataOnly(line: string) {
   return parts(value.replace(period, "")).every(
     (part) =>
       singleDate.test(part) ||
-      metadataLabel.test(part) ||
+      (metadataLabel.test(part) && titleValue(part) === part) ||
       isPlace(part),
   );
 }
@@ -216,9 +238,19 @@ function employerCandidate(value: string) {
   return isName(value) && (value === "3M" || !standaloneNumber(value));
 }
 
+// An employer can share its line with the dates: Harbor Payments, 2019 - 2022.
+// Dates that come first describe the row above instead.
+function datedEmployer(line: string) {
+  const value = clean(line);
+  if (bullet.test(line) || knownHeading(line) || value.search(period) < 1) return;
+  const names = parts(value.replace(period, "")).map(part => part.replace(/[,，]$/, "").trim())
+    .filter(part => part && !metadataOnly(part));
+  if (names.length === 1 && employerCandidate(names[0]) && !hasRole(line)) return names[0];
+}
+
 // Only treat a trailing Team label as metadata alongside an explicit role.
 function teamName(part: string) {
-  return /^\p{Lu}[\p{L}0-9 &/-]{0,55} Team$/u.test(part) && !isAction(part);
+  return zh.isTeam(part) || (/^\p{Lu}[\p{L}0-9 &/-]{0,55} Team$/u.test(part) && !isAction(part));
 }
 
 export function titleIndex(lines: string[], start: number) {
@@ -236,12 +268,11 @@ export function titleIndex(lines: string[], start: number) {
   if (
     depth !== 1 && !knownHeading(line) && !knownHeading(next) &&
     (!child || (depth !== undefined && child > depth)) &&
-    employerCandidate(clean(line)) &&
-    !hasRole(line) &&
-    !metadata(line) &&
+    (datedEmployer(line) ? !period.test(next) :
+      employerCandidate(clean(line)) && !hasRole(line) && !metadata(line)) &&
     hasRole(next) &&
     parts(next.replace(period, "")).every(
-      (part) => title.test(part) || metadataOnly(part) || teamName(part),
+      (part) => title.test(titleValue(part)) || metadataOnly(part) || teamName(part),
     )
   ) return index;
 }
@@ -290,6 +321,8 @@ function continuationPhrase(value: string) {
 
 export function continuesBullet(previous: string, line: string, legacy = false) {
   const role = legacy ? legacyRole : hasRole;
+  if (!legacy && zh.present.test(previous + line)) return zh.continues(previous, line) &&
+    !bullet.test(line) && !sectionBoundary(line) && !metadataOnly(line) && !role(line) && !period.test(line);
   const value = clean(line);
   const connected = connects(clean(previous), value, role);
   const wrapped = connected || /^\s/.test(line);
@@ -331,7 +364,10 @@ export function startsRole(lines: string[], start: number, index: number) {
   if (index <= (titleIndex(lines, start) ?? start)) return false;
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
-  if (role && metadataRow(next)) return true;
+  if (role && (metadataRow(next) || (!period.test(line) && datedEmployer(next)))) return true;
+  // A dated, separated heading is a boundary even if its title is unknown.
+  if (/[|｜]/.test(line) && period.test(line) && !narrative(line) &&
+      parts(line.replace(period, "")).filter(part => !metadataOnly(part)).length > 1) return true;
   const employer = titleIndex(lines, index) !== undefined;
   const name = clean(line);
   const connected = connects(clean(lines[index - 1]), name);
@@ -395,6 +431,7 @@ export function describe(source: string[], start = 0) {
     !sectionBoundary(lines[2] ?? "") && metadataRow(lines[2] ?? "")
   )
     count++;
+  else if (hasRole(head) && !period.test(head) && parts(head).length === 1 && datedEmployer(second)) count++;
   let dates = lines.slice(0, count).map(row => row.match(period)?.[0]).find(Boolean) ?? "";
   while (count < lines.length) {
     let index = count;
@@ -421,19 +458,22 @@ export function describeHeading(lines: string[], dates: string, legacy: boolean)
   for (const row of lines) {
     const date = row.match(period)?.[0];
     const split = legacy ? parts : headingParts;
-    for (const part of split(date ? clean(row).replace(date, "") : row)) {
+    const dated = legacy ? undefined : datedEmployer(row);
+    for (const field of split(date ? clean(row).replace(date, "") : row)) {
+      const part = dated ? field.replace(/[,，]$/, "").trim() : field;
       const label = part.match(metadataLabel);
-      const key = label?.[1].toLowerCase();
+      const key = label && metadataKey(label[1]);
       const value = label ? part.slice(label[0].length) : part;
       if (!nameText.test(value)) continue;
       if (key === "team") team = value;
       else if (!legacy && teamName(part) && (job || employer || (/^#+\s/.test(row.trim()) && lines.some(hasRole)))) team = part;
       else if (key === "location") location = value;
+      else if (key === "title") job = value;
       else if (singleDate.test(value)) dates ||= value;
       else if (isPlace(part)) location = part;
       else if (roleTitle.test(part) && nameField(part, safe)) job = part;
       else if (startsNumber(part) && part !== "3M") canInherit = false;
-      else if (!employer && nameField(part, safe) && (!metadata(row) || role(row)))
+      else if (!employer && nameField(part, safe) && (!metadata(row) || role(row) || part === dated))
         employer = part;
     }
   }
@@ -467,6 +507,7 @@ export function historicalLine(line: string) {
 }
 
 function allowedLine(line: string, historical: boolean) {
+  if (zh.privateLabel.test(line)) return false;
   const text = clean(line).replace(bullet, "");
   const plain = plainLabel(text);
   const normalized = plain.replace(/\s+/g, " ");
@@ -510,7 +551,7 @@ export function narrative(value: string) {
   const text = clean(value);
   return (
     isAction(text) ||
-    (/[.!?]$/.test(text) && !corporateSuffix.test(text) && !isPlace(text))
+    (/[.!?。！？；]$/.test(text) && !corporateSuffix.test(text) && !isPlace(text))
   );
 }
 
@@ -527,7 +568,8 @@ function monthIndex(value: string, end: boolean) {
   if (!year) return NaN;
   const name = value.match(/^[a-z]{3}/i)?.[0].toLowerCase();
   const numeric = value.match(/^([0-9]{1,2})\//)?.[1] ?? value.match(/[-./]([0-9]{1,2})$/)?.[1];
-  const month = name ? "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(name) + 1
+  const chinese = value.match(/年\s*([0-9]{1,2})\s*月$/)?.[1];
+  const month = chinese ? Number(chinese) : name ? "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(name) + 1
     : numeric ? Number(numeric) : end ? 12 : 1;
   return month >= 1 && month <= 12 ? Number(year) * 12 + month : NaN;
 }
@@ -542,8 +584,8 @@ export function withinPeriod(parent: string, child: string) {
   return monthIndex(from, false) <= start && start <= end && end <= monthIndex(to, true);
 }
 
-export const companySuffix =
-  /\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies|GmbH|PLC|LLP|AG)\.?$/i;
+export const companySuffix = new RegExp(
+  String.raw`\b(?:Labs|Systems|Inc|LLC|Ltd|Corp|Company|Group|Technologies|GmbH|PLC|LLP|AG)\.?$|${zh.company.source}`, "iu");
 
 const leadershipTitle = /\b(?:head|chief)\s+of\s+\p{L}/iu;
 
@@ -554,6 +596,7 @@ export function headingValue(label: string) {
 // A nested label can start a different job. Check each heading fragment
 // without interpreting the title or company as a new structured field.
 export function possibleJob(label: string, nested = false) {
+  if (zh.present.test(label)) return zh.possibleJob(headingValue(label), parts);
   const value = headingValue(label);
   if (/^(?:distributed|embedded|operating) systems$/i.test(value)) return false;
   const heading = value !== label.trim();

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { skillTokens, placeStory, type ReviewDocument, type SourceRow } from "./recognition";
 import type { Recognition, Role } from "./store";
+import { placements } from "./template";
 
 const sections = {
   profile: "Profile",
@@ -20,6 +21,20 @@ const sections = {
   sections: "Other sections",
 };
 type Section = keyof typeof sections;
+type Card = { id: string; part: Section; title: string; index?: number };
+
+// Follow the source order when the resume has one. Each custom section then
+// has its own card. Older resumes and live scans keep the standard grouping.
+function reviewCards(visible: Section[], document?: ReviewDocument): Card[] {
+  const ordered = document?.template.layout;
+  if (!ordered) return visible.map(part => ({ id: "section-" + part, part, title: sections[part] }));
+  return [
+    { id: "section-profile", part: "profile", title: sections.profile },
+    ...placements(document.template).map(({ part, index }): Card => part === "sections"
+      ? { id: "section-" + index, part, index, title: document.template.sections[index].label.trim() || "Other section" }
+      : { id: "section-" + part, part, title: sections[part] }),
+  ];
+}
 type Change = (edit: (fields: Recognition) => void) => void;
 type Activity = {
   completed?: ReadonlySet<Section>;
@@ -283,10 +298,10 @@ function SavedStoryReview({role}: {role: Role}) {
   </aside>;
 }
 
-function Count({part}:{part:Section}) {
+function Count({part, itemId}:{part:Section; itemId?: string}) {
   const checks = useContext(Checks);
   if (!checks?.records || part==="profile") return null;
-  const items = checks.items.filter(i=>i.section===part || (part==="experience" && (i.section==="roleSummary" || i.section==="role")));
+  const items = checks.items.filter(i=>itemId ? i.itemId===itemId : i.section===part || (part==="experience" && (i.section==="roleSummary" || i.section==="role")));
   const partial = items.some(i => checks.partialEvidence.has(i.itemId));
   const done = items.filter(i => checks.fullyChecked.has(i.itemId)).length;
   const total = items.length + (part === "experience" && !checks.legacy ? checks.missingContributions.size : 0);
@@ -496,7 +511,7 @@ function Skills({ skills, change }: { skills: Recognition["template"]["skills"];
   );
 }
 
-function Fields({ document, change, part }: { document: ReviewDocument; change: Change; part: Section }) {
+function Fields({ document, change, part, index }: { document: ReviewDocument; change: Change; part: Section; index?: number }) {
   const { template, companies } = document;
   const checks = useContext(Checks);
   switch (part) {
@@ -598,11 +613,12 @@ function Fields({ document, change, part }: { document: ReviewDocument; change: 
         <p>No roles found. Check the original text.</p>
       );
     case "sections":
-      return template.sections.map(({ label, value }, i) => (
-        <div key={i} id={"section-"+i} className={checks?.active==="section-"+i ? "checking" : undefined}>
-          <small>{label}</small>
+      return template.sections.map(({ label, value }, i) => (index === undefined || index === i) && (
+        <div key={i} id={index === undefined ? "section-"+i : undefined}
+          className={index === undefined && checks?.active==="section-"+i ? "checking" : undefined}>
+          {index === undefined && <small>{label}</small>}
           <Inline
-            label={label}
+            label={label || "Other section"}
             multiline
             value={value}
             update={(next) =>
@@ -706,6 +722,7 @@ export function ResumeReview({
   const visible = activity?.visible ?? (Object.keys(sections) as Section[]).filter(
     (key) => key !== "sections" || document?.template.sections.length,
   );
+  const cards = reviewCards(visible, activity ? undefined : document);
   const target = showOriginal ? undefined : checks?.active;
   const targetSection = checks?.items.find(i=>i.itemId===target)?.section;
   const acceptedTarget = target ? (targetSection === "role" ? "role-"+target : targetSection === "roleSummary" ? "role-summary-"+target : targetSection === "experience"
@@ -850,9 +867,9 @@ export function ResumeReview({
           }}>
           {!activity && document && (
             <nav aria-label="Resume sections" onClick={()=>{if(checks?.live)setFollow(false);}}>
-              {visible.map((key) => (
-                <a key={key} href={"#section-" + key}>
-                  {sections[key]}
+              {cards.map(({ id, title }) => (
+                <a key={id} href={"#" + id}>
+                  {title}
                 </a>
               ))}
               {!!checks?.report?.questions.length && <a href="#report-questions">Facts to confirm</a>}
@@ -869,22 +886,22 @@ export function ResumeReview({
               ))}
             </details>
           )}
-          {(activity || document) && visible.map((key) => (
+          {(activity || document) && cards.map(({ id, part: key, title, index }) => (
             <section
               tabIndex={-1}
-              id={"section-" + key}
-              key={key}
+              id={id}
+              key={id}
               aria-busy={active === key}
-              className={"section" + (active === key ? " running" : checks?.active===key ? " checking" : "")}
+              className={"section" + (active === key ? " running" : checks?.active && (checks.active===key || id===checks.active) ? " checking" : "")}
             >
               <details open className="review-section">
                 <summary><h2>
                   {active === key && <span className="orb3 mini" aria-hidden="true" />}
-                  {sections[key]} <Count part={key} />
+                  {title} <Count part={key} itemId={index === undefined ? undefined : id} />
                 </h2></summary>
                 <fieldset disabled={!!activity}>
                   {document && change && (!activity || activity.completed?.has(key)) ? (
-                    <Fields part={key} document={document} change={change} />
+                    <Fields part={key} index={index} document={document} change={change} />
                   ) : (
                     <div className="waiting" />
                   )}

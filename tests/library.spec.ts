@@ -507,7 +507,7 @@ test("story facts compare independently of downloaded wording", async ({ page })
   const file = await download;
   expect(file.suggestedFilename()).toBe("Untitled resume - v1.txt");
   expect(await readFile(await file.path(), "utf8")).toBe(
-    "Experience\nCedar Labs\nFixed retries.",
+    "Experience\nCedar Labs\n• Fixed retries.",
   );
 });
 

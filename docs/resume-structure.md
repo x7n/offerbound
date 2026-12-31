@@ -1,0 +1,93 @@
+# Resume structure
+
+How an imported resume keeps its sections, roles and bullets from import to
+export. Evaluation and rewrites are described in
+[resume evaluation](resume-evaluation.md).
+
+## What stays in place
+
+- **Sections** keep the order and headings of the imported file in
+  **Structured**, saved versions, comparisons and every download.
+- **Roles** keep their source order. A return to an earlier employer stays
+  where it is and does not join the first stay. Consecutive roles at one
+  company share a company heading.
+- **Bullets** stay with the role they were written under. A repeated duty is
+  kept in each role that lists it.
+- **Unrecognized jobs** stay in **Needs review** with their text. They never
+  join the role above or below.
+
+The local parser decides the structure. An agent scan can return entries in
+any order. The app matches them to the source and keeps the source order.
+
+`template.layout` stores the order as a list of parts with their original
+headings. It is optional. A resume saved without it uses the standard order:
+Summary, Skills, Experience, Education, then other sections. A new section
+goes last. Backups include the field and accept records without it.
+
+## Recognized forms
+
+English and Chinese section headings, dates and titles are recognized. Chinese
+rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
+
+- Company, title, team, place and dates can share a line or use separate lines.
+- Dates can use words, numbers, `2019年3月` or `2019.03`, and end with
+  `至今` or Present.
+- Bullets can use symbols, `1.`, `1、` or `（1）`. Lists made in Word are read
+  from the document's list formatting.
+- Labels such as `工作职责：` or Key achievements are context, not bullets.
+
+Name, contact and identity labels in Chinese follow the same privacy rule as
+English. A line with such a label is not sent to an agent. If it sits inside a
+role, that whole role is left out of the request and stays in the local draft.
+
+## Leaving stories out
+
+Moving sections or stories is not offered. To leave out a story, evaluate the
+resume and use **Guide me through this role**. **Remove from this draft** appears
+when the evaluation advises it. The decision recorded in
+[issue 103](https://github.com/x7n/offerbound/issues/103) and the action compare
+as follows.
+
+- **The candidate chooses:** matches. Each removal can be unchecked. It is
+  offered only for stories the evaluation or the guide suggests.
+- **Only the working draft changes:** matches. The original and saved versions
+  stay the same.
+- **No agent check when wording is unchanged:** differs. **Agree to remove**
+  sends a request and **Check selected changes** sends another. **Apply**
+  appears only if the whole role passes. Another finding in the role can block
+  a removal.
+- **A prompt to evaluate again follows:** partly. The report, when there is one,
+  says to evaluate again. **Evaluate again** stays available.
+
+## Verification and limits
+
+Automated tests use two synthetic resumes, English and Chinese, that cover more
+than 20 years. They check TXT, Word and multi-page PDF imports, review, an agent
+scan with reordered results, saving, and all three downloads. The PDF and Word
+downloads are imported again and compared. Tests run on desktop and at 320px.
+
+On 2026-12-31 the two synthetic resumes also went through a live scan and the
+default v8 evaluation with Claude Sonnet 5.6. Scans took about 12 seconds and
+evaluations about 37. Both scans kept every role, bullet and section in order.
+Both reports picked recent results as strengths and advised leaving out the
+repeated early duties. The English report also cited the AI work and asked for
+an outcome for the older department leadership.
+
+- In two of three Chinese evaluations, three of twelve results were marked as
+  not verified and the report said **Limited context**. In the reply inspected,
+  each had two questions in one field. The app accepts one question per
+  finding. Evaluate again to retry.
+In the same live setup, an English run continued through edit and export. Two
+repeated duties were removed from a 2011 role. The download kept every other
+bullet, all six roles and the section order. A Chinese run stopped at the check
+described below, so no removal was applied.
+
+- A job with a title the app does not know needs manual placement.
+- A PDF has no paragraph marks. Wrapped lines in Summary and other sections
+  keep their line breaks. Bullets show them in the editor, and downloads join
+  the lines of untouched bullets.
+- During an agent scan the page shows the standard order. The source order
+  appears when the scan finishes.
+- Chinese number units such as `万` and `亿` are not compared when the app
+  checks numbers in a rewrite.
+- Scanned pages and Traditional Chinese headings are not covered by tests.

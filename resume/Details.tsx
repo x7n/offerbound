@@ -5,7 +5,7 @@ import { PartialCard, active, included, type Preview } from "./Scanning";
 import type { Part } from "./scan";
 import { Edit, Field } from "./Edit";
 import type { Change } from "./store";
-import type { Template } from "./template";
+import { removeSection, type Template } from "./template";
 
 type Group = "links" | "custom" | "skills" | "sections";
 const groups = {
@@ -81,7 +81,10 @@ function Pairs({
               }
             />
           </label>
-          <button onClick={() => change((d) => d.template[group].splice(i, 1))}>
+          <button onClick={() => change((d) => {
+            if (group === "sections") removeSection(d.template, i);
+            else d.template[group].splice(i, 1);
+          })}>
             Remove {action}
           </button>
         </div>
@@ -229,7 +232,7 @@ function Skills({ data, change, edited, setEdited }: Props & {
     setActive(index);
   }
   const tags = data.skills.flatMap(({ label, value }, row) => {
-    const tokens = Array.from(value.matchAll(/[^,;\n]+/g))
+    const tokens = Array.from(value.matchAll(/[^,;，、；\n]+/g))
       .filter(([part]) => part.trim())
       .map(({ 0: part, index }) => ({
         start: index + part.length - part.trimStart().length,
@@ -300,7 +303,7 @@ function Skills({ data, change, edited, setEdited }: Props & {
             e.preventDefault();
             const form = new FormData(e.currentTarget);
             const value = String(form.get("value")).trim();
-            if (!value || !value.replace(/[,;\s]/g, "")) return;
+            if (!value || !value.replace(/[,;，、；\s]/g, "")) return;
             updateTag(active, {
               value,
               label: String(form.get("label")).trim(),

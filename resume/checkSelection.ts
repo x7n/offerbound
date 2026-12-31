@@ -18,6 +18,7 @@ import { scanFieldLimit } from "./scan";
 import { maskContacts } from "./rolePrivacy";
 import { privatePatterns, sharingFilter, workLine } from "./sharingFilter";
 import type { Draft } from "./store";
+import { supportingKind } from "./template";
 
 export function checkSelection(
   { template: t, companies, runbooks }: Draft,
@@ -216,8 +217,8 @@ export function checkSelection(
   ]);
   t.sections.forEach(({ label, value }, i) => {
     if (
-      /^(projects?|awards?|certifications?|certificates?|languages?|publications?|volunteer(?:ing| experience)?)$/i.test(
-        label,
+      /^(projects?|awards?|certifications?|certificates?|languages?|publications?|volunteer(?:ing| experience)?)$/.test(
+        supportingKind(label),
       )
     )
       add("sections", "section-" + i, label, [

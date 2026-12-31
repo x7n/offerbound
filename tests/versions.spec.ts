@@ -743,7 +743,8 @@ test("formatted downloads use only the selected saved wording, including submitt
   const wordText = await page.evaluate(markup => {
     const doc = new DOMParser().parseFromString(markup, "text/html");
     doc.querySelectorAll("br").forEach(br => br.replaceWith("\n"));
-    return Array.from(doc.body.children, element => element.textContent).join("\n");
+    doc.querySelectorAll("li").forEach(li => li.prepend("• "));
+    return Array.from(doc.body.querySelectorAll("p, li"), element => element.textContent).join("\n");
   }, html);
   expect(wordText).toContain("東京\nŁódź");
   expect(wordText.endsWith("Gold\nSilver\nBronze\nBest in class")).toBe(true);
@@ -751,9 +752,9 @@ test("formatted downloads use only the selected saved wording, including submitt
   const expected = [
     "Profile", "Zoë Łukasz 张三", "riley@example.test", "Availability: München & 京都",
     "", "Summary", "東京", "Łódź", identifier, longNameLine, nonbreaking, marginName, "", "Skills", "Languages: C++, Go <3", "", "Experience", "Cedar Labs",
-    heading + " · Platform · 2020–2025 · Zürich", "Owned releases.", "Rust, Go", "Reliability", wording,
+    heading + " · Platform · 2020–2025 · Zürich", "Owned releases.", "Rust, Go", "Reliability", "• " + wording,
     "Engineer · 2012–2020 · Oslo",
-    ...Array.from({ length: 72 }, (_, i) => "Project " + i + ". " + wording),
+    ...Array.from({ length: 72 }, (_, i) => "• Project " + i + ". " + wording),
     "", "Education", "Pacific College", "Université · BS · Math · 2012 · Paris · Honors",
     "", "Awards",
   ];

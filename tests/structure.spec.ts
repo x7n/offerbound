@@ -1,0 +1,337 @@
+import { expect, test, type Page } from "@playwright/test";
+import { Document, Packer, Paragraph } from "docx";
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import PDFDocument from "pdfkit";
+import { connectSyntheticAgents } from "./profiles";
+import { draft as savedDraft } from "../backup/resumes";
+import { checkSelection } from "../resume/checkSelection";
+import { normalizeImport, reviewDocument } from "../resume/recognition";
+import { maskContacts } from "../resume/rolePrivacy";
+import { prepare } from "../resume/Sharing";
+import { resolveScan } from "../resume/scan";
+import { hasResumeContent, sourceChecks, type Draft, type ResumeVersion } from "../resume/store";
+import { emptyTemplate, placements, removeSection } from "../resume/template";
+import { storyText, versionText } from "../resume/VersionText";
+
+const careers = {
+  zh: {
+    text: readFileSync("tests/fixtures/career-zh.markdown", "utf8"),
+    font: "NotoSansSC",
+    name: "李明远",
+    roles: [
+      ["星河支付科技有限公司", "首席工程师", "2019年3月 - 至今", 5],
+      ["星河支付科技有限公司", "高级技术专家", "2015年7月 - 2019年2月", 3],
+      ["云帆物流信息技术有限公司", "技术经理", "2011年4月 - 2015年6月", 4],
+      ["北辰电信软件有限公司", "研发部经理", "2007年5月 - 2011年3月", 4],
+      ["远山网络技术有限公司", "高级软件工程师", "2004年8月 - 2007年4月", 3],
+      ["青禾软件有限公司", "软件工程师", "2002年7月 - 2004年7月", 3],
+    ],
+    order: ["职业摘要", "专业技能", "教育背景", "工作经历", "项目经历", "证书", "语言"],
+    cards: ["Profile", "Summary", "Skills", "Education", "Work Experience", "项目经历", "证书", "语言"],
+  },
+  en: {
+    text: readFileSync("tests/fixtures/career-en.markdown", "utf8"),
+    font: "NotoSans",
+    name: "Morgan Example",
+    roles: [
+      ["Harbor Payments", "Principal Engineer", "March 2019 - Present", 4],
+      ["Harbor Payments", "Staff Engineer", "July 2015 - February 2019", 2],
+      ["Lumen Logistics", "Engineering Manager", "April 2011 - June 2015", 4],
+      ["Cedar Telecom", "Director of Billing Engineering", "May 2007 - March 2011", 4],
+      ["Juniper Networks Lab", "Senior Software Engineer", "August 2004 - April 2007", 3],
+      ["Harbor Payments", "Software Engineer", "June 1999 - July 2004", 3],
+    ],
+    order: ["SUMMARY", "CERTIFICATIONS", "EXPERIENCE", "PROJECTS", "EDUCATION", "LANGUAGES"],
+    cards: ["Profile", "Summary", "Skills", "CERTIFICATIONS", "Work Experience", "PROJECTS", "Education", "LANGUAGES"],
+  },
+};
+type Career = (typeof careers)["zh" | "en"];
+const destination = { provider: "codex" as const, engine: "gpt-6.2-sol", current: () => true, profile: false };
+
+type Fields = Pick<ResumeVersion, "companies" | "template">;
+function roles({ companies }: Fields) {
+  return companies.flatMap(c => c.roles.map(r => [c.employer, r.title, r.dates, r.stories.length]));
+}
+// Wrapped lines differ by file type. Compare each bullet without line breaks.
+function bullets({ companies }: Fields) {
+  return companies.flatMap(c => c.roles.map(r => r.stories.map(s => s.contribution.replace(/\s+/g, "").replace(/[。.]$/, ""))));
+}
+function version(fields: Fields): ResumeVersion {
+  return { ...fields, resumeId: "synthetic", versionId: "synthetic", name: "Synthetic", savedAt: new Date(0) };
+}
+function headings(text: string, { order }: Career) {
+  return text.split("\n").filter(line => order.includes(line));
+}
+
+async function wordList(text: string) {
+  // Real Word lists keep the marker outside the paragraph text.
+  return Packer.toBuffer(new Document({ sections: [{
+    children: text.split("\n").filter(Boolean).map(line => line.startsWith("- ")
+      ? new Paragraph({ text: line.slice(2).replace(/[。.]$/, ""), bullet: { level: 0 } }) : new Paragraph(line)),
+  }] }));
+}
+async function longPdf({ text, font }: Career) {
+  const doc = new PDFDocument({ size: "LETTER", margin: 64, font: `public/resume-fonts/${font}_400Regular.ttf` });
+  const chunks: Buffer[] = [];
+  doc.on("data", chunk => chunks.push(chunk));
+  const done = new Promise(resolve => doc.on("end", resolve));
+  doc.fontSize(13);
+  for (const line of text.split("\n"))
+    if (line) doc.text(line.replace(/^- /, "• "), { lineGap: 3 });
+    else doc.moveDown();
+  doc.end();
+  await done;
+  return Buffer.concat(chunks);
+}
+function drafts(page: Page) {
+  return page.evaluate(() => new Promise<Draft[]>((resolve, reject) => {
+    const open = indexedDB.open("offerbound-resumes");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const request = open.result.transaction("drafts").objectStore("drafts").getAll();
+      request.onsuccess = () => { open.result.close(); resolve(request.result); };
+    };
+  }));
+}
+
+for (const [language, career] of Object.entries(careers)) {
+  test(`a long ${language} career keeps its roles, bullets and section order`, () => {
+    const { fields, matches } = normalizeImport(career.text);
+    expect(fields.template.name).toBe(career.name);
+    expect(roles(fields)).toEqual(career.roles);
+    const source = career.text.split("\n").filter(line => line.startsWith("- ")).map(line => line.slice(2));
+    expect(fields.companies.flatMap(c => c.roles.flatMap(r => r.stories.map(s => s.contribution)))).toEqual(source);
+    expect(matches.filter(row => row.label === "Unassigned")).toEqual([]);
+    const checks = sourceChecks({ text: career.text });
+    for (const { employer, roles } of fields.companies) for (const role of roles) for (const story of role.stories)
+      expect(checks.supports(story, { employer, ...role })).toBe(true);
+    expect(headings(versionText(version(fields)), career)).toEqual(career.order);
+  });
+
+  test(`a long ${language} career reaches the scan and evaluation complete`, () => {
+    const { fields } = normalizeImport(career.text);
+    const { approval } = prepare(career.text, destination, fields.template, true);
+    const { task } = approval!.input;
+    expect(approval).toMatchObject({ omitted: false, partial: false });
+    expect(task.experience).toHaveLength(career.roles.length);
+    expect(task.sections.map(row => row.label)).toEqual(fields.template.sections.map(row => row.label));
+    expect(JSON.stringify(task)).not.toMatch(/李明远|Morgan|@example|0000|010 2000/);
+    const experience = fields.companies.flatMap(({ employer, roles }) => roles.flatMap(({ title, team, dates, stories }) =>
+      stories.map(({ contribution }) => ({ employer, title, team, dates, contribution }))));
+    // The agent may return entries in any order. Source order wins.
+    const result = resolveScan(task, {
+      profile: { name: "", email: "", phone: "", location: "", authorization: "" }, links: [], custom: [],
+      summary: task.summary, skills: task.skills, experience: experience.toReversed(), education: task.education, sections: task.sections,
+    });
+    expect(result?.pairsComplete).toBe(true);
+    expect(result?.stories.map(({ item }) => item.contribution)).toEqual(experience.map(row => row.contribution));
+    const { task: check, omitted } = checkSelection({ ...fields, revision: 0, receipts: [], findings: [] }, true);
+    expect(omitted).toBe(false);
+    expect(check.items.filter(item => item.section === "role").map(item => item.stories!.length))
+      .toEqual(career.roles.map(row => row[3]));
+    expect(check.items.filter(item => item.section === "sections")).toHaveLength(fields.template.sections.length);
+  });
+
+  test(`exported ${language} text imports again with the same structure`, () => {
+    const { fields } = normalizeImport(career.text);
+    const again = normalizeImport(versionText(version(fields)).replace(/^Profile\n/, "")).fields;
+    expect(roles(again)).toEqual(career.roles);
+    expect(bullets(again)).toEqual(bullets(fields));
+    expect(headings(versionText(version(again)), career)).toEqual(career.order);
+  });
+
+  for (const type of ["pdf", "docx"] as const)
+    test(`a ${language} ${type} upload survives review, save and download`, async ({ page }) => {
+      const buffer = type === "pdf" ? await longPdf(career) : await wordList(career.text);
+      if (type === "pdf") {
+        const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+        expect((await getDocument({ data: new Uint8Array(buffer) }).promise).numPages).toBeGreaterThan(1);
+      }
+      await page.goto("/experience");
+      await page.locator("input[type=file]").setInputFiles({ name: "career." + type, mimeType: "application/octet-stream", buffer });
+      const nav = page.getByRole("navigation", { name: "Resume sections" });
+      await expect(nav.getByRole("link")).toHaveText(career.cards);
+      await expect(page.locator("section > details.review-section h2")).toHaveText(career.cards);
+      await expect(page.getByText(/Needs review/)).toHaveCount(0);
+      const [draft] = await drafts(page);
+      expect(roles(draft)).toEqual(career.roles);
+      expect(bullets(draft)).toEqual(bullets(normalizeImport(career.text).fields));
+      await nav.getByRole("link").last().click();
+      await expect(page.locator("section > details.review-section").last()).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.getByText("Save resume", { exact: true }).click();
+      await page.getByText("Open resume", { exact: true }).click();
+      await expect(nav.getByRole("link")).toHaveText(career.cards);
+      await page.getByRole("button", { name: "Resume tools", exact: true }).click();
+      await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+      async function save(name: string) {
+        const file = page.waitForEvent("download");
+        await page.locator(".snapshot").getByRole("button", { name }).click();
+        return readFile(await (await file).path());
+      }
+      const text = String(await save("Download full resume"));
+      expect(headings(text, career)).toEqual(career.order);
+      // One marker per bullet, with no line break left over from the page.
+      expect(text.split("\n").filter(line => line.startsWith("• "))).toHaveLength(career.roles.reduce((n, row) => n + Number(row[3]), 0));
+      expect(text).toContain(language === "zh" ? "发布周期从 3 周缩短到 2 天" : "cutting release cycles from 3 weeks to 2 days");
+      let copies = 1;
+      for (const [button, extension] of [["Download PDF", "pdf"], ["Download Word", "docx"]]) {
+        const copy = await save(button);
+        await page.goto("/experience");
+        await page.getByText("Import resume", { exact: true }).click();
+        await page.locator("input[type=file]").setInputFiles({ name: "copy." + extension, mimeType: "application/octet-stream", buffer: copy });
+        await expect(page.getByRole("heading", { name: "copy." + extension })).toBeVisible();
+        // Each stored copy keeps the structure of the first import.
+        copies++;
+        await expect.poll(async () => (await drafts(page)).map(roles)).toEqual(Array(copies).fill(career.roles));
+        for (const copied of await drafts(page)) expect(bullets(copied)).toEqual(bullets(draft));
+        if (extension === "docx") break;
+        await page.getByRole("button", { name: "Saved resumes", exact: true }).click();
+        await page.getByText("Open resume", { exact: true }).click();
+        await page.getByRole("button", { name: "Resume tools", exact: true }).click();
+        await page.getByRole("button", { name: /^Version 1 ·/ }).click();
+      }
+    });
+}
+
+for (const [language, career] of Object.entries(careers))
+  test(`a connected scan of a long ${language} career keeps source order when the agent does not`, async ({ page }) => {
+    const { fields } = normalizeImport(career.text);
+    await page.goto("/experience");
+    await connectSyntheticAgents(page);
+    await page.reload();
+    await expect(page.locator(".intake-disclosure")).toContainText("Profile stays local");
+    const calls: string[] = [];
+    await page.route("**/local-resume", route => {
+      const body = route.request().postData()!;
+      calls.push(body);
+      const { task } = JSON.parse(body);
+      const experience = fields.companies.flatMap(({ employer, roles }) => roles.flatMap(({ title, team, dates, stories }) =>
+        stories.map(({ contribution }) => ({ employer, title, team, dates, contribution }))));
+      const feedback = {
+        profile: { name: "", email: "", phone: "", location: "", authorization: "" }, links: [], custom: [],
+        skills: task.skills, summary: task.summary, education: task.education, sections: task.sections, experience: experience.toReversed(),
+      };
+      return route.fulfill({ contentType: "application/x-ndjson", body: [{ type: "started" }, { type: "complete", data: { feedback, usage: {} } }]
+        .map(event => JSON.stringify(event) + "\n").join("") });
+    });
+    await page.locator("input[type=file]").setInputFiles({ name: "career.md", mimeType: "text/markdown", buffer: Buffer.from(career.text) });
+    await expect.poll(async () => (await drafts(page))[0]?.receipts[0]?.outcome).toBe("Completed");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toContain(fields.template.email);
+    expect(calls[0]).not.toContain(career.name);
+    const [draft] = await drafts(page);
+    expect(roles(draft)).toEqual(career.roles);
+    expect(bullets(draft)).toEqual(bullets(fields));
+    await expect(page.getByRole("navigation", { name: "Resume sections" }).getByRole("link")).toHaveText(career.cards);
+    await expect(page.getByText(/Needs review/)).toHaveCount(0);
+  });
+
+test("common Chinese heading layouts keep company, title, team and dates", () => {
+  const cases: [string, unknown[]][] = [
+    ["星河科技有限公司 高级工程师 2019.03-至今\n1. 主导网关重构，延迟下降 40%\n2、编写发布规范", ["星河科技有限公司", "高级工程师", "", "2019.03-至今", 2]],
+    ["2019/03 ~ 至今  星河科技有限公司  高级工程师\n• 性能优化：将接口延迟降低 40%。", ["星河科技有限公司", "高级工程师", "", "2019/03 ~ 至今", 1]],
+    ["星河科技有限公司    2019年3月至今\n高级工程师\n- 主导网关重构。", ["星河科技有限公司", "高级工程师", "", "2019年3月至今", 1]],
+    ["星河科技有限公司\n职位：高级工程师\n2019年3月 - 2022年6月\n- 主导网关重构。", ["星河科技有限公司", "高级工程师", "", "2019年3月 - 2022年6月", 1]],
+    ["星河科技有限公司｜支付平台部｜高级工程师｜上海｜2019年3月\u20142022年6月\n主导网关重构，延迟下降 40%。\n带领 5 人小组完成迁移。",
+      ["星河科技有限公司", "高级工程师", "支付平台部", "2019年3月\u20142022年6月", 2]],
+    ["Northwind 科技 | Staff Engineer | 2019 - 至今\n- 与 SRE 团队合作\n  建立告警规则，覆盖 120 个服务", ["Northwind 科技", "Staff Engineer", "", "2019 - 至今", 1]],
+    ["2019.03-至今 腾云 高级 Java 开发工程师\n- 主导网关重构。", ["腾云", "高级 Java 开发工程师", "", "2019.03-至今", 1]],
+    ["星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n工作职责：\n- 主导网关重构。\n工作业绩：\n- 指导 6 名高级工程师，其中 3 人晋升为技术负责人。",
+      ["星河科技有限公司", "高级工程师", "", "2019年3月 - 至今", 2]],
+  ];
+  for (const heading of ["工作经历", "【工作经历】", "一、工作经验：", "## 工作经历"])
+    for (const [block, expected] of cases) {
+      const { fields, matches } = normalizeImport(heading + "\n" + block);
+      expect(fields.companies.flatMap(c => c.roles.map(r => [c.employer, r.title, r.team, r.dates, r.stories.length]))).toEqual([expected]);
+      expect(matches.filter(row => row.label === "Unassigned")).toEqual([]);
+    }
+});
+
+test("a page break inside a role never joins the next company to its last bullet", () => {
+  for (const [text, expected] of [
+    ["工作经历\n北辰软件有限公司\n研发部经理 · 2007年5月 - 2011年3月\n• 主持年度技术谈判\n\n• 编写技术文档\n远山网络技术有限公司\n高级软件工程师 · 2004年8月 - 2007年4月\n• 开发短信网关",
+      [["北辰软件有限公司", "研发部经理", "2007年5月 - 2011年3月", 2], ["远山网络技术有限公司", "高级软件工程师", "2004年8月 - 2007年4月", 1]]],
+    ["EXPERIENCE\nCedar Telecom\nEngineering Manager · May 2007 - March 2011\n• Led the yearly negotiation\n\n• Wrote technical documents\nJuniper Networks Lab\nSenior Software Engineer · August 2004 - April 2007\n• Built the SMS gateway",
+      [["Cedar Telecom", "Engineering Manager", "May 2007 - March 2011", 2], ["Juniper Networks Lab", "Senior Software Engineer", "August 2004 - April 2007", 1]]],
+  ] as const) expect(roles(normalizeImport(text).fields)).toEqual(expected);
+});
+
+test("Chinese role descriptions and tool lists stay with their role", () => {
+  const { fields } = normalizeImport("工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n公司简介：面向商户的支付平台。\n- 主导网关重构。\n技术栈：Java、Kafka");
+  expect(fields.companies[0].roles[0]).toMatchObject({
+    summary: "面向商户的支付平台。", skills: ["Java", "Kafka"], stories: [{ contribution: "主导网关重构。" }],
+  });
+});
+
+test("common English heading layouts keep company, title and dates", () => {
+  for (const [block, stories] of [
+    ["Harbor Payments    March 2019 - Present\nPrincipal Engineer\n- Led the split.", 1],
+    ["Principal Engineer\nHarbor Payments, March 2019 - Present\n- Led the split.", 1],
+    ["Harbor Payments | Principal Engineer | March 2019 - Present\nKey achievements:\n- Reliability: Cut incidents by 40%.\n- Led the split.", 2],
+  ] as const) {
+    const { fields } = normalizeImport("EXPERIENCE\n" + block);
+    expect(roles(fields)).toEqual([["Harbor Payments", "Principal Engineer", "March 2019 - Present", stories]]);
+  }
+});
+
+test("an unrecognized job stays visible and never joins its neighbors", () => {
+  const duty = "- Reviewed code.";
+  const text = ["EXPERIENCE", "Acme | Engineer | 2019 - 2022", duty, "Pine | Wrangler of Bits | 2015 - 2019", duty, "Oak | Developer | 2012 - 2015", duty].join("\n");
+  const { fields, matches } = normalizeImport(text);
+  expect(roles(fields)).toEqual([["Acme", "Engineer", "2019 - 2022", 1], ["Oak", "Developer", "2012 - 2015", 1]]);
+  const { rows } = reviewDocument({ text, matches }, fields);
+  // The same duty also appears in recognized roles. This copy still needs review.
+  expect(rows.filter(row => row.label === "Unassigned").map(row => row.text)).toEqual(["Pine | Wrangler of Bits | 2015 - 2019", duty]);
+});
+
+test("Chinese contact and identity details stay local", () => {
+  const role = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
+  const secret = /王某|1380|example|微信号|浦东|1980/;
+  const text = `李明远\n手机：13800001111 | 邮箱：ming@example.com\n微信：微信号abc\n\n个人优势\n关注支付可靠性。\n联系地址：浦东新区示例路 1 号\n\n技能\n语言：Java\n微信：微信号abc\n\n工作经历\n${role}\n证明人：王某 13800002222\n\n证书\n出生年月：1980年1月\n`;
+  const { fields } = normalizeImport(text);
+  expect(fields.template).toMatchObject({ name: "李明远", phone: "13800001111", email: "ming@example.com" });
+  const { task } = prepare(text, destination, fields.template, true).approval!.input;
+  expect(JSON.stringify(task)).not.toMatch(secret);
+  // As in English, a role that also holds a private line is not shared at all.
+  expect(task.experience).toEqual([]);
+  expect(prepare(text.replace(/证明人.*\n/, ""), destination, fields.template, true).approval!.input.task.experience).toEqual([role]);
+  expect(maskContacts("负责网关。微信：微信号abc。联系电话：13800002222，继续优化。")).toBe("负责网关。█。█，继续优化。");
+  // Product work that mentions a contact channel is not a contact detail.
+  for (const work of ["对接微信支付与邮件通知，覆盖 30 万用户。", "优化地址解析服务，准确率提升 8%。"]) {
+    expect(maskContacts(work)).toBe(work);
+    const block = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- " + work;
+    expect(prepare("工作经历\n" + block, destination).approval?.input.task.experience).toEqual([block]);
+  }
+});
+
+test("resumes saved without an order keep the standard one and can still change", () => {
+  const { fields } = normalizeImport(careers.en.text);
+  const layout = fields.template.layout!;
+  delete fields.template.layout;
+  expect(versionText(version(fields)).split("\n").filter(line => /^(?:Profile|Summary|Skills|Experience|Education|[A-Z]{6,})$/.test(line)))
+    .toEqual(["Profile", "Summary", "Experience", "Education", "CERTIFICATIONS", "PROJECTS", "LANGUAGES"]);
+  // Repeated parts and entries beyond the saved sections are ignored.
+  expect(placements({ layout: [...layout, ...layout], sections: [{ label: "A", value: "" }] }).map(row => row.part))
+    .toEqual(["summary", "skills", "sections", "experience", "education"]);
+  const template = { ...fields.template, layout: structuredClone(layout) };
+  removeSection(template, 0);
+  expect(placements(template).map(({ part, index }) => part === "sections" ? template.sections[index].label : part))
+    .toEqual(["summary", "skills", "experience", "PROJECTS", "education", "LANGUAGES"]);
+  expect(hasResumeContent({ companies: [], template: { ...emptyTemplate(), layout } })).toBe(false);
+});
+
+test("a backup keeps the section order", () => {
+  const { template, companies } = normalizeImport(careers.zh.text).fields;
+  const row = JSON.parse(JSON.stringify({ resumeId: "synthetic", template, companies, revision: 0, versions: [] }));
+  expect(savedDraft.parse(row)).toEqual(row);
+  delete row.template.layout;
+  expect(savedDraft.parse(row)).toEqual(row);
+});
+
+test("exports join only untouched line breaks from the source page", () => {
+  expect(storyText({ wording: "把周期缩短\n到 2 天", excerpt: "• 把周期缩短\n到 2 天" })).toBe("把周期缩短到 2 天");
+  expect(storyText({ wording: "Cut cycles\n  to 2 days", excerpt: "- Cut cycles\n  to 2 days" })).toBe("Cut cycles to 2 days");
+  expect(storyText({ wording: "Cut cycles\nin half", excerpt: "- Cut cycles\n  to 2 days" })).toBe("Cut cycles\nin half");
+});

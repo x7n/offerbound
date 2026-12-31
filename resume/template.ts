@@ -1,7 +1,9 @@
 import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { dutyLabel, isPersonName, isPlace, roleSummaryLabel, sectionKind, toolLabel } from "./chinese.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
+export const orderedParts = z.enum(["summary", "skills", "experience", "education", "sections"]);
 export const template = z.object({
   name: z.string(),
   email: z.string(),
@@ -18,8 +20,41 @@ export const template = z.object({
     dates: z.string(), location: z.string(), details: z.string(),
   })).optional(),
   sections: z.array(pair),
+  // Source order and headings. The nth "sections" entry places sections[n].
+  // Resumes saved without it keep the standard order.
+  layout: z.array(z.object({ part: orderedParts, title: z.string() })).optional(),
 });
 export type Template = z.infer<typeof template>;
+
+const standardParts = ["summary", "skills", "experience", "education"] as const;
+export type Placement = { part: z.infer<typeof orderedParts>; title: string; index: number };
+
+// Resolve the saved order against current content. A part added later takes its
+// standard place, and a new custom section goes last.
+export function placements({ layout = [], sections }: Pick<Template, "layout" | "sections">): Placement[] {
+  const rows: Placement[] = [];
+  let index = 0;
+  for (const { part, title } of layout) {
+    if (part === "sections") {
+      if (index < sections.length) rows.push({ part, title: "", index: index++ });
+    } else if (!rows.some(row => row.part === part)) rows.push({ part, title, index: 0 });
+  }
+  standardParts.forEach((part, i) => {
+    if (rows.some(row => row.part === part)) return;
+    const before = rows.findLastIndex(row => (standardParts.slice(0, i) as string[]).includes(row.part));
+    rows.splice(before + 1, 0, { part, title: "", index: 0 });
+  });
+  while (index < sections.length) rows.push({ part: "sections", title: "", index: index++ });
+  return rows;
+}
+
+// Keep the remaining sections in place when one is removed.
+export function removeSection(template: Template, index: number) {
+  template.sections.splice(index, 1);
+  let seen = 0;
+  const at = template.layout?.findIndex(row => row.part === "sections" && seen++ === index) ?? -1;
+  if (at >= 0) template.layout!.splice(at, 1);
+}
 
 function markdownHeading(line: string) {
   if (/^#{1,6}\s/.test(line.trim())) return clean(line).replace(/:$/, "").trim();
@@ -77,7 +112,7 @@ function contactValues(bit: string) {
 
 function contactPart(raw: string) {
   const bit = clean(raw).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2");
-  const match = bit.match(/^([^:@[]{1,48}):\s*(?!\/\/)(.+)$/);
+  const match = bit.match(/^([^:：@[]{1,48})[:：]\s*(?!\/\/)(.+)$/);
   const label = match?.[1].trim() ?? "";
   return {
     label, value: match?.[2] ?? bit, link: linkLabels.has(label.toLowerCase()),
@@ -86,7 +121,7 @@ function contactPart(raw: string) {
 }
 
 function candidateName(value: string) {
-  return !hasRole(value) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(value);
+  return isPersonName(value) || !hasRole(value) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(value);
 }
 
 const separator = /\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d)/i;
@@ -155,7 +190,7 @@ function readContact(result: Template, line: string, first: boolean) {
     if (phone) result.phone ||= phone;
     for (const [position, part] of fragments.entries()) {
       const namePosition = first && !index && !position && bit.startsWith(part);
-      const city = part.match(cityState)?.[1];
+      const city = isPlace(part) ? part : part.match(cityState)?.[1];
       if (!result.location && city && (!namePosition || result.name || city.split(/\s+/).length <= 2))
         result.location = part;
       else if (namePosition && candidateName(part))
@@ -164,13 +199,21 @@ function readContact(result: Template, line: string, first: boolean) {
   }
 }
 
+// Supporting sections that a scan or evaluation may include. Match on the
+// kind so a section keeps the candidate's own label.
+export function supportingKind(label: string) {
+  const known = sectionKind(label);
+  if (known) return known;
+  return label.toLowerCase();
+}
+
 const skillLabel = /\b(?:skills|technical|leadership|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
 
 const formattedSkill = /^\*\*([^:*]+):\*\*\s+(.+)$/;
 
 export function skillPair(row: string) {
   const value = row.replace(bullet, "").trim();
-  const match = value.match(formattedSkill) ?? value.match(/^([^:]{1,60}):\s*(.+)$/);
+  const match = value.match(formattedSkill) ?? value.match(/^([^:：]{1,60})[:：]\s*(.+)$/);
   return { label: match?.[1] ?? "", value: match?.[2] ?? value };
 }
 
@@ -181,19 +224,30 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
   const ranges = [...blocks, ...assignments];
   const work = new Map(ranges.map(({ start, end }) => [start, end]));
   let section = "profile";
+  let sourceHeading = "";
   let content: string[] = [];
+  const layout: NonNullable<Template["layout"]> = [];
+  function place(part: z.infer<typeof orderedParts>, title = "") {
+    if (part === "sections" || !layout.some(row => row.part === part)) layout.push({ part, title });
+  }
   function flush() {
     const value = content.join("\n").trim();
     content = [];
     if (!value || section === "experience") return;
-    if (/^(professional )?summary$/i.test(section) && !result.summary)
+    if (/^(professional )?summary$/i.test(section) && !result.summary) {
       result.summary = value;
-    else if (/^education$/i.test(section) && !result.education)
+      place("summary", sourceHeading);
+    } else if (/^education$/i.test(section) && !result.education) {
       result.education = value;
-    else if (/^(technical )?skills$/i.test(section)) {
+      place("education", sourceHeading);
+    } else if (/^(technical )?skills$/i.test(section)) {
       for (const row of value.split("\n"))
         if (row.trim()) result.skills.push(skillPair(row));
-    } else result.sections.push({ label: section, value });
+      place("skills", sourceHeading);
+    } else {
+      result.sections.push({ label: section, value });
+      place("sections");
+    }
   }
   const lines = text.split(/\r?\n/);
   const first = lines.findIndex((line) => line.trim());
@@ -203,6 +257,7 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
     const end = work.get(index);
     if (end !== undefined) {
       flush();
+      place("experience", section === "experience" ? sourceHeading : "");
       index = end - 1;
       section = "experience";
       continue;
@@ -237,6 +292,7 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
         if (skills) {
           flush();
           result.skills.push({ label: "", value: group.trim() });
+          place("skills", sourceHeading);
         } else content.push(group);
         index = end;
         continue;
@@ -245,11 +301,14 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
     const skill = summary && line.replace(bullet, "").match(formattedSkill);
     if (skill && skillLabel.test(skill[1])) {
       result.skills.push({ label: skill[1], value: skill[2] });
+      place("summary", sourceHeading);
+      place("skills");
       continue;
     }
     if (title) {
       flush();
       section = title;
+      sourceHeading = clean(line).replace(/[:：]$/, "").trim();
       continue;
     }
     if (!/^(profile|contact)$/i.test(section)) {
@@ -266,6 +325,7 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
     else readContact(result, line, index === first);
   }
   flush();
+  if (layout.length) result.layout = layout;
   return result;
 }
 
@@ -273,10 +333,16 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
 // intact, but never turn a project heading, date or tool list into a claim.
 const contextLabel = /^(?:products?|domains?|projects?|tools|technologies|tech(?:nology)? stack)(?:\s*\/\s*(?:products?|domains?|projects?|tools|technologies))*$/i;
 
+const dutyHeading = /^(?:(?:key|main|selected|core) )?(?:responsibilities|achievements|accomplishments|contributions|highlights)$/i;
+
 function listContext(row: string) {
   const value = row.replace(bullet, "").trim();
   const prefix = value.match(/^[*_~`]{0,3}([^:：*_~`]+)[*_~`]{0,3}[:：][*_~`]{0,3}/);
-  const label = prefix?.[1] ?? headingValue(value);
+  const label = prefix?.[1].trim() ?? headingValue(value);
+  if (toolLabel.test(label)) return "tools";
+  // Text after a duty label is a claim. Only a bare label is context.
+  const bare = headingValue(value);
+  if (dutyLabel.test(bare) || dutyHeading.test(bare)) return "context";
   if (!contextLabel.test(label)) return;
   if (prefix && contextJob(value.slice(prefix[0].length).trim())) return "job";
   return /\b(?:tools|technologies|tech(?:nology)? stack)\b/i.test(label) ? "tools" : "context";
@@ -303,6 +369,11 @@ function listLabel(row: string, tools: boolean, supportingAction = false) {
 
 // Explicit role context is neither a contribution nor a resume-level section.
 export function roleDetail(row: string) {
+  const chinese = row.replace(bullet, "").trim().match(/^(?:\*\*)?([^:：*]{2,8})(?:\*\*)?[:：](?:\*\*)?\s*(\S.*)$/);
+  if (chinese && safeLine(row)) {
+    if (toolLabel.test(chinese[1])) return { field: "skills", value: chinese[2].trim() };
+    if (roleSummaryLabel.test(chinese[1])) return { field: "summary", value: chinese[2].trim() };
+  }
   const match = row.trim().match(/^(?:\*\*)?(role summary|skills used|role skills|tools|technologies|tech stack)(?:\*\*)?:(?:\*\*)?\s*(.+)$/i);
   if (!match || !match[2].replace(/\*/g, "").trim() || (!safeLine(row) && !/^role summary$/i.test(match[1])) || contextJob(match[2])) return;
   return { field: /^role summary$/i.test(match[1]) ? "summary" : "skills", value: match[2].trim() };
@@ -379,7 +450,8 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       }
       if (i > end) structured = true;
       body.push(row);
-    } else if (i === end && body.at(-1) === lines[i - 1] && continuesBullet(lines[i - 1], row)) {
+    } else if (i === end && body.at(-1) === lines[i - 1] && continuesBullet(lines[i - 1], row) &&
+        !startsRole(lines, start, i)) {
       body.push(row);
     } else break;
     end = i + 1;

@@ -4,7 +4,7 @@ import type { Rubric } from "./rubric";
 import { useState } from "react";
 import { profileLabel, providers, type Provider } from "../agents";
 import { defaultModel, modelConsentKey, type Workspace } from "../plan";
-import { readTemplate } from "./template";
+import { readTemplate, supportingKind } from "./template";
 import { sourceFacts } from "./protocol";
 import { bullet, safeLine, safeRoleLine } from "./roles";
 import {
@@ -185,7 +185,7 @@ export function prepare(
       const pair = t[part][i];
       if (
         part === "sections" &&
-        !/^(projects|awards|certifications|languages)$/i.test(pair.label)
+        !/^(projects|awards|certifications|languages)$/.test(supportingKind(pair.label))
       )
         continue;
       if (part === "skills") {

@@ -28,11 +28,14 @@ export async function pdf(lines: Paragraphs) {
   ]);
   const doc = new PDFDocument({ size: "LETTER", margin, font: "" });
   const blob = toBlob(doc);
-  const width = doc.page.width - 2 * margin;
+  const pageWidth = doc.page.width - 2 * margin;
+  const hanging = 12;
   const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
   const rows = lines.flatMap(line => line.text.split("\n").map((text, index) => ({
     ...line, text: text || " ", before: index === 0 ? line.before : 0,
-  }))).flatMap(({ text, size, bold, before, color }) => {
+    marker: line.bullet && index === 0,
+  }))).flatMap(({ text, size, bold, before, color, bullet, marker }) => {
+    const width = pageWidth - (bullet ? hanging : 0);
     const primary = bold ? strong : regular;
     const fallback = bold ? strongSC : regularSC;
     doc.fontSize(size);
@@ -73,7 +76,8 @@ export async function pdf(lines: Paragraphs) {
     return groups.map((runs, index) => {
       const spacing = index === 0 ? before : 0;
       const height = Math.max(...runs.map(run => doc.font(run.bytes).currentLineHeight(true)));
-      return { runs, size, color, bold, height, before: spacing, required: spacing + height };
+      return { runs, size, color, bold, height, before: spacing, required: spacing + height,
+        indent: bullet ? hanging : 0, marker: marker && index === 0 };
     });
   });
 
@@ -84,11 +88,13 @@ export async function pdf(lines: Paragraphs) {
     const together = row.required + rows[i + 1].required;
     if (row.bold && together <= available) row.required = together;
   }
-  for (const { runs, size, color, height, before, required } of rows) {
+  for (const { runs, size, color, height, before, required, indent, marker } of rows) {
     if (doc.y > margin && doc.y + required > doc.page.height - margin)
       doc.addPage();
     if (doc.y > margin) doc.y += before;
     doc.fontSize(size).fillColor("#" + color);
+    if (marker) doc.font(regular.bytes).text("•", { lineBreak: false });
+    doc.x = margin + indent;
     for (const { bytes, text } of runs)
       doc.font(bytes).text(text, { lineBreak: false });
     doc.x = margin;
