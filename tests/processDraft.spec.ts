@@ -2016,7 +2016,8 @@ test("focus notes under a counted heading do not trigger choice or order checks"
     });
   for (const heading of ["Onsite 2 rounds each 60 mins", "Onsite: 2 rounds"])
     for (const note of ["(PM or design)", "(first principles)", "(design, then code)", "(after an incident)",
-      "(no coding)", "(no leetcode)", "(without IDE)", "(not a whiteboard)"]) {
+      "(no coding)", "(no leetcode)", "(without IDE)", "(not a whiteboard)",
+      "(skip-level)", "(skip level)", "(coding not required)", "(laptop not needed)"]) {
       const lines = ["Coding " + note, "Leadership"];
       for (const sources of [lines, ["Coding", "Leadership"]]) {
         const result = resolveProcess(heading + "\n" + lines.join("\n"), {
@@ -2028,7 +2029,9 @@ test("focus notes under a counted heading do not trigger choice or order checks"
     }
   const counted = "Onsite 2 rounds each 60 mins";
   for (const heading of [counted, "Onsite: 2 rounds"])
-    for (const note of ["(cancelled)", "(canceled)", "(not required)", "(no longer happening)", "(isn’t needed)", "(skipped)"])
+    for (const note of ["(cancelled)", "(canceled)", "(not required)", "(no longer happening)", "(isn’t needed)", "(skipped)",
+      "(no longer part of the loop)", "(not part of the onsite)", "(won't be held)", "(isn't being held)",
+      "(will not be required)", "(is not required)"])
       expect(reject(heading, ["Coding " + note, "Leadership"])).toBe("choice");
   expect(reject(counted, ["Coding (PM or design) or Design", "Leadership"])).toBe("choice");
   expect(reject(counted, ["Coding (30min or 45min)", "Leadership"])).toBeDefined();

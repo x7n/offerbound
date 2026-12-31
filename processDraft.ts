@@ -503,7 +503,7 @@ function skippedItems(text: string, first: RegExpMatchArray) {
 }
 
 const excludedRound =
-  /\b(?:cancell?ed|removed|skip(?:ped)?|omitted|excluded|(?:not|no longer|\w+n['’]t) (?:required|needed|happening|included))\b/i;
+  /^\s*\(\s*(?:cancell?ed|removed|skip(?:ped)?(?![ -]level)|omitted|excluded|(?:(?:is |will )?not|no longer|\w+n['’]t) (?:be |being )?(?:required|needed|happening|included|held|part of))\b/i;
 
 // "(PM or design)" and "(no coding)" describe a round, but "(cancelled)" excludes it.
 function descriptive(note: string) {

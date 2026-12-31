@@ -69,7 +69,7 @@ const causes: Record<ProcessCause | "changed", string> = {
   group: "The agent’s draft grouped rounds in a way your description does not show.",
   choice: "The description includes alternatives or excluded rounds, so the draft could not tell which ones apply.",
   order: "The description mentions an order or sequence that the draft does not show.",
-  timing: "The agent’s draft used a time your description does not clearly give to that round.",
+  timing: "The description includes a time that the draft could not match to a round.",
 };
 type Draft = {
   copied?: boolean;

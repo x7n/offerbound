@@ -33,7 +33,9 @@ Under a heading with a round count, notes are descriptive. Wording such as
 “(PM or design)”, “(first principles)” or “(no coding)” is kept verbatim and is
 not read as an alternative, an order or an excluded round. A note that excludes
 the round itself, such as “(cancelled)” or “(not required)”, still rejects the
-draft, and text outside the notes is still checked.
+draft, and text outside the notes is still checked. The check recognizes only
+common wording at the start of a note, and the note always stays in the round
+name for review.
 
 New onsite groups default to **Parallel**, which does not claim a sequence.
 
@@ -50,7 +52,7 @@ request has no code and points to the local agent instead.
 | `group` | The description does not show the returned grouping. |
 | `choice` | The description has alternatives or excluded rounds. |
 | `order` | The description mentions an order or sequence that the draft does not show. |
-| `timing` | A time cannot be tied to one round. |
+| `timing` | The description includes a time that the draft could not match to a round. |
 
 ## Issue 85 findings
 
