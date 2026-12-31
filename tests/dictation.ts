@@ -65,3 +65,34 @@ export const sentenceDraft = {
     },
   ],
 };
+
+export const typedList = `30 min recruiter screen
+virtual on-site 6 rounds each 60 mins
+two system design (product engineer focus) interviews
+2 behavioral interviews(people management strategy)
+ business partner (PM/Design)
+ In-experience interview (project dive deep)`;
+
+export const typedDraft = {
+  stages: [
+    { name: "recruiter screen", rounds: [{ source: "30 min recruiter screen", type: "Recruiter" }] },
+    {
+      name: "virtual on-site",
+      rounds: [
+        { source: "two system design (product engineer focus) interviews", type: "System design" },
+        { source: "2 behavioral interviews(people management strategy)", type: "Behavioral" },
+        { source: "business partner (PM/Design)", type: "Cross-functional" },
+        { source: "In-experience interview (project dive deep)", type: "Other" },
+      ],
+    },
+  ],
+};
+
+export const typedRounds = [
+  "system design (product engineer focus) interviews",
+  "system design (product engineer focus) interviews",
+  "behavioral interviews(people management strategy)",
+  "behavioral interviews(people management strategy)",
+  "business partner (PM/Design)",
+  "In-experience interview (project dive deep)",
+];

@@ -30,6 +30,9 @@ import {
   specialties,
   resolveProcess,
   recoverProcess,
+  rejectedProcess,
+  processCause,
+  type ProcessCause,
 } from "./processDraft";
 import styles from "./ProcessEditor.module.css";
 
@@ -55,10 +58,19 @@ const missingModel =
 const result = z.strictObject({ feedback: processOutput, usage });
 const draftEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("started") }),
-  z.strictObject({ type: z.literal("failed"), usage }),
+  z.strictObject({ type: z.literal("failed"), usage, cause: processCause.optional() }),
   z.strictObject({ type: z.literal("process"), draft: processOutput }),
   z.strictObject({ type: z.literal("complete"), data: result }),
 ]);
+const causes: Record<ProcessCause | "changed", string> = {
+  changed: "The agent dropped or changed rounds it had already returned.",
+  format: "The agent returned an empty or unreadable draft.",
+  quote: "The agent’s draft used wording that is not in your description, or listed it out of order.",
+  group: "The agent’s draft grouped rounds in a way your description does not show.",
+  choice: "The description includes alternatives or excluded rounds, so the draft could not tell which ones apply.",
+  order: "The agent’s draft did not match the order in your description.",
+  timing: "The agent’s draft used a time your description does not clearly give to that round.",
+};
 type Draft = {
   copied?: boolean;
   stages: Stage[];
@@ -807,6 +819,7 @@ export function ProcessEditor({
     }
     setRunning({ useLocal: local ? useLocal : undefined });
     let failure = "The agent request failed.";
+    let cause: keyof typeof causes | undefined;
     try {
       if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
         throw Error();
@@ -829,15 +842,18 @@ export function ProcessEditor({
         failure = "The agent draft could not be verified.";
         if (feedback) throw Error();
         const event = draftEvent.parse(value);
-        if (event.type === "failed") throw Error();
+        if (event.type === "failed") {
+          cause = event.cause;
+          if (!cause) failure = "The agent did not return a draft.";
+          throw Error();
+        }
         if (event.type === "complete") feedback = event.data.feedback;
         if (event.type === "process") {
-          previous = materialize(
-            coach.description,
-            resolveProcess(coach.description, event.draft, true),
-            previous,
-          );
+          const resolved = resolveProcess(coach.description, event.draft, true);
+          cause = resolved ? "changed" : (rejectedProcess(coach.description, event.draft) ?? "group");
+          previous = materialize(coach.description, resolved, previous);
           setDraft(previous);
+          cause = undefined;
         }
         failure = "The agent response was incomplete.";
       }
@@ -854,6 +870,7 @@ export function ProcessEditor({
         failure = "The agent omitted part of the list.";
         throw Error();
       }
+      cause = resolved ? "changed" : rejectedProcess(coach.description, feedback);
       setDraft(materialize(coach.description, resolved, previous));
     } catch {
       if (controller.signal.aborted) return;
@@ -863,7 +880,9 @@ export function ProcessEditor({
       setError(
         changed
           ? "Your workspace changed. Check the description and try again."
-          : "Could not verify a draft. Check the local agent, revise the description or build manually.",
+          : cause
+            ? `Could not verify a draft. ${causes[cause]} Your description is unchanged. Try again or build manually.`
+            : `${failure} Your description is unchanged. Check the local agent, then try again or build manually.`,
       );
     } finally {
       events.off("routeChangeStart", cancelOnNavigation);

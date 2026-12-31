@@ -1,7 +1,7 @@
 import { guideOutput, readGuide } from "../resume/guideProtocol.ts";
 import { checkMessage, checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
 import { processInstructions, processInput } from "./processRunbook.ts";
-import { processOutput } from "../processDraft.ts";
+import { processOutput, rejectedProcess } from "../processDraft.ts";
 import { designFinding } from "../design.ts";
 import { compose, composeRefinement, refineOutput, composeSummary, instructionsForRewrite, rewriteMessage, summaryOutput, rewriteOutput, type RewriteRequest, type RewriteTask } from "../resume/rewrite.ts";
 import {
@@ -96,7 +96,12 @@ function validated(
             : task.kind === "resumeRewrite"
               ? (!("section" in task) ? compose(task, value) : task.section === "story" ? composeRefinement(task, value) : composeSummary(task, value))?.result
               : validateOutput(task, value);
-    return output ? { feedback: output, usage: counts } : { usage: counts };
+    if (output) return { feedback: output, usage: counts };
+    const cause =
+      task.kind === "process" && value !== undefined
+        ? rejectedProcess(task.description, value)
+        : undefined;
+    return { usage: counts, ...(cause && { cause }) };
   }
   const parsed = feedback.safeParse(value);
   return parsed.success

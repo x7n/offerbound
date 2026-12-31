@@ -1,8 +1,8 @@
-import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList } from "./dictation";
+import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList, typedList, typedDraft, typedRounds } from "./dictation";
 import { project } from "../local/progress";
 import { test, expect } from "@playwright/test";
 import { coaching, validateCoach } from "../coaching";
-import { parseRound, resolveProcess, recoverProcess } from "../processDraft";
+import { parseRound, resolveProcess, recoverProcess, rejectedProcess } from "../processDraft";
 
 test("standalone timing corrections flag conflicting minutes in drafts", () => {
   const source = "Phone screen";
@@ -1924,4 +1924,78 @@ test("repeated shared declarations agree before a timed group is published", () 
       }
     }
   }
+});
+
+test("a typed list keeps every counted round, focus note and shared time", () => {
+  const [screen, onsite] = typedDraft.stages;
+  const shortened = ["two system design", "2 behavioral interviews", "business partner", "In-experience interview"]
+    .map((source, i) => ({ ...onsite.rounds[i], source }));
+  for (const newline of ["\n", "\r\n"]) {
+    const description = typedList.replace(/\n/g, newline);
+    const results = [recoverProcess(description)];
+    for (const name of [onsite.name, "virtual on-site 6 rounds", "virtual on-site 6 rounds each 60 mins"])
+      for (const rounds of [onsite.rounds, shortened])
+        for (const partial of [true, false])
+          results.push(resolveProcess(description, { stages: [screen, { name, rounds }] }, partial));
+    for (const result of results) {
+      expect(result?.notes).toEqual([]);
+      expect(result?.stages.map(stage => stage.name)).toEqual(["recruiter screen", "virtual on-site"]);
+      expect(result?.stages[0].interviews.map(row => [row.name, row.minutes])).toEqual([["recruiter screen", 30]]);
+      expect(result?.stages[1].interviews.map(row => row.name)).toEqual(typedRounds);
+      expect(result?.stages[1].interviews.map(row => row.minutes)).toEqual(Array(6).fill(60));
+    }
+  }
+});
+
+test("a counted heading applies only certain per-round times", () => {
+  const sources = ["Coding (Python)", "Design", "Leadership"];
+  const resolve = (heading: string, names = sources, list = sources) => {
+    const description = "30 min recruiter screen\nOnsite " + heading + "\n" + list.join("\n ");
+    return resolveProcess(description, { stages: [
+      typedDraft.stages[0],
+      { name: "Onsite", rounds: names.map(source => ({ source, type: "Other" })) },
+    ] });
+  };
+  const times = (...args: Parameters<typeof resolve>) =>
+    resolve(...args)?.stages[1].interviews.map(row => row.minutes);
+  for (const heading of ["3 rounds each 60 mins", "3 rounds, 60 min each", "with three rounds, each 1 hour",
+    "(3 rounds, each 60 mins)", "- 3 interviews, each round is 60 minutes:"])
+    expect(times(heading)).toEqual([60, 60, 60]);
+  for (const heading of ["3 rounds each 45-60 mins", "3 rounds each 1-2 hours", "3 rounds each 60 mins or 45 mins"]) {
+    expect(times(heading)).toEqual([undefined, undefined, undefined]);
+    expect(resolve(heading)?.notes.join(" ")).toContain("Confirm the duration for Onsite");
+  }
+  expect(times("3 rounds")).toEqual([undefined, undefined, undefined]);
+  expect(resolve("3 rounds each about 60 mins")?.notes.join(" ")).toContain("Confirm the estimate");
+  for (const heading of ["3 rounds total 60 mins", "2-3 rounds each 60 mins", "no 3 rounds each 60 mins", ""])
+    expect(resolve(heading)).toBeUndefined();
+  const own = ["Coding (45 min)", "Design", "Leadership"];
+  expect(times("3 rounds each 60 mins", own, own)).toEqual([45, 60, 60]);
+  expect(resolve("4 rounds each 60 mins")?.notes.join(" ")).toContain("stated 4 rounds");
+  expect(resolve("3 rounds each 60 mins", ["Coding (Python)", "Leadership"])?.notes.join(" ")).toContain("missing");
+  // A numbered note may list the counted interviews, so never repeat it.
+  const listed = ["two interviews (one coding, one design)", "Leadership"];
+  expect(times("3 rounds each 60 mins", listed, listed)).toHaveLength(2);
+});
+
+test("local line recovery requires known interviews that match the stated count", () => {
+  const list = "Onsite 3 rounds each 60 mins\n";
+  expect(recoverProcess(list + "- coding\n- system design\n- behavioral")?.stages[0].interviews).toHaveLength(3);
+  for (const rest of ["coding\nsystem design", "coding\nsystem design\nbehavioral\nhiring manager call",
+    "coding\nsystem design\nlunch", "coding\nsystem design or behavioral\nbehavioral"])
+    expect(recoverProcess(list + rest)).toBeUndefined();
+  expect(recoverProcess("Onsite\ncoding")).toBeUndefined();
+});
+
+test("a rejected draft reports a fixed cause without agent text", () => {
+  const cause = (description: string, ...sources: string[]) => rejectedProcess(description, {
+    stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+  });
+  expect(rejectedProcess("Coding", { stages: [] })).toBe("format");
+  expect(cause("Onsite: Coding", "Invented")).toBe("quote");
+  expect(cause("Onsite\nCoding\nDesign", "Coding", "Design")).toBe("group");
+  expect(cause("Onsite: Coding or Design", "Coding", "Design")).toBe("choice");
+  expect(cause("Onsite: Coding and Design in sequence", "Coding", "Design")).toBe("order");
+  expect(cause("Onsite: Coding 30 min?", "Coding 30 min")).toBe("timing");
+  expect(rejectedProcess(typedList, typedDraft)).toBeUndefined();
 });
