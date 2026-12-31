@@ -89,10 +89,16 @@ export function useReviewChecks(
     record.draft.receipts.some((r) => r.id === saved.requestId)
       ? saved
       : undefined;
+  // A new bundled default changes neither the evidence nor the user's rules.
+  // Show a saved rewrite result under its own Runbook, but never reuse it.
+  const savedDefault = workspace.plan.documents?.[evaluationFile] ? undefined : previous?.document;
+  const shownPins = useMemo(() => savedDefault
+    ? pinnedRewrites(record.draft, {...task, document: savedDefault}, activeDocument(workspace.plan.documents, rewriteFile)).passes
+    : pins, [savedDefault, pins, record.draft, task, workspace.plan.documents]);
   const priorRecords = previous && validateChecks(historical ?? task, { records: previous.records }, false,
     {savedVersion:previous.version})?.records.filter(row =>
     !missingContributions.has(row.itemId) &&
-    (!!historical || row.itemId !== previous.validatedRewrite?.itemId || pins.has(row.itemId)));
+    (!!historical || row.itemId !== previous.validatedRewrite?.itemId || shownPins.has(row.itemId)));
   const records = live?.records ?? priorRecords;
   // A Settings change must not change coverage midway through a run.
   const plannedItems = model ? planned.flatMap(request => request.task.items) : task.items;

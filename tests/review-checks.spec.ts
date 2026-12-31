@@ -2042,6 +2042,65 @@ test("a missing report is explained and evaluations in the earlier format stay a
   await expect(page.locator(".report")).toHaveCount(0);
 });
 
+test("a rewrite evaluated under the previous default opens unchanged after the default updates", async ({ page }) => {
+  await upload(page);
+  const task = await start(page);
+  const records = outcomes(task);
+  const complete = (feedback: unknown) => push(page, { type: "complete", data: { feedback, usage: {} } }, true);
+  await complete({ records });
+  const role = task.items[0];
+  const { storyId, fields: [{ text }] } = role.stories![0];
+  const answer = "The checks caught missing deployment keys.";
+  const region = page.locator(".role-review li").filter({ hasText: "Story 1" });
+  await region.getByText("Help me rewrite").click();
+  await region.getByRole("textbox").fill(answer);
+  await region.getByRole("checkbox").check();
+  await start(page, "Approve and draft rewrite", 2);
+  await complete({ roleId: role.roleId, storyId, safe: true, question: null, passages: [text, answer] });
+  await expect.poll(() => page.evaluate(() => (window as Harness & typeof globalThis).calls.length)).toBe(3);
+  const recheck = await page.evaluate(() => (window as Harness & typeof globalThis).calls[2]);
+  const verdict = "Clear remit and distinct work.";
+  const rows = recheck.items.map(pass);
+  rows[0].review!.verdict = verdict;
+  await complete({ records: rows });
+  await region.getByText("Apply to working draft").click();
+  await expect(page.locator(".check-bar")).toContainText("5/5 checked");
+  await page.getByText("Save resume", { exact: true }).click();
+  await expect(page.getByText("Open resume", { exact: true })).toBeVisible();
+  // The same saved evaluation, as written while v7 was the bundled default.
+  const document = { filename: evaluationFile, version: 7, markdown: versions(undefined, evaluationFile)[6] };
+  await page.evaluate(document => new Promise<void>(resolve => {
+    const db = indexedDB.open("offerbound-resumes");
+    db.onsuccess = () => {
+      const tx = db.result.transaction("drafts", "readwrite");
+      const cursor = tx.objectStore("drafts").openCursor();
+      cursor.onsuccess = () => {
+        const entry = cursor.result!;
+        const saved = entry.value.evaluation;
+        delete saved.report;
+        saved.document = document;
+        saved.snapshot = JSON.stringify({ ...JSON.parse(saved.snapshot), document });
+        entry.update(entry.value);
+      };
+      tx.oncomplete = () => { db.result.close(); resolve(); };
+    };
+  }), document);
+  await page.reload();
+  await controlProvider(page);
+  await page.getByText("Open resume", { exact: true }).click();
+  const bar = page.locator(".check-bar");
+  await expect(bar).toContainText("resume-evaluation.md v7");
+  await expect(bar).toContainText("5/5 checked · 2/2 roles");
+  await expect(page.locator(".review-role").first()).toContainText(verdict);
+  await expect(page.getByText(/Evidence changed/)).toHaveCount(0);
+  // The new rules have not checked this rewrite, so its pass is not reused.
+  await expect(page.getByText(/Keeping 1 validated rewrite/)).toHaveCount(0);
+  const again = await start(page, "Evaluate again");
+  expect(again.document?.version).toBe(8);
+  await complete({ records: outcomes(again) });
+  await expect(page.locator(".role-review").first()).toContainText("Which release step became easier?");
+});
+
 test("Refine Story 3 checks only its role and applies only the confirmed story", async ({page}) => {
   const original = "Automated release checks.";
   const answer = "The checks caught missing deployment keys.";
