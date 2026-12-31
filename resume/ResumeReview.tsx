@@ -702,7 +702,8 @@ export function ResumeReview({
   }, [follow, scanning, setFollow]);
   return (
     <div className="resume-review" onFocusCapture={event=>{
-      if(checks?.live && event.target.closest("section, [role=tablist]")) setFollow(false);
+      if ((activity && event.target.closest("section summary")) ||
+          (checks?.live && event.target.closest("section, [role=tablist]"))) setFollow(false);
     }} onClickCapture={event => {
       if (event.target instanceof Element) {
         const link = event.target.closest<HTMLAnchorElement>('a[href^="#"]');
