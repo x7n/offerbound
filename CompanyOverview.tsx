@@ -2,9 +2,8 @@ import Link from "next/link";
 import { useLocalDate, useLocalTime } from "./LocalDate";
 import {
   activeApplication,
-  activeInterview,
   applicationLabel,
-  compareSlots,
+  nextAppointment,
   scheduleLabels,
 } from "./interviews";
 import {
@@ -31,15 +30,9 @@ export function CompanyOverview({
   const today = useLocalDate();
   const now = useLocalTime();
   const active = company.applications?.filter(activeApplication) ?? [];
-  const next = active
-    .flatMap((app) =>
-      app.schedule
-        .filter((item) => activeInterview(app, item, today, now))
-        .map((item) => ({ app, item })),
-    )
-    .sort((a, b) => compareSlots(a.item, b.item))[0];
+  const next = nextAppointment(company, navigation.plan, today, now);
   const date =
-    next && new Date(next.item.date + "T" + (next.item.time ?? "12:00"));
+    next && new Date(next.schedule.date + "T" + (next.schedule.time ?? "12:00"));
   const applications = targetUrl(company) + "&view=Applications";
   const applicationUrl = (id: string, role: string) =>
     applications + "&role=" + role + "&application=" + id;
@@ -96,18 +89,18 @@ export function CompanyOverview({
     <>
       {next && date && (
         <section className={"panel " + styles.hero}>
-          <time dateTime={next.item.date}>
+          <time dateTime={next.schedule.date}>
             {date.toLocaleString("en-US", { month: "short" })}
             <b>{date.getDate()}</b>
             {date.getFullYear()}
           </time>
           <div>
             <span className="caption">Next interview</span>
-            <h2>{scheduleLabels(company, next.app, next.item).name}</h2>
+            <h2>{scheduleLabels(company, next.app, next.schedule).name}</h2>
             <p>
               {roleLabel(company, next.app.role)} ·{" "}
               {date.toLocaleString(undefined, { weekday: "long" })} ·{" "}
-              {next.item.time ?? "Time pending"}
+              {next.schedule.time ?? "Time pending"}
             </p>
             <small>{applicationLabel(company, next.app)}</small>
           </div>
@@ -116,7 +109,7 @@ export function CompanyOverview({
             href={
               applicationUrl(next.app.id, next.app.role) +
               "&interview=" +
-              next.item.id
+              next.schedule.id
             }
           >
             Open round →

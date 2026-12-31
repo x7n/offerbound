@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+export function boardFromUrl(url: string) {
+  return /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([a-z0-9_-]{1,100})\/?$/i.exec(
+    url.trim(),
+  )?.[1];
+}
+
 export function source(board: string, id: number) {
   return `https://job-boards.greenhouse.io/${board}/jobs/${id}`;
 }

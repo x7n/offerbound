@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseBoard, publicJSON } from "./greenhouse";
+import { boardFromUrl, parseBoard, publicJSON } from "./greenhouse";
 import { normalizeName, roleKey } from "./NameLookup";
 import { recordSubmission } from "./resume/store";
 import { SubmittedResume, VersionPicker } from "./SubmittedResume";
@@ -455,10 +455,7 @@ function OfficialListings(ctx: Context) {
   const [results, setResults] = useState<Listing[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const board =
-    /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([a-z0-9_-]{1,100})\/?$/i.exec(
-      url.trim(),
-    )?.[1];
+  const board = boardFromUrl(url);
   const savedSources = useMemo(() => {
     const saved = new Set<string>();
     for (const company of ctx.plan.companies) {

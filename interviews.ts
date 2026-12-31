@@ -414,6 +414,42 @@ export function questionBank(plan: Plan, company?: Company) {
   return [...records.values()];
 }
 
+function roundPractice(company: Company, roleId: string, roundId: string, records: ReturnType<typeof history>) {
+  const links = new Set(
+    company.reuse?.filter((l) => l.round === roundId).map((l) => l.attempt),
+  );
+  const attempts = records.filter(
+    (p) =>
+      (p.company === company.id && p.role === roleId && p.round === roundId) ||
+      links.has(p.id),
+  );
+  const draft = company.practice?.find((p) => p.round === roundId && p.paused);
+  const draftPrompt =
+    draft?.prompt ??
+    company.sessions?.find(
+      (s) => !s.finished && s.round === roundId && s.role === roleId,
+    )?.question.text;
+  return { attempts, draft, draftPrompt };
+}
+
+export function nextAppointment(company: Company, plan: Plan, today: string, now: string) {
+  const tied: { app: Application; schedule: Scheduled }[] = [];
+  for (const app of company.applications ?? []) {
+    for (const schedule of app.schedule) {
+      if (!activeInterview(app, schedule, today, now)) continue;
+      const order = compareSlots(schedule, tied[0]?.schedule);
+      if (order < 0) tied.length = 0;
+      if (order <= 0) tied.push({ app, schedule });
+    }
+  }
+  if (tied.length < 2) return tied[0];
+  const records = history(plan);
+  return tied.map(({ app, schedule }, order) => ({
+    app, schedule, order,
+    round: roundPractice(company, app.role, schedule.expected ?? schedule.id, records),
+  })).sort(comparePreparation)[0];
+}
+
 export function preparation(
   company: Company,
   role: Role,
@@ -447,14 +483,6 @@ export function preparation(
         type: "Other" as const,
       })),
   ].map((r) => {
-    const links = new Set(
-      company.reuse?.filter((l) => l.round === r.id).map((l) => l.attempt),
-    );
-    const attempts = records.filter(
-      (p) =>
-        (p.company === company.id && p.role === role.id && p.round === r.id) ||
-        links.has(p.id),
-    );
     const original = dates.find((s) => s.id === r.id);
     const schedule = dates
       .filter((s) => (s.expected ?? s.id) === r.id && s.active)
@@ -464,13 +492,7 @@ export function preparation(
         (q.type === r.type || r.type === "Other") &&
         (!q.roles.length || q.roles.includes(role.id)),
     );
-    const draft = company.practice?.find((p) => p.round === r.id && p.paused);
-    const draftPrompt =
-      draft?.prompt ??
-      company.sessions?.find(
-        (s) => !s.finished && s.round === r.id && s.role === role.id,
-      )?.question.text;
-    return { ...r, attempts, original, schedule, questions, draft, draftPrompt };
+    return { ...r, original, schedule, questions, ...roundPractice(company, role.id, r.id, records) };
   });
   const next = rounds
     .filter((r) => r.schedule || !r.original)
