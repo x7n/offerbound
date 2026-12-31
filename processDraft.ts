@@ -333,7 +333,7 @@ function sharedTiming(text: string, introduced = false) {
     if (!declaration && separatesGroups(text.slice(match.index + match[0].length).replace(/^\s*for\s+/i, "").split(/[.,;!?\r\n]|\band\b/i, 1)[0])) break;
     const duration = declaration?.trim().match(sharedDuration);
     const amount = (duration?.[1] ?? duration?.[2] ?? duration?.[3] ?? "").toLowerCase();
-    const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) /i)?.[1].toLowerCase();
+    const restart = match[0].match(/\b(\w+) (?:mi|min|minu|minut) (?!each\b)/i)?.[1].toLowerCase();
     const estimate = !!duration?.[1] && /\b(?:about|around|roughly|approximately)\b/i.test(match[0]);
     const invalid = !amount || /[?？]/.test(match[0]) || (restart && (!/^[a-z]+$/.test(restart) || !amount.startsWith(restart))) ||
       (!estimate && uncertain.test(match[0])) || /(?:hours?|hrs?)\b/i.test(match[0]);
@@ -390,17 +390,31 @@ function singleCount(source: string) {
   return { count, name };
 }
 
+// A bracketed focus note describes its interviews. It never adds or counts
+// rounds, so a note containing a number keeps the whole phrase in one row.
+const focusNote = String.raw`\((?![^()]*\b${countToken}\b)[^()\r\n]*\)`;
+const focusNotes = new RegExp(String.raw`\s*${focusNote}`, "gi");
+const attachedNote = new RegExp(
+  String.raw`^[ \t]*${focusNote}(?:[ \t]+(?:interviews?|rounds?)\b)?`,
+  "i",
+);
+
 function countedRound(source: string) {
-  const range = source.match(countRange);
+  const label = source.replace(focusNotes, "");
+  const range = label.match(countRange);
   if (range)
-    return singleCount(source.slice(range[0].length))
+    return singleCount(label.slice(range[0].length))
       ? { count: 1, name: source, ambiguous: true }
       : undefined;
-  const [first, ...rest] = roundParts(source);
+  const [first, ...rest] = roundParts(label);
   if (first && singleCount(first) && rest.some(singleCount))
     return { count: 1, name: source, ambiguous: true };
-  const counted = singleCount(source);
-  return counted && { ...counted, ambiguous: false };
+  const counted = singleCount(label);
+  return counted && {
+    count: counted.count,
+    name: source.replace(/^\w+\s+/, ""),
+    ambiguous: false,
+  };
 }
 
 function precedingCount(text: string, source: string) {
@@ -464,7 +478,8 @@ function omissions(text: string) {
 }
 
 function sameItem(item: RegExpMatchArray, first: RegExpMatchArray) {
-  return item.groups?.indent === first.groups?.indent &&
+  // Typed lines under a counted heading can have stray leading spaces.
+  return (first.groups?.indent === undefined || item.groups?.indent === first.groups.indent) &&
     item.groups?.number === first.groups?.number &&
     item.groups?.bullet === first.groups?.bullet;
 }
@@ -487,6 +502,42 @@ function skippedItems(text: string, first: RegExpMatchArray) {
   return { length, timed };
 }
 
+const excludedRound =
+  /^\s*\(\s*(?:cancell?ed|removed|skip(?:ped)?(?![ -]level)|omitted|excluded|(?:(?:is |will )?not|no longer|\w+n['’]t) (?:be |being )?(?:required|needed|happening|included|held|part of))\b/i;
+
+// "(PM or design)" and "(no coding)" describe a round, but "(cancelled)" excludes it.
+function descriptive(note: string) {
+  return !hasTime.test(note) && !excludedRound.test(note);
+}
+
+const headingCount = new RegExp(
+  String.raw`^[ \t]*(?:[,:(–-]|with\b|of\b)?[ \t]*${roundCount}\)?[ \t]*(?:[,:(–-]|of\b)?[ \t]*`,
+  "i",
+);
+
+// "virtual on-site 6 rounds each 60 mins" on its own line introduces the
+// lines below it. The count and time must account for the entire heading.
+function countedHeading(text: string) {
+  const count = text.match(headingCount);
+  if (!count) return;
+  const time = text.slice(count[0].length).replace(/\)?[ \t]*[:.]?[ \t]*$/, "");
+  const amount = time
+    .replace(/\b(\d+(?:\.\d+)?)[ \t]*(?:hours?|hrs?)\b/i, (_, hours) => Number(hours) * 60 + " minutes")
+    .replace(/\bper[ \t]+(?:round|interview)$/i, "each");
+  const timing = time ? sharedTiming(amount) : undefined;
+  if (time && (timing?.index !== 0 || timing.end !== amount.length)) return;
+  return { stated: numberOf(count[1]), time, timing };
+}
+
+// An agent may quote the count or time of a heading line in the stage name.
+function headedName(description: string, name: string) {
+  const label = name.match(/^(?:virtual )?on[ -]?site\b/i)?.[0];
+  const at = description.indexOf(name);
+  if (!label || at < 0) return name;
+  const line = description.slice(at).split(/[\r\n]/, 1)[0];
+  return countedHeading(line.slice(label.length)) ? label : name;
+}
+
 function stageAnchor(stage: ProcessOutput["stages"][number]) {
   const first = stage.rounds[0].source;
   return stage.name === parseRound(first).name ? first : stage.name;
@@ -494,13 +545,25 @@ function stageAnchor(stage: ProcessOutput["stages"][number]) {
 
 // Both the runtime and editor check source order. Only the editor needs the
 // expanded rows. Counts and minutes never come from model-supplied numbers.
-export function resolveProcess(
-  description: string,
-  value: unknown,
-  partial = false,
-) {
-  const draft = processOutput.safeParse(value).data;
-  if (!draft) return;
+export function resolveProcess(description: string, value: unknown, partial = false) {
+  const checked = checkProcess(description, value, partial);
+  return typeof checked === "string" ? undefined : checked;
+}
+
+// Only fixed codes leave the validator, never agent output.
+export const processCause = z.enum(["format", "quote", "group", "choice", "order", "timing"]);
+export type ProcessCause = z.infer<typeof processCause>;
+export function rejectedProcess(description: string, value: unknown) {
+  const checked = checkProcess(description, value, false);
+  return typeof checked === "string" ? checked : undefined;
+}
+
+function checkProcess(description: string, value: unknown, partial: boolean) {
+  const parsedOutput = processOutput.safeParse(value).data;
+  if (!parsedOutput) return "format";
+  const draft: ProcessOutput = {
+    stages: parsedOutput.stages.map(stage => ({ ...stage, name: headedName(description, stage.name) })),
+  };
   const budget = hasSharedBudget(description);
   let hasRoundTime = false;
   let hasUnverifiedTime = budget;
@@ -522,7 +585,8 @@ export function resolveProcess(
       if (repeat && description.startsWith(anchor, end + repeat[0].length))
         groupStart = end + repeat[0].length;
     }
-    if (groupStart < 0 || hasTime.test(stage.name)) return;
+    if (groupStart < 0) return "quote";
+    if (hasTime.test(stage.name)) return "timing";
     // Recover a literal prefix omitted from a standalone quote. Grouped
     // prefixes can refer to several rows and must still go through scope checks.
     if (!grouped && !budget && !hasTime.test(first)) {
@@ -542,7 +606,9 @@ export function resolveProcess(
     let start = groupStart;
     let sentenceList = false;
     let stated: number | undefined;
-    let groupAmount: string | undefined;
+    let groupTime: string | undefined;
+    let groupMinutes: number | undefined;
+    let plain = description;
     let missed = false;
     let leadingCount = "";
     let leadingTime = "";
@@ -550,7 +616,7 @@ export function resolveProcess(
     if (explicit) {
       const end = groupStart + stage.name.length;
       start = description.indexOf(first, end);
-      if (start < 0) return;
+      if (start < 0) return "quote";
       leadingCount = precedingCount(description.slice(end, start), first);
       const separator = description.slice(end, start - leadingCount.length);
       firstItem = separator.match(listEnd);
@@ -558,13 +624,19 @@ export function resolveProcess(
       const listStart = firstItem && heading.match(listBreak);
       if (firstItem && listStart) {
         const skipped = heading.slice(listStart.index);
-        if (skippedItems(skipped, firstItem).length !== skipped.length) return;
+        if (skippedItems(skipped, firstItem).length !== skipped.length) return "group";
         missed = true;
         heading = heading.slice(0, listStart.index);
       }
       const intro = heading.match(groupIntro);
-      if (!intro || !wholePhrase(description, groupStart, end)) return;
-      const afterIntro = heading.slice(intro[0].length);
+      const headed = firstItem && /\bon[ -]?site\b/i.test(stage.name) && intro?.[0].length !== heading.length
+        ? countedHeading(heading)
+        : undefined;
+      if (!(intro || headed) || !wholePhrase(description, groupStart, end))
+        return sequence.test(stage.name) ? "order" : "group";
+      if (firstItem?.groups && headed && !firstItem.groups.number && !firstItem.groups.bullet)
+        firstItem.groups = { ...firstItem.groups, indent: undefined! };
+      const afterIntro = headed ? "" : heading.slice(intro![0].length);
       leadingTime = afterIntro.match(timeBefore)?.[1] ?? "";
       const skipped = afterIntro.slice(0, afterIntro.length - leadingTime.length);
       if (skipped) {
@@ -577,13 +649,28 @@ export function resolveProcess(
           omitted.otherHeading ||
           sequence.test(skipped)
         )
-          return;
+          return "group";
         missed = true;
       }
-      if (intro[1]) stated = numberOf(intro[1]);
-      groupAmount = intro.groups?.amount;
-      sentenceList = !!intro.groups?.listing;
+      if (headed) {
+        stated = headed.stated;
+        groupTime = headed.time || undefined;
+        groupMinutes = headed.timing?.value;
+        if (groupMinutes && headed.timing?.estimate)
+          notes.push(
+            `The original estimate for ${stage.name} was about ${groupMinutes} minutes per round. Confirm the estimate.`,
+          );
+      } else if (intro) {
+        if (intro[1]) stated = numberOf(intro[1]);
+        const amount = intro.groups?.amount;
+        if (amount) {
+          groupTime = amount + " minutes";
+          groupMinutes = minuteValue(amount);
+        }
+        sentenceList = !!intro.groups?.listing;
+      }
     }
+    const countedList = !!firstItem && stated !== undefined;
     const before = description.slice(0, groupStart);
     const headings = listHeadings(before);
     const interviews: {
@@ -592,7 +679,6 @@ export function resolveProcess(
       minutes?: number;
     }[] = [];
     let hasDuration = false;
-    const groupMinutes = groupAmount ? minuteValue(groupAmount) : undefined;
     const timeCandidates: typeof interviews = [];
     let pairStart = 0;
     const unclearTime = `The original description was unclear about timing for ${stage.name}. Check the duration.`;
@@ -620,7 +706,7 @@ export function resolveProcess(
         return clearAmbiguousTime();
       if (both && groupMinutes && !budget)
         for (const row of timeCandidates.slice(0, -2)) row.minutes ??= groupMinutes;
-      if (!value || (groupAmount && groupMinutes !== value) || budget) {
+      if (!value || (groupTime && groupMinutes !== value) || budget) {
         notes.push(unclearTime);
       } else {
         if (grouped && (estimated || timing.estimate))
@@ -641,11 +727,19 @@ export function resolveProcess(
     for (const [i, round] of stage.rounds.entries()) {
       let source = i === 0 ? first : round.source;
       const at = i === 0 ? start : description.indexOf(source, offset);
-      if (at < 0 || !wholePhrase(description, at, at + source.length)) return;
+      if (at < 0) return "quote";
       // A shortened quote must not silently drop an adjacent participant choice.
       const qualifier = description.slice(at + source.length).match(participants);
       if (qualifier && qualifier.index === 1 && description[at + source.length] === " ")
         source += " " + qualifier[0];
+      const note = countedList && description.slice(at + source.length).match(attachedNote);
+      if (note) source += note[0];
+      if (countedList)
+        plain = plain.slice(0, at) +
+          source.replace(focusNotes, text => descriptive(text) ? " ".repeat(text.length) : text) +
+          plain.slice(at + source.length);
+      if (!wholePhrase(plain, at, at + source.length))
+        return sequence.test(plain.slice(at, at + source.length)) ? "order" : "quote";
       const separator = description.slice(offset, i === 0 ? groupStart : at);
       const afterHeading = i === 0 && explicit;
       const preceding = afterHeading ? leadingCount : precedingCount(separator, source);
@@ -672,7 +766,7 @@ export function resolveProcess(
       const parsed = parseRound(phrase);
       const timed = parsed.minutes !== undefined;
       if (parsed.unresolved || omittedPrefix) notes.push(unclearTime);
-      if (!parsed.unresolved && !timed && hasTime.test(phrase)) return;
+      if (!parsed.unresolved && !timed && hasTime.test(phrase)) return "timing";
       const counted = countedRound(parsed.name);
       const name = counted?.ambiguous ? phrase : counted?.name ?? parsed.name;
       if (!partial && (participants.test(name) || /,\s*interview with\b/i.test(name)))
@@ -685,9 +779,9 @@ export function resolveProcess(
       grouped ||= !!counted;
       const item = i > 0 && firstItem && gap.match(listEnd);
       if (firstItem && item) {
-        if (!sameItem(item, firstItem)) return;
+        if (!sameItem(item, firstItem)) return "group";
         const siblings = skippedItems(gap.slice(0, item.index), firstItem);
-        if (siblings.length !== item.index) return;
+        if (siblings.length !== item.index) return "group";
         if (siblings.length) {
           missed = true;
           pairStart = interviews.length;
@@ -705,7 +799,7 @@ export function resolveProcess(
           sentenceEnd.test(gap) ||
           (omitted?.otherHeading ?? interviewParts(gap).some((part) => part.includes(":"))))
       )
-        return;
+        return "group";
       hasRoundTime ||= timed || hasTime.test(phrase);
       hasUnverifiedTime ||= omitted?.unverified ?? hasTime.test(gap);
       if (
@@ -720,7 +814,7 @@ export function resolveProcess(
           suffix.test(phrase) &&
           continuesTime(description.slice(at + source.length)))
       )
-        return;
+        return "timing";
       offset = at + source.length;
       hasDuration ||= timed;
       if (omitted?.missed) missed = true;
@@ -731,7 +825,7 @@ export function resolveProcess(
       if (omittedPrefix) timeCandidates.length = 0;
       else if (omitted?.timed) clearAmbiguousTime();
       const copies = counted?.count ?? 1;
-      if (copies + interviews.length > 50) return;
+      if (copies + interviews.length > 50) return "format";
       const approx =
         !timed && !budget && description.slice(offset).match(attachedEstimate);
       const groupEstimate =
@@ -777,8 +871,8 @@ export function resolveProcess(
       if (groupEstimate) clearAmbiguousTime();
       if (grouped && i + 1 < stage.rounds.length) {
         const nextRound = description.indexOf(stage.rounds[i + 1].source, offset);
-        if (nextRound < 0) return;
-        const local = sharedTiming(description.slice(offset, nextRound), !!groupAmount || duration !== undefined);
+        if (nextRound < 0) return "quote";
+        const local = sharedTiming(description.slice(offset, nextRound), !!groupTime || duration !== undefined);
         if (local?.index === 0) {
           if (local.correction && duration !== undefined) {
             clearMemberTime();
@@ -790,9 +884,9 @@ export function resolveProcess(
     }
     const next = anchors[index + 1];
     const end = next ? description.indexOf(next, offset) : description.length;
-    if (end < 0) return;
+    if (end < 0) return "quote";
     const remainder = description.slice(offset, end);
-    const roundsText = withoutSharedTiming(description.slice(start, offset), !!groupAmount);
+    const roundsText = withoutSharedTiming(plain.slice(start, offset), !!groupTime);
     const adjacent = [
       before.match(/(?:^|[.,;:!?\r\n])\s*(\w+)[ \t]*[,:.)-][ \t]*$/)?.[1],
       before.match(/\w+[ \t]*$/)?.[0],
@@ -806,9 +900,9 @@ export function resolveProcess(
         label === "last"
           ? draft.stages.length
           : parseInt(label, 10) || positions.indexOf(label) + 1;
-      if (position !== index + 1) return;
+      if (position !== index + 1) return "order";
     }
-    const context = sentence(description, groupStart, offset);
+    const context = sentence(plain, groupStart, offset);
     // A partial draft can end before the qualified interview in this sentence.
     const choices = context.replace(participants, phrase => phrase.replace(" or ", " / "));
     const clause = firstClause(remainder);
@@ -830,15 +924,18 @@ export function resolveProcess(
           uncertain.test(part),
       );
     if (
-      exclusion.test(correctedMember || groupAmount || sharedTime.test(choices) ? choices.replace(alternativeTime, "") : choices) ||
-      exclusion.test(headings) ||
+      exclusion.test(correctedMember || groupTime || sharedTime.test(choices) ? choices.replace(alternativeTime, "") : choices) ||
+      exclusion.test(headings)
+    )
+      return "choice";
+    if (
       reverseOrder.test(context) ||
       (interviews.length > 1 &&
         (sequentialGroup.test(context) ||
-          ordinal.test(roundsText + clause))) ||
-      (hasDuration && (uncertainTime || lowerBound.test(context)))
+          ordinal.test(roundsText + clause)))
     )
-      return;
+      return "order";
+    if (hasDuration && (uncertainTime || lowerBound.test(context))) return "timing";
     if (grouped && stated === undefined) {
       const total = remainder
         .split(sequence, 1)[0]
@@ -847,7 +944,7 @@ export function resolveProcess(
       if (total) stated = numberOf(total[1] ?? total[2] ?? total[3]);
     }
     const timedLast = interviews.at(-1)?.minutes !== undefined;
-    const shared = sharedTiming(remainder, !!groupAmount || timedLast);
+    const shared = sharedTiming(remainder, !!groupTime || timedLast);
     const beforeShared = remainder.slice(0, shared?.index);
     const siblings = firstItem && listBreak.test(beforeShared)
       ? skippedItems(beforeShared, firstItem)
@@ -886,9 +983,9 @@ export function resolveProcess(
       if (trailing.missed && !trailing.otherHeading && !trailing.unverified)
         offset += rest.length;
     }
-    if (groupAmount && !(partial && !next && shared && skipped)) {
+    if (groupTime && !(partial && !next && shared && skipped)) {
       if (!groupMinutes || budget) {
-        if (!partial) notes.push(`“${groupAmount} minutes” is unclear. Confirm the duration for ${stage.name}.`);
+        if (!partial) notes.push(`“${groupTime}” is unclear. Confirm the duration for ${stage.name}.`);
       } else {
         for (const row of timeCandidates) row.minutes ??= groupMinutes;
       }
@@ -911,7 +1008,7 @@ export function resolveProcess(
     stages.push({ name: uncertainScreen.test(stage.name) ? "Screening" : stage.name, interviews });
   }
   const tail = description.slice(offset);
-  if (!partial && hasRoundTime && hasTime.test(tail)) return;
+  if (!partial && hasRoundTime && hasTime.test(tail)) return "timing";
   unquoted.push(tail);
   if (!partial && unquoted.some(namesInterview))
     notes.push(
@@ -940,7 +1037,46 @@ function listedType(label: string): (typeof kinds)[number] | undefined {
   if (/^hiring manager (?:call|interview)$/i.test(label)) return "Hiring manager";
 }
 
+// Recover typed lines only when every line is a recognizable interview and
+// the rows under the onsite heading add up to its stated count.
+function recoverLines(description: string) {
+  const lines = description
+    .split(/\r\n?|\n/)
+    .map(line => line.trim().replace(/^(?:\d+[.)]|[-*•])[ \t]+/, ""))
+    .filter(Boolean);
+  const onsite = /^(?:virtual )?on[ -]?site\b/i;
+  const at = lines.findIndex(line => onsite.test(line));
+  if (at < 0) return;
+  const name = lines[at].match(onsite)![0];
+  const heading = countedHeading(lines[at].slice(name.length));
+  if (!heading) return;
+  function round(source: string) {
+    const parsed = parseRound(source);
+    const count = countedRound(parsed.name);
+    const label = (count?.name ?? parsed.name).replace(focusNotes, "").trim();
+    const type = listedType(label) ??
+      (/^business partner$/i.test(label) ? "Cross-functional"
+        : /^(?:in-)?experience interview$/i.test(label) ? "Other" : undefined);
+    return type && !count?.ambiguous ? { name: parsed.name, source, type } : undefined;
+  }
+  const stages: ProcessOutput["stages"] = [];
+  for (const line of lines.slice(0, at)) {
+    const row = round(line);
+    if (!row) return;
+    stages.push({ name: row.name, rounds: [{ source: row.source, type: row.type }] });
+  }
+  const rounds: ProcessOutput["stages"][number]["rounds"] = [];
+  for (const line of lines.slice(at + 1)) {
+    const row = round(line);
+    if (!row) return;
+    rounds.push({ source: row.source, type: row.type });
+  }
+  const resolved = resolveProcess(description, { stages: [...stages, { name, rounds }] });
+  if (resolved?.stages.at(-1)?.interviews.length === heading.stated) return resolved;
+}
+
 export function recoverProcess(description: string) {
+  if (/[\r\n]/.test(description.trim())) return recoverLines(description.trim());
   const match = description.match(
     /^(?:(.+?)(?:,?\s+(?:(?:then\s+)?followed by|then)\s+(?:a |the )?))?((?:virtual )?on[ -]?site)\b(.+)$/i,
   );

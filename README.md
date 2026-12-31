@@ -197,7 +197,12 @@ the request and edit the rounds recognized locally.
 
 When drafting finishes, check for missing rounds, conflicting counts and
 estimated minutes. If the agent cannot finish, the editor can recover a clearly
-listed onsite and screening from your description locally. Choose **Add duration**
+listed onsite and screening from your description locally. You can type the
+list one interview per line under a heading such as “virtual on-site 6 rounds
+each 60 mins”. Bracketed focus notes stay with their rounds. If no draft can be
+verified, the editor keeps your description and shows the reason. See
+[interview drafting](docs/interview-drafting.md) for the rules and limits.
+Choose **Add duration**
 for missing or unclear times. Only **Save process** updates the role.
 Use **Back to description** to revise the text or retry.
 **Build manually** reopens manual edits. **Resume AI draft** keeps your

@@ -1,4 +1,4 @@
-import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList } from "./dictation";
+import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList, typedList, typedDraft, typedRounds } from "./dictation";
 import { expectControlEdge, luminance } from "./controlEdge";
 import { setDefault } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
@@ -1536,6 +1536,80 @@ test("dictated rounds reset on redraft and retain distinct IDs on save", async (
   await click("Edit process");
   await expect(names).toHaveCount(6);
   await expect(names.last()).toHaveValue("cross team collaboration with XY or designer");
+});
+
+test("a typed multiline process drafts, edits, saves and reopens", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  const description = page.getByLabel("Describe the interview process");
+  await description.fill(typedList);
+  const names = page.getByLabel("Round name");
+  const times = page.getByLabel("Round duration", { exact: true });
+  const events = [
+    { type: "failed", usage: {}, cause: "group" },
+    { type: "complete", data: { feedback: typedDraft, usage: {} } },
+  ];
+  for (const [index, event] of events.entries()) {
+    await click("Draft with AI");
+    await stream.evaluate((send, { index, first }) => send(index, { type: "process", draft: { stages: [first] } }),
+      { index, first: typedDraft.stages[0] });
+    await expect(names).toHaveValue("recruiter screen");
+    await stream.evaluate((send, { index, event }) => send(index, event, true), { index, event });
+    await expect(names).toHaveCount(7);
+    await expect(page.getByText(/extracted locally/)).toHaveCount(index ? 0 : 1);
+    for (const [i, name] of typedRounds.entries()) {
+      await expect(names.nth(i + 1)).toHaveValue(name);
+      await expect(times.nth(i + 1)).toHaveValue("60");
+    }
+    await expect(times.first()).toHaveValue("30");
+    await expect(page.getByLabel("Stage name").last()).toHaveValue("virtual on-site");
+    expect((await state()).roles[0].stages).toBeUndefined();
+    if (!index) await click("Back to description");
+  }
+  await expect(description).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await names.last().fill("Project deep dive");
+  await times.last().selectOption("45");
+  await click("Save process");
+  await page.reload();
+  const [screen, onsite] = (await state()).roles[0].stages;
+  expect(screen).toMatchObject({ order: "Single", interviews: [{ name: "recruiter screen", minutes: 30 }] });
+  expect(onsite.interviews.map((row: { name: string; type: string; specialty?: string; minutes: number }) =>
+    [row.name, row.specialty ?? row.type, row.minutes])).toEqual([
+    [typedRounds[0], "System design", 60], [typedRounds[1], "System design", 60],
+    [typedRounds[2], "Behavioral", 60], [typedRounds[3], "Behavioral", 60],
+    [typedRounds[4], "Cross-functional", 60], ["Project deep dive", "Other", 45],
+  ]);
+  expect(new Set(onsite.interviews.map((row: { id: string }) => row.id)).size).toBe(6);
+  await click("Edit process");
+  await expect(names).toHaveCount(7);
+  await expect(names.last()).toHaveValue("Project deep dive");
+  await expect(times.last()).toHaveValue("45");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("a failed draft keeps the description and shows what went wrong", async ({ page }) => {
+  const stream = await startDraft(page);
+  const { click, state } = controls(page);
+  const description = page.getByLabel("Describe the interview process");
+  const text = "Coding or System design";
+  await description.fill(text);
+  const rounds = ["Coding", "System design"].map(source => ({ source, type: "Other" }));
+  for (const [index, [event, reason]] of ([
+    [{ type: "failed", usage: {}, cause: "choice" }, /alternatives or excluded rounds/],
+    [{ type: "complete", data: { feedback: { stages: [{ name: "Coding", rounds }] }, usage: {} } }, /alternatives or excluded rounds/],
+    [{ type: "failed", usage: {}, cause: "quote" }, /wording that is not in your description/],
+    [{ type: "failed", usage: {} }, /agent did not return a draft.*Check the local agent/],
+    [{ type: "started" }, /agent response was incomplete/],
+  ] as const).entries()) {
+    await click("Draft with AI");
+    await stream.evaluate((send, { index, event }) => send(index, event, true), { index, event });
+    const alert = page.getByRole("alert").filter({ hasText: "Your description is unchanged." });
+    await expect(alert).toHaveText(reason);
+    await expect(alert).not.toContainText("revise");
+    await expect(description).toHaveValue(text);
+  }
+  expect((await state()).roles[0].stages).toBeUndefined();
 });
 
 test("only the saved interview Markdown travels with a draft", async ({ page }) => {
