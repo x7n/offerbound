@@ -207,6 +207,7 @@ function QuestionFields({ company, q, names, tags }: { tags: Map<string,string>;
 }
 type BankProps = Pick<Workspace, "plan" | "save"> & {
   triggerOnly?: boolean;
+  origin?: string;
   company?: Company;
   update?: Context["update"];
 };
@@ -258,7 +259,7 @@ function resumeDraft(sessions: Session[], owner: Company | undefined, scope: Dra
   return matches.find(s => s.id === restarted) ?? matches.find(s => s.id === selected) ?? matches.at(-1);
 }
 
-export function Questions({ company, plan, save, update, triggerOnly }: BankProps) {
+export function Questions({ company, plan, save, update, triggerOnly, origin }: BankProps) {
   const router = useRouter();
   const { query, pathname } = router;
   const global = pathname === "/practice";
@@ -314,7 +315,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
   }
   function questionQuery(changes: Record<string, string | undefined>) {
     const params = { ...query, ...changes };
-    if (company && params.fromOpening && (!setupOrigin(company, query) || !setupOrigin(company, params)))
+    if (company && params.fromOpening && (!origin || !setupOrigin(company, params)))
       delete params.fromOpening;
     for (const key in params) if (params[key] === undefined) delete params[key];
     return params;
@@ -385,16 +386,9 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
     return <PracticeWorkspace company={context} plan={plan} initial={open} label={round ? label : open.label}
       onDraftChange={id => {
         const key = query.draft ? "draft" : query.resume ? "resume" : undefined;
-        if (!id) {
-          if (key && company && setupOrigin(company, query)) {
-            void replace({ draft: undefined, resume: undefined, answer: open.question.id,
-              answerRole: open.role, ...(query.draft && !round && { filterRole: "1" }) });
-          }
-          return;
-        }
         if (key && query[key] !== id) {
-          const params = questionQuery({});
-          params[key] = id;
+          const params = { ...query, [key]: id };
+          if (!origin) delete params.fromOpening;
           void router.replace({ pathname, query: params }, undefined, { scroll: false });
         } else if (selectionKey) rememberDraft(selectionKey, id);
         rememberDraft(restartKey(context, open));
@@ -501,7 +495,7 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
           <p>
             Preparing for {label} · {roleLabel(company, role)}
           </p>
-          <Link href={setupUrl(company, target, setupOrigin(company, query), "Questions")}>
+          <Link href={setupUrl(company, target, origin, "Questions")}>
             Leave round and browse all questions
           </Link>
         </>

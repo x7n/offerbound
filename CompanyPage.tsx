@@ -75,13 +75,18 @@ export default function CompanyPage({
     href: router.asPath,
     onNavigate: (event: { preventDefault: () => void }) => event.preventDefault(),
   } : undefined;
-  const origin = setupOrigin(company, router.query);
+  const [entryDraft] = useState(() => {
+    const id = router.query.draft ?? router.query.resume;
+    if (view === "Questions" && id) return company.sessions?.find(s => s.id === id);
+  });
+  const origin = setupOrigin(company, router.query, entryDraft);
   const processLink = activeProcess ?? targetLink(navigation, company, processRole, origin);
   const View = Object.hasOwn(views, view)
     ? views[view as keyof typeof views]
     : null;
   const context = {
     ...navigation,
+    origin,
     company,
     update: (updated: Company, resolvedPosting?: string) => {
       clearStatus();

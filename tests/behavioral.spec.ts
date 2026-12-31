@@ -2579,7 +2579,7 @@ test("submission history drops unrelated opening links but keeps the answer acce
 });
 
 test("only role-scoped practice keeps an opening after launch or discard", async ({ page }) => {
-  const { roles, stages, url, click } = await seed(page);
+  const { roles, stages, url, click, state } = await seed(page);
   const role = roles[0].id;
   const round = stages[0].interviews[0].id;
   const openings = [123, 124].map(id => ({
@@ -2589,20 +2589,28 @@ test("only role-scoped practice keeps an opening after launch or discard", async
   const questions = url + "&view=Questions&fromOpening=" + openings[1].id;
   for (const route of ["draft", "resume"]) {
     const draft = {
-      id: crypto.randomUUID(), role, round, question, label: "Leadership", practiceLevel: "Senior",
+      id: crypto.randomUUID(), role, round, question, label: "Leadership", practiceLevel: "Staff",
       answer, revision: 1, evaluations: [], changes: [],
     };
-    await page.evaluate(({ key, openings, draft }) => {
+    const senior = { ...draft, id: crypto.randomUUID(), practiceLevel: "Senior", answer: "Earlier answer" };
+    await page.evaluate(({ key, openings, draft, senior }) => {
       const plan = JSON.parse(localStorage.getItem(key)!);
-      Object.assign(plan.companies[0], { openings, sessions: [draft] });
+      Object.assign(plan.companies[0], { openings, sessions: [senior, draft] });
       localStorage.setItem(key, JSON.stringify(plan));
-    }, { key, openings, draft });
+    }, { key, openings, draft, senior });
     const saved = questions + "&round=" + round +
       (route === "draft" ? "&draft=" : "&answer=" + question.id + "&resume=") + draft.id;
     await page.goto(saved);
-    await page.getByLabel("Situation").clear();
-    await expect(page).not.toHaveURL(/[?&](draft|resume)=/);
+    const field = page.getByLabel("Situation");
+    await field.clear();
+    expect((await state()).sessions).toEqual([senior]);
+    await expect(page.getByText("Return to opening")).toBeVisible();
+    await expect(page.getByLabel("Target level")).toHaveValue("Staff");
+    await field.fill("New Staff answer");
+    expect((await state()).sessions).toMatchObject([senior, { id: draft.id, answer: "New Staff answer" }]);
+    await field.clear();
     await click("Back to questions");
+    await expect(page).not.toHaveURL(/[?&](draft|resume)=/);
     await expect(page.getByLabel("Filter by role")).toHaveValue(role);
     await page.reload();
     await page.getByText("Return to opening").click();
@@ -2611,6 +2619,32 @@ test("only role-scoped practice keeps an opening after launch or discard", async
     await expect(page.getByText("Draft unavailable.", { exact: false })).toBeVisible();
     await expect(page.getByText("Find openings")).toBeVisible();
   }
+  const [senior] = (await state()).sessions;
+  const otherRound = stages[0].interviews[1].id;
+  for (const stale of [
+    "&round=" + crypto.randomUUID(),
+    "&round=" + otherRound + "&draft=" + senior.id,
+    "&round=" + otherRound + "&answer=" + question.id + "&resume=" + senior.id,
+    "&round=" + round + "&answer=" + crypto.randomUUID() + "&resume=" + senior.id,
+    "&submission=" + senior.id,
+  ]) {
+    await page.goto(questions + stale);
+    await expect(page.getByText("Find openings")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Interview Process" })).not.toHaveAttribute("href", /fromOpening/);
+  }
+  const resume = questions + "&round=" + round + "&answer=" + question.id + "&resume=" + senior.id;
+  await page.goto(resume);
+  await click("Submit answer");
+  await expect(page.getByLabel("Filter by role")).toBeVisible();
+  await expect(page.getByText("Return to opening")).toBeVisible();
+  for (const stale of [resume, questions + "&round=" + round + "&draft=" + senior.id]) {
+    await page.goto(stale);
+    await expect(page.getByText(/Draft unavailable/)).toBeVisible();
+    await expect(page.getByText("Find openings")).toBeVisible();
+  }
+  await page.goto(questions + "&submission=" + senior.id);
+  await expect(page.getByRole("heading", { name: question.text })).toBeVisible();
+  await expect(page.getByText("Return to opening")).toBeVisible();
   for (const filter of ["", "&companyWide=1"]) {
     await page.goto(questions + filter);
     await expect(page.getByText("Return to opening")).toBeVisible();
