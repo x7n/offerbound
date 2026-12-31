@@ -225,11 +225,13 @@ test("role goals isolate real practice, preserve scope on reload and show only m
   await expect(page.getByText(/2 hours per week/)).toBeVisible();
   await expect(page.getByText(/Practice coverage/)).toContainText("0 of 3");
   await page.getByText("All targets").click();
-  await expect(first).toContainText("1 of 3 areas practiced");
-  await expect(first).toContainText("1 assessed attempt");
-  await expect(
-    page.getByRole("link", { name: /Reliability Engineer/ }),
-  ).toContainText("0 of 3 areas practiced");
+  await page.getByRole("link", { name: "Platform Engineer · Staff" }).click();
+  await expect(page.getByText(/Practice coverage/)).toContainText("1 of 3");
+  await expect(page.getByText(/1 assessed attempt/).first()).toBeVisible();
+  await page.getByText("All targets").click();
+  await page.getByRole("link", { name: "Reliability Engineer" }).click();
+  await expect(page.getByText(/Practice coverage/)).toContainText("0 of 3");
+  await page.getByText("All targets").click();
   await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
   await fit(page);
 });
@@ -318,9 +320,8 @@ test("company composer, fresh readiness and grounded role suggestions", async ({
   await fit(page);
   await page.screenshot({ path: info.outputPath("fresh.png"), fullPage: true });
   await page.getByText("All targets").click();
-  await expect(page.locator("article")).toContainText("No goal yet");
-  await expect(page.locator("article")).toContainText("Proficiency unassessed");
-  await page.getByText("View company").click();
+  await expect(page.locator("article")).toContainText("No roles yet");
+  await page.getByRole("link", { name: /Airbnb/ }).click();
   const title = page.getByRole("combobox", { name: "Role title" });
   await page.getByRole("button", { name: "Add role" }).click();
   await expect(title).toBeFocused();
@@ -366,7 +367,8 @@ test("company composer, fresh readiness and grounded role suggestions", async ({
     "Cloud Systems Builder",
   );
   await page.getByText("All targets").click();
-  await expect(page.getByText("2 roles")).toBeVisible();
+  await expect(page.locator("article")).toContainText("Platform Engineer");
+  await expect(page.locator("article")).toContainText("Cloud Systems Builder");
   await fit(page);
   await page.screenshot({
     path: info.outputPath("companies.png"),

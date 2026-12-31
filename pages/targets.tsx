@@ -1,16 +1,16 @@
+import { compareTargets, initialFilters, priorities, targetStatus, targetStatuses } from "../targetList";
+import styles from "../Targets.module.css";
 import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/router";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight, Plus, BookOpen, ChevronRight, ListPlus } from "lucide-react";
 import Link from "next/link";
 import NameLookup, { normalizeName } from "../NameLookup";
-import type { Workspace, Company, Role } from "../plan";
+import type { Workspace, Company } from "../plan";
 import {
   practiceUrl,
+  roleName,
   targetLink,
   targetUrl,
-  readiness,
-  roleName,
-  proficiencyLabel,
 } from "../readiness";
 import { attachRole, matches } from "../postings";
 import CompanyPage, { starterTitles } from "../CompanyPage";
@@ -74,8 +74,8 @@ const catalog = [
 ].sort();
 
 type TargetsProps = Workspace & {
-  search: string;
-  setSearch: (value: string) => void;
+  filters: typeof initialFilters;
+  setFilters: (value: typeof initialFilters) => void;
   onSaved: (message: string, pendingNavigation: boolean) => void;
   onSaveError: (message: string) => void;
   clearStatus: () => void;
@@ -109,11 +109,18 @@ function Shortlist({
   onSaved,
   onSaveError,
   clearStatus,
-  search,
-  setSearch,
+  filters,
+  setFilters,
 }: TargetsProps) {
   const router = useRouter();
   const [companyName, setCompanyName] = useState<string>();
+  const [standalone, setStandalone] = useState(false);
+  const { view } = filters;
+  const { search, status } = filters[view];
+  const archived = view === "archived";
+  function filter(changes: Partial<typeof filters.active>) {
+    setFilters({ ...filters, [view]: { ...filters[view], ...changes } });
+  }
   const adding = companyName !== undefined;
   const existing = companyName
     ? plan.companies.find((c) => matches(c.name, companyName))
@@ -125,8 +132,9 @@ function Shortlist({
   useEffect(() => {
     if (adding)
       document.querySelector<HTMLInputElement>("#add-company input")?.focus();
-  }, [adding]);
+  }, [adding, standalone]);
   function cancel() {
+    setStandalone(false);
     setCompanyName(undefined);
     setError("");
     opener.current?.focus();
@@ -151,26 +159,41 @@ function Shortlist({
     const value = normalizeName(companyName ?? "");
     const query = value.toLowerCase();
     const title = normalizeName(String(data.get("title") ?? ""));
-    if (!value) {
-      if (!title) return setError("Enter a company or a role.");
+    const level = normalizeName(String(data.get("level") ?? ""));
+    if (level && !title) return setError("Enter a role for this level.");
+    if (standalone) {
+      if (!title) return setError("Enter a role.");
       const roles = plan.standaloneRoles ?? [];
       if (roles.some((r) => matches(r.title, title)))
         return setError("This role is already saved.");
-      const role = { id: crypto.randomUUID(), title, level: "", location: "" };
+      const role = { id: crypto.randomUUID(), title, level, location: "" };
       if (!save({ ...plan, standaloneRoles: [...roles, role] }))
         return setError("Could not save. Check browser storage and try again.");
-      setSearch("");
+      setFilters({ ...filters, view: "active", active: initialFilters.active });
       cancel();
       onSaved("Saved target " + title + ".", false);
       return;
     }
+    if (!value) return setError("Enter a company name.");
+    if (existing?.archived) return setError("Already on your list. Check Archived.");
     if (existing && !title)
       return setError("Already on your list. Choose the saved company.");
     const name = catalog.find((n) => n.toLowerCase() === query) ?? value;
-    const base = existing ?? { name, id: crypto.randomUUID(), roles: [] };
-    const { company, role } = title
-      ? attachRole(base, title)
-      : { company: base, role: undefined };
+    const priority = priorities.find(p => p === data.get("priority"));
+    let company: Company = existing ?? { name, id: crypto.randomUUID(), roles: [], priority };
+    let role;
+    if (title && level) {
+      const candidates = company.roles.filter(r => matches(r.title, title) && matches(r.level, level));
+      role = candidates.find(r => !r.location) ?? (candidates.length === 1 ? candidates[0] : undefined);
+      if (!role && candidates.length)
+        return setError("Several locations match. Choose the role in the company workspace.");
+      if (!role) {
+        role = { id: crypto.randomUUID(), title, level, location: "" };
+        company = { ...company, roles: [...company.roles, role] };
+      }
+    } else if (title) {
+      ({ company, role } = attachRole(company, title));
+    }
     if (
       !save({
         ...plan,
@@ -182,6 +205,7 @@ function Shortlist({
       })
     )
       return setError("Could not save. Check browser storage and try again.");
+    setFilters({ ...filters, view: "active", active: initialFilters.active });
     setSaving(true);
     onSaved("Saved target " + company.name + ".", true);
     void router
@@ -193,38 +217,15 @@ function Shortlist({
       });
   }
 
-  function summary(company: Company, role?: Role) {
-    const { goal, areas, remaining } = readiness(plan, company, role);
-    return (
-      <span className="scope-summary">
-        <span>{role ? roleName(role) : "Whole company"}</span>
-        <span>
-          {goal
-            ? goal.date
-              ? "Ready by " + goal.date
-              : "Flexible date"
-            : "No goal yet"}
-        </span>
-        {(goal || remaining.length < areas.length) && (
-          <span>
-            {areas.length - remaining.length} of {areas.length} areas practiced
-          </span>
-        )}
-        <span>{proficiencyLabel(areas)}</span>
-      </span>
-    );
-  }
-
   const query = normalizeName(search).toLowerCase();
-  const contains = (name: string) =>
-    normalizeName(name).toLowerCase().includes(query);
-  const matchesRole = (role: Role) => contains(role.title);
-  const filtered = plan.companies.filter(
-    (c) => contains(c.name) || c.roles.some(matchesRole),
-  );
-  const roles = plan.standaloneRoles ?? [];
-  const visibleRoles = roles.filter(matchesRole);
-  const count = plan.companies.length + roles.length;
+  const contains = (name: string) => normalizeName(name).toLowerCase().includes(query);
+  const archivedCount = plan.companies.filter(c => c.archived).length;
+  const filtered = plan.companies
+    .filter(c => !!c.archived === archived && (!status || targetStatus(c) === status) &&
+      (contains(c.name) || c.roles.some(r => contains(r.title + " " + r.level))))
+    .sort(compareTargets);
+  const visibleRoles = archived || status ? [] :
+    plan.standaloneRoles?.filter(r => contains(r.title + " " + r.level)) ?? [];
   return (
     <>
       <span className="caption">Targets</span>
@@ -242,14 +243,14 @@ function Shortlist({
             setCompanyName("");
           }}
         >
-          <Plus />
+          <Plus aria-hidden="true" />
           Add target
         </button>
       </div>
       <div id="add-company">
         {adding && (
           <form
-            className="panel composer"
+            className="panel"
             aria-label="Add a target"
             onKeyDown={(e) => {
               if (e.key === "Escape" && !e.nativeEvent.isComposing && !saving)
@@ -260,13 +261,12 @@ function Shortlist({
               add(new FormData(e.currentTarget));
             }}
           >
-            <p>Save a company now and add roles later, or enter just a role.</p>
-            <div className="target-fields">
-              <div>
+            <p>{standalone ? "Save a role without a company." : "Only the company name is required. You can add roles later."}</p>
+            <div className={styles.fields}>
+              {!standalone && <div>
                 <NameLookup
                   label="Company name"
                   name="company"
-                  required={false}
                   suggestions={catalog}
                   placeholder="Try Stripe"
                   readOnly={saving}
@@ -276,12 +276,12 @@ function Shortlist({
                     setError("");
                   }}
                 />
-              </div>
+              </div>}
               <div>
                 <NameLookup
-                  label="Role (optional)"
+                  label={standalone ? "Role title" : "Role (optional)"}
                   name="title"
-                  required={false}
+                  required={standalone}
                   known={existing?.roles.map((r) => r.title)}
                   suggestions={starterTitles}
                   placeholder="Try Software Engineer"
@@ -292,10 +292,23 @@ function Shortlist({
                   }}
                 />
               </div>
+              <label>Level (optional)
+                <input name="level" maxLength={80} readOnly={saving} onChange={() => setError("")} />
+              </label>
+              {!standalone && <label hidden={!!existing}>Priority (optional)
+                <select name="priority" disabled={saving || !!existing}>
+                  <option value="">Unset</option>
+                  {priorities.map(p => <option key={p}>{p}</option>)}
+                </select>
+              </label>}
             </div>
             {error && <p role="alert">{error}</p>}
             <div className="actions">
               <button disabled={saving}>Save target</button>
+              {!standalone && !companyName && <button type="button" className="quiet" onClick={() => {
+                setStandalone(true);
+                setError("");
+              }}>Save a role only</button>}
               <button
                 className="quiet"
                 type="button"
@@ -308,81 +321,100 @@ function Shortlist({
           </form>
         )}
       </div>
-      <section className="panel companies">
-        <h2>Your targets · {count}</h2>
-        {!!count && (
-          <input
-            type="search"
-            aria-label="Search targets"
-            placeholder="Search targets"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        )}
+      <div className={styles.tools}>
+        <div>
+          <button aria-pressed={!archived} onClick={() => setFilters({ ...filters, view: "active" })}>
+            Active · {plan.companies.length - archivedCount + (plan.standaloneRoles?.length ?? 0)}
+          </button>
+          <button aria-pressed={archived} onClick={() => setFilters({ ...filters, view: "archived" })}>
+            Archived · {archivedCount}
+          </button>
+        </div>
+        <div>
+          <input type="search" aria-label="Search targets" placeholder="Search" value={search}
+            onChange={e => filter({ search: e.target.value })} />
+          <select aria-label="Filter by status" value={status} onChange={e => filter({ status: e.target.value })}>
+            <option value="">All statuses</option>
+            {targetStatuses.map(s => <option key={s}>{s}</option>)}
+          </select>
+        </div>
+      </div>
+      <section className={styles.list} aria-label="Companies">
+        <span className={styles.hidden} aria-live="polite">{filtered.length + visibleRoles.length} targets</span>
+        {!!filtered.length && <div className={styles.labels} aria-hidden="true">
+          <span>Company</span><span>Priority ↓</span><span>Status</span><span>Roles</span>
+        </div>}
         {!filtered.length && !visibleRoles.length && (
-          <p>
-            {count
-              ? "No matching targets."
-              : "Follow a company to start preparing, even before there’s an opening."}
-          </p>
+          <div className={styles.empty}>
+            {search || status ? <>
+              No matching companies.
+              <button className="quiet" onClick={() => filter(initialFilters.active)}>Clear filters</button>
+            </> : archived ? "No archived targets." : "Add a target company to start preparing."}
+          </div>
         )}
-        {visibleRoles.map((r) => (
-          <article className="company-row" key={r.id}>
-            <strong>{r.title}</strong>
-            <small>Role only</small>
-          </article>
-        ))}
-        {filtered.map((c) => (
-          <article className="company-row" key={c.id}>
-            <div className="company-heading">
-              <Link {...targetLink(navigation, c)}>
-                <span className="monogram" aria-hidden="true">
-                  {Array.from(c.name)[0]}
+        {filtered.map(c => {
+          const stage = targetStatus(c);
+          const bars = c.priority ? priorities.length - priorities.indexOf(c.priority) : 0;
+          const selected = plan.selected === c.id && !plan.selectedRole;
+          return (
+            <article className={styles.row} key={c.id}>
+              <div className={styles.person}>
+                <span aria-hidden="true" className={styles.mono}>
+                  {normalizeName(c.name).split(" ").slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase()}
                 </span>
-                <span>
-                  {c.name}
-                  <small>
-                    {c.roles.length
-                      ? c.roles.length +
-                        (c.roles.length === 1 ? " role" : " roles")
-                      : "Company only"}
-                  </small>
-                </span>
-                <span className="view-company">
-                  View company <ArrowRight />
-                </span>
-              </Link>
-              <Link href={targetUrl(c) + "&addRole=1"}>Add role</Link>
-              <button
-                className="quiet"
-                aria-label={
-                  "Practice for " +
-                  c.name +
-                  (plan.selected === c.id && !plan.selectedRole
-                    ? ", selected"
-                    : "")
-                }
-                onClick={() => practice(c.id)}
-              >
-                {plan.selected === c.id && !plan.selectedRole
-                  ? "Selected · "
-                  : ""}
-                Practice
-              </button>
-            </div>
-            {summary(c)}
-            {c.roles.map((r) => (
-              <Link key={r.id} {...targetLink(navigation, c, r)}>
-                {summary(c, r)}
-              </Link>
-            ))}
-          </article>
-        ))}
-        <button className="row" onClick={() => practice(null)}>
-          Independent practice
-          <ArrowRight />
-        </button>
+                <div>
+                  <Link className={styles.name} {...targetLink(navigation, c)} aria-label={c.name + " · View company"}>
+                    {c.name}
+                  </Link>
+                  {c.cooldown && <div className={styles.cooldown}>
+                    {c.cooldown.reapply ? <>Reapply <time dateTime={c.cooldown.reapply}>
+                      {new Date(c.cooldown.reapply + "T12:00").toLocaleDateString("en-US", {
+                        month: "short", day: "numeric", year: "numeric",
+                      })}
+                    </time></> : "Cooldown unconfirmed"} · {c.cooldown.scope}
+                  </div>}
+                </div>
+              </div>
+              <span className={styles.priority}>
+                <span className={styles.hidden}>Priority </span>
+                {c.priority && <span className={styles.bars} aria-hidden="true">
+                  {[1, 2, 3].map(n => <i key={n} className={n <= bars ? styles.on : ""} />)}
+                </span>}
+                {c.priority ?? "Unset"}
+              </span>
+              <span className={styles.status} data-stage={stage}>{stage}</span>
+              <div className={styles.roles}>
+                {!c.roles.length && "No roles yet"}
+                {c.roles.slice(0, 2).map(r => (
+                  <Link key={r.id} {...targetLink(navigation, c, r)}>
+                    {r.title.includes("·") || r.level.includes("·") ||
+                      c.roles.some(other => other !== r &&
+                        matches(other.title, r.title) && matches(other.level, r.level))
+                      ? roleName(r)
+                      : <>{r.title}{r.level && <span> · {r.level}</span>}</>}
+                  </Link>
+                ))}
+                {c.roles.length > 2 && <Link className={styles.more} {...targetLink(navigation, c)}>+{c.roles.length - 2} more</Link>}
+              </div>
+              <div className={styles.actions}>
+                <Link href={targetUrl(c) + "&addRole=1"} aria-label="Add role" title={"Add role at " + c.name}><ListPlus /></Link>
+                <button className="quiet" aria-label={"Practice for " + c.name + (selected ? ", selected" : "")}
+                  title="Practice" onClick={() => practice(c.id)}>
+                  <BookOpen />{selected && <span className={styles.hidden}>Selected</span>}
+                </button>
+                <ChevronRight aria-hidden="true" />
+              </div>
+            </article>
+          );
+        })}
+        {visibleRoles.map(r => <article key={r.id} className={styles.empty}>
+          <strong>{r.title.includes("·") || r.level.includes("·")
+            ? roleName(r)
+            : r.title + (r.level && " · " + r.level)}</strong>
+          <small>Role only</small>
+        </article>)}
       </section>
+      <button className="quiet" onClick={() => practice(null)}>Independent practice <ArrowRight /></button>
     </>
   );
 }
