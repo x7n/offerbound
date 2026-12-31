@@ -1,10 +1,10 @@
 import { clean } from "./roles";
-import { emptyTemplate, heading, profileMatcher, skillPair, segmentExperience } from "./template";
+import { emptyTemplate, heading, nameLine, profileMatcher, skillPair, segmentExperience } from "./template";
 import { newStory, recognize, type Original, type Recognition } from "./store";
 
 function parseSource(source: string) {
   const lines = source.split("\n");
-  const first = lines.findIndex((line) => line.trim());
+  const first = nameLine(lines);
   return lines.map((row, index) => {
     const text = row.trim();
     return {

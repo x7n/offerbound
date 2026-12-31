@@ -28,7 +28,7 @@ const han = /\p{Script=Han}|[，。；：、！？）]/u;
 export function storyText({ wording, excerpt }: Pick<Story, "wording" | "excerpt">) {
   if (!wording?.includes("\n") || excerpt?.replace(bullet, "").trim() !== wording) return wording;
   return wording.split(/\s*\n\s*/).reduce((text, line) =>
-    text + (han.test(text.at(-1) ?? "") && han.test(line[0] ?? "") ? "" : " ") + line);
+    text + (/[\p{L}\p{N}]-$/u.test(text) && /^[\p{L}\p{N}]/u.test(line) || han.test(text.at(-1) ?? "") && han.test(line[0] ?? "") ? "" : " ") + line);
 }
 
 export function resumeSections({ template: t, companies }: ResumeVersion) {

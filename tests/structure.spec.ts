@@ -12,7 +12,10 @@ import { prepare } from "../resume/Sharing";
 import { resolveScan } from "../resume/scan";
 import { hasResumeContent, sourceChecks, type Draft, type ResumeVersion } from "../resume/store";
 import { emptyTemplate, placements, removeSection } from "../resume/template";
+import { safeLine } from "../resume/roles";
+import { sharingFilter } from "../resume/sharingFilter";
 import { storyText, versionText } from "../resume/VersionText";
+import { wordText } from "../resume/wordText";
 
 const careers = {
   zh: {
@@ -306,6 +309,93 @@ test("Chinese contact and identity details stay local", () => {
   }
 });
 
+test("Chinese contact and identity label variants never leave the device", () => {
+  const labels = ["联系邮箱", "个人邮箱", "联系微信", "个人微信", "家庭电话", "办公电话", "移动电话", "紧急联系电话", "真实姓名", "推荐人姓名",
+    "户籍所在地", "户口所在地", "现居住地", "国籍", "联系人", "紧急联系人", "英文名", "通信地址", "微信号码", "现居城市", "居住城市",
+    "姓 名", "性 别", "电 话", "年 龄", "联系 电话", "电话（微信同号）"];
+  for (const line of [...labels.map(label => label + "：甲乙丙"), "性别 男", "证明人 王某", "微信 abc123", "电话 8765 4321",
+    "联系地址：上海市浦东新区，示例路 1 号", "推荐人：王某，李某"]) {
+    expect(safeLine(line), line).toBe(false);
+    expect(safeLine("- " + line), line).toBe(false);
+    expect(maskContacts(line), line).toBe("█");
+  }
+  expect(maskContacts("姓名：\n甲乙丙")).toBe("█");
+  for (const work of ["微信 SDK 接入与维护", "接入支付宝、微信", "负责校验用户邮箱", "对接企业微信：打通审批流程", "重构用户 地址 解析"]) {
+    expect(safeLine("- " + work), work).toBe(true);
+    expect(maskContacts(work)).toBe(work);
+  }
+  for (const line of ["户籍所在地：湖南长沙", "姓 名：甲乙丙", "紧急联系人：王某", "现居住地：上海浦东新区"]) {
+    const text = "个人优势\n关注支付可靠性。\n" + line + "\n\n工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
+    const { task } = prepare(text, destination).approval!.input;
+    expect(task.experience).toHaveLength(1);
+    expect(JSON.stringify(task)).not.toContain(line);
+  }
+});
+
+test("a Chinese name is recognized in padded forms and found inside a sentence", () => {
+  for (const line of ["姓 名：李明远", "姓名 李明远"]) {
+    const { template } = normalizeImport(line + "\n电话（微信同号）：13800001111").fields;
+    expect(template).toMatchObject({ name: "李明远", phone: "13800001111" });
+    expect(sharingFilter(template)("本人李明远，十年经验。")).toBe(false);
+    expect(sharingFilter(template)("十年经验。")).toBe(true);
+  }
+});
+
+test("an undated Chinese job never joins the bullet above it", () => {
+  for (const job of ["腾云科技有限公司 首席布道师", "腾云科技有限公司", "腾云科技有限公司\n首席布道师（2017年起）"]) {
+    const text = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构\n" + job + "\n- 设计产品";
+    const { fields, matches } = normalizeImport(text);
+    expect(fields.companies.flatMap(c => c.roles.flatMap(r => r.stories.map(s => s.contribution))).join("\n")).not.toContain("腾云");
+    expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text))
+      .toEqual(expect.arrayContaining(job.split("\n")));
+    expect(JSON.stringify(prepare(text, destination).approval ?? "")).not.toContain("腾云");
+  }
+  // Wrapped prose about companies stays in its bullet.
+  const wrapped = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 搭建风控平台，服务\n20 家上市公司\n- 设计产品";
+  expect(roles(normalizeImport(wrapped).fields)).toEqual([["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 2]]);
+});
+
+test("a repeated standard section keeps its source heading and its sharing rule", () => {
+  const role = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
+  const text = `李明远\n\n个人简介\n十年经验。\n\n工作经历\n${role}\n\n推荐人\n王某\n\n自我评价\n关注可靠性。`;
+  const { fields } = normalizeImport(text);
+  expect(fields.template.sections).toEqual([{ label: "推荐人", value: "王某" }, { label: "自我评价", value: "关注可靠性。" }]);
+  expect(versionText(version(fields)).split("\n").filter(line => /^(?:个人简介|工作经历|推荐人|自我评价|Summary|References)$/.test(line)))
+    .toEqual(["个人简介", "工作经历", "推荐人", "自我评价"]);
+  const { task } = prepare(text, destination, fields.template).approval!.input;
+  expect(task.sections).toEqual([]);
+  expect(JSON.stringify(task)).not.toContain("王某");
+  const check = checkSelection({ ...fields, revision: 0, receipts: [], findings: [] }, true);
+  expect(JSON.stringify(check.task)).not.toContain("王某");
+});
+
+test("a Chinese document title opens the profile", () => {
+  for (const title of ["简历", "个人简历", "求职简历", "# 个 人 简 历"]) {
+    const { template, companies } = normalizeImport(title + "\n李明远\n电话：13800001111\n现居北京\n\n工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。").fields;
+    expect(template).toMatchObject({ name: "李明远", phone: "13800001111", sections: [] });
+    expect(companies).toHaveLength(1);
+  }
+});
+
+test("numbered Word headings are not read as bullets", async () => {
+  const { default: mammoth } = await import("mammoth");
+  async function read(rows: [string, number?][]) {
+    const buffer = await Packer.toBuffer(new Document({ sections: [{ children: rows.map(([text, level]) =>
+      new Paragraph({ text, bullet: level === undefined ? undefined : { level } })) }] }));
+    let text = "";
+    await mammoth.convertToHtml({ buffer }, { transformDocument: (document: Parameters<typeof wordText>[0]) => { text = wordText(document); return document; } });
+    return normalizeImport(text).fields;
+  }
+  const english = await read([["EXPERIENCE", 0], ["Acme | Engineer | 2019 - 2022"], ["Built tools.", 0], ["EDUCATION", 0], ["State University"]]);
+  expect(roles(english)).toEqual([["Acme", "Engineer", "2019 - 2022", 1]]);
+  expect(english.template.education).toBe("State University");
+  const chinese = await read([["工作经历", 0], ["星河科技有限公司 | 高级工程师 | 2019年3月 - 至今"], ["主导网关重构", 0], ["教育背景", 0], ["示例大学"]]);
+  expect(roles(chinese)).toEqual([["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 1]]);
+  expect(chinese.template.education).toBe("示例大学");
+  const nested = await read([["EXPERIENCE"], ["Acme | Engineer | 2019 - 2022", 0], ["Built tools.", 1], ["Oak | Developer", 0], ["Reviewed code.", 1]]);
+  expect(roles(nested)).toEqual([["Acme", "Engineer", "2019 - 2022", 1], ["Oak", "Developer", "", 1]]);
+});
+
 test("resumes saved without an order keep the standard one and can still change", () => {
   const { fields } = normalizeImport(careers.en.text);
   const layout = fields.template.layout!;
@@ -333,5 +423,7 @@ test("a backup keeps the section order", () => {
 test("exports join only untouched line breaks from the source page", () => {
   expect(storyText({ wording: "把周期缩短\n到 2 天", excerpt: "• 把周期缩短\n到 2 天" })).toBe("把周期缩短到 2 天");
   expect(storyText({ wording: "Cut cycles\n  to 2 days", excerpt: "- Cut cycles\n  to 2 days" })).toBe("Cut cycles to 2 days");
+  expect(storyText({ wording: "Brought AI-\nassisted testing", excerpt: "- Brought AI-\nassisted testing" })).toBe("Brought AI-assisted testing");
+  expect(storyText({ wording: "Ran it 2019 -\n2020", excerpt: "- Ran it 2019 -\n2020" })).toBe("Ran it 2019 - 2020");
   expect(storyText({ wording: "Cut cycles\nin half", excerpt: "- Cut cycles\n  to 2 days" })).toBe("Cut cycles\nin half");
 });

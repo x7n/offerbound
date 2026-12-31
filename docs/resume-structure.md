@@ -6,8 +6,13 @@ export. Evaluation and rewrites are described in
 
 ## What stays in place
 
-- **Sections** keep the order and headings of the imported file in
-  **Structured**, saved versions, comparisons and every download.
+- **Sections** keep the order of the imported file in **Structured**, saved
+  versions, comparisons and every download. Saved versions and downloads also
+  keep the source headings. **Structured** uses the standard names for Summary,
+  Skills, Education and Work Experience.
+- **Several headings for one standard part**, for example two work sections,
+  are combined at the first one and use its heading. A second Summary or
+  Education section stays separate with its own heading.
 - **Roles** keep their source order. A return to an earlier employer stays
   where it is and does not join the first stay. Consecutive roles at one
   company share a company heading.
@@ -77,10 +82,14 @@ an outcome for the older department leadership.
   not verified and the report said **Limited context**. In the reply inspected,
   each had two questions in one field. The app accepts one question per
   finding. Evaluate again to retry.
+
 In the same live setup, an English run continued through edit and export. Two
 repeated duties were removed from a 2011 role. The download kept every other
-bullet, all six roles and the section order. A Chinese run stopped at the check
-described below, so no removal was applied.
+bullet, all six roles and the section order. A Chinese run stopped at the
+agent check described in [Leaving stories out](#leaving-stories-out), so no
+removal was applied.
+
+Known limits:
 
 - A job with a title the app does not know needs manual placement.
 - A PDF has no paragraph marks. Wrapped lines in Summary and other sections

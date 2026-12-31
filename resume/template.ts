@@ -1,5 +1,5 @@
 import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
-import { dutyLabel, isPersonName, isPlace, roleSummaryLabel, sectionKind, toolLabel } from "./chinese.ts";
+import { dutyLabel, isPersonName, heading as chineseHeading, isPlace, labelKey, roleSummaryLabel, sectionKind, spacedProfile, toolLabel } from "./chinese.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -60,6 +60,11 @@ function markdownHeading(line: string) {
   if (/^#{1,6}\s/.test(line.trim())) return clean(line).replace(/:$/, "").trim();
 }
 
+// The candidate name can follow a Chinese title such as 个人简历.
+export function nameLine(lines: string[]) {
+  return lines.findIndex((line) => line.trim() && chineseHeading(clean(line)) !== "contact");
+}
+
 export function heading(line: string, first = false) {
   return classify(line, false, "", first).title;
 }
@@ -112,11 +117,11 @@ function contactValues(bit: string) {
 
 function contactPart(raw: string) {
   const bit = clean(raw).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2");
-  const match = bit.match(/^([^:：@[]{1,48})[:：]\s*(?!\/\/)(.+)$/);
+  const match = bit.match(/^([^:：@[]{1,48})[:：]\s*(?!\/\/)(.+)$/) ?? bit.match(spacedProfile);
   const label = match?.[1].trim() ?? "";
   return {
     label, value: match?.[2] ?? bit, link: linkLabels.has(label.toLowerCase()),
-    field: profileKeys.get(label.toLowerCase()),
+    field: profileKeys.get(labelKey(label).toLowerCase()),
   };
 }
 
@@ -202,9 +207,7 @@ function readContact(result: Template, line: string, first: boolean) {
 // Supporting sections that a scan or evaluation may include. Match on the
 // kind so a section keeps the candidate's own label.
 export function supportingKind(label: string) {
-  const known = sectionKind(label);
-  if (known) return known;
-  return label.toLowerCase();
+  return sectionKind(label) ?? (knownHeading(label) ?? label).toLowerCase();
 }
 
 const skillLabel = /\b(?:skills|technical|leadership|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
@@ -245,12 +248,12 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
         if (row.trim()) result.skills.push(skillPair(row));
       place("skills", sourceHeading);
     } else {
-      result.sections.push({ label: section, value });
+      result.sections.push({ label: sourceHeading, value });
       place("sections");
     }
   }
   const lines = text.split(/\r?\n/);
-  const first = lines.findIndex((line) => line.trim());
+  const first = nameLine(lines);
   for (let index = 0; index < lines.length; index++) {
     const raw = lines[index];
     const line = raw.trim();
@@ -610,7 +613,7 @@ export function segmentExperience(source: string, section = "", local = false) {
   let roleDepth: number | undefined;
   const lines = source.split("\n");
   const hasWorkHeading = lines.some((line) => knownHeading(line) === "experience");
-  const first = lines.findIndex((line) => line.trim());
+  const first = nameLine(lines);
   let start: number | undefined;
   const offsets = [0];
   for (const line of lines) offsets.push(offsets.at(-1)! + line.length + 1);

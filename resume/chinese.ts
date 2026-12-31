@@ -10,7 +10,8 @@ const headings: [RegExp, string | undefined][] = [
   [/^(?:(?:个人|职业|工作|自我)(?:简介|摘要|概述|总结|评价|优势|概况)|个人亮点|核心优势|简介|摘要)$/, "Summary"],
   [/^(?:(?:专业|技术|核心|职业|个人|主要|掌握|IT)?技能(?:清单|特长|专长|标签|与工具)?|技术栈|技能与工具|专业能力|核心能力|技术能力)$/i, "Skills"],
   [/^(?:教育|学习|学历|教育与培训)(?:背景|经历|信息|程度)?$/, "Education"],
-  [/^(?:个人|基本|联系)(?:信息|资料|方式)$/, "contact"],
+  // A document title such as 个人简历 opens the contact area.
+  [/^(?:(?:个人|基本|联系)(?:信息|资料|方式)|(?:个人|求职)?简历)$/, "contact"],
   [/^(?:推荐人|证明人)(?:信息)?$/, "References"],
 ];
 // Supporting sections keep the candidate's own label and share one kind with
@@ -23,15 +24,18 @@ const supporting: [RegExp, string][] = [
   [/^(?:发表论文|论文(?:与|及)?专利|专利(?:与|及)?论文|论文|专利|出版物|著作)$/, "publications"],
   [/^(?:志愿(?:者)?(?:经历|服务|活动)|公益(?:经历|活动))$/, "volunteering"],
 ];
-const otherHeading = /^(?:求职意向|期望职位|培训经历|社会活动|校园经历|兴趣爱好|个人爱好|其他(?:信息)?|附加信息|简历|个人简历|求职简历)$/;
+const otherHeading = /^(?:求职意向|期望职位|培训经历|社会活动|校园经历|兴趣爱好|个人爱好|其他(?:信息)?|附加信息)$/;
 
+const padding = new RegExp(String.raw`(?<=${han})\s+(?=${han})`, "gu");
+function joined(value: string) {
+  return value.replace(padding, "");
+}
 function headingText(line: string) {
-  return line
+  return joined(line
     .replace(/^[【〖[《]\s*(.+?)\s*[】〗\]》]$/u, "$1")
     .replace(/^(?:[一二三四五六七八九十]{1,2}|\d{1,2})\s*[、.．]\s*/u, "")
     .replace(/[:：]\s*$/, "")
-    .replace(new RegExp(String.raw`(?<=${han})\s+(?=${han})`, "gu"), "")
-    .trim();
+    .trim());
 }
 
 export function heading(line: string) {
@@ -47,16 +51,39 @@ export function sectionKind(label: string) {
 }
 
 export const profileKeys: [string, "name" | "email" | "phone" | "location" | "authorization"][] = [
-  ["姓名", "name"],
-  ["邮箱", "email"], ["电子邮箱", "email"], ["电子邮件", "email"], ["邮件", "email"],
-  ["电话", "phone"], ["手机", "phone"], ["手机号", "phone"], ["手机号码", "phone"], ["联系电话", "phone"],
+  ["姓名", "name"], ["真实姓名", "name"],
+  ["邮箱", "email"], ["电子邮箱", "email"], ["电子邮件", "email"], ["邮件", "email"], ["联系邮箱", "email"], ["个人邮箱", "email"],
+  ["电话", "phone"], ["手机", "phone"], ["手机号", "phone"], ["手机号码", "phone"], ["联系电话", "phone"], ["移动电话", "phone"], ["电话号码", "phone"],
   ["现居地", "location"], ["现居", "location"], ["所在地", "location"], ["所在城市", "location"], ["居住地", "location"],
+  ["现居住地", "location"], ["现居城市", "location"], ["居住城市", "location"],
   ["工作许可", "authorization"], ["签证状态", "authorization"],
 ];
 
+// Labels are often padded to align: 姓 名. Allow a gap between characters.
+function padded(source: string) {
+  return source.replace(new RegExp(String.raw`(?<=${han}|\)[?*]?)(?=${han}|\()`, "gu"), String.raw`[^\S\n]*`);
+}
+const qualifier = String.raw`(?:\s*[(（][^\n)）]{1,40}[)）])?`;
+export function labelKey(label: string) {
+  return joined(label.replace(/\s*[(（][^)）]*[)）]$/, ""));
+}
+export const spacedProfile = new RegExp(`^(${padded(`(?:${profileKeys.map(([key]) => key).join("|")})`)})\\s+(\\S.*)$`, "u");
+
 // Contact and identity labels never travel, wherever the line appears.
+const owner = "(?:本人|个人|私人|真实|中文|英文|候选人|推荐人|证明人|联系人|父亲|母亲|配偶|家属|紧急|联系|家庭|现|当前|目前|期望)*";
+const channel = padded(owner + "(?:办公|工作|公司|单位|移动|固定|备用|常用)*(?:(?:电子)?(?:邮箱|邮件|信箱)(?:地址|账号)?|电话(?:号码)?|手机(?:号码|号)?|座机|传真|联系方式|(?:微信|QQ)(?:号码|号|账号)?)");
+const identity = padded(owner + "(?:姓名|名字|英文名|中文名|曾用名|性别|年龄|民族|国籍|籍贯|生日|出生(?:日期|年月日|年月|地)?|(?:身份证|护照|证件)(?:号码|号)?|(?:户口|户籍)(?:所在地|地址|地)?|婚姻(?:状况)?|婚育(?:状况)?|政治面貌|工作许可|签证(?:状态|类型)?|联系人|证明人|推荐人|离职原因|(?:薪资|薪酬|年薪|月薪)(?:要求|期望)?|(?:办公|通讯|通信|居住)?(?:住址|地址)|住地|居地|居住地|居住城市|居城市|居|所在地|所在城市)");
+const fieldStart = String.raw`(?<=(?:^|[\n|｜·•▪●◦;；。！？\t]|[^\S\n]{2})\s*(?:[-+*–]\s+|\d{1,2}[.)、．]\s*)?[*_~\x60]*)`;
+const fieldEnd = String.raw`(?=[^\S\n]*(?:$|[\n|｜·•▪●◦;；，。]))`;
+const marks = String.raw`${qualifier}[*_~\x60]*`;
+// A colon marks a label anywhere. Without one the label has to open a line or
+// field, and a contact channel also needs an account or number after it, so
+// product work such as 微信 SDK stays shareable.
 export const privateLabel = new RegExp(
-  String.raw`(?<!${han})(?:姓名|(?:电子)?邮[箱件]|(?:联系)?电话|手机(?:号码?)?|联系方式|微信(?:号)?|QQ(?:号)?|(?:现|居|家庭|通讯|联系)?(?:住址|地址|居地?|住地)|所在(?:地|城市)|身份证(?:号码?)?|护照(?:号码?)?|出生(?:日期|年月|地)?|生日|年龄|性别|民族|籍贯|户口|户籍|婚姻(?:状况)?|婚育(?:状况)?|政治面貌|工作许可|签证(?:状态)?|证明人|推荐人|离职原因|(?:期望|当前|目前)?(?:薪资|薪酬|年薪|月薪))[*_~\s]*(?:[:：=＝|｜]|$)`, "iu");
+  String.raw`(?<!${han})(?:${channel}|${identity})${marks}\s*[:：=＝]\s*[*_~\x60]*` +
+  String.raw`|${fieldStart}(?:(?:${channel}|${identity})${marks}\s*(?:[|｜]\s*|$)|${identity}${marks}\s+(?=\S)` +
+  String.raw`|${channel}${marks}\s+(?=(?:\p{Pd}\s*)?(?:[!-~]{5,}|\d[\d ()+-]{4,})${fieldEnd}))`, "iu");
+export const channelLabel = new RegExp(channel, "iu");
 
 export const metadataKeys = new Map([
   ["职位", "title"], ["职务", "title"], ["岗位", "title"], ["担任职位", "title"],
@@ -129,12 +156,21 @@ export const dutyLabel = /^(?:(?:主要|岗位|工作|个人)?(?:职责|内容|�
 export const toolLabel = /^(?:技术栈|使用技术|所用技术|相关技术|主要技术|开发环境|技术环境)$/;
 export const roleSummaryLabel = /^(?:公司(?:简介|介绍|描述)|(?:岗位|职位|角色)(?:简介|描述|概述))$/;
 
+// A line or field that reads as an employer, not as prose about companies.
+const companyProse = /^(?:[并与及或等给让]|合作|多家|各|上市|[子分]公司|第三方)|的|[\d几多余]\s*[家个]/;
+function namesCompany(line: string) {
+  const value = line.trim();
+  if (/[，。；：！？、]/.test(value) || companyProse.test(value)) return false;
+  return [value, value.split(/\s+/)[0]].some(name => name.length > 3 && company.test(name) && !isAction(name));
+}
+
 // A wrapped line has no case or word break to go by. Only an unfinished
 // passage continues, unless a hanging indent keeps the line inside its bullet.
+// An employer name can start a job that was not recognized.
 export function continues(previous: string, line: string) {
   if (!present.test(previous) || !line.trim()) return false;
   const hanging = line.search(/\S/) > previous.search(/\S/);
-  return hanging || !/[。！？；.!?;]\s*$/.test(previous);
+  return hanging || (!/[。！？；.!?;]\s*$/.test(previous) && !namesCompany(line));
 }
 
 // A list heading can hold another job. Prose about people or titles cannot.
