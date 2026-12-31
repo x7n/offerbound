@@ -385,6 +385,13 @@ export function Questions({ company, plan, save, update, triggerOnly }: BankProp
     return <PracticeWorkspace company={context} plan={plan} initial={open} label={round ? label : open.label}
       onDraftChange={id => {
         const key = query.draft ? "draft" : query.resume ? "resume" : undefined;
+        if (!id) {
+          if (key && company && setupOrigin(company, query)) {
+            void replace({ draft: undefined, resume: undefined, answer: open.question.id,
+              answerRole: open.role, ...(query.draft && !round && { filterRole: "1" }) });
+          }
+          return;
+        }
         if (key && query[key] !== id) {
           const params = questionQuery({});
           params[key] = id;

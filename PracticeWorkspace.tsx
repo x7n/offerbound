@@ -45,7 +45,7 @@ type Props = {
   company?: Company;
   persist: (sessions: Session[], practice?: Company["practice"]) => boolean;
   initial: Session;
-  onDraftChange?: (id: string) => void;
+  onDraftChange?: (id: string | undefined) => void;
   label: string;
   close: () => void;
 };
@@ -277,6 +277,7 @@ export function PracticeWorkspace({
     }
     const ok = persist(updated, practice);
     if (ok) {
+      if (stored && discard) onDraftChange?.(undefined);
       if (!stored && !discard && !next.finished) onDraftChange?.(next.id);
       setStored(discard ? undefined : session.parse(next));
     }

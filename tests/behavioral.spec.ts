@@ -2577,3 +2577,68 @@ test("submission history drops unrelated opening links but keeps the answer acce
   }
   await expect(page).not.toHaveURL(/fromOpening/);
 });
+
+test("only role-scoped practice keeps an opening after launch or discard", async ({ page }) => {
+  const { roles, stages, url, click } = await seed(page);
+  const role = roles[0].id;
+  const round = stages[0].interviews[0].id;
+  const openings = [123, 124].map(id => ({
+    id: crypto.randomUUID(), role, title: "Platform", date: "2026-01-01",
+    source: "https://job-boards.greenhouse.io/harbor/jobs/" + id,
+  }));
+  const questions = url + "&view=Questions&fromOpening=" + openings[1].id;
+  for (const route of ["draft", "resume"]) {
+    const draft = {
+      id: crypto.randomUUID(), role, round, question, label: "Leadership", practiceLevel: "Senior",
+      answer, revision: 1, evaluations: [], changes: [],
+    };
+    await page.evaluate(({ key, openings, draft }) => {
+      const plan = JSON.parse(localStorage.getItem(key)!);
+      Object.assign(plan.companies[0], { openings, sessions: [draft] });
+      localStorage.setItem(key, JSON.stringify(plan));
+    }, { key, openings, draft });
+    const saved = questions + "&round=" + round +
+      (route === "draft" ? "&draft=" : "&answer=" + question.id + "&resume=") + draft.id;
+    await page.goto(saved);
+    await page.getByLabel("Situation").clear();
+    await expect(page).not.toHaveURL(/[?&](draft|resume)=/);
+    await click("Back to questions");
+    await expect(page.getByLabel("Filter by role")).toHaveValue(role);
+    await page.reload();
+    await page.getByText("Return to opening").click();
+    await expect(page.locator("#opening-" + openings[1].id)).toBeFocused();
+    await page.goto(saved);
+    await expect(page.getByText("Draft unavailable.", { exact: false })).toBeVisible();
+    await expect(page.getByText("Find openings")).toBeVisible();
+  }
+  for (const filter of ["", "&companyWide=1"]) {
+    await page.goto(questions + filter);
+    await expect(page.getByText("Return to opening")).toBeVisible();
+    await click(question.text);
+    await expect(page.getByLabel("Situation")).toBeVisible();
+    await expect(page).not.toHaveURL(/fromOpening/);
+    await page.goto(questions + filter + "&answer=" + question.id);
+    await expect(page.getByText("Find openings")).toBeVisible();
+  }
+});
+
+test("preparation and divergent practice history show the appointment zone", async ({ page }) => {
+  const { roles, url } = await seed(page);
+  const role = roles[0].id;
+  const slot = { id: crypto.randomUUID(), name: "Team", date: "2035-01-03", time: "23:00", timeZone: "Pacific/Honolulu" };
+  const app = { id: crypto.randomUUID(), role, title: "Payments", status: "Interviewing", next: "", notes: "", schedule: [slot] };
+  const practice = { id: crypto.randomUUID(), role, round: slot.id, name: slot.name, question: question.id,
+    prompt: question.text, kind: "New practice", source: "Self", date: "2026-01-02", assistance: "Unaided", notes: answer };
+  await page.evaluate(({ key, app, practice }) => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(plan.companies[0], { applications: [app], practice: [practice] });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, { key, app, practice });
+  await page.goto(url);
+  const when = "2035-01-03 · 23:00 · Pacific/Honolulu";
+  await expect(page.getByText("Upcoming interview · " + when + " · Payments")).toBeVisible();
+  await expect(page.getByText("2026-01-02 · Team · New practice · Self · Unaided · Payments · " + when)).toBeVisible();
+  await page.goto(url + "&view=Questions");
+  await page.getByText("Practice history (1)").click();
+  await expect(page.getByText("New practice · Self · Unaided · Payments · " + when)).toBeVisible();
+});

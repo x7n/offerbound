@@ -394,7 +394,7 @@ export function provenance(company: Company, practice: Practice) {
     const interview = app.schedule.find((s) => s.id === practice.round);
     if (interview) {
       const { context } = scheduleLabels(company, app, interview);
-      details.push(context, interview.date);
+      details.push(context, slot(interview));
       break;
     }
   }
@@ -553,7 +553,7 @@ export function recommendation(
   round: ReturnType<typeof preparation>["rounds"][number],
 ) {
   if (round.schedule)
-    return `Upcoming interview · ${round.schedule.date} · ${round.schedule.context}`;
+    return `Upcoming interview · ${slot(round.schedule)} · ${round.schedule.context}`;
   if (round.draftPrompt) return "Resume your saved draft.";
   return round.attempts.length
     ? "Revisit this round."
