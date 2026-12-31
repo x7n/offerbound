@@ -212,13 +212,15 @@ export type PracticeProps = {
 // Only recover identity from that label, never from a renamed live role.
 function legacyIdentity(s: Session, independent: boolean) {
   if (!s.finished || !s.design || s.submittedTarget) return;
-  if (independent) return { company: "", role: "" };
+  if (independent) return s.design.target === designTarget("Independent practice", "", "", s.label)
+    ? { company: "", role: "" } : null;
   const previous = s.design.reports.find(r => r.target === s.design?.target)?.cards[0]?.task;
   if (previous) return { company: previous.company, role: previous.role };
   const label = s.design.target.slice(0, -(" · " + s.label).length);
   if (!s.role) return { company: label.slice(0, -" · No role".length), role: "" };
   const [company, role, level, extra] = label.split(" · ");
-  if (!company || !role || extra !== undefined || (level !== undefined && !level.startsWith("Role level: "))) return null;
+  if (!company?.trim() || !role?.trim() || extra !== undefined ||
+      (level !== undefined && !/^Role level: .{1,80}$/su.test(level))) return null;
   return { company, role };
 }
 

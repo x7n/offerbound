@@ -2886,3 +2886,27 @@ test("restored standalone design drafts with an older label remain exportable af
   await inspect(page, saved);
   await expect(page.getByText("No changes selected.")).toBeVisible();
 });
+
+test("an unrecognized independent target can be reopened without guessing its identity", async ({ page }) => {
+  const question = { id: crypto.randomUUID(), text: "Design a ledger", detail: "",
+    type: "System design", companies: "all", roles: [] };
+  const entry = { id: crypto.randomUUID(), question, label: "Standalone", answer: "Queue updates", revision: 1,
+    finished: "2026-01-01", evaluated: false, design: { target: "Practice · No role · Standalone", reports: [],
+      answer: { fields: { "Design notes": "Queue updates" }, level: "General", scene: "", diagramRevision: 0 } } };
+  await page.goto("/agents");
+  await inspect(page, { format: "offerbound.local-backup", schemaVersion: 2, companies: [], standaloneRoles: [],
+    attempts: [], drafts: [], versions: [], questions: [question], sessions: [entry] });
+  await confirmRestore(page);
+  await expect(page.getByText(/Restore complete/)).toBeVisible();
+  await page.goto("/practice");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click(question.text);
+  await click("History (1)");
+  await click("View answer");
+  await expect(page.getByText(/company and role are ambiguous/)).toBeVisible();
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  await click("Restart from this version");
+  await expect(page.getByLabel("Design notes")).toHaveValue(entry.answer);
+  await page.goto("/agents");
+  expect(JSON.parse(await download(page)).sessions).toContainEqual(entry);
+});
