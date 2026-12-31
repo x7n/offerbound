@@ -257,9 +257,9 @@ exit 1
         const [guidance, payload] = stdin.split("\n");
         expect(payload).toBe(JSON.stringify(coach));
         expect(guidance).toContain("Only if stuck or off topic");
-        expect(guidance).toContain("one concrete strength");
+        expect(guidance).toContain("Always label one 'Strength: '");
         expect(guidance).toContain("Check every premise against the answer");
-        expect(guidance).toContain("one actionable improvement");
+        expect(guidance).toContain("label one 'Improve: '");
         expect(guidance).toContain("for ownership probe personal action");
         expect(guidance).toContain("Missing detail is a local gap");
         expect(guidance).toContain("whole-answer retry only if the answer is off topic");

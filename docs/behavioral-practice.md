@@ -118,34 +118,45 @@ with Claude Code `claude-sonnet-5-6`.
 
 In one run of the original prompt and two of the revised prompt, all five
 judgments stayed at Insufficient evidence. The original questions each
-combined several requests. The original ownership card asked "In that design
-disagreement, what were you personally responsible for, what did you do to
-help reach the decision, and what was decided and resulted from it?" The
-revised card asked "What did you personally do, if anything, during the team's
-discussion of the design?" The other revised questions targeted stakes,
-options, input and results. Every revised card suggested retrying one part.
-Some still paired two related facts, such as a result and how it was checked,
-and not every card named a strength.
+combined several requests, and no original card labeled a strength or a retry
+scope. The original ownership card asked "In that design disagreement, what
+were you personally responsible for, what did you do to help reach the
+decision, and what was decided and resulted from it?" The revised ownership
+cards asked "What did you personally do during the design disagreement?" and
+"What did you personally do, if anything, to help the team work through the
+design disagreement?" The other revised questions targeted stakes, options,
+input and results. All ten revised cards named one strength, one improvement
+for the part in question and a single follow-up question.
 
-With the same ownership expectation, "I am stuck. I once disagreed with a
-teammate about caching, but I do not know how to tell it." kept the candidate
-on the caching story. "I organized an office picnic. Everyone had fun."
-received a whole-answer retry on the selected question.
+Two more answers used the same ownership expectation:
 
-For the revised ownership card only, supply this synthetic follow-up:
+- "I am stuck. I once disagreed with a teammate about caching, but I do not
+  know how to tell it." Both prompts stayed on the caching story. The revised
+  prompt also suggested retrying only the candidate's own part.
+- "I organized an office picnic. Everyone had fun." Both prompts asked for a
+  technical disagreement. The revised prompt also called for a whole-answer
+  retry.
+
+For the ownership card only, supply this synthetic follow-up:
 
 > I took responsibility for comparing polling with webhooks. I showed the team
 > that polling would miss our latency target, and the team chose webhooks
 > based on my comparison.
 
-Both rewrites returned `[1,0]`. Sending the combined answer back to that
-expectation alone yielded Meets bar, "No revision is needed for this
-expectation" and a question marked optional. This isolated check gives no
-overall score. These few samples show the intended behavior without
-guaranteeing it for other answers or models.
+Every rewrite returned `[1,0]`. Sending the combined answer back to that
+expectation alone yielded Meets bar with both prompts. The original still
+asked a two-part follow-up. The revised cards called the evidence sufficient,
+suggested no improvement and marked the question optional. This isolated
+check gives no overall score. These few samples cover one model and the
+General baseline. They do not guarantee the same wording for other answers,
+models, mapped categories or company signals.
 
-A fresh evaluation in practice sends the question, current answer and one
-expectation per check. It omits the earlier follow-up, so it judges the
-revised evidence without knowing which gap was chosen. Applying a rewrite
-invalidates the prior evaluation, and evaluating again runs all configured
-checks.
+Two limits follow from the existing request format:
+
+- The evaluator sees only the submitted answer. It can build on a story
+  mentioned there but cannot see or suggest other saved stories. Candidates
+  can browse those in the editor.
+- A fresh evaluation omits the earlier follow-up, so it judges the revised
+  evidence without knowing which gap was chosen. Applying a rewrite
+  invalidates the prior evaluation, and evaluating again runs all configured
+  checks. Tracking a chosen gap would need a protocol change.
