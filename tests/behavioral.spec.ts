@@ -1476,15 +1476,26 @@ test("replacing a story while other guided fields are populated removes its attr
   await expect(field).toHaveValue("A delivery service was failing.");
 });
 
-test("clearing a resumed answer then switching to a new level keeps the URL usable", async ({ page }) => {
+for (const evaluated of [false, true]) test("clearing a resumed answer then switching to a new level keeps the URL usable · " +
+  (evaluated ? "evaluated" : "unassessed"), async ({ page }) => {
   const { click } = await seed(page);
   await click(question.text);
   const field = page.getByLabel("Situation");
   await field.fill("Senior draft.");
+  if (evaluated) {
+    await page.route("**/local-assessment", route => route.fulfill({ json: { usage: {}, feedback: {
+      evidence: "Senior draft.", relationship: "inconclusive", verdict: "Insufficient evidence",
+      reason: "Missing action.", followUp: "What did you do?",
+    } } }));
+    await click("Evaluate answer");
+    await click("Approve and send");
+    await expect(page.getByText("Improve with agent")).toBeVisible();
+  }
   await click("Back to questions");
   await click(question.text);
   await field.fill("");
   await page.getByLabel("Target level").selectOption("Staff");
+  await expect(page.getByLabel("Target level")).toHaveValue("Staff");
   await field.fill("Staff draft.");
   await page.reload();
   await expect(field).toHaveValue("Staff draft.");

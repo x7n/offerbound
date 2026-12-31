@@ -272,17 +272,18 @@ export function PracticeWorkspace({
     }).title;
     const next = existing && !source ? existing : copyDraft(base, id, value, title);
     const keep = sessions.filter(d => d.id !== next.id);
-    const hasContent = !!next.answer.trim() || !!next.design?.answer.scene || !!existing;
-    if (hasContent && !persist([next, ...keep], company?.practice)) {
+    // An explicit target selection is itself resumable, even if the
+    // previous level only retains request history after the text was cleared.
+    if (!persist([next, ...keep], company?.practice)) {
       window.alert("Could not save this draft. Your previous draft is unchanged.");
       return;
     }
-    setStored(hasContent ? session.parse(next) : undefined);
+    setStored(session.parse(next));
     setSession(next);
     select(undefined);
     setHistory(false);
 
-    if (hasContent) onDraftChange(next.id);
+    onDraftChange(next.id);
   }
   function attach(result: Session) {
     if (!selected || selected.evaluated || !selected.finished ||
