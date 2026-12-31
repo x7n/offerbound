@@ -7,8 +7,8 @@ controls `color-scheme` on the root. Use
 device setting, including inside forms and Resume Studio.
 
 In Light, use Review Journal linen surfaces, blue-gray text and clay
-accents. Settings retains its original Light palette across the entire
-page, including the shared header. Dark retains the original Prism colors.
+accents on every page, including Settings. Dark retains the original Prism
+colors.
 
 In System Design, apply Prism to the surrounding workspace. The
 [Excalidraw canvas and controls](../Drawing.tsx) use the editor's own

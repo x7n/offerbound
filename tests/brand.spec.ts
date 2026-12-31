@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { connectSyntheticAgents } from "./profiles";
 
 test("the static Prism mark and favicon follow the theme without moving the header", async ({
   page,
@@ -59,15 +60,14 @@ test("all six sections follow Settings at narrow and desktop widths", async ({
       await expect(nav.getByRole("link")).toHaveText(sections.map(([, name]) => name));
       await expect(nav.locator("[aria-current=page]")).toHaveText(label);
       await expect(page.locator("main")).toHaveCSS("color-scheme", theme);
-      const settings = path === "/agents";
       const dark = theme === "dark";
       await expect(page.locator("body")).toHaveCSS(
         "background-color",
-        dark ? "rgb(23, 21, 26)" : settings ? "rgb(247, 245, 242)" : "rgb(248, 245, 239)",
+        dark ? "rgb(23, 21, 26)" : "rgb(248, 245, 239)",
       );
       await expect(nav.locator("[aria-current=page]")).toHaveCSS(
         "color",
-        dark ? "rgb(210, 183, 250)" : settings ? "rgb(94, 57, 165)" : "rgb(160, 68, 47)",
+        dark ? "rgb(210, 183, 250)" : "rgb(160, 68, 47)",
       );
       if (path === "/experience") {
         await expect(page.locator(".studio").first()).toHaveCSS("color-scheme", theme);
@@ -85,7 +85,7 @@ test("a fresh browser starts light and honors each saved appearance across reloa
   const appearance = page.getByRole("combobox", { name: "Appearance" });
   const body = page.locator("body");
   await expect(appearance).toHaveValue("light");
-  await expect(body).toHaveCSS("background-color", "rgb(247, 245, 242)");
+  await expect(body).toHaveCSS("background-color", "rgb(248, 245, 239)");
   expect(await page.evaluate(() => localStorage.getItem("offerbound.preferences.v1"))).toBeNull();
   for (const theme of ["dark", "light", "system"]) {
     await appearance.selectOption(theme);
@@ -95,7 +95,7 @@ test("a fresh browser starts light and honors each saved appearance across reloa
       await page.emulateMedia({ colorScheme });
       const effective = theme === "system" ? colorScheme : theme;
       await expect(body).toHaveCSS("background-color",
-        effective === "light" ? "rgb(247, 245, 242)" : "rgb(23, 21, 26)");
+        effective === "light" ? "rgb(248, 245, 239)" : "rgb(23, 21, 26)");
     }
   }
 });
@@ -131,4 +131,95 @@ test("Targets opens the Openings page by keyboard and restores focus on Escape",
   await bank.hover();
   await expect(nav.locator("[aria-current]")).not.toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
   await expect(bank).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+});
+
+test("Settings keeps readable text, focus and hover states in Light and Dark", async ({ page }, info) => {
+  await page.route("**/local-usage", route => route.fulfill({ json: { since: 0, requests: [1, 2].map(day => ({
+    time: Date.now() - day * 1000, feature: "resume", provider: "codex", model: "gpt-6.2-sol",
+    usage: day === 1 ? {} : { input: 9, output: 1, cacheRead: 0, cacheWrite: 0 },
+  })) } }));
+  // Composite every translucent layer, so disabled and tinted controls count as seen.
+  const audit = (scope: string) => page.locator(scope).first().evaluate((root) => {
+    const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const paint = (colors: string[]) => {
+      context.clearRect(0, 0, 1, 1);
+      for (const color of colors) {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+      }
+      return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3);
+    };
+    const light = (rgb: number[]) => {
+      const [r, g, b] = rgb.map(c => c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const failures: string[] = [];
+    let checked = 0;
+    for (const element of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
+      if (!element.checkVisibility({ visibilityProperty: true }) || element.closest("svg")) continue;
+      const field = element.matches("input, select, textarea");
+      const text = [...element.childNodes].some(n => n.nodeType === 3 && n.textContent!.trim());
+      if (!field && !text) continue;
+      const layers: string[] = [];
+      let opacity = 1;
+      for (let e: Element | null = element; e; e = e.parentElement) {
+        const style = getComputedStyle(e);
+        layers.unshift(style.backgroundColor);
+        opacity *= Number(style.opacity);
+      }
+      const behind = paint(layers);
+      const ink = paint([...layers, getComputedStyle(element).color]).map((c, i) => c * opacity + behind[i] * (1 - opacity));
+      const [a, b] = [light(ink), light(behind)].sort((x, y) => y - x);
+      const contrast = (a + 0.05) / (b + 0.05);
+      const least = element.closest(":disabled") ? 2.5 : 4.5;
+      checked++;
+      if (contrast < least) failures.push(`${contrast.toFixed(2)} ${element.tagName} ${element.textContent!.trim().slice(0, 40)}`);
+    }
+    return { checked, failures };
+  });
+  const check = async (scope: string) => {
+    const { checked, failures } = await audit(scope);
+    expect(checked).toBeGreaterThan(0);
+    expect(failures).toEqual([]);
+  };
+  await page.goto("/agents");
+  for (const connected of [false, true]) {
+    if (connected) await connectSyntheticAgents(page);
+    for (const theme of ["light", "dark"]) {
+      await page.reload();
+      await page.getByLabel("Appearance").selectOption(theme);
+      await expect(page.getByText("0 of 2 reported").or(page.getByText("1 of 2 reported"))).toBeVisible();
+      await page.locator(".settings").evaluate(root => {
+        for (const details of root.querySelectorAll("details")) details.open = true;
+      });
+      if (connected) {
+        await page.getByLabel("Default agent and model").selectOption({ label: "Codex · gpt-6.2-astra" });
+        await expect(page.getByText("Test and set default", { exact: true })).toBeVisible();
+      }
+      await page.getByLabel("Backup file").setInputFiles({
+        name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{}"),
+      });
+      await expect(page.locator(".backup").getByRole("status")).not.toBeEmpty();
+      await page.mouse.move(0, 0);
+      await check("body");
+      await page.screenshot({ path: info.outputPath(`settings-${theme}-${connected}.png`), fullPage: true });
+      if (info.project.name === "desktop") {
+        for (const control of await page.locator(".settings :is(button, select, summary, a):enabled:visible, .settings summary:visible, .settings a:visible").all()) {
+          await control.hover();
+          const { failures } = await control.evaluate(e => { e.setAttribute("data-audit", ""); }).then(() => audit("[data-audit]"));
+          expect(failures).toEqual([]);
+          await control.evaluate(e => e.removeAttribute("data-audit"));
+        }
+      }
+      await page.getByLabel("Usage unit").focus();
+      await page.keyboard.press("Tab");
+      const summary = page.getByText("Usage details");
+      await expect(summary).toBeFocused();
+      await expect(summary).toHaveCSS("outline-color", theme === "dark" ? "rgb(210, 183, 250)" : "rgb(160, 68, 47)");
+      await expect(summary).not.toHaveCSS("outline-style", "none");
+      await page.getByRole("button", { name: /^Resume evaluation/ }).click();
+      await check("dialog[open]");
+      await page.screenshot({ path: info.outputPath(`runbook-${theme}.png`) });
+    }
+  }
 });

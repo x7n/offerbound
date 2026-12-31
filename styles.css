@@ -1,18 +1,18 @@
 :root {
   color-scheme: light;
-  --ink: light-dark(var(--light-ink, #33434f), #f2edf4);
-  --canvas: light-dark(var(--light-canvas, #f8f5ef), #17151a);
-  --panel: light-dark(var(--light-panel, #fffdf8), #201d24);
-  --muted: light-dark(var(--light-muted, #566978), #b7aebb);
-  --line: light-dark(var(--light-line, #d0d9dc), #3a323f);
-  --accent: light-dark(var(--light-accent, #a0442f), #d2b7fa);
+  --ink: light-dark(#33434f, #f2edf4);
+  --canvas: light-dark(#f8f5ef, #17151a);
+  --panel: light-dark(#fffdf8, #201d24);
+  --muted: light-dark(#566978, #b7aebb);
+  --line: light-dark(#d0d9dc, #3a323f);
+  --accent: light-dark(#a0442f, #d2b7fa);
   --on-accent: light-dark(#fff, #221731);
-  --accent-bg: light-dark(var(--light-accent-bg, #f6e6de), #352745);
-  --success: light-dark(var(--light-success, #166141), #a0d7bf);
-  --success-bg: light-dark(var(--light-success-bg, #e3f2e9), #25392f);
-  --caution: light-dark(var(--light-caution, #925600), #f4cc8c);
-  --caution-bg: light-dark(var(--light-caution-bg, #fff0c9), #3b2d24);
-  --heading: light-dark(var(--light-ink, #382a25), var(--ink));
+  --accent-bg: light-dark(#f6e6de, #352745);
+  --success: light-dark(#166141, #a0d7bf);
+  --success-bg: light-dark(#e3f2e9, #25392f);
+  --caution: light-dark(#925600, #f4cc8c);
+  --caution-bg: light-dark(#fff0c9, #3b2d24);
+  --heading: light-dark(#382a25, var(--ink));
   --progress: #185996;
   --progress-bg: #e6f1fd;
   --closed: #834b5b;
@@ -33,20 +33,6 @@
   --brand-light: url("/prism-light.png");
   --brand-dark: url("/prism-dark.png");
   --brand: var(--brand-light);
-}
-/* Keep the entire Settings visit, including the shared header, on its original palette. */
-:root:has(nav a[href="/agents"][aria-current]) {
-  --light-ink: #25212b;
-  --light-canvas: #f7f5f2;
-  --light-panel: #fffdfb;
-  --light-muted: #645f6c;
-  --light-line: #e2dce6;
-  --light-accent: #5e39a5;
-  --light-accent-bg: #eee7fb;
-  --light-success: #285b49;
-  --light-success-bg: #e5f2eb;
-  --light-caution: #865411;
-  --light-caution-bg: #f8eedf;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-appearance="system"] {
@@ -184,7 +170,7 @@ main .bar a {
 }
 h1[tabindex="-1"]:focus { outline: none; }
 h1, h2, h3 { text-wrap: balance; }
-h1, .panel > h2, .application-table h2 { color: var(--heading); }
+h1, .panel > h2, .settings h2, .application-table h2 { color: var(--heading); }
 p { text-wrap: pretty; }
 h2 {
   font-size: 1.1875rem;
@@ -907,6 +893,7 @@ small[data-outcome] {
   margin-bottom: 16px;
 }
 .add-agent label { display: block; margin-top: 12px; }
+.add-agent button { margin-top: 12px; }
 
 .design .drawing {
   height: clamp(390px, 60vh, 640px);

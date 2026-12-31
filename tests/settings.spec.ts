@@ -239,7 +239,7 @@ test.describe("UTC device", () => {
     await page.goto("/agents");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(247, 245, 242)",
+      "rgb(248, 245, 239)",
     );
     const other = await context.newPage();
     await other.goto("/");
@@ -295,7 +295,7 @@ test.describe("UTC device", () => {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("offerbound.preferences.v1")!).timeZone)).toBe("UTC");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(247, 245, 242)",
+      "rgb(248, 245, 239)",
     );
   });
 });

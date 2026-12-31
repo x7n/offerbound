@@ -499,7 +499,7 @@ Open **Settings** at `/agents`. Preferences are saved in this browser
 at this origin. Appearance starts in Light. Choose Dark for a dark theme
 or System to follow your device. Resume Studio, the Today
 hero and the architecture diagram editor follow this choice. Light uses
-the Review Journal palette outside Settings. See the [Prism theme contract](docs/prism.md).
+the Review Journal palette on every page. See the [Prism theme contract](docs/prism.md).
 The device clock sets today for goal dates, new round practice entries
 and manual openings. For interview timing and priority, see
 [Applications and Today](#applications-and-today).
