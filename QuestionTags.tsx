@@ -40,7 +40,12 @@ export function QuestionTags({
     const exact = matches.findIndex(([key]) => labelsById.get(key) === search);
     if (exact > 0) matches.unshift(...matches.splice(exact, 1));
   }
-  if (authoring || name === "companies") matches.splice(6);
+  if (name === "companies") matches.splice(6);
+  if (authoring) {
+    // Keep shared suggestions reachable even when all six scoring slots are full.
+    const remaining = matches.splice(6);
+    matches.push(...remaining.filter(([key]) => key.startsWith(tagPrefix)));
+  }
   if (authoring && search && !selectedKeys.has(tagKey(search)) &&
       !Array.from(options.keys()).some(key => identity(key) === tagKey(search)))
     matches.push([tagKey(query.trim()), "Add “" + query.trim() + "”"]);

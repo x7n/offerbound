@@ -338,12 +338,16 @@ test("Question Bank keeps exact shared matches visible beside scoring categories
   await page.getByRole("button", { name: "Add question" }).click();
   const picker = dialog.getByPlaceholder("Type to find a category");
   await expect(picker).toHaveCount(1);
+  await picker.click();
+  await expect(dialog.getByRole("option", { name: "Team collaboration" })).toBeVisible();
   await picker.fill("Collaboration");
   await dialog.getByRole("option", { name: "Collaboration · Shared tag" }).click();
   await picker.fill("Collaboration");
   await picker.press("Enter");
-  await dialog.getByLabel("Remove Collaboration", { exact: true }).click();
+  await picker.press("Backspace");
+  await expect(dialog.getByLabel("Remove Collaboration · Shared tag")).toBeVisible();
   await dialog.getByLabel("Question type").selectOption("System design");
+  await expect(dialog.getByText(/Question focus|Distributed cache|Analytics dashboard|Reliability and guarantees|Preview evaluation brief/)).toHaveCount(0);
   await dialog.getByLabel("Design prompt").fill("Design a shared notebook");
   await dialog.getByText("Save question").click();
   await page.reload();

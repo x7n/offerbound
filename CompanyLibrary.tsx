@@ -104,8 +104,9 @@ const labels = {
   Coding: ["Problem statement", "Format, examples or test cases"],
 };
 function QuestionFields({ company, q, names, tags }: { tags: ReadonlyMap<string, { label: string }>; company?: Company; q?: Prompt; names: Map<string, string> }) {
-  const [selectedTags, setTags] = useState(q?.tags?.map(t => t.label) ?? []);
-  const [categories, setCategories] = useState<string[]>(q?.categoryIds ?? []);
+  const [categories, setCategories] = useState<string[]>(() => [
+    ...q?.categoryIds ?? [], ...q?.tags?.map(tag => tagKey(tag.label)) ?? [],
+  ]);
   const [all, setAll] = useState(q?.companies === "all" || (!q && !company));
   const [companies, setCompanies] = useState(Array.isArray(q?.companies) ? q.companies : company ? [company.id] : []);
   const [roles, setRoles] = useState(q?.roles ?? []);
@@ -121,7 +122,8 @@ function QuestionFields({ company, q, names, tags }: { tags: ReadonlyMap<string,
     options.set(tagKey(label), duplicate ? label + " · Shared tag" : label);
   };
   tags.forEach(tag => addTag(tag.label));
-  selectedTags.forEach(addTag);
+  const selectedTags = categories.filter(key => !categoryNames.has(key));
+  selectedTags.forEach(key => addTag(tagLabel(key)));
   const detail = details[type] ?? "";
   const setDetail = (value: string) => setDetails({ ...details, [type]: value });
   return (
@@ -168,11 +170,9 @@ function QuestionFields({ company, q, names, tags }: { tags: ReadonlyMap<string,
       <fieldset className="question-field">
         <legend>Categories <small>Optional</small></legend>
         <QuestionTags name="categoryIds" options={options}
-          selected={[...(behavioral ? categories : []), ...selectedTags.map(tagKey)]}
-          onChange={keys => {
-            if (behavioral) setCategories(keys.filter(key => categoryNames.has(key)));
-            setTags(keys.filter(key => !categoryNames.has(key)).map(tagLabel));
-          }} />
+          selected={behavioral ? categories : selectedTags}
+          onChange={keys => setCategories(behavioral ? keys :
+            [...categories.filter(key => categoryNames.has(key)), ...keys])} />
       </fieldset>
       <fieldset className="question-field">
         <legend>Companies</legend>
