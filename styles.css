@@ -932,6 +932,12 @@ small[data-outcome] {
   min-height: 0;
 }
 .design .drawing .App-toolbar button { padding: 0; }
+/* Match the editor's other property labels instead of the answer sheet headings. */
+.design .drawing .panelColumn h3 {
+  margin: 0 0 .25rem;
+  font: 400 .75rem/normal var(--ui-font);
+  letter-spacing: normal;
+}
 @container (max-width: 520px) {
   .design .bank-filters { grid-template-columns: minmax(0,1fr); }
   .design .drawing { margin-inline: -14px; }

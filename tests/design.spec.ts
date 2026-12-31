@@ -1,6 +1,6 @@
 import { restorePractice } from "./practiceBackup";
 import { readFile } from "node:fs/promises";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { type DesignTask, evidence, validateDesign } from "../design";
 import { namedProfiles, changeDefault, recoverModel } from "./profiles";
 const key = "offerbound.plan.v2";
@@ -94,6 +94,124 @@ async function seed(page: Page, withSignal = false) {
     );
   return { click, state, url, round, role };
 }
+const preferences = "offerbound.preferences.v1";
+const canvasOf = (page: Page) =>
+  page.locator(".drawing canvas.excalidraw__canvas.interactive");
+const contrast = (control: Locator) =>
+  control.evaluate((element) => {
+    function luminance(rgb: string) {
+      const [r, g, b] = rgb.match(/\d+/g)!.map((channel) => {
+        const value = Number(channel) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    const { color, backgroundColor } = getComputedStyle(element);
+    const [darker, lighter] = [luminance(color), luminance(backgroundColor)].sort((a, b) => a - b);
+    return (lighter + 0.05) / (darker + 0.05);
+  });
+async function expectEditor(page: Page, theme: "light" | "dark") {
+  await expect(canvasOf(page)).toBeVisible();
+  const dark = theme === "dark";
+  await expect.poll(() => page.locator(".drawing .App-toolbar").first().evaluate((element) => {
+    const [r, g, b] = getComputedStyle(element).backgroundColor.match(/[\d.]+/g)!.map(Number);
+    return (r + g + b) / 765 < 0.5;
+  }), { message: `${theme} toolbar` }).toBe(dark);
+  // Excalidraw keeps scene colors and inverts its painted canvas in Dark.
+  await expect(page.locator(".drawing canvas.excalidraw__canvas.static"))
+    .toHaveCSS("filter", dark ? /invert/ : "none");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
+}
+async function drawRectangle(page: Page) {
+  const canvas = canvasOf(page);
+  await canvas.scrollIntoViewIfNeeded();
+  await canvas.click();
+  // Excalidraw refreshes its page offset 100ms after scrolling stops.
+  await page.waitForTimeout(200);
+  await page.keyboard.press("r");
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.35, box.y + 180);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.68, box.y + 260, { steps: 5 });
+  await page.mouse.up();
+}
+for (const [app, system] of [["light", "dark"], ["dark", "light"]] as const)
+  test(`SD-2: the editor is ${app} in Offerbound ${app} on a ${system} device`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: system });
+    const { click, state } = await seed(page);
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v),
+      [preferences, JSON.stringify({ appearance: app })]);
+    await page.reload();
+    await click("Practice question");
+    await expectEditor(page, app);
+    await drawRectangle(page);
+    const answer = async () => (await state()).sessions[0].design.answer;
+    await expect.poll(async () => (await answer()).scene).toContain("rectangle");
+    const heading = page.locator(".drawing .panelColumn h3").first();
+    if (info.project.name === "desktop") await expect(heading).toHaveCSS("font-size", "12px");
+    else await expect(heading).toHaveCount(0);
+    await page.locator(".drawing").screenshot({ path: info.outputPath(`${app}.png`) });
+    const saved = await answer();
+    await page.reload();
+    await expectEditor(page, app);
+    expect(await answer()).toEqual(saved);
+  });
+test("SD-2: the editor falls back to light for new and reopened diagrams", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  await expectEditor(page, "light");
+  await drawRectangle(page);
+  await expect.poll(async () => (await state()).sessions[0].design.answer.scene).toContain("rectangle");
+  for (const stored of [null, "{", JSON.stringify({ appearance: "sepia" })]) {
+    await page.evaluate(([k, v]) =>
+      v === null ? localStorage.removeItem(k!) : localStorage.setItem(k!, v), [preferences, stored]);
+    await page.reload();
+    await expectEditor(page, "light");
+  }
+});
+test("SD-2: changing appearance keeps the drawing, undo history and autosave", async ({ page, context }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  await expectEditor(page, "light");
+  await drawRectangle(page);
+  const session = async () => (await state()).sessions[0];
+  const elements = async () =>
+    JSON.parse((await session())?.design.answer.scene || '{"elements":[]}').elements;
+  await expect.poll(async () => (await elements()).length).toBe(1);
+  const saved = await session();
+  const x = (await elements())[0].x;
+  // Another tab changes the preference while this editor stays open.
+  const settings = await context.newPage();
+  await settings.goto("/agents");
+  const appearance = settings.getByLabel("Appearance");
+  await appearance.selectOption("dark");
+  await expectEditor(page, "dark");
+  await appearance.selectOption("system");
+  await expectEditor(page, "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expectEditor(page, "light");
+  await appearance.selectOption("dark");
+  await expectEditor(page, "dark");
+  await settings.close();
+  expect(await session()).toEqual(saved);
+  // A Settings visit keeps this editor mounted but hidden.
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();
+  await page.getByLabel("Appearance").selectOption("light");
+  await page.goBack();
+  await expectEditor(page, "light");
+  expect(await session()).toEqual(saved);
+  // Later edits save, and undo still reaches the drawing made before the change.
+  await canvasOf(page).click({ position: { x: 8, y: 200 } });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await elements())[0]?.x).toBeGreaterThan(x);
+  await expect.poll(async () => {
+    await page.keyboard.press("ControlOrMeta+z");
+    return (await elements()).length;
+  }).toBe(0);
+});
 test("SD: diagram evidence distinguishes arrow direction and frame membership", () => {
   const project = (reverse: boolean) =>
     evidence(
@@ -264,34 +382,16 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   const { click, state, url, round } = await seed(page);
   await click("Practice question");
   await page.getByLabel("Design notes").fill("Delayed queue");
-  const canvas = page.locator(".drawing canvas.excalidraw__canvas.interactive");
+  const canvas = canvasOf(page);
   await expect(canvas).toBeVisible();
   await canvas.scrollIntoViewIfNeeded();
   if (info.project.name === "desktop") {
     const zoom = page.locator(".drawing .reset-zoom-button");
     await expect(zoom).toBeVisible();
-    // The canvas stays dark even when the surrounding workspace is light.
-    const contrast = await zoom.evaluate((button) => {
-      function luminance(rgb: string) {
-        const [r, g, b] = rgb.match(/\d+/g)!.map((channel) => {
-          const value = Number(channel) / 255;
-          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      }
-      const { color, backgroundColor } = getComputedStyle(button);
-      return (luminance(color) + 0.05) / (luminance(backgroundColor) + 0.05);
-    });
-    expect(contrast).toBeGreaterThanOrEqual(4.5);
+    expect(await contrast(zoom)).toBeGreaterThanOrEqual(4.5);
   }
   await page.screenshot({ path: info.outputPath("architecture.png") });
-  await canvas.click();
-  await page.keyboard.press("r");
-  const box = (await canvas.boundingBox())!;
-  await page.mouse.move(box.x + box.width * 0.35, box.y + 180);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.68, box.y + 260, { steps: 5 });
-  await page.mouse.up();
+  await drawRectangle(page);
   const draft = async () => (await state()).sessions.find(
     (s: { round?: string; finished?: string }) => !s.round && !s.finished,
   );
@@ -378,7 +478,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
     expect(restoredPlan.tests).toEqual([]);
     await fresh.goto(url + "&view=Questions");
     await fresh.getByRole("button", { name: "Resume practice" }).click();
-    const restoredCanvas = fresh.locator(".drawing canvas.excalidraw__canvas.interactive");
+    const restoredCanvas = canvasOf(fresh);
     await expect(restoredCanvas).toBeVisible();
     await expect(fresh.getByText("Overall · 3.0 / 4")).toBeVisible();
     await expect(fresh.getByLabel("Design notes")).toHaveValue("Delayed queue");

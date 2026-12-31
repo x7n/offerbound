@@ -10,8 +10,11 @@ In Light, use Review Journal linen surfaces, blue-gray text and clay
 accents. Settings retains its original Light palette across the entire
 page, including the shared header. Dark retains the original Prism colors.
 
-In System Design, apply Prism to the surrounding workspace. Keep the
-[Excalidraw canvas and toolbar](../Drawing.tsx) dark in both themes.
+In System Design, apply Prism to the surrounding workspace. The
+[Excalidraw canvas and controls](../Drawing.tsx) use the editor's own
+Light and Dark themes. Select them with `useEffectiveAppearance` from
+[LocalDate.tsx](../LocalDate.tsx), which resolves System from the device
+and falls back to Light without a valid preference.
 
 ## Surfaces and actions
 

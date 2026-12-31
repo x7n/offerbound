@@ -31,6 +31,11 @@ outside this workflow.
   appear as Design notes. Watch for Unsaved if local storage fills up. Retry
   saving before leaving. Invisible elements stay editable but cannot
   qualify a blank design for feedback or completion.
+  The editor follows the [Appearance setting](../README.md#settings), including
+  in saved diagrams, and starts in Light. Changing it recolors an open editor
+  without saving a new diagram revision or clearing undo history. Diagrams
+  store no theme. Excalidraw adapts shape colors for display in Dark, so the
+  same shape looks different in each theme while its saved color stays the same.
 
 ### Framework source and adaptations
 
