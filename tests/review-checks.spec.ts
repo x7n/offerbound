@@ -328,6 +328,99 @@ async function start(page: Page, name = "Evaluate resume", count = 1) {
     (window as Harness & typeof globalThis).calls.at(-1)!,
   );
 }
+test("Structured shortcuts, Follow and findings reveal independent disclosures", async ({ page }) => {
+  const detail = " Coordinated deployments with regional teams and documented rollback steps for on-call engineers.".repeat(2);
+  await upload(page, rich.replace("Built release tools.", "Built release tools." + detail)
+    .replace("Reduced build time.", "Reduced build time." + detail));
+  const skills = page.locator("#section-skills > details");
+  const work = page.locator("#section-experience > details");
+  const stories = work.locator("details.long-story");
+  await skills.locator("summary").press("Space");
+  await expect(skills.locator(".skill-tag").first()).toBeHidden();
+  await expect(stories).toHaveCount(2);
+  const first = stories.first().locator("summary");
+  await first.press("Enter");
+  await expect(first).toBeFocused();
+  await expect(stories.first().locator("button")).toBeVisible();
+  await expect(stories.last().locator("button")).toBeHidden();
+  await first.press("Space");
+  await work.locator("summary").first().press("Enter");
+  await page.getByRole("link", { name: "Skills", exact: true }).press("Enter");
+  await expect(skills.locator(".skill-tag").first()).toBeVisible();
+  await expect(work.locator(".review-company")).toBeHidden();
+
+  const task = await start(page);
+  const records = outcomes(task);
+  const { itemId, roleId } = records[1];
+  await push(page, { type: "evaluation", records: [records[0]], active: { itemId, roleId } });
+  await expect(work.locator(".checking")).toBeInViewport();
+  await push(page, { type: "complete", data: { feedback: { records }, usage: {} } }, true);
+  await work.getByRole("link", { name: "Story 1" }).press("Enter");
+  const edit = stories.first().locator("button");
+  await expect(edit).toBeInViewport();
+  await expect(stories.last().locator("button")).toBeHidden();
+  await work.getByText("Guide me through this role").click();
+  await expect(stories.first()).toHaveJSProperty("open", true);
+  await stories.last().locator("summary").press("Enter");
+  await work.getByText("Cancel guide").click();
+  await expect(stories.last().locator("button")).toBeVisible();
+  await edit.press("Enter");
+  const field = work.getByRole("textbox", { name: "Story 1" });
+  await field.fill("Edited release tools." + detail);
+  await first.click();
+  await expect(first).toBeFocused();
+  await expect(edit).toBeHidden();
+  await first.press("Enter");
+  await expect(edit).toHaveText("Edited release tools." + detail);
+  await edit.press("Enter");
+  await field.fill("Revised release tools." + detail);
+  await field.press("Enter");
+  await expect(edit).toBeFocused();
+  await work.locator("summary").first().press("Space");
+  await page.getByRole("link", { name: "Work Experience" }).press("Enter");
+  await expect(edit).toBeVisible();
+  await expect(edit).toHaveText("Revised release tools." + detail);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+for (const key of ["Tab", "Shift+Tab", "Shorten then Shift+Tab", "Tab from role summary", "Click another story"]) {
+  test(key + " preserves the adjacent target after editing evaluated experience", async ({ page }) => {
+    const detail = " Documented rollback steps with engineers and coordinated staged deployments.".repeat(3);
+    await upload(page, rich.replace("Built release tools.", "Built release tools." + detail)
+      .replace("Reduced build time.", "Reduced build time." + detail));
+    const records = outcomes(await start(page));
+    await push(page, { type: "complete", data: { feedback: { records }, usage: {} } }, true);
+    await page.getByRole("link", { name: "Story 1" }).press("Enter");
+    const stories = page.locator("details.long-story");
+    if (key === "Tab from role summary") {
+      await page.getByRole("button", { name: "Edit Role summary" }).first().click();
+      const summary = page.getByRole("textbox", { name: "Role summary" });
+      await summary.fill("Owned the release tooling.");
+      await summary.press("Tab");
+      await expect(stories.first().locator("summary")).toBeFocused();
+      return;
+    }
+    if (key === "Click another story") await stories.last().locator("summary").click();
+    await stories.first().locator("button").press("Enter");
+    const field = page.getByRole("textbox", { name: "Story 1" });
+    if (key === "Shorten then Shift+Tab") {
+      await field.fill("Shortened release story.");
+      await field.press("Shift+Tab");
+      await expect(page.getByRole("button", { name: "Edit Story 1, Shortened release story." })).toBeFocused();
+      return;
+    }
+    await field.fill("Revised release tools." + detail);
+    if (key === "Click another story") {
+      await stories.last().locator("button").click();
+      await expect(page.getByRole("textbox", { name: "Story 2" })).toBeFocused();
+    } else {
+      await field.press(key);
+      await expect(stories.nth(key === "Tab" ? 1 : 0).locator("summary")).toBeFocused();
+    }
+    await expect(stories.first().locator("button")).toHaveText("Revised release tools." + detail);
+  });
+}
+
 test("upload, follow one real item, pause, complete, save, reopen, edit", async ({
   page,
 }) => {

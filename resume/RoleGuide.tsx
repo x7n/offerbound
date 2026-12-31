@@ -25,7 +25,8 @@ type Props = {
   role: Role;
   review: NonNullable<CheckRecord["review"]>;
   assessment: ReactNode;
-  children: (diff?: Diff) => ReactNode;
+  onPreview: (active: boolean) => void;
+  children: (diff: Diff) => ReactNode;
 };
 export type Diff = (id: string | undefined, original: ReactNode) => ReactNode;
 const limit = 16;
@@ -44,7 +45,7 @@ const names = {
   add: "Add story",
 };
 
-export function RoleGuide({ session, task, role, review, assessment, children }: Props) {
+export function RoleGuide({ session, task, role, review, assessment, onPreview, children }: Props) {
   const { record, workspace, ready, activeRef, commitRewrite } = session;
   const model = defaultModel(workspace.plan)!;
   const document = activeDocument(workspace.plan.documents, rewriteFile);
@@ -59,6 +60,12 @@ export function RoleGuide({ session, task, role, review, assessment, children }:
   const roleId = role.id!;
   const item = task.items.find((i) => i.itemId === roleId)!;
   const [steps, setSteps] = useState<Step[]>([]);
+  const previewing = steps.length > 0;
+  useLayoutEffect(() => {
+    if (!previewing) return;
+    onPreview(true);
+    return () => onPreview(false);
+  }, [previewing, onPreview]);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -556,7 +563,7 @@ export function RoleGuide({ session, task, role, review, assessment, children }:
           </>
         )}
       </aside>
-      {children(steps.length ? diff : undefined)}
+      {previewing && children(diff)}
     </>
   );
 }

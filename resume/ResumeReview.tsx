@@ -234,8 +234,26 @@ function Count({part}:{part:Section}) {
   return <small className="check-count">{!total ? "Skipped" : (state ? state+" · " : "")+done+"/"+total+(partial ? " fully checked" : " checked")}</small>;
 }
 
+const storyPreviewLimit = 180;
+
 function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {
   const checks = useContext(Checks);
+  // Keep editable fields outside the keyed guide so changing evidence
+  // resets the assessment without remounting the next keyboard or click target.
+  const [previewing, setPreviewing] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const keyboardEdit = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!keyboardEdit.current) return;
+    const row = document.getElementById(keyboardEdit.current);
+    keyboardEdit.current = undefined;
+    const details = row?.querySelector("details");
+    if (details) details.open = true;
+    row?.querySelector("button")?.focus({ preventScroll: true });
+  });
+  function toggle(id: string, open: boolean) {
+    setExpanded(previous => previous[id] === open ? previous : { ...previous, [id]: open });
+  }
   const guide = role.id && checks?.guide(role.id);
   const saved = checks?.legacy || checks?.savedSummaries?.some(row => row.itemId === role.id);
   const outcome = saved ? <SavedStoryReview role={role} /> : <Outcome itemId={role.id} role={role} />;
@@ -255,27 +273,67 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
           }
         />}
       </div>
-      <ul>
-        {role.stories.map((story, index) => (
-          <li key={story.id} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={"story-" + story.id}>
-            {diff ? diff(story.id,visibleStory(story, role.id)) : <Inline
-              multiline
-              label={"Story " + (index + 1)}
-              value={visibleStory(story, role.id)}
-              update={(value) =>
-                edit((r) => {
-                  const item = r.stories[index];
-                  if (item.wording === item.contribution) item.contribution = value;
-                  item.wording = value;
-                  item.approved = false;
-                  item.detected = false;
-                  delete item.confirmation;
-                })
-              }
-            />}
-            {story.id && checks?.exclusion(story.id) && <Outcome itemId={story.id} />}
-          </li>
-        ))}
+      <ul
+        // Committing an edit can remove the assessment above this list and
+        // move the intended target between pointer down and click.
+        onMouseDownCapture={event => {
+          if (document.activeElement?.matches("textarea, input") &&
+              event.target instanceof Element && event.target.closest("summary, button.inline-value"))
+            event.preventDefault();
+        }}
+        onClickCapture={event => {
+          if (event.target instanceof Element)
+            event.target.closest<HTMLElement>("summary, button.inline-value")?.focus({ preventScroll: true });
+        }}
+        onBlurCapture={event => {
+          const field = event.target;
+          // Shortening a story removes the summary that Shift+Tab would focus.
+          if (field instanceof HTMLTextAreaElement && field.value.trim().length <= storyPreviewLimit &&
+              event.relatedTarget === field.closest("details.long-story")?.querySelector("summary"))
+            keyboardEdit.current = field.closest("li")?.id;
+        }}
+        onKeyDownCapture={event => {
+          const field = event.target;
+          if (field instanceof HTMLTextAreaElement && event.key === "Enter" && !event.shiftKey &&
+              !event.nativeEvent.isComposing && field.value.trim() !== field.defaultValue)
+            keyboardEdit.current = field.closest("li")?.id;
+        }}
+      >
+        {role.stories.map((story, index) => {
+          const id = "story-" + story.id;
+          const value = visibleStory(story, role.id);
+          const label = "Story " + (index + 1);
+          const field = diff ? diff(story.id, value) : <Inline
+            multiline
+            label={label}
+            value={value}
+            update={(next) => {
+              edit(r => {
+                const item = r.stories[index];
+                if (item.wording === item.contribution) item.contribution = next;
+                item.wording = next;
+                item.approved = false;
+                item.detected = false;
+                delete item.confirmation;
+              });
+            }}
+          />;
+          return (
+            <li key={story.id} tabIndex={-1} className={checks?.active && checks.active===story.id ? "checking" : undefined} id={id}>
+              {value.length > storyPreviewLimit && (!diff || field === value) ? (
+                <details className="long-story" open={expanded[id] ?? false}
+                  onToggle={event => toggle(id, event.currentTarget.open)}>
+                  <summary>
+                    {label}
+                    <span>{value}</span>
+                  </summary>
+                  {field}
+                </details>
+              ) : field}
+              {story.id && checks?.exclusion(story.id) && <Outcome itemId={story.id} />}
+            </li>
+          );
+        })}
         {addition && <li>{addition}</li>}
       </ul>
     </>;
@@ -306,8 +364,9 @@ function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => v
         </div>
         {heading("dates", "Role dates")}
       </div>
-      {guide ? <RoleGuide key={guide.identity} {...guide.props} role={role} assessment={outcome}>{content}</RoleGuide> :
-        <>{outcome}{content()}</>}
+      {guide ? <RoleGuide key={guide.identity} {...guide.props} role={role} assessment={outcome}
+        onPreview={setPreviewing}>{content}</RoleGuide> : outcome}
+      {!previewing && content()}
       {!!role.skills?.length && (
         <>
           <small>Skills used</small>
@@ -511,6 +570,13 @@ function Fields({ document, change, part }: { document: ReviewDocument; change: 
   }
 }
 
+function revealReviewTarget(target: HTMLElement) {
+  const section = target.closest("section")?.querySelector<HTMLDetailsElement>(":scope > details.review-section");
+  const story = target.querySelector<HTMLDetailsElement>(":scope > details.long-story");
+  if (section) section.open = true;
+  if (story) story.open = true;
+}
+
 // Track the processing section, even when the last accepted row belongs to
 // the previous section. The browser clamps the requested offset at each end.
 function followCard(card: HTMLElement, result?: HTMLElement | null) {
@@ -603,6 +669,7 @@ export function ResumeReview({
     const result = acceptedTarget ? window.document.getElementById(acceptedTarget) : null;
     const card = target ? result : active ? window.document.getElementById("section-" + active) : result?.closest("section");
     if (!card) return;
+    revealReviewTarget(result && card.contains(result) ? result : card);
     const align = () => followCard(card, result);
     align();
     const observer = new ResizeObserver(align);
@@ -637,6 +704,12 @@ export function ResumeReview({
     <div className="resume-review" onFocusCapture={event=>{
       if(checks?.live && event.target.closest("section, [role=tablist]")) setFollow(false);
     }} onClickCapture={event => {
+      if (event.target instanceof Element) {
+        const link = event.target.closest<HTMLAnchorElement>('a[href^="#"]');
+        const destination = link && window.document.getElementById(link.hash.slice(1));
+        if (destination && event.currentTarget.contains(destination)) revealReviewTarget(destination);
+        if (scanning && event.target.closest("section summary")) setFollow(false);
+      }
       const current = edit.current;
       if (!current || !(event.target instanceof Element) || current.field === event.target ||
           event.target.closest('[role="tablist"], .review-original')) return;
@@ -739,23 +812,26 @@ export function ResumeReview({
           )}
           {(activity || document) && visible.map((key) => (
             <section
+              tabIndex={-1}
               id={"section-" + key}
               key={key}
               aria-busy={active === key}
               className={"section" + (active === key ? " running" : checks?.active===key ? " checking" : "")}
             >
-              <h2>
-                {active === key && <span className="orb3 mini" aria-hidden="true" />}
-                {sections[key]} <Count part={key} />
-              </h2>
-              <div inert={!!activity}>
-                {document && change && (!activity || activity.completed?.has(key)) ? (
-                  <Fields part={key} document={document} change={change} />
-                ) : (
-                  <div className="waiting" />
-                )}
-                <Outcome itemId={key} />
-              </div>
+              <details open className="review-section">
+                <summary><h2>
+                  {active === key && <span className="orb3 mini" aria-hidden="true" />}
+                  {sections[key]} <Count part={key} />
+                </h2></summary>
+                <fieldset disabled={!!activity}>
+                  {document && change && (!activity || activity.completed?.has(key)) ? (
+                    <Fields part={key} document={document} change={change} />
+                  ) : (
+                    <div className="waiting" />
+                  )}
+                  <Outcome itemId={key} />
+                </fieldset>
+              </details>
             </section>
           ))}
         </div>

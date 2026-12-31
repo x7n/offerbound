@@ -5122,6 +5122,11 @@ test("Follow centers the active card and keeps tall results below sticky chrome"
     expect(bounds).toEqual({ tall: true, title: true, row: true });
   };
   await checkTall();
+  const latest = work.locator("li").last();
+  await expect(latest.locator("button")).toBeVisible();
+  await expect(latest.locator("button")).toBeDisabled();
+  await latest.locator("summary").press("Space");
+  await expect(latest.locator("button")).toBeHidden();
   await page.mouse.wheel(0, -200);
   await expect(page.getByText("Follow off", { exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
