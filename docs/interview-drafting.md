@@ -19,15 +19,19 @@ add up to the count in the heading.
 ## Typed lists
 
 A heading line can give an onsite's round count and per-round time without a
-colon, for example “virtual on-site 6 rounds each 60 mins”. The lines below it
-are its rounds. Stray leading spaces on unmarked lines do not start a new list.
-A round's own time takes precedence. Ranges and alternatives leave the duration
-open for review.
+colon, for example “virtual on-site 6 rounds each 60 mins” or “onsite 3 rounds
+(60 mins each)”. The lines below it are its rounds. Stray leading
+spaces on unmarked lines do not start a new list. A round's own time takes
+precedence. Ranges and alternatives leave the duration open for review.
 
 Bracketed notes stay with every copy of a counted round. “2 behavioral
 interviews (people management strategy)” becomes two rounds with the same note,
 without invented themes. A note containing a number, such as “(one coding, one
 design)”, keeps the phrase in one row.
+
+Under a heading with a round count, notes are descriptive. Wording such as
+“(PM or design)” or “(first principles)” is kept verbatim and is not read as an
+alternative or an order. Text outside the notes is still checked.
 
 New onsite groups default to **Parallel**, which does not claim a sequence.
 

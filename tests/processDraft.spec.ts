@@ -1959,15 +1959,19 @@ test("a counted heading applies only certain per-round times", () => {
   const times = (...args: Parameters<typeof resolve>) =>
     resolve(...args)?.stages[1].interviews.map(row => row.minutes);
   for (const heading of ["3 rounds each 60 mins", "3 rounds, 60 min each", "with three rounds, each 1 hour",
-    "(3 rounds, each 60 mins)", "- 3 interviews, each round is 60 minutes:"])
+    "(3 rounds, each 60 mins)", "- 3 interviews, each round is 60 minutes:",
+    "3 rounds of 60 mins each", "3 rounds (60 mins each)", "3 rounds - 60 mins each", "3 rounds: 60 mins each",
+    "3 rounds, 60 mins per round"])
     expect(times(heading)).toEqual([60, 60, 60]);
-  for (const heading of ["3 rounds each 45-60 mins", "3 rounds each 1-2 hours", "3 rounds each 60 mins or 45 mins"]) {
+  for (const heading of ["3 rounds each 45-60 mins", "3 rounds each 1-2 hours", "3 rounds each 60 mins or 45 mins",
+    "3 rounds of 45-60 mins each", "3 rounds (45 or 60 mins each)", "3 rounds, 45-60 mins per round"]) {
     expect(times(heading)).toEqual([undefined, undefined, undefined]);
     expect(resolve(heading)?.notes.join(" ")).toContain("Confirm the duration for Onsite");
   }
   expect(times("3 rounds")).toEqual([undefined, undefined, undefined]);
   expect(resolve("3 rounds each about 60 mins")?.notes.join(" ")).toContain("Confirm the estimate");
-  for (const heading of ["3 rounds total 60 mins", "2-3 rounds each 60 mins", "no 3 rounds each 60 mins", ""])
+  for (const heading of ["3 rounds total 60 mins", "2-3 rounds each 60 mins", "no 3 rounds each 60 mins", "",
+    "3 rounds of 60 mins", "3 rounds (60 mins total)", "3 rounds: 60 mins"])
     expect(resolve(heading)).toBeUndefined();
   const own = ["Coding (45 min)", "Design", "Leadership"];
   expect(times("3 rounds each 60 mins", own, own)).toEqual([45, 60, 60]);
@@ -1976,6 +1980,48 @@ test("a counted heading applies only certain per-round times", () => {
   // A numbered note may list the counted interviews, so never repeat it.
   const listed = ["two interviews (one coding, one design)", "Leadership"];
   expect(times("3 rounds each 60 mins", listed, listed)).toHaveLength(2);
+});
+
+test("a timed step omitted before a group is rejected", () => {
+  const onsite = { name: "Onsite", rounds: ["Coding", "Design", "Leadership"].map(source => ({ source, type: "Other" })) };
+  const list = "\nCoding\nDesign\nLeadership";
+  const dictated = "Onsite with 3 rounds, each round is 60 minutes, including Coding, Design, Leadership";
+  for (const [before, group] of [
+    ["45 min take-home\n", "Onsite 3 rounds each 60 mins" + list],
+    ["45 min take-home\n", "Onsite 3 rounds (60 mins each)" + list],
+    ["45 min take-home. ", dictated],
+  ]) {
+    const screen = "30 min recruiter screen" + (group === dictated ? ". " : "\n");
+    const stages = [typedDraft.stages[0], onsite];
+    expect(rejectedProcess(screen + before + group, { stages })).toBe("timing");
+    expect(rejectedProcess(before + group, { stages: [onsite] })).toBe("timing");
+    expect(resolveProcess(screen + group, { stages })?.stages[1].interviews.map(row => row.minutes)).toEqual([60, 60, 60]);
+  }
+});
+
+test("focus notes under a counted heading do not trigger choice or order checks", () => {
+  const reject = (heading: string, lines: string[], sources = lines) =>
+    rejectedProcess(heading + "\n" + lines.join("\n"), {
+      stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+    });
+  for (const heading of ["Onsite 2 rounds each 60 mins", "Onsite: 2 rounds"])
+    for (const note of ["(PM or design)", "(first principles)", "(design, then code)", "(after an incident)"]) {
+      const lines = ["Coding " + note, "Leadership"];
+      for (const sources of [lines, ["Coding", "Leadership"]]) {
+        const result = resolveProcess(heading + "\n" + lines.join("\n"), {
+          stages: [{ name: "Onsite", rounds: sources.map(source => ({ source, type: "Other" })) }],
+        });
+        expect(result?.stages[0].interviews.map(row => row.name)).toEqual(lines);
+        expect(result?.notes).toEqual([]);
+      }
+    }
+  const counted = "Onsite 2 rounds each 60 mins";
+  expect(reject(counted, ["Coding (PM or design) or Design", "Leadership"])).toBe("choice");
+  expect(reject(counted, ["Coding (30min or 45min)", "Leadership"])).toBeDefined();
+  expect(reject(counted, ["Coding (Python)", "second Leadership"])).toBe("order");
+  expect(reject(counted, ["Coding", "Design (PM or data)", "Leadership"], ["Coding", "Leadership"])).toBe("choice");
+  expect(reject("Onsite:", ["Coding (PM or design)", "Leadership"])).toBe("choice");
+  expect(reject("Onsite:", ["Coding (first principles)", "second Leadership"])).toBe("order");
 });
 
 test("local line recovery requires known interviews that match the stated count", () => {

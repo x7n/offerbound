@@ -503,7 +503,7 @@ function skippedItems(text: string, first: RegExpMatchArray) {
 }
 
 const headingCount = new RegExp(
-  String.raw`^[ \t]*(?:[,:(–-]|with\b|of\b)?[ \t]*${roundCount}\)?[ \t]*,?[ \t]*`,
+  String.raw`^[ \t]*(?:[,:(–-]|with\b|of\b)?[ \t]*${roundCount}\)?[ \t]*(?:[,:(–-]|of\b)?[ \t]*`,
   "i",
 );
 
@@ -513,7 +513,9 @@ function countedHeading(text: string) {
   const count = text.match(headingCount);
   if (!count) return;
   const time = text.slice(count[0].length).replace(/\)?[ \t]*[:.]?[ \t]*$/, "");
-  const amount = time.replace(/\b(\d+(?:\.\d+)?)[ \t]*(?:hours?|hrs?)\b/i, (_, hours) => Number(hours) * 60 + " minutes");
+  const amount = time
+    .replace(/\b(\d+(?:\.\d+)?)[ \t]*(?:hours?|hrs?)\b/i, (_, hours) => Number(hours) * 60 + " minutes")
+    .replace(/\bper[ \t]+(?:round|interview)$/i, "each");
   const timing = time ? sharedTiming(amount) : undefined;
   if (time && (timing?.index !== 0 || timing.end !== amount.length)) return;
   return { stated: numberOf(count[1]), time, timing };
@@ -598,7 +600,7 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
     let stated: number | undefined;
     let groupTime: string | undefined;
     let groupMinutes: number | undefined;
-    let introLength = 0;
+    let plain = description;
     let missed = false;
     let leadingCount = "";
     let leadingTime = "";
@@ -619,7 +621,7 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
         heading = heading.slice(0, listStart.index);
       }
       const intro = heading.match(groupIntro);
-      const headed = firstItem && intro?.[0].length !== heading.length
+      const headed = firstItem && /\bon[ -]?site\b/i.test(stage.name) && intro?.[0].length !== heading.length
         ? countedHeading(heading)
         : undefined;
       if (!(intro || headed) || !wholePhrase(description, groupStart, end)) return "group";
@@ -645,7 +647,6 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
         stated = headed.stated;
         groupTime = headed.time || undefined;
         groupMinutes = headed.timing?.value;
-        introLength = heading.length;
         if (groupMinutes && headed.timing?.estimate)
           notes.push(
             `The original estimate for ${stage.name} was about ${groupMinutes} minutes per round. Confirm the estimate.`,
@@ -656,11 +657,11 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
         if (amount) {
           groupTime = amount + " minutes";
           groupMinutes = minuteValue(amount);
-          if (groupMinutes) introLength = intro[0].length;
         }
         sentenceList = !!intro.groups?.listing;
       }
     }
+    const countedList = !!firstItem && stated !== undefined;
     const before = description.slice(0, groupStart);
     const headings = listHeadings(before);
     const interviews: {
@@ -717,13 +718,18 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
     for (const [i, round] of stage.rounds.entries()) {
       let source = i === 0 ? first : round.source;
       const at = i === 0 ? start : description.indexOf(source, offset);
-      if (at < 0 || !wholePhrase(description, at, at + source.length)) return "quote";
+      if (at < 0) return "quote";
       // A shortened quote must not silently drop an adjacent participant choice.
       const qualifier = description.slice(at + source.length).match(participants);
       if (qualifier && qualifier.index === 1 && description[at + source.length] === " ")
         source += " " + qualifier[0];
-      const note = introLength && firstItem && description.slice(at + source.length).match(attachedNote);
+      const note = countedList && description.slice(at + source.length).match(attachedNote);
       if (note) source += note[0];
+      if (countedList)
+        plain = plain.slice(0, at) +
+          source.replace(focusNotes, text => hasTime.test(text) ? text : " ".repeat(text.length)) +
+          plain.slice(at + source.length);
+      if (!wholePhrase(plain, at, at + source.length)) return "quote";
       const separator = description.slice(offset, i === 0 ? groupStart : at);
       const afterHeading = i === 0 && explicit;
       const preceding = afterHeading ? leadingCount : precedingCount(separator, source);
@@ -784,8 +790,8 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
           (omitted?.otherHeading ?? interviewParts(gap).some((part) => part.includes(":"))))
       )
         return "group";
-      hasRoundTime ||= timed || hasTime.test(phrase);
-      hasUnverifiedTime ||= omitted?.unverified ?? hasTime.test(afterHeading ? gap.slice(introLength) : gap);
+      hasRoundTime ||= timed || !!groupMinutes || hasTime.test(phrase);
+      hasUnverifiedTime ||= omitted?.unverified ?? hasTime.test(gap);
       if (
         (hasRoundTime && hasUnverifiedTime) ||
         (timed &&
@@ -870,7 +876,7 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
     const end = next ? description.indexOf(next, offset) : description.length;
     if (end < 0) return "quote";
     const remainder = description.slice(offset, end);
-    const roundsText = withoutSharedTiming(description.slice(start, offset), !!groupTime);
+    const roundsText = withoutSharedTiming(plain.slice(start, offset), !!groupTime);
     const adjacent = [
       before.match(/(?:^|[.,;:!?\r\n])\s*(\w+)[ \t]*[,:.)-][ \t]*$/)?.[1],
       before.match(/\w+[ \t]*$/)?.[0],
@@ -886,7 +892,7 @@ function checkProcess(description: string, value: unknown, partial: boolean) {
           : parseInt(label, 10) || positions.indexOf(label) + 1;
       if (position !== index + 1) return "order";
     }
-    const context = sentence(description, groupStart, offset);
+    const context = sentence(plain, groupStart, offset);
     // A partial draft can end before the qualified interview in this sentence.
     const choices = context.replace(participants, phrase => phrase.replace(" or ", " / "));
     const clause = firstClause(remainder);
