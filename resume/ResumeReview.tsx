@@ -235,6 +235,7 @@ function Count({part}:{part:Section}) {
 }
 
 const storyPreviewLimit = 180;
+const protectedClickTarget = 'summary, li[id^="story-"] button.inline-value';
 
 function Job({ role, edit }: { role: Role; edit: (fn: (role: Role) => void) => void }) {
   const checks = useContext(Checks);
@@ -783,12 +784,12 @@ export function ResumeReview({
           id={id + "Structured-panel"} aria-labelledby={tabs ? id + "Structured" : undefined}
           onMouseDownCapture={event => {
             if (window.document.activeElement?.matches("textarea, input") &&
-                event.target instanceof Element && event.target.closest("summary, button.inline-value"))
+                event.target instanceof Element && event.target.closest(protectedClickTarget))
               event.preventDefault();
           }}
           onClickCapture={event => {
             if (event.target instanceof Element)
-              event.target.closest<HTMLElement>("summary, button.inline-value")?.focus({ preventScroll: true });
+              event.target.closest<HTMLElement>(protectedClickTarget)?.focus({ preventScroll: true });
           }}>
           {!activity && document && (
             <nav aria-label="Resume sections" onClick={()=>{if(checks?.live)setFollow(false);}}>

@@ -328,6 +328,18 @@ async function start(page: Page, name = "Evaluate resume", count = 1) {
     (window as Harness & typeof globalThis).calls.at(-1)!,
   );
 }
+test("Deleting a skill never redirects a click on Go to Rust", async ({ page }) => {
+  await upload(page, rich.replace("JavaScript, Go", "JavaScript, Go, Rust")
+    .replace("Rust, SQL", "JavaScript, Go, Rust"));
+  for (const skills of [page.locator("#section-skills"), page.locator(".review-role").first()]) {
+    await skills.getByRole("button", { name: /, JavaScript$/ }).click();
+    await skills.getByRole("textbox").fill("");
+    await skills.getByRole("button", { name: /, Go$/ }).click();
+    await expect(skills.getByRole("button", { name: /, Rust$/ })).toBeVisible();
+    await expect(skills.getByRole("button", { name: /, JavaScript$/ })).toHaveCount(0);
+  }
+});
+
 test("One click toggles Skills while committing a multiline summary", async ({ page }) => {
   await upload(page);
   const summary = page.locator("#section-summary");
