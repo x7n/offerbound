@@ -52,7 +52,8 @@ Public changes belong in
   scoring and restarting saved answers. Retrying a failed assessment
   requires fresh approval. If only local storage failed, Retry saving
   keeps the result without another assessment request.
-- PH-2. All completed sessions appear under the question. Only round launches
+- PH-2. See the [company workspace guide](../README.md#company-workspace)
+  for finding past submissions when filters hide a question. Only round launches
   also write a practice record for that exact role and interview in the same
   transaction. Drafts and standalone sessions add no round coverage. An
   unassessed response can count toward coverage. Evaluation never changes
