@@ -87,8 +87,9 @@ function Evidence({ card, index }: { card: Card; index: number }) {
   );
 }
 function Scores({ result, question }: { result: Evaluation; question: Session["question"] }) {
+  if (!result.complete || !result.practiceLevel) return null;
   const rows = behaviorScores(result);
-  if (!result.complete || !rows.length) return null;
+  if (!rows.length) return null;
   const mean = overall(rows, question, result.practiceLevel);
   return <div className="record">
     <strong className={styles.score}>Overall · {mean} / 3</strong>
@@ -108,7 +109,7 @@ function Reports({ session: s }: { session: Session }) {
             {displayTarget(e.target, e.practiceLevel)} · Question v{s.question.version ?? 1} · Rubric v
             {e.rubric}
           </p>
-          {e.practiceLevel && <Scores result={e} question={s.question} />}
+          <Scores result={e} question={s.question} />
           {e.story && <small>{e.origin?.label ?? "Private story"}</small>}
           <p className="response">{e.answer}</p>
           {e.findings.map((c, i) => (
@@ -858,7 +859,7 @@ function BehavioralPractice({
               <button onClick={reset}>Return to evaluation</button>
             </>
           )}
-          {current?.complete && !busy && <Scores result={current} question={q} />}
+          {current && !busy && <Scores result={current} question={q} />}
           {agent && !canSend && s.answer.trim() && !chosen && (
             <p>
               Use up to 8,000 response characters, 6,000 prompt and detail

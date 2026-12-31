@@ -1616,20 +1616,26 @@ for (const unassigned of [false, true]) test("unchanged legacy feedback survives
   await click("Evaluate answer");
   await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
-  await page.evaluate(({ key, unassigned }) => {
+  await page.evaluate(({ key, unassigned, expectation }) => {
     const plan = JSON.parse(localStorage.getItem(key)!);
     const draft = plan.companies[0].sessions[0];
-    if (unassigned) plan.companies[0].roles[0].level = "";
+    if (unassigned) {
+      plan.companies[0].roles[0].level = "";
+      draft.evaluations[0].target = "Role: Platform Engineer";
+      draft.evaluations[0].findings[0].expectation = expectation;
+    }
     delete draft.practiceLevel;
     delete draft.practiceRole;
     delete draft.evaluations[0].practiceLevel;
     localStorage.setItem(key, JSON.stringify(plan));
-  }, { key, unassigned });
+  }, { key, unassigned, expectation: anchors(question)[0].expectation });
   await page.reload();
   const [legacy] = (await state()).sessions[0].evaluations;
   if (unassigned) {
     const level = page.getByLabel("Target level");
     await expect(level).toHaveValue("");
+    await expect(page.getByText("Owned the decision.", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/Overall ·|Personal ownership · [123] \/ 3/)).toHaveCount(0);
     await level.selectOption("Senior");
   }
   await click("Submit answer");
