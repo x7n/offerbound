@@ -927,3 +927,45 @@ for (const deferred of [false, true]) test("legacy section report survives four-
   ]);
   else expect(restored.receipts).toHaveLength(4);
 });
+
+test("deferred scoring preserves the original label on imported standalone designs", async ({ page }) => {
+  const { click, state } = await seed(page);
+  await click("Practice question");
+  await page.getByLabel("Design notes").fill("Queue updates per tenant.");
+  await click("Submit answer");
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const saved = plan.companies[0].sessions[0];
+    delete saved.submittedTarget;
+    saved.label = "Practice";
+    saved.design.target = "Harbor · No role · Practice";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  const url = page.url();
+  const snapshot = await restorePractice(page);
+  await page.goto(url);
+  await click("Practice question");
+  await click("History (1)");
+  await click("View answer");
+  let fail = true;
+  await page.route("**/local-assessment", route => {
+    if (fail) return route.fulfill({ status: 502 });
+    const t: DesignTask = route.request().postDataJSON().coach;
+    const feedback = { evidence: t.evidence[0].value, judgment: "Supported",
+      strength: "Tenant isolation", next: "How do retries expire?", score: 3 };
+    return route.fulfill({ contentType: "application/x-ndjson",
+      body: JSON.stringify({ type: "complete", data: { feedback, usage: {} } }) + "\n" });
+  });
+  for (const complete of [false, true]) {
+    fail = !complete;
+    await click("Score this submission");
+    await click("Approve and send");
+    await expect.poll(async () => (await state()).sessions[0].design.reports.at(-1)?.complete).toBe(complete);
+    const other = await page.context().newPage();
+    const saved = await restorePractice(other);
+    await other.close();
+    expect(saved.label).toBe(snapshot.label);
+    expect(saved.design?.target).toBe(snapshot.design?.target);
+    expect(saved.design?.reports).toMatchObject([{ complete, target: snapshot.design?.target }]);
+  }
+});

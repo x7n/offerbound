@@ -323,8 +323,12 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals, indepen
     const prefix = designTarget(first.company || "Independent practice", first.role, "", "") + " · ";
     if (!r.target.startsWith(prefix)) return false;
     const suffix = r.target.slice(prefix.length);
-    if (s.round ? !suffix.trim() : suffix !== "Standalone" &&
-        (!s.role || !/^Role level: .{1,80} · Standalone$/su.test(suffix))) return false;
+    // A deferred assessment must keep the original legacy submission label.
+    const label = s.finished && !s.submittedTarget && r.competencies && r.target === s.design.target
+      ? s.label : "Standalone";
+    if (s.round ? !suffix.trim() : suffix !== label &&
+        (!s.role || !suffix.endsWith(" · " + label) ||
+          !/^Role level: .{1,80}$/su.test(suffix.slice(0, -(" · " + label).length)))) return false;
     for (const { section, values } of scored.slice(r.cards.length)) {
       if (designRequestSize(receipt, {
         ...first, section, expectation: review?.find(row => row.section === section)?.expectation ?? expectations[section], evidence: values,
